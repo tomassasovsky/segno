@@ -61,14 +61,43 @@ AbletonSound driftSound({String preset = 'Bass One', double shift = 0}) =>
       },
     );
 
+/// Every parameter of [device] as a preset stores it, invented by
+/// [storedValue].
+Map<String, String> deviceStored(String device, {double shift = 0}) => {
+  for (final p in abletonDevices[device]!.editable)
+    p.name: storedValue(p, shift: shift),
+};
+
 /// A device preset file's bytes: [device] storing [stored] as `<Manual>`
-/// values.
+/// values, each inside the elements its name's path gives.
 List<int> devicePreset(String device, Map<String, String> stored) {
-  final parameters = [
-    for (final MapEntry(:key, :value) in stored.entries)
-      '<$key><Manual Value="$value" /></$key>',
-  ];
-  return _gzipped('<$device><LomId Value="0" />${parameters.join()}</$device>');
+  final root = <String, Object>{};
+  for (final MapEntry(:key, :value) in stored.entries) {
+    final path = key.split('/');
+    var group = root;
+    for (final name in path.take(path.length - 1)) {
+      group = (group[name] ??= <String, Object>{}) as Map<String, Object>;
+    }
+    group[path.last] = value;
+  }
+  return _gzipped('<$device><LomId Value="0" />${_markup(root)}</$device>');
+}
+
+/// [group]'s elements; a connection is one element name with its target in
+/// an attribute.
+String _markup(Map<String, Object> group, {bool connections = false}) {
+  final out = StringBuffer();
+  for (final MapEntry(:key, :value) in group.entries) {
+    if (value is! Map<String, Object>) {
+      out.write('<$key><Manual Value="$value" /></$key>');
+    } else if (connections) {
+      out.write('<Connection TargetId="$key">${_markup(value)}</Connection>');
+    } else {
+      final inner = _markup(value, connections: key == 'ModulationConnections');
+      out.write('<$key>$inner</$key>');
+    }
+  }
+  return out.toString();
 }
 
 /// A rack preset file's bytes.

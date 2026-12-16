@@ -205,8 +205,13 @@
     "@sessionLoadUnconvertible": {
         "description": "Why a session did not load (#1562)."
     },
+    "sessionLoadModeMismatch": "Its track lengths don't fit its looper mode. It is unchanged.",
+    "@sessionLoadModeMismatch": {
+        "description": "Why a session did not load: a track is longer than one loop in Multi, or not a half, one, two or four loops in Sync or Band (SEG-200)."
+    },
     "sessionErrorUnsupportedVersion": "Couldn't load the session — it was saved by a newer version of Segno. Update the app, then try again.",
     "sessionErrorUnconvertible": "Couldn't load the session — it was saved by an older version of Segno that this version can't convert. The session was left unchanged.",
+    "sessionErrorModeMismatch": "Couldn't load the session — its track lengths don't fit its looper mode. The session was left unchanged.",
     "sessionBootRecoveryTitle": "Session settings need recovery",
     "sessionBootRecoveryBody": "The loaded session is stopped",
     "sessionErrorGeneric": "Session action failed: {details}",
@@ -221,14 +226,6 @@
     "audioStartingBanner": "Audio is starting…",
     "@audioStartingBanner": {
         "description": "Stage strip while the audio device warms up after a start, before the player's own audio settings open and anything is heard (#1533)."
-    },
-    "loopMultipleLabel": "×{multiple}",
-    "@loopMultipleLabel": {
-        "placeholders": {
-            "multiple": {
-                "type": "int"
-            }
-        }
     },
     "trackStateEmpty": "empty",
     "trackStateRecording": "recording",
@@ -947,6 +944,105 @@
     "effectSmartTune": "Smart Tune",
     "@effectSmartTune": {
         "description": "The Vocal Tuner's pitch correction: it retunes a voice to the nearest note of a scale."
+    },
+    "effectStudioPitch": "Studio pitch shift",
+    "@effectStudioPitch": {
+        "description": "The Studio Rack's pitch shifter: it moves the sound up or down by up to an octave and mixes it with the original."
+    },
+    "effectVocalPitch": "Vocal pitch shift",
+    "@effectVocalPitch": {
+        "description": "The Vocal Rack's pitch shifter: it moves the voice up or down by up to an octave and mixes it with the original."
+    },
+    "effectHarmonizer": "Harmonizer",
+    "@effectHarmonizer": {
+        "description": "The Vocal Tuner's Harmonizer: one or two voices sung with the input, in a key or on a chord."
+    },
+    "paramChordSource": "Chords from",
+    "@paramChordSource": {
+        "description": "Where the Harmonizer's Auto mode finds the chord it sings on: an input or the notes held on MIDI. The value follows it."
+    },
+    "paramKey": "Key",
+    "@paramKey": {
+        "description": "The key the Harmonizer's scale starts on."
+    },
+    "paramScale": "Scale",
+    "@paramScale": {
+        "description": "The scale the Harmonizer's voices stay in."
+    },
+    "paramStereo": "Stereo",
+    "@paramStereo": {
+        "description": "Whether the Harmonizer spreads its voices over both sides."
+    },
+    "paramLeadLevel": "Lead level",
+    "@paramLeadLevel": {
+        "description": "The level of the voice going into the Harmonizer."
+    },
+    "paramHarmonyLevel": "Harmony level",
+    "@paramHarmonyLevel": {
+        "description": "The level of the Harmonizer's voices together."
+    },
+    "paramVoice": "Voice {n}",
+    "@paramVoice": {
+        "description": "One of the Harmonizer's voices, on or off.",
+        "placeholders": {
+            "n": {
+                "type": "int"
+            }
+        }
+    },
+    "paramVoiceInterval": "Voice {n} interval",
+    "@paramVoiceInterval": {
+        "description": "How far from the sung note a Harmonizer voice sings within the scale.",
+        "placeholders": {
+            "n": {
+                "type": "int"
+            }
+        }
+    },
+    "paramVoiceChordInterval": "Voice {n} chord interval",
+    "@paramVoiceChordInterval": {
+        "description": "How far from the sung note a Harmonizer voice sings on the notes of a chord.",
+        "placeholders": {
+            "n": {
+                "type": "int"
+            }
+        }
+    },
+    "paramVoiceLevel": "Voice {n} level",
+    "@paramVoiceLevel": {
+        "description": "A Harmonizer voice's level.",
+        "placeholders": {
+            "n": {
+                "type": "int"
+            }
+        }
+    },
+    "paramVoiceGender": "Voice {n} gender",
+    "@paramVoiceGender": {
+        "description": "A Harmonizer voice's character, from deeper to lighter, at the same pitch.",
+        "placeholders": {
+            "n": {
+                "type": "int"
+            }
+        }
+    },
+    "paramVoicePan": "Voice {n} pan",
+    "@paramVoicePan": {
+        "description": "A Harmonizer voice's place between left and right.",
+        "placeholders": {
+            "n": {
+                "type": "int"
+            }
+        }
+    },
+    "paramVoiceDelay": "Voice {n} delay",
+    "@paramVoiceDelay": {
+        "description": "How long after the sung note a Harmonizer voice comes in, as a note value.",
+        "placeholders": {
+            "n": {
+                "type": "int"
+            }
+        }
     },
     "fxModuleAmbience": "Ambience",
     "@fxModuleAmbience": {
@@ -3719,6 +3815,48 @@
             }
         }
     },
+    "stageFooterCountInOff": "Count-in off",
+    "@stageFooterCountInOff": {
+        "description": "Stage footer, beside the tempo: no count-in is set."
+    },
+    "stageFooterCountInBars": "Count-in {bars, plural, =1{1 bar} other{{bars} bars}}",
+    "@stageFooterCountInBars": {
+        "description": "Stage footer, beside the tempo: the count-in length that is set.",
+        "placeholders": {
+            "bars": {
+                "type": "int"
+            }
+        }
+    },
+    "stageFooterClick": "Click: {mode}",
+    "@stageFooterClick": {
+        "description": "Stage footer, beside the tempo: when the click is heard. {mode} is one of the Hear click choices.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "stageTempoPanelLabel": "Tempo, count-in and click",
+    "@stageTempoPanelLabel": {
+        "description": "Accessible name of the panel the stage footer's tempo opens."
+    },
+    "stageTempoHeading": "Tempo",
+    "@stageTempoHeading": {
+        "description": "Heading of the tempo row in the stage's tempo panel."
+    },
+    "stageTempoSlower": "1 BPM slower",
+    "@stageTempoSlower": {
+        "description": "Accessible name of the minus button in the stage's tempo panel."
+    },
+    "stageTempoFaster": "1 BPM faster",
+    "@stageTempoFaster": {
+        "description": "Accessible name of the plus button in the stage's tempo panel."
+    },
+    "stageTempoAllSettings": "All loop settings",
+    "@stageTempoAllSettings": {
+        "description": "Button in the stage's tempo panel that opens Loop settings on Tempo & click."
+    },
     "stageQueueRecord": "Record",
     "stageQueueOverdub": "Overdub",
     "stageQueueLoopStart": "Loop start",
@@ -4055,14 +4193,6 @@
                 "type": "int"
             }
         }
-    },
-    "loopDefaultMultipleLabel": "Later tracks",
-    "@loopDefaultMultipleLabel": {
-        "description": "Recording tab, Defaults scope: label of the row that sets how long tracks recorded after the first loop are, as a multiple of it (Auto, ×1, ×2, ×3)."
-    },
-    "loopDefaultMultipleNote": "Multiples of the first loop. Auto rounds up to whole loops.",
-    "@loopDefaultMultipleNote": {
-        "description": "Recording tab, Defaults scope: the note beside Later tracks, saying what ×2 is a multiple of and what Auto does."
     },
     "loopTimingLabel": "Record timing",
     "@loopTimingLabel": {
@@ -5743,6 +5873,35 @@
     "actionGroupSessions": "Sessions",
     "@actionGroupSessions": {
         "description": "Action picker heading."
+    },
+    "actionGroupInstruments": "Instruments",
+    "@actionGroupInstruments": {
+        "description": "Action picker heading."
+    },
+    "actionSustain": "Sustain",
+    "@actionSustain": {
+        "description": "A catalogue action: holds an instrument's sustain. Follows the instrument's name."
+    },
+    "actionWhileHeld": "While held",
+    "@actionWhileHeld": {
+        "description": "An instrument action that sounds while its control is held down."
+    },
+    "actionLatch": "Latch",
+    "@actionLatch": {
+        "description": "An instrument action that sounds from one press to the next."
+    },
+    "pedalHeldPressConflict": "{control}: While held needs Hold set to None.",
+    "@pedalHeldPressConflict": {
+        "description": "Why a pedal setup cannot be saved: the switch holds an instrument note with its press and also has a Hold action.",
+        "placeholders": {
+            "control": {
+                "type": "String"
+            }
+        }
+    },
+    "midiHeldActionConflict": "While held needs a momentary Note or CC, on Pressed.",
+    "@midiHeldActionConflict": {
+        "description": "Why a MIDI mapping cannot be saved: its control cannot hold an instrument note."
     },
     "pedalSetupTitle": "Pedals",
     "@pedalSetupTitle": {
@@ -9454,6 +9613,26 @@
     "@instrumentsPedalsDetail": {
         "description": "The pedals button's second line."
     },
+    "instrumentsButtonNotes": "Notes played by buttons",
+    "@instrumentsButtonNotes": {
+        "description": "Row and title: the notes pedals and MIDI buttons are offered for this instrument."
+    },
+    "instrumentsNoAssignments": "No shared assignments yet.",
+    "@instrumentsNoAssignments": {
+        "description": "The Pedals & controls list before any control names the instrument."
+    },
+    "instrumentsPedalsHint": "Choose this instrument in the shared picker. Notes and sustain offer While held or Latch.",
+    "@instrumentsPedalsHint": {
+        "description": "How an instrument is assigned to a control."
+    },
+    "instrumentsUseNotes": "Use notes",
+    "@instrumentsUseNotes": {
+        "description": "Saves the notes played by buttons."
+    },
+    "instrumentsBuiltInPedals": "Built-in pedals",
+    "@instrumentsBuiltInPedals": {
+        "description": "Opens the built-in footswitch setup from an instrument's Pedals & controls."
+    },
     "instrumentsLiveSound": "Live sound",
     "@instrumentsLiveSound": {
         "description": "The panel with the instrument's live monitor."
@@ -9760,6 +9939,14 @@
     "@instrumentsNoteNumber": {
         "description": "The accessible name of the note number entry."
     },
+    "instrumentsStepDown": "Decrease",
+    "@instrumentsStepDown": {
+        "description": "Screen reader name of a controller editor number field's minus button, after the field's name."
+    },
+    "instrumentsStepUp": "Increase",
+    "@instrumentsStepUp": {
+        "description": "Screen reader name of a controller editor number field's plus button, after the field's name."
+    },
     "instrumentsAddNote": "Add note",
     "@instrumentsAddNote": {
         "description": "Adds the note number entry's note."
@@ -9854,6 +10041,19 @@
     "@instrumentsAbletonDeviceNotSupported": {
         "description": "Why a device, a rack or a preset cannot play: this version has no such device yet."
     },
+    "instrumentsAbletonPartNotSupported": "This preset uses a filter Segno does not have",
+    "@instrumentsAbletonPartNotSupported": {
+        "description": "Why a preset of a supported device cannot play: it uses Operator's older filters, which Segno does not have."
+    },
+    "instrumentsAbletonDevice": "Ableton device · {device}",
+    "@instrumentsAbletonDevice": {
+        "description": "The card line of an instrument whose Live device has no editor; device is its name, such as Operator.",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            }
+        }
+    },
     "instrumentsAbletonPresetUnreadable": "This preset could not be read",
     "@instrumentsAbletonPresetUnreadable": {
         "description": "Why a preset of a supported device cannot play: a value is missing or unreadable."
@@ -9879,7 +10079,7 @@
     "@instrumentsAbletonEmptyWhere": {
         "description": "Where to put Live presets, in the empty Ableton section."
     },
-    "instrumentsAbletonEmptyDevices": "Presets of Drift play now. Presets of other devices are listed and marked as not supported yet.",
+    "instrumentsAbletonEmptyDevices": "Presets of Analog, Collision, Drift, Electric, Meld, Operator and Tension play. Presets of other devices are listed and marked as not supported yet.",
     "@instrumentsAbletonEmptyDevices": {
         "description": "Which presets play, in the empty Ableton section."
     },

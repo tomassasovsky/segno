@@ -395,11 +395,9 @@ typedef enum le_command_code {
                             * handshake once the audio thread acks this */
 
   /* ---- track length presets (A6, D17) ----
-   * A per-track DEFINING-recording length preset, orthogonal to the existing
-   * fixed-multiple machinery (le_effective_multiple / target_multiple,
-   * engine_private.h): the multiple mechanism fixes a NON-defining track's
-   * length in whole BASE loops once a master already exists; this preset
-   * governs the DEFINING (first/master) recording itself — before any base
+   * A per-track DEFINING-recording length preset. A later track's length
+   * follows the looper mode (le_effective_multiple, engine_private.h); this
+   * preset governs the DEFINING (first/master) recording itself — before any base
    * loop length exists — and drives whether tempo, bar count, or both are
    * derived from it (see le_arm_length_preset_target / finalize_master,
    * engine_process.c). Values 0 (AUTO) or 1..LE_LENGTH_PRESET_MAX_BARS
@@ -713,16 +711,18 @@ typedef enum le_fx_type {
    * at its lowest). The Looper X's high-pass and gate; the gate keys on the
    * high-passed signal. */
   LE_FX_HP_GATE = 12,
-  /* DOUBLER: p0 mix, p1 separation (0 to 100 %). Two slowly drifting
-   * delayed copies of the input, panned apart by the separation and added
-   * to the dry signal. Not wet-cached (free-running). */
+  /* DOUBLER: p0 mix, p1 separation (0 to 100 %). The Looper X's doubler
+   * (SEG-130): a copy of the input at randomly moving delays, added to the
+   * dry signal. The mix spreads the delays, from all near 0 to evenly up to
+   * the longest; the separation sets the longest, 1 to 101 ms. Not
+   * wet-cached (free-running). */
   LE_FX_DOUBLER = 13,
   /* CHORUS: p0 rate, p1 depth, p2 mix (0 to 100 %). One triangle-modulated
    * voice per channel about 1.9 ms, low-passed, mixed with the dry signal.
    * Not wet-cached (free-running). */
   LE_FX_CHORUS = 14,
-  /* WAH: p0 pedal (0 to 100 %). A resonant band-pass from 350 Hz (heel) to
-   * 2.5 kHz (toe). */
+  /* WAH: p0 pedal (0 to 100 %). The Looper X's wah (SEG-130), from heel to
+   * toe; the pedal glides to a new position. No latency. */
   LE_FX_WAH = 15,
   /* OVERDRIVE: p0 drive, p1 tone (0 to 100 %), p2 level (0 to +12 dB). The
    * Looper X's Overdrive, a Tube Screamer kind of pedal, matched to its
@@ -738,8 +738,10 @@ typedef enum le_fx_type {
    * A high-pass at the frequency, a 7 kHz roll-off, soft saturation, then
    * hiss and crackle. Not wet-cached while the noise is up. */
   LE_FX_VINYL = 18,
-  /* DEGRADE: p0 frequency (500 to 50000 Hz), p1 filter, p2 mix. The input
-   * held at the frequency, low-passed, mixed with the dry signal. Not
+  /* DEGRADE: p0 frequency (500 to 50000 Hz), p1 filter, p2 mix. The Looper
+   * X's degrade (SEG-130): the input held at the frequency, anti-aliased,
+   * low-passed, mixed with the dry signal. No latency at 44.1 and 48 kHz;
+   * at 96 kHz it runs at 48 kHz between half-bands and adds 7 frames. Not
    * wet-cached while it holds. */
   LE_FX_DEGRADE = 19,
   /* LPF: p0 cutoff (20 to 20000 Hz), p1 resonance. A resonant
@@ -803,10 +805,11 @@ typedef enum le_fx_type {
    * printed. */
   LE_FX_MODE_DELAY = 27,
   /* DUAL_OCTAVER: p0 high mode (a choice of 2: off, on), p1 Octave 1 level,
-   * p2 mix, p3 Octave 2 level. The Looper X's Dual Octaver on the octaver's
-   * phase vocoder (#891): Octave 1 one octave down (off) or up (on),
-   * Octave 2 two octaves down or up (#1464), both voices
-   * from one analysis, the mix an equal-power crossfade. */
+   * p2 mix, p3 Octave 2 level. The Looper X's Dual Octaver, sample for
+   * sample (SEG-207): Octave 1 one octave down (off) or up (on), Octave 2
+   * two octaves down or up, the right side reading at the left's delays, the
+   * mix an equal-power crossfade. The levels and the mix glide to a new setting
+   * over an eighth of a second; high mode switches at once. */
   LE_FX_DUAL_OCTAVER = 28,
   /* AMP_CAB: p0 drive, p1 bass, p2 treble, p3 modern, p4 cabinet (a choice
    * of 12: D.I., BRIT, 1x8", 1x12", 2x10", 2x12", 4x10", 4x12", 1x15",
@@ -844,6 +847,35 @@ typedef enum le_fx_type {
    * retuned to the nearest note of the scale, fully wet, both sides the
    * same. Switching it off and on keeps what the Looper X keeps. */
   LE_FX_SMART_TUNE = 32,
+  /* STUDIO_PITCH: p0 shift (-12 to +12 semitones, in the Looper X's steps of
+   * 0.1), p1 mix. The Studio Rack's Pitch Shift, matching the Looper X
+   * sample for sample: the WHAMMY's octave voice a side, the shift gliding
+   * to its setting over 125 ms, the mix an equal-power crossfade. The
+   * formants move with the pitch. */
+  LE_FX_STUDIO_PITCH = 33,
+  /* VOCAL_PITCH: p0 shift (-12 to +12 semitones), p1 mix. The Vocal Rack's
+   * Pitch Shift, matching the Looper X sample for sample: a read head moving
+   * at the shift's rate along 40 ms of sound, splicing a whole number of
+   * tracked periods away. The formants move with the pitch. */
+  LE_FX_VOCAL_PITCH = 34,
+  /* HARMONIZER: p0 mode (a choice of 2: Auto, Scale), p1 key (a choice of
+   * 12, A to G#), p2 scale (a choice of 9: major, minor, harmonic minor,
+   * melodic minor, dorian, phrygian, lydian, mixolydian, locrian), p3
+   * stereo (a choice of 2: off, on), p4 lead level and p5 harmony level
+   * (-200 to 6 dB), p6 to p11 the harmonies' equaliser (low, mid and high,
+   * each a gain of -12 to 12 dB and a frequency). Then seven a voice, p12
+   * to p18 and p19 to p25: off or on, its interval in Scale (a choice of
+   * 14, an octave up to an octave down), how many chord notes away it sings
+   * in Auto (a choice of 7, 3 up to 3 down), level (-60 to 6 dB), gender,
+   * pan (-100 to 100 %) and delay (a choice of 23 note values at the song
+   * tempo, off to a bar). p26 is where Auto finds its chord (a choice of 5:
+   * device inputs 1 to 4, before any effect, or the notes held on MIDI).
+   * The Vocal Tuner Rack's Harmonizer (SEG-85): one or two voices sung with
+   * the input, in a key or on a chord. It follows the sung note, which the
+   * Looper X stops doing shortly after the effect loads; the rest matches
+   * it sample for sample. Auto starts on A major and keeps the last chord
+   * through silence and once the notes are let go. */
+  LE_FX_HARMONIZER = 35,
 } le_fx_type;
 
 /* ---- Built-in effect parameter descriptors (#1378) ----
@@ -880,6 +912,9 @@ typedef enum le_fx_param_curve {
   /* (v + at_min) / (1 - v), at most at_max: the Looper X's reverb time
    * display (0.45 s at 0, 144 s near 1). */
   LE_FX_CURVE_REVERB_TIME = 3,
+  /* at_max + 60 log10 v, at least at_min: the decibels of a level that
+   * follows the cube of its setting (the Harmonizer's). */
+  LE_FX_CURVE_CUBE_DB = 4,
 } le_fx_param_curve;
 
 /* Bit flags for le_fx_param_desc.flags. */
@@ -1273,8 +1308,8 @@ typedef struct le_track_snapshot {
   int32_t length_preset_bars;
   /* Trailing (B3, D16): 0 = this track's length is an ordinary multiple of
    * the base loop (see `multiple` above — the common case in every mode,
-   * including Sync/Band multiples). 2 or 4 = this track is a SYNC DIVISION:
-   * it plays a repeating 1/2 or 1/4 slice of the primary track's length,
+   * including Sync/Band multiples). 2 = this track is a SYNC DIVISION:
+   * it plays a repeating half slice of the primary track's length,
    * phase-locked to the primary's loop top (`multiple` reads 1, inertly, for
    * a division track). Only ever nonzero in Sync/Band mode on a non-primary
    * track. See le_sync_quantize_active (engine_private.h) for how it's set. */
@@ -1671,14 +1706,20 @@ typedef struct le_snapshot {
 
   /* Added latency (frames) of the highest-latency audible or monitored lane
    * chain: each chain's enabled effects summed (they run in series), the
-   * largest chain taken. The octaver family adds LE_PV_LATENCY frames at
+   * largest chain taken. The octaver adds LE_PV_LATENCY frames at
    * 48 kHz (engine_fx.h; both PV and PSOLA modes); at any other rate its
    * kernel runs at 48 kHz between two resamplers, whose filters add to it
    * (1188 frames at 44.1 kHz, 2568 at 96 kHz). The oversampled waveshapers
    * (Distortion, Vinyl) add 2 to 4 frames, depending on the rate (#1547).
-   * The Whammy adds 404 frames at 48 kHz (371 at 44.1 kHz, 806 at 96 kHz),
-   * its delay at unison, the least it delays; Smart Tune adds 898 at
-   * 48 kHz (826 at 44.1 kHz, 1787 at 96 kHz). Every other effect adds 0.
+   * The Degrade adds 7 at 96 kHz, where it runs at 48 kHz between
+   * half-bands.
+   * The Whammy, the Dual Octaver and the Studio Pitch Shift add 404 frames
+   * at 48 kHz (371 at 44.1 kHz, 806 at 96 kHz), their delay at unison, the
+   * least they delay; Smart Tune adds 898 at 48 kHz (826 at 44.1 kHz, 1787
+   * at 96 kHz). The Vocal Pitch Shift adds 1536 at 48 kHz (1411 at 44.1 kHz,
+   * 3072 at 96 kHz), its delay at unison. The Harmonizer adds 815 at 48 kHz
+   * (748 at 44.1 kHz, 1631 at 96 kHz), counted also with a Voice Delay of
+   * 18 ms or more, when its lead is on time. Every other effect adds 0.
    * The Dart layer
    * divides by sample_rate to show milliseconds and warn a performer
    * monitoring through such a chain. PURELY informational: this
@@ -2843,7 +2884,8 @@ LE_EXPORT int32_t le_engine_set_track_solo(le_engine* engine, int32_t channel,
 
 /* Sets hardware input [input]'s capture trim (accepted design, slice 3):
  * a linear gain, default 1, applied to the sample a lane RECORDS from that
- * input and to nothing else — the monitor path, the input meters, the clip
+ * input and to what the Harmonizer's Auto mode hears its chord in (SEG-85),
+ * and to nothing else — the monitor path, the input meters, the clip
  * detector, the sound-activated trigger and the tuner all read the
  * untrimmed raw device input. Clamped to 0..LE_MAX_INPUT_TRIM. Takes effect
  * on the next block (a direct store, so it works while stopped); reset to 1
@@ -3020,11 +3062,12 @@ LE_EXPORT int32_t le_engine_set_sync_tempo(le_engine* engine, int32_t on);
  * The five architectural looper modes (le_looper_mode). Mode is a
  * session-level choice. With recorded audio it changes only when the takes
  * fit the target and the rig is not capturing or waiting on an armed action:
- *   - MULTI needs whole multiples of the shortest populated track;
- *   - SYNC and BAND need every populated track to be a whole multiple of the
- *     primary's span, or one of the divisions the engine plays (a half or a
- *     quarter of it); the primary is the crowned track when it holds a take,
- *     else the lowest populated track;
+ *   - MULTI needs every populated track to have the shortest one's span
+ *     (every Multi track is one loop long, SEG-200);
+ *   - SYNC and BAND need every populated track to be 1/2, 1, 2 or 4 times
+ *     the primary's span (the Looper X's lengths, SEG-200); the primary is
+ *     the crowned track when it holds a take, else the lowest populated
+ *     track;
  *   - SONG and FREE take independent spans as they are.
  * No take is trimmed, repeated, stretched or padded to fit: an unfit set is
  * refused (LE_MODE_GATE_SPANS). Playing loops are stopped first — the
@@ -3065,16 +3108,17 @@ LE_EXPORT int32_t le_engine_set_looper_mode_with_presets(
 
 /* ---- primary track / Sync + Band (B3/B3b, decisions D16/D18) ----
  * Sync: one primary track; every other track's DEFINING recording is
- * auto-quantized (D16) to the nearest of {1/4, 1/2, 1, 2, 4} times the
- * primary's established length — a multiple (1/2/4) plays like today's
- * fixed-multiple tracks; a division (1/4, 1/2) plays a repeating slice of
+ * auto-quantized (D16) to one of {1/2, 1, 2, 4} times the primary's
+ * established length, rounding down unless the take reached 7/8 of the next
+ * (SEG-200) — a multiple (1/2/4) plays like a fixed-multiple track; the
+ * half division plays a repeating slice of
  * ITS OWN (shorter) buffer, phase-locked to the primary's loop top. Band
  * layers the SAME primary/multiple-division machinery, plus non-primary
  * "section" tracks, one sounding at a time, that switch through ordinary
  * Play and Record (#1323). Both are inert until a primary is crowned AND
  * that primary already has an established (single-base-loop) length; until
- * then Sync/Band's non-primary tracks record exactly like Multi (D16
- * fallback). */
+ * then Sync/Band's non-primary tracks start at the press and round up to 1,
+ * 2 or 4 base loops (D16 fallback, SEG-200). */
 
 /* Crowns [channel] the primary track — the explicit timing handoff (D18).
  * Rejects only an out-of-range channel; accepted in every looper mode (the
@@ -3113,7 +3157,7 @@ LE_EXPORT int32_t le_engine_crown_primary(le_engine* engine, int32_t channel);
 /* Sets track [channel]'s One Shot flag (0/1). Rejects only an out-of-range
  * channel; accepted and live in every looper mode (see the class doc
  * above). A SETTING, not content: like
- * a_length_preset_bars and target_multiple, it is untouched by clear /
+ * a_length_preset_bars, it is untouched by clear /
  * undo-to-empty / mode switches — handle_clear's per-track reset
  * (engine_process.c) deliberately does not include it, the same "cleared
  * content starts fresh, configured PREFERENCES survive" split every other
@@ -3501,23 +3545,10 @@ LE_EXPORT int32_t le_engine_audition_state(le_engine* engine,
 LE_EXPORT int32_t le_engine_set_record_start(le_engine* engine, int32_t bars,
     int32_t sound_start, int32_t edit_kind);
 
-/* Fixes track [channel]'s loop length to [multiple] whole base loops (>= 1), or
- * 0 to inherit the global default (le_engine_set_default_multiple). Applies to
- * the next recording; existing content is unchanged. */
-LE_EXPORT int32_t le_engine_set_track_multiple(le_engine* engine,
-                                               int32_t channel,
-                                               int32_t multiple);
-
-/* Sets the global default loop length used by tracks that inherit (target 0):
- * [multiple] whole base loops (>= 1), or 0 to auto-round-up on stop. */
-LE_EXPORT int32_t le_engine_set_default_multiple(le_engine* engine,
-                                                 int32_t multiple);
-
 /* ---- track length presets (A6, D17) ----
- * A per-track preset governing the DEFINING (first/master) recording only —
- * orthogonal to le_engine_set_track_multiple above, which fixes a
- * NON-defining track's length once a master already exists. Implements the
- * Sheeran manual's preset x click-mode matrix (song-mode-spec.md §1):
+ * A per-track preset governing the DEFINING (first/master) recording only;
+ * a later track's length follows the looper mode (le_effective_multiple).
+ * Implements the Sheeran manual's preset x click-mode matrix (song-mode-spec.md §1):
  *   - AUTO (0) + click off: tempo AND bar count are both derived from the
  *     recording (unchanged A1 sync_grid_to_loop path).
  *   - AUTO (0) + click on: bar count only is derived; an already-set tempo is
@@ -4706,16 +4737,17 @@ LE_EXPORT int32_t le_engine_import_anchor(le_engine* engine, int32_t channel,
 
 /* Establishes the master loop at `base_frames` and parks every imported track
  * (EMPTY with a loaded length) STOPPED at its whole-loop multiple
- * (length / base_frames, or length / its imported span; a base/2 or base/4
- * track is that Sync division). Restores exactly `loop_beats` musical beats
+ * (length / base_frames, or length / its imported span; a base/2 track is
+ * the Sync half division). Restores exactly `loop_beats` musical beats
  * (denominator notes; #1168: a sub-bar loop a Divide left keeps its beats)
  * over that span; zero keeps the loop grid-free even when a tempo is known.
  * The caller restores tempo/source/signature before this commit, so a
  * whole-bar loop passes bars * ts_num. Does not infer beats from BPM or
  * change audio length. Requires base_frames > 0 and loop_beats in
  * 0..INT32_MAX/15, and every staged track a whole multiple of base_frames
- * or exactly base/2 or base/4 (LE_ERR_INVALID otherwise, before anything is
- * posted). Free and Song have no shared loop (SEG-108): there the commit
+ * or exactly base/2 (LE_ERR_INVALID otherwise, before anything is posted),
+ * and every such track must fit the mode's span rule against base_frames
+ * (le_engine_set_looper_mode; LE_ERR_MODE_MISMATCH otherwise). Free and Song have no shared loop (SEG-108): there the commit
  * takes base_frames 0 and loop_beats 0 (LE_ERR_INVALID for any other pair),
  * leaves the master dormant and parks every imported track STOPPED on its
  * own clock at its own length, one lap, without span or anchor. Posts one
@@ -5438,7 +5470,7 @@ enum {
   LE_OPERATOR_OP_COARSE,        /* 0..48 (0 is a ratio of 0.5) */
   LE_OPERATOR_OP_FINE,          /* thousandths of the ratio, 0..1000 */
   LE_OPERATOR_OP_FIXED_ON,      /* 0/1 */
-  LE_OPERATOR_OP_FIXED_FREQ,    /* Hz, 1..1000 */
+  LE_OPERATOR_OP_FIXED_FREQ,    /* Hz, 1..2000 */
   LE_OPERATOR_OP_FIXED_MULTI,   /* 0..5: x0, x0.001 .. x10 */
   LE_OPERATOR_OP_VEL_COARSE,    /* %, -100..100 */
   LE_OPERATOR_OP_VEL_COARSE_QUANTIZED, /* 0/1 */

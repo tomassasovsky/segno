@@ -43,6 +43,24 @@ static le_engine* len_engine(void) {
   return e;
 }
 
+/* The fixture in Sync, for tracks longer than the primary: a Multi track is
+ * always one loop. */
+static le_engine* len_engine_sync(void) {
+  le_engine* e = len_engine();
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
+  return e;
+}
+
+/* A later Sync take of `n` frames of `pcm` on [ch], from the primary's next
+ * loop top, snapped by its press. */
+static void len_take_sync(le_engine* e, int32_t ch, const float* pcm, int n) {
+  sync_record_at_loop_top(e, ch);
+  len_run(e, pcm, NULL, n, 64);
+  CHECK(le_engine_record(e, ch) == LE_OK);
+  drain(e);
+}
+
 /* Admits an edit; on LE_OK lets the callback decide and returns its verdict,
  * otherwise the admission refusal. */
 static int32_t len_edit(le_engine* e, int32_t ch, int32_t edit) {
@@ -102,20 +120,20 @@ static void len_expect_image(le_engine* e, int32_t ch, const float* want,
 }
 
 /* Plan section 1.7: positional PCM i + 1 over 8 frames on track 1 under a
- * silent 8-frame master (Multi). Double keeps the playhead and repeats the
- * image; First half keeps the first; a second First half would make a half
- * base in Multi and is refused; Undo and Redo walk the exact images; an
+ * silent 8-frame primary, in Sync (Multi holds one loop, SEG-200). Double
+ * keeps the playhead and repeats the image; First half keeps the first; an
+ * edit of the primary under a dependent is refused; Undo and Redo walk the exact images; an
  * overdub above the edit peels, the edit itself does not; and once track 1
  * is the only content its First half re-clocks the master. */
 static void test_length_worked_example(void) {
   printf("test_length_worked_example\n");
-  le_engine* e = len_engine();
+  le_engine* e = len_engine_sync();
   le_track* t = &e->tracks[1];
   le_snapshot s;
   float pcm[8], out[64], want[64];
   for (int i = 0; i < 8; ++i) pcm[i] = (float)(i + 1);
   len_take(e, 0, NULL, 8);
-  len_take(e, 1, pcm, 8);
+  len_take_sync(e, 1, pcm, 8);
   len_run(e, NULL, out, 5, 64);
   len_expect_out(out, pcm, 5);
 
@@ -149,10 +167,11 @@ static void test_length_worked_example(void) {
   for (int i = 0; i < 16; ++i) want[i] = pcm[i % 8];
   len_expect_out(out, want, 16);
 
-  /* 3. A half base is not a Multi span while track 0 holds content. */
+  /* 3. The crowned primary cannot change length under a dependent, and the
+   * refusal leaves track 1's history as it was. */
   peel_history_image h = peel_history_snapshot(t);
-  CHECK(len_edit(e, 1, LE_LENGTH_FIRST_HALF) == LE_ERR_MODE_MISMATCH);
-  CHECK(len_edit(e, 1, LE_LENGTH_LAST_HALF) == LE_ERR_MODE_MISMATCH);
+  CHECK(len_edit(e, 0, LE_LENGTH_FIRST_HALF) == LE_ERR_MODE_MISMATCH);
+  CHECK(len_edit(e, 0, LE_LENGTH_DOUBLE) == LE_ERR_MODE_MISMATCH);
   peel_expect_unchanged(t, &h);
   CHECK(t->outstanding_count == 0);
 
@@ -208,7 +227,7 @@ static void test_length_worked_example(void) {
   le_engine_destroy(e);
 }
 
-/* Multi, base 4: a k = 2 track keeps its segment through a Double, and a half
+/* Sync, base 4: a k = 2 track keeps its segment through a Double, and a half
  * maps a playhead in the omitted region to the same phase of the kept one. */
 static void test_length_multiple_segments(void) {
   printf("test_length_multiple_segments\n");
@@ -216,9 +235,9 @@ static void test_length_multiple_segments(void) {
   for (int i = 0; i < 8; ++i) pcm[i] = (float)(i + 1);
   for (int edit = LE_LENGTH_FIRST_HALF; edit <= LE_LENGTH_LAST_HALF; ++edit) {
     for (int skip = 2; skip <= 6; skip += 4) {
-      le_engine* e = len_engine();
+      le_engine* e = len_engine_sync();
       len_take(e, 0, NULL, 4);
-      len_take(e, 1, pcm, 8);
+      len_take_sync(e, 1, pcm, 8);
       len_expect(e, 1, 8, 2, 0, 0, 0);
       len_run(e, NULL, out, skip, 64); /* next index: skip (2 or 6) */
       CHECK(len_edit(e, 1, edit) == LE_OK);
@@ -242,10 +261,10 @@ static void test_length_multiple_segments(void) {
     }
   }
   /* Double at index 6 (segment 1): 7, 8, then the 16-frame image runs on. */
-  le_engine* e = len_engine();
+  le_engine* e = len_engine_sync();
   len_take(e, 0, NULL, 4);
   float seq[8] = {1, 2, 3, 4, 5, 6, 7, 8};
-  len_take(e, 1, seq, 8);
+  len_take_sync(e, 1, seq, 8);
   len_run(e, NULL, out, 6, 64);
   CHECK(len_edit(e, 1, LE_LENGTH_DOUBLE) == LE_OK);
   len_expect(e, 1, 16, 4, 0, 1, 0);
@@ -261,7 +280,7 @@ static void test_length_multiple_segments(void) {
   le_engine_destroy(e);
 }
 
-/* Multi, base 4, a k = 4 track: Last half keeps segments 2-3 as k = 2, so a
+/* Sync, base 4, a k = 4 track: Last half keeps segments 2-3 as k = 2, so a
  * playhead in segment 1 or 3 must land in the kept segment at the same phase
  * (the new segment origin, start_iter). And a reversed track keeps its read
  * index through a Double: the origin is re-derived for the new length. */
@@ -271,10 +290,10 @@ static void test_length_segment_and_origin(void) {
   for (int i = 0; i < 16; ++i) pcm[i] = (float)(i + 1);
   for (int next = 5; next <= 13; next += 8) {
     for (int lead = 0; lead < 2; ++lead) {
-      le_engine* e = len_engine();
+      le_engine* e = len_engine_sync();
       len_take(e, 0, NULL, 4);
       len_run(e, NULL, NULL, 4 * lead, 64); /* vary the loop iteration */
-      len_take(e, 1, pcm, 16);
+      len_take_sync(e, 1, pcm, 16);
       len_expect(e, 1, 16, 4, 0, 0, 0);
       le_snapshot s;
       for (int guard = 0; guard < 64; ++guard) {
@@ -297,9 +316,9 @@ static void test_length_segment_and_origin(void) {
   /* A forward Double from k = 1 after an odd or even number of base loops:
    * the copy follows the current segment, with the origin still zero. */
   for (int lead = 0; lead < 2; ++lead) {
-    le_engine* e = len_engine();
+    le_engine* e = len_engine_sync();
     len_take(e, 0, NULL, 4);
-    len_take(e, 1, pcm, 4);
+    len_take_sync(e, 1, pcm, 4);
     len_run(e, NULL, NULL, 4 * lead + 2, 64);
     le_snapshot s;
     le_engine_get_snapshot(e, &s);
@@ -313,9 +332,9 @@ static void test_length_segment_and_origin(void) {
   }
   /* Reversed Double: the next read index is kept, in the first copy. */
   for (int steps = 1; steps <= 7; steps += 2) {
-    le_engine* e = len_engine();
+    le_engine* e = len_engine_sync();
     len_take(e, 0, NULL, 8);
-    len_take(e, 1, pcm, 8);
+    len_take_sync(e, 1, pcm, 8);
     uint64_t rid = 0;
     CHECK(le_engine_toggle_reverse(e, 1, &rid) == LE_OK);
     drain(e);
@@ -339,38 +358,42 @@ static void test_length_segment_and_origin(void) {
 static void test_length_sync_division(void) {
   printf("test_length_sync_division\n");
   float out[64], want[64];
-  const float pattern[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+  float pattern[SB_BASE];
+  for (int i = 0; i < SB_BASE; ++i) pattern[i] = (float)(i + 1);
   for (int edit = LE_LENGTH_FIRST_HALF; edit <= LE_LENGTH_LAST_HALF; ++edit) {
     le_engine* e = len_engine();
     CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
     drain(e);
     sb_make_primary(e, 0.0f);
     sb_arm_and_start(e, 1);
-    process_seq(e, pattern, 8, out);
+    process_seq(e, pattern, SB_BASE, out); /* one primary loop */
     le_engine_record(e, 1);
     drain(e);
-    len_expect(e, 1, 8, 1, 2, 0, 0);
+    len_expect(e, 1, SB_BASE, 1, 0, 0, 0);
     len_run(e, NULL, out, 5, 64);
+    /* A half of one loop is the half division. */
     CHECK(len_edit(e, 1, edit) == LE_OK);
-    len_expect(e, 1, 4, 1, 4, 1, 0);
+    len_expect(e, 1, SB_BASE / 2, 1, 2, 1, 0);
     le_snapshot s;
     le_engine_get_snapshot(e, &s);
     len_run(e, NULL, NULL, (SB_BASE - s.master_position_frames) % SB_BASE, 64);
     len_run(e, NULL, out, 2 * SB_BASE, 64);
-    const int start = edit == LE_LENGTH_LAST_HALF ? 4 : 0;
-    for (int i = 0; i < 2 * SB_BASE; ++i) want[i] = pattern[start + i % 4];
+    const int start = edit == LE_LENGTH_LAST_HALF ? SB_BASE / 2 : 0;
+    for (int i = 0; i < 2 * SB_BASE; ++i) {
+      want[i] = pattern[start + i % (SB_BASE / 2)];
+    }
     len_expect_out(out, want, 2 * SB_BASE);
-    /* 16 / 2 frames would be a division 8: no such Sync span. */
+    /* A quarter is no Sync length (SEG-200). */
     CHECK(len_edit(e, 1, LE_LENGTH_FIRST_HALF) == LE_ERR_MODE_MISMATCH);
-    /* Double the division 4 to a division 2, then to one base loop. */
+    /* Double the half division back to one base loop. */
     CHECK(len_edit(e, 1, LE_LENGTH_DOUBLE) == LE_OK);
-    len_expect(e, 1, 8, 1, 2, 2, 0);
-    CHECK(len_edit(e, 1, LE_LENGTH_DOUBLE) == LE_OK);
-    len_expect(e, 1, 16, 1, 0, 3, 0);
+    len_expect(e, 1, SB_BASE, 1, 0, 2, 0);
     le_engine_get_snapshot(e, &s);
     len_run(e, NULL, NULL, (SB_BASE - s.master_position_frames) % SB_BASE, 64);
     len_run(e, NULL, out, SB_BASE, 64);
-    for (int i = 0; i < SB_BASE; ++i) want[i] = pattern[start + i % 4];
+    for (int i = 0; i < SB_BASE; ++i) {
+      want[i] = pattern[start + i % (SB_BASE / 2)];
+    }
     len_expect_out(out, want, SB_BASE);
     /* The crowned primary with a dependent is refused either way. */
     CHECK(len_edit(e, 0, LE_LENGTH_DOUBLE) == LE_ERR_MODE_MISMATCH);
@@ -633,6 +656,9 @@ static void test_length_callback_refusals(void) {
   float out[64];
   le_engine* e = le_engine_create();
   CHECK(le_engine_configure(e, 48000, 1, 1, 4000) == LE_OK);
+  /* Sync: a Double makes a 2x track, which Multi does not hold (SEG-200). */
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
   le_track* t = &e->tracks[1];
   static float pcm[1000];
   for (int i = 0; i < 1000; ++i) pcm[i] = (float)(i % 50) / 50.0f;
@@ -643,7 +669,7 @@ static void test_length_callback_refusals(void) {
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
   len_run(e, NULL, NULL, (1000 - s.master_position_frames) % 1000, 64);
-  CHECK(le_engine_record(e, 1) == LE_OK);
+  sync_record_at_loop_top(e, 1);
   len_run(e, pcm, NULL, 1000, 64);
   CHECK(le_engine_record(e, 1) == LE_OK);
   drain(e); /* finalized; its trailing seam fold now writes F frames */
@@ -664,7 +690,8 @@ static void test_length_callback_refusals(void) {
   le_engine_destroy(e);
 
   /* A sibling's capture posted just before the edit: control still counts
-   * track 0 as the only content (a re-clock), the callback does not. */
+   * track 0 as the only content (a re-clock), the callback does not, and
+   * refuses a base that would leave the sibling off Multi's one length. */
   e = len_engine();
   t = &e->tracks[0];
   const float base[4] = {1, 2, 3, 4};
@@ -677,7 +704,7 @@ static void test_length_callback_refusals(void) {
   len_settle(e);
   int32_t verdict = 99;
   CHECK(le_engine_read_request_result(e, id, &verdict) == LE_OK);
-  CHECK(verdict == LE_ERR_NOT_READY);
+  CHECK(verdict == LE_ERR_MODE_MISMATCH);
   peel_expect_unchanged(t, &h);
   len_expect(e, 0, 4, 1, 0, 0, 0);
   len_expect_image(e, 0, base, 4);
@@ -829,10 +856,10 @@ static void test_length_lanes_fade_reverse_stopped(void) {
 
   /* Reverse: playing backward at index 12 (the omitted second half), First
    * half continues backward from index 4. */
-  e = len_engine();
+  e = len_engine_sync();
   t = &e->tracks[1];
   len_take(e, 0, NULL, 8);
-  len_take(e, 1, pcm, 16);
+  len_take_sync(e, 1, pcm, 16);
   len_expect(e, 1, 16, 2, 0, 0, 0);
   uint64_t rid = 0;
   CHECK(le_engine_toggle_reverse(e, 1, &rid) == LE_OK);
@@ -855,9 +882,9 @@ static void test_length_lanes_fade_reverse_stopped(void) {
   le_engine_destroy(e);
 
   /* STOPPED: silent before and after, the held position mapped. */
-  e = len_engine();
+  e = len_engine_sync();
   len_take(e, 0, NULL, 8);
-  len_take(e, 1, pcm, 16);
+  len_take_sync(e, 1, pcm, 16);
   len_run(e, NULL, NULL, 13, 64);
   CHECK(le_engine_stop_track(e, 1) == LE_OK);
   drain(e);
@@ -877,11 +904,11 @@ static void test_length_lanes_fade_reverse_stopped(void) {
  * own 326 plus 304/305. */
 static void test_length_perf_fact(void) {
   printf("test_length_perf_fact\n");
-  le_engine* e = len_engine();
+  le_engine* e = len_engine_sync();
   float pcm[8];
   for (int i = 0; i < 8; ++i) pcm[i] = (float)(i + 1);
   len_take(e, 0, NULL, 8);
-  len_take(e, 1, pcm, 8);
+  len_take_sync(e, 1, pcm, 8);
   const char* dir = render_test_dir("length-fact");
   CHECK(perf_arm_dir(e, dir) == LE_OK);
   drain(e);
@@ -942,6 +969,9 @@ static void test_length_seam_race(void) {
   printf("test_length_seam_race\n");
   le_engine* e = le_engine_create();
   CHECK(le_engine_configure(e, 48000, 1, 1, 4000) == LE_OK);
+  /* Sync: a Double makes a 2x track, which Multi does not hold (SEG-200). */
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
   le_track* t = &e->tracks[1];
   static float pcm[1000], folded[1000], doubled[2000];
   for (int i = 0; i < 1000; ++i) pcm[i] = (float)(i % 50) / 50.0f;
@@ -952,7 +982,7 @@ static void test_length_seam_race(void) {
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
   len_run(e, NULL, NULL, (1000 - s.master_position_frames) % 1000, 64);
-  CHECK(le_engine_record(e, 1) == LE_OK);
+  sync_record_at_loop_top(e, 1);
   len_run(e, pcm, NULL, 1000, 64);
   CHECK(le_engine_record(e, 1) == LE_OK);
   drain(e);
@@ -1257,9 +1287,9 @@ static void test_length_session_round_trip(void) {
   printf("test_length_session_round_trip\n");
   float pcm[8], out[64], want[64];
   for (int i = 0; i < 8; ++i) pcm[i] = (float)(i + 1);
-  le_engine* live = len_engine();
+  le_engine* live = len_engine_sync();
   len_take(live, 0, NULL, 8);
-  len_take(live, 1, pcm, 8);
+  len_take_sync(live, 1, pcm, 8);
   CHECK(len_edit(live, 1, LE_LENGTH_DOUBLE) == LE_OK);
   float doubled[16];
   CHECK(le_engine_export_track(live, 1, doubled, 16) == 16);
@@ -1275,7 +1305,7 @@ static void test_length_session_round_trip(void) {
   CHECK(h.starts[0] == 0 && h.starts[1] == 8);
   le_engine_destroy(live);
 
-  le_engine* e = len_engine();
+  le_engine* e = len_engine_sync();
   le_track* t = &e->tracks[1];
   float silence[8] = {0};
   CHECK(le_engine_import_track(e, 0, silence, 8) == LE_OK);
@@ -1313,7 +1343,7 @@ static void test_length_session_round_trip(void) {
    * undone, saved and recalled; its Redo at index 1 continues at index
    * (1 - 3) mod 4 = 2 of the kept half, exactly as the live engine would. */
   const float odd[7] = {1, 2, 3, 4, 5, 6, 7};
-  live = len_engine();
+  live = len_engine_sync();
   len_take(live, 0, odd, 7);
   CHECK(len_edit(live, 0, LE_LENGTH_LAST_HALF) == LE_OK);
   CHECK(le_engine_undo(live, 0) == LE_OK);
@@ -1323,7 +1353,7 @@ static void test_length_session_round_trip(void) {
   CHECK(g.count == 1 && g.undo_count == 0 && g.starts[0] == 3);
   CHECK(g.lens[0] == 7 && g.lens[1] == 4);
   le_engine_destroy(live);
-  e = len_engine();
+  e = len_engine_sync();
   CHECK(len_recall(e, 0, &g) == LE_OK);
   CHECK(le_engine_commit_session(e, 7, 0) == LE_OK);
   len_settle(e);
@@ -1426,16 +1456,17 @@ static void test_length_division_recall(void) {
   le_engine_destroy(e);
 
   /* PR #1244 review L1: a staged length that is neither a whole multiple of
-   * the base nor half or a quarter of it is refused before anything is
-   * posted; it would recall as a division and the mixer would read past its
-   * slot. A quarter and a whole multiple are accepted. */
+   * the base nor half of it is refused before anything is posted; it would
+   * recall as a division and the mixer would read past its slot. SEG-200:
+   * a quarter is refused too, and in Sync a whole multiple must be 1, 2 or
+   * 4 base loops, so 48 (3x) is refused by the mode and 64 (4x) accepted. */
   static const struct { int32_t len; int32_t verdict; } cases[] = {
       {5, LE_ERR_INVALID},  {24, LE_ERR_INVALID}, {12, LE_ERR_INVALID},
-      {4, LE_OK},           {48, LE_OK},
+      {4, LE_ERR_INVALID},  {48, LE_ERR_MODE_MISMATCH}, {64, LE_OK},
   };
   for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); ++c) {
-    e = len_engine();
-    float stem[48] = {0};
+    e = len_engine_sync();
+    float stem[64] = {0};
     CHECK(le_engine_import_track(e, 0, silence, SB_BASE) == LE_OK);
     CHECK(le_engine_import_track(e, 1, stem, cases[c].len) == LE_OK);
     CHECK(le_engine_commit_session(e, SB_BASE, 0) == cases[c].verdict);
@@ -1449,8 +1480,39 @@ static void test_length_division_recall(void) {
   }
 }
 
+/* Multi holds one loop length (SEG-200, the Looper X rule): while another
+ * track holds content, a Double or a Half of a take is refused and its
+ * history is left as it was. Alone, the take re-clocks the rig instead. */
+static void test_length_multi_refuses_other_lengths(void) {
+  printf("test_length_multi_refuses_other_lengths\n");
+  le_engine* e = len_engine();
+  le_track* t = &e->tracks[1];
+  float pcm[8];
+  for (int i = 0; i < 8; ++i) pcm[i] = (float)(i + 1);
+  len_take(e, 0, NULL, 8);
+  len_take(e, 1, pcm, 8);
+  peel_history_image h = peel_history_snapshot(t);
+  CHECK(len_edit(e, 1, LE_LENGTH_DOUBLE) == LE_ERR_MODE_MISMATCH);
+  CHECK(len_edit(e, 1, LE_LENGTH_FIRST_HALF) == LE_ERR_MODE_MISMATCH);
+  CHECK(len_edit(e, 1, LE_LENGTH_LAST_HALF) == LE_ERR_MODE_MISMATCH);
+  peel_expect_unchanged(t, &h);
+  len_expect(e, 1, 8, 1, 0, 0, 0);
+  len_expect_image(e, 1, pcm, 8);
+  /* With track 0 cleared, track 1 is the only content: its Double sets a
+   * new 16-frame loop. */
+  CHECK(le_engine_clear(e, 0) == LE_OK);
+  drain(e);
+  CHECK(len_edit(e, 1, LE_LENGTH_DOUBLE) == LE_OK);
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.master_length_frames == 16);
+  len_expect(e, 1, 16, 1, 0, 1, 0);
+  le_engine_destroy(e);
+}
+
 static void run_length_tests(void) {
   test_length_worked_example();
+  test_length_multi_refuses_other_lengths();
   test_length_multiple_segments();
   test_length_segment_and_origin();
   test_length_sync_division();

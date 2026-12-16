@@ -211,6 +211,25 @@ void main() {
     await shoot(tester, 'presets');
   }, skip: !rendersScreenshots);
 
+  testWidgets('3b Instruments, a Tension instrument', (tester) async {
+    await tester.runAsync(() async {
+      await rig.settings.addAbletonPreset(
+        sound: AbletonSound(
+          device: 'StringStudio',
+          presetName: 'Nylon Pluck',
+          values: {
+            for (final p in rig.instruments.parametersOfDevice('StringStudio'))
+              p.name: p.min,
+          },
+        ),
+        name: 'Nylon Pluck',
+      );
+      await rig.tick();
+    });
+    await pumpInstruments(tester, rig);
+    await shoot(tester, 'tension_instrument');
+  }, skip: !rendersScreenshots);
+
   testWidgets('2 no Ableton presets', (tester) async {
     await tester.runAsync(() => seedPenInstruments(rig));
     await listPresets(tester, const []);

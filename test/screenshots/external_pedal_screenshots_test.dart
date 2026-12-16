@@ -49,6 +49,7 @@ import '../helpers/helpers.dart';
 import '../helpers/mock_click_tempo_settings.dart';
 import '../helpers/mock_decay_playback_settings.dart';
 import '../helpers/test_log.dart';
+import '../instruments/helpers/instruments_rig.dart';
 
 class _MockLooperRepository extends Mock implements LooperRepository;
 
@@ -178,8 +179,6 @@ void main() {
     ).thenReturn(EngineResult.ok);
     when(() => looper.setRecDub(enabled: any(named: 'enabled')))
         .thenReturn(EngineResult.ok);
-    when(() => looper.setDefaultMultiple(multiple: any(named: 'multiple')))
-        .thenReturn(EngineResult.ok);
     when(
       () => looper.setTrackEffectParam(
         channel: any(named: 'channel'),
@@ -225,6 +224,7 @@ void main() {
     OneShotSnapshot? oneShotSnapshot,
     ClickModeSnapshot? clickModeSnapshot,
     RecordStartSnapshot? recordStartSnapshot,
+    InstrumentsRig? instruments,
   }) async {
     settings = SettingsRepository(store: FakeKeyValueStore());
     await settings.restoreRecordTimingCheckpoint((
@@ -312,7 +312,9 @@ void main() {
         recordLength: record,
         recordTiming: timingOwner,
         fade: fade,
+        instruments: instruments?.settings,
       ),
+      instruments: instruments?.instruments,
       tunerSettings: TunerSettings(settings: settings),
     );
     final tracks = TracksCubit(settings: settings);
@@ -504,6 +506,49 @@ void main() {
     await tap(tester, 'expression_destination_track:0');
     await shot(tester, 'expression_controls');
   }, skip: !rendersScreenshots);
+
+  group("an instrument's controls", () {
+    late InstrumentsRig rig;
+
+    setUp(() async {
+      rig = InstrumentsRig();
+      await rig.start();
+      await rig.settings.add(soundId: 'keys', name: 'Electric keys');
+      await rig.settings.add(soundId: 'pad', name: 'Warm pad');
+      final state = looper.state;
+      when(() => looper.state).thenReturn(
+        LooperState(
+          tracks: state.tracks,
+          status: state.status,
+          liveSources: [
+            for (final i in rig.settings.confirmed.instruments)
+              LiveSource.instrument(
+                slot: i.slot,
+                instrument: i.id,
+                name: i.name,
+              ),
+          ],
+        ),
+      );
+    });
+    tearDown(() => rig.dispose());
+
+    screenshotTestWidgets('choosing the instrument', (tester) async {
+      await pump(tester, jack: taught, instruments: rig);
+      await tap(tester, 'expression_add');
+      await tap(tester, 'expression_kind_instruments');
+      await shot(tester, 'expression_instruments');
+    }, skip: !rendersScreenshots);
+
+    screenshotTestWidgets('choosing its control', (tester) async {
+      final pad = rig.settings.confirmed.instruments.last.id;
+      await pump(tester, jack: taught, instruments: rig);
+      await tap(tester, 'expression_add');
+      await tap(tester, 'expression_kind_instruments');
+      await tap(tester, 'expression_destination_instrument:$pad');
+      await shot(tester, 'expression_instrument_controls');
+    }, skip: !rendersScreenshots);
+  });
 
   /// A dual pedal whose first button turns two effects on and off and sets
   /// one parameter.

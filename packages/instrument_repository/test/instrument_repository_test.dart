@@ -257,9 +257,9 @@ void main() {
     test('says which instruments a sustain contributor holds', () async {
       repository.apply(two);
       await pump();
-      repository.notes.sustain('pedal', 'a', on: true);
+      repository.notes.holdSustain('pedal', 'a');
       expect(repository.state.sustained, {'a'});
-      repository.notes.sustain('pedal', 'a', on: false);
+      repository.notes.letGo('pedal');
       expect(repository.state.sustained, isEmpty);
     });
 
@@ -477,6 +477,36 @@ void main() {
     expect(repository.setParamDraft('a', 3, 5), EngineResult.invalid);
     expect(repository.setParamDraft('a', 0, 101), EngineResult.invalid);
     expect(repository.setParamDraft('zz', 0, 1), EngineResult.invalid);
+  });
+
+  test('a parameter a controller moves leaves the audition and the rest of '
+      'the draft alone', () async {
+    repository.apply(two);
+    await pump();
+    InstrumentsWorkingCopy at(List<double> params) =>
+        repository.workingCopy.replace(
+          two
+              .byId('a')!
+              .copyWith(
+                sound: PatchSound(id: 'pad', params: params),
+              ),
+        );
+    repository.setParamDraft('a', 1, 5);
+    expect(repository.applyParams(at([42, 60, 10])), EngineResult.ok);
+    expect(repository.workingCopy.byId('a')!.params, [42, 60, 10]);
+    expect(repository.state.drafts['a'], [42, 5, 10]);
+    expect(engine.simulatedParams(0), [42, 5, 10]);
+    repository.discardDraft('a');
+    expect(engine.simulatedParams(0), [42, 60, 10]);
+
+    repository.listen('a', const PatchSound(id: 'lead', params: [72, 2, 25]));
+    expect(repository.applyParams(at([42, 60, 20])), EngineResult.ok);
+    expect(patches()[0], lead);
+    repository.cancelAudition('a');
+    expect(engine.simulatedParams(0), [42, 60, 20]);
+
+    expect(repository.applyParams(at([42, 60, 101])), EngineResult.invalid);
+    expect(engine.simulatedParams(0), [42, 60, 20]);
   });
 
   test('a refused patch change is retried until accepted', () async {
@@ -887,12 +917,39 @@ void main() {
     test('an epoch drops held notes and latches', () async {
       repository.apply(two);
       await pump();
-      repository.notes.toggleLatch('pad', 'a', const [60]);
+      repository.notes.holdNotes('pad', 'a', const [60]);
       engine
         ..stop()
         ..start(engine.defaultConfig);
       await pump();
-      expect(repository.notes.isLatched('pad'), isFalse);
+      expect(repository.notes.isHeld('pad'), isFalse);
+    });
+
+    test('Cut all sound and a removed instrument end their holds', () async {
+      repository.apply(two);
+      await pump();
+      var changes = 0;
+      final sub = repository.holdChanges.listen((_) => changes++);
+      repository.notes
+        ..holdNotes('pad', 'a', const [60])
+        ..holdSustain('pedal', 'b');
+      await pump();
+      expect(changes, 2);
+      repository.apply(
+        InstrumentsWorkingCopy(
+          instruments: [
+            for (final i in two.instruments)
+              if (i.id != 'a') i,
+          ],
+        ),
+      );
+      expect(repository.notes.isHeld('pad'), isFalse);
+      expect(repository.notes.isHeld('pedal'), isTrue);
+      engine.cutSound();
+      await pump();
+      expect(repository.notes.isHeld('pedal'), isFalse);
+      expect(changes, 4);
+      await sub.cancel();
     });
 
     test('an owed release is retried on the next snapshot', () async {

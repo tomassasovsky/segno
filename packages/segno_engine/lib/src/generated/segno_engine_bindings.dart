@@ -459,16 +459,17 @@ external int le_engine_commands_settled(ffi.Pointer<le_engine> engine);
 
 /// Establishes the master loop at `base_frames` and parks every imported track
 /// (EMPTY with a loaded length) STOPPED at its whole-loop multiple
-/// (length / base_frames, or length / its imported span; a base/2 or base/4
-/// track is that Sync division). Restores exactly `loop_beats` musical beats
+/// (length / base_frames, or length / its imported span; a base/2 track is
+/// the Sync half division). Restores exactly `loop_beats` musical beats
 /// (denominator notes; #1168: a sub-bar loop a Divide left keeps its beats)
 /// over that span; zero keeps the loop grid-free even when a tempo is known.
 /// The caller restores tempo/source/signature before this commit, so a
 /// whole-bar loop passes bars * ts_num. Does not infer beats from BPM or
 /// change audio length. Requires base_frames > 0 and loop_beats in
 /// 0..INT32_MAX/15, and every staged track a whole multiple of base_frames
-/// or exactly base/2 or base/4 (LE_ERR_INVALID otherwise, before anything is
-/// posted). Free and Song have no shared loop (SEG-108): there the commit
+/// or exactly base/2 (LE_ERR_INVALID otherwise, before anything is posted),
+/// and every such track must fit the mode's span rule against base_frames
+/// (le_engine_set_looper_mode; LE_ERR_MODE_MISMATCH otherwise). Free and Song have no shared loop (SEG-108): there the commit
 /// takes base_frames 0 and loop_beats 0 (LE_ERR_INVALID for any other pair),
 /// leaves the master dormant and parks every imported track STOPPED on its
 /// own clock at its own length, one lap, without span or anchor. Posts one
@@ -1906,14 +1907,6 @@ external int le_engine_set_clock_sync(
   int loss_policy,
 );
 
-/// Sets the global default loop length used by tracks that inherit (target 0):
-/// [multiple] whole base loops (>= 1), or 0 to auto-round-up on stop.
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
-external int le_engine_set_default_multiple(
-  ffi.Pointer<le_engine> engine,
-  int multiple,
-);
-
 /// Follow tempo (#1179 Part 4a). With content on a bar grid, a song-tempo
 /// change (le_engine_set_tempo, a tap pair) retimes the shared clock: the
 /// master length becomes the recorded length scaled by recorded / new tempo
@@ -2003,7 +1996,8 @@ external int le_engine_set_input_mask(
 
 /// Sets hardware input [input]'s capture trim (accepted design, slice 3):
 /// a linear gain, default 1, applied to the sample a lane RECORDS from that
-/// input and to nothing else — the monitor path, the input meters, the clip
+/// input and to what the Harmonizer's Auto mode hears its chord in (SEG-85),
+/// and to nothing else — the monitor path, the input meters, the clip
 /// detector, the sound-activated trigger and the tuner all read the
 /// untrimmed raw device input. Clamped to 0..LE_MAX_INPUT_TRIM. Takes effect
 /// on the next block (a direct store, so it works while stopped); reset to 1
@@ -2623,7 +2617,7 @@ external int le_engine_set_monitor_plugin(
 /// Sets track [channel]'s One Shot flag (0/1). Rejects only an out-of-range
 /// channel; accepted and live in every looper mode (see the class doc
 /// above). A SETTING, not content: like
-/// a_length_preset_bars and target_multiple, it is untouched by clear /
+/// a_length_preset_bars, it is untouched by clear /
 /// undo-to-empty / mode switches — handle_clear's per-track reset
 /// (engine_process.c) deliberately does not include it, the same "cleared
 /// content starts fresh, configured PREFERENCES survive" split every other
@@ -3077,16 +3071,6 @@ external int le_engine_set_track_length_presets(
   ffi.Pointer<le_engine> engine,
   ffi.Pointer<ffi.Int32> bars,
   int count,
-);
-
-/// Fixes track [channel]'s loop length to [multiple] whole base loops (>= 1), or
-/// 0 to inherit the global default (le_engine_set_default_multiple). Applies to
-/// the next recording; existing content is unchanged.
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
-external int le_engine_set_track_multiple(
-  ffi.Pointer<le_engine> engine,
-  int channel,
-  int multiple,
 );
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
@@ -8193,14 +8177,20 @@ final class le_snapshot extends ffi.Struct {
 
   /// Added latency (frames) of the highest-latency audible or monitored lane
   /// chain: each chain's enabled effects summed (they run in series), the
-  /// largest chain taken. The octaver family adds LE_PV_LATENCY frames at
+  /// largest chain taken. The octaver adds LE_PV_LATENCY frames at
   /// 48 kHz (engine_fx.h; both PV and PSOLA modes); at any other rate its
   /// kernel runs at 48 kHz between two resamplers, whose filters add to it
   /// (1188 frames at 44.1 kHz, 2568 at 96 kHz). The oversampled waveshapers
   /// (Distortion, Vinyl) add 2 to 4 frames, depending on the rate (#1547).
-  /// The Whammy adds 404 frames at 48 kHz (371 at 44.1 kHz, 806 at 96 kHz),
-  /// its delay at unison, the least it delays; Smart Tune adds 898 at
-  /// 48 kHz (826 at 44.1 kHz, 1787 at 96 kHz). Every other effect adds 0.
+  /// The Degrade adds 7 at 96 kHz, where it runs at 48 kHz between
+  /// half-bands.
+  /// The Whammy, the Dual Octaver and the Studio Pitch Shift add 404 frames
+  /// at 48 kHz (371 at 44.1 kHz, 806 at 96 kHz), their delay at unison, the
+  /// least they delay; Smart Tune adds 898 at 48 kHz (826 at 44.1 kHz, 1787
+  /// at 96 kHz). The Vocal Pitch Shift adds 1536 at 48 kHz (1411 at 44.1 kHz,
+  /// 3072 at 96 kHz), its delay at unison. The Harmonizer adds 815 at 48 kHz
+  /// (748 at 44.1 kHz, 1631 at 96 kHz), counted also with a Voice Delay of
+  /// 18 ms or more, when its lead is on time. Every other effect adds 0.
   /// The Dart layer
   /// divides by sample_rate to show milliseconds and warn a performer
   /// monitoring through such a chain. PURELY informational: this
@@ -9352,8 +9342,8 @@ final class le_track_snapshot extends ffi.Struct {
 
   /// Trailing (B3, D16): 0 = this track's length is an ordinary multiple of
   /// the base loop (see `multiple` above — the common case in every mode,
-  /// including Sync/Band multiples). 2 or 4 = this track is a SYNC DIVISION:
-  /// it plays a repeating 1/2 or 1/4 slice of the primary track's length,
+  /// including Sync/Band multiples). 2 = this track is a SYNC DIVISION:
+  /// it plays a repeating half slice of the primary track's length,
   /// phase-locked to the primary's loop top (`multiple` reads 1, inertly, for
   /// a division track). Only ever nonzero in Sync/Band mode on a non-primary
   /// track. See le_sync_quantize_active (engine_private.h) for how it's set.

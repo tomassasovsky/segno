@@ -422,8 +422,9 @@ enum TrackEffectType {
   /// then a gate keyed on what it passes.
   hpGate(12, 'HP / Gate'),
 
-  /// The Looper X's doubler (#887 part 6): two slowly drifting delayed
-  /// copies of the input, panned apart by the separation.
+  /// The Looper X's doubler (#887 part 6, SEG-130): one copy a side at a
+  /// random delay redrawn every 125 to 187.5 ms, up to the separation's
+  /// longest delay.
   doubler(13, 'Doubler'),
 
   /// The Looper X's chorus (#887 part 6): one triangle-modulated voice per
@@ -489,9 +490,8 @@ enum TrackEffectType {
   /// to 4 s.
   modeDelay(27, 'Mode delay'),
 
-  /// The Looper X's Dual Octaver (#887 part 11) on the octaver's phase
-  /// vocoder: Octave 1 one octave down, or up in high mode, Octave 2 two,
-  /// both from one analysis, mixed equal-power.
+  /// The Looper X's Dual Octaver, matching its output (SEG-207): Octave 1
+  /// one octave down, or up in high mode, Octave 2 two, mixed equal-power.
   dualOctaver(28, 'Dual octaver'),
 
   /// The Looper X's Amp with its cabinets, matched to its output
@@ -510,7 +510,22 @@ enum TrackEffectType {
 
   /// The Looper X's Smart Tune, sample for sample (SEG-132): a voice retuned
   /// to the nearest note of a scale, gliding there at its speed.
-  smartTune(32, 'Smart Tune');
+  smartTune(32, 'Smart Tune'),
+
+  /// The Looper X's Studio Rack Pitch Shift, sample for sample (SEG-135):
+  /// the Whammy's octave voice a side, the shift gliding to its setting, the
+  /// mix equal-power.
+  studioPitch(33, 'Studio pitch shift'),
+
+  /// The Looper X's Vocal Rack Pitch Shift, sample for sample (SEG-208): a
+  /// read head moving along a short line at the shift's rate, splicing whole
+  /// periods of the sound away.
+  vocalPitch(34, 'Vocal pitch shift'),
+
+  /// The Looper X Vocal Tuner Rack's Harmonizer (SEG-85): one or two voices
+  /// sung with the input, in a key or on a chord. It follows the sung note,
+  /// which the Looper X stops doing shortly after the effect loads.
+  harmonizer(35, 'Harmonizer');
 
   new(this.code, this.label);
 
@@ -908,9 +923,8 @@ enum TrackEffectType {
         off: FxParamOff.atMin,
       ),
     ],
-    // Shown as the Looper X shows them; what each percent does is measured
-    // (the doubler and the wah in #1445, the doubler's mix at 0, 50 and
-    // 100 % with the line between chosen), except the chorus's, measured on
+    // Shown as the Looper X shows them. The doubler's and the wah's percents
+    // are the Looper X's own controls (SEG-130); the chorus's are measured on
     // the Guitar Rack's at 0, 25, 50, 75 and 100 % (#891). The Dub Rack's
     // doubler, Ed's chorus and Ed's wah defaults.
     TrackEffectType.doubler => const [
@@ -1385,9 +1399,8 @@ enum TrackEffectType {
         defaultValue: 0,
       ),
     ],
-    // Ed's Rack's Dual Octaver (#891): high mode (off, on), Octave 1's
-    // level (linear, measured at 11 to 100 %, #1731), the mix, Octave 2's
-    // level (linear, measured at 50 and 100 %).
+    // Ed's Rack's Dual Octaver (SEG-207): high mode (off, on), Octave 1's
+    // level, the mix, Octave 2's level, both levels linear.
     TrackEffectType.dualOctaver => const [
       FxParamInfo(
         key: 'oct_high_mode',
@@ -1494,6 +1507,234 @@ enum TrackEffectType {
         key: 'whammy_range',
         unit: FxParamUnit.choice,
         steps: 2,
+        atMin: 0,
+        atMax: 1,
+        defaultValue: 0,
+      ),
+    ],
+    // The Studio Rack's Pitch Shift (SEG-135) and the Vocal Rack's
+    // (SEG-208): the shift, unison by default, and the mix.
+    TrackEffectType.studioPitch || TrackEffectType.vocalPitch => const [
+      FxParamInfo(
+        key: 'shift',
+        unit: FxParamUnit.semitones,
+        steps: 25,
+        atMin: -12,
+        atMax: 12,
+        defaultValue: 0.5,
+      ),
+      FxParamInfo(
+        key: 'mix',
+        unit: FxParamUnit.percent,
+        atMin: 0,
+        atMax: 100,
+        defaultValue: 1,
+      ),
+    ],
+    // The Vocal Tuner Rack's Harmonizer (SEG-85), at the Looper X's ranges
+    // and defaults: the mode, key, scale and stereo, the levels, the
+    // harmonies' equaliser, seven a voice, then where Auto finds its chord.
+    TrackEffectType.harmonizer => const [
+      FxParamInfo(
+        key: 'harm_mode',
+        unit: FxParamUnit.choice,
+        steps: 2,
+        atMin: 0,
+        atMax: 1,
+        defaultValue: 1,
+      ),
+      FxParamInfo(
+        key: 'harm_key',
+        unit: FxParamUnit.choice,
+        steps: 12,
+        atMin: 0,
+        atMax: 1,
+        defaultValue: 0,
+      ),
+      FxParamInfo(
+        key: 'harm_scale',
+        unit: FxParamUnit.choice,
+        steps: 9,
+        atMin: 0,
+        atMax: 1,
+        defaultValue: 0,
+      ),
+      FxParamInfo(
+        key: 'harm_stereo',
+        unit: FxParamUnit.choice,
+        steps: 2,
+        atMin: 0,
+        atMax: 1,
+        defaultValue: 1,
+      ),
+      FxParamInfo(
+        key: 'lead_level',
+        unit: FxParamUnit.db,
+        atMin: -200,
+        atMax: 6,
+        curve: FxParamCurve.cubeDb,
+        defaultValue: 0.7943282,
+      ),
+      FxParamInfo(
+        key: 'harm_level',
+        unit: FxParamUnit.db,
+        atMin: -200,
+        atMax: 6,
+        curve: FxParamCurve.cubeDb,
+        defaultValue: 0.7943282,
+      ),
+      FxParamInfo(
+        key: 'low_gain',
+        unit: FxParamUnit.db,
+        atMin: -12,
+        atMax: 12,
+        defaultValue: 0.5,
+      ),
+      FxParamInfo(
+        key: 'low_freq',
+        unit: FxParamUnit.hz,
+        atMin: 20,
+        atMax: 800,
+        defaultValue: 0.5,
+      ),
+      FxParamInfo(
+        key: 'mid_gain',
+        unit: FxParamUnit.db,
+        atMin: -12,
+        atMax: 12,
+        defaultValue: 0.5,
+      ),
+      FxParamInfo(
+        key: 'mid_freq',
+        unit: FxParamUnit.hz,
+        atMin: 200,
+        atMax: 4000,
+        defaultValue: 0.5,
+      ),
+      FxParamInfo(
+        key: 'high_gain',
+        unit: FxParamUnit.db,
+        atMin: -12,
+        atMax: 12,
+        defaultValue: 0.5,
+      ),
+      FxParamInfo(
+        key: 'high_freq',
+        unit: FxParamUnit.hz,
+        atMin: 1000,
+        atMax: 20000,
+        defaultValue: 0.5,
+      ),
+      FxParamInfo(
+        key: 'voice_1',
+        unit: FxParamUnit.choice,
+        steps: 2,
+        atMin: 0,
+        atMax: 1,
+        defaultValue: 1,
+      ),
+      FxParamInfo(
+        key: 'voice_1_interval',
+        unit: FxParamUnit.choice,
+        steps: 14,
+        atMin: 0,
+        atMax: 1,
+        defaultValue: 3 / 13,
+      ),
+      FxParamInfo(
+        key: 'voice_1_chord_interval',
+        unit: FxParamUnit.choice,
+        steps: 7,
+        atMin: 0,
+        atMax: 1,
+        defaultValue: 1 / 6,
+      ),
+      FxParamInfo(
+        key: 'voice_1_level',
+        unit: FxParamUnit.db,
+        atMin: -60,
+        atMax: 6,
+        defaultValue: 60 / 66,
+      ),
+      FxParamInfo(
+        key: 'voice_1_gender',
+        unit: FxParamUnit.percent,
+        atMin: -50,
+        atMax: 50,
+        defaultValue: 0.5,
+      ),
+      FxParamInfo(
+        key: 'voice_1_pan',
+        unit: FxParamUnit.percent,
+        atMin: -100,
+        atMax: 100,
+        defaultValue: 0.5,
+      ),
+      FxParamInfo(
+        key: 'voice_1_delay',
+        unit: FxParamUnit.choice,
+        steps: 23,
+        atMin: 0,
+        atMax: 1,
+        defaultValue: 0,
+      ),
+      FxParamInfo(
+        key: 'voice_2',
+        unit: FxParamUnit.choice,
+        steps: 2,
+        atMin: 0,
+        atMax: 1,
+        defaultValue: 1,
+      ),
+      FxParamInfo(
+        key: 'voice_2_interval',
+        unit: FxParamUnit.choice,
+        steps: 14,
+        atMin: 0,
+        atMax: 1,
+        defaultValue: 5 / 13,
+      ),
+      FxParamInfo(
+        key: 'voice_2_chord_interval',
+        unit: FxParamUnit.choice,
+        steps: 7,
+        atMin: 0,
+        atMax: 1,
+        defaultValue: 2 / 6,
+      ),
+      FxParamInfo(
+        key: 'voice_2_level',
+        unit: FxParamUnit.db,
+        atMin: -60,
+        atMax: 6,
+        defaultValue: 60 / 66,
+      ),
+      FxParamInfo(
+        key: 'voice_2_gender',
+        unit: FxParamUnit.percent,
+        atMin: -50,
+        atMax: 50,
+        defaultValue: 0.5,
+      ),
+      FxParamInfo(
+        key: 'voice_2_pan',
+        unit: FxParamUnit.percent,
+        atMin: -100,
+        atMax: 100,
+        defaultValue: 0.5,
+      ),
+      FxParamInfo(
+        key: 'voice_2_delay',
+        unit: FxParamUnit.choice,
+        steps: 23,
+        atMin: 0,
+        atMax: 1,
+        defaultValue: 0,
+      ),
+      FxParamInfo(
+        key: 'harm_source',
+        unit: FxParamUnit.choice,
+        steps: 5,
         atMin: 0,
         atMax: 1,
         defaultValue: 0,
@@ -1621,7 +1862,11 @@ enum FxParamCurve {
 
   /// `(v + atMin) / (1 - v)`, at most [FxParamInfo.atMax]: the Looper X's
   /// reverb time display (`LE_FX_CURVE_REVERB_TIME`).
-  reverbTime(3);
+  reverbTime(3),
+
+  /// `atMax + 60 log10(v)`, at least [FxParamInfo.atMin]: the decibels of a
+  /// level that follows the cube of its setting (`LE_FX_CURVE_CUBE_DB`).
+  cubeDb(4);
 
   new(this.code);
 
@@ -1716,6 +1961,8 @@ class FxParamInfo {
       FxParamCurve.reciprocal => 1 / (1 / atMin + (1 / atMax - 1 / atMin) * v),
       FxParamCurve.reverbTime =>
         v >= 1 ? atMax : math.min(atMax, (v + atMin) / (1 - v)),
+      FxParamCurve.cubeDb =>
+        v <= 0 ? atMin : math.max(atMin, atMax + 60 * math.log(v) / math.ln10),
       FxParamCurve.linear => atMin + (atMax - atMin) * v,
     };
   }
@@ -1729,6 +1976,8 @@ class FxParamInfo {
       FxParamCurve.exponential => math.log(x / atMin) / math.log(atMax / atMin),
       FxParamCurve.reciprocal => (1 / x - 1 / atMin) / (1 / atMax - 1 / atMin),
       FxParamCurve.reverbTime => (x - atMin) / (x + 1),
+      FxParamCurve.cubeDb =>
+        x <= atMin ? 0.0 : math.pow(10, (x - atMax) / 60).toDouble(),
       FxParamCurve.linear => (x - atMin) / (atMax - atMin),
     };
     return v.isNaN ? 0.0 : v.clamp(0.0, 1.0);

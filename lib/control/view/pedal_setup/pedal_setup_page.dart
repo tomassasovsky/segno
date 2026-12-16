@@ -155,6 +155,8 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
             control.state.pedalSetupPersistenceUncertain ||
             control.state.pedalSetupUnavailable ||
             control.state.pedalSetupRuntimeUnsaved;
+        // A While held note with a Hold beside it, wherever it is on the map.
+        final conflict = setup.heldPressConflict;
         return PopScope(
           canPop: !_saving,
           child: AbsorbPointer(
@@ -174,6 +176,7 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
                     saving: _saving,
                     saved: _saved,
                     pending: pending,
+                    conflicting: conflict != null,
                     ledsEdited:
                         _context == PedalSetupContext.leds &&
                         setup.leds.isEdited(_ledMode),
@@ -224,7 +227,7 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
                         ),
                       ),
                     ),
-                    if (pending || _saveFailed)
+                    if (pending || _saveFailed || conflict != null)
                       Positioned(
                         left: 0,
                         right: 0,
@@ -240,13 +243,24 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
                               else if (_saveFailed ||
                                   control.state.pedalSetupRuntimeUnsaved)
                                 l10n.pedalSetupSaveFailed,
+                              if (conflict != null)
+                                l10n.pedalHeldPressConflict(
+                                  pedalSwitchLabel(
+                                    l10n,
+                                    conflict.button,
+                                    conflict.bank ?? 0,
+                                  ),
+                                ),
                             ].join('\n'),
                             key: Key(
                               control.state.pedalSetupUnavailable
                                   ? 'pedal_setup_unavailable'
                                   : control.state.pedalSetupPersistenceUncertain
                                   ? 'pedal_setup_save_uncertain'
-                                  : 'pedal_setup_save_failed',
+                                  : _saveFailed ||
+                                        control.state.pedalSetupRuntimeUnsaved
+                                  ? 'pedal_setup_save_failed'
+                                  : 'pedal_setup_held_conflict',
                             ),
                             maxLines: 2,
                             textAlign: TextAlign.center,
@@ -660,33 +674,13 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
   }
 
   Future<void> _editCustom(PedalSetup setup, {required bool hold}) async {
-    final l10n = context.l10n;
     final names = context.read<TracksCubit>().state.names;
     final pair = setup.customFor(_selected, bank: _bank);
-    final chosen = await showPedalChoicePicker<ControlAction?>(
+    final chosen = await showControlActionPicker(
       context,
       title: _pickerTitle(context, hold: hold),
       current: hold ? pair.hold : pair.press,
-      groups: [
-        for (final group in controlActionGroups())
-          PedalChoiceGroup(
-            label: controlActionGroupLabel(l10n, group),
-            id: group.name,
-            choices: [
-              // None leads the first group rather than getting a tab of its
-              // own: the accepted catalogue lists it among the functions, and
-              // a tab holding one button would be a heading over nothing.
-              if (group == controlActionGroups().first)
-                PedalChoice(value: null, id: 'none', label: l10n.actionNone),
-              for (final action in controlActionsIn(group))
-                PedalChoice(
-                  value: action,
-                  id: action.key,
-                  label: controlActionLabel(l10n, names, action),
-                ),
-            ],
-          ),
-      ],
+      trackNames: names,
     );
     if (chosen == null || !mounted) return;
     setState(() {
@@ -708,6 +702,7 @@ class _SetupActions extends StatelessWidget {
     required this.saved,
     required this.pending,
     required this.ledsEdited,
+    required this.conflicting,
     required this.canRestore,
     required this.onResetLeds,
     required this.onClearCustom,
@@ -734,6 +729,9 @@ class _SetupActions extends StatelessWidget {
   /// Whether the shown mode's LED colours differ from the defaults.
   final bool ledsEdited;
 
+  /// Whether a switch holds a pair that cannot be saved.
+  final bool conflicting;
+
   /// Whether Clear custom assignments has something to restore.
   final bool canRestore;
 
@@ -748,7 +746,7 @@ class _SetupActions extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final surface = context.surface;
-    final canSave = (dirty || pending) && !saving;
+    final canSave = (dirty || pending) && !conflicting && !saving;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -872,9 +870,12 @@ class _GestureEditor extends StatelessWidget {
     if (custom) {
       // Custom controls: both gestures, both from the shared catalogue.
       final pair = setup.customFor(selected, bank: bank);
+      final instruments = context.select<ControlCubit, Map<String, String>>(
+        (cubit) => cubit.state.rig.instrumentNames,
+      );
       String label(ControlAction? action) => action == null
           ? controlActionNone(l10n)
-          : controlActionLabel(l10n, names, action);
+          : controlActionLabel(l10n, names, action, instruments: instruments);
       return PedalSetupEditor(
         title: title,
         press: PedalSetupField(

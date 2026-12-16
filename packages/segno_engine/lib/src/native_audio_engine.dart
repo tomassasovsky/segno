@@ -1582,22 +1582,6 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
-  EngineResult setTrackMultiple({required int channel, required int multiple}) {
-    _checkAlive();
-    return EngineResult.fromCode(
-      le_engine_set_track_multiple(_engine, channel, multiple),
-    );
-  }
-
-  @override
-  EngineResult setDefaultMultiple({required int multiple}) {
-    _checkAlive();
-    return EngineResult.fromCode(
-      le_engine_set_default_multiple(_engine, multiple),
-    );
-  }
-
-  @override
   EngineResult setRecDub({required bool enabled}) {
     _checkAlive();
     return EngineResult.fromCode(

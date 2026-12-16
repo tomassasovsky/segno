@@ -339,74 +339,6 @@ typedef struct le_psola_pass {
   double yin_sums[LE_YIN_GROUP]; /* the pass's lags worked out ahead */
 } le_psola_pass;
 
-/* The Dual Octaver's low band (#1467): its sizes (the tuning is in
- * engine_fx.h). The detection window, in samples at the band's decimated
- * rate (3 kHz: 43 ms, two periods of the 60 Hz floor and more). */
-#define LE_OCT_LOW_DWIN 128
-/* The band's ring, samples at the kernel's rate (a power of two): the
- * deepest tap, the centre plus two of the longest period, and more. */
-#define LE_OCT_LOW_RING 4096
-
-/* One of the low band's two voices (Octave 1, Octave 2): a read tap on the
- * band's ring, moving at the voice's ratio, and the tap it is fading from
- * after a jump of one input period (le_low_voice, engine_fx.c). */
-typedef struct le_oct_low_voice {
-  float d;      /* the tap's delay behind the ring head, kernel samples */
-  float d_old;  /* the tap fading out */
-  int32_t fade; /* samples left in the fade (0: none) */
-  int32_t fade_len;
-} le_oct_low_voice;
-
-/* The Dual Octaver's low band for one channel (#1467): the input below the
- * crossover, shifted down in the time domain (le_low_write, le_low_follow
- * and le_low_play, engine_fx.c). A
- * heap block the control thread allocates for a Dual Octaver slot
- * (le_rt_alloc_prefaulted), its ring trailing it, and publishes through
- * le_octaver_state::low; the audio thread owns every field after that. */
-typedef struct le_oct_low {
-  /* The crossover: one 2nd-order Butterworth low-pass section, run twice
-   * (a Linkwitz-Riley low-pass). */
-  float lp[5]; /* b0 b1 b2 a1 a2, as le_biquad_tick takes them */
-  float z[2][2];
-  /* The tap delay the voices centre on: the octaver's latency less the
-   * low-pass's group delay. */
-  float centre;
-  int32_t head; /* the ring index written last */
-  /* Detection: the band decimated by LE_OCT_LOW_DECIM (boxcar) into a ring
-   * of LE_OCT_LOW_DWIN, a YIN pass over a frozen copy every hop, spread
-   * over the ticks by a credit. */
-  int32_t dn;
-  float dacc;
-  int32_t dhead;
-  int32_t busy; /* a pass in flight */
-  int32_t credit;
-  int32_t work; /* the credit a tick adds */
-  /* The input's power and the band's (50 ms one-poles), so a band that
-   * holds no note of its own is not searched. */
-  float e_in;
-  float e_low;
-  le_yin_pass yin;
-  float period; /* kernel samples (0: none heard yet) */
-  float f0;     /* the same as a frequency, Hz (0: none) */
-  float voiced; /* the smoothed confidence */
-  float gate;   /* the band's weight, per sample (0: the vocoder plays it) */
-  float boost;  /* its gain over the crossover's loss at the pitch */
-  float ramp;   /* the voices' level above the band's floor */
-  float level1; /* Octave 1's level, smoothed */
-  float level2; /* Octave 2's level, smoothed */
-  /* The band's weight (gate x boost x ramp) at the vocoder's last four
-   * analysis ticks, newest at hold_at: the voices play it as late as the
-   * vocoder's frames do theirs (le_low_play). */
-  float hold[4];
-  int32_t hold_at;
-  le_oct_low_voice v[2];
-  float dring[LE_OCT_LOW_DWIN];
-  float win[LE_OCT_LOW_DWIN];
-  float dp[LE_OCT_LOW_DWIN / 2 + 1];
-  float ring[LE_OCT_LOW_RING];
-  double yin_sums[LE_YIN_GROUP]; /* the pass's lags worked out ahead */
-} le_oct_low;
-
 /* The OCTAVER's phase-vocoder (and, in part 4, PSOLA) working set for one chain
  * slot on one channel. The three pointers are heap buffers the control thread
  * allocates when the slot becomes OCTAVER (sized by the LE_PV_* constants in
@@ -444,14 +376,10 @@ typedef struct le_octaver_state {
   float sm_shift;
   float sm_tone;
   float sm_mix;
-  float sm_level; /* the wet voice's level (the Dual Octaver's Octave 1 Vol) */
-  /* The equal-power mix's gains, for the sm_mix they were computed at. */
-  float ep_mix, ep_dry, ep_wet;
   int32_t cur_mode; /* 0 = phase vocoder, 1 = PSOLA */
   /* Ticks left in the window after le_fx_entry_reset (LE_PV_LATENCY long)
-   * in which the wet voice has played nothing yet, so the mode (and the
-   * Dual Octaver's shift) follows the settings at once, with no gain dip
-   * (#1482). */
+   * in which the wet voice has played nothing yet, so the mode
+   * follows the settings at once, with no gain dip (#1482). */
   int32_t fresh;
   float xfade;      /* equal-power gain-dip envelope during a mode switch (1 = steady) */
   /* The hop split's frame state (LE_PV_SCRATCH floats, engine_fx.h; PSOLA's
@@ -464,23 +392,9 @@ typedef struct le_octaver_state {
   float frame_ratio;
   int32_t frame_formants_move;
   int32_t analysed;
-  /* The second voice's ratio and both voices' levels, read with the frame
-   * (the phase vocoder's synthesis applies the levels; 0 skips voice 2). */
-  float frame_ratio2;
-  float frame_level1;
-  float frame_level2;
-  /* The Dual Octaver's low band (#1467; NULL for the other kinds), and its
-   * weight and boost read with the frame (le_pv_shift_into; a weight of 0
-   * hands nothing over). Published with release ordering, as fx->line is:
-   * the audio thread may be running the slot as another kind while the
-   * control thread prepares it. */
-  le_oct_low *_Atomic low;
-  float frame_low_w;
-  float frame_low_g;
-  float frame_low_kc; /* the crossover, in bins */
   /* At rates other than 48 kHz the kernel runs at 48 kHz (#1547): the
    * input at the rate and the kernel's output at 48 kHz, each
-   * LE_OCT_RS_RING samples, indexed by their absolute frame (fx_octaver_run;
+   * LE_OCT_RS_RING samples, indexed by their absolute frame (fx_octaver_process;
    * heap, made in fx_octaver_prepare). */
   float* rs_in;
   float* rs_out;
@@ -529,6 +443,11 @@ typedef struct le_fx_tempo {
   double anchor_beat;
   float qpf;
   int32_t num, den;
+  /* The chords the Harmonizer's Auto mode sings on from this frame, one of
+   * each source (engine_chords.h), and where a chain asks for one: NULL in a
+   * render, which sings on the chords it is given. */
+  uint32_t chords;
+  _Atomic uint32_t* chords_asked;
 } le_fx_tempo;
 
 /* The FX clock and musical time of a chain that does not run inside the
@@ -748,6 +667,10 @@ typedef struct le_fx_state {
    * The offline renderers stand in for a live owner and copy its seed. Written once by
    * the control thread before any audio runs; read-only afterwards. */
   int32_t hop_seed;
+  /* This chain owner's own number (le_fx_*_owner_id, engine_fx.h), which
+   * seeds its effects' random draws (le_fx_kind_seed). 0, the calloc'd
+   * default, is also track 0's lane 0. Set and copied as [hop_seed] is. */
+  int32_t owner_id;
   /* The clock an octaver's hop is anchored to (#941): the engine frame
    * (mod 2^32) of the sample being processed, so its heavy ticks fall on
    * absolute frames whatever instant it was reset at. A live owner reads the
@@ -805,7 +728,7 @@ typedef struct le_fx_state {
   int32_t delay_pos[LE_FX_MAX][2];
   float fx_lp[LE_FX_MAX][2];
   le_octaver_state oct[LE_FX_MAX][2];
-  /* The octaver kinds at rates other than 48 kHz (fx_octaver_run, #1547):
+  /* The octaver at rates other than 48 kHz (fx_octaver_process, #1547):
    * whether the slot's kernel is resampled; the kernel tick it is on (its
    * hop keeps to these, as it keeps to the clock at 48 kHz); the last frame
    * it ran (the clock's, or its own count in a state nobody clocks); the
@@ -910,7 +833,7 @@ typedef struct le_fx_state {
    * then that table for good. Published with release; see le_fx_kinds.
    * Last in the struct so nothing before it moves. */
   struct le_fx_kinds *_Atomic kinds;
-  /* The octaver family on a mono pair (#1914): LE_OCT_STEREO runs both
+  /* The octaver on a mono pair (#1914): LE_OCT_STEREO runs both
    * channels; LE_OCT_MONO runs the left alone and copies it to the right,
    * whose state (but for its input ring, kept written) then stands for the
    * left's and is brought up to it (le_oct_leave_mono) before anything else
@@ -1911,8 +1834,9 @@ typedef struct le_track {
                                  * gates (0 on an EMPTY track) — #1164 */
   _Atomic int32_t a_multiple;   /* track length in whole base loops (>= 1) */
   /* Sync division (B3, D16, published): 0 = ordinary (this track's length is
-   * `a_multiple` whole base loops, the ubiquitous case); 2 or 4 = this
-   * track's OWN buffer holds exactly 1/2 or 1/4 of the primary's length and
+   * `a_multiple` whole base loops, the ubiquitous case); 2 = this track's
+   * OWN buffer holds exactly half the primary's length (the only division,
+   * SEG-200) and
    * loops at that own (faster) rate, phase-locked to the primary's loop top
    * (a_multiple reads 1, inertly, alongside a nonzero divisor). Set only by
    * finalize_new_track under le_sync_quantize_active; 0 everywhere else, so
@@ -2000,6 +1924,30 @@ typedef struct le_track {
    * provably fits every live lane buffer (seam_room). */
   int32_t seam_capture;
   int32_t seam_len;
+
+  /* The Sync fold (SEG-200), audio-thread-owned. A Sync take with a primary
+   * gets the length its played duration rounds to, and the part of it the
+   * phase-locked head wrote past that length moves into the length, as a
+   * fixed multiple's write head would have wrapped it. The move runs in
+   * bounded runs per block (le_fold_step), in the order playback and the
+   * dub's write head reach the destinations, and holds a_layer_in_flight
+   * until it is done, so nothing reads or edits the half-moved slot.
+   *   fold_left   destination positions still to visit (0: no fold);
+   *   fold_q      the next destination position, in [0, fold_len);
+   *   fold_len    the take's length L;
+   *   fold_src0   the take's first frame's index (record_start - offset);
+   *   fold_kept   how many of the take's frames L keeps (<= L);
+   *   fold_wrap   the write head's own wrap (a fixed multiple's), 0 for none;
+   *   fold_slot   the live slot it moves within;
+   *   fold_owns_flight  the fold set a_layer_in_flight, not a dub session. */
+  int32_t fold_left;
+  int32_t fold_q;
+  int32_t fold_len;
+  int32_t fold_src0;
+  int32_t fold_kept;
+  int32_t fold_wrap;
+  int32_t fold_slot;
+  int32_t fold_owns_flight;
 
   /* Audio-thread-owned shadow of a_state as of the previous frame that ran
    * mix_tracks_frame, used ONLY to spot the edge out of sounding (slice 3e).
@@ -2539,6 +2487,8 @@ enum {
                              * frames c */
   LE_HEARD_REC_COPY,        /* le_dub_stop_tail's copy: live slot -> shadow
                              * slot2, from a, k frames b, len c */
+  LE_HEARD_REC_MOVE,        /* the Sync fold's run (le_fold_step): slot,
+                             * from a to b, frames c */
 };
 
 typedef struct le_heard_rec {
@@ -2803,6 +2753,9 @@ struct le_engine {
   int32_t inst_dev_rate;
   /* audio thread: the device each slot plays (LE_INST_DEVICE_*) */
   int32_t inst_device[LE_MAX_INSTRUMENTS];
+  /* audio thread: the slots whose inst_device is not LE_INST_DEVICE_NONE, a
+   * bit each, so a MIDI release visits only those */
+  uint32_t inst_device_slots;
   /* audio thread: the start counter every instrument numbers its voices
    * from (le_synth_share_clock, le_drift_share_clock), so the voice budget
    * can find the oldest voice across them */
@@ -3399,6 +3352,10 @@ struct le_engine {
   int32_t launch_order[LE_MAX_TRACKS];
   int32_t launch_count;
   int launch_committing;
+  /* 1 while a start fires after its frame was mixed: a grid-armed fire on the
+   * transport step and the count-in downbeat. Such a take captures from the
+   * NEXT frame, so handle_record stamps its RECORD_START one frame later. */
+  int fire_after_mix;
   uint32_t launch_stopped_mask; /* canceled Play stays stopped during unpark */
   /* One following command drain may cancel only these newly launched actions.
    * An ordinary stopped/playback track has no grace; its older audio survives. */
@@ -3483,13 +3440,6 @@ struct le_engine {
    * cancel only its own arms. */
   int armed_trigger[LE_MAX_TRACKS];
 
-  /* Loop length. The global default (0 auto-rounds up to whole base loops on
-   * stop; K >= 1 fixes K base loops) applies to tracks that inherit. A track's
-   * target_multiple is 0 to inherit the global default, or K >= 1 to fix it.
-   * Control-thread-owned. */
-  int default_multiple;
-  int target_multiple[LE_MAX_TRACKS];
-
   /* When `rec_dub` is set, finalizing a recording with a record (second) press
    * continues into overdub instead of playback (the second-press "rec/dub"
    * mode). A stop still ends in playback/stopped. Independently of this flag, a
@@ -3541,6 +3491,14 @@ struct le_engine {
   le_fx_tempo fx_tempo;
   int32_t fx_tempo_set;
   int32_t fx_tempo_log;
+  /* The chords of the current block (engine_chords.h), which
+   * le_fx_tempo_tick hands the chains; the ones the capture's log holds; and
+   * the sources the chains asked for since the block started. A bounce
+   * starts from a_fx_chords. */
+  uint32_t fx_chords;
+  uint32_t fx_chords_logged;
+  _Atomic uint32_t a_fx_chords;
+  _Atomic uint32_t a_chords_asked;
 
   /* Latency harness (audio-thread-local + published state). The measurement
    * captures the input-magnitude envelope into lat_buf for a fixed window after
@@ -3593,6 +3551,9 @@ struct le_engine {
    * counting ana_wait_frames against a second, for the loop of
    * ana_wait_len frames. a_tempo_settling publishes ana_wait. */
   struct le_analysis* analysis;
+  /* SEG-85: the chords the Harmonizer sings on, made by le_engine_configure;
+   * NULL when they could not be. */
+  struct le_chords* chords;
   int32_t ana_on;
   int32_t ana_track;
   int32_t ana_wait;
@@ -4006,9 +3967,18 @@ static inline int32_t le_track_want_out(le_engine* e, le_track* t) {
   return follows_speed ? len : play;
 }
 
-static inline int32_t le_effective_multiple(const le_engine* e, int32_t ch) {
-  const int32_t ov = e->target_multiple[ch];
-  return ov > 0 ? ov : e->default_multiple;
+/* The fixed multiple a later take records to, 0 for Auto. In Multi every
+ * track is one master loop long (song-mode-spec.md: "locked to the same
+ * length"), so every later take records as an explicit ×1: it finishes by
+ * itself after one loop and its write head wraps at the loop. Every other
+ * mode records Auto: Sync and Band choose the length when the take ends,
+ * Free and Song keep what was played (SEG-200; the Looper X has no
+ * per-track multiple). Shared by the audio thread and the control
+ * thread's pre-arm gate. */
+static inline int32_t le_effective_multiple(const le_engine* e) {
+  const int32_t mode = atomic_load_explicit(
+      (_Atomic int32_t*)&e->a_looper_mode, memory_order_relaxed);
+  return mode == LE_LOOPER_MODE_MULTI ? 1 : 0;
 }
 
 /* Sync/Band quantize gate (B3, D16/D18): whether channel [ch]'s finalize
@@ -4192,9 +4162,11 @@ static inline int le_fx_chan_snapshot(le_fx_chan* chan, int32_t* out_any,
 static inline int le_mode_span_fits(int32_t mode, int32_t base, int32_t len) {
   if (mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG) return 1;
   if (base <= 0 || len <= 0) return 1;
-  if (len >= base) return len % base == 0;
-  if (mode == LE_LOOPER_MODE_MULTI) return 0;
-  return base % len == 0 && (base / len == 2 || base / len == 4);
+  /* Multi: every track is one loop long (SEG-200). */
+  if (mode == LE_LOOPER_MODE_MULTI) return len == base;
+  /* Sync and Band: 1/2, 1, 2 or 4 primary loops, the Looper X's lengths. */
+  return (int64_t)len * 2 == base || len == base ||
+         (int64_t)base * 2 == len || (int64_t)base * 4 == len;
 }
 
 /* Comparisons reject non-finite values without accepting a partial pair. */
@@ -4207,12 +4179,11 @@ static inline int le_restored_tempo_valid(float bpm, int32_t source) {
 /* The track a looper-mode switch measures the other spans against (accepted
  * design, slice 2), from the audio-thread view. The control gate uses the
  * same choice with effective lengths for commands that have not landed yet:
- *   - MULTI: the shortest populated take. Multi records longer takes as whole
- *     multiples of the base (finalize_new_track rounds up), so the base is
- *     the shortest span and every other must be a whole multiple of it.
+ *   - MULTI: the shortest populated take. Every Multi take is one loop
+ *     long (SEG-200), so every other span must equal it.
  *   - SYNC / BAND: the crowned primary when it holds a take, else the lowest
  *     populated track (le_primary_reconcile's own choice); other spans must
- *     be whole multiples of it or the divisions the engine plays (1/2, 1/4).
+ *     be 1/2, 1, 2 or 4 times it (le_mode_span_fits).
  * -1 when nothing is recorded. */
 static inline int32_t le_mode_base_channel(le_engine* e, int32_t mode) {
   if (mode == LE_LOOPER_MODE_MULTI) {

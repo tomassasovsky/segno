@@ -20,16 +20,16 @@ BuiltInEffect _drive(String slotId) => BuiltInEffect(
   params: const [0.3, 0.5, 0.5, 0.5],
 );
 
-/// A Studio Rack Pitch Shift: a rack variant whose shown range is narrower
-/// than its kind's.
-BuiltInEffect _pitch(String slotId) => fxModuleEntry(
-  kFxModules.firstWhere((module) => module.name == 'Pitch shift'),
+/// A Drum Rack Reverb on its sixth ER room of 12, position 9 of the kind's
+/// 16: a rack variant whose shown range is narrower than its kind's.
+BuiltInEffect _reverb(String slotId) => fxModuleEntry(
+  kFxModules.firstWhere((module) => module.name == 'Reverb'),
   const FxPreset(
-    family: 'Studio Rack',
+    family: 'Drum Rack',
     name: 'p',
     id: 'p',
     type: 0,
-    params: {'Pitch': 1, 'Pitch Shift': 0.75, 'Pitch Mix': 1},
+    params: {'Rev ER': 5 / 14},
   ),
 ).copyWith(slotId: slotId);
 
@@ -57,7 +57,7 @@ void main() {
     for (final result in [
       looper.setMonitorEffects(input: 2, effects: [_drive('in-2')]),
       looper.setLaneEffects(channel: 1, lane: 1, effects: [_drive('ln-1')]),
-      looper.setTrackEffects(channel: 0, effects: [_pitch('pitch')]),
+      looper.setTrackEffects(channel: 0, effects: [_reverb('reverb')]),
       looper.setAllTracksEffects(effects: [_drive('all')]),
       looper.setOutputEffects(bus: 1, effects: [_drive('out-1')]),
     ]) {
@@ -128,7 +128,7 @@ void main() {
       ),
       const FxParamTarget(
         address: FxAddress(stage: FxStage.track),
-        slotId: 'pitch',
+        slotId: 'reverb',
         param: 99,
       ),
       ...mixTargets,
@@ -222,17 +222,17 @@ void main() {
   test("the live reads give a parameter in its rack's range, a Mixer value "
       'and the master gain', () {
     final live = LooperRigReads(looper);
-    const shift = FxParamTarget(
+    const room = FxParamTarget(
       address: FxAddress(stage: FxStage.track),
-      slotId: 'pitch',
-      param: 0,
+      slotId: 'reverb',
+      param: 2,
     );
-    expect(live.value(shift), closeTo(0.75, 1e-9));
+    expect(live.value(room), closeTo(5 / 11, 1e-9));
     expect(
       live.value(
         const FxParamTarget(
           address: FxAddress(stage: FxStage.track),
-          slotId: 'pitch',
+          slotId: 'reverb',
           param: 99,
         ),
       ),
@@ -243,8 +243,8 @@ void main() {
     expect(live.value(const TrackVolumeTarget(8)), isNull);
     expect(live.value(const ClickVolumeTarget()), isNull);
     expect(
-      (looper.trackEffects(0).single as BuiltInEffect).params[0],
-      closeTo(0.625, 1e-9),
+      (looper.trackEffects(0).single as BuiltInEffect).params[2],
+      closeTo(9 / 15, 1e-9),
     );
   });
 
@@ -266,7 +266,7 @@ void main() {
     // track and the output.
     expect(
       targets.whereType<FxParamTarget>().map((t) => t.slotId).toSet().toList(),
-      ['in-2', 'ln-1', 'pitch', 'all', 'out-1'],
+      ['in-2', 'ln-1', 'reverb', 'all', 'out-1'],
     );
   });
 }

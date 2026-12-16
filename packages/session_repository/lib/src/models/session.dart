@@ -294,9 +294,9 @@ class SessionTrack {
   /// Track length in whole base loops (`>= 1`); `1` for a Sync division.
   final int multiple;
 
-  /// Captured length in frames: [multiple] × the base length, or base/2 or
-  /// base/4 for a Sync division (#1168). Informational: recall takes each
-  /// image's length from its WAV.
+  /// Captured length in frames: [multiple] × the base length, or base/2 for
+  /// a Sync division (#1168). Informational: recall takes each image's
+  /// length from its WAV.
   final int lengthFrames;
 
   /// Captured Fade coefficient, recalled as a stationary amount.
@@ -985,7 +985,6 @@ class Session {
     this.syncTempo = true,
     this.recDub = false,
     this.autoRecord = false,
-    this.defaultMultiple = 0,
     this.pedalBindings = '',
     this.inputSetup = const SessionInputSetup(),
     this.outputSetup = const SessionOutputSetup(),
@@ -1099,7 +1098,6 @@ class Session {
       syncTempo: json['syncTempo'] as bool,
       recDub: json['recDub'] as bool,
       autoRecord: json['autoRecord'] as bool,
-      defaultMultiple: (json['defaultMultiple'] as num).toInt(),
       pedalBindings: json['pedalBindings'] as String,
       inputSetup: SessionInputSetup.fromJson(
         json['inputSetup'] as Map<String, dynamic>?,
@@ -1135,8 +1133,9 @@ class Session {
   /// the input each lane's take was captured from, and since 19 (#1713)
   /// each layer's heard image, and since 20 (#1197) the instruments, with
   /// lane routes and live monitors on their sources, and since 21 (SEG-109)
-  /// an instrument may play a Live device's sound.
-  static const int formatVersion = 21;
+  /// an instrument may play a Live device's sound, and since 22 (#1197)
+  /// the notes each instrument's buttons play.
+  static const int formatVersion = 22;
 
   /// The manifest filename within a session bundle.
   static const String manifestName = 'session.json';
@@ -1285,9 +1284,6 @@ class Session {
   /// Whether sound starts the recording.
   final bool autoRecord;
 
-  /// Default track length in base loops; zero selects automatic length.
-  final int defaultMultiple;
-
   /// This session's pedal remap as an opaque encoded string; `''` when the
   /// session defines none.
   ///
@@ -1417,7 +1413,6 @@ class Session {
     syncTempo: syncTempo,
     recDub: recDub,
     autoRecord: autoRecord,
-    defaultMultiple: defaultMultiple,
     pedalBindings: pedalBindings,
     inputSetup: inputSetup,
     outputSetup: outputSetup,
@@ -1498,7 +1493,6 @@ class Session {
     'syncTempo': syncTempo,
     'recDub': recDub,
     'autoRecord': autoRecord,
-    'defaultMultiple': defaultMultiple,
     'pedalBindings': pedalBindings,
     if (!inputSetup.isEmpty) 'inputSetup': inputSetup.toJson(),
     if (!outputSetup.isEmpty) 'outputSetup': outputSetup.toJson(),
@@ -1560,7 +1554,6 @@ class Session {
           syncTempo == other.syncTempo &&
           recDub == other.recDub &&
           autoRecord == other.autoRecord &&
-          defaultMultiple == other.defaultMultiple &&
           _mapEquals(
             trackRecordTimingOverrides,
             other.trackRecordTimingOverrides,
@@ -1629,7 +1622,6 @@ class Session {
     syncTempo,
     recDub,
     autoRecord,
-    defaultMultiple,
     _mapHash(trackRecordTimingOverrides),
     _mapHash(trackOverdubDecayOverrides),
     _mapHash(trackOneShotOverrides),

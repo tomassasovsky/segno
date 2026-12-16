@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/common/console_rename_sheet.dart';
 import 'package:segno/common/console_surface.dart';
+import 'package:segno/instruments/cubit/device_editor_state.dart';
 import 'package:segno/instruments/cubit/instruments_cubit.dart';
 import 'package:segno/instruments/model/instrument_feedback.dart';
 import 'package:segno/instruments/view/device_editor_page.dart';
@@ -65,7 +66,9 @@ class InstrumentCard extends StatelessWidget {
               right: pad,
               top: 131,
               height: 80,
-              child: _EditSoundRow(instrumentId: instrument.id, device: device),
+              child: device == driftDevice
+                  ? _EditSoundRow(instrumentId: instrument.id, device: device)
+                  : _DeviceLine(device: device),
             ),
           if (sound != null)
             for (var i = 0; i < parameters.length && i < values.length; i++)
@@ -263,6 +266,25 @@ class _ParameterControl extends StatelessWidget {
       ],
     );
   }
+}
+
+/// What an instrument plays when its device has no editor: the device's
+/// name.
+class _DeviceLine extends StatelessWidget {
+  const new({required this.device});
+
+  final String device;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.centerLeft,
+    child: PanelText(
+      context.l10n.instrumentsAbletonDevice(abletonDeviceName(device)),
+      key: const Key('instruments_device'),
+      size: 24,
+      color: context.surface.panelQuiet,
+    ),
+  );
 }
 
 /// Edit sound: the device's name and the editor's groups; opens the device

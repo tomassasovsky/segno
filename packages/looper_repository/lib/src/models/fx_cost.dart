@@ -45,6 +45,13 @@ const List<({int rate, int period})> kFxCostSettings = [
 /// it measured at a setting the Device page offers (44.1, 48 and 96 kHz,
 /// AudioSetupState.sampleRates), the console did run that block. The kinds
 /// whose work depends on the setting are in [kFxSettingCostNs].
+///
+/// The Harmonizer (SEG-85) is not measured on the console yet. On an M4 Pro
+/// (`bench_fx_cpu --table --only harmonizer,octaver,distortion,vinyl,reverb`,
+/// on a loaded machine, so only the readings that agreed) it costs about
+/// 165 ns a frame at 44.1 and 48 kHz and 140 at 88.2 and 96 kHz. The kinds
+/// the console did measure charge up to 5.5 and 6.8 times their reading
+/// there, which puts it at 910 and 950 at most: it charges the larger.
 const Map<TrackEffectType, int> kFxKindCostNs = {
   TrackEffectType.none: 0,
   TrackEffectType.drive: 35,
@@ -62,10 +69,22 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
   TrackEffectType.compressor: 76,
   TrackEffectType.transient: 73,
   TrackEffectType.hpGate: 122,
-  TrackEffectType.doubler: 52,
+  // SEG-130's Wah, Doubler and Degrade, matched to the Looper X's
+  // captures, each charge its old figure times the new to old ratio of one
+  // instance's p50 increment on an M4 Pro (`bench_fx_cpu --kind`, the
+  // heavier of its chain and moving runs, at 44.1, 48 and 96 kHz), until
+  // the console measures them: the Wah 2.91, the Doubler 1.7, the Degrade 1.5.
+  // At 96 kHz the Degrade runs at 48 kHz between the oversampler's
+  // half-bands and costs as much a frame as at 48 kHz (29 ns).
+  TrackEffectType.doubler: 88,
   TrackEffectType.chorus: 78,
-  TrackEffectType.wah: 60,
-  TrackEffectType.degrade: 103,
+  TrackEffectType.wah: 175,
+  // SEG-208's Vocal pitch shift costs a little less than the Wah on an M4
+  // Pro (`bench_fx_cpu --kind`, the p50 of eight in one chain against the
+  // empty chain at 48 kHz: 20 against 23 us a block), so it charges the
+  // Wah's figure until the console measures it.
+  TrackEffectType.vocalPitch: 175,
+  TrackEffectType.degrade: 155,
   TrackEffectType.lpf: 200,
   // SEG-122's Spring, matched to the Looper X's captures, does about 2.2
   // times the old fit's work (601 against 279 ns a frame on an M4 Pro, one
@@ -86,6 +105,7 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
   TrackEffectType.modeDelay: 171,
   TrackEffectType.mod: 110,
   TrackEffectType.roomVerb: 552,
+  TrackEffectType.harmonizer: 950,
 };
 
 /// What the kinds whose work depends on the setting charge, in nanoseconds
@@ -125,9 +145,20 @@ const Map<TrackEffectType, int> kFxKindCostNs = {
 /// whammy`, its moving run against its chain run) cost 13 ns a frame more,
 /// which its figures carry. The Distortion and the Vinyl run fewer times over
 /// at 88.2 kHz and up (#1547), so they cost less a frame there.
+///
+/// The Studio pitch shift (SEG-135) runs the voices the Whammy has run since
+/// SEG-132 and charges its figures. On an M4 Pro (`bench_fx_cpu --table
+/// --only whammy,studiopitch,octaver`, on a loaded machine) the two cost the
+/// same within the runs' spread, about a third of the octaver's phase
+/// vocoder. The Whammy's figures are its earlier kernel's, on that vocoder,
+/// so both are over-charged until the console measures them. The Dual
+/// Octaver (SEG-207) runs two of those voices a side on one line: 87 ns a
+/// frame there against the Whammy's 72 and the octaver's 189, and it too
+/// still charges its earlier kernel's figures.
 const Map<TrackEffectType, List<int>> kFxSettingCostNs = {
   TrackEffectType.octaver: [1118, 1118, 617, 641, 788, 685, 590, 533],
   TrackEffectType.whammy: [968, 968, 686, 546, 710, 618, 653, 548],
+  TrackEffectType.studioPitch: [968, 968, 686, 546, 710, 618, 653, 548],
   TrackEffectType.dualOctaver: [1286, 1286, 702, 759, 872, 738, 681, 632],
   TrackEffectType.overdrive: [488, 449, 476, 443, 326, 291, 379, 336],
   TrackEffectType.distortion: [322, 257, 322, 249, 244, 197, 307, 206],

@@ -1314,6 +1314,18 @@ class SessionCubit({
           errorMessage: '$error',
         ),
       );
+    } on LooperModeMismatch catch (error) {
+      // The engine refused the commit: the session's lengths break its mode.
+      if (isClosed) return;
+      emit(
+        state.copyWith(
+          status: SessionStatus.failure,
+          failureCount: state.failureCount + 1,
+          failedSessionId: subject,
+          error: SessionError.modeMismatch,
+          errorMessage: '$error',
+        ),
+      );
     } on Object catch (error) {
       if (isClosed) return;
       emit(
@@ -1346,6 +1358,7 @@ class SessionCubit({
     SessionUnconvertible() => SessionError.unconvertible,
     SessionNameCollision() => SessionError.nameCollision,
     SessionCorruptLayers() => SessionError.corruptLayers,
+    SessionModeMismatch() => SessionError.modeMismatch,
     SessionFolderNotEmpty() => SessionError.folderNotEmpty,
   };
 }

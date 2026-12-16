@@ -86,14 +86,15 @@
     "sessionLoadSampleRate": "Tiene otra frecuencia de muestreo",
     "sessionLoadNewer": "Es de un Segno más nuevo: actualiza la aplicación.",
     "sessionLoadUnconvertible": "Esta versión no puede convertirla. Quedó sin cambios.",
+    "sessionLoadModeMismatch": "Sus pistas no encajan en su modo. Quedó sin cambios.",
     "sessionErrorUnsupportedVersion": "No se pudo cargar la sesión: se guardó con una versión más reciente de Segno. Actualiza la aplicación e inténtalo de nuevo.",
     "sessionErrorUnconvertible": "No se pudo cargar la sesión: se guardó con una versión anterior de Segno que esta versión no puede convertir. La sesión quedó sin cambios.",
+    "sessionErrorModeMismatch": "No se pudo cargar la sesión: la duración de sus pistas no encaja con su modo de looper. La sesión quedó sin cambios.",
     "sessionBootRecoveryTitle": "Hay que recuperar los ajustes de la sesión",
     "sessionBootRecoveryBody": "La sesión está detenida",
     "sessionErrorGeneric": "La acción de sesión falló: {details}",
     "engineStoppedBanner": "Motor de audio detenido",
     "audioStartingBanner": "El audio se está iniciando…",
-    "loopMultipleLabel": "×{multiple}",
     "trackStateEmpty": "vacío",
     "trackStateRecording": "grabando",
     "trackStateOverdubbing": "sobregrabando",
@@ -478,6 +479,22 @@
     "paramTailEr": "Cola/ER",
     "paramDensity": "Densidad",
     "effectSmartTune": "Smart Tune",
+    "effectStudioPitch": "Cambio de tono de estudio",
+    "effectVocalPitch": "Cambio de tono vocal",
+    "effectHarmonizer": "Armonizador",
+    "paramChordSource": "Acordes de",
+    "paramKey": "Tonalidad",
+    "paramScale": "Escala",
+    "paramStereo": "Estéreo",
+    "paramLeadLevel": "Voz principal",
+    "paramHarmonyLevel": "Armonías",
+    "paramVoice": "Voz {n}",
+    "paramVoiceInterval": "Voz {n}: intervalo",
+    "paramVoiceChordInterval": "Voz {n}: acorde",
+    "paramVoiceLevel": "Voz {n}: nivel",
+    "paramVoiceGender": "Voz {n}: género",
+    "paramVoicePan": "Voz {n}: panorama",
+    "paramVoiceDelay": "Voz {n}: retardo",
     "fxModuleAmbience": "Ambiente",
     "fxModuleAmp": "Amplificador",
     "fxModuleChorus": "Chorus",
@@ -543,13 +560,6 @@
         "placeholders": {
             "deviceName": {
                 "type": "String"
-            }
-        }
-    },
-    "@loopMultipleLabel": {
-        "placeholders": {
-            "multiple": {
-                "type": "int"
             }
         }
     },
@@ -1862,6 +1872,28 @@
     "a11yStageElapsed": "Transcurrido desde la primera grabación, {time}",
     "a11yStageLoopMode": "Modo de loop {mode}",
     "a11yStageTempo": "{bpm} pulsos por minuto, {signature}",
+    "stageFooterCountInOff": "Sin cuenta",
+    "stageFooterCountInBars": "Cuenta {bars, plural, =1{1 compás} other{{bars} compases}}",
+    "@stageFooterCountInBars": {
+        "placeholders": {
+            "bars": {
+                "type": "int"
+            }
+        }
+    },
+    "stageFooterClick": "Clic: {mode}",
+    "@stageFooterClick": {
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "stageTempoPanelLabel": "Tempo, cuenta y clic",
+    "stageTempoHeading": "Tempo",
+    "stageTempoSlower": "1 BPM más lento",
+    "stageTempoFaster": "1 BPM más rápido",
+    "stageTempoAllSettings": "Todos los ajustes de loop",
     "stageQueueRecord": "Grabar",
     "stageQueueOverdub": "Overdub",
     "stageQueueLoopStart": "Inicio del loop",
@@ -1952,8 +1984,6 @@
     "loopLengthNotApplied": "No se aplicó. Duración actual: {current}. Prueba otro número de compases.",
     "loopLengthCapacityNotApplied": "No se aplicó: este ajuste supera la duración máxima del loop. Aumenta el límite en Ajustes, Dispositivo, o elige menos compases. Duración actual: {current}.",
     "loopLengthNoteBars": "{bars, plural, one{Termina tras 1 compás y reproduce.} other{Termina tras {bars} compases y reproduce.}}",
-    "loopDefaultMultipleLabel": "Pistas siguientes",
-    "loopDefaultMultipleNote": "Múltiplos del primer loop. Auto redondea a loops completos.",
     "loopTimingLabel": "Momento de grabación",
     "loopTimingNoteImmediately": "Grabar y overdub responden al pulsar.",
     "loopTimingNoteLoopStart": "Grabar y overdub esperan al próximo inicio del loop. El primer loop sigue a Iniciar grabación.",
@@ -2310,6 +2340,12 @@
     "actionGroupFx": "Pedales de FX",
     "actionGroupBacking": "Acompañamiento",
     "actionGroupSessions": "Sesiones",
+    "actionGroupInstruments": "Instrumentos",
+    "actionSustain": "Sostenido",
+    "actionWhileHeld": "Mientras se mantiene",
+    "actionLatch": "Alternar",
+    "pedalHeldPressConflict": "{control}: Mientras se mantiene necesita Mantener en Ninguna.",
+    "midiHeldActionConflict": "Mientras se mantiene necesita una Nota o CC momentánea, con Al pulsar.",
     "pedalSetupTitle": "Pedales",
     "pedalSetupCrumb": "AJUSTES / Pedales",
     "pedalSetupContextTracks": "Controles de pista",
@@ -3055,6 +3091,11 @@
     "instrumentsUseComputerKeys": "Tocar desde el teclado de la computadora",
     "instrumentsPedals": "Pedales y controles",
     "instrumentsPedalsDetail": "Asigná notas, sostenido o controles de sonido",
+    "instrumentsButtonNotes": "Notas que tocan los botones",
+    "instrumentsNoAssignments": "Todavía no hay asignaciones.",
+    "instrumentsPedalsHint": "Elegí este instrumento en el selector compartido. Las notas y el sostenido ofrecen Mientras se mantiene o Alternar.",
+    "instrumentsUseNotes": "Usar notas",
+    "instrumentsBuiltInPedals": "Pedales integrados",
     "instrumentsLiveSound": "Sonido en vivo",
     "instrumentsHearLive": "Escuchar en vivo",
     "instrumentsLevel": "Nivel",
@@ -3115,6 +3156,8 @@
     "instrumentsLearnNotes": "Aprender notas",
     "instrumentsPlayNotesNow": "Toca las notas ahora",
     "instrumentsNoteNumber": "Número de nota MIDI",
+    "instrumentsStepDown": "Disminuir",
+    "instrumentsStepUp": "Aumentar",
     "instrumentsAddNote": "Agregar nota",
     "instrumentsNotesToPlay": "Notas a tocar · elige una o más",
     "instrumentsViewRange": "Ver {low}–{high}",
@@ -3132,12 +3175,14 @@
     "instrumentsAbletonPresetCount": "{count, plural, =1{1 preset} other{{count} presets}}",
     "instrumentsAbletonOtherPresets": "Otros presets",
     "instrumentsAbletonDeviceNotSupported": "Este dispositivo todavía no es compatible",
+    "instrumentsAbletonPartNotSupported": "Este preset usa un filtro que Segno no tiene",
+    "instrumentsAbletonDevice": "Dispositivo de Ableton · {device}",
     "instrumentsAbletonPresetUnreadable": "No se pudo leer este preset",
     "instrumentsAbletonPlaceInternal": "Interno",
     "instrumentsAbletonPlaceUsb": "USB · {label}",
     "instrumentsAbletonEmptyTitle": "No se encontraron presets de Ableton",
     "instrumentsAbletonEmptyWhere": "Pon presets de dispositivos de Live (archivos .adv) en la carpeta presets de Interno, o en una memoria USB y conéctala. Segno busca en todas las carpetas de la memoria.",
-    "instrumentsAbletonEmptyDevices": "Los presets de Drift ya suenan. Los presets de otros dispositivos aparecen en la lista, marcados como todavía no compatibles.",
+    "instrumentsAbletonEmptyDevices": "Los presets de Analog, Collision, Drift, Electric, Meld, Operator y Tension suenan. Los presets de otros dispositivos aparecen en la lista, marcados como todavía no compatibles.",
     "instrumentsAbletonLookAgain": "Buscar de nuevo",
     "instrumentsEditSound": "Editar sonido",
     "instrumentsEditSoundDetail": "{device} · {groups}",

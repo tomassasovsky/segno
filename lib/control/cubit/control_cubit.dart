@@ -5,6 +5,7 @@ import 'dart:developer' as dev;
 import 'package:bloc/bloc.dart';
 import 'package:controller_repository/controller_repository.dart';
 import 'package:equatable/equatable.dart';
+import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:pedal_repository/pedal_repository.dart';
@@ -120,6 +121,18 @@ final class _RigInputs extends Equatable {
   static List<Object?> _shape(List<TrackEffect> entries) => [
     for (final entry in entries) entry.shape,
   ];
+}
+
+/// What an instrument action holds under in the note dispatcher: the control
+/// it is assigned to, and the action, since one control can carry several.
+final class _HeldAction extends Equatable {
+  const new(this.control, this.action);
+
+  final Object control;
+  final InstrumentAction action;
+
+  @override
+  List<Object?> get props => [control, action];
 }
 
 final class _ExternalFeedbackBatch {
@@ -312,6 +325,7 @@ class ControlCubit({
   required final SessionControls _sessions,
   ControllerRepository? controller,
   MidiDeviceRepository? midiDevices,
+  final InstrumentRepository? _instruments,
   final Duration Function()? _midiClock,
   final Duration _learnTimeout = const Duration(seconds: 15),
   final PerformanceChains Function() _currentChains = _noChains,
@@ -350,6 +364,9 @@ class ControlCubit({
   /// a build or test with no MIDI seam simply never receives external
   /// control.
   ///
+  /// [_instruments] plays the instrument actions (#1197) and says what its
+  /// buttons play; without it they are refused and not offered.
+  ///
   /// [_takeLocked] suppresses Rec / overdub / perf-arm while the power-off
   /// route is up, so a take cannot start behind the dialog. [_inputLocked]
   /// holds continuous writes (expression sweeps, External values, MIDI
@@ -383,6 +400,21 @@ class ControlCubit({
     _rigSubs = [
       _looper.monitorChanges.listen((_) => _refreshRig()),
       _looper.rigReplaced.listen((_) => _refreshRig()),
+      // An instrument added, renamed or removed, its button notes or its
+      // sound. A parameter moving is none of these.
+      ?_instruments?.states
+          .map(
+            (instruments) => [
+              for (final i in instruments.workingCopy.instruments)
+                (i.id, i.name, i.buttonNotes.join(','), i.soundId),
+            ].join(),
+          )
+          .distinct()
+          .listen((_) => _refreshRig()),
+      // A latch lights its switch, whoever ended it.
+      ?_instruments?.holdChanges.listen((_) {
+        if (!isClosed) _pushProjected();
+      }),
     ];
     _eventsSub = _pedal.events.listen(_handleEvent);
     _statusSub = _pedal.statusChanges.listen(_onLinkStatus);
@@ -512,6 +544,7 @@ class ControlCubit({
   final _expressionRaw = <PedalCtrlJack, int>{};
   PedalCtrlJack? _externalCalibrating;
   int? _externalSession;
+  late int _instrumentSession = _looper.sessionRevision;
   Object? _externalCalibrationOwner;
 
   /// Suspends the measured source synchronously. Capture remains read-only;
@@ -553,6 +586,7 @@ class ControlCubit({
   }
 
   void _retireExternal(PedalCtrlInput input, {bool sessionChanged = false}) {
+    _letGoHeld(input);
     if (!sessionChanged && !_externalRetiring.add(input)) return;
     final trigger = _externalTrigger(input);
     final pending =
@@ -680,7 +714,10 @@ class ControlCubit({
     if (setup.hardware == ExternalSwitchHardware.latching) {
       // Establish the first physical state without replaying a held latch.
       if (previous == null) return;
-      _fireExternal(input, setup, setup.change, on: closed);
+      // Open is this hardware's release, so a While held action ends there.
+      final released = !closed && soundsWhileHeld(setup.change);
+      if (released) _letGoHeld(input);
+      _fireExternal(input, setup, released ? null : setup.change, on: closed);
       return;
     }
     if (closed) {
@@ -735,6 +772,8 @@ class ControlCubit({
       }
     } else {
       _externalGestures[input]?.release();
+      // After the gesture: its release may have run the press.
+      _letGoHeld(input);
       final held = _externalHeldSetups.remove(input);
       if (held != null) {
         _queueExternalControls(input, held, held: false, restoring: true);
@@ -762,7 +801,9 @@ class ControlCubit({
     final channels = action == null
         ? const <int>[]
         : List<int>.unmodifiable(_channelsForAction(action));
-    final result = action == null ? true : _runAction(action, channels);
+    final result = action == null
+        ? true
+        : _runAction(action, channels, control: input);
     void finish({required bool accepted}) {
       if (!accepted ||
           _closing ||
@@ -2910,6 +2951,7 @@ class ControlCubit({
     _bindingGestures[button]?.cancel();
     _pressedButtons.remove(button);
     _customActiveKeys.remove(button);
+    _letGoButton(button);
     _pushProjected();
   }
 
@@ -2933,6 +2975,8 @@ class ControlCubit({
           PedalButton.track3 ||
           PedalButton.track4:
         _fireCustomAction(button, hold: hold);
+        // This activation is a whole press, with no release to follow.
+        _letGoButton(button);
     }
   }
 
@@ -3242,6 +3286,7 @@ class ControlCubit({
           _bindingGestures[button]?.release();
         }
         _customActiveKeys.remove(button);
+        _letGoButton(button);
         // Unconditional: a momentary is keyed to the button, so this finds
         // the held one (if any) whatever else that button's release did.
         _releaseBinding(button);
@@ -3447,7 +3492,7 @@ class ControlCubit({
     final setup = state.pedalSetup;
     final token = Object();
     _customDispatchTokens[button] = token;
-    final admitted = _runAction(action, channels);
+    final admitted = _runAction(action, channels, control: key);
     if (admitted is Future<bool>) {
       unawaited(
         admitted.then((accepted) {
@@ -3528,10 +3573,20 @@ class ControlCubit({
   /// 3). Actions with a notice of their own keep it and add none: Fade,
   /// Reverse and Peel report from any mode, and a refused performance arm has
   /// its own toast.
-  FutureOr<bool> _runAction(ControlAction action, List<int> channels) {
+  ///
+  /// [control] is what it was assigned to, the key an instrument action
+  /// holds under: a Custom switch's [PedalBindingKey], a CTRL switch's
+  /// [PedalCtrlInput], or a MIDI mapping's id.
+  FutureOr<bool> _runAction(
+    ControlAction action,
+    List<int> channels, {
+    required Object control,
+  }) {
     final session = _looper.sessionRevision;
     final noticed = _noticeMark(action);
-    final result = _runAssigned(action, channels);
+    final result = action is InstrumentAction
+        ? _playInstrument(action, control)
+        : _runAssigned(action, channels);
     if (_hasOwnRefusalNotice(action)) return result;
     // One cause, one notice: a refusal the looper or a guard already
     // announced (a needed recording input, a reversed track, an owed mix,
@@ -3622,7 +3677,7 @@ class ControlCubit({
 
   FutureOr<bool> _runAssigned(ControlAction action, List<int> channels) {
     switch (action) {
-      case UnavailableAction():
+      case UnavailableAction() || InstrumentAction():
         return false;
       case ModeAction(:final mode):
         _enterPedalMode(mode);
@@ -3677,6 +3732,69 @@ class ControlCubit({
           accepted = result || accepted;
         }
         return accepted;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Instruments (#1197)
+  // ---------------------------------------------------------------------------
+
+  /// Runs [action] from [control]: While held starts here and ends with the
+  /// control's release ([_letGoHeld]), Latch turns over on each press.
+  bool _playInstrument(InstrumentAction action, Object control) {
+    final notes = _instruments?.notes;
+    if (notes == null) return false;
+    final hold = _HeldAction(control, action);
+    final latched = action.hold == InstrumentHold.latch && notes.isHeld(hold);
+    notes.letGo(hold);
+    if (latched) return true;
+    return switch (action) {
+      InstrumentNoteAction(:final instrument, notes: final played) =>
+        notes.holdNotes(hold, instrument, played),
+      InstrumentSustainAction(:final instrument) => notes.holdSustain(
+        hold,
+        instrument,
+      ),
+    };
+  }
+
+  void _letGoInstruments(bool Function(_HeldAction hold) test) => _instruments
+      ?.notes
+      .letGoWhere((key, _) => key is _HeldAction && test(key));
+
+  /// [control] was released or went away: its While held notes and sustain
+  /// end. Its latches stay until its next press or its assignment goes.
+  void _letGoHeld(Object control) => _letGoInstruments(
+    (hold) => hold.control == control && soundsWhileHeld(hold.action),
+  );
+
+  /// [_letGoHeld] for a Custom switch, in whichever bank it was pressed.
+  void _letGoButton(PedalButton button) => _letGoInstruments(
+    (hold) =>
+        soundsWhileHeld(hold.action) &&
+        switch (hold.control) {
+          PedalBindingKey(button: final pressed) => pressed == button,
+          _ => false,
+        },
+  );
+
+  /// Whether the assignment that started [hold] is still there.
+  bool _stillAssigned(_HeldAction hold) {
+    switch (hold.control) {
+      case final PedalBindingKey key:
+        final pair = state.pedalSetup.custom[key];
+        return pair?.press == hold.action || pair?.hold == hold.action;
+      case final PedalCtrlInput input:
+        final setup = state.pedalSetup.external.switchFor(input);
+        return setup != null && setup.activeActions.contains(hold.action);
+      case final mapping:
+        return state.midiControlEnabled &&
+            state.midiMappings.mappings.any(
+              (row) =>
+                  row.id == mapping &&
+                  row.enabled &&
+                  row.controls.any((c) => c.key == hold.action.key),
+            );
     }
   }
 
@@ -4676,6 +4794,11 @@ class ControlCubit({
   // ---------------------------------------------------------------------------
 
   void _onLooperState(LooperState looperState) {
+    if (_instrumentSession != _looper.sessionRevision) {
+      // Another session's rig: nothing the last one's controls held stays.
+      _instrumentSession = _looper.sessionRevision;
+      _letGoInstruments((_) => true);
+    }
     final ownedLifetimes = _owned.lifetimes;
     if (_ownedLifetimes != ownedLifetimes) {
       final changes = _owned.lifetimeChanges(_ownedLifetimes);
@@ -4715,7 +4838,8 @@ class ControlCubit({
   /// at what it holds now, so adding the mapping invents no sound change, or
   /// points [replacing] at it instead, and hands the result to [onAdded].
   /// Nothing happens when [target] holds no value now. An owned value is
-  /// read from [owned], the read models the page shows.
+  /// read from [owned], the read models the page shows, and an instrument's
+  /// parameter, which no page holds, from its owner.
   void addExternalParameter(
     ExternalControls controls,
     ControlValueTarget target, {
@@ -4724,9 +4848,11 @@ class ControlCubit({
     ControlValueTarget? replacing,
   }) {
     if (isClosed) return;
-    final now = target is OwnedValueTarget
-        ? owned.read(target)
-        : _live.value(target);
+    final now = switch (target) {
+      InstrumentParamTarget() => _owned.read(target),
+      OwnedValueTarget() => owned.read(target),
+      _ => _live.value(target),
+    };
     if (now == null) return;
     onAdded(
       replacing != null
@@ -4741,7 +4867,7 @@ class ControlCubit({
   /// changed.
   void _refreshRig() {
     if (isClosed) return;
-    final rig = readControlRig(_looper);
+    final rig = readControlRig(_looper, instruments: _instruments);
     if (rig != state.rig) super.emit(state.copyWith(rig: rig));
   }
 
@@ -4754,6 +4880,7 @@ class ControlCubit({
     _retireAllExternal();
     _externalContacts.clear();
     _pressedButtons.clear();
+    PedalButton.values.forEach(_letGoButton);
     _clearHeld = false;
     _clearPressToken = null;
     _invalidateGestures();
@@ -4853,6 +4980,15 @@ class ControlCubit({
       bank: PedalBindingKey.isBankKeyed(button) ? bank : null,
     );
     final pair = state.pedalSetup.customFor(button, bank: bank);
+    final notes = _instruments?.notes;
+    if (notes != null &&
+        [pair.press, pair.hold].any(
+          (action) =>
+              action is InstrumentAction &&
+              notes.isHeld(_HeldAction(key, action)),
+        )) {
+      return true;
+    }
     final last = _customLastActions[key];
     final completed =
         last != null && (last.action == pair.press || last.action == pair.hold);
@@ -4921,6 +5057,8 @@ class ControlCubit({
       CommandAction(command: ControlCommand.recordPerformance) =>
         _performanceArmed,
       CommandAction(command: ControlCommand.recordPlay) => contact,
+      // Lit while it sounds, which [_customFunctionFor] has read already.
+      InstrumentAction() => false,
       _ => contact,
     };
   }
@@ -4980,6 +5118,8 @@ class ControlCubit({
         !identical(state.globalBindings, this.state.globalBindings) ||
         !identical(state.sessionBindings, this.state.sessionBindings);
     super.emit(state);
+    // A changed or removed assignment ends what it was holding.
+    _letGoInstruments((hold) => !_stillAssigned(hold));
     // A session save captures the bindings in force as they are now.
     if (bindingsChanged) _sessions.setBindingsInForce(state.bindings.encode());
     // What the controls can turn on is what the effects budget reserves room
@@ -4997,6 +5137,7 @@ class ControlCubit({
   void retireInput() {
     if (_inputRetired) return;
     _inputRetired = true;
+    _letGoInstruments((_) => true);
     _invalidateGestures();
     _retireAllExternal();
     _retireMidi();

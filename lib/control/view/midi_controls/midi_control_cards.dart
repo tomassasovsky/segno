@@ -18,6 +18,7 @@ class MidiControlCard {
     required this.label,
     required this.available,
     this.disabledReason,
+    this.conflict,
     this.activation = false,
   });
 
@@ -33,6 +34,9 @@ class MidiControlCard {
 
   /// Temporary owner lock on an otherwise valid saved target.
   final String? disabledReason;
+
+  /// Why the mapping cannot be saved with this control as it is, or `null`.
+  final String? conflict;
 
   /// Whether this control switches an effect rather than sweeping a value.
   final bool activation;
@@ -297,6 +301,15 @@ class _Card extends StatelessWidget {
             ),
             const SizedBox(height: 8),
           ],
+          if (card.conflict case final conflict?)
+            Semantics(
+              liveRegion: true,
+              child: AppText(
+                conflict,
+                key: Key('midi_control_conflict_$key'),
+                style: TextStyle(color: surface.warning, fontSize: 18),
+              ),
+            ),
           const SizedBox(height: 18),
           switch (control) {
             MidiParameterControl(:final low, :final high)

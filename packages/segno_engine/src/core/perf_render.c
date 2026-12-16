@@ -1345,7 +1345,8 @@ static int le_pr_find_lock(const le_pr_log_entry* log, int log_count,
 
 /* This channel's latest LE_PLOG_RECORD_START at or before `end_frame` — the
  * frame its finalized take actually began capturing (engine_process.c logs
- * it at the exact press/trigger frame). Falls back to `end_frame` itself
+ * the first frame the take captures: the press or sound frame, or the frame
+ * after a grid or count-in fire). Falls back to `end_frame` itself
  * when none is logged (a defensive degenerate: zero-length take epoch). */
 static uint64_t le_pr_find_record_start(const le_pr_log_entry* log,
                                         int log_count, int32_t channel,
@@ -2409,9 +2410,7 @@ static int le_pr_arm_slot(le_fx_state* fx, int s, int32_t type,
   const int ok = le_pr_reset_slot(fx, s, type, sample_rate);
   if (type == LE_FX_PUMPER) le_fx_pumper_seed_settled(fx, s, params, sample_rate);
   if (le_fx_type_hops(type)) {
-    float q[LE_FX_PARAMS];
-    le_fx_octaver_settings(type, params, q);
-    le_fx_octaver_seed_settled(fx, s, q);
+    le_fx_octaver_seed_settled(fx, s, params);
   }
   return ok;
 }
@@ -2538,6 +2537,8 @@ static void le_pr_tempo_init(le_fx_tempo* t, const le_pr_manifest* m) {
   t->qpf = (float)((double)120.0f / 60.0 / (double)sr * 4.0 / 4.0);
   t->num = 4;
   t->den = 4;
+  t->chords = 0;
+  t->chords_asked = NULL;
 }
 
 /* Moves [t] to a logged anchor at the frame whose FX clock is [clock]. */
@@ -2551,6 +2552,8 @@ static void le_pr_tempo_at_zero(le_fx_tempo* t, const le_pr_manifest* m,
   for (int i = 0; i < log_count && log[i].frame == 0; ++i) {
     if (log[i].cmd.code == LE_PLOG_FX_TEMPO) {
       le_pr_tempo_apply(t, &log[i].cmd, m->perf_arm_fx_clock);
+    } else if (log[i].cmd.code == LE_PLOG_FX_CHORDS) {
+      t->chords = (uint32_t)log[i].cmd.arg_i;
     }
   }
 }
@@ -2699,6 +2702,7 @@ static le_pr_wet_run* le_pr_wet_open(const le_pr_manifest* m,
    * approximated, like every arm-time slot here (an empty delay ring, a cold
    * reverb). */
   fx->hop_seed = le_fx_lane_hop_seed(channel, lane);
+  fx->owner_id = le_fx_lane_owner_id(channel, lane);
   /* ...and its FX clock at capture frame 0 (#941), so arm-time resets
    * anchor octaver hops where the live chain did. */
   fx->clock = m->perf_arm_fx_clock;
@@ -2920,6 +2924,9 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
         case LE_PLOG_FX_TEMPO:
           le_pr_tempo_apply(&w->tempo, cmd, fx->clock);
           break;
+        case LE_PLOG_FX_CHORDS:
+          w->tempo.chords = (uint32_t)cmd->arg_i;
+          break;
         case LE_PLOG_HEARD_SOURCE:
           if (cmd->lanei.channel == channel && cmd->lanei.lane == lane) {
             w->heard_src = cmd->lanei.value;
@@ -3114,6 +3121,7 @@ static le_pr_master_run* le_pr_master_open(const le_pr_manifest* m,
   /* The captured output bus's hop-stagger seed (#915), and the reset each
    * arm-time slot got when its type landed (see le_pr_wet_open). */
   fx->hop_seed = le_fx_output_hop_seed(m->arm_capture_bus);
+  fx->owner_id = le_fx_output_owner_id(m->arm_capture_bus);
   fx->clock = m->perf_arm_fx_clock; /* see le_pr_wet_open */
   fx->clocked = 1;
   le_pr_tempo_init(&run->tempo, m);
@@ -3155,6 +3163,8 @@ static void le_pr_master_render(le_pr_master_run* run, const le_pr_manifest* m,
       const le_log_command* cmd = &log[run->at++].cmd;
       if (cmd->code == LE_PLOG_FX_TEMPO)
         le_pr_tempo_apply(&run->tempo, cmd, fx->clock);
+      else if (cmd->code == LE_PLOG_FX_CHORDS)
+        run->tempo.chords = (uint32_t)cmd->arg_i;
       else if (cmd->code == LE_CMD_SET_OUTPUT_LEVEL && cmd->lanef.channel == m->arm_capture_bus)
         run->level = cmd->lanef.value;
       else if (cmd->code == LE_CMD_SET_OUTPUT_MUTE && cmd->lanef.channel == m->arm_capture_bus)

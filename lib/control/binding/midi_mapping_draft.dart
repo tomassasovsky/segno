@@ -1,5 +1,6 @@
 import 'package:controller_repository/controller_repository.dart';
 import 'package:equatable/equatable.dart';
+import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 
 /// The MIDI mapping editor's unsaved edit.
@@ -63,6 +64,20 @@ class MidiMappingDraft extends Equatable {
 
   /// Whether any control is an action.
   bool get drivesActions => controls.any((c) => c is MidiActionControl);
+
+  /// Whether [control] is a While held action this control cannot hold: it
+  /// needs a Note or CC that sends a press and a release, set to Momentary,
+  /// and to start on the press. Unknown until Learn has heard a control.
+  bool heldConflict(MidiControl control) {
+    final learned = source;
+    return learned != null &&
+        control is MidiActionControl &&
+        soundsWhileHeld(ControlAction.tryParse(control.key)) &&
+        (isProgram ||
+            learned.protocol != MidiProtocol.standard ||
+            behavior != MidiBehavior.momentary ||
+            control.trigger != MidiEdge.press);
+  }
 
   /// Whether the learned control is a Program Change.
   bool get isProgram => source?.kind == ControllerSourceKind.midiProgram;
@@ -217,6 +232,7 @@ class MidiMappingDraft extends Equatable {
     final learned = source;
     if (learned == null) return null;
     if (MidiMapping.problemFor(learned, behavior, controls) != null ||
+        controls.any(heldConflict) ||
         {for (final control in controls) control.key}.length !=
             controls.length) {
       return null;

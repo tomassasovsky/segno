@@ -215,9 +215,10 @@ old store.
 ### The session file
 
 `Session.pedalBindings` is removed (O1). `Session.formatVersion` goes from
-20 to 21, and the new step in `session_migration.dart` deletes the key.
-(Format 20 is SEG-57's instruments, merged on 2026-12-09.) The session format has its own
-version chain with one step per bump and a test that checks the chain is
+22 to 23, and the new step in `session_migration.dart` deletes the key.
+(Master is at format 22 at `613519d54`. If another change takes 23 before
+Part 3 merges, Part 3 takes the next free number.) The session format has
+its own version chain with one step per bump and a test that checks the chain is
 complete, so this step is that format's normal mechanism and not a
 compatibility layer in the app. `SessionControls` loses `bindingsInForce`
 and `setBindingsInForce`; it keeps `releaseHeld` and `commands`.
@@ -741,6 +742,13 @@ not 19 to 20; the method that replaces `loadBindings` is named; and the
 lists of who uses `PedalBindingKey.unbindable` and `BindingScope` are
 complete.
 
+Rechecked on 2026-12-15 against master at `613519d54`, after the
+instruments work (SEG-57, SEG-109) merged. Nothing new uses the binding
+types this plan removes. Three facts changed: the session format is now 22,
+so the step is 22 to 23; the instrument controls dialog links to the
+External pedals page; and the External pedals page refuses a While held
+Press with a Hold beside it. The last two are in Part 2.
+
 ## Parts
 
 One stack of five parts. Each merges on its own and leaves an app that
@@ -827,6 +835,13 @@ Tests:
 - The page's draft now owns `external`. One Save.
 - The budget refusal at Save stays as it is (`fxBindOverBudget`), shown in
   the message place.
+- The refusal of a While held Press with a Hold beside it stays for a jack's
+  switch (`ExternalPedalSetup.heldPressConflict`,
+  `pedalHeldPressConflict`): the message shows in the message place and Save
+  stays off, as the page already does for a built-in pedal.
+- `instrument_controls_dialog.dart` loses its External pedals button
+  (`instruments_open_external`). Its built-in pedals button opens the Pedals
+  page, which now holds both jacks.
 - Removed: `ExternalPedalPage`, its route and navigator method, the
   External pedals button, `ExternalControlsEditor`, and `ExternalPedalArt`'s
   switch selection.
@@ -873,7 +888,7 @@ This part does not depend on Parts 1 and 2. It comes before Part 5 so that
 Part 5 does not leave a session field that nothing reads.
 
 - A session stops carrying its own pedal map. `Session.pedalBindings` is
-  removed; format 21 and its step; `SessionControls` loses
+  removed; format 23 and its step; `SessionControls` loses
   `bindingsInForce` and `setBindingsInForce`, and `loadBindings` becomes
   `sessionLoaded()`; `SessionRepository`'s save functions and
   `SessionCubit` lose the argument.
@@ -890,9 +905,9 @@ Part 5 does not leave a session field that nothing reads.
 Tests:
 
 - `packages/session_repository/test/`: `session_migration_test.dart` (a
-  `v21_*` fixture and its generator are added as the current-schema
-  fixture, and `v20_instruments` joins `v19_heard` as a file that must
-  migrate; the assertions on `session.pedalBindings` go; a version 20 file
+  `v23_*` fixture and its generator are added as the current-schema
+  fixture, and `v22_button_notes` joins the older fixtures as a file that
+  must migrate; the assertions on `session.pedalBindings` go; a version 22 file
   with a non-empty `pedalBindings` loads and its map is not applied),
   `session_controls_test.dart`, `session_fingerprint_test.dart`,
   `session_repository_test.dart`, `session_test.dart`.

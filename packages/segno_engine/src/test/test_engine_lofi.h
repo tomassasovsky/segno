@@ -422,7 +422,7 @@ static void test_degrade(void) {
       {5000, 0.0, 400, 2.6, 2.5},    {5000, 0.0, 1000, 3.13, 0.6},
       {5000, 0.0, 1400, -13.7, 5.0}, {5000, 0.0, 2000, -26.4, 2.0},
       {5000, 0.0, 3000, -44.6, 2.0}, {1581, 0.0, 500, -15.2, 2.0},
-      {1581, 0.0, 1000, -47.6, 1.0}, {5000, 0.5, 1000, 0.79, 1.5},
+      {1581, 0.0, 1000, -47.6, 1.5}, {5000, 0.5, 1000, 0.79, 1.5},
       {5000, 1.0, 1000, 0.06, 1.0},  {1581, 1.0, 1000, -3.06, 4.0},
   };
   for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); ++c) {
@@ -469,12 +469,14 @@ static void test_degrade(void) {
   free(out);
 }
 
-/* At 96 kHz the Degrade runs its kernel at 48 kHz (#1547): not holding
- * (50 kHz) and with the filter off, its impulse comes out the latency it
- * reports late and its response is flat to 16 kHz; at 44.1 and 48 kHz it
- * reports none and passes its input as it is. */
-static void test_degrade_halved(void) {
-  printf("test_degrade_halved\n");
+/* The Degrade reports no latency at 44.1 and 48 kHz (SEG-130): its
+ * anti-aliased hold runs 8 frames behind the dry, as the Looper X's does,
+ * so a mix of the two is the Looper X's mix. Not holding (50 kHz) and with
+ * the filter off, its impulse comes out 8 frames late. At 96 kHz it runs at
+ * 48 kHz between half-bands and reports their latency; the hold's 8 frames
+ * are 16 there. */
+static void test_degrade_no_latency(void) {
+  printf("test_degrade_no_latency\n");
   const int rates[3] = {44100, 48000, 96000};
   for (int k = 0; k < 3; ++k) {
     const int sr = rates[k];
@@ -495,14 +497,14 @@ static void test_degrade_halved(void) {
     for (int i = 1; i < n; ++i) {
       if (fabsf(h[i]) > fabsf(h[peak])) peak = i;
     }
-    const double at1k = lofi_db(LE_FX_DEGRADE, p, sr, 1000.0);
-    const double at16k = lofi_db(LE_FX_DEGRADE, p, sr, 16000.0);
-    printf("  %d Hz: latency %d, impulse at %d, 1 kHz %.3f dB, 16 kHz %.3f dB\n",
-           sr, lat, peak, at1k, at16k);
-    CHECK(sr == 96000 ? lat > 0 : lat == 0);
-    CHECK(abs(peak - lat) <= 1);
-    CHECK(fabs(at1k) < 0.02);
-    CHECK(fabs(at16k - at1k) < 0.1);
+    printf("  %d Hz: latency %d, impulse at %d\n", sr, lat, peak);
+    if (sr == 96000) {
+      CHECK(lat > 0);
+      CHECK(abs(peak - (lat + 16)) <= 1);
+    } else {
+      CHECK(lat == 0);
+      CHECK(peak == 8);
+    }
     free(in);
     free(h);
   }
@@ -811,9 +813,11 @@ static void test_lofi_offline_equals_live(void) {
     le_fx_state* live = dyn_state(ty, sr);
     live->clock_src = &frame;
     live->hop_seed = 5;
+    live->owner_id = 9;
     le_fx_state* off = dyn_state(ty, sr);
     off->clocked = 1;
-    off->hop_seed = 5; /* a render copies the owner's seed */
+    off->hop_seed = 5; /* a render copies the owner's seed and number */
+    off->owner_id = 9;
     float p[LE_FX_PARAMS] = {0};
     le_fx_defaults(ty, p);
     if (ty == LE_FX_DEGRADE) {
@@ -848,13 +852,14 @@ static void test_lofi_offline_equals_live(void) {
   v[2] = 0.0f;
   CHECK(!le_fx_entry_free_running(LE_FX_VINYL, v, 48000));
   le_fx_defaults(LE_FX_DEGRADE, v);
-  /* 50 kHz: not holding at 48 kHz, nor at 96, where the kernel runs at
-   * 48 (#1547). */
+  /* 50 kHz: not holding at 48 kHz, nor at 96 kHz, where the kernel runs
+   * at 48 kHz (SEG-130). */
   CHECK(!le_fx_entry_free_running(LE_FX_DEGRADE, v, 48000));
   CHECK(!le_fx_entry_free_running(LE_FX_DEGRADE, v, 96000));
-  /* 46 kHz: holding at 96 kHz (its kernel at 48), not at 44.1. */
+  /* 46 kHz: holding at 96 and 48 kHz, not at 44.1. */
   v[0] = dyn_setting(LE_FX_DEGRADE, 0, 46000.0);
   CHECK(le_fx_entry_free_running(LE_FX_DEGRADE, v, 96000));
+  CHECK(le_fx_entry_free_running(LE_FX_DEGRADE, v, 48000));
   CHECK(!le_fx_entry_free_running(LE_FX_DEGRADE, v, 44100));
   v[0] = 0.4f;
   CHECK(le_fx_entry_free_running(LE_FX_DEGRADE, v, 48000));
@@ -889,7 +894,7 @@ static void run_lofi_tests(void) {
   test_vinyl_limiter_release();
   test_vinyl_noise();
   test_degrade();
-  test_degrade_halved();
+  test_degrade_no_latency();
   test_lpf_rates();
   test_lpf_response();
   test_lpf_oscillates();

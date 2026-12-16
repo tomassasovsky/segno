@@ -71,6 +71,10 @@ const double _kControlGap = 39;
 /// of them.
 const int _kColumnControls = 7;
 
+/// The most columns the panel has: a kind with more controls than three hold
+/// (the Harmonizer) gets taller columns, not an editor wider than a screen.
+const int _kColumns = 3;
+
 /// The plugin kinds: every built-in type but none, by engine code.
 List<TrackEffectType> get vst3Kinds => [
   for (final type in TrackEffectType.values)
@@ -165,9 +169,9 @@ class Vst3Face {
   FxStompFaceKind get kind => kFxStompSpecs[look]!.face;
 
   /// The panel in columns: one, or as many as keep each to
-  /// [_kColumnControls], filled evenly in order.
+  /// [_kColumnControls] up to [_kColumns], filled evenly in order.
   List<List<Vst3PanelItem>> get columns {
-    final count = (panel.length / _kColumnControls).ceil();
+    final count = math.min(_kColumns, (panel.length / _kColumnControls).ceil());
     final per = (panel.length / count).ceil();
     return [
       for (var i = 0; i < panel.length; i += per)
