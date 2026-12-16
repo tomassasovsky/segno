@@ -2296,12 +2296,22 @@ typedef struct le_bounce_bundle {
    * collect files as history. track_select_slot never hands it, or
    * target.slot, out while the bundle is in flight. */
   int32_t out_slot;
+  int32_t receipt; /* control-written at post: the index in e->receipts */
   /* Callback-written when the install waited for a tail: the state the
    * track had before the Bounce stopped it, which Undo restores. */
   int32_t parked;
   int32_t parked_state;
   _Atomic int32_t a_result; /* 1 while pending, then LE_OK / LE_ERR_NOT_READY */
 } le_bounce_bundle;
+
+/* Whether [b] is posted and the callback has neither installed nor refused it
+ * (control thread). a_commands_published cannot answer this: it passes the
+ * Bounce's command in the block that dequeues it, while the install may wait
+ * there for a tail (le_track.bounce_parked). */
+static inline int le_bounce_pending(le_bounce_bundle* b) {
+  return b != NULL &&
+         atomic_load_explicit(&b->a_result, memory_order_acquire) == 1;
+}
 
 /* `len` is the take's recorded length and `span` the song frames it plays over
  * (le_track_play_span): base0 and offset count in the span, so a take that
@@ -3494,7 +3504,10 @@ struct le_engine {
    * RECORDS (le_capture_viz_tap) and mapped onto the finished loop when the
    * take closes (le_capture_viz_settle). cap_viz_width is the frames each
    * bucket covers: the target's 512th toward a known end, else
-   * LE_CAP_VIZ_WIDTH0, doubling as a free take outgrows the buckets.
+   * LE_CAP_VIZ_WIDTH0, or the loop's 512th over a master, doubling as the
+   * take outgrows the buckets. cap_viz_origin is where the take's first frame
+   * draws, in frames from the first bucket: 0 for a defining take, its place
+   * in the loop over a master (SEG-202).
    * cap_viz_seen is the captured frames already drawn, cap_viz_target the
    * target the take started with, cap_viz_on 1 while a take is drawn.
    * Audio thread only; a_cap_viz_filled publishes the buckets drawn so far
@@ -3503,6 +3516,7 @@ struct le_engine {
   double cap_viz_width[LE_MAX_TRACKS];
   int32_t cap_viz_seen[LE_MAX_TRACKS];
   int32_t cap_viz_target[LE_MAX_TRACKS];
+  int32_t cap_viz_origin[LE_MAX_TRACKS];
   _Atomic int32_t a_cap_viz_filled[LE_MAX_TRACKS];
   /* Audio-thread scratch: each track's read index for the frame most recently
    * mixed (seg_base + trk_pos — multiples, divisions and Free/Song clocks all

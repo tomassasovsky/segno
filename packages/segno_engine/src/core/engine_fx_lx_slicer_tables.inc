@@ -1,9 +1,7 @@
 /* The Slicer's tables, the Looper X's (SEG-123). Patterns in
  * the rack's list order; per pattern, for each step of the cycle (8 steps, or
  * 6 for a triplet step), the step it plays (its source) and whether it plays
- * backwards, and its gain over two cycles. The engine offers the first 17
- * patterns, up to <<<<; the three AABB fades follow. Included by
- * engine_fx_lx_slicer.c. */
+ * backwards, and its gain over two cycles. Included by engine_fx_lx_slicer.c. */
 
 /* Beats a cycle at each step position over 2 (1/4, 1/8, 1/16, 1/32, 1/64). */
 static const float LE_LX_SLICE_CYCLE[6] = {4.0f, 2.0f, 1.0f, 0.5f, 0.25f, 0.0f};

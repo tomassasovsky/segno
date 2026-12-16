@@ -120,10 +120,10 @@ void main() {
       final select = tester.widget<LoopSelect<int>>(
         find.byType(LoopSelect<int>),
       );
-      expect(select.items, hasLength(12));
+      expect(select.items, hasLength(15));
       expect(select.value, 5);
       select.onSelected(0); // the rack's first room
-      expect(reported.single, closeTo(4 / 15, 1e-9));
+      expect(reported.single, closeTo(4 / 18, 1e-9));
     });
 
     testWidgets('a double tap writes the shown default once, after a drag '

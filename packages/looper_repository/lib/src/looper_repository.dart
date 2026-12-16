@@ -257,15 +257,23 @@ class LooperRepository {
   /// A take over a running master loop reads the loop's position: the
   /// engine writes it at the master's phase (its write head is the master
   /// position plus whole laps), so a take begun mid-loop shows where the
-  /// loop is rather than counting from its press. Free and Song keep no
+  /// loop is rather than counting from its press. With no target (Sync,
+  /// Band) it can run past one loop: it is then its place in 2, 4 or 8 loops,
+  /// the span its waveform has (SEG-202). Free and Song keep no
   /// master, so their takes, and a first take defining the loop, read the
   /// share of the take's target, `0` with none (#1936).
   static double _progressOf(TrackSnapshot track, EngineSnapshot s) {
     if (track.state == engine.TrackState.recording) {
-      final loop = s.masterLengthFrames;
-      return loop > 0
-          ? (track.positionFrames % loop) / loop
-          : _captureOf(track).progress;
+      if (s.masterLengthFrames <= 0) return _captureOf(track).progress;
+      if (track.captureTargetFrames > 0) {
+        final target = track.captureTargetFrames;
+        return (track.positionFrames % target) / target;
+      }
+      var span = s.masterLengthFrames;
+      while (track.positionFrames >= span) {
+        span *= 2;
+      }
+      return track.positionFrames / span;
     }
     return track.lengthFrames > 0
         ? (track.positionFrames / track.lengthFrames).clamp(0.0, 1.0)
@@ -7172,7 +7180,7 @@ class LooperRepository {
   /// - never while the track stands still (its last shape is kept).
   ///
   /// While a take records, the buckets hold the take so far (#1936): all of
-  /// them toward a target, else only the ones drawn.
+  /// them toward a target or over a master, else only the ones drawn.
   ///
   /// The native tap and playhead both span this track's entire loop, including
   /// multiples, divisions and independent Free/Song clocks.
@@ -7217,8 +7225,9 @@ class LooperRepository {
   }
 
   /// A recording take's shape (#1936): toward a target, every bucket (the
-  /// target's span, filled from the left); without one, the buckets drawn so
-  /// far, which a painter spreads across the row as the take grows.
+  /// target's span); over a master too, where each frame is at its place in
+  /// the loop (SEG-202); else the buckets drawn so far, which a painter
+  /// spreads across the row as the take grows.
   Float32List _takeShape(int channel, _WaveformRead entry) {
     final capture = playhead.capture(channel);
     if (capture.targetFrames > 0) return entry.samples;
@@ -7483,23 +7492,25 @@ class LooperRepository {
     if (param < 0 || param >= fx.type.params.length) {
       return EngineResult.invalid;
     }
-    final params = List<double>.of(fx.params)..[param] = value;
+    final writes = fxEntryWrites(fx, param, value);
     if (_intendRunning) {
-      final result = _engine.setLaneFxParam(
-        channel: channel,
-        lane: lane,
-        index: index,
-        param: param,
-        value: value,
-      );
-      if (!result.isOk) return result.toRepo;
+      for (final MapEntry(key: param, :value) in writes.entries) {
+        final result = _engine.setLaneFxParam(
+          channel: channel,
+          lane: lane,
+          index: index,
+          param: param,
+          value: value,
+        );
+        if (!result.isOk) return result.toRepo;
+      }
     }
     // Replace the stored list with a fresh instance rather than mutating it in
     // place: `_project` puts this list into the emitted `LooperState` by
     // reference, so an in-place edit would also mutate the last-emitted state,
     // and the poll's `next == _last` check would then suppress the update.
     _laneEffects[(channel, lane)] = List<TrackEffect>.of(effects)
-      ..[index] = fx.copyWith(params: params);
+      ..[index] = fxEntryWithSettings(fx, writes);
     _reproject();
     return EngineResult.ok;
   }
@@ -8057,19 +8068,21 @@ class LooperRepository {
     if (param < 0 || param >= fx.type.params.length) {
       return EngineResult.invalid;
     }
-    final params = List<double>.of(fx.params)..[param] = value;
+    final writes = fxEntryWrites(fx, param, value);
     if (_intendRunning) {
-      final result = _engine.setTrackFxParam(
-        channel: channel,
-        index: index,
-        param: param,
-        value: value,
-      );
-      if (!result.isOk) return result.toRepo;
+      for (final MapEntry(key: param, :value) in writes.entries) {
+        final result = _engine.setTrackFxParam(
+          channel: channel,
+          index: index,
+          param: param,
+          value: value,
+        );
+        if (!result.isOk) return result.toRepo;
+      }
     }
     // A fresh list instance, not an in-place edit — see [setLaneEffectParam].
     _trackEffects[channel] = List<TrackEffect>.of(effects)
-      ..[index] = fx.copyWith(params: params);
+      ..[index] = fxEntryWithSettings(fx, writes);
     _reproject();
     return EngineResult.ok;
   }
@@ -8132,18 +8145,20 @@ class LooperRepository {
     if (param < 0 || param >= fx.type.params.length) {
       return EngineResult.invalid;
     }
+    final writes = fxEntryWrites(fx, param, value);
     if (_intendRunning) {
-      final result = _engine.setOutputFxParam(
-        bus: bus,
-        index: index,
-        param: param,
-        value: value,
-      );
-      if (!result.isOk) return result.toRepo;
+      for (final MapEntry(key: param, :value) in writes.entries) {
+        final result = _engine.setOutputFxParam(
+          bus: bus,
+          index: index,
+          param: param,
+          value: value,
+        );
+        if (!result.isOk) return result.toRepo;
+      }
     }
-    final params = List<double>.of(fx.params)..[param] = value;
     _outputEffects[bus] = List<TrackEffect>.of(effects)
-      ..[index] = fx.copyWith(params: params);
+      ..[index] = fxEntryWithSettings(fx, writes);
     _reproject();
     return EngineResult.ok;
   }
@@ -8256,16 +8271,19 @@ class LooperRepository {
     if (param < 0 || param >= fx.type.params.length) {
       return EngineResult.invalid;
     }
+    final writes = fxEntryWrites(fx, param, value);
     if (_intendRunning) {
-      final result = _engine.setAllTracksFxParam(
-        index: index,
-        param: param,
-        value: value,
-      );
-      if (!result.isOk) return result.toRepo;
+      for (final MapEntry(key: param, :value) in writes.entries) {
+        final result = _engine.setAllTracksFxParam(
+          index: index,
+          param: param,
+          value: value,
+        );
+        if (!result.isOk) return result.toRepo;
+      }
     }
     final next = List<TrackEffect>.of(_allTracksEffects)
-      ..[index] = fx.copyWith(params: [...fx.params]..[param] = value);
+      ..[index] = fxEntryWithSettings(fx, writes);
     _allTracksEffects = next;
     return EngineResult.ok;
   }
@@ -9151,22 +9169,24 @@ class LooperRepository {
     if (param < 0 || param >= fx.type.params.length) {
       return EngineResult.invalid;
     }
+    final writes = fxEntryWrites(fx, param, value);
     if (_intendRunning) {
-      final result = _engine.setMonitorInputFxParam(
-        input: input,
-        index: index,
-        param: param,
-        value: value,
-      );
-      if (!result.isOk) return result.toRepo;
+      for (final MapEntry(key: param, :value) in writes.entries) {
+        final result = _engine.setMonitorInputFxParam(
+          input: input,
+          index: index,
+          param: param,
+          value: value,
+        );
+        if (!result.isOk) return result.toRepo;
+      }
     }
-    final params = List<double>.of(fx.params)..[param] = value;
     // Replace with a fresh list rather than mutating in place — the same
     // invariant as `setLaneEffectParam`. No `_reproject()` here: monitor
     // chains are not part of the projected `LooperState` (the MonitorCubit
     // owns them and emits optimistically), so there is nothing to re-emit.
     _monitorEffects[input] = List<TrackEffect>.of(effects)
-      ..[index] = fx.copyWith(params: params);
+      ..[index] = fxEntryWithSettings(fx, writes);
     // The throttled param announce, not [_monitorChanged]: this is the write
     // that arrives at controller rate, and the structural stream's listeners
     // persist what they read (#605).
@@ -9546,10 +9566,15 @@ class LooperRepository {
       sampleRate: rate,
       // A binding saved on a row the entry no longer shows (a Para EQ's old
       // bell rows) moves nothing.
+      // A row that is moved moves the one its variant ties to it too.
       bound: (fx) => fx is BuiltInEffect
-          ? controls
-                .moved(address, fx.slotId)
-                .intersection(fxEntryControls(fx).params.toSet())
+          ? {
+              for (final param
+                  in controls
+                      .moved(address, fx.slotId)
+                      .intersection(fxEntryControls(fx).params.toSet()))
+                ...fxEntryWrites(fx, param, 0).keys,
+            }
           : const {},
     );
   }

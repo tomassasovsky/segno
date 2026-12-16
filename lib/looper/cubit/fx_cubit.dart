@@ -849,7 +849,7 @@ class FxCubit({
     // A setting can change what an entry costs (the octaver's mode).
     if (_overBudget(address, chain, [
       ...chain.sublist(0, index),
-      effect.copyWith(params: [...effect.params]..[parameter] = value),
+      fxEntryWithSettings(effect, {parameter: value}),
       ...chain.sublist(index + 1),
     ])) {
       return const FxEditResult(FxEditStatus.overBudget);

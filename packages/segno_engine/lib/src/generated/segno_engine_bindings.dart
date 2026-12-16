@@ -1496,7 +1496,8 @@ external void le_engine_process(
 );
 
 /// Consumes one completed Fade, Reverse, Speed, Transpose, length, Follow
-/// tempo or Pitch result. Returns NOT_READY before callback publication,
+/// tempo, Pitch or Bounce result. Returns NOT_READY before callback publication
+/// (a Bounce over a sounding effect tail lands only when the tail has ended),
 /// INVALID for an absent/consumed/retired id; otherwise OK and fills result.
 @ffi.Native<
   ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Uint64, ffi.Pointer<ffi.Int32>)
@@ -2122,8 +2123,10 @@ external int le_engine_set_instrument_routes(
 /// queues activation; LE_OK means accepted, not published. Await commandsSettled
 /// before depending on the count or importing. A prior count command retains
 /// its buffer lifetime through the end of the callback block. Shrinking refuses
-/// recoverable lanes. Retained routing and effects remain attached to their
-/// lane identities. User routing edits use the atomic mix transaction instead.
+/// recoverable lanes. A track with a Bounce still to land refuses any count
+/// (LE_ERR_INVALID), also once the commands settled. Retained routing and
+/// effects remain attached to their lane identities. User routing edits use the
+/// atomic mix transaction instead.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
 external int le_engine_set_lane_count(
   ffi.Pointer<le_engine> engine,
@@ -9562,10 +9565,13 @@ final class le_track_snapshot extends ffi.Struct {
   external int capture_target_frames;
 
   /// Trailing (#1936): how many of the track's LE_VIZ_POINTS waveform buckets
-  /// hold the take in flight while RECORDING, 0 otherwise. Toward a target
-  /// the buckets span the target and fill from the left; without one they
-  /// span what is captured so far, the take compressing as it grows. When the
-  /// take closes, its shape is mapped onto the finished loop.
+  /// hold the take in flight while RECORDING, 0 otherwise. A defining take
+  /// fills them from the left: they span its target, or without one what is
+  /// captured so far, the take compressing as it grows. Over a master all of
+  /// them hold it, each frame at its place in the loop (SEG-202): they span
+  /// the target, which the take wraps at, or without one 1, 2, 4 or 8 loops
+  /// from the loop top, as many as the take has reached. When the take closes,
+  /// its shape is mapped onto the finished loop.
   @ffi.Int32()
   external int capture_viz_points;
 }

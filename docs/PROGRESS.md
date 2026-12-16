@@ -38,6 +38,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
+| SEG-214 | The racks show every Looper X control that is heard, and the Dub EQ's Mid Freq sets the gain as it does there | in-review | needs-merge | `feat/fx-looperx-control-parity` |
 | SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, in review; Parts 2-5 (jacks on the map, the External pedals page goes, FX mode controls) to follow | in-review | needs-merge | `feat/one-pedals-screen-p1` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
@@ -83,6 +84,23 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   chain from before it. A take recorded during a test keeps what was heard.
 - The status line says why a test is silent: effects off, Hear live off or on
   Auto, muted in the Mixer, or the track stopped.
+
+---
+
+## December 2026 A Bounce that waits for an effect tail keeps what it needs (SEG-213)
+
+A Bounce over a track whose effects still sound waits up to 8 s before it goes
+in. The control side took "the command was read" as "the Bounce is in", and
+released its state too early. No app screen calls Bounce yet.
+
+- **Effect chains and plugins.** The next drain freed the prepared chains and
+  destroyed the plugins the Bounce brought, and the callback then used them. It
+  crashed the engine. They are now kept until the Bounce goes in or is refused.
+- **Result.** The request read as finished and refused while the Bounce still
+  waited, and its place could go to another request, which then received the
+  Bounce's result. It now reads as not ready until the Bounce goes in.
+- **Lane count.** The track's lane count is refused while the Bounce waits, as
+  it already was while a lane change was on its way.
 
 ---
 
@@ -268,6 +286,34 @@ rules follow the Looper X.
   The other tiles there still draw the earlier footer. Snapshot:
   tomassasovsky/segno-design#43.
 
+## December 2026 The racks show every Looper X control that is heard (SEG-214)
+
+- Smart Tune has Tracking and Audio Type; the Slicer its last three patterns
+  (AABB Fd1 to Fd3); the Drum Rack's reverb its last three rooms (OPERA HOUSE,
+  VINTAGE 1 and 2). Each equals the reference model's output
+  (`test_engine_pitch.h`, `test_engine_rhythmic.h`, `test_engine_room_verb.h`).
+- Ed's Rev Mode and the Harmonizer's Tightness stay off the racks, the two
+  controls the Looper X shows that we do not: neither changes its sound
+  (`FxModuleBuild.unheard`, owner decision).
+- The Dub Rack's EQ holds its bell at 2 kHz, and Mid Freq sets its gain, as on
+  the Looper X (owner decision). Moving Mid Freq moves Mid Gain too
+  (`FxModuleBuild.sets`, `fxEntryWrites`), on screen and from a pedal or MIDI.
+- A setting is stored as a place in its list, so the two longer lists write
+  their length with the effect (`choices`), and an entry saved without it is
+  read on the shorter list. A performance captured before this keeps the old
+  places: its Slicer pattern or Drum room can change when it is rendered again.
+- A pedal or MIDI control that holds Mid Freq holds Mid Gain with it, and
+  letting go gives each back to what else set it (`fxTiedTarget`).
+- Nothing else saved is converted. A pedal or MIDI range set on a Slicer
+  pattern or a Drum room keeps its two ends, so it covers the longer list. A
+  saved Dub EQ's bell moves to 2 kHz and keeps its gain, and a control mapped
+  to its old Mid Freq moves nothing until it is mapped again. In older
+  chains the Dub EQ's Mid Freq shows its default, which changes no sound.
+- Audio Type sets how much Smart Tune delays, about twice as much at Very Low
+  as at Mid, so the latency and the warm-up follow the entry's settings.
+- `fxEntryBuild` has no "partial" state any more: every module carries every
+  control that is heard.
+
 ## December 2026 The Vocal Tuner Rack's Harmonizer (SEG-85)
 
 - `LE_FX_HARMONIZER` (35, `core/engine_fx_lx_harmonizer.c`) sings one or two
@@ -296,8 +342,8 @@ rules follow the Looper X.
   bounce sings on the chord of the moment it starts.
 - The exported Segno Harmonizer plugin hears no chords: its Auto stays on
   A major.
-- `Tightness` changes nothing in the reference model's sound, so it is kept
-  with the entry, unmapped.
+- `Tightness` changes nothing in the reference model's sound, in Scale or in
+  Auto, so no control shows it. A preset's value is kept with the entry.
 - A voice's stored pitch is a position in the list of the mode it was saved
   in (14 in Scale, 7 in Auto), so it feeds two parameters and the mode picks
   one. `LE_FX_CURVE_CUBE_DB` is the Lead and Harm Vol's law, 2 v^3 in dB.
@@ -1548,6 +1594,10 @@ rules follow the Looper X.
 - A recording take draws its waveform as it records (`le_capture_viz_tap`:
   per block, toward the target or compressing as a free take grows) and is
   mapped onto the loop when it closes, so the first lap has its shape.
+- A take over a running loop draws its waveform, and moves its progress bar,
+  at its place in the loop from the press, and wraps at the loop top
+  (SEG-202). With no target (Sync, Band) both span 1, 2, 4 or 8 loops as the
+  take grows.
 - A free first take's bar count comes from its beat: aubio 0.4.9 (vendored,
   `third_party/aubio`) computes spectral flux on an analysis worker
   (`engine_analysis.c`); at the take's end the power-of-two bar count (1 to

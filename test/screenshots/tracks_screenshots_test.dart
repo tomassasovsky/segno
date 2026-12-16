@@ -1648,6 +1648,75 @@ void main() {
     }
   }
 
+  // SEG-202: a take pressed half way through a running loop draws its
+  // waveform and its bar where it plays in the loop.
+  for (final view in [StageView.track, StageView.wave]) {
+    testWidgets('a take pressed half way through the loop, ${view.name} view', (
+      tester,
+    ) async {
+      const loop = 384000;
+      const press = loop ~/ 2;
+      const head = loop * 3 ~/ 4;
+      double shape(int i) => 0.25 + 0.6 * (1 - (i % 32) / 32);
+      when(() => repository.readTrackWaveform(any())).thenAnswer((call) {
+        final recording = call.positionalArguments.single == 1;
+        return Float32List.fromList([
+          for (var i = 0; i < 512; i++)
+            if (!recording || (i >= 256 && i < 384)) shape(i) else 0,
+        ]);
+      });
+      levels(
+        const MeterLevels(
+          tracks: [TrackLevels(peak: 0.6), TrackLevels(input: 0.5)],
+        ),
+      );
+      when(() => repository.playhead).thenReturn(
+        const Playhead(
+          tracks: [head / loop, head / loop],
+          captures: [
+            TakeCapture.none,
+            TakeCapture(
+              frames: head - press,
+              targetFrames: loop,
+              vizPoints: 512,
+            ),
+          ],
+        ),
+      );
+      seed(
+        const LooperState(
+          status: EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 2,
+            outputChannels: 2,
+          ),
+          transport: TransportState(
+            tempoBpm: 120,
+            tempoSource: TempoSource.manual,
+            masterLengthFrames: loop,
+            loopBars: 4,
+          ),
+          tracks: [
+            Track(state: TrackState.playing, lengthFrames: loop),
+            Track(channel: 1, state: TrackState.recording, lengthFrames: head),
+            Track(channel: 2),
+            Track(channel: 3),
+          ],
+        ),
+      );
+      control.selectTrack(1);
+      tracks.showView(view);
+      await pump(tester);
+      await expectLater(
+        find.byType(TracksView),
+        matchesGoldenFile('goldens/tracks_take_over_loop_${view.name}.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
   testWidgets(
     'console main window with a reversed track: REV in the meta row gap',
     (tester) async {

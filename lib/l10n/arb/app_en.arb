@@ -1172,6 +1172,14 @@
     "@paramReference": {
         "description": "The pitch of A that Smart Tune tunes to, in hertz."
     },
+    "paramTracking": "Tracking",
+    "@paramTracking": {
+        "description": "How sure Smart Tune has to be of a note before it follows it, from Unworried to Blind, as the Looper X names it."
+    },
+    "paramAudioType": "Audio type",
+    "@paramAudioType": {
+        "description": "The range of notes Smart Tune expects, from Very Low to Very High, as the Looper X names it. A lower range adds more delay."
+    },
     "paramBass": "Bass",
     "@paramBass": {
         "description": "The amp's low-frequency tone control."
