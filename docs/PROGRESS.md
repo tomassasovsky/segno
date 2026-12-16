@@ -39,7 +39,6 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
 | SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, in review; Parts 2-5 (jacks on the map, the External pedals page goes, FX mode controls) to follow | in-review | needs-merge | `feat/one-pedals-screen-p1` |
-| SEG-217 | Test an effect, rack or saved sound from the library before adding it to an input or a track that holds audio | in-review | needs-merge | `feat/test-effects-before-adding` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
 | SEG-62 | A finished export to a FAT stick is on the device: copies and the export end with a volume sync | in-review | needs-hardware | `claude/usb-export-durable-1797` |
