@@ -802,7 +802,8 @@ static void test_prefaulter_paces_and_follows_first(void) {
    * faulted in) waits for it */
   const float* fill = b + (size_t)rate * 20;
   CHECK(rt_resident_pages(fill, chunk) == 0);
-  /* two chunks (the range's and the shadow's) at 64 MB/s are about two milliseconds */
+  /* two chunks (the range's and the shadow's) at 64 MB/s are about two
+   * milliseconds */
   printf("  the pass asks for %.0f us\n", (double)wait_ns / 1000.0);
   CHECK(wait_ns > 0 && wait_ns <= 2500000);
   rt_run_paced(&a, 3 * sec_blocks, 0.25f, rate); /* the real thread only */

@@ -62,8 +62,9 @@ void le_prefault_follow(le_engine* e, int32_t channel, float* buf,
 void le_prefault_buffer(le_engine* e, float* buf, int32_t frames,
                         _Atomic int32_t* ready);
 
-/* Faults in frames [from, to) of `buf` in the background, from `from` up. No
- * write head is headed there: it waits for the ranges and takes one is. */
+/* Faults in frames [from, to) of `buf` in the background, from `from` up, for
+ * a range no write head is running into: it waits while a job that has one is
+ * behind. A range with one takes le_prefault_range_ahead. */
 void le_prefault_range(le_engine* e, float* buf, int32_t from, int32_t to);
 
 /* The same, for a range a write head running at 1x enters at `from`,
@@ -84,8 +85,9 @@ void le_prefault_tick(le_engine* e);
 void le_prefault_pass_for_test(le_engine* e);
 
 /* Exactly one of the thread's paced passes (#1914): while a job a write head
- * is running into is behind, only those and the follow jobs take a chunk. Stores how long the
- * thread would wait after it. Returns whether work is left. */
+ * is running into is behind, only those and the follow jobs take a chunk.
+ * Stores how long the thread would wait after it. Returns whether work is
+ * left. */
 int le_prefault_paced_pass_for_test(le_engine* e, int64_t* wait_ns);
 
 /* Drops every job whose buffer is `buf` and waits out a chunk of it being
