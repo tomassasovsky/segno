@@ -178,6 +178,10 @@ void main() {
     );
     expect(read('UltraAnalog', 'SignalChain2/LFODelay', 0), '0 ms');
     expect(read('UltraAnalog', 'PitchBendRange', 0.5), '6.0 st');
+    const tracking = 'SignalChain1/OscillatorModulation1';
+    expect(read('UltraAnalog', tracking, 0), '0%');
+    expect(read('UltraAnalog', tracking, 0.5), '100%');
+    expect(read('UltraAnalog', tracking, 1), '394%');
     expect(read('StringStudio', 'LFODelay', 0), '0 ms');
     expect(read('StringStudio', 'LFODelay', 1), '5.00 s');
     expect(read('StringStudio', 'LFOFadeIn', 0), '200 ms');

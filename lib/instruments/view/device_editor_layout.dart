@@ -59,6 +59,10 @@ enum EditorUnit {
   /// 0..1 as -100% to +100%.
   percentFromMiddle,
 
+  /// Analog's key tracking: 0..1 as the share of the keys' pitch the
+  /// oscillator follows, 100% in the middle (`k1` in `analog_voice.c`).
+  squaredTracking,
+
   /// Analog's oscillator detune: 0..1 as 3 semitones down to 3 up, the
   /// square of the distance from the middle (`det` in `analog_voice.c`).
   squaredDetune,
@@ -475,6 +479,8 @@ String editorReadout(EditorUnit unit, double value) => switch (unit) {
   EditorUnit.octavesInSemitones => '${(value * 12).toStringAsFixed(1)} st',
   EditorUnit.centsFromMiddle => _signed(((value - 0.5) * 100).round(), ' ct'),
   EditorUnit.percentFromMiddle => _signed(((value - 0.5) * 200).round(), '%'),
+  EditorUnit.squaredTracking =>
+    '${(100 * math.pow((value * 127).round() / 64, 2)).round()}%',
   EditorUnit.squaredDetune => editorReadout(
     EditorUnit.fineSemitones,
     3 * (2 * value - 1) * (2 * value - 1).abs(),

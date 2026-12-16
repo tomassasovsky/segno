@@ -344,7 +344,7 @@ List<EditorRow> _oscillatorMore(int n) {
           '${oscillator}Modulation1',
           'keyTracking',
           4,
-          EditorUnit.percentFromMiddle,
+          EditorUnit.squaredTracking,
         ),
       ],
     ),
