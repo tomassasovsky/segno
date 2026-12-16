@@ -53,7 +53,7 @@ void main() {
       (rig.stored.instruments.single.sound as AbletonSound).values[name]!;
 
   Finder control(String parameter) =>
-      find.byKey(Key('drift_control_$parameter'));
+      find.byKey(Key('editor_control_$parameter'));
 
   Future<void> openEditor(WidgetTester tester) async {
     await pumpInstruments(tester, rig);
@@ -66,7 +66,7 @@ void main() {
   ) async {
     await openEditor(tester);
     expect(text(tester, 'loop_settings_title'), 'Glass Sub');
-    expect(text(tester, 'drift_subtitle'), 'Drift · Synth bass');
+    expect(text(tester, 'editor_subtitle'), 'Drift · Synth bass');
     expect(find.text('SETTINGS / Instruments'), findsOneWidget);
     for (final tab in [
       'Oscillators',
@@ -80,9 +80,9 @@ void main() {
       expect(find.text(tab), findsOneWidget);
     }
     expect(control('Oscillator1_Type'), findsOneWidget);
-    expect(text(tester, 'drift_feedback'), 'Saved');
+    expect(text(tester, 'editor_feedback'), 'Saved');
     // Why it may be silent comes first, as on the Instruments page.
-    expect(text(tester, 'drift_reasons'), 'No controller assigned');
+    expect(text(tester, 'editor_reasons'), 'No controller assigned');
     await tapBack(tester);
     expect(find.byType(DeviceEditorPage), findsNothing);
     expect(find.byKey(const Key('instruments_edit_sound')), findsOneWidget);
@@ -100,30 +100,30 @@ void main() {
     final gesture = await tester.startGesture(tester.getCenter(slider));
     await gesture.moveBy(const Offset(80, 0));
     await tester.pump();
-    expect(text(tester, 'drift_feedback'), 'Changing Shape · heard now');
+    expect(text(tester, 'editor_feedback'), 'Changing Shape · heard now');
     expect(rig.instruments.state.deviceDrafts, isNotEmpty);
     expect(stored('Oscillator1_Shape'), before);
     await act(tester, gesture.up);
-    expect(text(tester, 'drift_feedback'), 'Saved');
+    expect(text(tester, 'editor_feedback'), 'Saved');
     expect(stored('Oscillator1_Shape'), greaterThan(before));
     expect(rig.instruments.state.deviceDrafts, isEmpty);
   });
 
   testPage('a rate mode shows only its own control', (tester) async {
     await openEditor(tester);
-    await tapKey(tester, 'drift_tab_lfo');
+    await tapKey(tester, 'editor_tab_lfo');
     // A quarter up 0..3 settles on 1: Time.
     expect(stored('Lfo_Mode'), 1);
     expect(control('Lfo_Time'), findsOneWidget);
     expect(control('Lfo_Rate'), findsNothing);
     expect(control('Lfo_Ratio'), findsNothing);
     expect(control('Lfo_SyncedRate'), findsNothing);
-    await tapKey(tester, 'drift_option_Lfo_Mode_3');
+    await tapKey(tester, 'editor_option_Lfo_Mode_3');
     expect(stored('Lfo_Mode'), 3);
     expect(control('Lfo_SyncedRate'), findsOneWidget);
     expect(control('Lfo_Time'), findsNothing);
     // Synced rates are named by their note value.
-    await tapKey(tester, 'drift_control_Lfo_SyncedRate');
+    await tapKey(tester, 'editor_control_Lfo_SyncedRate');
     for (final name in ['8 bars', '1.5 bars', '1/2 D', '1/4 T', '5/16']) {
       expect(find.text(name), findsOneWidget, reason: name);
     }
@@ -137,16 +137,16 @@ void main() {
       findsOneWidget,
     );
     // The cycling envelope's own rate mode works the same way.
-    await tapKey(tester, 'drift_tab_envelopes');
-    await tapKey(tester, 'drift_option_CyclingEnvelope_Mode_0');
+    await tapKey(tester, 'editor_tab_envelopes');
+    await tapKey(tester, 'editor_option_CyclingEnvelope_Mode_0');
     expect(control('CyclingEnvelope_Rate'), findsOneWidget);
     expect(control('CyclingEnvelope_Time'), findsNothing);
   });
 
   testPage('pickers, check squares and steppers save at once', (tester) async {
     await openEditor(tester);
-    await tapKey(tester, 'drift_tab_lfo');
-    await tapKey(tester, 'drift_control_Lfo_Shape');
+    await tapKey(tester, 'editor_tab_lfo');
+    await tapKey(tester, 'editor_control_Lfo_Shape');
     expect(find.text('Random smooth'), findsOneWidget);
     await tapKey(tester, 'pedal_choice_2');
     expect(stored('Lfo_Shape'), 2);
@@ -162,8 +162,8 @@ void main() {
     );
     expect(stored('Lfo_Retrigger'), 1 - retrigger);
 
-    await tapKey(tester, 'drift_tab_voice');
-    await tapKey(tester, 'drift_control_Global_VoiceCount');
+    await tapKey(tester, 'editor_tab_voice');
+    await tapKey(tester, 'editor_control_Global_VoiceCount');
     await tapKey(tester, 'pedal_choice_4');
     expect(stored('Global_VoiceCount'), 4);
     expect(
@@ -174,14 +174,14 @@ void main() {
       findsOneWidget,
     );
 
-    await tapKey(tester, 'drift_tab_oscillators');
+    await tapKey(tester, 'editor_tab_oscillators');
     final octave = stored('Oscillator1_Transpose');
     await act(
       tester,
       () => tester.tap(
         find.descendant(
           of: control('Oscillator1_Transpose'),
-          matching: find.byKey(const Key('drift_step_up')),
+          matching: find.byKey(const Key('editor_step_up')),
         ),
       ),
     );
@@ -193,7 +193,7 @@ void main() {
   ) async {
     await openEditor(tester);
     expect(find.byType(InstrumentKeyboard), findsNothing);
-    await tapKey(tester, 'drift_keyboard');
+    await tapKey(tester, 'editor_keyboard');
     expect(find.byType(InstrumentKeyboard), findsOneWidget);
     expect(rig.settings.editorKeyboard, isTrue);
     await tapBack(tester);
@@ -216,8 +216,8 @@ void main() {
     tester,
   ) async {
     await openEditor(tester);
-    await tapKey(tester, 'drift_tab_lfo');
-    await tapKey(tester, 'drift_control_Lfo_Shape');
+    await tapKey(tester, 'editor_tab_lfo');
+    await tapKey(tester, 'editor_control_Lfo_Shape');
     expect(find.byKey(const Key('pedal_choice_0')), findsOneWidget);
     await act(
       tester,
@@ -249,16 +249,16 @@ void main() {
 
     final shape = await drag('Oscillator1_Shape');
     expect(rig.instruments.state.deviceDrafts, isNotEmpty);
-    await tapKey(tester, 'drift_tab_mixer');
+    await tapKey(tester, 'editor_tab_mixer');
     expect(rig.instruments.state.deviceDrafts, isEmpty);
-    expect(text(tester, 'drift_feedback'), 'Saved');
+    expect(text(tester, 'editor_feedback'), 'Saved');
     await act(tester, shape.up);
     expect(stored('Oscillator1_Shape'), before);
 
-    await tapKey(tester, 'drift_tab_lfo');
+    await tapKey(tester, 'editor_tab_lfo');
     final time = stored('Lfo_Time');
     final rate = await drag('Lfo_Time');
-    await tapKey(tester, 'drift_option_Lfo_Mode_0');
+    await tapKey(tester, 'editor_option_Lfo_Mode_0');
     await act(tester, rate.up);
     expect(stored('Lfo_Mode'), 0);
     expect(stored('Lfo_Time'), time);
@@ -267,11 +267,11 @@ void main() {
     // A control the new mode keeps goes on moving, and is saved when let go.
     final amount = stored('Lfo_Amount');
     final kept = await drag('Lfo_Amount');
-    await tapKey(tester, 'drift_option_Lfo_Mode_2');
+    await tapKey(tester, 'editor_option_Lfo_Mode_2');
     expect(stored('Lfo_Mode'), 2);
     await kept.moveBy(const Offset(10, 0));
     await tester.pump();
-    expect(text(tester, 'drift_feedback'), 'Changing Amount · heard now');
+    expect(text(tester, 'editor_feedback'), 'Changing Amount · heard now');
     await act(tester, kept.up);
     expect(stored('Lfo_Amount'), isNot(amount));
     expect(rig.instruments.state.deviceDrafts, isEmpty);
@@ -280,7 +280,7 @@ void main() {
   testPage('steppers read as decrease and increase', (tester) async {
     final semantics = tester.ensureSemantics();
     await openEditor(tester);
-    await tapKey(tester, 'drift_tab_voice');
+    await tapKey(tester, 'editor_tab_voice');
     for (final label in [
       'Transpose, Decrease',
       'Transpose, Increase',
@@ -290,5 +290,48 @@ void main() {
       expect(find.bySemanticsLabel(label), findsOneWidget, reason: label);
     }
     semantics.dispose();
+  });
+
+  testPage("Electric's editor edits and saves its own settings", (
+    tester,
+  ) async {
+    await act(
+      tester,
+      () => rig.settings.chooseAbletonPreset(
+        rig.stored.instruments.single.id,
+        AbletonSound(
+          device: 'LoungeLizard',
+          presetName: 'Soft Tines',
+          values: {
+            for (final p in rig.instruments.parametersOfDevice('LoungeLizard'))
+              p.name: p.settle((p.min + p.max) / 2),
+          },
+        ),
+      ),
+    );
+    await openEditor(tester);
+    expect(text(tester, 'loop_settings_title'), 'Soft Tines');
+    expect(text(tester, 'editor_subtitle'), 'Electric · Synth bass');
+    expect(control('MalletStiffness'), findsOneWidget);
+
+    await tapKey(tester, 'editor_tab_damperPickup');
+    await tapKey(tester, 'editor_option_PickupModel_0');
+    expect(stored('PickupModel'), 0);
+    await tapKey(tester, 'editor_option_PickupModel_1');
+    expect(stored('PickupModel'), 1);
+
+    await tapKey(tester, 'editor_tab_voice');
+    expect(find.text('0 st'), findsOneWidget);
+    await tapKey(tester, 'editor_step_up');
+    expect(stored('KeyboardTranspose'), 13);
+    expect(find.text('+1 st'), findsOneWidget);
+    // Two voices at least: the third choice is four.
+    await tapKey(tester, 'editor_control_Polyphony');
+    await tapKey(tester, 'pedal_choice_2');
+    expect(stored('Polyphony'), 2);
+    expect(
+      find.descendant(of: control('Polyphony'), matching: find.text('4')),
+      findsOneWidget,
+    );
   });
 }
