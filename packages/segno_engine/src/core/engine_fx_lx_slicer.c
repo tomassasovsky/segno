@@ -78,6 +78,16 @@ void le_lx_slicer_init(le_lx_slicer* s, float sr, double bps, int32_t top,
 
 void le_lx_slicer_resync(le_lx_slicer* s) { s->left = 0.0f; }
 
+void le_lx_slicer_resync_faded(le_lx_slicer* s) {
+  const float fade =
+      s->env_step > 0.0f ? ceilf((1.0f - s->env) / s->env_step) : 0.0f;
+  if (s->left > fade) s->left = fade;
+}
+
+void le_lx_slicer_rebeat(le_lx_slicer* s, double by) {
+  s->spb = (float)((double)s->spb * by);
+}
+
 void le_lx_slicer_block(le_lx_slicer* s) {
   float dw = (s->wet_set - s->wet) * s->glide;
   if (fabsf(dw) < 9.999999974752427e-07f) {

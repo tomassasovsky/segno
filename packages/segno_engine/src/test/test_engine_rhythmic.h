@@ -1657,6 +1657,84 @@ static void test_slicer_time_does_not_click(void) {
   CHECK(most <= 4);
 }
 
+/* Setting [k] of a Slicer moved from [a] to [b] at frame [at]: the longest
+ * step that ends after it, in frames, and in [*click] the most the output
+ * steps in a frame. */
+static int rh_slicer_move(const float* p, int k, float a, float b, int at,
+                          int n, float* click) {
+  static int32_t types[LE_FX_MAX];
+  static float params[LE_FX_MAX][LE_FX_PARAMS];
+  for (int s = 0; s < LE_FX_MAX; ++s) types[s] = LE_FX_NONE;
+  types[0] = LE_FX_SLICER;
+  memcpy(params[0], p, sizeof(params[0]));
+  le_fx_state* fx = rh_state(LE_FX_SLICER, NULL, RH_SR);
+  const le_lx_slicer* q = &fx->rhythm[0].kind.slice;
+  float env = 1.0f;
+  float last = 0.0f;
+  int began = 0;
+  int longest = 0;
+  *click = 0.0f;
+  for (int i = 0; i < n; ++i) {
+    params[0][k] = i < at ? a : b;
+    fx->clock = (uint32_t)(RH_SR * 33 + i);
+    float l = 0.5f * (float)sin(2.0 * 3.14159265358979 * 100.3 * (double)i /
+                                (double)RH_SR);
+    float r = -l;
+    fx_apply_chain(fx, RH_SR, RH_SR, &l, &r, 1, types, params, NULL);
+    if (i > RH_SR) *click = fmaxf(*click, fabsf(l - last));
+    last = l;
+    if (q->env < env) {
+      if (i >= at && i - began > longest) longest = i - began;
+      began = i;
+    }
+    env = q->env;
+  }
+  dyn_free(fx);
+  return longest;
+}
+
+/* By time another step note, as a pedal can set it, leaves the step playing
+ * as long as it was; and Note or Time pressed in a fade does not click. */
+static void test_slicer_time_presses(void) {
+  printf("test_slicer_time_presses\n");
+  static const float kNotes[6][2] = {{0.0f, 1.0f},  {1.0f, 0.0f},
+                                     {0.5f, 0.625f}, {0.625f, 0.5f},
+                                     {0.125f, 0.0f}, {0.25f, 0.875f}};
+  static const int kMs[3] = {100, 400, 900};
+  float click;
+  for (int m = 0; m < 3; ++m) {
+    for (int j = 0; j < 6; ++j) {
+      const float p[LE_FX_PARAMS] = {0.0f, 0.5f, 1.0f, 1.0f,
+                                     dyn_setting(LE_FX_SLICER, 4, kMs[m])};
+      const int step = kMs[m] * RH_SR / 2000;
+      for (int c = 0; c < 4; ++c) {
+        const int longest =
+            rh_slicer_move(p, 1, kNotes[j][0], kNotes[j][1],
+                           RH_SR * 2 + step * (2 * c + 1) / 8, RH_SR * 6,
+                           &click);
+        if (abs(longest - step) > 2) {
+          printf("  %d ms, note %.3f to %.3f: a step of %d frames, not %d\n",
+                 kMs[m], (double)kNotes[j][0], (double)kNotes[j][1], longest,
+                 step);
+        }
+        CHECK(abs(longest - step) <= 2);
+      }
+    }
+  }
+  float worst = 0.0f;
+  for (int d = 0; d < 2; ++d) {
+    for (int c = 0; c < 120; ++c) {
+      const float p[LE_FX_PARAMS] = {0.0f, 0.5f, 1.0f, 0.0f,
+                                     dyn_setting(LE_FX_SLICER, 4, 137)};
+      (void)rh_slicer_move(p, 3, (float)d, (float)!d, RH_SR * 2 + c * 97,
+                           RH_SR * 3, &click);
+      worst = fmaxf(worst, click);
+    }
+  }
+  printf("  pressed: steps %.4f at most\n", (double)worst);
+  CHECK(worst < 0.03f);
+}
+
 /* A slow Pumper's speed moved: no duck lands on the one before it, which
  * would step its gain. */
 static void test_pumper_time_move_does_not_step(void) {
@@ -1915,6 +1993,7 @@ static void run_rhythmic_tests(void) {
   test_pumper_time_drag_keeps_its_ducks();
   test_slicer_time_plays_no_dry_slice();
   test_slicer_time_does_not_click();
+  test_slicer_time_presses();
   test_pumper_time_move_does_not_step();
   test_rhythmic_time_forgets_its_cycle_on_note();
 }

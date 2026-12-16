@@ -2907,6 +2907,12 @@ static void fx_slicer_process(le_fx_state* fx, int slot, int sr, int cap,
     st->at.started = 0;
     memcpy(st->knob, knob, sizeof(knob));
   } else if (qpf != st->at.qpf) {
+    /* By time a step is half a letter at every note, so another note changes
+     * the letter's beats and not the frames left in the step. */
+    if (ms > 0.0 && st->at.source == LE_LX_OWN && knob[1] != st->knob[1]) {
+      le_lx_slicer_rebeat(q, le_lx_slicer_letter(st->knob[1]) /
+                                 le_lx_slicer_letter(knob[1]));
+    }
     /* The step playing goes on, its end where its beat now falls. */
     st->at.qpf = qpf;
     le_lx_slicer_tempo(q, (double)qpf);
@@ -2917,12 +2923,18 @@ static void fx_slicer_process(le_fx_state* fx, int slot, int sr, int cap,
       le_lx_slicer_set(q, k, knob[k]);
     }
   }
+  const int32_t source = st->at.source;
   int i;
   const int f = le_lx_block_enter(&st->at, le_fx_now(fx), beat, qpf, &i);
   if (f & LE_LX_NEW_BLOCK) le_lx_slicer_block(q);
   if (le_lx_recount_from(&st->at, f, (double)(q->cycle / (float)q->steps), qpf,
                          ms > 0.0 ? &own : NULL)) {
-    le_lx_slicer_resync(q);
+    /* Note or Time pressed in a fade waits for its end, or it would click. */
+    if (source != 0 && source != st->at.source) {
+      le_lx_slicer_resync_faded(q);
+    } else {
+      le_lx_slicer_resync(q);
+    }
   }
   (void)le_lx_slicer_tick(q, ring_l, ring_r, st->at.beat, (double)qpf, i, l,
                           r);

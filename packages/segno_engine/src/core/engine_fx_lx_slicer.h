@@ -74,6 +74,14 @@ void le_lx_slicer_tempo(le_lx_slicer* s, double bps);
  * is in: the beat left its line, so the step no longer ends on the grid. */
 void le_lx_slicer_resync(le_lx_slicer* s);
 
+/* le_lx_slicer_resync once the fade playing is over (4 ms at most), so it is
+ * not cut. */
+void le_lx_slicer_resync_faded(le_lx_slicer* s);
+
+/* A beat is [by] times as many frames from here on, and the step playing
+ * keeps its frames: the cycle's beats changed and its length did not. */
+void le_lx_slicer_rebeat(le_lx_slicer* s, double by);
+
 /* Starts a block: the mix's glide for its frames. */
 void le_lx_slicer_block(le_lx_slicer* s);
 
