@@ -357,6 +357,8 @@ class _ExpressionEndpoint extends StatelessWidget {
     final name = isHeel ? l10n.expressionHeel : l10n.expressionToe;
     final endpointId = isHeel ? 'heel' : 'toe';
     final targetKey = row.mapping.target.canonicalString();
+    // What the endpoint is when the control is first added.
+    final fresh = ExpressionMapping(target: row.mapping.target);
     return SizedBox(
       width: 625,
       child: Column(
@@ -437,6 +439,10 @@ class _ExpressionEndpoint extends StatelessWidget {
               onChanged: (next) => onEndpoint(isHeel: isHeel, value: next),
               onEditCancel: (opening) =>
                   onEndpointCancel(isHeel: isHeel, value: opening),
+              onDoubleTap: () => onEndpoint(
+                isHeel: isHeel,
+                value: isHeel ? fresh.heel : fresh.toe,
+              ),
             ),
         ],
       ),

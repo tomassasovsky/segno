@@ -6115,6 +6115,14 @@ typedef enum le_collision_param {
 /* The most parameters any device takes. */
 #define LE_INST_DEVICE_MAX_PARAMS LE_MELD_PARAMS
 
+/* Reads the value each parameter of device `device` (LE_INST_DEVICE_*) starts
+ * at, in its le_<device>_param order, into `out`: `count` floats, exactly the
+ * device's parameter count. The same values le_engine_set_instrument_device
+ * gives a slot for NULL. A pure read, from any thread. Returns LE_OK or
+ * LE_ERR_INVALID (no such device, a wrong count or a NULL `out`). */
+LE_EXPORT int32_t le_inst_device_defaults(int32_t device, float* out,
+                                          int32_t count);
+
 /* Gives `slot` device `device` (LE_INST_DEVICE_DRIFT, _OPERATOR, _MELD,
  * _ANALOG, _ELECTRIC, _TENSION or _COLLISION) with `values` (the device's
  * parameter count of them, in its le_<device>_param order:

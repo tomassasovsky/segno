@@ -102,15 +102,14 @@ final class AbletonDeviceTable {
   }
 
   /// The parameters for an editor, in the engine's order, with the
-  /// engine's ranges; [fixed] ones left out.
-  late final List<AbletonParameter> editable = _editable();
-
-  List<AbletonParameter> _editable() {
+  /// engine's ranges and its [defaults] (one for each of [parameters]);
+  /// [fixed] ones left out.
+  List<AbletonParameter> editable(List<double> defaults) {
     final specs = {for (final spec in schema.parameters) spec.name: spec};
     return List.unmodifiable([
-      for (final range in parameters)
+      for (final (i, range) in parameters.indexed)
         if (!fixed.contains(range.name))
-          _parameterOf(specs[range.name]!, range),
+          _parameterOf(specs[range.name]!, range, defaults[i]),
     ]);
   }
 
@@ -303,17 +302,22 @@ const List<AbletonRange> _driftParameters = [
   (name: 'Global_SerialNumber', min: 0, max: 8388607, whole: true),
 ];
 
-/// The parameter as [spec] types it, over the engine's [range].
-AbletonParameter _parameterOf(ParameterSpec spec, AbletonRange range) =>
-    AbletonParameter(
-      name: range.name,
-      kind: switch (spec) {
-        SwitchSpec() => AbletonParameterKind.toggle,
-        ChoiceSpec() => AbletonParameterKind.choice,
-        _ when range.whole => AbletonParameterKind.integer,
-        _ => AbletonParameterKind.number,
-      },
-      min: range.min,
-      max: range.max,
-      options: spec is ChoiceSpec ? spec.options : const [],
-    );
+/// The parameter as [spec] types it, over the engine's [range], starting at
+/// [defaultValue].
+AbletonParameter _parameterOf(
+  ParameterSpec spec,
+  AbletonRange range,
+  double defaultValue,
+) => AbletonParameter(
+  name: range.name,
+  kind: switch (spec) {
+    SwitchSpec() => AbletonParameterKind.toggle,
+    ChoiceSpec() => AbletonParameterKind.choice,
+    _ when range.whole => AbletonParameterKind.integer,
+    _ => AbletonParameterKind.number,
+  },
+  min: range.min,
+  max: range.max,
+  defaultValue: settleIn(range, defaultValue),
+  options: spec is ChoiceSpec ? spec.options : const [],
+);

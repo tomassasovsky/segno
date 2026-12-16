@@ -26,6 +26,7 @@ class AbletonParameter extends Equatable {
     required this.kind,
     required this.min,
     required this.max,
+    required this.defaultValue,
     this.options = const [],
   });
 
@@ -41,6 +42,9 @@ class AbletonParameter extends Equatable {
   /// The highest value.
   final double max;
 
+  /// The value the device starts it at, before any preset.
+  final double defaultValue;
+
   /// A choice's option names, by stored index; empty for other kinds.
   final List<String> options;
 
@@ -55,5 +59,5 @@ class AbletonParameter extends Equatable {
   }
 
   @override
-  List<Object?> get props => [name, kind, min, max, options];
+  List<Object?> get props => [name, kind, min, max, defaultValue, options];
 }

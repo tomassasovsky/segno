@@ -115,6 +115,14 @@ const le_inst_device* le_inst_device_find(int32_t id) {
   return i >= 0 && i < LE_INST_DEVICE_COUNT ? &le_inst_devices[i] : NULL;
 }
 
+LE_EXPORT int32_t le_inst_device_defaults(int32_t device, float* out,
+                                          int32_t count) {
+  const le_inst_device* dv = le_inst_device_find(device);
+  if (dv == NULL || out == NULL || count != dv->params) return LE_ERR_INVALID;
+  for (int32_t p = 0; p < count; ++p) out[p] = dv->def(p);
+  return LE_OK;
+}
+
 size_t le_inst_device_prefault(const le_inst_device* dv) {
   /* Meld's Noise Loop buffers (`loops`, most of each le_meld) are left out:
    * a slot's are filled, and so faulted in, only when one of its

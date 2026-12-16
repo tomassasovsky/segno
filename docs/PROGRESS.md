@@ -68,6 +68,26 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 ---
 
+## December 2026 Bounce and file renders follow a tempo change (SEG-212)
+
+With Follow tempo on, a render of one bar recorded at 120 BPM and one recorded
+at 90 was refused: the recipe used each take's recorded frames. A lone take
+from another tempo would have rendered at its recorded speed. No app screen
+calls Bounce or Save selected yet.
+
+- **The render is what plays.** Each take is laid out over the span it plays
+  over now before its effects run: stretched at its own pitch with Pitch
+  Unchanged (the same stretch render the live rig plays), else read faster or
+  slower. A render starts each take on a whole frame, as before.
+- **Bounce compares laps**, as a mode switch does, not frames.
+  A result rendered before a tempo change goes in at its ratio to the song.
+- **Undo and Redo of a Bounce** bring each side back at its ratio, also after
+  the tempo or the loop mode changed in between. The history entry stores the
+  lap it counts against and the lap of the take that replaced it.
+- **A Bounce that re-clocks a lone take** makes its length the recorded one. It
+  kept the old take's, so after a tempo change and back the result played at
+  the wrong speed. Its Undo restores the loop and the recorded tempo.
+
 ## December 2026 Loops from two tempos switch between Multi, Sync and Band (SEG-209)
 
 With Follow tempo on, one bar recorded at 120 BPM and one recorded at 90 play
@@ -447,6 +467,19 @@ rules follow the Looper X.
   (3) and -98.4 on the Lo-Fi Distort (12); the fitted models left about
   -20. Like the Looper X they alias (the effects matrix lists them as
   known).
+
+## December 2026 Every slider resets on a double tap (SEG-162)
+
+- A double tap puts any slider back to its default, through the same callback
+  a drag commits with. `LoopSlider.onDoubleTap` is the one mechanism; the
+  first tap writes nothing, so a single tap on a slider that resets lands
+  once the double-tap time has passed. A reset drops an open keyboard draft.
+- An effect parameter resets to the default its rack shows (`fxEntryParam`),
+  not to the loaded preset's value. A device editor's slider resets to the
+  engine's default for the parameter (`le_inst_device_defaults`).
+- An expression endpoint and a button's two values reset to what a newly
+  added control starts with; a pedal colour's parts reset to the fresh
+  pedal's colour for that state.
 
 ## December 2026 More settings in the device editors (SEG-109)
 
