@@ -2830,8 +2830,10 @@ LE_EXPORT int32_t le_engine_set_output_mask(le_engine* engine, int32_t channel,
  * queues activation; LE_OK means accepted, not published. Await commandsSettled
  * before depending on the count or importing. A prior count command retains
  * its buffer lifetime through the end of the callback block. Shrinking refuses
- * recoverable lanes. Retained routing and effects remain attached to their
- * lane identities. User routing edits use the atomic mix transaction instead. */
+ * recoverable lanes. A track with a Bounce still to land refuses any count
+ * (LE_ERR_INVALID), also once the commands settled. Retained routing and
+ * effects remain attached to their lane identities. User routing edits use the
+ * atomic mix transaction instead. */
 LE_EXPORT int32_t le_engine_set_lane_count(le_engine* engine, int32_t channel,
                                            int32_t count);
 
