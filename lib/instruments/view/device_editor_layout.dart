@@ -100,10 +100,11 @@ enum EditorScale {
   power,
 }
 
-/// What a 0..1 knob sets: from [low] to [high], every step an even ratio.
+/// What a 0..1 knob sets: from [low] to [high], every step an even ratio,
+/// or an even amount when [linear].
 class EditorKnob {
   /// Creates an [EditorKnob].
-  const new(this.low, this.high);
+  const new(this.low, this.high, {this.linear = false, this.offAtZero = false});
 
   /// The value at 0.
   final double low;
@@ -111,11 +112,20 @@ class EditorKnob {
   /// The value at 1.
   final double high;
 
+  /// Whether the steps are even amounts, not even ratios.
+  final bool linear;
+
+  /// Whether the knob at 0 sets 0, not [low].
+  final bool offAtZero;
+
   /// The value at [position], through the 127 steps the engine's `knob_m`
   /// divides a knob into.
   double at(double position) {
+    if (offAtZero && position <= 0) return 0;
     final step = position <= 0.5 ? 128 * position : 126 * position + 1;
-    return low * math.pow(high / low, step / 127);
+    return linear
+        ? low + (high - low) * step / 127
+        : low * math.pow(high / low, step / 127);
   }
 }
 
@@ -192,13 +202,26 @@ class EditorControl {
 /// controls.
 class EditorRow {
   /// Creates an [EditorRow].
-  const new(this.label, this.controls);
+  const new(this.label, this.controls, {this.more = const []});
 
   /// The name key.
   final String label;
 
-  /// Its controls.
+  /// Its main controls. A row without any shows only with More settings on.
   final List<EditorControl> controls;
+
+  /// The controls More settings adds to it.
+  final List<EditorControl> more;
+
+  /// Its controls while More settings is on ([all]) or off.
+  List<EditorControl> shown({required bool all}) => [
+    ...controls,
+    if (all) ...more,
+  ];
+
+  /// This row with [more] as what More settings adds.
+  EditorRow withMore(List<EditorControl> more) =>
+      EditorRow(label, controls, more: more);
 }
 
 /// One tab: its name key ([AppLocalizations.deviceEditorTab]) and its rows.
@@ -211,6 +234,15 @@ class EditorTab {
 
   /// Its rows, top to bottom.
   final List<EditorRow> rows;
+
+  /// Whether More settings adds anything to it.
+  bool get hasMore => rows.any((row) => row.more.isNotEmpty);
+
+  /// Its rows while More settings is on ([all]) or off.
+  List<EditorRow> shownRows({required bool all}) => [
+    for (final row in rows)
+      if (row.shown(all: all).isNotEmpty) row,
+  ];
 }
 
 /// Where the device editor puts each of one device's settings.
@@ -225,7 +257,7 @@ class DeviceEditorLayout {
   late final Map<String, EditorControl> controls = {
     for (final tab in tabs)
       for (final row in tab.rows)
-        for (final control in row.controls) control.parameter: control,
+        for (final control in row.shown(all: true)) control.parameter: control,
   };
 
   /// Whether setting [mode] (a mode) to [value] hides the control of
