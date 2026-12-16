@@ -45,6 +45,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-122 | The Reverb and Spring match the Looper X: -130.5 dB mean on the 104 reverb captures, -103.2 dB on the 12 spring captures | in-review | needs-merge | `feat/fx-reverb-looperx-match` |
 | SEG-206 | The Vinyl matches the Looper X, then a 5 Hz high-pass takes out its DC offset so edits do not thump | in-review | needs-merge | `feat/fx-vinyl-no-thump` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
+| SEG-197 | One Settings > Pedals screen for the ten console pedals and both jacks, with a Controls list per pedal that runs in FX mode. Plan approved 2026-12-09, all six open points as recommended (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`, #2066). Design round 1 (Penpot page 08) and Part 1 are in progress | build | needs-merge | `feat/one-pedals-screen-p1` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
 | SEG-62 | A finished export to a FAT stick is on the device: copies and the export end with a volume sync | in-review | needs-hardware | `claude/usb-export-durable-1797` |
 | SEG-8 | Start helper programs with posix_spawn, never fork the app | in-review | needs-merge | `claude/no-fork-1367` |
