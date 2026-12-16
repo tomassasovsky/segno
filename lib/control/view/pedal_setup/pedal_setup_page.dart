@@ -820,15 +820,18 @@ class _SetupMessage extends StatelessWidget {
   final bool narrow;
 
   @override
-  Widget build(BuildContext context) => AppText(
-    text,
-    maxLines: narrow ? 3 : 2,
-    overflow: TextOverflow.ellipsis,
-    textAlign: TextAlign.right,
-    style: TextStyle(
-      color: color,
-      fontSize: narrow ? 20 : 24,
-      height: narrow ? 1.05 : 1.25,
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: AppText(
+      text,
+      maxLines: narrow ? 3 : 2,
+      overflow: TextOverflow.ellipsis,
+      textAlign: TextAlign.right,
+      style: TextStyle(
+        color: color,
+        fontSize: narrow ? 20 : 24,
+        height: narrow ? 1.05 : 1.25,
+      ),
     ),
   );
 }

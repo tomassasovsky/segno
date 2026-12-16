@@ -818,6 +818,10 @@ void main() {
         findsOneWidget,
       );
       expect(tester.widget<LoopOutlinedButton>(find.byKey(save)).onTap, isNull);
+      expect(
+        tester.getSemantics(find.byKey(const Key('pedal_setup_held_conflict'))),
+        isSemantics(isLiveRegion: true),
+      );
       // It names the pedal wherever the page is.
       await tester.tap(find.byKey(const Key('pedal_setup_context_leds')));
       await tester.pumpAndSettle();
