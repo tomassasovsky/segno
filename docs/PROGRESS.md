@@ -38,13 +38,9 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
+| SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, in review; Parts 2-5 (jacks on the map, the External pedals page goes, FX mode controls) to follow | in-review | needs-merge | `feat/one-pedals-screen-p1` |
 | SEG-194 | Tapping the stage footer's tempo opens a panel above the footer (tempo, Tap tempo, Count-in, Hear click); the footer names the count-in and click; the Penpot frames are written (page 25) and the snapshot is segno-design PR #43 | in-review | needs-merge | `feat/stage-tempo-panel` |
-| SEG-85 | The Vocal Tuner Rack's Harmonizer: its rack controls (part 2) and the chords Auto sings on, from an input or MIDI (part 3, closes the issue), in review | in-review | needs-merge | `feat/fx-harmonizer-looperx-match-p3` |
-| SEG-121 | The Guitar, Drum and Dub delays match the Looper X (one delay, three racks' settings) | in-review | needs-merge | `feat/fx-delay-looperx-match` |
-| SEG-131 | The Dub Rack's Dub-Verb and Amb-Verb match the Looper X: the Room reverb's kernel at the rack's settings, -134.7 and -129.9 dB mean on the captures | in-review | needs-merge | `feat/fx-dub-verbs-looperx-match` |
-| SEG-122 | The Reverb and Spring match the Looper X: -130.5 dB mean on the 104 reverb captures, -103.2 dB on the 12 spring captures | in-review | needs-merge | `feat/fx-reverb-looperx-match` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
-| SEG-197 | One Settings > Pedals screen for the ten console pedals and both jacks, with a Controls list per pedal that runs in FX mode. Plan approved 2026-12-09, all six open points as recommended (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`, #2066). Design round 1 (Penpot page 08) and Part 1 are in progress | build | needs-merge | `feat/one-pedals-screen-p1` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
 | SEG-62 | A finished export to a FAT stick is on the device: copies and the export end with a volume sync | in-review | needs-hardware | `claude/usb-export-durable-1797` |
 | SEG-8 | Start helper programs with posix_spawn, never fork the app | in-review | needs-merge | `claude/no-fork-1367` |
@@ -69,7 +65,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-195, SEG-158 | Loop mode: a blocked card is drawn as blocked and opens a panel that names the cause and offers the one action that clears it; the Penpot frames are written and the snapshot is tomassasovsky/segno-design#42 | in-review | needs-merge | `feat/blocked-loop-mode-panel` |
 | SEG-22 | Effects on more than one core: plan merged (#1517); part 1 merged (#1521); effects that do not fit switch off at record and when the rig comes up (owner's R1, R2) in review; part 2 (track and lane chains) is #1729 | build | needs-plan-approval | `claude/fx-multicore-1515-p1b` |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
-| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). `feat/device-editor-layouts`: the editor takes any device's layout, and Electric has one. Next: the main settings of Tension, Collision, Analog, Operator and Meld, then a More settings button that shows the rest of a tab, then Live's other instruments and the effects | build | needs-merge | none |
+| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). The main settings of Tension, Collision, Analog, Operator and Meld (#2097). `feat/editor-more-settings`: a More settings button that shows the rest of a tab, in Tension (#2100), Collision and Analog; Operator and Meld next, then Live's other instruments and the effects | build | needs-merge | none |
 
 ---
 
@@ -343,6 +339,41 @@ rules follow the Looper X.
 - The CPU budget still charges the earlier kernel's figures; on an M4 Pro the
   new one costs under half of them, and the console has not measured it.
 
+## December 2026 The Vinyl matches the Looper X, without its DC offset (SEG-206)
+
+- `LE_FX_VINYL` (`core/engine_fx_lx_vinyl.c`) is the Looper X's vinyl: bit for
+  bit the reference model's output at 44.1, 48 and 96 kHz. It runs at the
+  engine's rate, with no oversampling, and adds no latency. Segno departs
+  from it in two places, both on purpose and both in `engine_fx.c`.
+- First departure: a first-order 5 Hz high-pass follows it (`LE_VIN_DC_HZ`).
+  The Looper X's vinyl puts out a DC offset, up to about -10 dBFS, that follows its input, so edits to its chain
+  stepped the offset and thumped. Against the twelve captures the vinyl alone
+  scores -133.5 dB from 20 Hz to 20 kHz, and with the high-pass -38.2 dB.
+  Nearly all of that is phase (14 degrees at 20 Hz, 7 at 41 Hz). With the
+  captures through the same high-pass it scores -133.0 dB.
+- A Drive, Amp, Distortion or Compressor right after a Vinyl no longer gets
+  the offset, so that pair sounds different from the Looper X's.
+- After a reset the high-pass averages the output for 32 ms to learn the
+  offset, and a Vinyl switched on runs 50 ms unheard (`LE_VIN_WARM_MS`)
+  before it fades in. The dry signal passes meanwhile.
+- An entry that runs unheard before it fades in now hears its own input choice
+  (Left, Right or Mono) from its first frame. Before, it warmed up on the pair
+  as it arrived. This also corrects the Octaver, Distortion, Whammy, Dual
+  Octaver, Smart Tune, Studio and Vocal Pitch Shifts and Harmonizer.
+- Second departure: Drive and Freq glide, the full range in 250 ms at every
+  rate (`LE_VIN_GLIDE_MS`). The Looper X's take a setting in one step at the
+  next 64-frame block, which thumps. With the knobs still the output does not
+  change by a bit, and a Vinyl that is new, reset, loaded from a preset,
+  printed, bounced or exported starts at its settings. Noise and Tone still
+  step.
+- With its noise at 0 % a Vinyl prints, as before.
+- `test_engine_dc_edits.h` runs every edit at every place and reads the 20 to
+  150 Hz peak after it. The edits that are still over its bars are listed
+  there with their readings (`dce_over`); nearly all read the same or less
+  than before this change.
+- The CPU budget charges the Vinyl 130 ns a frame, scaled from the replaced
+  kernel's figure, until the console measures it.
+
 ## December 2026 The Studio Rack's Pitch Shift matches the Looper X (SEG-135)
 
 - `LE_FX_STUDIO_PITCH` (33, `core/engine_fx_lx_pitch.c`) is a kind of its
@@ -409,6 +440,30 @@ rules follow the Looper X.
   -20. Like the Looper X they alias (the effects matrix lists them as
   known).
 
+## December 2026 More settings in the device editors (SEG-109)
+
+- More settings, at the right of the tabs, adds the rest of a tab: controls in
+  the free columns of its rows, and rows of their own. It stays on from tab to
+  tab, and a tab with nothing more has no button.
+- `EditorRow.more` holds what it adds. The panel shows five rows, three with
+  the keyboard, and scrolls with a scrollbar beyond that.
+- On every page, the encoder's focus now scrolls to the control it lands on
+  when it goes round from the last control to the first, or back.
+- Tension, Collision and Analog have it: every setting they play can be edited.
+  The MPE settings, which change nothing they play, are not shown.
+
+## December 2026 Every Live device has an editor (SEG-109)
+
+- Edit sound opens an editor for Tension, Collision, Analog, Operator and
+  Meld too, each with its main settings in five tabs. The settings not shown
+  keep the preset's values. A More settings button will show them.
+- A knob stored 0..1 whose curve is known reads what it sets (`EditorKnob`):
+  filter frequencies and LFO rates in hertz, envelope times in seconds.
+- Operator's algorithms are named by their routing: in `D > C > B > A`, D
+  modulates C, and only A is heard.
+- The card's plain device line is gone: every device Segno plays has an
+  editor, and an instrument of any other device is unavailable.
+
 ## December 2026 The device editor takes any device's layout (SEG-109)
 
 - `DeviceEditorLayout` (`lib/instruments/view/device_editor_layout.dart`)
@@ -439,8 +494,7 @@ rules follow the Looper X.
   1.99526238).
 - A preset that uses Operator's older filters is listed and does not play:
   Segno has only the newer ones.
-- The library shows each device by the name Live shows. The card of a device
-  without an editor shows its name in place of Edit sound.
+- The library shows each device by the name Live shows.
 
 ## December 2026 The devices' own math functions (SEG-109 P13)
 

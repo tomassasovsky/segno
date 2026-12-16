@@ -57,16 +57,12 @@ class PedalLedEditor extends StatelessWidget {
 }
 
 /// One state's colour: its name over a tile showing the hue and its hex.
-///
-/// The same shape as a gesture field, so a colour sits beside Press and Hold
-/// in Custom controls without a second visual language.
 class PedalColorField extends StatelessWidget {
   /// Creates a [PedalColorField].
   const new({
     required this.label,
     required this.color,
     required this.onTap,
-    this.width = defaultWidth,
     super.key,
   });
 
@@ -79,14 +75,8 @@ class PedalColorField extends StatelessWidget {
   /// Opens the colour editor.
   final VoidCallback onTap;
 
-  /// How wide the field is.
-  final double width;
-
-  /// The LED editor's field: five fit beside the group's name.
-  static const double defaultWidth = 240;
-
-  /// The field beside Press and Hold in Custom controls.
-  static const double compactWidth = 172;
+  /// The field's height: the label band plus the tile.
+  static const double height = 140;
 
   static const double _buttonHeight = 96;
   static const double _dot = 48;
@@ -95,8 +85,7 @@ class PedalColorField extends StatelessWidget {
   Widget build(BuildContext context) {
     final surface = context.surface;
     return SizedBox(
-      width: width,
-      height: PedalSetupField.height,
+      height: height,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -142,18 +131,16 @@ class PedalColorField extends StatelessWidget {
                             border: Border.all(color: surface.borderSubtle),
                           ),
                         ),
-                        if (width >= defaultWidth) ...[
-                          const SizedBox(width: 16),
-                          AppText(
-                            color.toString(),
-                            style: TextStyle(
-                              color: surface.textPrimary,
-                              fontFamily: SurfaceTheme.monoFont,
-                              fontSize: 22,
-                              height: 1,
-                            ),
+                        const SizedBox(width: 16),
+                        AppText(
+                          color.toString(),
+                          style: TextStyle(
+                            color: surface.textPrimary,
+                            fontFamily: SurfaceTheme.monoFont,
+                            fontSize: 22,
+                            height: 1,
                           ),
-                        ],
+                        ),
                       ],
                     ),
                   ),
