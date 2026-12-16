@@ -126,8 +126,7 @@
 #define MX_RESPONSE_DB 1.0
 /* Bands more than this far below the loudest are not judged: they are a
  * filter's stopband or a notch, which is not the sound, and their level
- * rests on rounding. The Dual Octaver's top bands, 40 to 50 dB down, read
- * 12 dB apart on macOS and 22 dB on Linux from the same code. */
+ * rests on rounding. */
 #define MX_RESPONSE_FLOOR_DB 40.0
 /* envelope: 1.5 dB on all but 2 % of the frames that matter. The kinds that
  * keep their times in milliseconds stay within 0.8 dB on every frame; the
@@ -198,7 +197,9 @@ static const mx_kind k_kinds[] = {
     {LE_FX_SLICER, "slicer", 0},       {LE_FX_MODE_DELAY, "modedelay", 0},
     {LE_FX_DUAL_OCTAVER, "dualoct", 0}, {LE_FX_AMP_CAB, "ampcab", 1},
     {LE_FX_MOD, "mod", 0},             {LE_FX_ROOM_VERB, "roomverb", 0},
-    {LE_FX_SMART_TUNE, "smarttune", 0},
+    {LE_FX_SMART_TUNE, "smarttune", 0}, {LE_FX_STUDIO_PITCH, "studiopitch", 0},
+    {LE_FX_VOCAL_PITCH, "vocalpitch", 0},
+    {LE_FX_HARMONIZER, "harmonizer", 0},
 };
 #define MX_NKINDS (int)(sizeof(k_kinds) / sizeof(k_kinds[0]))
 
@@ -239,19 +240,6 @@ typedef struct {
 /* What fails today, each with why it is allowed. The full run's table
  * names the worst setting of each. */
 static const mx_known k_known[] = {
-    /* The Dual Octaver at 96 kHz with Octave 2 up (Bass Octave Layer at
-     * 60 %, Bass Amp Dirty at 15 %; #1884). Envelope: 2.24 dB, from the
-     * notes' onsets (6.1 dB at 105 ms) and from the two vocoder voices'
-     * sum: each voice's level holds under a small change in the input
-     * (#1616 took the second's share by owner, #1580 the first's), but
-     * their phases do not, and the second voice's even harmonics land on
-     * the first's. Response: the 12.8 kHz band, the vocoder's splatter 38
-     * to 44 dB down where the input has nothing to shift, reads 4.4 dB
-     * over 48 kHz's on macOS and 3.6 on Linux. It read 4.6 dB over before
-     * #1616 too, under MX_RESPONSE_FLOOR_DB; judging each bin's contest on
-     * the whole partials lifted both rates' about 3 dB. */
-    {"dualoct", MX_ENVELOPE, 96000, 3.0},
-    {"dualoct", MX_RESPONSE, 96000, 5.0},
     /* The Overdrive and the Amp+Cab match the Looper X (SEG-120), which
      * aliases: it runs the Overdrive at twice the rate and the amp at the
      * rate, and the rig's captures fold as these do. Worst over the
@@ -289,6 +277,20 @@ static const mx_known k_known[] = {
      * 0.1 dB; test_room_verb_at_44k_and_96k). */
     {"roomverb", MX_ENVELOPE, 44100, 5.2},
     {"roomverb", MX_ENVELOPE, 96000, 5.1},
+    /* The Wah and Degrade (SEG-130) are the Looper X's own, which runs at
+     * 48 kHz, and the Wah keeps its arithmetic at every rate.
+     * - The Wah: its curve stage puts the Looper X's DC on a loud input
+     *   (-40 dBFS); its filter's corner is 2 pi f / fs, unwarped, so at
+     *   96 kHz the top octave reads 1.8 dB over 48 kHz's.
+     * - The Degrade: its hold and post filter work in samples, so at
+     *   44.1 kHz the anti-aliased hold's images and the filter's corner
+     *   land elsewhere against the band. At 96 kHz it runs at 48 kHz
+     *   between half-bands. */
+    {"wah", MX_RESPONSE, 96000, 2.8},
+    {"wah", MX_DC, 44100, -39.0},
+    {"wah", MX_DC, 48000, -39.1},
+    {"wah", MX_DC, 96000, -38.7},
+    {"degrade", MX_RESPONSE, 44100, 2.1},
     /* The Whammy and Smart Tune at 44.1 and 96 kHz (SEG-132): the 16 kHz
      * band. Each ends in the Looper X's output low-pass (the Whammy's at
      * 10 kHz, Smart Tune's at 8 kHz), whose coefficients come from the
@@ -297,11 +299,46 @@ static const mx_known k_known[] = {
      * reads lower and higher than at 48 kHz: whammy 2.72 and 7.67 dB,
      * Smart Tune 1.84 and 2.45 dB (Retune Fast Dry the worst at 96 kHz).
      * The filters stay as the Looper X designs them, so the 48 kHz render
-     * matches it to the bit. */
+     * matches it to the bit. The Studio Pitch Shift (SEG-135) runs the
+     * Whammy's voices and reads as it does. */
     {"whammy", MX_RESPONSE, 44100, 3.8},
     {"whammy", MX_RESPONSE, 96000, 8.7},
+    {"studiopitch", MX_RESPONSE, 44100, 3.8},
+    {"studiopitch", MX_RESPONSE, 96000, 8.7},
+    /* The Dual Octaver (SEG-207) is sample for sample the Looper X's at
+     * 48 kHz, the one rate the Looper X runs at. Shifting down, its voices
+     * read the line between samples on a straight line, and the images that
+     * leaves land in the top bands at 44.1 and 48 kHz (a 16 kHz tone's
+     * 8 kHz voice at 14 and 16 kHz); at 96 kHz they sit above 20 kHz.
+     * Response: 9.87 dB at 12.8 kHz at
+     * 44.1 kHz, 20.59 dB at 16 kHz at 96. Envelope: each rate splices at
+     * other places, so the voices' partials add differently: 5.38 dB at
+     * 44.1 kHz and 3.02 at 96, Bass Octave Layer the worst. */
+    {"dualoct", MX_RESPONSE, 44100, 10.9},
+    {"dualoct", MX_RESPONSE, 96000, 21.6},
+    {"dualoct", MX_ENVELOPE, 44100, 6.4},
+    {"dualoct", MX_ENVELOPE, 96000, 4.1},
+    /* The Vocal Pitch Shift (SEG-208), the same at 48 kHz. Even at unison it
+     * reads its line a quarter of a frame off, on a straight line, which
+     * takes the top off; a quarter of a longer or shorter frame takes more
+     * or less: 3.82 dB at 16 kHz at 44.1 kHz, 2.70 at 96. Envelope: the
+     * heads splice at other places, 2.13 dB on Low Octave at 96 kHz. */
+    {"vocalpitch", MX_RESPONSE, 44100, 4.9},
+    {"vocalpitch", MX_RESPONSE, 96000, 3.7},
+    {"vocalpitch", MX_ENVELOPE, 96000, 3.2},
     {"smarttune", MX_RESPONSE, 44100, 2.9},
     {"smarttune", MX_RESPONSE, 96000, 3.5},
+    /* The Harmonizer (SEG-85) cuts its voices' grains where the note's
+     * period puts them and draws its spreading delays at random, so at each
+     * rate they land elsewhere and the voices beat against the lead at
+     * other moments. The notes sung are the same at every rate
+     * (test_harmonizer_follows_the_sung_note), and so is the level
+     * (test_harmonizer_runs_at_every_rate). The worst factory setting reads
+     * 3.2 dB at 40 Hz and 7.7 dB in a window of the phrase. */
+    {"harmonizer", MX_RESPONSE, 44100, 4.2},
+    {"harmonizer", MX_RESPONSE, 96000, 3.7},
+    {"harmonizer", MX_ENVELOPE, 44100, 8.3},
+    {"harmonizer", MX_ENVELOPE, 96000, 8.7},
     /* The Dub-Verb and the Amb-Verb (SEG-131) are the Room reverb's kernel,
      * so their lines round the same way. Long Roller's Dub reverb reads
      * 5.5 dB at 44.1 kHz and 6.1 at 96 kHz; Big Clouds 3's Ambience 5.2 and
@@ -461,7 +498,12 @@ static int render(const mx_setting* s, int sr, int block, const float* in,
            le_engine_set_monitor_input_output(e, 0, 3) == LE_OK &&
            le_engine_set_monitor_input_fx(e, 0, 0, s->type) == LE_OK;
   for (int p = 0; ok && p < le_fx_param_width(s->type); ++p) {
-    ok = le_engine_set_monitor_input_fx_param(e, 0, 0, p, s->p[p]) == LE_OK;
+    /* A Harmonizer in Auto sings on MIDI's chord here, A major with no note
+     * held: an input's is named on a thread of its own, so when it changes
+     * depends on the machine (test_engine_chords.h covers that path). */
+    const int chords = s->type == LE_FX_HARMONIZER && p == 26;
+    ok = le_engine_set_monitor_input_fx_param(e, 0, 0, p,
+                                              chords ? 1.0f : s->p[p]) == LE_OK;
   }
   ok = ok && le_engine_set_monitor_input_fx_count(e, 0, 1) == LE_OK;
   float* buf = (float*)malloc(sizeof(float) * 2 * (size_t)block);

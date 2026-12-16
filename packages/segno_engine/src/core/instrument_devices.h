@@ -51,6 +51,9 @@ typedef struct le_inst_device {
    * builds what set_values must not build on the audio thread; NULL when the
    * device needs nothing built */
   void (*prepare_values)(void* d, const float* values);
+  /* whether a sustain contributor holds the device (the feedback line's
+   * Sustain) */
+  int32_t (*sustained)(const void* d);
 } le_inst_device;
 
 /* The devices; entry i is LE_INST_DEVICE_DRIFT + i. */

@@ -105,48 +105,57 @@ typedef SessionLaneMix = ({
 });
 
 /// [instruments] with every list copied and unmodifiable, down to each
-/// instrument's parameters, remaps and notes, so a caller's later edits do
-/// not reach a Save in flight.
-SessionInstruments _detachedInstruments(SessionInstruments instruments) =>
-    SessionInstruments(
-      definitions: List.unmodifiable([
-        for (final i in instruments.definitions)
-          SessionInstrument(
-            id: i.id,
-            slot: i.slot,
-            name: i.name,
-            soundId: i.soundId,
-            params: List.unmodifiable(i.params),
-            midi: SessionMidiInput(
-              enabled: i.midi.enabled,
-              low: i.midi.low,
-              high: i.midi.high,
-              deviceId: i.midi.deviceId,
-              channel: i.midi.channel,
-              remaps: List.unmodifiable([
-                for (final r in i.midi.remaps)
-                  SessionNoteRemap(
-                    trigger: r.trigger,
-                    number: r.number,
-                    channel: r.channel,
-                    notes: List.unmodifiable(r.notes),
-                  ),
-              ]),
-            ),
-            keys: SessionComputerKeys(
-              enabled: i.keys.enabled,
-              mappings: List.unmodifiable([
-                for (final k in i.keys.mappings)
-                  SessionKeyMapping(
-                    key: k.key,
-                    notes: List.unmodifiable(k.notes),
-                  ),
-              ]),
-            ),
+/// instrument's parameters or device values, remaps and notes, so a caller's
+/// later edits do not reach a Save in flight.
+SessionInstruments _detachedInstruments(
+  SessionInstruments instruments,
+) => SessionInstruments(
+  definitions: List.unmodifiable([
+    for (final i in instruments.definitions)
+      SessionInstrument(
+        id: i.id,
+        slot: i.slot,
+        name: i.name,
+        sound: switch (i.sound) {
+          SessionPatchSound(:final soundId, :final params) => SessionPatchSound(
+            soundId: soundId,
+            params: List.unmodifiable(params),
           ),
-      ]),
-      tombstones: List.unmodifiable(instruments.tombstones),
-    );
+          SessionAbletonSound(:final device, :final preset, :final values) =>
+            SessionAbletonSound(
+              device: device,
+              preset: preset,
+              values: Map.unmodifiable(values),
+            ),
+        },
+        midi: SessionMidiInput(
+          enabled: i.midi.enabled,
+          low: i.midi.low,
+          high: i.midi.high,
+          deviceId: i.midi.deviceId,
+          channel: i.midi.channel,
+          remaps: List.unmodifiable([
+            for (final r in i.midi.remaps)
+              SessionNoteRemap(
+                trigger: r.trigger,
+                number: r.number,
+                channel: r.channel,
+                notes: List.unmodifiable(r.notes),
+              ),
+          ]),
+        ),
+        keys: SessionComputerKeys(
+          enabled: i.keys.enabled,
+          mappings: List.unmodifiable([
+            for (final k in i.keys.mappings)
+              SessionKeyMapping(key: k.key, notes: List.unmodifiable(k.notes)),
+          ]),
+        ),
+        buttonNotes: List.unmodifiable(i.buttonNotes),
+      ),
+  ]),
+  tombstones: List.unmodifiable(instruments.tombstones),
+);
 
 /// Desired musical settings supplied by the app layer when saving.
 ///
@@ -181,7 +190,6 @@ class SessionSettings {
     this.countInBars = 0,
     this.recDub = false,
     this.autoRecord = false,
-    this.defaultMultiple = 0,
     this.looperMode = LooperMode.multi,
     this.primaryTrack = -1,
     this.trackLevels = const {},
@@ -234,7 +242,6 @@ class SessionSettings {
       countInBars = source.countInBars,
       recDub = source.recDub,
       autoRecord = source.autoRecord,
-      defaultMultiple = source.defaultMultiple,
       looperMode = source.looperMode,
       primaryTrack = source.primaryTrack,
       trackLevels = Map.unmodifiable(source.trackLevels),
@@ -345,9 +352,6 @@ class SessionSettings {
 
   /// Whether sound starts recording.
   final bool autoRecord;
-
-  /// Default track length in base loops; zero is automatic.
-  final int defaultMultiple;
 
   /// The session recording mode.
   final LooperMode looperMode;
@@ -2200,8 +2204,8 @@ class SessionRepository {
           );
         }
         // The live image is a whole multiple of the base recall commits on
-        // (the recorded master of a retimed rig, #1179) or exactly half or a
-        // quarter of it (a Sync division); the engine would read past a
+        // (the recorded master of a retimed rig, #1179) or exactly half of it
+        // (a Sync division, SEG-200); the engine would read past a
         // shorter slot. A take a retimed rig saved with its own span reads
         // at its own rate over it, so any length laps it. Free and Song keep
         // independent lengths, and a bundle without a base commits no loop.
@@ -2217,14 +2221,21 @@ class SessionRepository {
             !spanned &&
             base > 0 &&
             live % base != 0 &&
-            live * 2 != base &&
-            live * 4 != base) {
+            live * 2 != base) {
+          // A quarter was a Sync division before SEG-200 dropped it: the
+          // session is whole, it just no longer fits its mode.
+          if (live * 4 == base) {
+            throw SessionModeMismatch(
+              channel: track.channel,
+              reason: 'live length $live is a quarter of the base $base',
+            );
+          }
           throw SessionCorruptLayers(
             channel: track.channel,
             lane: lane.lane,
             reason:
                 'live length $live is neither a whole multiple of the '
-                'base $base nor half or a quarter of it',
+                'base $base nor half of it',
           );
         }
         trackLengths ??= lengths;
@@ -2619,7 +2630,6 @@ class SessionRepository {
       countInBars: settings.countInBars,
       recDub: settings.recDub,
       autoRecord: settings.autoRecord,
-      defaultMultiple: settings.defaultMultiple,
       looperMode: snapshot.isRunning
           ? snapshot.looperMode.toRepo
           : settings.looperMode,

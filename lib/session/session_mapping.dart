@@ -177,7 +177,6 @@ SessionSettings settingsFromLooper(
     countInBars: recordStart.countInBars,
     recDub: transport.recDub,
     autoRecord: recordStart.soundStart,
-    defaultMultiple: transport.defaultMultiple,
     looperMode: transport.looperMode,
     primaryTrack: transport.primaryTrack,
     backing: backing,
@@ -196,8 +195,18 @@ SessionInstruments sessionInstrumentsOf(InstrumentsWorkingCopy copy) =>
             id: i.id,
             slot: i.slot,
             name: i.name,
-            soundId: i.soundId,
-            params: i.params,
+            sound: switch (i.sound) {
+              PatchSound(:final id, :final params) => SessionPatchSound(
+                soundId: id,
+                params: params,
+              ),
+              AbletonSound(:final device, :final presetName, :final values) =>
+                SessionAbletonSound(
+                  device: device,
+                  preset: presetName,
+                  values: values,
+                ),
+            },
             midi: SessionMidiInput(
               enabled: i.midi.enabled,
               deviceId: i.midi.deviceId,
@@ -221,6 +230,7 @@ SessionInstruments sessionInstrumentsOf(InstrumentsWorkingCopy copy) =>
                   SessionKeyMapping(key: m.key, notes: m.notes),
               ],
             ),
+            buttonNotes: i.buttonNotes,
           ),
       ],
       tombstones: [
@@ -230,49 +240,59 @@ SessionInstruments sessionInstrumentsOf(InstrumentsWorkingCopy copy) =>
     );
 
 /// The instruments' working copy a recalled session's [instruments] define,
-/// in slot order. A sound this build lacks and a device that is not plugged
+/// in slot order. A sound this build lacks (a patch id, a Live device or
+/// values that device does not take) and a MIDI device that is not plugged
 /// in are kept as written: the instruments' owner leaves that slot silent
-/// or its device disconnected.
-InstrumentsWorkingCopy instrumentsFromSession(SessionInstruments instruments) =>
-    InstrumentsWorkingCopy(
-      instruments: [
-        for (final i in instruments.definitions)
-          Instrument(
-            id: i.id,
-            slot: i.slot,
-            name: i.name,
-            soundId: i.soundId,
-            params: i.params,
-            midi: MidiNoteInput(
-              enabled: i.midi.enabled,
-              deviceId: i.midi.deviceId,
-              channel: i.midi.channel,
-              low: i.midi.low,
-              high: i.midi.high,
-              remaps: [
-                for (final r in i.midi.remaps)
-                  NoteRemap(
-                    trigger: RemapTrigger.values.byName(r.trigger),
-                    number: r.number,
-                    channel: r.channel,
-                    notes: r.notes,
-                  ),
-              ],
-            ),
-            keys: ComputerKeys(
-              enabled: i.keys.enabled,
-              mappings: [
-                for (final m in i.keys.mappings)
-                  KeyMapping(key: m.key, notes: m.notes),
-              ],
-            ),
+/// and reports it unavailable, or its device disconnected. A device's sound
+/// is its values, so it opens with the drive it came from removed.
+InstrumentsWorkingCopy instrumentsFromSession(
+  SessionInstruments instruments,
+) => InstrumentsWorkingCopy(
+  instruments: [
+    for (final i in instruments.definitions)
+      Instrument(
+        id: i.id,
+        slot: i.slot,
+        name: i.name,
+        sound: switch (i.sound) {
+          SessionPatchSound(:final soundId, :final params) => PatchSound(
+            id: soundId,
+            params: params,
           ),
-      ]..sort((a, b) => a.slot.compareTo(b.slot)),
-      tombstones: [
-        for (final t in instruments.tombstones)
-          Tombstone(slot: t.slot, name: t.name),
-      ],
-    );
+          SessionAbletonSound(:final device, :final preset, :final values) =>
+            AbletonSound(device: device, presetName: preset, values: values),
+        },
+        midi: MidiNoteInput(
+          enabled: i.midi.enabled,
+          deviceId: i.midi.deviceId,
+          channel: i.midi.channel,
+          low: i.midi.low,
+          high: i.midi.high,
+          remaps: [
+            for (final r in i.midi.remaps)
+              NoteRemap(
+                trigger: RemapTrigger.values.byName(r.trigger),
+                number: r.number,
+                channel: r.channel,
+                notes: r.notes,
+              ),
+          ],
+        ),
+        keys: ComputerKeys(
+          enabled: i.keys.enabled,
+          mappings: [
+            for (final m in i.keys.mappings)
+              KeyMapping(key: m.key, notes: m.notes),
+          ],
+        ),
+        buttonNotes: i.buttonNotes,
+      ),
+  ]..sort((a, b) => a.slot.compareTo(b.slot)),
+  tombstones: [
+    for (final t in instruments.tombstones)
+      Tombstone(slot: t.slot, name: t.name),
+  ],
+);
 
 /// The manifest form of the looper domain's [setup].
 SessionOutputSetup _sessionOutputSetup(OutputSetup setup) {
@@ -437,7 +457,6 @@ SessionRig rigFromBundle(SessionBundle bundle) => SessionRig(
   countInBars: bundle.session.countInBars,
   recDub: bundle.session.recDub,
   autoRecord: bundle.session.autoRecord,
-  defaultMultiple: bundle.session.defaultMultiple,
   recordTiming: bundle.session.recordTiming,
   overdubDecay: bundle.session.overdubDecay,
   // The input setup (slice 3): trims, pans and pairs. The monitors' pans are

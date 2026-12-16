@@ -90,6 +90,8 @@ const Map<int, SessionMigrationStep> sessionMigrationSteps = {
   17: _addRecordedInputs,
   18: _addHeardImages,
   19: _addInstruments,
+  20: _addDeviceSounds,
+  21: _addButtonNotes,
 };
 
 /// A manifest written by an older schema, converted in memory: the exact
@@ -549,6 +551,25 @@ void _addInstruments(Map<String, dynamic> m, SessionMigrationContext c) {
   }
 }
 
+/// 20 → 21: an instrument may play a Live device's sound (SEG-109), stored
+/// as `ableton` in place of `soundId` and `params`. Every schema-20
+/// instrument played a patch, which keeps its keys, so nothing changes.
+void _addDeviceSounds(Map<String, dynamic> m, SessionMigrationContext c) {}
+
+/// 21 → 22: the notes each instrument's buttons play (#1197). No earlier
+/// schema had them, so every instrument takes the C3 a new one starts with.
+void _addButtonNotes(Map<String, dynamic> m, SessionMigrationContext c) {
+  final instruments = m['instruments'];
+  if (instruments is! Map<String, dynamic>) return;
+  for (final definition in _list(
+    instruments,
+    'definitions',
+  ).cast<Map<String, dynamic>>()) {
+    definition['buttonNotes'] = [60];
+    c.note('instruments[${definition['slot']}].buttonNotes', 'defaulted');
+  }
+}
+
 // ---- shared pieces ----
 
 /// The settings schema 8 made session-owned. Those master kept as global
@@ -559,7 +580,6 @@ void _fillSessionSettings(Map<String, dynamic> m, SessionMigrationContext c) {
   _fill(m, c, 'syncTempo', live.syncTempo, live: true);
   _fill(m, c, 'recDub', live.recDub, live: true);
   _fill(m, c, 'autoRecord', live.autoRecord, live: true);
-  _fill(m, c, 'defaultMultiple', live.defaultMultiple, live: true);
   _fill(m, c, 'recordTiming', live.recordTiming.name, live: true);
   // Per-track timing did not exist before schema 8 (slices aside): every
   // track followed the global setting, which an empty map reproduces.

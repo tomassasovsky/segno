@@ -75,8 +75,8 @@ dependencies:
 
 dev_dependencies:
   # Tool-only: tool/check_no_widget_methods.dart resolves every package's
-  # lib/ with the app's package config. No app code imports it; the app will
-  # reach it through a repository.
+  # lib/ with the app's package config. No app code imports it; the app
+  # reaches it through `package:instrument_repository/system.dart`.
   ableton_preset:
     path: packages/ableton_preset
   # tool/check_no_widget_methods.dart resolves the app with it.

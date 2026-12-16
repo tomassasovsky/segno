@@ -15,6 +15,7 @@ class StorageState extends Equatable {
     this.recordingTime,
     this.lowInternalSpace = false,
     this.holders = const {},
+    this.readers = const {},
     this.ejectFailed,
     this.ejectTaken = false,
     this.ejectStuck,
@@ -49,6 +50,11 @@ class StorageState extends Equatable {
   /// each purpose once. A volume listed here cannot be ejected.
   final Map<int, Set<WritePurpose>> holders;
 
+  /// What reads each drive without holding it, by generation (the Ableton
+  /// library looking for presets): named under the drive, Eject stays
+  /// available and stops it.
+  final Map<int, Set<ReadPurpose>> readers;
+
   /// The generation whose last eject failed, while it is still connected and
   /// not ejected after all.
   final int? ejectFailed;
@@ -80,6 +86,7 @@ class StorageState extends Equatable {
     Duration? Function()? recordingTime,
     bool? lowInternalSpace,
     Map<int, Set<WritePurpose>>? holders,
+    Map<int, Set<ReadPurpose>>? readers,
     int? Function()? ejectFailed,
     bool? ejectTaken,
     int? Function()? ejectStuck,
@@ -93,6 +100,7 @@ class StorageState extends Equatable {
     recordingTime: recordingTime != null ? recordingTime() : this.recordingTime,
     lowInternalSpace: lowInternalSpace ?? this.lowInternalSpace,
     holders: holders ?? this.holders,
+    readers: readers ?? this.readers,
     ejectFailed: ejectFailed != null ? ejectFailed() : this.ejectFailed,
     ejectTaken: ejectTaken ?? this.ejectTaken,
     ejectStuck: ejectStuck != null ? ejectStuck() : this.ejectStuck,
@@ -111,6 +119,7 @@ class StorageState extends Equatable {
     recordingTime,
     lowInternalSpace,
     holders,
+    readers,
     ejectFailed,
     ejectTaken,
     ejectStuck,

@@ -28,6 +28,7 @@ typedef struct segno_fx_slot_config {
   int32_t slot;     /* the chain slot it runs on, 0..LE_FX_MAX - 1 */
   int32_t sr;       /* sample rate; also the delay rings' length */
   int32_t hop_seed; /* the owner's octaver hop quarter */
+  int32_t owner_id; /* the owner's number, which seeds its random draws */
   uint32_t clock;   /* the engine frame of the first frame */
   double beat;      /* the beat at that frame, quarter notes */
   float qpf;        /* quarter notes a frame */
@@ -56,9 +57,9 @@ void segno_fx_slot_set_tempo(segno_fx_slot* s, uint32_t clock, double beat,
                              float qpf, int32_t num, int32_t den);
 /* The beat the slot's tempo puts engine frame [clock] at. */
 double segno_fx_slot_beat_at(const segno_fx_slot* s, uint32_t clock);
-/* A new hop seed, the slot's state cleared (a host's new state while it
- * runs). */
-void segno_fx_slot_reseed(segno_fx_slot* s, int32_t hop_seed);
+/* A new owner (its hop seed and its number), the slot's state cleared (a
+ * host's new state while it runs). */
+void segno_fx_slot_reseed(segno_fx_slot* s, int32_t hop_seed, int32_t owner_id);
 
 /* The slot as it stood at arm, at engine frame [clock]: its state cleared
  * and seeded as segno_fx_slot_new seeds it, its enable ramp settled. What
@@ -73,11 +74,12 @@ int32_t segno_fx_slot_latency(const segno_fx_slot* s);
 /* The kind's facts, any thread: how many settings it reads (0 for an
  * unknown kind), their defaults (LE_FX_PARAMS floats), whether its tail
  * drains after a switch-off (a delay or a reverb), and an engine lane's hop
- * seed. */
+ * seed and number. */
 int32_t segno_fx_width(int32_t type);
 void segno_fx_defaults(int32_t type, float* out);
 int32_t segno_fx_drains(int32_t type);
 int32_t segno_fx_lane_hop_seed(int32_t track, int32_t lane);
+int32_t segno_fx_lane_owner_id(int32_t track, int32_t lane);
 
 /* Frames [type] delays its output by at [sr] (le_fx_added_latency), from a
  * slot made for the question. Allocates. */

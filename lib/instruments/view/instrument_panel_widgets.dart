@@ -1,4 +1,8 @@
+import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/encoder_intents.dart';
+import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -13,8 +17,12 @@ class PanelText extends StatelessWidget {
     this.color,
     this.mono = false,
     this.align,
+    this.maxLines = 1,
     super.key,
   });
+
+  /// The most lines it wraps to.
+  final int maxLines;
 
   /// The text.
   final String text;
@@ -34,7 +42,7 @@ class PanelText extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AppText(
     text,
-    maxLines: 1,
+    maxLines: maxLines,
     overflow: TextOverflow.ellipsis,
     textAlign: align,
     style: TextStyle(
@@ -85,6 +93,7 @@ class PanelButton extends StatelessWidget {
     this.selected,
     this.lineColor,
     this.autofocus = false,
+    this.focusNode,
     super.key,
   });
 
@@ -93,6 +102,9 @@ class PanelButton extends StatelessWidget {
 
   /// Whether the encoder starts on this button when its dialog opens.
   final bool autofocus;
+
+  /// The node it focuses with, when its owner moves focus to it.
+  final FocusNode? focusNode;
 
   /// The pen's width, or null for the face's width plus [padding].
   final double? width;
@@ -188,6 +200,7 @@ class PanelButton extends StatelessWidget {
       child: LoopFocusable(
         enabled: enabled,
         autofocus: autofocus,
+        focusNode: focusNode,
         radius: radius,
         onActivate: onTap ?? () {},
         child: Material(
@@ -270,8 +283,12 @@ class PanelSegment<T> extends StatelessWidget {
     required this.keyOf,
     required this.selected,
     required this.onSelected,
+    this.height = 72,
     super.key,
   });
+
+  /// The box's height, its 4 px inset included.
+  final double height;
 
   /// The options, in order.
   final List<T> values;
@@ -318,7 +335,7 @@ class PanelSegment<T> extends StatelessWidget {
                   onTap: () => onSelected(values[i]),
                   child: Container(
                     width: widths[i],
-                    height: 64,
+                    height: height - 8,
                     alignment: Alignment.center,
                     decoration: values[i] == selected
                         ? BoxDecoration(
@@ -386,6 +403,288 @@ class PanelMeter extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// A number field of the controller editors (pens `kole9` and `t00H3H`):
+/// the value in a dark box. Enter, a tap or the encoder's press opens a
+/// draft; the encoder's turn or the arrows step it, digits type it;
+/// Enter or the press commits it through [onCommit], Escape or leaving
+/// the field drops it. The draft stays within [min] and [max].
+class PanelNumberField extends StatefulWidget {
+  /// Creates a [PanelNumberField].
+  const new({
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.onCommit,
+    required this.semanticLabel,
+    this.width = 358,
+    this.display,
+    this.trailingIcon,
+    super.key,
+  });
+
+  /// The committed value.
+  final int value;
+
+  /// The lowest value.
+  final int min;
+
+  /// The highest value.
+  final int max;
+
+  /// Commits a draft.
+  final ValueChanged<int> onCommit;
+
+  /// The field's accessible name.
+  final String semanticLabel;
+
+  /// The pen's width.
+  final double width;
+
+  /// The text a value reads as, when not its number.
+  final String Function(int value)? display;
+
+  /// A glyph at the right end (the channel field's chevron).
+  final IconData? trailingIcon;
+
+  @override
+  State<PanelNumberField> createState() => _PanelNumberFieldState();
+}
+
+class _PanelNumberFieldState extends State<PanelNumberField> {
+  final _focus = FocusNode();
+  int? _draft;
+
+  /// Whether the next digit starts the number over.
+  bool _fresh = true;
+
+  @override
+  void didUpdateWidget(PanelNumberField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A value committed from outside the field (a stepper's minus or plus)
+    // replaces an open draft, which would otherwise commit the old number.
+    if (oldWidget.value != widget.value && _draft != null) _draft = null;
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _press() {
+    final draft = _draft;
+    if (draft == null) {
+      setState(() {
+        _draft = widget.value;
+        _fresh = true;
+      });
+    } else {
+      setState(() => _draft = null);
+      widget.onCommit(draft);
+    }
+  }
+
+  void _step(int delta) {
+    final draft = _draft;
+    if (draft == null) return;
+    setState(() {
+      _draft = (draft + delta).clamp(widget.min, widget.max);
+      _fresh = true;
+    });
+  }
+
+  void _type(int digit) {
+    final draft = _draft ?? widget.value;
+    final typed = _fresh ? digit : draft * 10 + digit;
+    setState(() {
+      _draft = typed > widget.max ? digit.clamp(widget.min, widget.max) : typed;
+      _fresh = false;
+    });
+  }
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter ||
+        key == LogicalKeyboardKey.space) {
+      if (event is KeyDownEvent) _press();
+      return KeyEventResult.handled;
+    }
+    if (_draft == null) return KeyEventResult.ignored;
+    if (key == LogicalKeyboardKey.escape) {
+      setState(() => _draft = null);
+      return KeyEventResult.handled;
+    }
+    final digit = int.tryParse(key.keyLabel);
+    if (digit != null && key.keyLabel.length == 1) {
+      _type(digit);
+      return KeyEventResult.handled;
+    }
+    final delta = switch (key) {
+      LogicalKeyboardKey.arrowRight || LogicalKeyboardKey.arrowUp => 1,
+      LogicalKeyboardKey.arrowLeft || LogicalKeyboardKey.arrowDown => -1,
+      _ => 0,
+    };
+    if (delta == 0) return KeyEventResult.ignored;
+    _step(delta);
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final surface = context.surface;
+    final drafting = _draft != null;
+    final shown = _draft ?? widget.value;
+    final text = widget.display?.call(shown) ?? '$shown';
+    return Semantics(
+      textField: true,
+      label: widget.semanticLabel,
+      value: text,
+      onTap: _press,
+      child: Actions(
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              _press();
+              return null;
+            },
+          ),
+          EncoderTurnIntent: EncoderDraftAction(
+            isDrafting: () => _draft != null,
+            onTurn: _step,
+          ),
+        },
+        child: Focus(
+          focusNode: _focus,
+          onKeyEvent: _onKey,
+          onFocusChange: (focused) {
+            if (!focused && _draft != null) setState(() => _draft = null);
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              _focus.requestFocus();
+              if (_draft == null) _press();
+            },
+            child: ListenableBuilder(
+              listenable: _focus,
+              builder: (context, _) => Container(
+                width: widget.width,
+                height: 64,
+                padding: const EdgeInsets.only(left: 17, right: 15),
+                decoration: BoxDecoration(
+                  color: drafting
+                      ? surface.panelSelectedFill
+                      : surface.panelChipFill,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: drafting
+                        ? surface.panelSelectedLine
+                        : surface.menuArtLine,
+                  ),
+                ),
+                foregroundDecoration: _focus.hasFocus
+                    ? BoxDecoration(
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: surface.encoderFocus,
+                          width: 3,
+                        ),
+                      )
+                    : null,
+                child: Row(
+                  children: [
+                    Expanded(child: PanelText(text, size: 23)),
+                    if (widget.trailingIcon != null)
+                      Icon(
+                        widget.trailingIcon,
+                        size: 18,
+                        color: surface.frameText,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A [PanelNumberField] between minus and plus, for touch (pens `kole9`
+/// and `t00H3H`): each commits [value] one lower or higher through
+/// [onCommit], and is off at [lowest] or [highest]. The field's own
+/// entry, the encoder and the keys, is unchanged.
+class PanelNumberStepper extends StatelessWidget {
+  /// Creates a [PanelNumberStepper] around [child].
+  const new({
+    required this.value,
+    required this.lowest,
+    required this.highest,
+    required this.onCommit,
+    required this.semanticLabel,
+    required this.child,
+    super.key,
+  });
+
+  /// The width of minus and of plus.
+  static const buttonWidth = 48.0;
+
+  /// The space between each button and the field.
+  static const gap = 8.0;
+
+  /// The committed value.
+  final int value;
+
+  /// The value at which minus is off.
+  final int lowest;
+
+  /// The value at which plus is off.
+  final int highest;
+
+  /// Commits the stepped value.
+  final ValueChanged<int> onCommit;
+
+  /// The field's accessible name, which each button's name follows.
+  final String semanticLabel;
+
+  /// The number field.
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        PanelButton(
+          key: const Key('panel_step_down'),
+          width: buttonWidth,
+          tone: PanelButtonTone.quiet,
+          icon: LucideIcons.minus,
+          semanticLabel: '$semanticLabel, ${l10n.instrumentsStepDown}',
+          onTap: value > lowest ? () => onCommit(value - 1) : null,
+        ),
+        const SizedBox(width: gap),
+        child,
+        const SizedBox(width: gap),
+        PanelButton(
+          key: const Key('panel_step_up'),
+          width: buttonWidth,
+          tone: PanelButtonTone.quiet,
+          icon: LucideIcons.plus,
+          semanticLabel: '$semanticLabel, ${l10n.instrumentsStepUp}',
+          onTap: value < highest ? () => onCommit(value + 1) : null,
+        ),
+      ],
     );
   }
 }

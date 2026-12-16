@@ -77,6 +77,10 @@ enum SessionError {
   /// The session bundle's overdub-layer data is corrupt or foreign.
   corruptLayers,
 
+  /// A track's length does not fit the session's looper mode (SEG-200): the
+  /// session is refused as it is, not rewritten.
+  modeMismatch,
+
   /// Any other failure (I/O, engine, etc.); see [SessionState.errorMessage].
   unknown,
 

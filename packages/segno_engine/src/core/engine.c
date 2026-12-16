@@ -33,6 +33,7 @@
 #include <string.h>
 
 #include "engine_analysis.h"
+#include "engine_chords.h" /* the chords Auto sings on (SEG-85) */
 #include "audio_ring.h" /* le_audio_ring_release (capture-ring teardown) */
 #include "engine_cache.h" /* le_cache_init/shutdown (wet-cache lifecycle) */
 #include "engine_render.h" /* le_render_destroy (render recipe jobs) */
@@ -805,7 +806,6 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
     atomic_store_explicit(&engine->a_record_timing_track[t], -1,
                           memory_order_seq_cst);
     engine->record_timing_cache.track_timing[t] = -1;
-    engine->target_multiple[t] = 0; /* inherit the global default multiple */
 
     for (int l = 0; l < LE_MAX_LANES; ++l) {
       /* Lane l defaults to recording hardware input channel l; lane 0 thus
@@ -1107,6 +1107,10 @@ int32_t le_engine_configure(le_engine* engine, int32_t sample_rate,
    * longest take; configure runs with no callback, so it is safe to swap. */
   le_analysis_destroy(engine->analysis);
   engine->analysis = le_analysis_create(sample_rate, max_loop_frames);
+  /* The Harmonizer's chords (SEG-85), likewise. */
+  le_chords_destroy(engine->chords);
+  engine->chords = le_chords_create(sample_rate);
+  engine->fx_tempo.chords_asked = &engine->a_chords_asked;
   return LE_OK;
 }
 
@@ -1361,11 +1365,13 @@ void le_engine_mark_device_lost(le_engine* engine) {
                             memory_order_relaxed);
 }
 
-/* Gives a live chain owner's state its hop-stagger seed and the engine frame
- * as its FX clock (#941), so each reset site sees the frame being
- * processed. */
-static void le_fx_seed_owner(le_fx_state* fx, le_engine* engine, int32_t seed) {
+/* Gives a live chain owner's state its hop-stagger seed, its owner number
+ * and the engine frame as its FX clock (#941), so each reset site sees the
+ * frame being processed. */
+static void le_fx_seed_owner(le_fx_state* fx, le_engine* engine, int32_t seed,
+                             int32_t owner_id) {
   fx->hop_seed = seed;
+  fx->owner_id = owner_id;
   fx->clock_src = &engine->a_fx_frame;
   fx->tempo = &engine->fx_tempo;
 }
@@ -1374,8 +1380,9 @@ static void le_fx_seed_owner(le_fx_state* fx, le_engine* engine, int32_t seed) {
  * loop, on a clock and tempo of its own (le_fx_time, #1515): the monitors,
  * as jobs, and the output buses, in the second loop. */
 static void le_fx_seed_timed_owner(le_fx_state* fx, le_fx_time* time,
-                                   int32_t seed) {
+                                   int32_t seed, int32_t owner_id) {
   fx->hop_seed = seed;
+  fx->owner_id = owner_id;
   fx->clock_src = &time->a_frame;
   fx->tempo = &time->tempo;
 }
@@ -1510,22 +1517,26 @@ le_engine* le_engine_create(void) {
   for (int32_t t = 0; t < LE_MAX_TRACKS; ++t) {
     for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
       le_fx_seed_owner(&engine->tracks[t].lanes[l].fx, engine,
-                       le_fx_lane_hop_seed(t, l));
+                       le_fx_lane_hop_seed(t, l), le_fx_lane_owner_id(t, l));
     }
-    le_fx_seed_owner(&engine->tracks[t].bus.fx, engine, le_fx_bus_hop_seed(t));
+    le_fx_seed_owner(&engine->tracks[t].bus.fx, engine, le_fx_bus_hop_seed(t),
+                     le_fx_bus_owner_id(t));
   }
   for (int32_t c = 0; c < LE_MAX_MONITORED_INPUTS; ++c) {
     le_fx_seed_timed_owner(&engine->monitors[c].fx,
                            &engine->monitors[c].fx_time,
-                           le_fx_monitor_hop_seed(c));
+                           le_fx_monitor_hop_seed(c),
+                           le_fx_monitor_owner_id(c));
   }
   for (int32_t k = 0; k < LE_MAX_OUTPUT_BUSES; ++k) {
     le_fx_seed_owner(&engine->all_tracks_fx[k], engine,
-                     le_fx_all_tracks_hop_seed(k));
+                     le_fx_all_tracks_hop_seed(k),
+                     le_fx_all_tracks_owner_id(k));
     le_fx_seed_timed_owner(&engine->outputs[k].fx.fx, &engine->obus_time,
-                           le_fx_output_hop_seed(k));
+                           le_fx_output_hop_seed(k), le_fx_output_owner_id(k));
   }
-  le_fx_seed_owner(&engine->all_tracks.fx, engine, le_fx_all_tracks_hop_seed(0));
+  le_fx_seed_owner(&engine->all_tracks.fx, engine, le_fx_all_tracks_hop_seed(0),
+                   le_fx_all_tracks_owner_id(0));
   le_engine_bind_fx_rows(engine);
   /* No effects workers and nothing pinned until le_engine_set_fx_workers. */
   for (int k = 0; k <= LE_FX_WORKERS_MAX; ++k) engine->fx_cores[k] = -1;
@@ -1558,6 +1569,8 @@ void le_engine_destroy(le_engine* engine) {
   le_prefault_shutdown(engine); /* its jobs name the pool buffers below */
   le_analysis_destroy(engine->analysis); /* #1936: joins its worker */
   engine->analysis = NULL;
+  le_chords_destroy(engine->chords); /* SEG-85: likewise */
+  engine->chords = NULL;
   le_collect_retired(engine, 1);
   le_backing_release(engine, 0); /* #1200: no audio thread any more */
   le_audition_release(engine);   /* #1178: likewise */

@@ -1744,7 +1744,7 @@ static void test_record_press_on_pending_arm_starts_when_parked(void) {
 
   CHECK(le_engine_record(e, 1) == LE_OK);
   drain(e);
-  process_const(e, 0.5f, 8, out);
+  process_const(e, 0.5f, LOOP_N - 1, out); /* under the one-loop length */
   le_engine_get_snapshot(e, &s);
   /* Not a cancel: the track is now capturing. This is precisely why FX entry
    * must call le_engine_cancel_arm instead. */
@@ -3363,17 +3363,21 @@ static void test_looper_multitrack(void) {
   le_engine_record(e, 0); /* finalize -> PLAYING */
   drain(e);
 
-  /* Track 1 records a fresh layer at 0.5. It begins at the loop top and records
-   * freely; during its recording pass only track 0 is audible (1.0). A second
-   * record press finalizes it, rounding up to one whole base loop. */
+  /* Track 1 records a fresh layer at 0.5. It begins at the loop top; during
+   * its recording pass only track 0 is audible (1.0). In Multi every track is
+   * one master loop, so the take finishes by itself at the loop's end and
+   * continues into overdub; the next press ends the overdub. */
   CHECK(le_engine_record(e, 1) == LE_OK);
-  process_const(e, 0.5f, LOOP_N, out);
+  process_const(e, 0.5f, LOOP_N - 1, out);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].state == LE_TRACK_RECORDING);
+  process_const(e, 0.5f, 1, out + LOOP_N - 1);
   for (int i = 0; i < LOOP_N; ++i) CHECK(fabsf(out[i] - 1.0f) < 1e-6f);
 
   le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[1].state == LE_TRACK_RECORDING);
+  CHECK(s.tracks[1].state == LE_TRACK_OVERDUBBING);
 
-  CHECK(le_engine_record(e, 1) == LE_OK); /* finalize -> PLAYING */
+  CHECK(le_engine_record(e, 1) == LE_OK); /* end the overdub -> PLAYING */
   drain(e);
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
@@ -3588,6 +3592,25 @@ static void feed_to_loop_top(le_engine* e) {
   }
 }
 
+/* Starts a later take in Sync, where a record press waits for the primary's
+ * next loop top: presses, then feeds silence until the take starts there. The
+ * next frame fed is the take's first. Tests that need a later take to end in
+ * play on the loop top use Sync: in Multi a take that fills its loop finishes
+ * by itself and carries on into overdub. */
+static void sync_record_at_loop_top(le_engine* e, int32_t ch) {
+  float in = 0.0f;
+  float out = 0.0f;
+  le_snapshot s;
+  CHECK(le_engine_record(e, ch) == LE_OK);
+  drain(e);
+  for (int k = 0; k < 200000; ++k) {
+    le_engine_get_snapshot(e, &s);
+    if (s.tracks[ch].state == LE_TRACK_RECORDING) return;
+    le_engine_process(e, &out, &in, 1);
+  }
+  CHECK(s.tracks[ch].state == LE_TRACK_RECORDING);
+}
+
 /* One engine-level limiter run: a loop of a 100 Hz sine plays through
  * le_engine_process with the limiter on and its ceiling at half the loop's
  * peak, so the coefficients under test are the ones le_engine_process itself
@@ -3678,8 +3701,8 @@ static double splice_score(const float* buf, int n, double* out_step,
   return max_d / med;
 }
 
-/* #730: a take that STOPS EARLY. Auto rounds the length up to whole base loops
- * and everything past record_pos stays the digital silence
+/* #730: a take that STOPS EARLY. In Multi the take is one base loop, and
+ * everything past record_pos stays the digital silence
  * le_prepare_new_capture wrote, so without the taper the loop holds material, a
  * hard cut to 0.0, silence, then a step back into the material at the wrap,
  * once per lap for as long as the take lives.
@@ -3706,8 +3729,8 @@ static void test_take_stops_early_no_silence_cut(void) {
   drain(e);
   feed_to_loop_top(e);
 
-  /* Track 1: 1.3 laps, then stop. Auto rounds 6240 up to 2 x 4800 = 9600. */
-  const int recorded = (13 * N) / 10;
+  /* Track 1: 0.65 of a lap, then stop. Multi keeps it one lap, 4800. */
+  const int recorded = (13 * N) / 20;
   le_engine_record(e, 1);
   drain(e);
   feed_osc(e, &osc, recorded, NULL, NULL);
@@ -3716,7 +3739,7 @@ static void test_take_stops_early_no_silence_cut(void) {
   drain(e);
   settle_layers(e);
 
-  const int len = 2 * N;
+  const int len = N;
   feed_to_loop_top(e); /* so capture index == loop position */
   float* loop = (float*)malloc(sizeof(float) * (size_t)(2 * len));
   int n = 0;
@@ -3795,25 +3818,25 @@ static void test_take_taper_threshold_leaves_short_takes_alone(void) {
   CHECK(comfortably_over < 0.01); /* tapered: both joins closed */
 }
 
-/* #730 on the fixed-multiple path, which the original fix did not cover. With
- * a fixed multiple the write head wraps modulo K*base, so a take pressed
- * mid-loop and stopped before its K laps runs past the loop end, wraps to the
+/* #730 on the wrapped path, which the original fix did not cover. A Multi
+ * take is one base loop and its write head wraps at it, so a take pressed
+ * mid-loop and stopped before a whole lap runs past the loop end, wraps to the
  * head, and stops short of its own start: material over [start, len) and
  * [0, stop), silence between. The joins are at `stop` and `start`, NOT at the
  * loop end, where the material is continuous and must not be faded.
  *
- * K = 2 (9600), pressed at 2400, 8000 frames played: material [2400, 9600) and
- * [0, 800), silence [800, 2400). Read from the buffer itself, so the check does
- * not depend on which lap the master is on. */
+ * One loop (4800), pressed at 2400, 4000 frames played: material
+ * [2400, 4800) and [0, 1600), silence [1600, 2400). Read from the buffer
+ * itself, so the check does not depend on which lap the master is on. */
 static void test_take_taper_follows_a_wrapped_fixed_multiple_take(void) {
   printf("test_take_taper_follows_a_wrapped_fixed_multiple_take\n");
   le_engine* e = le_engine_create();
   le_engine_configure(e, 48000, 1, 1, 48000);
   const int N = 4800;
-  const int len = 2 * N;
+  const int len = N;
   const int start = 2400;
-  const int played = 8000;
-  const int stop = start + played - len; /* 800, after the wrap */
+  const int played = 4000;
+  const int stop = start + played - len; /* 1600, after the wrap */
   const int f = 48000 / 100;
   le_test_osc osc = make_osc(36.25, 48000.0);
   osc.phase = 3.14159265358979323846 / 2.0; /* start at the peak */
@@ -3823,14 +3846,13 @@ static void test_take_taper_follows_a_wrapped_fixed_multiple_take(void) {
   le_engine_record(e, 0);
   feed_const(e, 0.0f, 512, NULL, NULL);
   drain(e);
-  CHECK(le_engine_set_track_multiple(e, 1, 2) == LE_OK);
   feed_to_loop_top(e);
   feed_const(e, 0.0f, start, NULL, NULL);
 
   le_engine_record(e, 1);
   drain(e);
   feed_osc(e, &osc, played, NULL, NULL);
-  le_engine_record(e, 1); /* stop before the 2 laps */
+  le_engine_record(e, 1); /* stop before the whole lap */
   feed_const(e, 0.0f, 512, NULL, NULL);
   drain(e);
   settle_layers(e);
@@ -3878,15 +3900,15 @@ static void test_take_taper_follows_a_wrapped_fixed_multiple_take(void) {
  * start at full gain, so the buffer holds the performance continuously
  * across the take's end; only the start (silence before it) is faded.
  *
- * Auto length: 6240 frames played round up to 9600; the dub then runs 1000
- * more frames before the punch-out, whose own fade ends the layer. */
+ * One loop, 4800: 3120 frames played, then the dub runs 1000 more frames
+ * before the punch-out, whose own fade ends the layer. */
 static void test_take_taper_rec_dub_continues_without_a_dip(void) {
   printf("test_take_taper_rec_dub_continues_without_a_dip\n");
   le_engine* e = le_engine_create();
   le_engine_configure(e, 48000, 1, 1, 48000);
   const int N = 4800;
-  const int len = 2 * N;
-  const int stop = (13 * N) / 10; /* 6240 */
+  const int len = N;
+  const int stop = (13 * N) / 20; /* 3120 */
   const int f = 48000 / 100;
   const double phase0 = 3.14159265358979323846 / 2.0;
   le_test_osc osc = make_osc(36.25, 48000.0);
@@ -3941,7 +3963,7 @@ static void test_take_taper_rec_dub_continues_without_a_dip(void) {
 }
 
 /* The #730 rec/dub fixture up to the early stop: a silent 4800-frame master,
- * rec/dub on, and track 1 recorded from the loop top for 6240 frames from the
+ * rec/dub on, and track 1 recorded from the loop top for 3120 frames from the
  * oscillator's peak, then the stop press (queued, not yet drained). */
 static le_engine* rec_dub_early_stop_fixture(le_test_osc* osc) {
   le_engine* e = le_engine_create();
@@ -3958,12 +3980,12 @@ static le_engine* rec_dub_early_stop_fixture(le_test_osc* osc) {
   feed_to_loop_top(e);
   le_engine_record(e, 1);
   drain(e);
-  feed_osc(e, osc, (13 * N) / 10, NULL, NULL);
+  feed_osc(e, osc, (13 * N) / 20, NULL, NULL);
   le_engine_record(e, 1); /* stop early: into OVERDUBBING */
   return e;
 }
 
-/* Checks a 9600-frame take buffer whose material ends at `end` with the
+/* Checks a one-loop take buffer whose material ends at `end` with the
  * standard 480-frame fade, followed by silence: the fade's own values, then
  * nothing, and no step anywhere around the loop. */
 static void check_take_tail_faded(const float* b, int len, int end,
@@ -4000,8 +4022,8 @@ static void check_take_tail_faded(const float* b, int len, int end,
  * completes the image) and a dub that ran a whole pass (the pass boundary). */
 static void test_take_taper_rec_dub_undo_restores_a_faded_tail(void) {
   printf("test_take_taper_rec_dub_undo_restores_a_faded_tail\n");
-  const int len = 9600;
-  const int stop = 6240;
+  const int len = 4800;
+  const int stop = 3120;
   const int dubs[2] = {1000, 10000};
   for (int d = 0; d < 2; ++d) {
     le_test_osc osc;
@@ -4040,8 +4062,8 @@ static void test_take_taper_rec_dub_undo_restores_a_faded_tail(void) {
  * fade ends at the last frame the dub wrote. */
 static void test_take_taper_rec_dub_stop_right_after_fades_the_tail(void) {
   printf("test_take_taper_rec_dub_stop_right_after_fades_the_tail\n");
-  const int len = 9600;
-  const int stop = 6240;
+  const int len = 4800;
+  const int stop = 3120;
   const int ks[2] = {0, 100};
   for (int d = 0; d < 2; ++d) {
     le_test_osc osc;
@@ -4404,8 +4426,8 @@ static void test_loop_seam_on_non_defining_track(void) {
 
 /* #728 (c): with a NONZERO record offset — i.e. every latency-calibrated rig —
  * the seam is deliberately NOT folded. Compensation writes input frame i at
- * position i - offset, so a take that ran a full lap leaves its head at
- * len - offset and the trailing `offset` frames as the zeros
+ * position i - offset, so a take that ran (nearly) a full lap leaves its head
+ * at about len - offset and the trailing frames as the zeros
  * le_prepare_new_capture wrote: there is no continuation of position len-1 to
  * fold, and finalize_new_track's arming gate refuses. This pins that refusal
  * (rather than leaving it to be discovered as a silent no-op), and that nothing
@@ -4423,6 +4445,9 @@ static void test_loop_seam_not_armed_with_record_offset(void) {
   const int N = 4800;
   const int OFF = 64;  /* a small, realistic measureLatency result */
   const int F = 480;   /* seam_xfade_frames at 48 kHz */
+  /* One frame short of the lap: a whole lap would finish the take by itself
+   * (Multi's one-loop length) and carry on into overdub, before the press. */
+  const int FED = N - 1;
   le_engine_set_record_offset(e, OFF);
 
   /* Silent defining master on track 0, so only track 1 holds content. */
@@ -4438,7 +4463,7 @@ static void test_loop_seam_not_armed_with_record_offset(void) {
   const double inc = osc.inc;
   le_engine_record(e, 1);
   drain(e); /* the take starts on the next frame fed */
-  feed_osc(e, &osc, N, NULL, NULL);
+  feed_osc(e, &osc, FED, NULL, NULL);
   le_engine_record(e, 1);
   /* Checked HERE, one block after the finalize press and well inside F, for
    * the same reason test_seam_capture_cleared_by_reconfigure checks `> 0` at
@@ -4465,12 +4490,12 @@ static void test_loop_seam_not_armed_with_record_offset(void) {
   }
   /* And its last sample, just before the zeros, is the end of the fade-out
    * (weight 0) rather than a raw splice into them. */
-  CHECK(fabs((double)stem[N - OFF - 1]) < 1e-9);
+  CHECK(fabs((double)stem[FED - OFF - 1]) < 1e-9);
   /* And nothing was written past the compensated write head: the last OFF
    * frames are still the prepared zeros. A stray overlap write would land
    * exactly here. */
   double tail_max = 0.0;
-  for (int j = N - OFF; j < N; ++j) {
+  for (int j = FED - OFF; j < N; ++j) {
     const double a = fabs((double)stem[j]);
     if (a > tail_max) tail_max = a;
   }
@@ -4554,6 +4579,8 @@ static void test_loop_seam_survives_undo_after_rec_dub(void) {
   printf("test_loop_seam_survives_undo_after_rec_dub\n");
   le_engine* e = le_engine_create();
   le_engine_configure(e, 48000, 1, 1, 48000);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
   const int N = 4800;
   le_test_osc osc = make_osc(36.25, 48000.0);
 
@@ -4568,8 +4595,7 @@ static void test_loop_seam_survives_undo_after_rec_dub(void) {
   /* Track 1: record one lap, second press continues straight into OVERDUBBING
    * (rec/dub), one whole overdub lap, punch out. */
   le_engine_set_rec_dub(e, 1);
-  le_engine_record(e, 1);
-  drain(e);
+  sync_record_at_loop_top(e, 1);
   feed_osc(e, &osc, N, NULL, NULL);
   le_engine_record(e, 1); /* finalize -> OVERDUBBING, and arm the seam */
   feed_osc(e, &osc, N, NULL, NULL); /* one complete pass -> retires a layer */
@@ -4609,7 +4635,9 @@ static void test_loop_seam_survives_undo_after_rec_dub(void) {
 
 /* Runs one take plus one overdub on track 1 over a silent defining master,
  * peels every overdub layer back off, and scores the seam of the take that is
- * left live. Shared driver for the two shadow-fold tests below.
+ * left live. Shared driver for the two shadow-fold tests below. Runs in Sync,
+ * where the take's press can end it in play on the loop top
+ * (sync_record_at_loop_top).
  *
  * `dub_at` says where the overdub BEGINS relative to the take's finalize
  * (which lands on the loop top, so it is also frame 0 of the seam's F-frame
@@ -4624,6 +4652,8 @@ static double seam_of_peeled_take(int dub_at, int dub_len, double* out_step,
                                   double* out_peak, int32_t* out_vpos) {
   le_engine* e = le_engine_create();
   le_engine_configure(e, 48000, 1, 1, 48000);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
   const int N = 4800;
   le_test_osc osc = make_osc(36.25, 48000.0);
 
@@ -4636,8 +4666,7 @@ static double seam_of_peeled_take(int dub_at, int dub_len, double* out_step,
   feed_to_loop_top(e);
 
   if (dub_at == 0) le_engine_set_rec_dub(e, 1);
-  le_engine_record(e, 1);
-  drain(e); /* the take starts on the next frame fed */
+  sync_record_at_loop_top(e, 1);
   feed_osc(e, &osc, N, NULL, NULL);
   le_engine_record(e, 1); /* finalize the take, arming the seam overlap */
   if (dub_at > 0) {
@@ -4907,13 +4936,51 @@ static void test_record_is_exclusive(void) {
   le_engine_destroy(e);
 }
 
-/* ---- loop multiples (#4) ---- */
+/* ---- later tracks: one loop in Multi, snapped in Sync ---- */
 
+/* Multi: every track is one master loop. A later take that keeps playing past
+ * the loop finishes by itself at one loop and carries on into overdub, so the
+ * second loop's audio is an overdub layer on the same one-loop track. */
+static void test_multi_take_is_one_loop(void) {
+  printf("test_multi_take_is_one_loop\n");
+  le_engine* e = make_configured_engine();
+  float out[64];
+  le_snapshot s;
+
+  le_engine_record(e, 0);
+  process_const(e, 1.0f, LOOP_N, out);
+  le_engine_record(e, 0);
+  drain(e);
+
+  le_engine_record(e, 1);
+  process_const(e, 2.0f, LOOP_N, out); /* one loop: finishes by itself */
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].state == LE_TRACK_OVERDUBBING);
+  CHECK(s.tracks[1].multiple == 1);
+  CHECK(s.tracks[1].length_frames == LOOP_N);
+  process_const(e, 3.0f, LOOP_N, out); /* the second loop is an overdub */
+  le_engine_record(e, 1);              /* end the overdub -> PLAYING */
+  drain(e);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
+  CHECK(s.tracks[1].length_frames == LOOP_N);
+  CHECK(s.master_length_frames == LOOP_N);
+
+  process_const(e, 0.0f, LOOP_N, out); /* 1 + 2 + 3 */
+  for (int i = 0; i < LOOP_N; ++i) CHECK(fabsf(out[i] - 6.0f) < 1e-6f);
+
+  le_engine_destroy(e);
+}
+
+/* Sync: a later take of two primary loops is two loops long, and plays its
+ * two segments in turn under the primary. */
 static void test_loop_multiple_records_two_loops(void) {
   printf("test_loop_multiple_records_two_loops\n");
   le_engine* e = make_configured_engine();
   float out[64];
   le_snapshot s;
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
 
   /* Track 0 defines the base loop (1.0) over LOOP_N frames. */
   le_engine_record(e, 0);
@@ -4921,9 +4988,9 @@ static void test_loop_multiple_records_two_loops(void) {
   le_engine_record(e, 0); /* finalize */
   drain(e);
 
-  /* Track 1 records a 2-base-loop pattern (2.0 then 3.0). It begins at the loop
-   * top and records freely; a second press finalizes it, rounding to k = 2. */
-  le_engine_record(e, 1);
+  /* Track 1 records a 2-base-loop pattern (2.0 then 3.0) from the loop top;
+   * a second press finalizes it at k = 2. */
+  sync_record_at_loop_top(e, 1);
   process_const(e, 2.0f, LOOP_N, out); /* first base loop */
   process_const(e, 3.0f, LOOP_N, out); /* second base loop */
   le_engine_record(e, 1);              /* finalize -> PLAYING */
@@ -4935,7 +5002,7 @@ static void test_loop_multiple_records_two_loops(void) {
   CHECK(s.tracks[1].length_frames == 2 * LOOP_N);
 
   /* The 2-loop track alternates its segments under the 1.0 base: 1+2 then 1+3,
-   * repeating (the iteration count is even here, so segment 0 plays first). */
+   * repeating. */
   process_const(e, 0.0f, LOOP_N, out);
   for (int i = 0; i < LOOP_N; ++i) CHECK(fabsf(out[i] - 3.0f) < 1e-6f);
   process_const(e, 0.0f, LOOP_N, out);
@@ -4953,43 +5020,44 @@ static void test_loop_multiple_records_two_loops(void) {
   le_engine_destroy(e);
 }
 
-static void test_loop_multiple_rounds_up_partial(void) {
-  printf("test_loop_multiple_rounds_up_partial\n");
-  le_engine* e = make_configured_engine();
-  float out[64];
-  le_snapshot s;
+/* Sync rounds a later take down unless it reached 7/8 of the next length. A
+ * take of 1.5 primary loops keeps one loop and drops its tail; one of 1.75
+ * loops snaps up to two, its unrecorded quarter silent. */
+static void test_sync_take_rounds_down_unless_near_the_next(void) {
+  printf("test_sync_take_rounds_down_unless_near_the_next\n");
+  const int recorded[2] = {LOOP_N + LOOP_N / 2, LOOP_N + 3 * LOOP_N / 4};
+  const int want_k[2] = {1, 2};
+  for (int c = 0; c < 2; ++c) {
+    le_engine* e = make_configured_engine();
+    float out[64];
+    le_snapshot s;
+    CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+    drain(e);
 
-  /* Base loop (1.0), then mute it so track 1 can be observed alone. */
-  le_engine_record(e, 0);
-  process_const(e, 1.0f, LOOP_N, out);
-  le_engine_record(e, 0);
-  drain(e);
-  le_engine_set_track_mute(e, 0, 1);
+    /* Base loop (1.0), then mute it so track 1 can be observed alone. */
+    le_engine_record(e, 0);
+    process_const(e, 1.0f, LOOP_N, out);
+    le_engine_record(e, 0);
+    drain(e);
+    le_engine_set_track_mute(e, 0, 1);
 
-  /* Track 1 records 1.5 base loops of 2.0; the length rounds UP to 2 loops. */
-  le_engine_record(e, 1);
-  process_const(e, 2.0f, LOOP_N, out);     /* full first loop */
-  process_const(e, 2.0f, LOOP_N / 2, out); /* half of the second loop */
-  le_engine_record(e, 1);                  /* finalize -> PLAYING */
-  drain(e);
+    sync_record_at_loop_top(e, 1);
+    process_const(e, 2.0f, recorded[c], out);
+    le_engine_record(e, 1); /* finalize -> PLAYING */
+    drain(e);
 
-  le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[1].multiple == 2);
-  CHECK(s.tracks[1].length_frames == 2 * LOOP_N);
-
-  /* Align to the loop top (also drains the mute), then read the two segments:
-   * segment 0 is the full 2.0 loop; segment 1 is the recorded half followed by
-   * the rounded-up silent tail (zeroed on the control thread at record start). */
-  process_const(e, 0.0f, LOOP_N / 2, out); /* pos 2..3 -> wrap to the top */
-  process_const(e, 0.0f, LOOP_N, out);     /* segment 0: all 2.0 */
-  for (int i = 0; i < LOOP_N; ++i) CHECK(fabsf(out[i] - 2.0f) < 1e-6f);
-  process_const(e, 0.0f, LOOP_N, out);     /* segment 1: 2.0, 2.0, 0, 0 */
-  for (int i = 0; i < LOOP_N; ++i) {
-    const float want = i < LOOP_N / 2 ? 2.0f : 0.0f;
-    CHECK(fabsf(out[i] - want) < 1e-6f);
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.tracks[1].multiple == want_k[c]);
+    CHECK(s.tracks[1].length_frames == want_k[c] * LOOP_N);
+    float pcm[2 * LOOP_N];
+    const int len = want_k[c] * LOOP_N;
+    CHECK(le_engine_export_track(e, 1, pcm, len) == len);
+    for (int i = 0; i < len; ++i) {
+      const float want = i < recorded[c] ? 2.0f : 0.0f;
+      CHECK(fabsf(pcm[i] - want) < 1e-6f);
+    }
+    le_engine_destroy(e);
   }
-
-  le_engine_destroy(e);
 }
 
 /* A new track recorded while the master loop is mid-cycle must begin capturing
@@ -5052,7 +5120,6 @@ static void test_fixed_multiple_mid_loop_take_keeps_wrap(void) {
   le_engine_record(e, 0); /* finalize */
   drain(e);
   le_engine_set_track_mute(e, 0, 1);
-  CHECK(le_engine_set_default_multiple(e, 1) == LE_OK);
   drain(e);
 
   /* From mid-loop (pos 2), record exactly one base loop on track 1: 2.0 for
@@ -6207,6 +6274,62 @@ static void test_session_import_restores_musical_grid_without_resizing(void) {
   le_engine_destroy(e);
 }
 
+/* SEG-200 (D3): a session whose takes break the mode's lengths is refused
+ * at the commit, never trimmed or repeated to fit. Each row imports a
+ * one-loop track 0 and a track 1 of `len` frames into a fresh engine in
+ * `mode`, then commits over one loop of N frames. */
+static void test_session_commit_refuses_lengths_the_mode_breaks(void) {
+  printf("test_session_commit_refuses_lengths_the_mode_breaks\n");
+  enum { N = 400 };
+  static const struct { int32_t mode, len, want; } rows[] = {
+      {LE_LOOPER_MODE_MULTI, N, LE_OK},
+      {LE_LOOPER_MODE_MULTI, 2 * N, LE_ERR_MODE_MISMATCH},
+      {LE_LOOPER_MODE_SYNC, N / 2, LE_OK},
+      {LE_LOOPER_MODE_SYNC, 2 * N, LE_OK},
+      {LE_LOOPER_MODE_SYNC, 4 * N, LE_OK},
+      {LE_LOOPER_MODE_SYNC, 3 * N, LE_ERR_MODE_MISMATCH},
+      {LE_LOOPER_MODE_SYNC, 8 * N, LE_ERR_MODE_MISMATCH},
+      {LE_LOOPER_MODE_SYNC, N / 4, LE_ERR_INVALID},
+      {LE_LOOPER_MODE_BAND, 2 * N, LE_OK},
+      {LE_LOOPER_MODE_BAND, 3 * N, LE_ERR_MODE_MISMATCH},
+  };
+  static float pcm[8 * N];
+  for (int i = 0; i < 8 * N; ++i) pcm[i] = 0.25f;
+  for (size_t r = 0; r < sizeof(rows) / sizeof(rows[0]); ++r) {
+    le_engine* e = le_engine_create();
+    le_engine_configure(e, 48000, 1, 1, 48000);
+    CHECK(le_engine_set_looper_mode(e, rows[r].mode) == LE_OK);
+    drain(e);
+    CHECK(le_engine_import_track(e, 0, pcm, N) == LE_OK);
+    CHECK(le_engine_import_track(e, 1, pcm, rows[r].len) == LE_OK);
+    CHECK(le_engine_commit_session(e, N, 0) == rows[r].want);
+    drain(e);
+    le_snapshot s;
+    le_engine_get_snapshot(e, &s);
+    if (rows[r].want == LE_OK) {
+      CHECK(s.master_length_frames == N);
+      CHECK(s.tracks[1].length_frames == rows[r].len);
+    } else {
+      /* Refused before anything is posted: no loop, nothing published. */
+      CHECK(s.master_length_frames == 0);
+      CHECK(s.tracks[1].state == LE_TRACK_EMPTY);
+    }
+    le_engine_destroy(e);
+  }
+  /* A take with its own span (#1179 Part 4b) follows the rule over that
+   * span: in Multi one span long opens, two spans long is refused. */
+  for (int laps = 1; laps <= 2; ++laps) {
+    le_engine* e = le_engine_create();
+    le_engine_configure(e, 48000, 1, 1, 48000);
+    CHECK(le_engine_import_track(e, 0, pcm, N) == LE_OK);
+    CHECK(le_engine_import_track(e, 1, pcm, laps * 300) == LE_OK);
+    CHECK(le_engine_import_span(e, 1, 300) == LE_OK);
+    CHECK(le_engine_commit_session(e, N, 0) ==
+          (laps == 1 ? LE_OK : LE_ERR_MODE_MISMATCH));
+    le_engine_destroy(e);
+  }
+}
+
 static void test_session_import_preserves_actual_bar_count(void) {
   printf("test_session_import_preserves_actual_bar_count\n");
   for (int variant = 0; variant < 3; ++variant) {
@@ -6601,30 +6724,32 @@ static void test_capture_progress_free_take(void) {
 }
 
 /* #1936: a take over a master counts from its own press, not from the
- * master's phase, and targets its fixed multiple of the master loop; an
- * Auto multiple has no target. */
+ * master's phase, and targets one master loop: in Multi every track is that
+ * long. In Sync a later take has no target; it snaps when it ends. */
 static void test_capture_progress_over_master(void) {
   printf("test_capture_progress_over_master\n");
   le_engine* e = tg_make_engine_cap(1000, 100000);
   le_snapshot s;
 
   tg_record_defining_loop(e, 4000);
-  CHECK(le_engine_set_track_multiple(e, 1, 2) == LE_OK);
   tg_advance(e, 1000); /* the press lands mid-cycle */
 
   le_engine_record(e, 1);
   tg_advance(e, 1500);
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[1].state == LE_TRACK_RECORDING);
-  CHECK(s.tracks[1].capture_target_frames == 8000);
+  CHECK(s.tracks[1].capture_target_frames == 4000);
   CHECK(s.tracks[1].capture_frames > 1500 - 64);
   CHECK(s.tracks[1].capture_frames <= 1500);
   /* The write head is phase-locked to the master: not frames captured. */
   CHECK(s.tracks[1].position_frames > s.tracks[1].capture_frames);
-  le_engine_record(e, 1);
-  tg_advance(e, 64);
+  le_engine_destroy(e);
 
-  le_engine_record(e, 2); /* Auto: grows until the press */
+  e = tg_make_engine_cap(1000, 100000);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
+  tg_record_defining_loop(e, 4000);
+  sync_record_at_loop_top(e, 2);
   tg_advance(e, 640);
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[2].state == LE_TRACK_RECORDING);
@@ -6768,7 +6893,6 @@ static void test_capture_viz_settles_over_master(void) {
   float viz[LE_VIZ_POINTS];
 
   tg_record_defining_loop(e, 4000);
-  CHECK(le_engine_set_track_multiple(e, 1, 1) == LE_OK);
   tg_advance(e, 1000); /* the press lands a quarter into the cycle */
   le_engine_record(e, 1);
   tg_feed(e, 0.0f, 1000);
@@ -6791,19 +6915,20 @@ static void test_capture_viz_settles_over_master(void) {
   le_engine_destroy(e);
 }
 
-/* An Auto take over a master grows past one cycle and rounds up to two:
- * its shape still lands where its audio plays. */
+/* A Sync take over a primary grows past one cycle and snaps up to two: its
+ * shape still lands where its audio plays. */
 static void test_capture_viz_settles_auto_multiple(void) {
   printf("test_capture_viz_settles_auto_multiple\n");
   le_engine* e = tg_make_engine_cap(1000, 100000);
   float viz[LE_VIZ_POINTS];
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
 
   tg_record_defining_loop(e, 4000);
-  tg_advance(e, 1000);
-  le_engine_record(e, 1);
+  sync_record_at_loop_top(e, 1);
   tg_feed(e, 0.0f, 1000);
-  tg_feed(e, 0.8f, 5000);
-  le_engine_record(e, 1); /* close at 6000: rounds up to 2 cycles */
+  tg_feed(e, 0.8f, 6000);
+  le_engine_record(e, 1); /* close at 7000, 1.75 cycles: snaps up to 2 */
   tg_feed(e, 0.0f, 64);
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
@@ -8641,8 +8766,9 @@ static void test_quantize_boolean_handoff_clears_pending_end(void) {
    * pressed at, so a same-position target would be a zero-frame no-op and
    * never actually cross the loop top the stale end would fire on) — past
    * where the stale boolean end would have fired — track 1 stays PLAYING:
-   * no spurious overdub. */
-  tg_advance(e, 3000);
+   * no spurious overdub. One frame short of the loop, because track 2, which
+   * started at this position, finishes its one-loop take there. */
+  tg_advance(e, 2999);
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
   CHECK(s.tracks[1].pending == 0);
@@ -11090,7 +11216,8 @@ static int poll_file_reaches_size_for_test(const char* path, long min_bytes,
  * on-disk format, not just the in-memory ring. ---- */
 #define LE_TEST_EVENTS_HEADER_BYTES 12
 #define LE_TEST_EVENTS_ENTRY_BYTES 28
-/* The version perf_drain.c writes today. 18 = the snapshot source's 323
+/* The version perf_drain.c writes today. 19 = the chords
+ * Auto sings on (SEG-85); 18 = the snapshot source's 323
  * (#1170); 9 = LE_PLOG_TRANSPOSE and 8 =
  * LE_PLOG_SPEED (#1179); 7 =
  * Reverse and Peel (#1162, #1164); 6 = every callback-applied history
@@ -11100,7 +11227,7 @@ static int poll_file_reaches_size_for_test(const char* path, long min_bytes,
  * (#405); 2 = an aborted take logs LE_PLOG_RECORD_ABORT; 1 = it logged a
  * RECORD_END (every capture written before #264). See the format doc's "What
  * `version` means". */
-#define LE_TEST_EVENTS_VERSION 18
+#define LE_TEST_EVENTS_VERSION 19
 
 static size_t read_binary_file_for_test(const char* path, unsigned char* out,
                                         size_t cap) {
@@ -15776,95 +15903,31 @@ static void test_quantize_track_override_inherits(void) {
   le_engine_destroy(e);
 }
 
-/* A forced per-track multiple fixes the finalized length to exactly K base
- * loops, regardless of how much was recorded. */
-static void test_target_multiple_forces_length(void) {
-  printf("test_target_multiple_forces_length\n");
-  le_engine* e = make_configured_engine();
-  float out[64];
-  le_snapshot s;
-
-  establish_master(e, out); /* base loop length == LOOP_N */
-  CHECK(le_engine_set_track_multiple(e, 1, 2) == LE_OK);
-
-  le_engine_record(e, 1);
-  process_const(e, 2.0f, LOOP_N, out); /* record ~one base loop */
-  le_engine_record(e, 1); /* finalize */
-  drain(e);
-
-  le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[1].multiple == 2);
-  CHECK(s.tracks[1].length_frames == 2 * LOOP_N);
-
-  le_engine_destroy(e);
-}
-
-/* The global default multiple applies to tracks that inherit (no per-track
- * override), and a per-track override wins over it. */
-static void test_default_multiple_applies_to_inheriting_tracks(void) {
-  printf("test_default_multiple_applies_to_inheriting_tracks\n");
-  le_engine* e = make_configured_engine();
-  float out[64];
-  le_snapshot s;
-
-  establish_master(e, out); /* base loop length == LOOP_N */
-  CHECK(le_engine_set_default_multiple(e, 2) == LE_OK);
-
-  /* Track 1 inherits (target 0) -> uses the global default of 2. */
-  le_engine_record(e, 1);
-  process_const(e, 2.0f, LOOP_N, out);
-  le_engine_record(e, 1); /* finalize */
-  drain(e);
-  le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[1].multiple == 2);
-  CHECK(s.tracks[1].length_frames == 2 * LOOP_N);
-
-  /* Track 2 overrides to x1, beating the global default of 2. */
-  le_engine_set_track_multiple(e, 2, 1);
-  le_engine_record(e, 2);
-  process_const(e, 3.0f, LOOP_N, out);
-  le_engine_record(e, 2); /* finalize */
-  drain(e);
-  le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[2].multiple == 1);
-
-  le_engine_destroy(e);
-}
-
-/* A track recorded over an existing master auto-finalizes after exactly K base
- * loops without a manual press, and always continues into overdub — layering
- * stays live rather than auto-stopping to playback. The rec/dub toggle governs
- * only the master's second-press finalize, so this holds with rec/dub off too. */
+/* A Multi track recorded over an existing master finishes by itself after one
+ * base loop, without a press, and always continues into overdub: layering
+ * stays live rather than stopping to playback. The rec/dub toggle governs only
+ * a press, so this holds with rec/dub on and off. */
 static void test_fixed_multiple_auto_finalizes(void) {
   printf("test_fixed_multiple_auto_finalizes\n");
   float out[64];
   le_snapshot s;
 
-  /* x1, rec/dub off -> overdubs after one base loop (keeps layering). */
-  le_engine* e = make_configured_engine();
-  establish_master(e, out); /* base == LOOP_N, master at the loop top */
-  le_engine_set_track_multiple(e, 1, 1);
-  le_engine_record(e, 1);
-  drain(e); /* RECORDING from position 0 */
-  process_const(e, 2.0f, LOOP_N, out); /* exactly one base loop */
-  le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[1].state == LE_TRACK_OVERDUBBING); /* auto-finalized, no press */
-  CHECK(s.tracks[1].multiple == 1);
-  CHECK(s.tracks[1].length_frames == LOOP_N);
-  le_engine_destroy(e);
-
-  /* x2 + rec/dub on -> also continues into overdub after two base loops. */
-  le_engine* e2 = make_configured_engine();
-  establish_master(e2, out);
-  le_engine_set_rec_dub(e2, 1);
-  le_engine_set_track_multiple(e2, 1, 2);
-  le_engine_record(e2, 1);
-  drain(e2);
-  process_const(e2, 2.0f, 2 * LOOP_N, out); /* two base loops */
-  le_engine_get_snapshot(e2, &s);
-  CHECK(s.tracks[1].state == LE_TRACK_OVERDUBBING);
-  CHECK(s.tracks[1].multiple == 2);
-  le_engine_destroy(e2);
+  for (int rec_dub = 0; rec_dub < 2; ++rec_dub) {
+    le_engine* e = make_configured_engine();
+    establish_master(e, out); /* base == LOOP_N, master at the loop top */
+    le_engine_set_rec_dub(e, rec_dub);
+    le_engine_record(e, 1);
+    drain(e); /* RECORDING from position 0 */
+    process_const(e, 2.0f, LOOP_N - 1, out);
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.tracks[1].state == LE_TRACK_RECORDING);
+    process_const(e, 2.0f, 1, out); /* the loop's last frame */
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.tracks[1].state == LE_TRACK_OVERDUBBING); /* no press */
+    CHECK(s.tracks[1].multiple == 1);
+    CHECK(s.tracks[1].length_frames == LOOP_N);
+    le_engine_destroy(e);
+  }
 }
 
 /* In rec/dub mode a record press finalizes into overdub; a stop press still
@@ -15917,7 +15980,6 @@ static void test_new_track_autofinish_overdubs_with_rec_dub_off(void) {
 
   /* tr1 is one base loop long and auto-finishes with no second press: it must
    * land in OVERDUBBING, not PLAYING. */
-  le_engine_set_track_multiple(e, 1, 1);
   le_engine_record(e, 1);
   drain(e);
   process_const(e, 2.0f, LOOP_N, out); /* exactly one base loop -> auto-finish */
@@ -15992,7 +16054,6 @@ static void test_new_track_first_wrap_is_undoable_layer(void) {
   drain(e);
 
   /* tr1: one base loop, auto-finalizes into overdub with no second press. */
-  le_engine_set_track_multiple(e, 1, 1);
   le_engine_record(e, 1);              /* non-defining capture pre-arms a shadow */
   drain(e);
   process_const(e, 2.0f, LOOP_N, out); /* one base loop -> auto-finish into overdub */
@@ -16130,7 +16191,6 @@ static void test_first_wrap_prearm_footprint_bounded(void) {
    * atomic, which stays stale until the audio thread applies that CLEAR. */
   le_engine* e3 = le_engine_create();
   le_engine_configure(e3, 48000, 1, 1, cap);
-  le_engine_set_default_multiple(e3, 2); /* fixed multiple, rec/dub off */
   drain(e3);
   le_engine_record(e3, 0);
   process_const(e3, 1.0f, LOOP_N, out);
@@ -19162,12 +19222,15 @@ static void test_session_export_import_roundtrip(void) {
   float out[64];
   le_snapshot s;
 
-  /* Build a session: track 0 = base loop 1.0; track 1 = 2-loop 2.0 then 3.0. */
+  /* Build a session: track 0 = base loop 1.0; track 1 = 2-loop 2.0 then 3.0,
+   * a Sync take (a Multi track is one loop). */
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
   le_engine_record(e, 0);
   process_const(e, 1.0f, LOOP_N, out);
   le_engine_record(e, 0);
   drain(e);
-  le_engine_record(e, 1);
+  sync_record_at_loop_top(e, 1);
   process_const(e, 2.0f, LOOP_N, out);
   process_const(e, 3.0f, LOOP_N, out);
   le_engine_record(e, 1); /* finalize -> k = 2 */
@@ -20357,7 +20420,22 @@ static void test_structural_record_fence_keeps_cancellation(void) {
       CHECK(load_i32(&e->a_counting_in) == 0);
       CHECK(load_i32(&e->tracks[ch].a_pending) == 0);
       CHECK(load_i32(&e->tracks[ch].a_state) == LE_TRACK_EMPTY);
-      CHECK(e->tracks[ch].outstanding_count == 0);
+      /* A Multi take over a master runs into overdub, so an image-aware arm
+       * there publishes its shadow slot with the arm. A cancel leaves it
+       * outstanding; the track's next capture start reclaims it
+       * (le_begin_empty_capture). */
+      CHECK(e->tracks[ch].outstanding_count ==
+            (image_aware && trigger == 2 ? 1 : 0));
+      if (image_aware && trigger == 2) {
+        /* The next arm reclaims the cancelled slot rather than adding one:
+         * one shadow is outstanding after it fires at the loop top. */
+        float silence[128] = {0}, out[128];
+        CHECK(le_engine_record_with_image(e, ch, &image) == LE_OK);
+        le_engine_process(e, out, silence, 128);
+        drain(e);
+        CHECK(load_i32(&e->tracks[ch].a_state) != LE_TRACK_EMPTY);
+        CHECK(e->tracks[ch].outstanding_count == 1);
+      }
       le_engine_destroy(e);
     }
   }
@@ -20469,7 +20547,6 @@ static void test_record_image_fresh_capture_admits_first_shadow(void) {
       }
       CHECK(le_engine_commit_session(e, 1024, 0) == LE_OK);
       CHECK(le_engine_play(e, 0) == LE_OK);
-      CHECK(le_engine_set_track_multiple(e, 1, 1) == LE_OK);
       CHECK(le_engine_set_lane_input(e, 1, 0, 0) == LE_OK);
       drain(e);
       if (previous_take) {
@@ -21072,8 +21149,10 @@ static void test_record_second_press_in_start_block_waits_for_publication(void) 
    * would zero the live buffer over the master waits for publication instead
    * of racing it; after the block the take records and a press finishes it. */
   le_engine* e = emptying_fixture(0);
+  const uint64_t before = e->commands_posted;
   CHECK(le_engine_record(e, 0) == LE_OK);
-  CHECK(e->tracks[0].empty_command == e->commands_posted);
+  /* Ticketed by this press. The Multi take's overdub shadow posts after it. */
+  CHECK(e->tracks[0].empty_command > before);
   const uint64_t posted = e->commands_posted;
   CHECK(le_engine_record(e, 0) == LE_ERR_NOT_READY);
   CHECK(e->commands_posted == posted);
@@ -21096,7 +21175,6 @@ static void test_record_image_deferred_shadow_survives_until_capture(void) {
       for (int i = 0; i < 1024; ++i) pcm[i] = .05f;
       CHECK(le_engine_import_track(e, 0, pcm, 1024) == LE_OK);
       CHECK(le_engine_commit_session(e, 1024, 0) == LE_OK);
-      CHECK(le_engine_set_track_multiple(e, 1, 1) == LE_OK);
       CHECK(le_engine_set_lane_input(e, 1, 0, 0) == LE_OK);
       CHECK(le_engine_play(e, 0) == LE_OK);
       CHECK(timing_gate(e, !sound) == LE_OK);
@@ -21631,13 +21709,15 @@ static void test_multi_lane_quantize_overdub_arm(void) {
   le_engine_destroy(e);
 }
 
-/* A multi-lane track with a fixed 2-base-loop length plays each lane's two
+/* A multi-lane Sync track two base loops long plays each lane's two
  * segments in lockstep: the shared segment base applies identically to every
  * lane. */
 static void test_multi_lane_loop_multiple(void) {
   printf("test_multi_lane_loop_multiple\n");
   le_engine* e = le_engine_create();
   le_engine_configure(e, 48000, 2, 2, 1000);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
   float out[2 * LOOP_N];
   float zin[2 * LOOP_N] = {0};
   float in[2 * LOOP_N];
@@ -21654,18 +21734,22 @@ static void test_multi_lane_loop_multiple(void) {
   drain(e);
   le_engine_set_lane_mute(e, 0, 0, 1);
 
-  /* Track 1: two lanes (in0 -> out0, in1 -> out1), fixed to two base loops. */
+  /* Track 1: two lanes (in0 -> out0, in1 -> out1), two base loops long. */
   set_lane_count_and_publish(e, 1, 2);
   le_engine_set_lane_input(e, 1, 0, 0);
   le_engine_set_lane_input(e, 1, 1, 1);
   le_engine_set_lane_output(e, 1, 0, 0x1);
   le_engine_set_lane_output(e, 1, 1, 0x2);
-  le_engine_set_track_multiple(e, 1, 2);
   drain(e);
 
   /* Record two base loops: segment 0 (ch0=2, ch1=5), segment 1 (ch0=3, ch1=6).
-   * Pressed at the loop top, it auto-finalizes after exactly two base loops. */
+   * The press waits for the primary's next top; a second press after two
+   * loops snaps the take to 2x. */
   le_engine_record(e, 1);
+  drain(e);
+  le_engine_process(e, out, zin, LOOP_N); /* to the top: the take starts */
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].state == LE_TRACK_RECORDING);
   for (int i = 0; i < LOOP_N; ++i) {
     in[i * 2 + 0] = 2.0f;
     in[i * 2 + 1] = 5.0f;
@@ -21675,10 +21759,11 @@ static void test_multi_lane_loop_multiple(void) {
     in[i * 2 + 0] = 3.0f;
     in[i * 2 + 1] = 6.0f;
   }
-  le_engine_process(e, out, in, LOOP_N); /* segment 1 -> auto-finalize */
+  le_engine_process(e, out, in, LOOP_N); /* segment 1 */
+  le_engine_record(e, 1);                /* finalize at the top */
   drain(e);
   le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[1].state == LE_TRACK_OVERDUBBING); /* auto-finish keeps layering */
+  CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
   CHECK(s.tracks[1].multiple == 2);
   CHECK(s.tracks[1].lane_count == 2);
 
@@ -21760,7 +21845,9 @@ static void test_fx_params_past_count_are_inert(void) {
                            LE_FX_SPRING,     LE_FX_DUB_VERB,  LE_FX_AMB_VERB,
                            LE_FX_WHAMMY,     LE_FX_PUMPER,    LE_FX_SLICER,
                            LE_FX_MODE_DELAY, LE_FX_DUAL_OCTAVER, LE_FX_AMP_CAB,
-                           LE_FX_MOD,        LE_FX_ROOM_VERB, LE_FX_SMART_TUNE};
+                           LE_FX_MOD,        LE_FX_ROOM_VERB, LE_FX_SMART_TUNE,
+                           LE_FX_STUDIO_PITCH, LE_FX_VOCAL_PITCH,
+                           LE_FX_HARMONIZER};
   for (int t = 0; t < (int)(sizeof(types) / sizeof(types[0])); ++t) {
     le_engine* a = make_configured_engine();
     le_engine* b = make_configured_engine();
@@ -21994,9 +22081,13 @@ static void whammy_run(float pedal, float range, const float* in, int total,
 
 static void test_whammy_pedal_and_pitch(void) {
   printf("test_whammy_pedal_and_pitch\n");
-  /* Neither runs on the octaver's kernel. */
+  /* None of these runs on the octaver's kernel. */
   CHECK(!le_fx_type_hops(LE_FX_WHAMMY) && !le_fx_type_hops(LE_FX_SMART_TUNE));
-  CHECK(le_fx_type_hops(LE_FX_OCTAVER) && le_fx_type_hops(LE_FX_DUAL_OCTAVER));
+  CHECK(!le_fx_type_hops(LE_FX_STUDIO_PITCH));
+  CHECK(!le_fx_type_hops(LE_FX_HARMONIZER));
+  CHECK(!le_fx_type_hops(LE_FX_VOCAL_PITCH));
+  CHECK(!le_fx_type_hops(LE_FX_DUAL_OCTAVER));
+  CHECK(le_fx_type_hops(LE_FX_OCTAVER));
   CHECK(!le_fx_type_hops(LE_FX_DELAY));
 
   /* The sound: a 220 Hz harmonic tone. */
@@ -22957,7 +23048,7 @@ static void test_octaver_psola_voice_and_fallback(void) {
 /* An octaver engaged on PSOLA starts on it (#1482): the reset left the
  * runtime empty, so its first sample takes the mode its settings select,
  * with no mode-switch gain dip, which took the wet voice out for 30 ms on
- * every engage. The same for the Dual Octaver's switched shift. Engaged
+ * every engage. Engaged
  * fresh, and again mid-stream through le_fx_entry_reset (the re-enable
  * edge), with a 440 Hz tone running. */
 static void test_octaver_psola_engages_without_a_dip(void) {
@@ -22971,7 +23062,6 @@ static void test_octaver_psola_engages_without_a_dip(void) {
   } cases[] = {
       {LE_FX_OCTAVER, {0.75f, 1.0f, 1.0f, 1.0f}, 0},      /* PSOLA, up 12 */
       {LE_FX_OCTAVER, {0.75f, 1.0f, 1.0f, 1.0f}, 1},      /* the same, late */
-      {LE_FX_DUAL_OCTAVER, {1.0f, 1.0f, 1.0f, 0.0f}, 0},  /* up an octave */
   };
   for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); ++c) {
     le_fx_state* fx = (le_fx_state*)calloc(1, sizeof(le_fx_state));
@@ -22986,11 +23076,9 @@ static void test_octaver_psola_engages_without_a_dip(void) {
     types[0] = cases[c].type;
     for (int q = 0; q < LE_FX_PARAMS; ++q) params[0][q] = 0.0f;
     for (int q = 0; q < 4; ++q) params[0][q] = cases[c].params[q];
-    float q8[LE_FX_PARAMS];
-    le_fx_octaver_settings(cases[c].type, params[0], q8);
-    const int mode = q8[3] >= 0.5f ? 1 : 0;
+    const int mode = params[0][3] >= 0.5f ? 1 : 0;
     float min_xfade = 1.0f;
-    int on_mode = 1, on_shift = 1;
+    int on_mode = 1;
     const int n = OCT_SR;
     for (int i = 0; i < n; ++i) {
       fx->clock = (uint32_t)i;
@@ -23008,7 +23096,6 @@ static void test_octaver_psola_engages_without_a_dip(void) {
           const le_octaver_state* o = &fx->oct[0][ch];
           min_xfade = fminf(min_xfade, o->xfade);
           on_mode &= o->cur_mode == (cases[c].late && since < 256 ? 0 : mode);
-          on_shift &= q8[6] < 0.5f || o->sm_shift == q8[0];
         }
       }
     }
@@ -23017,7 +23104,6 @@ static void test_octaver_psola_engages_without_a_dip(void) {
            (double)min_xfade);
     CHECK(min_xfade == 1.0f);
     CHECK(on_mode);
-    CHECK(on_shift);
     le_fx_state_free_buffers(fx);
     free(fx);
   }
@@ -23170,6 +23256,10 @@ static double fxd_value(const le_fx_param_desc* d, double v) {
     const double lo = 1.0 / (double)d->at_min;
     return 1.0 / (lo + (1.0 / (double)d->at_max - lo) * v);
   }
+  if (d->curve == LE_FX_CURVE_CUBE_DB) {
+    return v <= 0.0 ? (double)d->at_min
+                    : fmax((double)d->at_min, (double)d->at_max + 60.0 * log10(v));
+  }
   return (double)d->at_min + ((double)d->at_max - (double)d->at_min) * v;
 }
 
@@ -23221,9 +23311,9 @@ static void test_fx_param_descriptors_match_kernels(void) {
   /* Counts: the parameters each kernel reads; none for NONE and PLUGIN. */
   const int32_t counts[] = {0, 2, 2, 3, 2, 5, 3, 3, 0, 15, 5, 3,
                             4, 2, 3, 1, 3, 2, 4, 3, 4, 2, 2, 3, 2, 2, 3, 9, 4,
-                            6, 4, 7, 4};
-  for (int32_t t = 0; t < 33; ++t) CHECK(le_fx_param_count(t) == counts[t]);
-  CHECK(le_fx_param_count(33) == LE_ERR_INVALID);
+                            6, 4, 7, 4, 2, 2, 27};
+  for (int32_t t = 0; t < LE_FX_WIDTHS; ++t) CHECK(le_fx_param_count(t) == counts[t]);
+  CHECK(le_fx_param_count(LE_FX_WIDTHS) == LE_ERR_INVALID);
   CHECK(le_fx_param_count(-1) == LE_ERR_INVALID);
   le_fx_param_desc scratch;
   CHECK(le_fx_param_info(LE_FX_DELAY, 3, &scratch) == LE_ERR_INVALID);
@@ -25843,20 +25933,19 @@ static void test_perf_render_wet_fx_sweep(void) {
  * le_fx_state seeded with `hop_seed`, as le_pr_render_wet_track does (unity
  * volume, unmuted, all-effective bits), and returns the wet. The engine's own
  * DSP: the only things this controls are the seed and whether the octaver
- * runtime is settled at the mapped `params4` or left at le_fx_entry_reset's
+ * runtime is settled at `raw` or left at le_fx_entry_reset's
  * state. */
 static float* oct_reference_wet(const float* dry, int32_t n, int32_t sr,
-                                int32_t hop_seed, int32_t type,
-                                const float* raw, const float* params4,
+                                int32_t hop_seed, const float* raw,
                                 int settle) {
   le_fx_state* fx = (le_fx_state*)calloc(1, sizeof(le_fx_state));
   CHECK(fx != NULL);
   if (fx == NULL) return NULL;
   fx->hop_seed = hop_seed;
   fx->clock = 0; /* capture frame 0 of a log without a PERF_ARMED clock */
-  le_fx_entry_reset(fx, 0, type);
-  CHECK(le_fx_prepare(fx, 0, type, sr) == LE_OK);
-  if (settle) le_fx_octaver_seed_settled(fx, 0, params4);
+  le_fx_entry_reset(fx, 0, LE_FX_OCTAVER);
+  CHECK(le_fx_prepare(fx, 0, LE_FX_OCTAVER, sr) == LE_OK);
+  if (settle) le_fx_octaver_seed_settled(fx, 0, raw);
   for (int s = 0; s < LE_FX_MAX; ++s) le_fx_enable_seed_settled(fx, s);
   static int32_t types[LE_FX_MAX];
   static int32_t enabled[LE_FX_MAX];
@@ -25866,7 +25955,7 @@ static float* oct_reference_wet(const float* dry, int32_t n, int32_t sr,
     enabled[s] = 1;
     for (int q = 0; q < LE_FX_PARAMS; ++q) params[s][q] = 0.0f;
   }
-  types[0] = type;
+  types[0] = LE_FX_OCTAVER;
   for (int q = 0; q < LE_FX_PARAMS; ++q) params[0][q] = raw[q];
   float* wet = (float*)malloc((size_t)n * sizeof(float));
   CHECK(wet != NULL);
@@ -25894,21 +25983,17 @@ static float* oct_reference_wet(const float* dry, int32_t n, int32_t sr,
  * over the render's own dry stem with the lane's seed. The wrong-seed and
  * unsettled references are asserted to differ, so the comparison cannot pass
  * by being insensitive to either. */
-static void run_perf_render_octaver_case(const char* name, int32_t type,
-                                         const float* raw4,
-                                         float unsettled_min) {
+static void run_perf_render_octaver_case(const char* name,
+                                         const float* raw4) {
   const char* dir = render_test_dir(name);
   const int32_t sr = 48000;
   const int32_t channel = 3;
   const int32_t loop_len = 1024;
   const int32_t capture_frames = 8192; /* well past the LE_PV_LATENCY warmup */
-  /* The manifest carries [type]'s own settings ([raw4]); the reference runs
-   * [type] on them, seeded at the settings they map to
-   * (le_fx_octaver_settings), as the render does. */
+  /* The manifest carries the settings ([raw4]); the reference runs on them,
+   * seeded at them, as the render does. */
   float raw[LE_FX_PARAMS] = {0};
   for (int q = 0; q < 4; ++q) raw[q] = raw4[q];
-  float params4[LE_FX_PARAMS];
-  le_fx_octaver_settings(type, raw, params4);
 
   char loops_dir[700];
   snprintf(loops_dir, sizeof(loops_dir), "%s/loops", dir);
@@ -25940,7 +26025,7 @@ static void run_perf_render_octaver_case(const char* name, int32_t type,
            "\"deferred\": false, \"pcmRef\": \"loops/track%d-lane0.wav\", "
            "\"effects\": [{\"type\": %d, \"params\": [%f, %f, %f, %f]}]}]}]}, "
            "\"disarmSnapshot\": {\"tracks\": []}, \"layers\": []}",
-           sr, capture_frames, channel, channel, type, (double)raw[0],
+           sr, capture_frames, channel, channel, LE_FX_OCTAVER, (double)raw[0],
            (double)raw[1], (double)raw[2], (double)raw[3]);
   test_write_manifest(dir, manifest);
 
@@ -25976,13 +26061,12 @@ static void run_perf_render_octaver_case(const char* name, int32_t type,
         capture_frames);
 
   float* ref = oct_reference_wet(dry, capture_frames, sr,
-                                 le_fx_lane_hop_seed(channel, 0), type, raw,
-                                 params4, 1);
+                                 le_fx_lane_hop_seed(channel, 0), raw, 1);
   float* wrong_seed =
-      oct_reference_wet(dry, capture_frames, sr, 0, type, raw, params4, 1);
+      oct_reference_wet(dry, capture_frames, sr, 0, raw, 1);
   float* unsettled =
       oct_reference_wet(dry, capture_frames, sr,
-                        le_fx_lane_hop_seed(channel, 0), type, raw, params4, 0);
+                        le_fx_lane_hop_seed(channel, 0), raw, 0);
   CHECK(ref != NULL && wrong_seed != NULL && unsettled != NULL);
   if (ref != NULL && wrong_seed != NULL && unsettled != NULL) {
     float d_ref = 0.0f;
@@ -26002,10 +26086,9 @@ static void run_perf_render_octaver_case(const char* name, int32_t type,
     CHECK(d_ref < 1e-6f);       /* the render used THIS lane's hop phase */
     CHECK(d_seed > 0.01f);      /* and can tell a wrong seed */
     /* and a start-up state the lane was not in. A slot just reset lands on
-     * its mode and switched shift at once (#1482), so the Dual Octaver's
-     * start differs only by its 5 ms mix and level smoothers, and Smart
-     * Tune, which holds its fixed tone, mix and level, not at all. */
-    if (unsettled_min > 0.0f) CHECK(d_unsettled > unsettled_min);
+     * its mode at once (#1482), so the start differs by its 5 ms
+     * smoothers. */
+    CHECK(d_unsettled > 0.01f);
   }
   free(ref);
   free(wrong_seed);
@@ -26023,15 +26106,8 @@ static void test_perf_render_wet_octaver_matches_lane_hop_phase(void) {
   /* -1 octave, tone open, full wet, in each mode. */
   const float pv[4] = {0.25f, 1.0f, 1.0f, 0.0f};
   const float psola[4] = {0.25f, 1.0f, 1.0f, 1.0f};
-  run_perf_render_octaver_case("wet-octaver-phase", LE_FX_OCTAVER, pv, 0.01f);
-  run_perf_render_octaver_case("wet-octaver-psola", LE_FX_OCTAVER, psola, 0.01f);
-  /* The Dual Octaver down, half mixed: the render seeds its mapped level
-   * and law, and its switched shift. */
-  const float dual[4] = {0.0f, 1.0f, 0.5f, 0.0f};
-  run_perf_render_octaver_case("wet-dual-octaver", LE_FX_DUAL_OCTAVER, dual, 1e-3f);
-  /* With Octave 2 at 60 %: both voices from the one analysis (#1464). */
-  const float dual2[4] = {1.0f, 0.5f, 0.5f, 0.6f};
-  run_perf_render_octaver_case("wet-dual-octaver-2", LE_FX_DUAL_OCTAVER, dual2, 1e-3f);
+  run_perf_render_octaver_case("wet-octaver-phase", pv);
+  run_perf_render_octaver_case("wet-octaver-psola", psola);
 }
 
 /* The stem render settles each arm-time slot at its EFFECTIVE bit, as the
@@ -26558,76 +26634,82 @@ static void test_perf_render_fresh_midloop_second_track_phase(void) {
   le_engine_destroy(e);
 }
 
-/* #255 re-review residual (PR #260): the k > 1 variant of the case above. A
- * fresh take spanning just over one base loop rounds UP to k whole loops
- * (finalize_new_track), and live playback then cycles its k segments
- * relative to the take's OWN start iteration (((loop_iteration - start_iter)
- * % k) * base + pos, engine_process.c) — the TRACK's epoch. Anchoring the
- * RECORD_END segment on the master lock's epoch mod k*base agrees with that
- * only modulo base and rotates the stem by whole base loops whenever
- * start_iter % k != 0. Drives a REAL engine: 4-frame master locked at
- * capture frame 4; track 1 records fresh from frame 9 (iteration 1,
- * position 1) for 6 frames -> k=2 (len 8), start_iter=1, finalize at frame
- * 15. Live playback of track 1 is lane1[(f - 8) % 8]; a lock-epoch anchor
- * would render lane1[(f - 12) % 8] — rotated one base loop. */
-static void test_perf_render_fresh_multiloop_second_track_phase(void) {
-  printf("test_perf_render_fresh_multiloop_second_track_phase\n");
-  const char* dir = render_test_dir("multiloop2nd");
+/* #255 re-review residual (PR #260), and SEG-200 part 2: a later take's DAW
+ * export lines up with the live output, sample for sample. A take spanning k
+ * base loops plays live relative to its OWN start iteration
+ * (((loop_iteration - start_iter) % k) * base + pos, engine_process.c), the
+ * TRACK's epoch; anchoring the RECORD_END segment anywhere else rotates the
+ * stem by whole base loops whenever start_iter % k != 0.
+ *
+ * Each case drives a REAL engine: track 0 records a 4-frame master locked at
+ * capture frame 4, one silent frame plays, then track 1 is pressed at frame 5
+ * (iteration 0, position 1). Track 1 records a ramp, so a rotation of its
+ * image cannot hide behind equal samples. */
+typedef struct multiloop_phase_case {
+  const char* dir;
+  int32_t mode;
+  int armed_for_top;    /* the press waits for the loop top (Sync) */
+  int32_t delay;        /* silent frames before an immediate press */
+  int32_t take_frames;  /* ramp frames recorded before the second press */
+  int32_t image_len;    /* track 1's finalized length */
+  uint64_t start_frame; /* the frame track 1 began recording */
+} multiloop_phase_case;
+
+static void run_multiloop_phase_case(const multiloop_phase_case* c) {
+  const char* dir = render_test_dir(c->dir);
   const int32_t sr = 4800;
   const int32_t loop_len = 4;
-  const int32_t track1_len = 8; /* k = 2 after round-up */
   float out[64];
 
   le_engine* e = le_engine_create();
   le_engine_configure(e, sr, 1, 1, 1000);
+  CHECK(le_engine_set_looper_mode(e, c->mode) == LE_OK);
   CHECK(perf_arm_dir(e, dir) == LE_OK);
   drain(e);
 
-  /* Track 0 defines the 4-frame master; finalize (clock reset + lock)
-   * applies at capture frame 4. */
   CHECK(le_engine_record(e, 0) == LE_OK);
   process_const(e, 0.6f, loop_len, out);
   CHECK(le_engine_record(e, 0) == LE_OK);
   drain(e);
+  process_const(e, 0.0f, 1, out); /* frame 4: the next press lands on frame 5 */
 
-  /* Play to master position 1 / iteration 1 (frames 4-8): the next buffer
-   * starts at capture frame 9, position 1, one full loop crossed. */
-  process_const(e, 0.0f, 4, out);
-  process_const(e, 0.0f, 1, out);
-
-  /* Track 1 records fresh mid-loop for SIX frames (9-14): record_pos seeds
-   * to 1 and runs to 7, spanning the loop top -> finalize_new_track rounds
-   * up to k=2 (len 8) with start_iter=1; the finalize press applies at
-   * capture frame 15, master position 3, iteration 2. Buffer indices 1-6
-   * hold 0.3; indices 0 and 7 stay silent. */
-  CHECK(le_engine_record(e, 1) == LE_OK);
-  process_const(e, 0.3f, 6, out);
-  CHECK(le_engine_record(e, 1) == LE_OK);
-  drain(e); /* RECORD_END for channel 1 logged at capture frame 15 */
-
-  /* Both tracks play together: frames 15-22. */
-  process_const(e, 0.0f, 8, out);
-
+  if (c->armed_for_top) {
+    sync_record_at_loop_top(e, 1);
+  } else {
+    process_const(e, 0.0f, c->delay, out);
+    CHECK(le_engine_record(e, 1) == LE_OK);
+    drain(e);
+  }
   le_snapshot snap;
   le_engine_get_snapshot(e, &snap);
+  CHECK((uint64_t)snap.perf_frames == c->start_frame);
+  for (int32_t i = 0; i < c->take_frames; ++i) {
+    float in = 0.05f * (float)(i + 1);
+    le_engine_process(e, out, &in, 1);
+  }
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  drain(e);
+  le_engine_get_snapshot(e, &snap);
+  const uint64_t end_frame = (uint64_t)snap.perf_frames;
+  CHECK(snap.tracks[1].state != LE_TRACK_RECORDING);
+
+  /* Both tracks play together for two of track 1's cycles. */
+  process_const(e, 0.0f, 2 * c->image_len, out);
+
+  le_engine_get_snapshot(e, &snap);
   const uint64_t capture_frames = (uint64_t)snap.perf_frames;
-  CHECK(capture_frames == 23);
+  CHECK(capture_frames <= 64);
 
   float lane0[8] = {0};
   float lane1[16] = {0};
   CHECK(le_engine_export_track_lane(e, 0, 0, lane0, 8) == loop_len);
-  CHECK(le_engine_export_track_lane(e, 1, 0, lane1, 16) == track1_len);
-  CHECK(fabsf(lane1[0]) < 1e-6f);
-  for (int i = 1; i <= 6; ++i) {
-    CHECK(fabsf(lane1[i] - 0.3f) < 1e-6f);
-  }
-  CHECK(fabsf(lane1[7]) < 1e-6f);
+  CHECK(le_engine_export_track_lane(e, 1, 0, lane1, 16) == c->image_len);
 
   char wav_path[700];
   snprintf(wav_path, sizeof(wav_path), "%s/track0-lane0.wav", dir);
   test_write_wav_mono(wav_path, lane0, loop_len, sr);
   snprintf(wav_path, sizeof(wav_path), "%s/track1-lane0.wav", dir);
-  test_write_wav_mono(wav_path, lane1, track1_len, sr);
+  test_write_wav_mono(wav_path, lane1, c->image_len, sr);
 
   CHECK(le_perf_disarm(e) == LE_OK);
 
@@ -26651,16 +26733,19 @@ static void test_perf_render_fresh_multiloop_second_track_phase(void) {
   CHECK(le_perf_render_begin(e, dir) == LE_OK);
   test_wait_for_render(e, 5000);
 
-  /* Track 1's dry stem: silence until its RECORD_END at frame 15, then the
-   * image at the TRACK's epoch — lane1[(f - 8) % 8], what the performer
-   * heard — not the lock-epoch lane1[(f - 12) % 8]. */
-  float stem1[32] = {0};
-  CHECK(test_read_stem(dir, 1, stem1, 32) == (int32_t)capture_frames);
-  for (uint64_t f = 0; f < 15; ++f) {
+  /* Track 1's dry stem: silence until its RECORD_END, then the image at the
+   * TRACK's epoch: buffer index (f - start_frame) % image_len, because the
+   * take started on a loop top or wrote phase-locked from one. */
+  const uint64_t epoch =
+      c->start_frame - (c->start_frame - (uint64_t)loop_len) % (uint64_t)loop_len;
+  float stem1[64] = {0};
+  CHECK(test_read_stem(dir, 1, stem1, 64) == (int32_t)capture_frames);
+  for (uint64_t f = 0; f < end_frame; ++f) {
     CHECK(fabsf(stem1[f]) < 1e-6f);
   }
-  for (uint64_t f = 15; f < capture_frames; ++f) {
-    CHECK(fabsf(stem1[f] - lane1[(f - 8) % 8]) < 1e-6f);
+  for (uint64_t f = end_frame; f < capture_frames; ++f) {
+    CHECK(fabsf(stem1[f] - lane1[(f - epoch) % (uint64_t)c->image_len]) <
+          1e-6f);
   }
 
   /* Master parity, the golden gate's own criterion. */
@@ -26668,7 +26753,7 @@ static void test_perf_render_fresh_multiloop_second_track_phase(void) {
   snprintf(pcm_path, sizeof(pcm_path), "%s/master-001.wav", dir);
   FILE* pf = perf_fopen_payload(pcm_path);
   CHECK(pf != NULL);
-  float live[32] = {0};
+  float live[64] = {0};
   size_t live_n = 0;
   if (pf != NULL) {
     live_n = fread(live, sizeof(float), (size_t)capture_frames, pf);
@@ -26676,8 +26761,8 @@ static void test_perf_render_fresh_multiloop_second_track_phase(void) {
   }
   CHECK(live_n == capture_frames);
 
-  float offline[32] = {0};
-  CHECK(test_read_master_stem(dir, offline, 32) == (int32_t)capture_frames);
+  float offline[64] = {0};
+  CHECK(test_read_master_stem(dir, offline, 64) == (int32_t)capture_frames);
   if (live_n == capture_frames) {
     for (uint64_t f = 0; f < capture_frames; ++f) {
       CHECK(fabsf(offline[f] - live[f]) < 1e-4f);
@@ -26685,6 +26770,22 @@ static void test_perf_render_fresh_multiloop_second_track_phase(void) {
   }
 
   le_engine_destroy(e);
+}
+
+static void test_perf_render_fresh_multiloop_second_track_phase(void) {
+  printf("test_perf_render_fresh_multiloop_second_track_phase\n");
+  /* Sync: the press at frame 5 waits for the loop top at frame 8 (iteration
+   * 1), and a take of two loops stays two loops (start_iter 1, k 2). */
+  const multiloop_phase_case sync_armed = {
+      .dir = "multiloop2nd-sync", .mode = LE_LOOPER_MODE_SYNC,
+      .armed_for_top = 1, .take_frames = 8, .image_len = 8,
+      .start_frame = 8};
+  run_multiloop_phase_case(&sync_armed);
+  /* Multi Auto: an immediate press at frame 5 records one loop. */
+  const multiloop_phase_case multi_one = {
+      .dir = "multiloop2nd-multi", .mode = LE_LOOPER_MODE_MULTI,
+      .take_frames = 3, .image_len = 4, .start_frame = 5};
+  run_multiloop_phase_case(&multi_one);
 }
 
 /* #264 (P0): an ABORTED EMPTY take must not claim the disarm image.
@@ -26899,9 +27000,9 @@ static void test_perf_render_aborted_take_does_not_claim_disarm_image(void) {
  * lands at the CALL frame, not the loop top. The quantize-ON setup is the
  * plan's mutation check: an implementation routed through le_engine_record
  * would ARM a loop-top finalize here instead of ending the take, and every
- * assertion below would fail. The length is never off-grid: 5 captured
- * frames round UP to 2 whole base loops, the unfilled tail staying the
- * prepared digital silence — exactly what a quantize-off record press does.
+ * assertion below would fail. The length is never off-grid: 3 captured
+ * frames are the one Multi loop, the unfilled tail staying the prepared
+ * digital silence — exactly what a quantize-off record press does.
  * events.log carries the one START..END pair, END at the call frame, and no
  * ABORT (content existed). */
 static void test_finalize_take_ends_live_take_at_call_frame(void) {
@@ -26929,33 +27030,33 @@ static void test_finalize_take_ends_live_take_at_call_frame(void) {
   process_const(e, 0.0f, 1, out);         /* frame 5, master position 1 */
   CHECK(le_engine_record(e, 1) == LE_OK); /* arm the start */
   process_const(e, 0.3f, 3, out);         /* crosses the top: fires */
-  process_const(e, 0.3f, 5, out);         /* runs into the second lap */
+  process_const(e, 0.3f, 3, out);         /* three frames into its loop */
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[1].state == LE_TRACK_RECORDING);
   CHECK(s.tracks[1].pending == 0);
   const uint64_t call_frame = (uint64_t)s.perf_frames;
-  CHECK(call_frame == 13); /* mid-loop, well off the top */
+  CHECK(call_frame == 11); /* mid-loop, well off the top */
 
   /* THE CALL — and the take is over before another frame is processed. */
   CHECK(le_engine_finalize_take(e, 1) == LE_OK);
-  drain(e); /* zero-frame: applies at capture frame 13, not the loop top */
+  drain(e); /* zero-frame: applies at capture frame 11, not the loop top */
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
   CHECK(s.tracks[1].pending == 0);           /* nothing armed, nothing left */
-  CHECK(s.tracks[1].length_frames == 8);     /* rounded UP to whole loops */
-  CHECK(s.tracks[1].multiple == 2);
+  CHECK(s.tracks[1].length_frames == 4);     /* one loop, as in Multi */
+  CHECK(s.tracks[1].multiple == 1);
 
   /* Cross two more loop tops: nothing deferred ever fires; the loop holds. */
   process_const(e, 0.0f, 16, out);
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
-  CHECK(s.tracks[1].length_frames == 8);
+  CHECK(s.tracks[1].length_frames == 4);
 
   /* On-grid content: the captured audio, then the prepared silence tail. */
-  float pcm[8] = {0};
-  CHECK(le_engine_export_track_lane(e, 1, 0, pcm, 8) == 8);
+  float pcm[4] = {0};
+  CHECK(le_engine_export_track_lane(e, 1, 0, pcm, 4) == 4);
   CHECK(fabsf(pcm[1] - 0.3f) < 1e-6f);
-  CHECK(fabsf(pcm[7]) < 1e-6f);
+  CHECK(fabsf(pcm[3]) < 1e-6f);
 
   CHECK(le_perf_disarm(e) == LE_OK);
   char log_path[700];
@@ -27847,14 +27948,14 @@ static void test_mode_presets_recheck_before_stopping(void) {
   for (int m = 0; m < 2; ++m) {
     le_engine* e = fm_make_free_engine(1000);
     fm_record_track_value(e, 0, 500, 0.25f);
-    fm_record_track_value(e, 1, 1500, 0.5f);
+    fm_record_track_value(e, 1, 2000, 0.5f);
     int32_t bars[LE_MAX_TRACKS];
     for (int c = 0; c < LE_MAX_TRACKS; ++c) bars[c] = 1;
     CHECK(le_engine_crown_primary(e, 1) == LE_OK);
     CHECK(le_engine_looper_mode_gate(e, modes[m]) == LE_MODE_GATE_PLAYING);
     CHECK(le_engine_set_looper_mode_with_presets(e, modes[m], bars,
                                                 LE_MAX_TRACKS) == LE_OK);
-    tg_advance(e, 1); /* queued crown makes 500/1500 an unsupported third */
+    tg_advance(e, 1); /* queued crown makes 500/2000 a quarter, no Sync length */
     le_snapshot s;
     le_engine_get_snapshot(e, &s);
     CHECK(s.primary_track == 1);
@@ -30053,7 +30154,7 @@ static void test_one_shot_persists_through_clear_reset_by_configure(void) {
   CHECK(s.tracks[0].one_shot == 1);
 
   /* A full reconfigure DOES reset it, exactly like a_length_preset_bars /
-   * target_multiple / track_quantize -- the "fresh engine" boundary. */
+   * track_quantize -- the "fresh engine" boundary. */
   CHECK(le_engine_configure(e, 1000, 1, 1, 20000) == LE_OK);
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[0].one_shot == 0);
@@ -30233,7 +30334,7 @@ static void test_once_relaunch_reads_whole_audio_without_moving_sibling_clock(vo
   for (int m = 0; m < 3; ++m) {
     for (int l = 0; l < 3; ++l) {
       const int len = lengths[l];
-      if (m == 0 && len < 1000) continue;
+      if (m == 0 && len != 1000) continue; /* Multi: one loop (SEG-200) */
       le_engine* e = once_shared_pair(modes[m], len);
       float saved[2000];
       CHECK(le_engine_export_track_lane(e, 1, 0, saved, 2000) == len);
@@ -30328,7 +30429,7 @@ static void test_once_recovery_keeps_shared_phase(void) {
 
 static void test_once_relaunch_overdub_keeps_recoverable_layers(void) {
   printf("test_once_relaunch_overdub_keeps_recoverable_layers\n");
-  le_engine* e = once_shared_pair(LE_LOOPER_MODE_MULTI, 2000);
+  le_engine* e = once_shared_pair(LE_LOOPER_MODE_SYNC, 2000); /* 2x */
   float original[2000];
   CHECK(le_engine_export_track_lane(e, 1, 0, original, 2000) == 2000);
   CHECK(le_engine_set_one_shot(e, 1, 1) == LE_OK);
@@ -30383,12 +30484,15 @@ static void test_one_shot_multiple_stops_after_its_own_laps(void) {
   printf("test_one_shot_multiple_stops_after_its_own_laps\n");
   /* A 2x track's lap is two master laps: enabled mid-lap, Once finishes the
    * current pass of the WHOLE take (both segments) and stops there; the
-   * base track and the master clock keep going. */
+   * base track and the master clock keep going. A Sync take: a Multi track
+   * is one loop. */
   le_engine* e = make_configured_engine();
   float out[64];
   le_snapshot s;
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
   record_base_loop(e, 1.0f);
-  le_engine_record(e, 1);
+  sync_record_at_loop_top(e, 1);
   process_const(e, 2.0f, 2 * LOOP_N, out);
   le_engine_record(e, 1); /* finalize at a wrap -> a 2x take, segment 0 */
   drain(e);
@@ -31071,18 +31175,22 @@ static void test_snapshot_pending_trigger(void) {
 
 /* ---- accepted design, slice 2: mode rules and reversible edits ---- */
 
-/* Multi needs equal spans; Sync/Band take multiples and the played
- * divisions; Song/Free take anything. No take is resized to fit. */
+/* Multi takes whole multiples of its shortest take (a saved session's);
+ * Sync/Band take multiples and the played divisions; Song/Free take
+ * anything. No take is resized to fit. The rig is recorded in Free, where a
+ * take two loops long is the player's own. */
 static void test_looper_mode_gate_measures_spans(void) {
   printf("test_looper_mode_gate_measures_spans\n");
   le_engine* e = make_configured_engine();
   float out[64];
   le_snapshot s;
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+  drain(e);
   record_loop_on(e, 0); /* SB_BASE */
   /* A second take spanning two base loops. */
   le_engine_record(e, 1);
-  process_const(e, 0.5f, SB_BASE + SB_BASE / 2, out);
-  le_engine_record(e, 1); /* auto rounds up to 2 loops */
+  process_const(e, 0.5f, 2 * SB_BASE, out);
+  le_engine_record(e, 1);
   drain(e);
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[1].length_frames == 2 * SB_BASE);
@@ -31092,8 +31200,9 @@ static void test_looper_mode_gate_measures_spans(void) {
   drain(e);
   CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_SYNC) ==
         LE_MODE_GATE_OPEN);
-  CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_FREE) ==
-        LE_MODE_GATE_OPEN);
+  /* Every Multi track is one loop long (SEG-200): a 2x take does not fit. */
+  CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_MULTI) ==
+        LE_MODE_GATE_SPANS);
   CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_SONG) ==
         LE_MODE_GATE_OPEN);
   /* Into Sync: the primary keeps one base loop, the other is a 2x multiple. */
@@ -31105,10 +31214,45 @@ static void test_looper_mode_gate_measures_spans(void) {
   CHECK(s.tracks[0].multiple == 1);
   CHECK(s.tracks[1].multiple == 2);
   CHECK(s.tracks[1].length_frames == 2 * SB_BASE); /* unchanged audio span */
-  /* Back to Multi fits too: a 2x take is what Multi itself records. */
   CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_MULTI) ==
-        LE_MODE_GATE_OPEN);
+        LE_MODE_GATE_SPANS);
   le_engine_destroy(e);
+}
+
+/* SEG-200: the gate allows Multi only when every take is one loop, and Sync
+ * and Band only when every take is 1/2, 1, 2 or 4 primary loops. Each row
+ * records a SB_BASE take and a second take of `len` frames in Free, then
+ * asks the gate about Multi and Sync. */
+static void test_looper_mode_gate_follows_the_looper_x_lengths(void) {
+  printf("test_looper_mode_gate_follows_the_looper_x_lengths\n");
+  static const struct { int32_t len; int multi_open, sync_open; } rows[] = {
+      {SB_BASE / 4, 0, 0}, {SB_BASE / 2, 0, 1}, {SB_BASE, 1, 1},
+      {2 * SB_BASE, 0, 1}, {3 * SB_BASE, 0, 0}, {4 * SB_BASE, 0, 1},
+      {8 * SB_BASE, 0, 0},
+  };
+  for (size_t r = 0; r < sizeof(rows) / sizeof(rows[0]); ++r) {
+    le_engine* e = make_configured_engine();
+    le_snapshot s;
+    CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+    drain(e);
+    record_loop_on(e, 0); /* SB_BASE */
+    le_engine_record(e, 1);
+    feed_const(e, 0.5f, rows[r].len, NULL, NULL);
+    le_engine_record(e, 1);
+    drain(e);
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.tracks[1].length_frames == rows[r].len);
+    le_engine_stop_track(e, 0);
+    le_engine_stop_track(e, 1);
+    drain(e);
+    CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_MULTI) ==
+          (rows[r].multi_open ? LE_MODE_GATE_OPEN : LE_MODE_GATE_SPANS));
+    CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_SYNC) ==
+          (rows[r].sync_open ? LE_MODE_GATE_OPEN : LE_MODE_GATE_SPANS));
+    CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_BAND) ==
+          (rows[r].sync_open ? LE_MODE_GATE_OPEN : LE_MODE_GATE_SPANS));
+    le_engine_destroy(e);
+  }
 }
 
 /* The gate measures what the AUDIO thread will find, not what is published.
@@ -31199,13 +31343,14 @@ static void test_looper_mode_gate_queued_arm(void) {
 }
 
 /* A queued crown changes Sync/Band's base before the mode command lands.
- * Recheck the actual spans there: thirds do not become invented halves. */
+ * Recheck the actual spans there: a 4x take crowned over a 500 leaves it a
+ * quarter, which is no Sync length (SEG-200). */
 static void test_mode_switch_rechecks_spans_after_queued_crown(void) {
   printf("test_mode_switch_rechecks_spans_after_queued_crown\n");
   const int modes[] = {LE_LOOPER_MODE_SYNC, LE_LOOPER_MODE_BAND};
   for (int mode = 0; mode < 2; ++mode) {
     for (int compatible = 0; compatible < 2; ++compatible) {
-      const int longer = compatible ? 1000 : 1500;
+      const int longer = compatible ? 1000 : 2000;
       le_engine* e = tg_make_engine(1000);
       CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
       tg_advance(e, 1);
@@ -31214,7 +31359,7 @@ static void test_mode_switch_rechecks_spans_after_queued_crown(void) {
       CHECK(le_engine_stop_track(e, 0) == LE_OK);
       CHECK(le_engine_stop_track(e, 1) == LE_OK);
       tg_advance(e, 1);
-      float before[1500], after[1500];
+      float before[2000], after[2000];
       CHECK(le_engine_read_lane_live_for_test(e, 1, 0, before, longer) == longer);
       CHECK(le_engine_crown_primary(e, 1) == LE_OK);
       CHECK(le_engine_looper_mode_gate(e, modes[mode]) == LE_MODE_GATE_OPEN);
@@ -31590,30 +31735,34 @@ static void test_freeze_void_take_keeps_nothing(void) {
   le_engine_destroy(e);
 }
 
-/* Multi takes whole multiples of its shortest take back (its own finalize
- * records them); Sync takes the played divisions. */
+/* Multi takes whole multiples of its shortest take back (a saved session's);
+ * Sync takes the played divisions. */
 static void test_looper_mode_gate_multiples_and_divisions(void) {
   printf("test_looper_mode_gate_multiples_and_divisions\n");
   le_engine* e = make_configured_engine();
   float out[64];
   le_snapshot s;
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+  drain(e);
   record_loop_on(e, 0); /* SB_BASE */
   le_engine_record(e, 1);
-  process_const(e, 0.5f, SB_BASE + 1, out);
-  le_engine_record(e, 1); /* rounds up to 2 base loops */
+  process_const(e, 0.5f, 2 * SB_BASE, out);
+  le_engine_record(e, 1);
+  drain(e);
+  le_engine_stop_track(e, 0);
+  le_engine_stop_track(e, 1);
   drain(e);
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[1].length_frames == 2 * SB_BASE);
-  /* Multi -> Song -> Multi: the rig Multi recorded fits Multi again. */
-  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SONG) == LE_OK);
-  drain(e);
+  /* Free -> Multi: a 2x take is not one loop (SEG-200). Free -> Sync: it
+   * is a 2x multiple of the primary. */
   CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_MULTI) ==
-        LE_MODE_GATE_OPEN);
-  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_MULTI) == LE_OK);
+        LE_MODE_GATE_SPANS);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
   drain(e);
   le_engine_get_snapshot(e, &s);
-  CHECK(s.looper_mode == LE_LOOPER_MODE_MULTI);
-  CHECK(s.master_length_frames == SB_BASE); /* the shortest take */
+  CHECK(s.looper_mode == LE_LOOPER_MODE_SYNC);
+  CHECK(s.master_length_frames == SB_BASE); /* the primary */
   CHECK(s.tracks[0].multiple == 1);
   CHECK(s.tracks[1].multiple == 2);
   le_engine_destroy(e);
@@ -31635,14 +31784,14 @@ static void test_looper_mode_gate_multiples_and_divisions(void) {
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[0].length_frames == SB_BASE);
   CHECK(s.tracks[1].length_frames == SB_BASE / 2);
-  /* 16 and 8: Multi reads the 8 as the base (16 is its 2x), Sync reads the
-   * 8 as a division of the primary; both fit. */
+  /* 16 and 8: not one Multi length (SEG-200); Sync reads the 8 as the half
+   * division of the primary. */
   CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_MULTI) ==
-        LE_MODE_GATE_OPEN);
+        LE_MODE_GATE_SPANS);
   CHECK(le_engine_looper_mode_gate(e, LE_LOOPER_MODE_SYNC) ==
         LE_MODE_GATE_OPEN);
-  /* A third take of 6 frames fits neither: not a multiple of 6 for Multi,
-   * not a played division of 16 for Sync. Free keeps it. */
+  /* A third take of 6 frames fits neither: not one Multi length, not a
+   * played division of 16 for Sync. Free keeps it. */
   le_engine_record(e, 2);
   process_const(e, 0.5f, 6, out);
   le_engine_record(e, 2);
@@ -32088,23 +32237,24 @@ static void test_history_gate_waits_for_unrelated_last_clear(void) {
   printf("test_history_gate_waits_for_unrelated_last_clear\n");
   le_engine* e = fm_make_free_engine(1000);
   fm_record_track(e, 0, 500);
-  fm_record_track(e, 1, 1500);
-  fm_record_track(e, 2, 1000);
+  fm_record_track(e, 1, 250);
+  fm_record_track(e, 2, 2000);
   CHECK(le_engine_clear_undoable(e, 1) == LE_OK);
   CHECK(le_engine_clear_undoable(e, 2) == LE_OK);
   CHECK(le_engine_stop_track(e, 0) == LE_OK);
   tg_advance(e, 1);
-  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_MULTI) == LE_OK);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
   tg_advance(e, 1);
-  CHECK(le_engine_history_mode_gate(e, 6, 0) == LE_OK); /* both fit the 500 base */
+  CHECK(le_engine_history_mode_gate(e, 6, 0) == LE_OK); /* 1/2 and 4x of 500 */
   CHECK(le_engine_clear(e, 0) == LE_OK); /* will remove that base */
   CHECK(le_engine_history_mode_gate(e, 6, 0) == LE_ERR_NOT_READY);
   CHECK(le_engine_undo(e, 1) == LE_ERR_NOT_READY);
   CHECK(e->tracks[1].undo_count == 1);
   CHECK(e->tracks[2].undo_count == 1);
   tg_advance(e, 1);
-  /* With no master, ascending recovery would establish 1500 first, making
-   * the 1000-frame second member incompatible. No member was consumed. */
+  /* With no master, ascending recovery would establish 250 first, making
+   * the 2000-frame second member an 8x, no Sync length. No member was
+   * consumed. */
   CHECK(le_engine_history_mode_gate(e, 6, 0) == LE_ERR_MODE_MISMATCH);
   CHECK(e->tracks[1].undo_count == 1);
   CHECK(e->tracks[2].undo_count == 1);
@@ -32115,7 +32265,7 @@ static void test_history_gate_waits_for_defining_capture_clock(void) {
   printf("test_history_gate_waits_for_defining_capture_clock\n");
   le_engine* e = fm_make_free_engine(1000);
   fm_record_track(e, 0, 500);
-  fm_record_track(e, 1, 1000);
+  fm_record_track(e, 1, 500); /* one Multi length (SEG-200) */
   CHECK(le_engine_undo(e, 0) == LE_OK);
   CHECK(le_engine_undo(e, 1) == LE_OK);
   tg_advance(e, 1);
@@ -32346,10 +32496,9 @@ static void test_crown_primary_re_crown_changes_it(void) {
 }
 
 /* D16 fallback, inert-outside-Sync/Band leg: in MULTI mode a crowned
- * primary has NO effect on another track's finalize -- it keeps today's
- * AUTO round-up, never the nearest-ratio snap (which would behave
- * differently here: 1.5 base loops rounds DOWN to 1 under nearest-log2
- * matching, but Multi's AUTO always rounds UP to 2). */
+ * primary has NO effect on another track's finalize. A take of 0.75 base
+ * loops is one loop, as every Multi track is; Sync would snap it down to a
+ * 1/2 division. */
 static void test_crown_primary_inert_outside_sync_band(void) {
   printf("test_crown_primary_inert_outside_sync_band\n");
   le_engine* e = make_configured_engine();
@@ -32363,16 +32512,16 @@ static void test_crown_primary_inert_outside_sync_band(void) {
   drain(e);
 
   le_engine_record(e, 1);
-  process_const(e, 2.0f, SB_BASE + SB_BASE / 2, out); /* 1.5x base */
+  process_const(e, 2.0f, 3 * SB_BASE / 4, out); /* 0.75x base */
   le_engine_record(e, 1); /* finalize */
   drain(e);
 
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
   CHECK(s.looper_mode == LE_LOOPER_MODE_MULTI);
-  CHECK(s.tracks[1].multiple == 2);          /* AUTO round-up, unaffected */
-  CHECK(s.tracks[1].sync_divisor == 0);
-  CHECK(s.tracks[1].length_frames == 2 * SB_BASE);
+  CHECK(s.tracks[1].multiple == 1);
+  CHECK(s.tracks[1].sync_divisor == 0); /* no snap */
+  CHECK(s.tracks[1].length_frames == SB_BASE);
 
   le_engine_destroy(e);
 }
@@ -32451,11 +32600,10 @@ static void sb_make_primary(le_engine* e, float value) {
  * mask BUG 2 entirely). */
 static void sb_make_primary_ex(le_engine* e, int32_t ch, int32_t base_len,
                                float value) {
-  float out[64];
   CHECK(le_engine_crown_primary(e, ch) == LE_OK);
   drain(e);
   le_engine_record(e, ch);
-  process_const(e, value, base_len, out);
+  feed_const(e, value, base_len, NULL, NULL);
   le_engine_record(e, ch);
   drain(e);
 }
@@ -32545,11 +32693,12 @@ static void test_sync_nonprimary_division_half_phase_correct_two_cycles(void) {
   le_engine_destroy(e);
 }
 
-/* The 1/4-division leg of the same D16 formula: 4 frames (log2(0.25) == -2
- * exactly) over one full primary cycle -- the 4-value pattern must repeat
- * exactly 4 times. */
-static void test_sync_nonprimary_division_quarter(void) {
-  printf("test_sync_nonprimary_division_quarter\n");
+/* A take shorter than a half no longer becomes a quarter (SEG-200: the
+ * Looper X's lengths are 1/2, 1, 2 and 4): a 4-frame take over a 16-frame
+ * primary is the half division, its 4 frames then the unplayed tail, and it
+ * tiles the primary exactly. */
+static void test_sync_short_take_is_a_half(void) {
+  printf("test_sync_short_take_is_a_half\n");
   le_engine* e = make_configured_engine();
   float out[64];
   CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
@@ -32564,19 +32713,19 @@ static void test_sync_nonprimary_division_quarter(void) {
 
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[1].sync_divisor == 4);
-  CHECK(s.tracks[1].length_frames == SB_BASE / 4);
+  CHECK(s.tracks[1].sync_divisor == 2);
+  CHECK(s.tracks[1].length_frames == SB_BASE / 2);
+  float buf[SB_BASE / 2];
+  CHECK(le_engine_export_track(e, 1, buf, SB_BASE / 2) == SB_BASE / 2);
+  for (int i = 0; i < 4; ++i) CHECK(fabsf(buf[i] - pattern[i]) < 1e-6f);
 
   tg_advance(e, (SB_BASE - s.master_position_frames) % SB_BASE);
   le_engine_get_snapshot(e, &s);
   CHECK(s.master_position_frames == 0);
 
-  /* GAP 6: two full primary cycles (like the half-division sibling test),
-   * not one -- proves re-alignment at the SECOND boundary too, not just
-   * the first. */
-  process_const(e, 0.0f, 2 * SB_BASE, out);
+  process_const(e, 0.0f, 2 * SB_BASE, out); /* two full primary cycles */
   for (int i = 0; i < 2 * SB_BASE; ++i) {
-    CHECK(fabsf(out[i] - pattern[i % 4]) < 1e-6f);
+    CHECK(fabsf(out[i] - buf[i % (SB_BASE / 2)]) < 1e-6f);
   }
 
   le_engine_destroy(e);
@@ -32626,19 +32775,19 @@ static void test_sync_nonprimary_snaps_up_to_nearest_multiple(void) {
 static void test_sync_round_up_finalize_respects_max_loop_frames(void) {
   printf("test_sync_round_up_finalize_respects_max_loop_frames\n");
   /* Parameters are deliberately spread out, not just "base=SB_BASE
-   * scaled": the capture length (44) must (a) log2-round to k=2 relative
-   * to base (44/30 ~= 1.47, nearest to 2^1), (b) stay STRICTLY UNDER
+   * scaled": the capture length (53) must (a) reach 7/8 of 2x so the take
+   * snaps to k=2 (53/30 ~= 1.77 >= 1.75, SEG-200), (b) stay STRICTLY UNDER
    * max_frames so the pre-existing "record_pos >= max_loop_frames"
    * capacity safety valve (advance_transport_frame) never auto-finalizes
    * DURING the capture -- that path finalizes into OVERDUBBING and arms a
    * punch-in undo session, an unrelated interaction that would corrupt
    * this test's content if the two thresholds collided -- and (c) stay
-   * <= 64 (process_const's own fixed-size stack buffer). max_frames (50)
+   * <= 64 (process_const's own fixed-size stack buffer). max_frames (56)
    * sits strictly between the capture length and 2*base (60), so maxk =
    * max_frames/base = 1 clamps k down from the naturally-chosen 2. */
   const int32_t base = 30;
-  const int32_t max_frames = 50;
-  const int32_t capture = 44;
+  const int32_t max_frames = 56;
+  const int32_t capture = 53;
   le_engine* e = tg_make_engine_cap(48000, max_frames);
   float out[64];
   CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
@@ -32646,7 +32795,7 @@ static void test_sync_round_up_finalize_respects_max_loop_frames(void) {
   sb_make_primary_ex(e, 0, base, 0.0f); /* silent primary: isolates track 1 */
 
   sb_arm_and_start(e, 1);
-  process_const(e, 2.0f, capture, out); /* ~1.47x base -> nearest-ratio k=2 */
+  process_const(e, 2.0f, capture, out); /* ~1.77x base -> k=2 */
   le_engine_record(e, 1);
   drain(e);
 
@@ -32669,6 +32818,300 @@ static void test_sync_round_up_finalize_respects_max_loop_frames(void) {
   le_engine_destroy(e);
 }
 
+/* SEG-200: a capacity of three base loops never makes a x3, which no Sync
+ * length allows: a take that reached 3.5 loops (k=4) clamps to x2. */
+static void test_sync_capacity_clamp_stays_on_sync_lengths(void) {
+  printf("test_sync_capacity_clamp_stays_on_sync_lengths\n");
+  const int32_t base = 20;
+  const int32_t max_frames = 79; /* maxk = 3 */
+  le_engine* e = tg_make_engine_cap(48000, max_frames);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
+  sb_make_primary_ex(e, 0, base, 0.0f);
+  sb_arm_and_start(e, 1);
+  feed_const(e, 2.0f, 70, NULL, NULL); /* 3.5 loops: k=4 */
+  le_engine_record(e, 1);
+  drain(e);
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].sync_divisor == 0);
+  CHECK(s.tracks[1].multiple == 2);
+  CHECK(s.tracks[1].length_frames == 2 * base);
+  le_engine_destroy(e);
+}
+
+/* SEG-200 D6: there is no per-track multiple. A later take records one
+ * loop in Multi and Auto in every other mode, where the mode then decides
+ * its length. */
+static void test_later_take_multiple_follows_the_mode(void) {
+  printf("test_later_take_multiple_follows_the_mode\n");
+  static const int32_t modes[] = {LE_LOOPER_MODE_MULTI, LE_LOOPER_MODE_SYNC,
+                                  LE_LOOPER_MODE_SONG, LE_LOOPER_MODE_BAND,
+                                  LE_LOOPER_MODE_FREE};
+  for (size_t i = 0; i < sizeof modes / sizeof modes[0]; ++i) {
+    le_engine* e = make_configured_engine();
+    CHECK(le_engine_set_looper_mode(e, modes[i]) == LE_OK);
+    drain(e);
+    CHECK(le_effective_multiple(e) ==
+          (modes[i] == LE_LOOPER_MODE_MULTI ? 1 : 0));
+    le_engine_destroy(e);
+  }
+}
+
+/* SEG-200: with the primary cleared, Sync's quantize is off and a later
+ * take starts at the press, but it still lands on a length Sync allows.
+ * Auto rounds UP to 1, 2 or 4 loops (3 loops is x4, never x3). The rig it
+ * leaves commits again. */
+static void test_sync_take_without_a_primary_keeps_sync_lengths(void) {
+  printf("test_sync_take_without_a_primary_keeps_sync_lengths\n");
+  le_engine* e = make_configured_engine();
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
+  sb_make_primary_ex(e, 0, SB_BASE, 0.0f);
+  sb_arm_and_start(e, 1);
+  feed_const(e, 1.0f, SB_BASE, NULL, NULL);
+  le_engine_record(e, 1);
+  drain(e);
+  CHECK(le_engine_clear(e, 0) == LE_OK);
+  drain(e);
+  CHECK(!le_sync_quantize_active(e, 2));
+  CHECK(le_engine_record(e, 2) == LE_OK);
+  feed_const(e, 0.5f, 3 * SB_BASE, NULL, NULL);
+  CHECK(le_engine_record(e, 2) == LE_OK);
+  drain(e);
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.master_length_frames == SB_BASE);
+  CHECK(s.tracks[2].sync_divisor == 0);
+  CHECK(s.tracks[2].multiple == 4);
+  CHECK(s.tracks[2].length_frames == 4 * SB_BASE);
+  CHECK(le_mode_span_fits(LE_LOOPER_MODE_SYNC, SB_BASE,
+                          s.tracks[2].length_frames));
+  le_engine_destroy(e);
+}
+
+/* SEG-200: a no-primary Sync take pressed late in the loop keeps all it
+ * recorded. Its head counts from the loop top, so 0.8 of a loop pressed at
+ * 0.9 reaches 1.7 loops: it rounds up to x2 rather than down to x1, which
+ * would drop everything played past the loop top. */
+static void test_sync_take_without_a_primary_keeps_a_late_press(void) {
+  printf("test_sync_take_without_a_primary_keeps_a_late_press\n");
+  const int32_t press = SB_BASE * 9 / 10, take = SB_BASE * 8 / 10;
+  le_engine* e = make_configured_engine();
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
+  sb_make_primary_ex(e, 0, SB_BASE, 0.0f);
+  sb_arm_and_start(e, 1);
+  feed_const(e, 0.0f, SB_BASE, NULL, NULL);
+  le_engine_record(e, 1);
+  drain(e);
+  CHECK(le_engine_clear(e, 0) == LE_OK);
+  drain(e);
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  tg_advance(e, (press - s.master_position_frames + SB_BASE) % SB_BASE);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.master_position_frames == press);
+  CHECK(le_engine_record(e, 2) == LE_OK);
+  feed_const(e, 0.75f, take, NULL, NULL);
+  CHECK(le_engine_record(e, 2) == LE_OK);
+  drain(e);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[2].multiple == 2);
+  CHECK(s.tracks[2].length_frames == 2 * SB_BASE);
+  static float pcm[2 * SB_BASE];
+  CHECK(le_engine_export_track(e, 2, pcm, 2 * SB_BASE) == 2 * SB_BASE);
+  /* Everything played past the loop top survives. */
+  int kept = 0;
+  for (int i = SB_BASE; i < 2 * SB_BASE; ++i) kept += fabsf(pcm[i]) > 0.5f;
+  CHECK(kept >= take - (SB_BASE - press) - 4);
+  le_engine_destroy(e);
+}
+
+/* SEG-200 fold fixture: a Sync rig at 1000 Hz whose crowned primary,
+ * track 0, is a silent [len]-frame loop, with Record start set to sound. A
+ * later take normally waits for the primary's loop top; a sound start does
+ * not, so it can begin mid-loop. */
+static le_engine* fold_make_engine(int32_t len, int32_t cap) {
+  le_engine* e = tg_make_engine_cap(1000, cap);
+  le_engine_set_tempo(e, 120.0f);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
+  CHECK(le_engine_crown_primary(e, 0) == LE_OK);
+  drain(e);
+  tg_advance(e, 1);
+  tg_record_defining_loop(e, len);
+  CHECK(record_start_sound(e, 1) == LE_OK);
+  CHECK(le_sync_quantize_active(e, 1));
+  CHECK(load_i32(&e->a_record_offset) == 0);
+  return e;
+}
+
+/* Arms track 1's sound start at master position [at]; the next sounding
+ * frame starts the take. */
+static void fold_arm_at(le_engine* e, int32_t at) {
+  qa_advance_to(e, 0.0f, at);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  drain(e);
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].pending == 1);
+}
+
+/* How many of dst[from, to) are [v]. */
+static int fold_count(const float* dst, int from, int to, float v) {
+  int n = 0;
+  for (int i = from; i < to; ++i) n += fabsf(dst[i] - v) < 1e-6f;
+  return n;
+}
+
+/* SEG-200, the fold: a Sync take started late in the loop gets the length
+ * it was PLAYED for, and what the phase-locked head wrote past that length
+ * moves to the loop's start. A whole loop played from 2250 of 3000 is x1
+ * (the head reached 1.75 loops, which the 7/8 rule on the head would have
+ * made x2), with the part played after the loop top at [0, 2250). */
+static void test_sync_late_take_folds_into_one_loop(void) {
+  printf("test_sync_late_take_folds_into_one_loop\n");
+  le_engine* e = fold_make_engine(3000, 20000);
+  le_snapshot s;
+  fold_arm_at(e, 2250);
+  qa_advance_to(e, 2.0f, 0);    /* sounds at once: 750 frames to the top */
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].state == LE_TRACK_RECORDING);
+  qa_advance_to(e, 3.0f, 2250); /* 2250 more: one whole loop played */
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  drain(e);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
+  CHECK(s.tracks[1].sync_divisor == 0);
+  CHECK(s.tracks[1].multiple == 1);
+  CHECK(s.tracks[1].length_frames == 3000);
+  CHECK(e->tracks[1].fold_left == 0);
+  static float dst[3000];
+  qa_advance_to(e, 0.0f, 0);
+  qa_capture_out(e, dst, 3000);
+  CHECK(fold_count(dst, 2, 2248, 3.0f) == 2246);    /* moved */
+  CHECK(fold_count(dst, 2252, 3000, 2.0f) == 748);  /* in place */
+  le_engine_destroy(e);
+}
+
+/* SEG-200, the fold into a half: a take started at 1875 of 3000 and played
+ * for 375 frames is a half (1500 frames), but the head wrote it at
+ * [1875, 2250), wholly past the half. The fold moves it to [375, 750), so
+ * the half is not silence. */
+static void test_sync_late_take_folds_into_a_half(void) {
+  printf("test_sync_late_take_folds_into_a_half\n");
+  le_engine* e = fold_make_engine(3000, 20000);
+  le_snapshot s;
+  fold_arm_at(e, 1875);
+  qa_advance_to(e, 2.0f, 2250);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  drain(e);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
+  CHECK(s.tracks[1].sync_divisor == 2);
+  CHECK(s.tracks[1].length_frames == 1500);
+  static float dst[3000];
+  qa_advance_to(e, 0.0f, 0);
+  qa_capture_out(e, dst, 3000);
+  /* Inside #730's 10-frame fades, on both laps of the half. */
+  for (int lap = 0; lap < 2; ++lap) {
+    const int o = lap * 1500;
+    CHECK(fold_count(dst, o + 388, o + 737, 2.0f) == 349);
+    CHECK(fold_count(dst, o, o + 372, 0.0f) == 372);
+    CHECK(fold_count(dst, o + 753, o + 1500, 0.0f) == 747);
+  }
+  le_engine_destroy(e);
+}
+
+/* SEG-200, a fold longer than one callback's budget: it runs over several
+ * blocks, holds the track in flight until it is done, and playback never
+ * meets a destination it has not filled. 80000 frames, played from 70000:
+ * 70000 frames move to [0, 70000). */
+static void test_sync_long_fold_stays_ahead_of_playback(void) {
+  printf("test_sync_long_fold_stays_ahead_of_playback\n");
+  const int32_t len = 80000, at = 70000;
+  le_engine* e = fold_make_engine(len, 200000);
+  le_snapshot s;
+  fold_arm_at(e, at);
+  qa_advance_to(e, 2.0f, 0);
+  qa_advance_to(e, 3.0f, at);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  drain(e);
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
+  CHECK(s.tracks[1].length_frames == len);
+  CHECK(e->tracks[1].fold_left > 0); /* still moving */
+  CHECK(load_i32(&e->tracks[1].a_layer_in_flight) == 1);
+  static float dst[80000];
+  qa_capture_out(e, dst, len); /* from 70000: its own part, then the moved */
+  CHECK(fold_count(dst, 2, len - at - 2, 2.0f) == len - at - 4);
+  CHECK(fold_count(dst, len - at + 2, len - 2, 3.0f) == at - 4);
+  CHECK(e->tracks[1].fold_left == 0);
+  CHECK(load_i32(&e->tracks[1].a_layer_in_flight) == 0);
+  le_engine_destroy(e);
+}
+
+/* SEG-200: four loops is the longest Sync length, so an Auto take ends
+ * there by itself, into overdub, as a fixed x4 does, instead of recording
+ * audio its finalize would drop. With a primary the four loops are played
+ * time (the fold places a take started at 1500); without one, the head
+ * must reach the fourth loop's end. */
+static void test_sync_auto_take_ends_at_four_loops(void) {
+  printf("test_sync_auto_take_ends_at_four_loops\n");
+  {
+    le_engine* e = fold_make_engine(3000, 20000);
+    le_snapshot s;
+    fold_arm_at(e, 1500);
+    feed_const(e, 2.0f, 4 * 3000 - 10, NULL, NULL);
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.tracks[1].state == LE_TRACK_RECORDING);
+    feed_const(e, 2.0f, 20, NULL, NULL);
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.tracks[1].state == LE_TRACK_OVERDUBBING);
+    CHECK(s.tracks[1].multiple == 4);
+    CHECK(s.tracks[1].length_frames == 4 * 3000);
+    feed_const(e, 0.0f, 64, NULL, NULL);
+    static float dst[12000];
+    qa_capture_out(e, dst, 12000);
+    int ok = 0;
+    /* No silence anywhere in the four loops: the take before the press
+     * position was folded to the start (the dub's own few frames of input
+     * add on top of it). */
+    for (int i = 0; i < 12000; ++i) ok += dst[i] > 1.9f;
+    printf("  four-loop frames sounding: %d of 12000\n", ok);
+    CHECK(ok >= 12000 - 2); /* the trigger's frame */
+    le_engine_destroy(e);
+  }
+  {
+    const int32_t press = SB_BASE / 2;
+    le_engine* e = make_configured_engine();
+    CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+    drain(e);
+    sb_make_primary_ex(e, 0, SB_BASE, 0.0f);
+    sb_arm_and_start(e, 1);
+    feed_const(e, 0.0f, SB_BASE, NULL, NULL);
+    le_engine_record(e, 1);
+    drain(e);
+    CHECK(le_engine_clear(e, 0) == LE_OK);
+    drain(e);
+    le_snapshot s;
+    le_engine_get_snapshot(e, &s);
+    tg_advance(e, (press - s.master_position_frames + SB_BASE) % SB_BASE);
+    CHECK(!le_sync_quantize_active(e, 2));
+    CHECK(le_engine_record(e, 2) == LE_OK);
+    feed_const(e, 0.5f, 4 * SB_BASE - press - 1, NULL, NULL);
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.tracks[2].state == LE_TRACK_RECORDING);
+    feed_const(e, 0.5f, 1, NULL, NULL);
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.tracks[2].state == LE_TRACK_OVERDUBBING);
+    CHECK(s.tracks[2].multiple == 4);
+    CHECK(s.tracks[2].length_frames == 4 * SB_BASE);
+    le_engine_destroy(e);
+  }
+}
+
 /* BUG 2 fix, GAP 1: an ODD primary length (17) can never tile a division
  * exactly (17 % 2 != 0, let alone % 4) -- le_sync_choose_ratio must fall
  * all the way back to an ordinary 1x multiple rather than ever publish a
@@ -32685,19 +33128,19 @@ static void test_one_shot_division_stops_after_its_own_lap(void) {
   drain(e);
   sb_make_primary_ex(e, 0, SB_BASE, 0.0f);
   sb_arm_and_start(e, 1);
-  process_const(e, 2.0f, SB_BASE / 4, out);
+  process_const(e, 2.0f, SB_BASE / 2, out);
   le_engine_record(e, 1);
   drain(e);
   le_engine_get_snapshot(e, &s);
   CHECK(s.tracks[1].state == LE_TRACK_PLAYING);
-  CHECK(s.tracks[1].sync_divisor == 4);
+  CHECK(s.tracks[1].sync_divisor == 2);
 
   CHECK(le_engine_set_one_shot(e, 1, 1) == LE_OK);
   drain(e);
   int stopped_after = -1;
   /* Within two of its own laps: the first lap end after a whole lap of
    * sounding (the division finalized mid-lap). */
-  for (int i = 1; i <= SB_BASE / 2; ++i) {
+  for (int i = 1; i <= SB_BASE; ++i) {
     tg_advance(e, 1);
     le_engine_get_snapshot(e, &s);
     if (s.tracks[1].state == LE_TRACK_STOPPED) {
@@ -32706,10 +33149,50 @@ static void test_one_shot_division_stops_after_its_own_lap(void) {
     }
   }
   CHECK(stopped_after >= 1);
-  CHECK(s.master_position_frames % (SB_BASE / 4) == 0); /* at its top */
+  CHECK(s.master_position_frames % (SB_BASE / 2) == 0); /* at its top */
   CHECK(s.tracks[0].state == LE_TRACK_PLAYING);
 
   le_engine_destroy(e);
+}
+
+/* SEG-200: a Sync take snaps to 1/2, 1, 2 or 4 primary loops, rounding down
+ * unless it reached 7/8 of the next length. Each row records one take over a
+ * 160-frame primary; just below a threshold keeps the shorter length. */
+static void test_sync_take_snaps_to_the_looper_x_lengths(void) {
+  printf("test_sync_take_snaps_to_the_looper_x_lengths\n");
+  const int32_t base = 160;
+  static const struct { int32_t played, k, div; } rows[] = {
+      {32, 1, 2},  /* 0.2 */
+      {96, 1, 2},  /* 0.6 */
+      {139, 1, 2}, /* just under 7/8 */
+      {140, 1, 0}, /* 0.875 */
+      {240, 1, 0}, /* 1.5 */
+      {278, 1, 0}, /* 1.7375 */
+      {280, 2, 0}, /* 1.75 */
+      {558, 2, 0}, /* 3.4875 */
+      {560, 4, 0}, /* 3.5 */
+      {960, 4, 0}, /* 6: no length past 4 */
+  };
+  const int32_t modes[2] = {LE_LOOPER_MODE_SYNC, LE_LOOPER_MODE_BAND};
+  for (int m = 0; m < 2; ++m) {
+    for (size_t r = 0; r < sizeof(rows) / sizeof(rows[0]); ++r) {
+      le_engine* e = make_configured_engine();
+      CHECK(le_engine_set_looper_mode(e, modes[m]) == LE_OK);
+      drain(e);
+      sb_make_primary_ex(e, 0, base, 0.0f);
+      sb_arm_and_start(e, 1);
+      feed_const(e, 2.0f, rows[r].played, NULL, NULL);
+      le_engine_record(e, 1);
+      drain(e);
+      le_snapshot s;
+      le_engine_get_snapshot(e, &s);
+      CHECK(s.tracks[1].sync_divisor == rows[r].div);
+      CHECK(s.tracks[1].multiple == rows[r].k);
+      CHECK(s.tracks[1].length_frames ==
+            (rows[r].div ? base / rows[r].div : rows[r].k * base));
+      le_engine_destroy(e);
+    }
+  }
 }
 
 static void test_sync_division_falls_back_on_indivisible_base(void) {
@@ -32722,7 +33205,7 @@ static void test_sync_division_falls_back_on_indivisible_base(void) {
   sb_make_primary_ex(e, 0, base, 1.0f);
 
   sb_arm_and_start(e, 1);
-  process_const(e, 2.0f, 4, out); /* ~1/4 of 17 -> would request n=4 */
+  process_const(e, 2.0f, 4, out); /* under 7/8 of 17 -> requests the half */
   le_engine_record(e, 1);
   drain(e);
 
@@ -32735,10 +33218,9 @@ static void test_sync_division_falls_back_on_indivisible_base(void) {
   le_engine_destroy(e);
 }
 
-/* BUG 2 fix, GAP 1 (the discriminating case): base=18 is EVEN but not a
- * multiple of 4 -- a request that naturally lands on n=4 (nearest-log2 to
- * a ~1/4 capture) must step DOWN to n=2 (18 % 2 == 0, 18 % 4 != 0) rather
- * than publish an inexact 4-way division. Verifies EXACT tiling with no
+/* BUG 2 fix, GAP 1: base=18 is EVEN but not a multiple of 4 -- a ~1/4
+ * capture is the half division (SEG-200 dropped the quarter), and 18 / 2
+ * tiles exactly. Verifies EXACT tiling with no
  * repeated or skipped index across 2 full primary cycles by comparing
  * playback against the division's OWN exported buffer (ground truth,
  * including whatever unwritten tail the short capture left) rather than a
@@ -32757,14 +33239,14 @@ test_sync_nonprimary_division_even_not_multiple_of_four_tiles_exactly(void) {
   sb_make_primary_ex(e, 0, base, 0.0f); /* silent primary: isolates track 1 */
 
   sb_arm_and_start(e, 1);
-  const float pattern[5] = {1, 2, 3, 4, 5}; /* ~1/4 of 18 -> requests n=4 */
+  const float pattern[5] = {1, 2, 3, 4, 5}; /* ~1/4 of 18 -> the half */
   process_seq(e, pattern, 5, out);
   le_engine_record(e, 1);
   drain(e);
 
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[1].sync_divisor == 2);         /* stepped DOWN from 4 */
+  CHECK(s.tracks[1].sync_divisor == 2);         /* the only division */
   CHECK(s.tracks[1].length_frames == base / 2); /* 9, exact */
 
   float buf[9];
@@ -32968,10 +33450,11 @@ test_primary_cleared_dependent_track_keeps_playing_correctly(void) {
     CHECK(fabsf(out[i] - pattern[i % 8]) < 1e-6f);
   }
 
-  /* A third track now falls back to ordinary Multi behavior: the primary
-   * is EMPTY, so le_sync_quantize_active reads "not established". */
+  /* A third track no longer waits for a loop top: the primary is EMPTY,
+   * so le_sync_quantize_active reads "not established". Auto rounds it up
+   * to a length Sync allows (SEG-200): 1.5 loops is x2. */
   le_engine_record(e, 2);
-  process_const(e, 3.0f, SB_BASE + SB_BASE / 2, out); /* 1.5x -> AUTO k=2 */
+  process_const(e, 3.0f, SB_BASE + SB_BASE / 2, out); /* 1.5x -> k=2 */
   le_engine_record(e, 2);
   drain(e);
   le_engine_get_snapshot(e, &s);
@@ -33288,11 +33771,9 @@ static void test_band_handoff_grid_arms_and_closing_takes(void) {
     drain(e);
     CHECK(le_engine_stop_track(e, 2) == LE_OK);
     drain(e);
-    /* Section 1's first take, from a top, with a fixed multiple of one: it
-     * closes by itself on the next top, the frame its lap edge also reads,
-     * so the handoff must not take that edge as the take's end. */
-    CHECK(le_engine_set_track_multiple(e, 1, 1) == LE_OK);
-    drain(e);
+    /* Section 1's first take, from a top: an Auto take ends by itself at
+     * four loops (SEG-200), on a top, the frame its lap edge also reads, so
+     * the handoff must not take that edge as the take's end. */
     sb_arm_and_start(e, 1);
     CHECK(le_engine_play(e, 2) == LE_OK); /* waits for it */
     drain(e);
@@ -33300,21 +33781,21 @@ static void test_band_handoff_grid_arms_and_closing_takes(void) {
     CHECK(s.song_queued_track == 2 && s.song_queue_record == 0);
     int frames = 0;
     while (load_i32(&e->tracks[1].a_state) == LE_TRACK_RECORDING &&
-           frames < 2 * SB_BASE) {
+           frames < 8 * SB_BASE) {
       process_const(e, 2.0f, 1, out);
       ++frames;
     }
-    CHECK(frames == SB_BASE); /* closed by itself on the top */
+    CHECK(frames == 4 * SB_BASE); /* closed by itself on the top */
     CHECK(e->clock.position == 0);
     /* The closed take sounds a whole lap before section 2 replaces it. */
     int sounded = 0;
     while ((load_i32(&e->tracks[1].a_state) == LE_TRACK_PLAYING ||
             load_i32(&e->tracks[1].a_state) == LE_TRACK_OVERDUBBING) &&
-           sounded < 4 * SB_BASE) {
+           sounded < 16 * SB_BASE) {
       tg_advance(e, 1);
       ++sounded;
     }
-    CHECK(sounded == SB_BASE);
+    CHECK(sounded == 4 * SB_BASE);
     CHECK(load_i32(&e->tracks[1].a_state) == LE_TRACK_STOPPED);
     CHECK(load_i32(&e->tracks[2].a_state) == LE_TRACK_PLAYING);
     le_engine_destroy(e);
@@ -37407,6 +37888,9 @@ static void test_cache_pitch_kinds_play_live(void) {
   cache_pitch_stays_live(LE_FX_DUAL_OCTAVER, -1, 0.0f, 1);
   cache_pitch_stays_live(LE_FX_WHAMMY, 0, 1.0f, 1); /* the pedal at full */
   cache_pitch_stays_live(LE_FX_SMART_TUNE, -1, 0.0f, 1);
+  cache_pitch_stays_live(LE_FX_STUDIO_PITCH, -1, 0.0f, 1); /* at unison */
+  cache_pitch_stays_live(LE_FX_VOCAL_PITCH, -1, 0.0f, 1);
+  cache_pitch_stays_live(LE_FX_HARMONIZER, -1, 0.0f, 1);
   /* The Whammy plays live at unison too (its pedal at 0): its voice runs on
    * from lap to lap, as the Looper X's does between passes. */
   cache_pitch_stays_live(LE_FX_WHAMMY, 0, 0.0f, 1);
@@ -39191,6 +39675,7 @@ static void test_plog_codes_are_distinct(void) {
       LE_PLOG_SOURCE_LEN,
       LE_PLOG_FX_TEMPO,
       LE_PLOG_HEARD_SOURCE,
+      LE_PLOG_FX_CHORDS,
   };
   const int n = (int)(sizeof(codes) / sizeof(codes[0]));
   for (int i = 0; i < n; ++i) {
@@ -40153,11 +40638,15 @@ static void test_session_commit_stays_stopped_until_play(void) {
 #include "test_engine_rack_paths.h"
 #include "test_engine_rhythmic.h"
 #include "test_engine_mode_delay.h"
-#include "test_engine_dual_octaver.h"
 #include "test_engine_amp_cab.h"
 #include "test_engine_modulation.h"
+#include "test_engine_color.h"
 #include "test_engine_room_verb.h"
 #include "test_engine_pitch.h"
+#include "test_engine_octaver.h"
+#include "test_engine_vocal_pitch.h"
+#include "test_engine_harmonizer.h"
+#include "test_engine_chords.h"
 #include "test_engine_fx_publish.h"
 #include "test_engine_bounce.h"
 #include "test_engine_clock.h"
@@ -40184,6 +40673,7 @@ static void test_session_commit_stays_stopped_until_play(void) {
 #include "test_engine_electric.h"
 #include "test_engine_tension.h"
 #include "test_engine_collision.h"
+#include "test_engine_device_ranges.h"
 #include "test_engine_le_math.h"
 #include "test_engine_lane_chain_sleep.h"
 #include "test_engine_overdub_stop_park.h"
@@ -40290,6 +40780,7 @@ int main(void) {
   SHARD(run_electric_tests);
   SHARD(run_tension_tests);
   SHARD(run_collision_tests);
+  SHARD(test_device_ranges);
   SHARD(run_le_math_tests);
   if (getenv("SEGNO_INSTRUMENT_TESTS_ONLY")) return g_failures ? 1 : 0;
   SHARD(run_gate_fade_tests);
@@ -40371,12 +40862,15 @@ int main(void) {
   SHARD(run_rack_path_tests);
   SHARD(run_rhythmic_tests);
   SHARD(run_mode_delay_tests);
-  SHARD(run_dual_octaver_tests);
-  SHARD(test_octaver_mono_pair_matches_stereo);
   SHARD(run_amp_cab_tests);
   SHARD(run_modulation_tests);
+  SHARD(run_color_tests);
   SHARD(run_room_verb_tests);
   SHARD(run_pitch_tests);
+  SHARD(run_octaver_tests);
+  SHARD(run_vocal_pitch_tests);
+  SHARD(run_harmonizer_tests);
+  SHARD(run_chords_tests);
   SHARD(run_fx_publish_tests);
   SHARD(run_bounce_tests);
   if (getenv("SEGNO_PEEL_TESTS_ONLY")) return g_failures ? 1 : 0;
@@ -40467,8 +40961,6 @@ int main(void) {
   SHARD(test_layer_multi_lane_roundtrip);
   SHARD(test_layer_reconstruct_two_redo);
   SHARD(test_layer_overdub_after_reload_no_corruption);
-  SHARD(test_target_multiple_forces_length);
-  SHARD(test_default_multiple_applies_to_inheriting_tracks);
   SHARD(test_fixed_multiple_auto_finalizes);
   SHARD(test_rec_dub_continues_into_overdub);
   SHARD(test_new_track_autofinish_overdubs_with_rec_dub_off);
@@ -40737,8 +41229,9 @@ int main(void) {
   SHARD(test_overdub_feedback_decays_layers);
   SHARD(test_master_seam_crossfade_no_click);
   SHARD(test_record_is_exclusive);
+  SHARD(test_multi_take_is_one_loop);
   SHARD(test_loop_multiple_records_two_loops);
-  SHARD(test_loop_multiple_rounds_up_partial);
+  SHARD(test_sync_take_rounds_down_unless_near_the_next);
   SHARD(test_new_track_records_mid_loop);
   SHARD(test_fixed_multiple_mid_loop_take_keeps_wrap);
   SHARD(test_transport_resets_when_all_stopped);
@@ -40770,6 +41263,7 @@ int main(void) {
   SHARD(test_clear_tempo_follows_the_tempo_lock);
   SHARD(test_session_import_restores_musical_grid_without_resizing);
   SHARD(test_session_import_preserves_actual_bar_count);
+  SHARD(test_session_commit_refuses_lengths_the_mode_breaks);
   SHARD(test_loop_syncs_tempo);
   SHARD(test_loop_rounds_to_bar_keeps_tempo);
   SHARD(test_sync_off_keeps_free_form);
@@ -41101,6 +41595,7 @@ int main(void) {
   SHARD(test_non_defining_finalize_crowns);
   SHARD(test_snapshot_pending_trigger);
   SHARD(test_looper_mode_gate_measures_spans);
+  SHARD(test_looper_mode_gate_follows_the_looper_x_lengths);
   SHARD(test_looper_mode_gate_sees_an_unapplied_restore);
   SHARD(test_looper_mode_gate_queued_arm);
   SHARD(test_mode_switch_rechecks_spans_after_queued_crown);
@@ -41141,9 +41636,18 @@ int main(void) {
   SHARD(test_sync_first_completed_take_becomes_primary);
   SHARD(test_sync_nonprimary_snaps_down_to_nearest_multiple);
   SHARD(test_sync_nonprimary_division_half_phase_correct_two_cycles);
-  SHARD(test_sync_nonprimary_division_quarter);
+  SHARD(test_sync_short_take_is_a_half);
+  SHARD(test_sync_take_snaps_to_the_looper_x_lengths);
   SHARD(test_sync_nonprimary_snaps_up_to_nearest_multiple);
   SHARD(test_sync_round_up_finalize_respects_max_loop_frames);
+  SHARD(test_sync_capacity_clamp_stays_on_sync_lengths);
+  SHARD(test_later_take_multiple_follows_the_mode);
+  SHARD(test_sync_take_without_a_primary_keeps_sync_lengths);
+  SHARD(test_sync_take_without_a_primary_keeps_a_late_press);
+  SHARD(test_sync_late_take_folds_into_one_loop);
+  SHARD(test_sync_late_take_folds_into_a_half);
+  SHARD(test_sync_long_fold_stays_ahead_of_playback);
+  SHARD(test_sync_auto_take_ends_at_four_loops);
   SHARD(test_sync_division_falls_back_on_indivisible_base);
   SHARD(test_sync_nonprimary_division_even_not_multiple_of_four_tiles_exactly);
   SHARD(test_crown_division_track_does_not_corrupt_downstream_quantize);

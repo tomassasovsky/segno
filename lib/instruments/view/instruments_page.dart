@@ -40,6 +40,7 @@ class InstrumentsPage extends StatelessWidget {
     create: (context) => InstrumentsCubit(
       settings: context.read<InstrumentSettings>(),
       midi: context.read<MidiDeviceRepository>(),
+      ableton: context.read<AbletonLibraryRepository?>(),
     ),
     child: _ReleaseOnPause(
       child: InstrumentsView(
@@ -210,7 +211,7 @@ class _InstrumentStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cubit = context.read<InstrumentsCubit>();
-    SoundFamily? familyOf(String soundId) {
+    SoundFamily? familyOf(String? soundId) {
       for (final group in sounds) {
         if (group.sounds.any((s) => s.id == soundId)) return group.family;
       }

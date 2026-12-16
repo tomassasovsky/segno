@@ -739,6 +739,143 @@ void main() {
       );
     });
 
+    testWidgets("an instrument's action is named by its instrument", (
+      tester,
+    ) async {
+      final state = looper.state;
+      when(() => looper.state).thenReturn(
+        LooperState(
+          tracks: state.tracks,
+          status: state.status,
+          liveSources: const [
+            LiveSource.instrument(slot: 0, instrument: 'a', name: 'Warm pad'),
+          ],
+        ),
+      );
+      store.values['pedal.setup'] = const PedalSetup()
+          .withCustom(
+            PedalButton.track1,
+            bank: 0,
+            pair: const ControlGesturePair(
+              press: InstrumentNoteAction(
+                instrument: 'a',
+                notes: [60],
+                hold: InstrumentHold.held,
+              ),
+              hold: InstrumentSustainAction(
+                instrument: 'gone',
+                hold: InstrumentHold.latch,
+              ),
+            ),
+          )
+          .encode();
+      await pump(tester);
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(PedalSetupPage)),
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(press),
+          matching: find.textContaining('Warm pad'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(hold),
+          matching: find.textContaining(l10n.bindingRemovedInstrument),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a While held note refuses a Hold beside it, and says why', (
+      tester,
+    ) async {
+      await pump(tester);
+      await control.setPedalSetup(
+        const PedalSetup().withCustom(
+          PedalButton.track1,
+          bank: 0,
+          pair: const ControlGesturePair(
+            press: InstrumentNoteAction(
+              instrument: 'a',
+              notes: [60],
+              hold: InstrumentHold.held,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await choose(
+        tester,
+        field: hold,
+        group: 'transport',
+        choice: 'command:stop',
+      );
+      expect(
+        find.text('Track 1: While held needs Hold set to None.'),
+        findsOneWidget,
+      );
+      expect(tester.widget<LoopOutlinedButton>(find.byKey(save)).onTap, isNull);
+      // It names the pedal wherever the page is.
+      await tester.tap(find.byKey(const Key('pedal_setup_context_leds')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Track 1: While held needs Hold set to None.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('pedal_setup_context_pedals')));
+      await tester.pumpAndSettle();
+      await choose(tester, field: hold, group: 'functions', choice: 'none');
+      expect(find.textContaining('While held needs'), findsNothing);
+    });
+
+    testWidgets('the While held message outranks the ones that ask for a '
+        'Save, which is off until it is settled', (tester) async {
+      const conflict = Key('pedal_setup_held_conflict');
+      const uncertain = Key('pedal_setup_save_uncertain');
+      store.values['pedal.setup'] = const PedalSetup()
+          .withCustom(
+            PedalButton.track1,
+            bank: 0,
+            pair: const ControlGesturePair(
+              press: InstrumentNoteAction(
+                instrument: 'a',
+                notes: [60],
+                hold: InstrumentHold.held,
+              ),
+            ),
+          )
+          .encode();
+      await pump(tester);
+      await selectMode(tester);
+      await choose(tester, field: press, group: 'modes', choice: 'mode_fx');
+      store.failRestore = true;
+      await tester.tap(find.byKey(save));
+      await tester.pumpAndSettle();
+      expect(find.byKey(uncertain), findsOneWidget);
+
+      await tapCap(tester, PedalButton.track1);
+      await choose(
+        tester,
+        field: hold,
+        group: 'transport',
+        choice: 'command:stop',
+      );
+      expect(find.byKey(conflict), findsOneWidget);
+      expect(find.byKey(uncertain), findsNothing);
+      expect(tester.widget<LoopOutlinedButton>(find.byKey(save)).onTap, isNull);
+
+      await choose(tester, field: hold, group: 'functions', choice: 'none');
+      expect(find.byKey(conflict), findsNothing);
+      expect(find.byKey(uncertain), findsOneWidget);
+      expect(
+        tester.widget<LoopOutlinedButton>(find.byKey(save)).onTap,
+        isNotNull,
+      );
+    });
+
     testWidgets('assigns a press from the shared catalogue', (tester) async {
       await pump(tester);
       await choose(

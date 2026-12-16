@@ -216,6 +216,7 @@ void main() {
     final params = <double>[10, 20, 30];
     final chord = <int>[60, 64];
     final keyNotes = <int>[36];
+    final buttonNotes = [60, 67];
     final remaps = [
       SessionNoteRemap(trigger: 'note', number: 36, notes: chord),
     ];
@@ -228,8 +229,7 @@ void main() {
               id: 'a',
               slot: 0,
               name: 'Pad',
-              soundId: 'pad',
-              params: params,
+              sound: SessionPatchSound(soundId: 'pad', params: params),
               midi: SessionMidiInput(
                 enabled: true,
                 low: 0,
@@ -240,6 +240,7 @@ void main() {
                 enabled: true,
                 mappings: [SessionKeyMapping(key: 'A', notes: keyNotes)],
               ),
+              buttonNotes: buttonNotes,
             ),
           ],
         ),
@@ -248,12 +249,49 @@ void main() {
     params[0] = 99;
     chord.add(67);
     keyNotes[0] = 48;
+    buttonNotes[0] = 72;
     remaps.clear();
     final saved = (await pending).instruments.definitions.single;
-    expect(saved.params, [10, 20, 30]);
+    final sound = saved.sound as SessionPatchSound;
+    expect(sound.params, [10, 20, 30]);
     expect(saved.midi.remaps.single.notes, [60, 64]);
     expect(saved.keys.mappings.single.notes, [36]);
-    expect(() => saved.params[0] = 0, throwsUnsupportedError);
+    expect(saved.buttonNotes, [60, 67]);
+    expect(() => sound.params[0] = 0, throwsUnsupportedError);
+  });
+
+  test("save freezes a device's values (SEG-109)", () async {
+    final engine = FakeSessionEngine()
+      ..seedTrack(0, Float32List.fromList([1, 1, 1, 1]))
+      ..layerInFlightPolls = 1;
+    final values = <String, double>{'Filter_Frequency': 440};
+    final pending = repoFor(engine).save(
+      '${tempDir.path}/device',
+      settings: SessionSettings(
+        instruments: SessionInstruments(
+          definitions: [
+            SessionInstrument(
+              id: 'a',
+              slot: 0,
+              name: 'Drift',
+              sound: SessionAbletonSound(
+                device: 'Drift',
+                preset: 'Bass One',
+                values: values,
+              ),
+              midi: const SessionMidiInput(enabled: false, low: 0, high: 127),
+              keys: const SessionComputerKeys(enabled: false, mappings: []),
+              buttonNotes: const [60],
+            ),
+          ],
+        ),
+      ),
+    );
+    values['Filter_Frequency'] = 880;
+    final saved = (await pending).instruments.definitions.single;
+    final sound = saved.sound as SessionAbletonSound;
+    expect(sound.values, {'Filter_Frequency': 440});
+    expect(() => sound.values['Lfo_Rate'] = 1, throwsUnsupportedError);
   });
 
   test(
@@ -563,7 +601,6 @@ void main() {
         clickVolume: 0.4,
         countInBars: 2,
         recDub: true,
-        defaultMultiple: 2,
       );
       final dir = '${tempDir.path}/tempo';
       final session = await repoFor(source).save(dir, settings: settings);
@@ -593,7 +630,6 @@ void main() {
       expect(session.countInBars, 2);
       expect(session.recDub, isTrue);
       expect(session.autoRecord, isFalse);
-      expect(session.defaultMultiple, 2);
     },
   );
 
@@ -1303,15 +1339,17 @@ void main() {
     });
 
     test('read refuses a live length that is neither a whole multiple of '
-        'the base nor half or a quarter of it (#1244 L1)', () async {
+        'the base nor half of it (#1244 L1); a quarter no longer fits the '
+        'mode (SEG-200)', () async {
       Float32List frames(int n) => Float32List.fromList(List.filled(n, .5));
       for (final (live, refused) in [
         (6, true),
         (3, true),
         (2, false),
-        (1, false),
+        (1, true),
         (8, false),
       ]) {
+        final quarter = live == 1;
         // The base is the last seeded track's length: 4 frames.
         final source = FakeSessionEngine()
           ..seedTrack(1, frames(live))
@@ -1319,7 +1357,16 @@ void main() {
         final dir = '${tempDir.path}/live_$live';
         await repoFor(source).save(dir, settings: const SessionSettings());
         final read = repoFor(FakeSessionEngine()).read(dir);
-        if (refused) {
+        if (quarter) {
+          await expectLater(
+            read,
+            throwsA(
+              isA<SessionModeMismatch>()
+                  .having((e) => e.channel, 'channel', 1)
+                  .having((e) => e.reason, 'reason', contains('quarter')),
+            ),
+          );
+        } else if (refused) {
           await expectLater(
             read,
             throwsA(

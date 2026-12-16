@@ -1,3 +1,6 @@
+// Markup is split across adjacent strings where no comma belongs.
+// ignore_for_file: no_adjacent_strings_in_list
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -86,7 +89,6 @@ void main() {
     test('lists elements it cannot read as a parameter as unread', () {
       final preset = _decode(
         devicePreset('Operator', [
-          '<Envelope><Attack Value="1" /></Envelope>',
           '<Odd><Manual /></Odd>',
           '<Empty />',
           '<WithChildren Value="1"><Child /></WithChildren>',
@@ -94,7 +96,55 @@ void main() {
         ]),
       );
       expect(preset.values.keys, ['Kept']);
-      expect(preset.unread, ['Envelope', 'Odd', 'Empty', 'WithChildren']);
+      expect(preset.unread, ['Odd', 'Empty', 'WithChildren']);
+    });
+
+    test('names a nested parameter after the elements it sits in', () {
+      final preset = _decode(
+        devicePreset('Operator', [
+          '<Operator.0><Tune>${manual('Coarse', 3)}</Tune>'
+              '${leaf('Harmonics.0', 1)}<Odd /></Operator.0>',
+          '<Operator.1><Tune>${manual('Coarse', 4)}</Tune></Operator.1>',
+        ]),
+      );
+      expect(preset.values, {
+        'Operator.0/Tune/Coarse': const StoredValue('3'),
+        'Operator.0/Harmonics.0': const StoredValue('1'),
+        'Operator.1/Tune/Coarse': const StoredValue('4'),
+      });
+      expect(preset.unread, ['Operator.0/Odd']);
+    });
+
+    test('names a connection after its target', () {
+      String connection(String target, double amount) =>
+          '<Connection Id="1" TargetId="$target">'
+          '${leaf('ModulationAmounts.0', amount)}</Connection>';
+      final preset = _decode(
+        devicePreset('InstrumentMeld', [
+          '<ModulationConnections>${connection('A_Pan', 0.25)}'
+              '${connection('B_Pan', -0.5)}</ModulationConnections>',
+        ]),
+      );
+      expect(preset.values, {
+        'ModulationConnections/A_Pan/ModulationAmounts.0': const StoredValue(
+          '0.25',
+        ),
+        'ModulationConnections/B_Pan/ModulationAmounts.0': const StoredValue(
+          '-0.5',
+        ),
+      });
+    });
+
+    test('reads no deeper than a device nests, however deep the file', () {
+      const depth = 2000;
+      final preset = _decode(
+        devicePreset('Operator', [
+          '${'<In>' * depth}${leaf('Lost', 1)}${'</In>' * depth}',
+          leaf('Kept', 1),
+        ]),
+      );
+      expect(preset.values.keys, ['Kept']);
+      expect(preset.unread, [List.filled(8, 'In').join('/')]);
     });
 
     test('lists a repeated parameter as unread and keeps the first', () {

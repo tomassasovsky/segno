@@ -131,44 +131,43 @@ void main() {
   );
 
   group('a rack variant shown range', () {
-    // A Vocal Rack Pitch Shift on monitor 2, at +7 semitones: the octaver's
-    // -24..+24 shown as the rack's -12..+12.
-    const shift = FxParamTarget(
+    // A Drum Rack Reverb on monitor 2, on its sixth ER room of 12: position 9
+    // of the kind's 16.
+    const room = FxParamTarget(
       address: FxAddress(stage: FxStage.input, index: 2),
-      slotId: 'ps-2',
-      param: 0,
+      slotId: 'rv-2',
+      param: 2,
     );
-    late BuiltInEffect pitch;
 
     setUp(() {
-      pitch = fxModuleEntry(
-        kFxModules.firstWhere((m) => m.name == 'Pitch shift'),
-        const FxPreset(
-          family: 'Vocal Rack',
-          name: 'p',
-          id: 'p',
-          type: 0,
-          params: {'Pitch': 1, 'Pitch Shift': 19 / 24, 'Pitch Mix': 1},
-        ),
-      ).copyWith(slotId: 'ps-2');
-      monitorChains[2] = [pitch];
+      monitorChains[2] = [
+        fxModuleEntry(
+          kFxModules.firstWhere((m) => m.name == 'Reverb'),
+          const FxPreset(
+            family: 'Drum Rack',
+            name: 'p',
+            id: 'p',
+            type: 0,
+            params: {'Rev ER': 5 / 14},
+          ),
+        ).copyWith(slotId: 'rv-2'),
+      ];
     });
 
     test('converts a binding value to the chain setting', () {
-      final kind = looper.fxKindSettingFor(shift, 1);
-      expect(pitch.type.params[0].valueAt(kind), closeTo(12, 1e-4));
+      expect(looper.fxKindSettingFor(room, 0), closeTo(4 / 15, 1e-9));
+      expect(looper.fxKindSettingFor(room, 1), closeTo(1, 1e-9));
       // A parameter the rack shows as the kind does passes through.
       const mix = FxParamTarget(
         address: FxAddress(stage: FxStage.input, index: 2),
-        slotId: 'ps-2',
-        param: 2,
+        slotId: 'rv-2',
+        param: 1,
       );
       expect(looper.fxKindSettingFor(mix, 0.3), 0.3);
     });
 
-    test('reads the shift as a setting of the shown range', () {
-      // +7 semitones: 19/24 of -12..+12.
-      expect(rigValue(shift), closeTo(19 / 24, 1e-6));
+    test('reads the room as a setting of the shown range', () {
+      expect(rigValue(room), closeTo(5 / 11, 1e-9));
     });
   });
 

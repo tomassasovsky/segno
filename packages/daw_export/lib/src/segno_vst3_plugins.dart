@@ -377,10 +377,67 @@ const Map<int, SegnoPlugin> segnoPlugins = {
       SegnoParameter('Reference', defaultValue: 0.5),
     ],
   ),
+  33: SegnoPlugin(
+    name: 'Segno Studio pitch shift',
+    processorId: [0xF1FC3766, 0x18454970, 0x8A6F8782, 0x1361A340],
+    parameters: [
+      SegnoParameter('Shift', steps: 24, defaultValue: 0.5),
+      SegnoParameter('Mix', defaultValue: 1),
+    ],
+  ),
+  34: SegnoPlugin(
+    name: 'Segno Vocal pitch shift',
+    processorId: [0xEB06C546, 0x87B34924, 0xAB2F32A7, 0x2B093EC8],
+    parameters: [
+      SegnoParameter('Shift', steps: 24, defaultValue: 0.5),
+      SegnoParameter('Mix', defaultValue: 1),
+    ],
+  ),
+  35: SegnoPlugin(
+    name: 'Segno Harmonizer',
+    processorId: [0x4F3B2C31, 0x124344D4, 0xAA733913, 0xE4577D50],
+    parameters: [
+      SegnoParameter('Harm mode', steps: 1, defaultValue: 1),
+      SegnoParameter('Harm key', steps: 11),
+      SegnoParameter('Harm scale', steps: 8),
+      SegnoParameter('Harm stereo', steps: 1, defaultValue: 1),
+      SegnoParameter('Lead level', defaultValue: 0.7943282),
+      SegnoParameter('Harm level', defaultValue: 0.7943282),
+      SegnoParameter('Low gain', defaultValue: 0.5),
+      SegnoParameter('Low freq', defaultValue: 0.5),
+      SegnoParameter('Mid gain', defaultValue: 0.5),
+      SegnoParameter('Mid freq', defaultValue: 0.5),
+      SegnoParameter('High gain', defaultValue: 0.5),
+      SegnoParameter('High freq', defaultValue: 0.5),
+      SegnoParameter('Voice 1', steps: 1, defaultValue: 1),
+      SegnoParameter('Voice 1 interval', steps: 13, defaultValue: 0.2307692),
+      SegnoParameter(
+        'Voice 1 chord interval',
+        steps: 6,
+        defaultValue: 0.1666667,
+      ),
+      SegnoParameter('Voice 1 level', defaultValue: 0.9090909),
+      SegnoParameter('Voice 1 gender', defaultValue: 0.5),
+      SegnoParameter('Voice 1 pan', defaultValue: 0.5),
+      SegnoParameter('Voice 1 delay', steps: 22),
+      SegnoParameter('Voice 2', steps: 1, defaultValue: 1),
+      SegnoParameter('Voice 2 interval', steps: 13, defaultValue: 0.3846154),
+      SegnoParameter(
+        'Voice 2 chord interval',
+        steps: 6,
+        defaultValue: 0.3333333,
+      ),
+      SegnoParameter('Voice 2 level', defaultValue: 0.9090909),
+      SegnoParameter('Voice 2 gender', defaultValue: 0.5),
+      SegnoParameter('Voice 2 pan', defaultValue: 0.5),
+      SegnoParameter('Voice 2 delay', steps: 22),
+      SegnoParameter('Harm source', steps: 4),
+    ],
+  ),
 };
 
 /// A Segno plugin's saved state: the bytes its `getState` writes and
-/// `setState` reads (`segno_fx_state.h`, version 1), which Live keeps as the
+/// `setState` reads (`segno_fx_state.h`, version 2), which Live keeps as the
 /// device's `ProcessorState`.
 class SegnoPluginState {
   /// Creates a [SegnoPluginState].
@@ -389,6 +446,7 @@ class SegnoPluginState {
     required this.params,
     this.slot = 0,
     this.hopSeed = 0,
+    this.owner = 0,
     this.clockOffset = 0,
     this.beatOffset = 0,
     this.input = 0,
@@ -409,6 +467,9 @@ class SegnoPluginState {
 
   /// The chain owner's octaver hop quarter.
   final int hopSeed;
+
+  /// The chain owner's number, which seeds its effects' random draws.
+  final int owner;
 
   /// The engine frame Live's sample 0 stands for.
   final int clockOffset;
@@ -433,13 +494,13 @@ class SegnoPluginState {
 
   /// The state's bytes.
   Uint8List encode() {
-    final data = ByteData(56 + 4 * params.length);
+    final data = ByteData(60 + 4 * params.length);
     const magic = [0x53, 0x47, 0x46, 0x58]; // "SGFX"
     for (var i = 0; i < 4; i++) {
       data.setUint8(i, magic[i]);
     }
     data
-      ..setUint32(4, 1, Endian.little)
+      ..setUint32(4, 2, Endian.little)
       ..setInt32(8, type, Endian.little)
       ..setInt32(12, slot, Endian.little)
       ..setInt32(16, hopSeed, Endian.little)
@@ -450,9 +511,10 @@ class SegnoPluginState {
       ..setFloat32(40, placement, Endian.little)
       ..setFloat32(44, level, Endian.little)
       ..setInt32(48, enabled ? 1 : 0, Endian.little)
-      ..setInt32(52, params.length, Endian.little);
+      ..setInt32(52, owner, Endian.little)
+      ..setInt32(56, params.length, Endian.little);
     for (var i = 0; i < params.length; i++) {
-      data.setFloat32(56 + 4 * i, params[i], Endian.little);
+      data.setFloat32(60 + 4 * i, params[i], Endian.little);
     }
     return data.buffer.asUint8List();
   }

@@ -101,6 +101,13 @@ void main() {
   late InstrumentSettings settings;
   late MixSettingsCoordinator mix;
   late FxChainPersistence fx;
+
+  /// Patch [id] with its defaults, as Listen auditions it (zeros for an
+  /// unknown id).
+  PatchSound patch(String id) => PatchSound(
+    id: id,
+    params: instruments.soundDefaults(id) ?? const [0, 0, 0],
+  );
   late int minted;
 
   InstrumentSettings build() => InstrumentSettings(
@@ -227,7 +234,10 @@ void main() {
       addTearDown(cubit.close);
       await cubit.load();
 
-      expect(settings.auditionNew('lead', note: 60), NewAudition.playing);
+      expect(
+        settings.auditionNew(patch('lead'), note: 60),
+        NewAudition.playing,
+      );
       expect(settings.auditioningNew, isTrue);
       expect(instruments.newAuditionSlot, 0);
       expect(sounding(), 1);
@@ -267,7 +277,7 @@ void main() {
       final saved = SettingsRepository(store: store);
       await saved.saveMonitorInputMode(source, mode: 'on');
       settings
-        ..auditionNew('lead', note: 60)
+        ..auditionNew(patch('lead'), note: 60)
         ..discardNewAudition();
       await pumpEventQueue();
       await fx.flush();
@@ -275,7 +285,7 @@ void main() {
     });
 
     test('a session that takes its slot ends it first', () async {
-      settings.auditionNew('lead', note: 60);
+      settings.auditionNew(patch('lead'), note: 60);
       expect(sounding(), 1);
       await settings.owner.runExclusive(
         () => settings.installSession(
@@ -285,8 +295,7 @@ void main() {
                 id: 'recalled',
                 slot: 0,
                 name: 'Pad',
-                soundId: 'pad',
-                params: [42, 60, 72],
+                sound: PatchSound(id: 'pad', params: [42, 60, 72]),
               ),
             ],
           ),
@@ -300,9 +309,15 @@ void main() {
     });
 
     test('says why it cannot play', () async {
-      expect(settings.auditionNew('theremin', note: 60), NewAudition.refused);
+      expect(
+        settings.auditionNew(patch('theremin'), note: 60),
+        NewAudition.refused,
+      );
       looperEngine.monitorMuteResult = le.EngineResult.invalid;
-      expect(settings.auditionNew('lead', note: 60), NewAudition.refused);
+      expect(
+        settings.auditionNew(patch('lead'), note: 60),
+        NewAudition.refused,
+      );
       expect(settings.auditioningNew, isFalse);
       expect(instruments.newAuditionSlot, isNull);
       expect(sounding(), 0);
@@ -385,13 +400,13 @@ void main() {
     'Listen then Apply stores the sound; Cancel sends the saved one back',
     () async {
       await settings.add(soundId: 'pad', name: 'Pad');
-      instruments.listen('id0', 'lead');
+      instruments.listen('id0', patch('lead'));
       expect(engine.snapshot().instruments.patches[0], lead);
       expect(stored().byId('id0')!.soundId, 'pad');
       instruments.cancelAudition('id0');
       expect(engine.snapshot().instruments.patches[0], pad);
 
-      instruments.listen('id0', 'lead');
+      instruments.listen('id0', patch('lead'));
       await settings.chooseSound('id0', 'lead');
       expect(stored().byId('id0')!.soundId, 'lead');
       expect(stored().byId('id0')!.params, [72, 2, 25]);
@@ -413,6 +428,138 @@ void main() {
     expect(stored().byId('id0')!.params, [42, 5, 72]);
     expect(instruments.state.drafts, isEmpty);
     expect((await settings.commitParams('id0')).isOk, isTrue);
+  });
+
+  group('a Live device preset (SEG-109)', () {
+    /// A Drift sound: every parameter the engine takes, each at its lowest.
+    AbletonSound drift({String preset = 'Bass One'}) => AbletonSound(
+      device: 'Drift',
+      presetName: preset,
+      values: {
+        for (final p in instruments.parametersOfDevice('Drift')) p.name: p.min,
+        // Kept as the preset stores it, never edited.
+        'Global_SerialNumber': 0,
+      },
+    );
+
+    test('adds an instrument playing every value of the preset, stored as '
+        'the values, not the file', () async {
+      final sound = drift();
+      final result = await settings.addAbletonPreset(
+        sound: sound,
+        name: 'Bass One',
+      );
+      expect(result.outcome!.isOk, isTrue);
+      expect(result.hearLive!.isOk, isTrue);
+      final added = stored().byId('id0')!;
+      expect(added.sound, sound);
+      expect((jsonDecode(store.values[key]! as String) as Map)['instruments'], [
+        containsPair('ableton', sound.toJson()),
+      ]);
+      expect(engine.simulatedDevice(0), InstrumentDevice.drift);
+      expect(engine.simulatedDeviceValues(0), hasLength(80));
+      expect(instruments.state.unavailable, isEmpty);
+    });
+
+    test(
+      'one this build cannot play is refused, and nothing is added',
+      () async {
+        for (final sound in [
+          const AbletonSound(device: 'Drift', presetName: 'Short', values: {}),
+          AbletonSound(
+            device: 'A device this build lacks',
+            presetName: 'X',
+            values: drift().values,
+          ),
+        ]) {
+          final result = await settings.addAbletonPreset(
+            sound: sound,
+            name: 'X',
+          );
+          expect(result.outcome!.status, SettingStatus.rejected);
+          expect(result.refusal, isNull);
+        }
+        expect(store.values.keys.where((k) => k == key), isEmpty);
+      },
+    );
+
+    test('choosing a preset replaces a patch with every value, and a patch '
+        'replaces the device', () async {
+      await settings.add(soundId: 'pad', name: 'Pad');
+      final sound = drift();
+      expect((await settings.chooseAbletonPreset('id0', sound)).isOk, isTrue);
+      expect(stored().byId('id0')!.sound, sound);
+      expect(engine.snapshot().instruments.patches[0], -1);
+      expect(engine.simulatedDevice(0), InstrumentDevice.drift);
+      expect(
+        (await settings.chooseAbletonPreset(
+          'id0',
+          const AbletonSound(device: 'Drift', presetName: 'X', values: {}),
+        )).status,
+        SettingStatus.rejected,
+      );
+      expect(stored().byId('id0')!.sound, sound);
+      await settings.chooseSound('id0', 'pad');
+      expect(stored().byId('id0')!.sound, isA<PatchSound>());
+      expect(engine.simulatedDevice(0), isNull);
+      expect(engine.snapshot().instruments.patches[0], pad);
+    });
+
+    test('a device parameter draft is heard at once, stored only when '
+        'committed, and settled to its range', () async {
+      await settings.addAbletonPreset(sound: drift(), name: 'Bass');
+      final before = store.values[key];
+      final names = instruments
+          .parametersOfDevice('Drift')
+          .map((p) => p.name)
+          .toList();
+      final frequency = names.indexOf('Filter_Frequency');
+      final top = instruments.parametersOfDevice('Drift')[frequency].max;
+      expect(
+        settings.setDeviceParam('id0', 'Filter_Frequency', top * 2),
+        EngineResult.ok,
+      );
+      await tick();
+      expect(engine.simulatedDeviceValues(0)[frequency], top);
+      expect(store.values[key], before);
+      expect(
+        settings.setDeviceParam('id0', 'No_Such_Parameter', 1),
+        EngineResult.invalid,
+      );
+      expect((await settings.commitParams('id0')).isOk, isTrue);
+      final saved = stored().byId('id0')!.sound as AbletonSound;
+      expect(saved.values['Filter_Frequency'], top);
+      expect(saved.presetName, 'Bass One');
+      expect(instruments.state.deviceDrafts, isEmpty);
+      // A patch's draft is refused on a device instrument.
+      expect(instruments.setParamDraft('id0', 0, 5), isNot(EngineResult.ok));
+    });
+
+    test(
+      'a stored device this build lacks loads as unavailable and is kept',
+      () async {
+        await settings.close();
+        const lacking = AbletonSound(
+          device: 'A device this build lacks',
+          presetName: 'Glass',
+          values: {'Volume': 0.5},
+        );
+        store.values[key] = jsonEncode(
+          const InstrumentsWorkingCopy(
+            instruments: [
+              Instrument(id: 'old', slot: 1, name: 'Glass', sound: lacking),
+            ],
+          ).toJson(),
+        );
+        settings = build();
+        await settings.load();
+        await tick();
+        expect(settings.owner.ready, isTrue);
+        expect(instruments.state.unavailable, {'old'});
+        expect(engine.simulatedDevice(1), isNull);
+        expect(settings.confirmed.byId('old')!.sound, lacking);
+      },
+    );
   });
 
   test('rename, MIDI input and computer keys are stored', () async {
@@ -453,8 +600,7 @@ void main() {
             id: 'old',
             slot: 2,
             name: 'Theremin',
-            soundId: 'theremin',
-            params: [1, 2, 3],
+            sound: PatchSound(id: 'theremin', params: [1, 2, 3]),
             midi: MidiNoteInput(enabled: true, deviceId: 'kb'),
           ),
         ],
@@ -497,8 +643,7 @@ void main() {
           id: 'a',
           slot: 0,
           name: 'Pad',
-          soundId: 'pad',
-          params: [200, 0, 0],
+          sound: PatchSound(id: 'pad', params: [200, 0, 0]),
         ),
       ],
     );
@@ -546,8 +691,10 @@ void main() {
           id: 'r0',
           slot: 1,
           name: 'Keys',
-          soundId: 'keys',
-          params: refusing.soundDefaults('keys')!,
+          sound: PatchSound(
+            id: 'keys',
+            params: refusing.soundDefaults('keys')!,
+          ),
         ),
       ],
     );
@@ -974,8 +1121,10 @@ void main() {
             id: 'r0',
             slot: 0,
             name: 'Keys',
-            soundId: 'keys',
-            params: instruments.soundDefaults('keys')!,
+            sound: PatchSound(
+              id: 'keys',
+              params: instruments.soundDefaults('keys')!,
+            ),
           ),
         ],
       );

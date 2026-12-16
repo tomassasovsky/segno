@@ -993,6 +993,17 @@ static void test_engine_drift_params_and_switching(void) {
   CHECK(le_engine_instrument_note_off(e, 2) == LE_OK);
   drift_run(e, 64, 64, 2, NULL, NULL);
   CHECK(!le_drift_held(eng_drift(e, 2), ins_origin(1)));
+  /* a sustain contributor on the device's slot is reported on the
+   * snapshot, and gone once it lets go */
+  CHECK(le_engine_instrument_sustain(e, 2, 9, 1) == LE_OK);
+  drift_run(e, 64, 64, 2, NULL, NULL);
+  le_snapshot held;
+  le_engine_get_snapshot(e, &held);
+  CHECK(held.instrument_sustain_mask == 1u << 2);
+  CHECK(le_engine_instrument_sustain(e, 2, 9, 0) == LE_OK);
+  drift_run(e, 64, 64, 2, NULL, NULL);
+  le_engine_get_snapshot(e, &held);
+  CHECK(held.instrument_sustain_mask == 0u);
   /* a patch ends the device */
   CHECK(le_engine_instrument_note_on(e, 2, 3, 60, 100) == LE_OK);
   CHECK(le_engine_set_instrument(e, 2, syn_patch("pad"), NULL) == LE_OK);

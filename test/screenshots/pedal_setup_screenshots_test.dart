@@ -288,6 +288,51 @@ void main() {
     await tester.pumpAndSettle();
   }, skip: !rendersScreenshots);
 
+  group('a While held note with a Hold beside it, which Save refuses', () {
+    setUp(() {
+      final state = looper.state;
+      when(() => looper.state).thenReturn(
+        LooperState(
+          tracks: state.tracks,
+          status: state.status,
+          liveSources: const [
+            LiveSource.instrument(slot: 0, instrument: 'a', name: 'Warm pad'),
+          ],
+        ),
+      );
+    });
+
+    for (final (locale, name) in const [
+      (Locale('en'), 'held_conflict'),
+      (Locale('es'), 'held_conflict_es'),
+    ]) {
+      testWidgets('$locale', (tester) async {
+        final store = FakeKeyValueStore();
+        store.values['pedal.setup'] = const PedalSetup()
+            .withCustom(
+              PedalButton.track1,
+              bank: 0,
+              pair: const ControlGesturePair(
+                press: InstrumentNoteAction(
+                  instrument: 'a',
+                  notes: [60],
+                  hold: InstrumentHold.held,
+                ),
+              ),
+            )
+            .encode();
+        await pump(tester, locale: locale, heldStore: store);
+        await choose(
+          tester,
+          field: 'pedal_setup_hold',
+          group: 'transport',
+          choice: 'command:stop',
+        );
+        await shot(tester, name);
+      }, skip: !rendersScreenshots);
+    }
+  });
+
   testWidgets('a track pedal, Spanish', (tester) async {
     await pump(tester, locale: const Locale('es'));
     await shot(tester, 'track_es');

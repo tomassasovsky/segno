@@ -109,6 +109,8 @@ void main() {
     'v18_recorded_input',
     'v19_heard',
     'v20_instruments',
+    'v21_ableton',
+    'v22_button_notes',
   ]) {
     test('$name maps to a valid rig', () async {
       final opened = await SessionRepository(
@@ -120,7 +122,7 @@ void main() {
       expect(MixSettingsSnapshot.fromRig(rig).isValid, isTrue);
       expect(
         opened.conversion?.fromVersion,
-        name.startsWith('v20') ? isNull : isNotNull,
+        name.startsWith('v22') ? isNull : isNotNull,
       );
     });
   }
@@ -220,9 +222,34 @@ void main() {
       expect(native.snapshot().tracks[1].lanes[0].heard, isFalse);
     });
 
+    // v1 and v2 predate the stored looper mode, so they open in Multi with a
+    // 2x track. Multi holds one loop length (SEG-200) and the engine refuses
+    // them at commit; there is no migration.
+    for (final name in const ['v1_loopy_8547affe7', 'v2_loopy_93f2f0cb5']) {
+      test('$name is refused: Multi holds one loop length', () async {
+        final opened = await SessionRepository(
+          guards: GuardRegistry(),
+          engine: native,
+          syncDirectory: (_) {},
+        ).open(copyFixture(name));
+
+        await expectLater(
+          nativeLooper.applySession(
+            rigFromBundle(opened.bundle),
+            clearPollInterval: const Duration(milliseconds: 1),
+          ),
+          throwsA(
+            isA<LooperModeMismatch>().having(
+              (e) => e.result,
+              'result',
+              'modeMismatch',
+            ),
+          ),
+        );
+      });
+    }
+
     for (final (name, lengths) in const [
-      ('v1_loopy_8547affe7', [2400, 4800]),
-      ('v2_loopy_93f2f0cb5', [2400, 4800]),
       ('v4_loopy_fb8d7cc2b', [2400, 4800]),
     ]) {
       test('$name applies with its tracks', () async {

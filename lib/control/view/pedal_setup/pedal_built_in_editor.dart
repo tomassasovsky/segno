@@ -9,6 +9,7 @@ import 'package:segno/control/binding/pedal_led_labels.dart';
 import 'package:segno/control/binding/pedal_led_map.dart';
 import 'package:segno/control/binding/pedal_setup.dart';
 import 'package:segno/control/binding/pedal_switch_names.dart';
+import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/control/view/pedal_setup/pedal_field.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
@@ -322,6 +323,9 @@ class _AssignableBody extends StatelessWidget {
     final surface = context.surface;
     final names = context.watch<TracksCubit>().state.names;
     final pair = setup.customFor(selected, bank: bank);
+    final instruments = context.select<ControlCubit, Map<String, String>>(
+      (cubit) => cubit.state.rig.instrumentNames,
+    );
     final track = kTrackSwitches.contains(selected);
     final gap = SizedBox(width: context.spacing.lg);
     // What the pedal's hold does in Record and Mute, where that can be set.
@@ -349,7 +353,12 @@ class _AssignableBody extends StatelessWidget {
                   semanticLabel: l10n.pedalSetupPress,
                   value: switch (pair.press) {
                     null => controlActionNone(l10n),
-                    final action => controlActionLabel(l10n, names, action),
+                    final action => controlActionLabel(
+                      l10n,
+                      names,
+                      action,
+                      instruments: instruments,
+                    ),
                   },
                   onTap: () => onEditCustom(hold: false),
                 ),
@@ -362,7 +371,12 @@ class _AssignableBody extends StatelessWidget {
                   semanticLabel: l10n.pedalSetupHold,
                   value: switch (pair.hold) {
                     null => controlActionNone(l10n),
-                    final action => controlActionLabel(l10n, names, action),
+                    final action => controlActionLabel(
+                      l10n,
+                      names,
+                      action,
+                      instruments: instruments,
+                    ),
                   },
                   onTap: () => onEditCustom(hold: true),
                 ),

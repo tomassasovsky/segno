@@ -158,10 +158,19 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
             control.state.pedalSetupUnavailable ||
             control.state.pedalSetupRuntimeUnsaved;
         final pedals = _context == PedalSetupContext.pedals;
-        // One message place, so the latest thing to act on is the one said:
-        // a save whose result is not known, then a save that failed, then a
-        // saved setup that could not be read.
+        // A While held note with a Hold beside it, wherever it is on the map.
+        final conflict = setup.heldPressConflict;
+        // One message place, so the first thing to act on is the one said.
+        // The held-press conflict leads: it turns Save off, and the others
+        // all ask for a Save. Then a save whose result is not known, a save
+        // that failed, and a saved setup that could not be read.
         final (warning, warningKey) = switch (control.state) {
+          _ when conflict != null => (
+            l10n.pedalHeldPressConflict(
+              pedalSwitchLabel(l10n, conflict.button, conflict.bank ?? 0),
+            ),
+            'pedal_setup_held_conflict',
+          ),
           final state when state.pedalSetupPersistenceUncertain => (
             l10n.pedalSetupSaveUncertain,
             'pedal_setup_save_uncertain',
@@ -197,6 +206,7 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
                     pending: pending,
                     warning: warning,
                     warningKey: warningKey,
+                    conflicting: conflict != null,
                     ledsEdited: !pedals && setup.leds.isEdited(_ledMode),
                     canRestore: _replaced != null,
                     onResetLeds: _resetLeds,
@@ -626,33 +636,13 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
   }
 
   Future<void> _editCustom(PedalSetup setup, {required bool hold}) async {
-    final l10n = context.l10n;
     final names = context.read<TracksCubit>().state.names;
     final pair = setup.customFor(_selected, bank: _bank);
-    final chosen = await showPedalChoicePicker<ControlAction?>(
+    final chosen = await showControlActionPicker(
       context,
       title: _pickerTitle(_selectedName, hold: hold),
       current: hold ? pair.hold : pair.press,
-      groups: [
-        for (final group in controlActionGroups())
-          PedalChoiceGroup(
-            label: controlActionGroupLabel(l10n, group),
-            id: group.name,
-            choices: [
-              // None leads the first group rather than getting a tab of its
-              // own: the accepted catalogue lists it among the functions, and
-              // a tab holding one button would be a heading over nothing.
-              if (group == controlActionGroups().first)
-                PedalChoice(value: null, id: 'none', label: l10n.actionNone),
-              for (final action in controlActionsIn(group))
-                PedalChoice(
-                  value: action,
-                  id: action.key,
-                  label: controlActionLabel(l10n, names, action),
-                ),
-            ],
-          ),
-      ],
+      trackNames: names,
     );
     if (chosen == null || !mounted) return;
     setState(() {
@@ -676,6 +666,7 @@ class _SetupActions extends StatelessWidget {
     required this.warning,
     required this.warningKey,
     required this.ledsEdited,
+    required this.conflicting,
     required this.canRestore,
     required this.onResetLeds,
     required this.onClearCustom,
@@ -699,7 +690,8 @@ class _SetupActions extends StatelessWidget {
   /// unsaved at runtime.
   final bool pending;
 
-  /// What is wrong with the saved setup or the last Save, or `null`.
+  /// What is wrong with the draft, the saved setup or the last Save, or
+  /// `null`.
   final String? warning;
 
   /// The widget key [warning] is found by.
@@ -707,6 +699,9 @@ class _SetupActions extends StatelessWidget {
 
   /// Whether the shown mode's LED colours differ from the defaults.
   final bool ledsEdited;
+
+  /// Whether a switch holds a pair that cannot be saved.
+  final bool conflicting;
 
   /// Whether Clear custom assignments has something to restore.
   final bool canRestore;
@@ -725,7 +720,7 @@ class _SetupActions extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final surface = context.surface;
-    final canSave = (dirty || pending) && !saving;
+    final canSave = (dirty || pending) && !conflicting && !saving;
     final restoreShown = canRestore && setupContext == PedalSetupContext.pedals;
     return SizedBox(
       width: LoopSettingsFrame.contentWidthOf(context) - _titleWidth,
@@ -811,7 +806,8 @@ class _SetupActions extends StatelessWidget {
 }
 
 /// The title row's message: that the draft was saved, or what is wrong with
-/// the saved setup or the last Save. Right-aligned against the buttons.
+/// the draft, the saved setup or the last Save. Right-aligned against the
+/// buttons.
 class _SetupMessage extends StatelessWidget {
   const new(this.text, {required this.color, required this.narrow, super.key});
 

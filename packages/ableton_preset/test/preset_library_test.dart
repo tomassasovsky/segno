@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:ableton_preset/ableton_preset.dart';
@@ -99,6 +100,105 @@ void main() {
     final entries = (await PresetLibrary.scan(root)).entries;
     expect([for (final entry in entries) entry.name], ['Keep']);
   });
+
+  test("skips a drive's and a system's housekeeping folders", () async {
+    write('Drift/Keep.adv', drift());
+    for (final folder in [
+      r'$RECYCLE.BIN/S-1-5-21',
+      'RECYCLER',
+      'System Volume Information',
+      'lost+found',
+      'FOUND.000',
+    ]) {
+      write('$folder/Gone.adv', drift());
+    }
+    final entries = (await PresetLibrary.scan(root)).entries;
+    expect(
+      [for (final entry in entries) entry.path],
+      [p.join(root.path, 'Drift/Keep.adv')],
+    );
+  });
+
+  test('reads a library larger than one batch, in path order', () async {
+    for (var i = 0; i < 70; i++) {
+      write('Drift/${i.toString().padLeft(2, '0')}.adv', drift());
+    }
+    final entries = (await PresetLibrary.scan(root)).entries;
+    expect(entries, hasLength(70));
+    expect(entries.every((entry) => entry.device == 'Drift'), isTrue);
+    expect(entries.first.name, '00');
+    expect(entries.last.name, '69');
+  });
+
+  test('stops when asked, between files, and returns nothing', () async {
+    for (var i = 0; i < 10; i++) {
+      write('Drift/$i.adv', drift());
+    }
+    var asked = 0;
+    await expectLater(
+      PresetLibrary.scan(root, stopped: () => ++asked > 6),
+      throwsA(isA<PresetScanStopped>()),
+    );
+    // Asked again before every file, so it stopped well before the end.
+    expect(asked, lessThan(12));
+    await expectLater(
+      PresetLibrary.scan(root, stopped: () => true),
+      throwsA(isA<PresetScanStopped>()),
+    );
+  });
+
+  test(
+    'a stop during a decode does not wait for it: the batch is dropped',
+    () async {
+      for (var i = 0; i < 70; i++) {
+        write('Drift/${i.toString().padLeft(2, '0')}.adv', drift());
+      }
+      final decoding = Completer<void>();
+      final gate = Completer<void>();
+      final stop = Completer<void>();
+      final scan = PresetLibrary.scan(
+        root,
+        stopRequested: stop.future,
+        runElsewhere: (decode) async {
+          if (!decoding.isCompleted) decoding.complete();
+          await gate.future;
+          return decode();
+        },
+      );
+      await decoding.future;
+      stop.complete();
+      await expectLater(scan, throwsA(isA<PresetScanStopped>()));
+      expect(gate.isCompleted, isFalse, reason: 'the decode is still running');
+      gate.complete();
+    },
+  );
+
+  test(
+    'says when the last file is read, before the last batch is decoded',
+    () async {
+      write('Drift/One.adv', drift());
+      write('Drift/Two.adv', drift());
+      final gate = Completer<void>();
+      var read = false;
+      var readBeforeDecoded = false;
+      final scan = PresetLibrary.scan(
+        root,
+        filesRead: () => read = true,
+        runElsewhere: (decode) async {
+          await gate.future;
+          return decode();
+        },
+      );
+      for (var i = 0; i < 500 && !read; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 2));
+      }
+      readBeforeDecoded = read;
+      gate.complete();
+      final entries = (await scan).entries;
+      expect(readBeforeDecoded, isTrue);
+      expect([for (final entry in entries) entry.name], ['One', 'Two']);
+    },
+  );
 
   test('does not follow links', () async {
     write('Real/Keep.adv', drift());

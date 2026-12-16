@@ -80,7 +80,6 @@ void main() {
       trackOverrides: {},
     ));
     await delayed.saveRecDub(value: true);
-    await delayed.saveDefaultMultiple(4);
     await delayed.saveTempoBpm(120);
     await delayed.saveRecordStartSettings(countInBars: 2, soundStart: false);
     return delayed;
@@ -184,7 +183,6 @@ void main() {
       );
       expect(repository.sessionTransport.overdubDecay, 35);
       expect(repository.sessionTransport.defaultOneShot, isFalse);
-      expect(repository.sessionTransport.defaultMultiple, 0);
       expect(repository.sessionTransport.autoRecord, isTrue);
       expect(repository.sessionTransport.tempoBpm, 96);
     },
@@ -267,7 +265,6 @@ void main() {
       );
       expect(repository.sessionTransport.overdubDecay, 80);
       expect(repository.sessionTransport.defaultOneShot, isFalse);
-      expect(repository.sessionTransport.defaultMultiple, 0);
       expect(repository.sessionTransport.tempoBpm, 120);
     },
   );

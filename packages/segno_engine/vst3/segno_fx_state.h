@@ -10,14 +10,14 @@
  * Little-endian, 4-byte fields except the beat:
  *
  *   0  char[4] magic "SGFX"
- *   4  u32     version (1)
+ *   4  u32     version (2)
  *   8  i32     kind: the le_fx_type this plugin runs; a state of another
  *              kind is refused
  *  12  i32     slot: the entry's index in its chain on the console
  *              (0..LE_FX_MAX - 1). Where a kind staggers its work (an
  *              octaver's hop, a kind's update cadence) and seeds its noise
  *              depends on the owner and the slot, so the plugin runs the
- *              kind on that slot.
+ *              kind on that slot of that owner.
  *  16  i32     hop seed: the chain owner's octaver hop quarter
  *              (le_fx_lane_hop_seed for a lane, le_fx_bus_hop_seed for a
  *              track's bus)
@@ -31,8 +31,12 @@
  *  40  f32     placement: balance (stereo out) or pan (mono out), -1..1
  *  44  f32     level: the entry's gain, 0..LE_FX_LEVEL_MAX
  *  48  i32     enabled: 1 on, 0 off (the engine's enable bit, Enabled)
- *  52  i32     n: settings that follow
- *  56  f32[n]  the kind's settings, each 0..1 (the engine's params)
+ *  52  i32     owner: the chain owner's number (le_fx_lane_owner_id for a
+ *              lane, le_fx_bus_owner_id for a track's bus,
+ *              le_fx_monitor_owner_id for a monitor), which seeds the
+ *              random draws of its effects with the slot
+ *  56  i32     n: settings that follow
+ *  60  f32[n]  the kind's settings, each 0..1 (the engine's params)
  *
  * A state with fewer settings than the kind reads keeps the defaults for
  * the rest; extra ones are ignored. At most LE_FX_PARAMS settings.
@@ -46,8 +50,8 @@
 
 namespace segno_vst3 {
 
-constexpr uint32_t kStateVersion = 1;
-constexpr int kStateHeaderBytes = 56;
+constexpr uint32_t kStateVersion = 2;
+constexpr int kStateHeaderBytes = 60;
 constexpr int kStateMaxSlot = LE_FX_MAX - 1;
 constexpr int kStateMaxParams = LE_FX_PARAMS;
 
@@ -62,6 +66,7 @@ struct FxPluginState {
   float placement = 0.0f;
   float level = 1.0f;
   int32_t enabled = 1;
+  int32_t owner = 0;
   int32_t paramCount = 0;
   float params[kStateMaxParams] = {};
 };
@@ -106,10 +111,11 @@ inline int encodeState(const FxPluginState& s, uint8_t* out) {
   putF32(out + 40, s.placement);
   putF32(out + 44, s.level);
   putU32(out + 48, (uint32_t)s.enabled);
+  putU32(out + 52, (uint32_t)s.owner);
   const int n = s.paramCount < 0 ? 0
                 : s.paramCount > kStateMaxParams ? kStateMaxParams
                                                  : s.paramCount;
-  putU32(out + 52, (uint32_t)n);
+  putU32(out + 56, (uint32_t)n);
   for (int i = 0; i < n; ++i) putF32(out + kStateHeaderBytes + 4 * i, s.params[i]);
   return kStateHeaderBytes + 4 * n;
 }
@@ -119,7 +125,7 @@ inline int encodeState(const FxPluginState& s, uint8_t* out) {
  * of range). */
 inline int32_t stateParamCount(const uint8_t* in) {
   if (std::memcmp(in, "SGFX", 4) != 0 || getU32(in + 4) != kStateVersion) return -1;
-  const int32_t n = (int32_t)getU32(in + 52);
+  const int32_t n = (int32_t)getU32(in + 56);
   return n >= 0 && n <= kStateMaxParams ? n : -1;
 }
 
@@ -144,6 +150,7 @@ inline bool decodeState(const uint8_t* in, int len, FxPluginState& s) {
   s.placement = getF32(in + 40);
   s.level = getF32(in + 44);
   s.enabled = (int32_t)getU32(in + 48);
+  s.owner = (int32_t)getU32(in + 52);
   s.paramCount = n;
   for (int i = 0; i < s.paramCount; ++i) {
     s.params[i] = getF32(in + kStateHeaderBytes + 4 * i);

@@ -23,6 +23,7 @@ import 'package:looper_repository/src/models/interface_inputs.dart';
 import 'package:looper_repository/src/models/lane.dart';
 import 'package:looper_repository/src/models/latency_result.dart';
 import 'package:looper_repository/src/models/live_source.dart';
+import 'package:looper_repository/src/models/looper_mode_mismatch.dart';
 import 'package:looper_repository/src/models/looper_state.dart';
 import 'package:looper_repository/src/models/looper_values.dart';
 import 'package:looper_repository/src/models/meter_levels.dart';
@@ -230,7 +231,7 @@ class LooperRepository {
         if (importing != null)
           for (final _ in importing) 0
         else
-          for (final track in s.tracks) _progressOf(track),
+          for (final track in s.tracks) _progressOf(track, s),
       ],
       captures: [
         if (importing != null)
@@ -251,12 +252,20 @@ class LooperRepository {
     _playheads.add(next);
   }
 
-  /// [track]'s position as a share of its length ([Playhead.tracks]). While
-  /// the take records it is the share of the take's target, `0` with none
-  /// (#1936): the write head is no position to play against.
-  static double _progressOf(TrackSnapshot track) {
+  /// [track]'s position as a share of its length ([Playhead.tracks]).
+  ///
+  /// A take over a running master loop reads the loop's position: the
+  /// engine writes it at the master's phase (its write head is the master
+  /// position plus whole laps), so a take begun mid-loop shows where the
+  /// loop is rather than counting from its press. Free and Song keep no
+  /// master, so their takes, and a first take defining the loop, read the
+  /// share of the take's target, `0` with none (#1936).
+  static double _progressOf(TrackSnapshot track, EngineSnapshot s) {
     if (track.state == engine.TrackState.recording) {
-      return _captureOf(track).progress;
+      final loop = s.masterLengthFrames;
+      return loop > 0
+          ? (track.positionFrames % loop) / loop
+          : _captureOf(track).progress;
     }
     return track.lengthFrames > 0
         ? (track.positionFrames / track.lengthFrames).clamp(0.0, 1.0)
@@ -528,10 +537,8 @@ class LooperRepository {
     publish: () => _reproject(forcePublication: true),
   );
 
-  /// Per-track forced loop multiples (absent => auto). The global rec/dub and
-  /// auto-record (sound-activated) flags. All re-applied on every (re)start.
-  final Map<int, int> _trackMultiple = {};
-  int _defaultMultiple = 0;
+  /// The global rec/dub and auto-record (sound-activated) flags. Both
+  /// re-applied on every (re)start.
   bool _recDub = false;
   late final _recordStart =
       SettingsReceipt<({int countInBars, bool soundStart})>(
@@ -1869,7 +1876,6 @@ class LooperRepository {
       overdubDecay: _overdubDecay,
       defaultOneShot: defaultOneShot,
       defaultLengthPresetBars: _defaultLengthPreset,
-      defaultMultiple: _defaultMultiple,
       looperMode: _looperMode,
       primaryTrack: live?.primaryTrack ?? _pendingCrown ?? -1,
     );
@@ -2847,7 +2853,6 @@ class LooperRepository {
       overdubDecay: _overdubDecay,
       defaultOneShot: defaultOneShot,
       defaultLengthPresetBars: _defaultLengthPreset,
-      defaultMultiple: _defaultMultiple,
       recordTiming: RecordTiming.of(
         quantize: _quantize,
         division: _quantizeDiv,
@@ -3390,7 +3395,6 @@ class LooperRepository {
       }
       _engine
         ..setRecDub(enabled: _recDub)
-        ..setDefaultMultiple(multiple: _defaultMultiple)
         ..setMasterGain(_engineMasterGain)
         // Master peak limiter on by default: a fresh start resets it to off, so
         // re-assert the cached state here (like the rest) to guard the summed
@@ -3451,10 +3455,6 @@ class LooperRepository {
         _pendingCrown = null;
         _engine.crownPrimary(channel: pendingCrown);
       }
-      _trackMultiple.forEach(
-        (channel, multiple) =>
-            _engine.setTrackMultiple(channel: channel, multiple: multiple),
-      );
       final onceResult = _oneShot.replay();
       if (!onceResult.isOk) {
         stopEngine();
@@ -5444,7 +5444,6 @@ class LooperRepository {
     requireCurrent();
     _requireSessionSetting(setOverdubDecay(rig.overdubDecay));
 
-    _requireSessionSetting(setDefaultMultiple(multiple: rig.defaultMultiple));
     _requireSessionSetting(setRecDub(enabled: rig.recDub));
     _requireSessionSetting(
       setRecordStartSettings(
@@ -5985,6 +5984,12 @@ class LooperRepository {
           base,
           loopBeats: ownClocks ? 0 : rig.gridBeats,
         );
+        // The engine refuses a rig that breaks its mode's lengths; the
+        // session is refused as it is (SEG-200, D3). A saved quarter track,
+        // which no mode allows, is refused earlier, when it is read.
+        if (committed == engine.EngineResult.modeMismatch) {
+          throw LooperModeMismatch(committed.name);
+        }
         if (!committed.isOk) {
           throw StateError('failed to commit the session: ${committed.name}');
         }
@@ -7370,9 +7375,10 @@ class LooperRepository {
   /// Finalizes track [channel]'s live non-defining recording take NOW —
   /// [cancelArm]'s counterpart for the LIVE take (#405): the cancel retires
   /// an arm that has not fired, this ends a take already capturing, exactly
-  /// as a quantize-off record press would (rounded up to whole base loops,
-  /// the tail staying silence — never off-grid) and without touching any
-  /// arm machinery.
+  /// as a quantize-off record press would (one loop in Multi; ½, 1, 2 or 4
+  /// loops by the 7/8 rule in Sync and Band; otherwise rounded up to whole
+  /// base loops, the tail staying silence — never off-grid) and without
+  /// touching any arm machinery.
   ///
   /// The engine refuses for the DEFINING take (ending it would let a mode
   /// switch set the session's bar length mid-gesture) and while a pending
@@ -7385,23 +7391,6 @@ class LooperRepository {
   EngineResult finalizeTake({required int channel}) {
     if (!_intendRunning) return EngineResult.ok;
     return _engine.finalizeTake(channel: channel).toRepo;
-  }
-
-  /// Fixes track [channel]'s loop length to [multiple] base loops (`0` = auto).
-  /// Remembered and re-applied on every (re)start.
-  EngineResult setTrackMultiple({required int channel, required int multiple}) {
-    if (multiple <= 0) {
-      _trackMultiple.remove(channel);
-    } else {
-      _trackMultiple[channel] = multiple;
-    }
-    if (!_intendRunning) return EngineResult.ok;
-    return _engine
-        .setTrackMultiple(
-          channel: channel,
-          multiple: multiple <= 0 ? 0 : multiple,
-        )
-        .toRepo;
   }
 
   /// Replaces lane [lane] of track [channel]'s effect chain with [effects]
@@ -10129,20 +10118,6 @@ class LooperRepository {
     }
     _monitorChanged(input);
     return submitted.result;
-  }
-
-  /// Sets the global default loop length for inheriting tracks (`0` = auto).
-  /// Remembered and re-applied on every (re)start.
-  EngineResult setDefaultMultiple({required int multiple}) {
-    if (_intendRunning) {
-      final result = _engine.setDefaultMultiple(
-        multiple: multiple < 0 ? 0 : multiple,
-      );
-      if (!result.isOk) return result.toRepo;
-    }
-    _defaultMultiple = multiple < 0 ? 0 : multiple;
-    _reproject();
-    return EngineResult.ok;
   }
 
   /// Sets the global rec/dub second-press mode. Remembered and re-applied on

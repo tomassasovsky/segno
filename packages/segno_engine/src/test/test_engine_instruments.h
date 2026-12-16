@@ -1087,7 +1087,13 @@ static void test_midi_routing_sustain_contributors(void) {
   ins_route(&r, 0, 0, 0);
   CHECK(le_engine_set_instrument_routes(e, &r) == LE_OK);
   ins_run(e, 64, 64, 0, NULL);
+  le_snapshot snap;
+  le_engine_get_snapshot(e, &snap);
+  CHECK(snap.instrument_sustain_mask == 0u);
   ins_send(&c, 0xB0, 64, 127);                            /* port 0 CC64 */
+  ins_run(e, 64, 64, 0, NULL);
+  le_engine_get_snapshot(e, &snap); /* the snapshot reports the CC64 */
+  CHECK(snap.instrument_sustain_mask == 1u);
   CHECK(le_engine_instrument_sustain(e, 0, 77, 1) == LE_OK); /* a pedal */
   ins_send(&c, 0x90, 60, 100);
   ins_run(e, 64, 64, 0, NULL);
@@ -1100,13 +1106,16 @@ static void test_midi_routing_sustain_contributors(void) {
   ins_send(&c, 0xB0, 64, 0); /* the CC64 lets go, the pedal still holds */
   ins_run(e, 64, 64, 0, NULL);
   CHECK(s->voices[0].state == 4 && s->voices[1].state == 4);
+  le_engine_get_snapshot(e, &snap);
+  CHECK(snap.instrument_sustain_mask == 1u);
   CHECK(le_engine_instrument_sustain(e, 0, 77, 0) == LE_OK);
   ins_run(e, 64, 64, 0, NULL);
   CHECK(s->voices[0].state == 2 && s->voices[1].state == 2); /* releasing */
+  le_engine_get_snapshot(e, &snap); /* nothing holds it any more */
+  CHECK(snap.instrument_sustain_mask == 0u);
   /* sixteen contributors fit, the seventeenth is refused and counted */
   for (uint32_t o = 1; o <= 17; ++o) le_engine_instrument_sustain(e, 0, o, 1);
   ins_run(e, 64, 64, 0, NULL);
-  le_snapshot snap;
   le_engine_get_snapshot(e, &snap);
   CHECK(s->inst[0].sustain_n == 16);
   CHECK(snap.instrument_sustain_refused == 1);
@@ -1118,6 +1127,8 @@ static void test_midi_routing_sustain_contributors(void) {
   ins_send(&c, 0xB9, 64, 127);
   ins_run(e, 64, 64, 0, NULL);
   CHECK(s->inst[1].sustain_n == 0);
+  le_engine_get_snapshot(e, &snap); /* the kit reports none */
+  CHECK(snap.instrument_sustain_mask == 1u);
   le_engine_destroy(e);
 }
 

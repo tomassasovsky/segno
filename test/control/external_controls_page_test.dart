@@ -173,8 +173,6 @@ void main() {
     ).thenReturn(EngineResult.ok);
     when(() => looper.setRecDub(enabled: any(named: 'enabled')))
         .thenReturn(EngineResult.ok);
-    when(() => looper.setDefaultMultiple(multiple: any(named: 'multiple')))
-        .thenReturn(EngineResult.ok);
     when(() => looper.setVolume(any(), channel: any(named: 'channel')))
         .thenReturn(EngineResult.ok);
   });

@@ -92,20 +92,25 @@ abstract final class AbletonPresetReader {
   static Future<AbletonPreset> read(
     File file, {
     List<String> folderPath = const [],
-  }) async {
-    final List<int> bytes;
+  }) async => decode(
+    await load(file),
+    name: p.basenameWithoutExtension(file.path),
+    folderPath: folderPath,
+  );
+
+  /// The bytes of the preset file at [file], for [decode]: the file is open
+  /// only while they are read.
+  ///
+  /// Throws an [AbletonPresetException] when the file cannot be read or is
+  /// more than [maxPresetFileBytes].
+  static Future<Uint8List> load(File file) async {
     try {
       final length = await file.length();
       if (length > maxPresetFileBytes) throw _fileTooLarge(length);
-      bytes = await file.readAsBytes();
+      return await file.readAsBytes();
     } on FileSystemException catch (error) {
       throw AbletonPresetException(PresetFailure.file, error.toString());
     }
-    return decode(
-      bytes,
-      name: p.basenameWithoutExtension(file.path),
-      folderPath: folderPath,
-    );
   }
 
   /// Reads a preset from the gzip-compressed bytes of its file.
@@ -154,14 +159,8 @@ abstract final class AbletonPresetReader {
     final values = <String, StoredValue>{};
     final unread = <String>[];
     for (final child in element.childElements) {
-      final key = child.name.local;
-      if (_ignored.contains(key)) continue;
-      final value = _parameter(child);
-      if (value == null || values.containsKey(key)) {
-        unread.add(key);
-      } else {
-        values[key] = value;
-      }
+      if (_ignored.contains(child.name.local)) continue;
+      _collect(child, '', 1, values, unread);
     }
     return AbletonPreset(
       device: element.name.local,
@@ -172,6 +171,44 @@ abstract final class AbletonPresetReader {
       unread: unread,
     );
   }
+
+  /// Reads [element], inside the elements [path] names, into [values]: a
+  /// parameter, or a group whose elements are read in turn under its name.
+  /// What is neither, repeats a name, or sits deeper than [_maxDepth] goes
+  /// to [unread].
+  static void _collect(
+    XmlElement element,
+    String path,
+    int depth,
+    Map<String, StoredValue> values,
+    List<String> unread,
+  ) {
+    // Connections share one element name: each is told by its target.
+    final key =
+        '$path${element.getAttribute('TargetId') ?? element.name.local}';
+    final value = _parameter(element);
+    if (value != null && !values.containsKey(key)) {
+      values[key] = value;
+      return;
+    }
+    final group =
+        value == null &&
+        depth < _maxDepth &&
+        element.getElement('Manual') == null &&
+        element.getAttribute('Value') == null &&
+        element.childElements.isNotEmpty;
+    if (!group) {
+      unread.add(key);
+      return;
+    }
+    for (final child in element.childElements) {
+      _collect(child, '$key/', depth + 1, values, unread);
+    }
+  }
+
+  /// How deep a device's parameters are read; Live's own sit four deep at
+  /// most. A document nested without end stops here.
+  static const _maxDepth = 8;
 
   /// A parameter is an element holding `<Manual Value=...>`, or a
   /// childless element with a `Value` attribute (the enum selectors, such

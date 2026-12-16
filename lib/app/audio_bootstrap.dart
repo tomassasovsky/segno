@@ -278,13 +278,6 @@ Future<AutoStartResult> _tryAutoStartEngine({
   final status = repository.state.status;
   final savedMix = await settings.loadMixSettings(status.deviceName);
 
-  // Restore the global default loop multiple (×N). RecordOptionsCubit
-  // normally applies this — but that cubit is not
-  // created on the auto-start path and may not have initialized before the
-  // pedal triggers a recording, so without this a saved forced ×1 reverts to
-  // auto-round-up and loops record at ×2/×4.
-  repository.setDefaultMultiple(multiple: await settings.loadDefaultMultiple());
-
   // Replay every saved source, destination and mix control in one callback
   // transaction before loading lane effects that depend on active lane counts.
   final mixRequest = repository.applyMixSettings(
@@ -342,10 +335,6 @@ Future<AutoStartResult> _tryAutoStartEngine({
   }
 
   for (final track in repository.state.tracks) {
-    final multiple = await settings.loadTrackMultiple(track.channel);
-    if (multiple > 0) {
-      repository.setTrackMultiple(channel: track.channel, multiple: multiple);
-    }
     final laneCount = savedMix.laneCounts[track.channel] ?? 1;
     for (var lane = 0; lane < laneCount; lane++) {
       final muted = await settings.loadLaneMute(track.channel, lane);

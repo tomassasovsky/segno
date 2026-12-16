@@ -75,8 +75,11 @@ Sources:
    Playing/Empty/Recording captions at the bottom. A queued action appears
    centrally, with its action and boundary, and is not focusable.
 5. Header/footer convey session name, compact CPU/clock status, BPM, signature,
-   elapsed time since first recording and loop mode. These readouts must use real
-   owners in production. A crown beside the name marks the first completed
+   the count-in and click the next take starts with, elapsed time since first
+   recording and loop mode. These readouts must use real owners in production.
+   Tapping the tempo opens a panel above the footer with the tempo, Tap tempo,
+   Count-in and Hear click; it does not leave the stage. A running count-in
+   counts down in the header in place of the session name. A crown beside the name marks the first completed
    recording; later selection or a lower-numbered recording does not move it.
    Explicit timing handoff moves it. Empty sessions have none. Track, Wave,
    Mixer and the selected-track display agree; the crown is not an input control.
@@ -300,11 +303,13 @@ Sources:
    row.
 2. Save/Cancel in the title row applies to the one draft of every setting on
    both tabs; one Save stores the whole setup. The title row shows one
-   message at a time beside them: a Save that failed or whose result is not
-   known, a saved setup that cannot be read, or Saved. Clear custom
-   assignments covers both banks and gestures, preserves fixed controls and
-   LED colors, and offers Restore within the draft. Unrelated saves cannot
-   apply unfinished assignments.
+   message at a time beside them, the first of these that applies: a pedal
+   whose Press sounds an instrument While held with a Hold beside it, named,
+   which keeps Save off until its Hold is None; a Save whose result is not
+   known; a Save that failed; a saved setup that cannot be read; or Saved.
+   Clear custom assignments covers both banks and gestures, preserves fixed
+   controls and LED colors, and offers Restore within the draft. Unrelated
+   saves cannot apply unfinished assignments.
    A console that has never saved a pedal setup starts with the default Custom
    map (bank A: Record / Play; Stop; Undo, Hold Redo; Clear as Mute, Hold Clear
    all; 1 Reverse; 2 FX, Hold Tuner; 3 Fade, Hold Peel; 4 Mixer, Hold Record
