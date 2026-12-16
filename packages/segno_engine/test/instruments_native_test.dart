@@ -169,6 +169,23 @@ void main() {
     );
   });
 
+  test('every device gives one default per parameter, and takes '
+      'them back', () {
+    final engine = configured();
+    for (final device in InstrumentDevice.values) {
+      final defaults = engine.instrumentDeviceDefaults(device);
+      expect(defaults, hasLength(device.params), reason: device.name);
+      expect(defaults.every((v) => v.isFinite), isTrue, reason: device.name);
+      expect(defaults.any((v) => v != 0), isTrue, reason: device.name);
+      // The engine takes its own defaults.
+      expect(
+        engine.setInstrumentDevice(slot: 0, device: device, values: defaults),
+        EngineResult.ok,
+        reason: device.name,
+      );
+    }
+  });
+
   test('sustain holds a released note on until the contributor lets go', () {
     final engine = configured();
     final pad = engine.synthCatalogue().byId('pad')!.index;

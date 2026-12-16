@@ -1672,6 +1672,17 @@ class _ControlsPanel extends StatelessWidget {
                     ),
                   );
                 },
+                onValueReset: ({required active}) {
+                  final parameter = _parameterOn(controls, open);
+                  if (parameter == null) return;
+                  context.read<ControlCubit>().resetExternalParameter(
+                    controls,
+                    parameter,
+                    active: active,
+                    owned: controlAvailability(context).owned,
+                    onReset: onWrite,
+                  );
+                },
               ),
             ),
           ),

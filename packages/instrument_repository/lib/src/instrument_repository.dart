@@ -132,6 +132,9 @@ class InstrumentRepository {
   /// engine took from a MIDI device as much as Dart's own.
   int _engineSustain = 0;
 
+  /// [parametersOfDevice]'s answers: they never change for a build.
+  final _deviceParameters = <String, List<AbletonParameter>>{};
+
   /// The engine's sounds.
   SynthCatalogue get _sounds => _catalogue ??= _engine.synthCatalogue();
 
@@ -178,8 +181,13 @@ class InstrumentRepository {
   /// The parameters of Live device [device] (its element name, `Drift`) in
   /// the order the engine takes them, or empty when this build does not play
   /// it.
-  List<AbletonParameter> parametersOfDevice(String device) =>
-      abletonDevices[device]?.editable ?? const [];
+  List<AbletonParameter> parametersOfDevice(String device) {
+    final table = abletonDevices[device];
+    if (table == null) return const [];
+    return _deviceParameters[device] ??= table.editable(
+      _engine.instrumentDeviceDefaults(table.engine),
+    );
+  }
 
   /// Each instrument slot's live monitor peak, `0..1`, on every snapshot
   /// that changes one; zero while its Hear live is off or muted.
