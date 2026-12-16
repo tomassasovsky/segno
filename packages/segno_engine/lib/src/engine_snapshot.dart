@@ -1046,7 +1046,9 @@ class TrackSnapshot {
 
   /// How many of the track's waveform buckets hold the take in flight
   /// (#1936); 0 unless recording. Toward a target the buckets span the
-  /// target; without one they span what is captured so far.
+  /// target; without one they span what is captured so far, or over a
+  /// master the 1, 2, 4 or 8 loops the take has reached, each frame at its
+  /// place in the loop.
   final int captureVizPoints;
 
   /// What the arm reported by [pending] waits for: `0` the quantize grid,

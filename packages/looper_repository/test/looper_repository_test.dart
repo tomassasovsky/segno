@@ -2618,8 +2618,21 @@ void main() {
 
       expect(repo.playhead.track(0), 0.75);
 
-      // A take with no target (Sync) runs its write head on past the loop
-      // top; the bar wraps with the loop.
+      // Toward a target the take wraps at it.
+      engine.nextSnapshot = _playingAt(
+        96000 + 12000,
+        state: le.TrackState.recording,
+        lengthFrames: 108000,
+        captureFrames: 60000,
+        captureTargetFrames: 96000,
+      );
+      ticker.add(null);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(repo.playhead.track(0), 0.125);
+
+      // A take with no target (Sync) spans two loops past the loop top, as
+      // its waveform does.
       engine.nextSnapshot = _playingAt(
         96000 + 12000,
         state: le.TrackState.recording,
@@ -2629,7 +2642,7 @@ void main() {
       ticker.add(null);
       await Future<void>.delayed(Duration.zero);
 
-      expect(repo.playhead.track(0), 0.125);
+      expect(repo.playhead.track(0), 0.5625);
     });
 
     group("a recording take's shape (#1936)", () {
