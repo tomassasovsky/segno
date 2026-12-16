@@ -272,7 +272,7 @@ rules follow the Looper X.
   150 Hz peak after it. The edits that are still over its bars are listed
   there with their readings (`dce_over`); nearly all read the same or less
   than before this change.
-- The CPU budget charges the Vinyl 108 ns a frame, scaled from the replaced
+- The CPU budget charges the Vinyl 124 ns a frame, scaled from the replaced
   kernel's figure, until the console measures it.
 
 ## December 2026 The Studio Rack's Pitch Shift matches the Looper X (SEG-135)

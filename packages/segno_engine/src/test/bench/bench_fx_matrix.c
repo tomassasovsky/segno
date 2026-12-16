@@ -286,8 +286,8 @@ static const mx_known k_known[] = {
      * - The Vinyl: its rectifier and square law run at the rate and fold
      *   back (-44.6 dB at 48 kHz, as the Looper X's), its filter's corner is
      *   unwarped (1.4 dB at 96 kHz), and its noise bed is random, so a rate
-     *   draws another bed (Loop Distort's envelope at 44.1 kHz, 10.7 dB;
-     *   Loop Vinyl's at 96 kHz, 8.5 dB). Its DC is taken out (SEG-206).
+     *   draws another bed (Loop Vinyl's envelope at 44.1 kHz, 6.5 dB). Its
+     *   DC is taken out (SEG-206).
      * - The Degrade: its hold and post filter work in samples, so at
      *   44.1 kHz the anti-aliased hold's images and the filter's corner
      *   land elsewhere against the band. At 96 kHz it runs at 48 kHz
@@ -297,8 +297,7 @@ static const mx_known k_known[] = {
     {"wah", MX_DC, 48000, -39.1},
     {"wah", MX_DC, 96000, -38.7},
     {"vinyl", MX_RESPONSE, 96000, 2.4},
-    {"vinyl", MX_ENVELOPE, 44100, 11.7},
-    {"vinyl", MX_ENVELOPE, 96000, 9.5},
+    {"vinyl", MX_ENVELOPE, 44100, 7.5},
     {"vinyl", MX_ALIAS, 44100, -42.2},
     {"vinyl", MX_ALIAS, 48000, -43.6},
     {"vinyl", MX_ALIAS, 96000, -56.9},
