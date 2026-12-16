@@ -11,6 +11,8 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/theme/theme.dart';
 
+import '../helpers/double_tap.dart';
+
 /// The colour editor holds HSV and commits RGB, so the conversion has to be
 /// exact in both directions: opening Edit on a colour and pressing Save
 /// without touching a slider must give back the colour it opened on.
@@ -81,6 +83,7 @@ void main() {
                 showPedalColorDialog(
                   context,
                   initial: const PedalColor(255, 0, 0),
+                  defaultColor: const PedalColor(0, 0, 128),
                 ).then((value) => result = value),
               ),
               child: const Text('Open'),
@@ -127,6 +130,28 @@ void main() {
       await tester.tap(find.byKey(const Key('pedal_color_done')));
       await tester.pumpAndSettle();
       expect(result, const PedalColor(255, 0, 0));
+
+      // A double tap takes that part of the default, a half-bright blue.
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await doubleTap(tester, slider);
+      expect(find.text('#0000FF'), findsOneWidget);
+      await doubleTap(
+        tester,
+        find.byKey(const Key('pedal_color_slider_brightness')),
+      );
+      expect(find.text('#000080'), findsOneWidget);
+      setSlider('saturation', 0);
+      await tester.pumpAndSettle();
+      expect(find.text('#808080'), findsOneWidget);
+      await doubleTap(
+        tester,
+        find.byKey(const Key('pedal_color_slider_saturation')),
+      );
+      expect(find.text('#000080'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('pedal_color_done')));
+      await tester.pumpAndSettle();
+      expect(result, const PedalColor(0, 0, 128));
       expect(tester.takeException(), isNull);
     },
   );

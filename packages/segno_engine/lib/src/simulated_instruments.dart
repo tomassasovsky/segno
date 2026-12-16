@@ -21,6 +21,10 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
   /// engine's table, pinned against the native one by a native-library test.
   SynthCatalogue simulatedCatalogue = referenceSynthCatalogue;
 
+  /// What [instrumentDeviceDefaults] returns for a device; all 0 for one
+  /// not set here. The engine's own values are not copied.
+  final Map<InstrumentDevice, List<double>> simulatedDeviceDefaults = {};
+
   /// Whether the simulated engine is configured. Calls the native engine
   /// refuses before configure return [EngineResult.notRunning] while this is
   /// false. Fakes leave it true; `MockAudioEngine` follows its lifecycle.
@@ -123,6 +127,10 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     instrumentCalls.add('synthCatalogue');
     return simulatedCatalogue;
   }
+
+  @override
+  List<double> instrumentDeviceDefaults(InstrumentDevice device) =>
+      simulatedDeviceDefaults[device] ?? List.filled(device.params, 0);
 
   @override
   EngineResult setInstrument({

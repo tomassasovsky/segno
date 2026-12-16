@@ -245,6 +245,7 @@ void main() {
         onCondition: (_) {},
         onValueCondition: (_) {},
         onValue: ({required active, required value}) {},
+        onValueReset: ({required active}) {},
       ),
     );
 

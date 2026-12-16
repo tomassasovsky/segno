@@ -425,6 +425,19 @@ rules follow the Looper X.
   -20. Like the Looper X they alias (the effects matrix lists them as
   known).
 
+## December 2026 Every slider resets on a double tap (SEG-162)
+
+- A double tap puts any slider back to its default, through the same callback
+  a drag commits with. `LoopSlider.onDoubleTap` is the one mechanism; the
+  first tap writes nothing, so a single tap on a slider that resets lands
+  once the double-tap time has passed. A reset drops an open keyboard draft.
+- An effect parameter resets to the default its rack shows (`fxEntryParam`),
+  not to the loaded preset's value. A device editor's slider resets to the
+  engine's default for the parameter (`le_inst_device_defaults`).
+- An expression endpoint and a button's two values reset to what a newly
+  added control starts with; a pedal colour's parts reset to the fresh
+  pedal's colour for that state.
+
 ## December 2026 More settings in the device editors (SEG-109)
 
 - More settings, at the right of the tabs, adds the rest of a tab: controls in

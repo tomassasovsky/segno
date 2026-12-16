@@ -64,7 +64,11 @@ AbletonSound driftSound({String preset = 'Bass One', double shift = 0}) =>
 /// Every parameter of [device] as a preset stores it, invented by
 /// [storedValue].
 Map<String, String> deviceStored(String device, {double shift = 0}) => {
-  for (final p in abletonDevices[device]!.editable)
+  for (final p in InstrumentRepository(
+    engine: MockAudioEngine(),
+    snapshots: const Stream.empty(),
+    midiCaptures: OpenMidiCaptures(),
+  ).parametersOfDevice(device))
     p.name: storedValue(p, shift: shift),
 };
 
