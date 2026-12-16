@@ -172,16 +172,21 @@ static int dce_set_count(le_engine* e, int owner, int n) {
 
 static float dce_y[DCE_PRE + DCE_POST];
 
-/* Prints the last chain of the first track ([track]: its own, else its
- * lane's) and plays until the print engages: at a loop top of the first two
+/* Prints the chain of track [ch] ([lanes] 0), or of each of its first [lanes]
+ * lanes, and plays until the print engages: at a loop top of the first two
  * laps after the chain went in, which is why the audio waits for the print. */
-static void dce_print(le_engine* e, int track) {
-  le_lane_cache_info info = {0};
-  for (int k = 0; k < 3000 && info.state != LE_CACHE_CACHED; ++k) {
-    if (track) {
-      le_engine_get_track_cache(e, 0, &info);
-    } else {
-      le_engine_get_lane_cache(e, 0, 0, &info);
+static void dce_print(le_engine* e, int ch, int lanes) {
+  int cached = 0;
+  for (int k = 0; k < 3000 && !cached; ++k) {
+    le_lane_cache_info info;
+    cached = 1;
+    for (int l = 0; l < (lanes > 0 ? lanes : 1); ++l) {
+      if (lanes == 0) {
+        le_engine_get_track_cache(e, ch, &info);
+      } else {
+        le_engine_get_lane_cache(e, ch, l, &info);
+      }
+      cached = cached && info.state == LE_CACHE_CACHED;
     }
     if (k == 0) dce_play(e, NULL, CACHE_SETTLE); /* the key settles */
     test_sleep_ms(1);
@@ -221,7 +226,7 @@ static double dce_run(const dce_case* c, int edit, int64_t cap, int phase) {
   CHECK(le_engine_set_fx_recipe(e, c->owner, 0, 0, rev, &r) == LE_OK);
   drain(e);
   if (cap > 0 && r.enabled) {
-    dce_print(e, c->owner == LE_FX_OWNER_TRACK);
+    dce_print(e, 0, c->owner == LE_FX_OWNER_TRACK ? 0 : 1);
   } else {
     dce_play(e, NULL, 24000);
   }
@@ -659,15 +664,12 @@ static double dce_bounced_run(int32_t type, int out, int64_t cap, int phase) {
     drain(e);
     r.slot_enabled[0] = 0;
   }
-  dce_play(e, NULL, 28800);
   if (cap > 0) {
-    le_lane_cache_info info;
-    for (int k = 0; k < 40; ++k) {
-      for (int l = 0; l < 2; ++l) le_engine_get_lane_cache(e, 1, l, &info);
-      dce_play(e, NULL, DCE_LOOP / 4);
-      test_sleep_ms(2);
-    }
+    dce_print(e, 1, 2);
     CHECK(atomic_load(&e->tracks[1].lanes[0].a_cache_active));
+    CHECK(atomic_load(&e->tracks[1].lanes[1].a_cache_active));
+  } else {
+    dce_play(e, NULL, 28800);
   }
   dce_play(e, NULL, phase);
   dce_play(e, dce_y, DCE_PRE);
@@ -747,7 +749,139 @@ static const struct {
   double here;
   double before;
 } dce_over[] = {
-    {"", "", 0.0, 0.0},
+    {"lane [V,Drive] V", "off", 6.68e-02, 6.92e-02},
+    {"lane [V,Drive] V", "on", 7.54e-02, 2.68e-01},
+    {"lane [V,Drive] V", "off-on", 7.51e-02, 2.55e-01},
+    {"lane [V,Drive] V", "delete", 3.02e-02, 3.02e-02},
+    {"lane [V,Drive] V", "same", 7.63e-02, 2.87e-01},
+    {"lane [V,Drive] V", "retype", 5.00e-02, 4.52e-02},
+    {"lane [V,Drive] V", "retype2", 7.00e-02, 7.00e-02},
+    {"lane [V,Drive] V", "retype3", 6.94e-02, 6.94e-02},
+    {"lane [V,Drive] V", "back", 7.56e-02, 2.76e-01},
+    {"lane [V,Drive] V", "reorder", 3.02e-02, 1.15e-01},
+    {"lane [V,Drive] V", "insert", 7.65e-02, 2.50e-01},
+    {"lane [V,Drive] V", "empty", 3.05e-02, 2.92e-02},
+    {"lane [V,Drive] V", "ch off", 3.77e-02, 3.86e-02},
+    {"lane [V,Drive] V", "ch on", 7.54e-02, 2.39e-01},
+    {"lane [V,Drive] V", "set", 4.61e-02, 4.51e-02},
+    {"lane [V,Drive] V", "count", 3.05e-02, 2.92e-02},
+    {"lane [V,Drive] Dr", "off", 1.13e-02, 1.11e-02},
+    {"lane [V,Drive] Dr", "on", 1.13e-02, 1.12e-02},
+    {"lane [V,Drive] Dr", "off-on", 1.46e-02, 1.45e-02},
+    {"lane [V,Drive] Dr", "on-off", 1.46e-02, 1.45e-02},
+    {"lane [V,Drive] Dr", "delete", 2.37e-02, 2.35e-02},
+    {"lane [V,Drive] Dr", "same", 2.26e-02, 2.23e-02},
+    {"lane [V,Drive] Dr", "retype", 2.34e-02, 2.32e-02},
+    {"lane [V,Drive] Dr", "retype2", 2.34e-02, 2.32e-02},
+    {"lane [V,Drive] Dr", "retype3", 2.34e-02, 2.32e-02},
+    {"lane [V,Drive] Dr", "back", 2.34e-02, 2.32e-02},
+    {"lane [V,Drive] Dr", "reorder", 3.02e-02, 1.15e-01},
+    {"lane [V,Drive] Dr", "insert", 2.44e-02, 2.41e-02},
+    {"lane [V,Drive] Dr", "empty", 3.05e-02, 2.92e-02},
+    {"lane [V,Drive] Dr", "ch off", 3.77e-02, 3.86e-02},
+    {"lane [V,Drive] Dr", "ch on", 7.54e-02, 2.39e-01},
+    {"lane [V,Drive] Dr", "set", 2.34e-02, 2.35e-02},
+    {"lane [V,Drive] Dr", "count", 2.37e-02, 2.35e-02},
+    {"lane [V,Pump] Pu", "reorder", 8.39e-02, 1.00e-01},
+    {"lane [V,Pump] Pu", "ch on", 5.33e-03, 8.08e-02},
+    {"lane [V,Slicer] Sl", "reorder", 6.36e-02, 1.92e-01},
+    {"lane [V,Slicer] Sl", "ch on", 8.21e-03, 1.44e-01},
+    {"lane [V,Doubl] Do", "reorder", 1.80e-02, 8.79e-02},
+    {"lane [V,Doubl] Do", "ch on", 5.03e-03, 1.02e-01},
+    {"lane [V,Octav] Oc", "reorder", 1.87e-02, 9.11e-02},
+    {"lane [EQ,V] EQ", "retype", 3.59e-02, 3.60e-02},
+    {"lane [EQ,V] EQ", "retype2", 6.59e-02, 5.84e-02},
+    {"lane [EQ,V] EQ", "retype3", 5.11e-02, 4.98e-02},
+    {"lane [EQ,V] EQ", "back", 4.62e-02, 5.35e-02},
+    {"lane [EQ,V] EQ", "set", 4.74e-02, 4.81e-02},
+    {"lane [V,V] 2nd", "reorder", 2.64e-02, 7.39e-02},
+    {"lane [V,V] 2nd", "ch off", 1.82e-02, 1.87e-02},
+    {"lane [V,V] 2nd", "ch on", 2.64e-02, 7.41e-02},
+    {"lane V > track Dr", "off", 1.13e-02, 1.11e-02},
+    {"lane V > track Dr", "on", 1.13e-02, 1.12e-02},
+    {"lane V > track Dr", "off-on", 1.46e-02, 1.45e-02},
+    {"lane V > track Dr", "on-off", 1.46e-02, 1.45e-02},
+    {"lane V > track Dr", "delete", 2.37e-02, 2.35e-02},
+    {"lane V > track Dr", "same", 2.26e-02, 2.23e-02},
+    {"lane V > track Dr", "retype", 2.34e-02, 2.32e-02},
+    {"lane V > track Dr", "retype2", 2.34e-02, 2.32e-02},
+    {"lane V > track Dr", "retype3", 2.34e-02, 2.32e-02},
+    {"lane V > track Dr", "back", 2.34e-02, 2.32e-02},
+    {"lane V > track Dr", "insert", 2.44e-02, 2.41e-02},
+    {"lane V > track Dr", "empty", 2.37e-02, 2.35e-02},
+    {"lane V > track Dr", "ch off", 1.13e-02, 1.11e-02},
+    {"lane V > track Dr", "ch on", 1.13e-02, 1.12e-02},
+    {"lane V > track Dr", "set", 2.34e-02, 2.35e-02},
+    {"lane V > track Dr", "count", 2.37e-02, 2.35e-02},
+    {"lane V > all Dr", "off", 1.13e-02, 1.11e-02},
+    {"lane V > all Dr", "on", 1.13e-02, 1.12e-02},
+    {"lane V > all Dr", "off-on", 1.46e-02, 1.45e-02},
+    {"lane V > all Dr", "on-off", 1.46e-02, 1.45e-02},
+    {"lane V > all Dr", "delete", 2.37e-02, 2.35e-02},
+    {"lane V > all Dr", "same", 2.26e-02, 2.23e-02},
+    {"lane V > all Dr", "retype", 2.34e-02, 2.32e-02},
+    {"lane V > all Dr", "retype2", 2.34e-02, 2.32e-02},
+    {"lane V > all Dr", "retype3", 2.34e-02, 2.32e-02},
+    {"lane V > all Dr", "back", 2.34e-02, 2.32e-02},
+    {"lane V > all Dr", "insert", 2.44e-02, 2.41e-02},
+    {"lane V > all Dr", "empty", 2.37e-02, 2.35e-02},
+    {"lane V > all Dr", "ch off", 1.13e-02, 1.11e-02},
+    {"lane V > all Dr", "ch on", 1.13e-02, 1.12e-02},
+    {"lane V > all Dr", "set", 2.34e-02, 2.35e-02},
+    {"lane V > all Dr", "count", 2.37e-02, 2.35e-02},
+    {"lane V > output Dr", "off", 1.13e-02, 1.11e-02},
+    {"lane V > output Dr", "on", 1.13e-02, 1.12e-02},
+    {"lane V > output Dr", "off-on", 1.46e-02, 1.45e-02},
+    {"lane V > output Dr", "on-off", 1.46e-02, 1.45e-02},
+    {"lane V > output Dr", "delete", 2.37e-02, 2.35e-02},
+    {"lane V > output Dr", "same", 2.26e-02, 2.23e-02},
+    {"lane V > output Dr", "retype", 2.34e-02, 2.32e-02},
+    {"lane V > output Dr", "retype2", 2.34e-02, 2.32e-02},
+    {"lane V > output Dr", "retype3", 2.34e-02, 2.32e-02},
+    {"lane V > output Dr", "back", 2.34e-02, 2.32e-02},
+    {"lane V > output Dr", "insert", 2.44e-02, 2.41e-02},
+    {"lane V > output Dr", "empty", 2.37e-02, 2.35e-02},
+    {"lane V > output Dr", "ch off", 1.13e-02, 1.11e-02},
+    {"lane V > output Dr", "ch on", 1.13e-02, 1.12e-02},
+    {"lane V > output Dr", "set", 2.34e-02, 2.32e-02},
+    {"lane V > output Dr", "count", 2.37e-02, 2.35e-02},
+    {"printed, lane [V]", "off", 9.87e-03, 9.97e-03},
+    {"printed, lane [V]", "off-on", 9.87e-03, 8.07e-02},
+    {"printed, lane [V]", "ch off", 9.87e-03, 9.97e-03},
+    {"printed, lane [V,EQ] EQ", "off", 9.90e-03, 8.10e-02},
+    {"printed, lane [V,EQ] EQ", "off-on", 9.90e-03, 9.35e-02},
+    {"printed, lane [V,EQ] EQ", "ch off", 9.90e-03, 9.92e-03},
+    {"printed, track [V]", "off", 9.87e-03, 9.97e-03},
+    {"printed, track [V]", "off-on", 9.87e-03, 8.07e-02},
+    {"printed, track [V]", "ch off", 9.87e-03, 9.97e-03},
+    {"printed, track [V,EQ] EQ", "off", 9.90e-03, 8.10e-02},
+    {"printed, track [V,EQ] EQ", "off-on", 9.90e-03, 9.35e-02},
+    {"printed, track [V,EQ] EQ", "ch off", 9.90e-03, 9.92e-03},
+    {"image, Post [Dr]", "to clean", 1.01e-01, 1.05e-01},
+    {"image, Post [Dr]", "to image", 1.02e-01, 1.06e-01},
+    {"image, Post [Dr]", "away 20", 1.01e-01, 1.05e-01},
+    {"image, Post [Dr]", "away 60", 1.02e-01, 1.05e-01},
+    {"rendered lane [V,EQ] V", "set2", 1.44e-02, 1.44e-02},
+    {"rendered lane [V,EQ] V", "source", 6.96e-02, 9.00e-02},
+    {"rendered lane [V,EQ] EQ", "set2", 1.42e-02, 1.42e-02},
+    {"rendered lane [V,EQ] EQ", "source", 6.96e-02, 9.00e-02},
+    {"lane V > empty track, Drive", "first", 2.38e-02, 2.35e-02},
+    {"lane V > empty track, Distortion", "first", 1.75e-02, 1.75e-02},
+    {"lane V > empty track, Vinyl", "first", 2.37e-02, 1.07e-01},
+    {"lane V > empty all tracks, Drive", "first", 2.38e-02, 2.35e-02},
+    {"lane V > empty all tracks, Distortion", "first", 1.75e-02, 1.75e-02},
+    {"lane V > empty all tracks, Vinyl", "first", 2.37e-02, 1.07e-01},
+    {"lane V > empty output, Drive", "first", 2.38e-02, 2.35e-02},
+    {"lane V > empty output, Distortion", "first", 1.75e-02, 1.75e-02},
+    {"lane V > empty output, Vinyl", "first", 2.37e-02, 1.07e-01},
+    {"Drive after a Vinyl, 20 ms apart", "on-off-on", 1.52e-02, 1.50e-02},
+    {"Drive after a Vinyl, 60 ms apart", "on-off-on", 1.21e-02, 1.20e-02},
+    {"the Vinyl, 60 ms apart", "on-off-on", 5.82e-03, 8.08e-02},
+    {"bounced, rendered [EQ]", "set2", 1.42e-02, 1.42e-02},
+    {"lane [V]", "Drive 100 to 0 %", 1.16e-01, 3.49e-02},
+    {"lane [V]", "Drive 100 to 90 %", 2.10e-02, 6.66e-03},
+    {"lane [V]", "Drive 40 to 100 %", 4.13e-02, 6.11e-02},
+    {"lane [V]", "Freq 251 to 5000 Hz", 1.14e-01, 7.83e-02},
 };
 
 static double dce_bar(int edit) {
@@ -768,6 +902,25 @@ static void dce_check(const char* name, const char* edit, double got,
   }
   if (got > bar) printf("  %s, %s: %.2e over %.2e\n", name, edit, got, bar);
   CHECK(got <= bar);
+}
+
+static const char* dce_kind(int32_t type) {
+  switch (type) {
+    case LE_FX_DRIVE: return "Drive";
+    case LE_FX_TREMOLO: return "Tremolo";
+    case LE_FX_OCTAVER: return "Octaver";
+    case LE_FX_REVERB: return "Reverb";
+    case LE_FX_EQ: return "EQ";
+    case LE_FX_COMPRESSOR: return "Compressor";
+    case LE_FX_HP_GATE: return "HP/Gate";
+    case LE_FX_DOUBLER: return "Doubler";
+    case LE_FX_OVERDRIVE: return "Overdrive";
+    case LE_FX_DISTORTION: return "Distortion";
+    case LE_FX_VINYL: return "Vinyl";
+    case LE_FX_PUMPER: return "Pumper";
+    case LE_FX_AMP_CAB: return "Amp";
+    default: return "?";
+  }
 }
 
 /* [got] = the worst of [call] over dce_timings, [phase] each in turn. */
@@ -877,6 +1030,7 @@ static void test_dc_edits_rendered(void) {
  * the bar of an edit that inserts. */
 static void test_dc_edits_first_effect(void) {
   printf("test_dc_edits_first_effect\n");
+  static const char* const at[] = {"track", "all tracks", "output"};
   static const int owners[] = {LE_FX_OWNER_TRACK, LE_FX_OWNER_ALL_TRACKS,
                                LE_FX_OWNER_OUTPUT};
   static const int32_t kinds[] = {
@@ -886,7 +1040,8 @@ static void test_dc_edits_first_effect(void) {
   for (size_t o = 0; o < 3; ++o) {
     for (size_t k = 0; k < sizeof(kinds) / sizeof(kinds[0]); ++k) {
       char name[64];
-      snprintf(name, sizeof(name), "owner %d, kind %d", owners[o], kinds[k]);
+      snprintf(name, sizeof(name), "lane V > empty %s, %s", at[o],
+               dce_kind(kinds[k]));
       DCE_WORST(got, dce_first_run(owners[o], kinds[k], phase));
       dce_check(name, "first", got, DCE_DROP);
     }
@@ -905,8 +1060,8 @@ static void test_dc_edits_third_switch(void) {
       if (kinds[k] == LE_FX_NONE) {
         snprintf(name, sizeof(name), "the Vinyl, %d ms apart", gap / 48);
       } else {
-        snprintf(name, sizeof(name), "kind %d after a Vinyl, %d ms apart",
-                 kinds[k], gap / 48);
+        snprintf(name, sizeof(name), "%s after a Vinyl, %d ms apart",
+                 dce_kind(kinds[k]), gap / 48);
       }
       DCE_WORST(got, dce_third_run(kinds[k], gap, phase));
       dce_check(name, "on-off-on", got,
@@ -924,7 +1079,7 @@ static void test_dc_edits_bounced(void) {
                                   LE_FX_DRIVE};
   for (int k = 0; k < 4; ++k) {
     char name[64];
-    snprintf(name, sizeof(name), "bounced, kind %d", kinds[k]);
+    snprintf(name, sizeof(name), "bounced, %s", dce_kind(kinds[k]));
     DCE_WORST(in, dce_bounced_run(kinds[k], 0, 0, phase));
     dce_check(name, "first", in, DCE_DROP);
     DCE_WORST(off, dce_bounced_run(kinds[k], 1, 0, phase));
@@ -932,8 +1087,8 @@ static void test_dc_edits_bounced(void) {
     dce_check(name, "off", off,
               kinds[k] == LE_FX_DRIVE ? DCE_DROP : DCE_SWITCH);
     if (kinds[k] == LE_FX_DRIVE) continue;
-    const double printed = dce_bounced_run(
-        kinds[k], 1, LE_CACHE_DEFAULT_CAP_BYTES, dce_timings[0]);
+    DCE_WORST(printed, dce_bounced_run(kinds[k], 1, LE_CACHE_DEFAULT_CAP_BYTES,
+                                       phase));
     dce_check(name, "off, printed", printed, DCE_SWITCH);
   }
   static float take[DCE_LOOP];
