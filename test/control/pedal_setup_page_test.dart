@@ -463,6 +463,40 @@ void main() {
       );
     });
 
+    testWidgets('a While held note refuses a Hold beside it, and says why', (
+      tester,
+    ) async {
+      await pump(tester);
+      await control.setPedalSetup(
+        const PedalSetup().withCustom(
+          PedalButton.track1,
+          bank: 0,
+          pair: const ControlGesturePair(
+            press: InstrumentNoteAction(
+              instrument: 'a',
+              notes: [60],
+              hold: InstrumentHold.held,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await openCustom(tester);
+      await choose(
+        tester,
+        field: hold,
+        group: 'transport',
+        choice: 'command:stop',
+      );
+      expect(
+        find.text('Track 1: While held needs Hold set to None.'),
+        findsOneWidget,
+      );
+      expect(tester.widget<LoopOutlinedButton>(find.byKey(save)).onTap, isNull);
+      await choose(tester, field: hold, group: 'functions', choice: 'none');
+      expect(find.textContaining('While held needs'), findsNothing);
+    });
+
     testWidgets('assigns a press from the shared catalogue', (tester) async {
       await pump(tester);
       await openCustom(tester);

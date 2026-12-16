@@ -64,18 +64,18 @@ struct Rgb { uint8_t r, g, b; };
 // pedal_link.h). 2.7: reads the light sensor on J22 and reports it
 // (AMBIENT), and shows the pills and the ring at the app's LED_LEVEL (#1564;
 // still protocol 12). 2.8: the pills have no current limit, so a press no
-// longer dims the others (#1957; still protocol 12).
+// longer dims the others (#1957; still protocol 12). 2.9: MODE reads GP5
+// again, where the built v3 board wires SW_MODE.
 static const uint8_t FW_MAJOR = 2;
-static const uint8_t FW_MINOR = 8;
+static const uint8_t FW_MINOR = 9;
 
-// ---- pin map (console_board.py GPIO table) ---------------------------------
+// ---- pin map (built v3 console board) ---------------------------------------
 static const uint8_t PIN_LINK_TX = 16, PIN_LINK_RX = 17;
 static const uint8_t PIN_PD_SDA = 0, PIN_PD_SCL = 1;
-// MODE (PEDAL_BTN_MODE) reads GP12, not GP5: GP5 died on the owner's unit
-// (it sits near 0 V with the pull-up on; reworked with a jumper from SW_MODE
-// to GP12), and the board design moves SW_MODE to GP12 as well (#1388). GP5
-// stays unconfigured.
-static const uint8_t FSW_PIN[PEDAL_BTN_COUNT] = {2, 3, 4, 12, 6, 7, 8, 9, 10, 11};
+// REC/PLAY, STOP, UNDO, MODE, TRACK1-4, CLEAR, BANK. MODE is GP5, Pico pin 7,
+// where the built v3 board wires SW_MODE. Firmware 2.4 read it on GP12 after
+// one Pico's GP5 died (#1388); 2.9 reads GP5 again.
+static const uint8_t FSW_PIN[PEDAL_BTN_COUNT] = {2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
 // The ring carrier's UART (J6 pins 3/4). R11/R12 pull both lines up to the
 // Pico's own 3V3, so the link idles high while the Pi is off.
 static const uint8_t PIN_RING_TX = 13, PIN_RING_RX = 14;

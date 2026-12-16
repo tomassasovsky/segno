@@ -644,7 +644,11 @@ extension MidiControlEditing on ControlCubit {
               final channels = List<int>.unmodifiable(
                 _channelsForAction(action),
               );
-              final applied = await _runAction(action, channels);
+              final applied = await _runAction(
+                action,
+                channels,
+                control: proposal.mappingId,
+              );
               if (session != _looper.sessionRevision || isClosed) return;
               if (applied) {
                 feedbackActions.add(ExternalActionResult(action, channels));
@@ -654,10 +658,16 @@ extension MidiControlEditing on ControlCubit {
                 }
               }
             case MidiActionEnd():
-              // Supported catalogue actions are immediate. Still retire their
-              // exact accepted identity here; unavailable future held actions
-              // cannot enter the catalogue through an opaque key.
-              _midiActions.remove(row);
+              // Only a While held instrument action has anything to end; every
+              // other one was done when it ran.
+              if (_midiActions.remove(row)?.action case final action?) {
+                _letGoInstruments(
+                  (hold) =>
+                      hold.control == proposal.mappingId &&
+                      hold.action == action &&
+                      soundsWhileHeld(action),
+                );
+              }
               accepted.add(op.controlIndex);
             case MidiParameterWrite() || MidiParameterEnd():
               final ending =

@@ -88,16 +88,11 @@ class RecordSettings implements RecordLengthControl {
   }
 
   void _onLooperState(LooperState looper) {
-    _emit(
-      state.copyWith(
-        recDub: looper.transport.recDub,
-        defaultMultiple: looper.transport.defaultMultiple,
-      ),
-    );
+    _emit(state.copyWith(recDub: looper.transport.recDub));
     _sync();
   }
 
-  /// Restores the stored length and the rec/dub and loop-length options.
+  /// Restores the stored length and the rec/dub option.
   Future<void> load() => _loadFuture ??= Future.wait([
     _otherLoad ??= _restoreOther(),
     owner.load(),
@@ -107,7 +102,6 @@ class RecordSettings implements RecordLengthControl {
     final session = _repository.sessionRevision;
     final revision = _userEditRevision;
     final recDub = await _settings.loadRecDub();
-    final multiple = await _settings.loadDefaultMultiple();
     if (_states.isClosed) return;
     if (session != _repository.sessionRevision ||
         revision != _userEditRevision) {
@@ -115,9 +109,6 @@ class RecordSettings implements RecordLengthControl {
     }
     if (_repository.setRecDub(enabled: recDub).isOk) {
       _emit(state.copyWith(recDub: recDub));
-    }
-    if (_repository.setDefaultMultiple(multiple: multiple).isOk) {
-      _emit(state.copyWith(defaultMultiple: multiple));
     }
   }
 
@@ -260,15 +251,5 @@ class RecordSettings implements RecordLengthControl {
     _emit(state.copyWith(recDub: value));
 
     await _settings.saveRecDub(value: value);
-  }
-
-  /// Sets and persists the global default loop length, applying it now.
-  Future<void> setDefaultMultiple(int multiple) async {
-    final clamped = multiple < 0 ? 0 : multiple;
-    _userEditRevision++;
-    if (!_repository.setDefaultMultiple(multiple: clamped).isOk) return;
-    _emit(state.copyWith(defaultMultiple: clamped));
-
-    await _settings.saveDefaultMultiple(clamped);
   }
 }

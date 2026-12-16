@@ -107,6 +107,27 @@ void main() {
     );
   });
 
+  test('an instrument is never tunable: the list keeps the device channels '
+      'and a stored instrument source falls back (#1197)', () {
+    const keys = LiveSource.instrument(
+      slot: 0,
+      instrument: 'keys',
+      name: 'Electric keys',
+    );
+    const looper = LooperState(
+      status: EngineStatus(inputChannels: 2),
+      liveSources: [LiveSource.device(0), LiveSource.device(1), keys],
+    );
+    expect(tunableInputs(looper), tunableInputs(rig(2)));
+    final p = project(
+      looper,
+      preferences: TunerPreferences(input: keys.source),
+    );
+    expect(p.inputs, [0, 1]);
+    expect(p.source, 0);
+    expect(trackInputs(p), [0, 1, null, null]);
+  });
+
   test('muting a paired input mutes both members; unmuting mutes none', () {
     final paired = rig(4, setup: InputSetup(pairs: const {2: 0}));
     final p = project(paired, preferences: const TunerPreferences(input: 3));

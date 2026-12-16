@@ -38,6 +38,8 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
+| SEG-194 | Tapping the stage footer's tempo opens a panel above the footer (tempo, Tap tempo, Count-in, Hear click); the footer names the count-in and click; the Penpot frames are written (page 25) and the snapshot is segno-design PR #43 | in-review | needs-merge | `feat/stage-tempo-panel` |
+| SEG-85 | The Vocal Tuner Rack's Harmonizer: its rack controls (part 2) and the chords Auto sings on, from an input or MIDI (part 3, closes the issue), in review | in-review | needs-merge | `feat/fx-harmonizer-looperx-match-p3` |
 | SEG-121 | The Guitar, Drum and Dub delays match the Looper X (one delay, three racks' settings) | in-review | needs-merge | `feat/fx-delay-looperx-match` |
 | SEG-131 | The Dub Rack's Dub-Verb and Amb-Verb match the Looper X: the Room reverb's kernel at the rack's settings, -134.7 and -129.9 dB mean on the captures | in-review | needs-merge | `feat/fx-dub-verbs-looperx-match` |
 | SEG-122 | The Reverb and Spring match the Looper X: -130.5 dB mean on the 104 reverb captures, -103.2 dB on the 12 spring captures | in-review | needs-merge | `feat/fx-reverb-looperx-match` |
@@ -51,7 +53,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-50 | Replay audio-history changes in performance stems | build | needs-merge | `claude/stem-history-replay-1143` |
 | SEG-53 | Appliance USB storage service | build | needs-merge | `claude/usb-storage-1177-*` |
 | SEG-56 | Pitch and time DSP core | build | needs-merge | `claude/pitch-time-1179-*` |
-| SEG-57 | Instruments | plan | needs-merge | `claude/instruments-1197-*` |
+| SEG-57 | Instruments: every part of the build is on master, Part 8's pedal and MIDI targets included. Left, on the hardware: the Pi 5 bench gate from Part 1, Part 7b's appliance check, and Part 8's assignments on the pedals | build | needs-hardware | none |
 | SEG-58, SEG-47 | Recording to USB and long recordings: Parts 1-5 and 11 on master; durability and bounded recovery (Part 8's finalize and recovery, fixes #1078) in build | build | needs-merge | `claude/recording-durability-1198-p*` |
 | SEG-60 | Backing player | plan | needs-merge | `claude/backing-1200-*` |
 | SEG-64 | Shared render recipe, Bounce, Save selected | plan | needs-merge | `claude/render-1202-*` |
@@ -65,7 +67,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-48 | Effects budget from the app's measured headroom: 10-minute untraced in-app ladder at 48 kHz / 32 (build 279); track job 200 → 300 ns, chains on the callback charged 2.5× (`kFxSerialFactor`); 4 inputs + 7 tracks or + 1 output rack fit | in-review | agent-merges | `claude/fx-headroom-1724-p3` |
 | SEG-22 | Effects on more than one core: plan merged (#1517); part 1 merged (#1521); effects that do not fit switch off at record and when the rig comes up (owner's R1, R2) in review; part 2 (track and lane chains) is #1729 | build | needs-plan-approval | `claude/fx-multicore-1515-p1b` |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
-| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). Next: P5, the devices' sounds in the instrument library and in sessions, and P6, the Ableton library section and the Drift editor (Penpot first); then Live's other instruments and the effects | build | needs-merge | none |
+| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). `feat/ableton-device-presets-playable`: presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's; only Drift has an editor. Next: editors for the other six, then Live's other instruments and the effects | build | needs-merge | none |
 | SEG-195, SEG-158 | Loop mode: a blocked card is drawn as blocked and opens a panel that names the cause and offers the one action that clears it; the Penpot frames are written and the snapshot is tomassasovsky/segno-design#42 | in-review | needs-merge | `feat/blocked-loop-mode-panel` |
 
 ---
@@ -117,6 +119,203 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 ---
 
+## December 2026 Multi tracks are one loop long; Sync rounds down
+
+SEG-200, in five parts (plan:
+`docs/plan/2026-12-12-fix-seg200-multi-length-sync-rounding-plan.md`). The
+rules follow the Looper X.
+
+- #2075 is reverted; this is a new implementation of the same request.
+- **Multi**: every track is one master loop long, always. A later take
+  finishes by itself after one loop and continues into overdub
+  (`le_effective_multiple` returns 1). While another track holds content, Multi refuses a Double or Half of a
+  take and a bounce into a longer track, and the mode gate refuses a rig
+  with a longer track.
+- **Sync and Band**: a later take snaps to ½, 1, 2 or 4 primary loops. It
+  rounds down unless it reached 7/8 of the next length: 2× needs 1.75 loops,
+  1× needs 0.875, 4× needs 3.5 (`le_sync_ratio_pow`). Anything shorter than
+  7/8 of a loop is ½. The ¼ division is gone. Before, a take snapped to the
+  nearest power of two. With a primary, a take started by sound mid-loop takes
+  the length it was played for, and what it wrote past that length moves to
+  the loop's start in bounded pieces per block. An Auto take ends by itself
+  at four loops.
+- One predicate, `le_mode_span_fits`, decides all of this: the gate, length
+  edits, bounces and, new here, the session commit. A saved session that
+  breaks its mode's lengths (a Multi ×2 track, a Sync ¼ or ×3 track) no
+  longer opens; there is no migration. The app says the session's track
+  lengths do not fit its looper mode.
+- Engine and Dart tests that built Multi rigs with longer tracks now build
+  them in Sync (×2, ×4) or Free (other spans); quarter divisions became
+  halves.
+- **No per-track multiple.** Later tracks is gone from the Recording tab,
+  settings, the session format (an older manifest's `defaultMultiple` is
+  ignored, with no format bump), the repositories and the engine
+  (`le_engine_set_track_multiple`, `le_engine_set_default_multiple`). A
+  later take records one loop in Multi and Auto in every other mode.
+- Part 2 (#2078) fixes the DAW export of a Sync take armed at a loop top.
+
+## December 2026 Console firmware reads MODE on GP5 again (firmware 2.9)
+
+- The built v3 console board wires SW_MODE to GP5 (Pico pin 7). Firmware 2.4
+  read it on GP12 (#1388) after GP5 died on one Pico 2, with a jumper from
+  socket pin 7 to pin 16. Firmware 2.9 reads GP5 again, for a healthy Pico
+  on that board with the jumper removed and pin 7 restored.
+- segno-hardware's console v3.2 still routes SW_MODE to GP12. That revision
+  was never ordered. Its floorplan keeps GP12: J13 is the rightmost
+  footswitch header, GP5 is left off the board (a track from pad 7 to J22
+  does not fit), and the footswitch clamps from #1391 sit on that placement.
+  Ordering a v3.2 board needs firmware that reads GP12.
+
+## December 2026 Tempo, count-in and click in a panel above the stage footer (SEG-194)
+
+- Tapping the tempo in the stage footer opens `StageTempoPanel`
+  (`lib/looper/view/stage_tempo_panel.dart`) over the stage, above the
+  footer. No route is pushed: the footer's tempo block shows it through an
+  `OverlayPortal`, so it leaves with the stage when a foot mode takes the
+  screen. Done, a tap outside it and Escape close it. While it is open the
+  stage's keyboard shortcuts do not run (C, Space, M, the digits): the
+  panel's layer keeps the keys, with the app's default shortcuts for Tab,
+  the arrows, Enter and Space.
+- The panel has the tempo with minus and plus (1 BPM a press, repeating
+  while held, 30 to 300, starting from 120 with no tempo), Tap tempo,
+  Count-in (Off, 1, 2, 4 bars), Hear click (the Tempo & click tab's four
+  names) and All loop settings, which opens Loop settings at Tempo & click.
+- Every control calls what the Tempo & click tab calls on `TempoCubit`
+  (`setTempo`, `tapTempo`, `setCountInBars`, `setClickMode`). No cubit was
+  added. A tempo change acts at once, also while loops play.
+- A tempo that cannot change is dimmed with the reason under it, and a
+  press does nothing. The rule is `tempoLocked` in
+  `lib/looper/model/tempo_lock.dart`, shared with the readout's commands:
+  an external clock, loops with no bar grid, no track following the tempo,
+  or a take armed or recording. Count-in and Hear click keep the tab's own
+  locks and reasons.
+- The footer reads `84.0 BPM  4/4  ·  Count-in 1 bar  ·  Click: Recording`.
+  The tempo's slot is two of the footer's five shares, so the clock sits on
+  the stage's centre line. The count-in and click are at 20 px so the
+  longest pair in Spanish shows in full at 1920 px; a narrower window
+  shortens them with an ellipsis.
+- A running count-in counts down in the top bar in place of the session
+  name (`Count-in 4`, in the record colour). It also shows over a standing
+  must-act message for its beats (`NoticeBarMessage.fallbackOverMustAct`);
+  a passing message takes the line for its time. The footer's signature no
+  longer turns into the count.
+- Screenshots: `tracks_tempo_panel_{open,locked,sound,spanish}.png`,
+  `tracks_count_in.png` and `notice_must_act_count_in.png`.
+- Design: Penpot page 25 (Main views) has a Tempo panel tile, a Count-in
+  tile and a `c/` note in a new row, and the Track frame's footer as built.
+  The other tiles there still draw the earlier footer. Snapshot:
+  tomassasovsky/segno-design#43.
+
+## December 2026 The Vocal Tuner Rack's Harmonizer (SEG-85)
+
+- `LE_FX_HARMONIZER` (35, `core/engine_fx_lx_harmonizer.c`) sings one or two
+  voices with the input: in a key and scale (Scale), or on a chord (Auto).
+  The pedal passed its input until now; 21 of the rack's 25 factory presets
+  switch it on, and each loads its stored values.
+- It follows the sung note, which the Looper X does not: there the pitch
+  detector stops hearing new input shortly after the effect loads. With the
+  detector held the same way the kernel gives the reference model's output
+  bit for bit. With it listening it gives the model's with one rule added:
+  a leap to the same note in another octave moves the voices too
+  (`test_engine_harmonizer.h`, every frame at 48 kHz, both ways).
+- Auto sings on a chord heard in one of the first four device inputs (after
+  its trim, before any effect) or read from the notes held on MIDI, on any
+  port and channel (`core/engine_fx_lx_chord.c`). Both name the reference
+  model's chords, in the same blocks at 48 kHz (`test_engine_chords.h`). They
+  start on A major and keep the last chord through silence and once the notes
+  are let go, as on the Looper X, which ignores the sustain pedal too.
+- MIDI notes are tracked per port, not per channel: the same note held on two
+  channels of one port is let go by either. A new sample rate or longest loop
+  puts Auto back on A major and forgets the notes held.
+- The input detector runs on a thread of its own (`core/engine_chords.c`) and
+  only for inputs a Harmonizer in Auto asks for. The chords travel with the
+  chains' musical time (`le_fx_tempo`), and a capture logs them
+  (`LE_PLOG_FX_CHORDS`, events.log 19), so its stems sing on the live ones. A
+  bounce sings on the chord of the moment it starts.
+- The exported Segno Harmonizer plugin hears no chords: its Auto stays on
+  A major.
+- `Tightness` changes nothing in the reference model's sound, so it is kept
+  with the entry, unmapped.
+- A voice's stored pitch is a position in the list of the mode it was saved
+  in (14 in Scale, 7 in Auto), so it feeds two parameters and the mode picks
+  one. `LE_FX_CURVE_CUBE_DB` is the Lead and Harm Vol's law, 2 v^3 in dB.
+- It adds 815 frames at 48 kHz (748 at 44.1, 1631 at 96 kHz), plays live and
+  never sleeps. Its CPU charge is estimated from a Mac's readings until the
+  console measures it (`bench_fx_cpu --kind harmonizer`).
+- The rack editor lists the controls the mode reads, the voices before the
+  levels and the equalizer (`fxEditorControls`, part 2). A pedal or MIDI
+  control keeps any of them while the mode hides it. The pedal's four knobs
+  are the levels, which count in both modes.
+- In Auto the editor lists Chords from (Input 1 to 4, MIDI) under Mode.
+
+## December 2026 The Vocal Rack's Pitch Shift matches the Looper X (SEG-208)
+
+- `LE_FX_VOCAL_PITCH` (34, `core/engine_fx_lx_vocal_pitch.c`) is a kind of
+  its own, in place of the octaver: one read head moving along 40 ms of sound
+  at the shift's rate, splicing a whole number of tracked periods away. A
+  change of the shift's direction passes through the dry sound.
+- The period tracker flushes denormals to zero in code, not by the FPU's
+  mode: a crossing that small in silence would set another period.
+- 0 frames differ from the reference model at 48 kHz on the twelve captures'
+  inputs, and 0 from nine of the captures themselves, replayed with the pass
+  before them; the other three start from a head position that replay does
+  not reach. The octaver scored -0.2 to -0.8 dB, and
+  -34.9 at unison.
+- It adds 1536 frames at 48 kHz at unison (32 ms, the Looper X's own delay),
+  always plays live and never sleeps.
+- A knob turned back through unison within 50 ms moves the head off the line,
+  where the Looper X reads outside its buffer; here the read wraps inside it.
+  A turn back below unison can also end with no room left to crossfade, and
+  the Looper X then puts out one frame up to about 60 dB too loud. This plays
+  that frame from the old head alone, a deliberate departure.
+- The octaver's phase vocoder and PSOLA stay: the plain Octaver, which can be
+  added on its own, is their only user. A Vocal Rack saved on the octaver
+  keeps it.
+- The CPU budget charges the Wah's figure until the console measures it.
+
+## December 2026 Ed's Rack's Dual Octaver matches the Looper X (SEG-207)
+
+- `LE_FX_DUAL_OCTAVER` (28) runs a kernel of its own,
+  `core/engine_fx_lx_octaver.c`, in place of the octaver's phase vocoder and
+  its low band: two of the Whammy's octave voices a side on one line
+  (`core/engine_fx_lx_octave.c`). The levels and the mix glide over 125 ms;
+  High Mode switches at once.
+- 0 frames differ from the reference model at 48 kHz on the fourteen
+  captures' inputs, and 0 from the captures themselves on the seven whose
+  start state a silent lead-in reaches. The vocoder scored 0.0 to -1.9 dB.
+- Latency 404 frames at 48 kHz (371 at 44.1, 806 at 96), from 1216. It
+  always plays live, never sleeps and starts afresh when switched on.
+- Switched on, the octave voices' kinds (the Whammy, the Studio Pitch Shift
+  and this one) now pass the dry input for twice their latency: shifting
+  down, they fell silent for about 3 ms at 48 kHz before.
+- The down voices hold 82 Hz and up within 0.5 dB at 44.1, 48 and 96 kHz
+  (SEG-12), and -100 dB of noise no longer moves the two voices' level
+  (SEG-86). Below about 60 Hz the Looper X shifts nothing, nor does this.
+- The vocoder's second voice and low band are gone. The vocoder and PSOLA
+  stay for the plain Octaver.
+- The CPU budget still charges the earlier kernel's figures; on an M4 Pro the
+  new one costs under half of them, and the console has not measured it.
+
+## December 2026 The Studio Rack's Pitch Shift matches the Looper X (SEG-135)
+
+- `LE_FX_STUDIO_PITCH` (33, `core/engine_fx_lx_pitch.c`) is a kind of its
+  own, in place of the octaver's phase vocoder: the Whammy's octave voice a
+  side, the shift over -12 to +12 semitones in the Looper X's 0.1 semitone
+  steps, gliding to a new setting over 125 ms, and an equal-power mix that
+  lands at once. The voice moved out of the Whammy's file into
+  `core/engine_fx_lx_octave.c`, which both link.
+- The Vocal Rack's Pitch Shift is another shifter (SEG-208). A chain
+  saved with the Studio Rack's pedal on the octaver keeps the octaver.
+- 0 frames differ from the reference model at 48 kHz on the twelve captures'
+  inputs, and 0 from the captures themselves on the eight whose start state a
+  silent lead-in reaches. The octaver scored -0.2 to -0.5 dB.
+- The right side reads at the left side's delays, as on the Looper X, in the
+  Whammy too: both spliced each side on its own before, which differs only
+  when the sides do. 0 frames differ on either side at 44.1, 48 and 96 kHz.
+- It adds the Whammy's latency (404 frames at 48 kHz), always plays live and
+  never sleeps, as the Whammy does. The CPU budget charges it the Whammy's
+  figures, which over-charge both until the console measures them.
+
 ## December 2026 The Dub Rack's Dub-Verb and Amb-Verb match the Looper X (SEG-131)
 
 - `LE_FX_DUB_VERB` and `LE_FX_AMB_VERB` run the Room reverb's kernel
@@ -162,6 +361,27 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   (3) and -98.4 on the Lo-Fi Distort (12); the fitted models left about
   -20. Like the Looper X they alias (the effects matrix lists them as
   known).
+
+## December 2026 Presets of six more Live devices play in the app (SEG-109)
+
+- An instrument plays presets of Operator, Meld, Analog, Electric, Tension
+  and Collision as it does Drift's: they are listed, heard, added and kept in
+  sessions. The engine already had the devices; the app read only Drift's.
+- `AbletonPresetReader` reads parameters that sit inside other elements
+  and names them by their path. Each device has a `DeviceSchema` that lists
+  the engine's parameters in order, and `AbletonDeviceTable.ofSchema` takes
+  the engine's ranges from it. A sound leaves out the amounts that are zero
+  in Meld's matrix and Operator's drawn harmonics.
+- `packages/segno_engine/src/test/device_ranges.txt` lists the range of
+  every parameter. The native test checks the engine's clamps against it, and
+  `ableton_device_tables_test.dart` checks the schemas.
+- Operator clamped two parameters below what Live stores: an oscillator's
+  fixed frequency stopped at 1000 Hz (now 2000) and the volume at 1.995 (now
+  1.99526238).
+- A preset that uses Operator's older filters is listed and does not play:
+  Segno has only the newer ones.
+- The library shows each device by the name Live shows. Only Drift has an
+  editor: the card of any other device shows its name in place of Edit sound.
 
 ## December 2026 The devices' own math functions (SEG-109 P13)
 
@@ -1615,8 +1835,8 @@ a take's chains, where it used to hold each effect as it stood at arm.
   compensates no effect's latency: a kind that delays its output plays
   late by it while on and on time while off. The Octaver, Dual octaver,
   Whammy and Smart Tune delay theirs by 1188 to 2568 frames from 44.1 to
-  96 kHz (about 25 ms); the Amp, Overdrive, Distortion, Vinyl, LPF and
-  Degrade by 2 to 27 frames at some rates (the null test prints each). Unreported, Live plays each lane exactly as the console
+  96 kHz (about 25 ms); the Distortion, Vinyl and Degrade by 2 to
+  7 frames at some rates (the null test prints each). Unreported, Live plays each lane exactly as the console
   did in both states, and a render nulls against "as heard" at offset 0
   for every chain. A plugin added by hand in Live behaves the same: the
   octaver family sounds about 25 ms late while on, uncompensated. The

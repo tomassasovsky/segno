@@ -49,6 +49,13 @@ class MonitorState extends Equatable {
     sessionTransitionActive: sessionTransitionActive,
   );
 
+  /// Returns a copy with no entry for [input].
+  MonitorState withoutInput(int input) => MonitorState(
+    inputs: {...inputs}..remove(input),
+    restoreFailed: restoreFailed,
+    sessionTransitionActive: sessionTransitionActive,
+  );
+
   @override
   List<Object?> get props => [inputs, restoreFailed, sessionTransitionActive];
 }
@@ -206,12 +213,12 @@ class MonitorCubit({
   }
 
   Future<void> _restore(bool Function() stillOwned) async {
-    // Scan every hardware input ([kMaxChannels]). The monitor path also
-    // covers instrument sources (#1197), whose saved state belongs to the
-    // instrument (a later part); only inputs with saved state populate the
-    // map.
+    // Scan every source ([kMaxSources]): the hardware inputs and the
+    // instrument slots (#1197), whose Hear live, level, outputs, mute and
+    // effects are kept by source like a jack's. Only sources with saved state
+    // populate the map.
     final loaded = await Future.wait([
-      for (var input = 0; input < kMaxChannels; input++) _restoreInput(input),
+      for (var input = 0; input < kMaxSources; input++) _restoreInput(input),
     ]);
     if (!stillOwned()) return;
     final restored = <int, InputMonitor>{};
@@ -349,6 +356,16 @@ class MonitorCubit({
     // repository really is the authority this treats it as.
     if (!_restored) {
       _heldReads.add(input);
+      return;
+    }
+    // A removed instrument's monitor is forgotten, not switched off
+    // (`retireSourceMonitor`, #1197 D7): its saved record is cleared by the
+    // instruments' owner, and saving it here as disabled would bring the
+    // record back for the next instrument to take that slot.
+    if (input >= kInstrumentSourceBase && !_repository.hasMonitor(input)) {
+      if (!state.hasInput(input)) return;
+      _cancelEditorTimers(input);
+      emit(state.withoutInput(input));
       return;
     }
     final current = state.forInput(input);

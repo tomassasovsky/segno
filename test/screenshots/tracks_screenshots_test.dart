@@ -28,6 +28,7 @@ import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/looper.dart';
+import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/shortcuts_help_sheet.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/performance.dart';
@@ -87,6 +88,8 @@ class _MockAudioSetupCubit extends MockCubit<AudioSetupState>
 
 class _MockTunerCubit extends MockCubit<TunerState> implements TunerCubit;
 
+class _MockTempoCubit extends MockCubit<TempoState> implements TempoCubit;
+
 class _MockInputsCubit extends MockCubit<InputsState> implements InputsCubit;
 
 /// Manual generator for the console main-window decal (the artwork on the 16"
@@ -130,11 +133,22 @@ void main() {
   var tunerReading = const TunerState();
   Map<int, String>? inputNames;
 
+  // The count-in and click the footer names and the tempo panel selects
+  // (SEG-194); reset for every test in setUp.
+  const loadedTempo = TempoState(
+    countInBars: 1,
+    recordStartReady: true,
+    clickMode: ClickMode.rec,
+    clickModeReady: true,
+  );
+  var tempoState = loadedTempo;
+
   setUp(() {
     notices = NoticesCubit();
     addTearDown(notices.close);
     tunerReading = const TunerState();
     inputNames = null;
+    tempoState = loadedTempo;
     settings = SettingsRepository(store: FakeKeyValueStore());
     bloc = _MockLooperBloc();
     // Nothing lost by default; the device-lost scene below re-stubs audio.
@@ -289,6 +303,12 @@ void main() {
       const Stream<TunerState>.empty(),
       initialState: tunerReading,
     );
+    final tempo = _MockTempoCubit();
+    whenListen(
+      tempo,
+      const Stream<TempoState>.empty(),
+      initialState: tempoState,
+    );
     final names = inputNames;
     final namedInputs = names == null ? null : _MockInputsCubit();
     if (namedInputs != null) {
@@ -363,6 +383,7 @@ void main() {
                       InputsCubit(settings: settings, repository: repository),
                 ),
               BlocProvider<TunerCubit>.value(value: tuner),
+              BlocProvider<TempoCubit>.value(value: tempo),
               BlocProvider<MonitorCubit>(
                 create: (_) => MonitorCubit(
                   fxPersistence: fxPersistence,
@@ -1385,6 +1406,107 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  // SEG-194: the tempo panel above the footer (STAGE / Tempo panel), with
+  // the footer naming the count-in and the click beside the tempo.
+  for (final scene in const ['open', 'locked', 'sound', 'spanish']) {
+    testWidgets('the tempo panel: $scene', (tester) async {
+      seed(
+        LooperState(
+          status: const EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 2,
+            outputChannels: 2,
+          ),
+          transport: const TransportState(
+            tempoBpm: 84,
+            tempoSource: TempoSource.manual,
+          ),
+          // Locked: loops recorded with no tempo have no bar grid to retime.
+          tempoFollow: scene == 'locked'
+              ? TempoFollowState.noGrid
+              : TempoFollowState.free,
+          tracks: [
+            if (scene == 'locked')
+              const Track(state: TrackState.playing, lengthFrames: 96000)
+            else
+              const Track(),
+            const Track(channel: 1),
+            const Track(channel: 2),
+            const Track(channel: 3),
+          ],
+        ),
+      );
+      if (scene == 'sound') {
+        tempoState = const TempoState(
+          soundStart: true,
+          recordStartReady: true,
+          clickMode: ClickMode.playRec,
+          clickModeReady: true,
+        );
+      }
+      if (scene == 'spanish') {
+        // The longest pair the footer names.
+        tempoState = const TempoState(
+          countInBars: 4,
+          recordStartReady: true,
+          clickMode: ClickMode.playRec,
+          clickModeReady: true,
+        );
+      }
+      await pump(
+        tester,
+        locale: scene == 'spanish' ? const Locale('es') : null,
+      );
+      await tester.tap(find.byKey(const Key('stage_footer_bpm')));
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const Key('stage_tempo_panel')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/tracks_tempo_panel_$scene.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
+  // SEG-194: a running count-in counts down in the top bar, in place of the
+  // session name (STAGE / Count-in).
+  testWidgets('a count-in in the top bar', (tester) async {
+    seed(
+      const LooperState(
+        status: EngineStatus(
+          isConnected: true,
+          devicePresent: true,
+          deviceName: 'Segno',
+          sampleRate: 48000,
+          inputChannels: 2,
+          outputChannels: 2,
+        ),
+        transport: TransportState(
+          tempoBpm: 84,
+          tempoSource: TempoSource.manual,
+          countingIn: true,
+          countInBeatsLeft: 4,
+        ),
+        tracks: [
+          Track(),
+          Track(channel: 1),
+          Track(channel: 2),
+          Track(channel: 3),
+        ],
+      ),
+    );
+    await pump(tester);
+    expect(find.byKey(const Key('stage_count_in')), findsOneWidget);
+    await expectLater(
+      find.byType(TracksView),
+      matchesGoldenFile('goldens/tracks_count_in.png'),
+    );
+  }, skip: !rendersScreenshots);
+
   // #1936: a track that records, or is the empty track Record/Play records
   // next, meters its input (MAIN VIEWS / First recording); an overdubbing
   // one meters the louder of its loop and its input (#1955).
@@ -1955,6 +2077,38 @@ void main() {
       await stage(tester);
       notices.raise(lost());
       await shoot(tester, 'must_act_critical');
+    }, skip: !rendersScreenshots);
+
+    // SEG-194: a running count-in takes the centre from a standing
+    // must-act message for its beats; the bar keeps the message's tint.
+    testWidgets('a count-in over a critical must-act', (tester) async {
+      seed(
+        const LooperState(
+          status: EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 2,
+            outputChannels: 2,
+          ),
+          transport: TransportState(
+            tempoBpm: 84,
+            tempoSource: TempoSource.manual,
+            countingIn: true,
+            countInBeatsLeft: 4,
+          ),
+          tracks: [
+            Track(state: TrackState.playing, lengthFrames: 96000),
+            Track(channel: 1),
+            Track(channel: 2),
+            Track(channel: 3),
+          ],
+        ),
+      );
+      await pump(tester);
+      notices.raise(lost());
+      await shoot(tester, 'must_act_count_in');
     }, skip: !rendersScreenshots);
 
     testWidgets('warning must-act: the whole bar', (tester) async {

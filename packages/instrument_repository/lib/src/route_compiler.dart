@@ -15,6 +15,11 @@ enum RouteProblemKind {
   /// A field outside the engine's range; the instrument's MIDI is off until
   /// it is fixed.
   invalid,
+
+  /// The instrument's device is open but has no engine input port yet: each
+  /// free port is still routed by the table the engine plays. Its MIDI is
+  /// off until a later pass gives the device a port.
+  noPort,
 }
 
 /// One compile problem, for the instrument named.

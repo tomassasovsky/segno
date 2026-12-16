@@ -252,9 +252,6 @@ void main() {
       () =>
           when(() => repository.setRecDub(enabled: any(named: 'enabled')))
               .thenReturn(EngineResult.ok),
-      () => when(
-        () => repository.setDefaultMultiple(multiple: any(named: 'multiple')),
-      ).thenReturn(EngineResult.ok),
       () =>
           when(() => repository.setDefaultLengthPreset(any()))
               .thenAnswer((call) {

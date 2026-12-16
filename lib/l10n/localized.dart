@@ -1,3 +1,5 @@
+import 'package:looper_repository/looper_repository.dart'
+    show LiveSource, LiveSourceKind, kInstrumentSourceBase;
 import 'package:segno/l10n/gen/app_localizations.dart';
 import 'package:segno/looper/model/stored_track_name.dart';
 
@@ -76,6 +78,27 @@ extension EngineLocalizations on AppLocalizations {
     'scale_root' => paramScaleRoot,
     'scale_type' => paramScaleType,
     'reference' => paramReference,
+    'harm_mode' => paramMode,
+    'harm_source' => paramChordSource,
+    'harm_key' => paramKey,
+    'harm_scale' => paramScale,
+    'harm_stereo' => paramStereo,
+    'lead_level' => paramLeadLevel,
+    'harm_level' => paramHarmonyLevel,
+    'voice_1' => paramVoice(1),
+    'voice_1_interval' => paramVoiceInterval(1),
+    'voice_1_chord_interval' => paramVoiceChordInterval(1),
+    'voice_1_level' => paramVoiceLevel(1),
+    'voice_1_gender' => paramVoiceGender(1),
+    'voice_1_pan' => paramVoicePan(1),
+    'voice_1_delay' => paramVoiceDelay(1),
+    'voice_2' => paramVoice(2),
+    'voice_2_interval' => paramVoiceInterval(2),
+    'voice_2_chord_interval' => paramVoiceChordInterval(2),
+    'voice_2_level' => paramVoiceLevel(2),
+    'voice_2_gender' => paramVoiceGender(2),
+    'voice_2_pan' => paramVoicePan(2),
+    'voice_2_delay' => paramVoiceDelay(2),
     'decay' => paramDecay,
     'volume' => paramVolume,
     'amb_dub_mix' => paramAmbDubMix,
@@ -167,7 +190,29 @@ extension EngineLocalizations on AppLocalizations {
   /// An unnamed socket falls back to its full ordinal (`Input 2`). A session
   /// saved on an eight-in rig still names Input 6 when reopened on a two-in
   /// one, where that source is unavailable.
-  String inputName(Map<int, String> names, int input) {
+  ///
+  /// An instrument source (#1197) is named from [sources]
+  /// (`LooperState.liveSources`): an instrument by its name, a removed one
+  /// whose recording a track still routes as `Removed instrument (name)`, and
+  /// a slot neither names by its ordinal (`Instrument 3`).
+  String inputName(
+    Map<int, String> names,
+    int input, {
+    List<LiveSource> sources = const [],
+  }) {
+    if (input >= kInstrumentSourceBase) {
+      final slot = input - kInstrumentSourceBase;
+      for (final source in sources) {
+        if (source.source != input || source.name.isEmpty) continue;
+        return switch (source.kind) {
+          LiveSourceKind.removedInstrument => routingRemovedInstrument(
+            source.name,
+          ),
+          LiveSourceKind.instrument || LiveSourceKind.device => source.name,
+        };
+      }
+      return routingInstrumentOrdinal(slot + 1);
+    }
     final given = names[input] ?? '';
     return given.isNotEmpty ? given : routingInputOrdinal(input + 1);
   }

@@ -209,6 +209,7 @@ void le_instruments_reset(le_engine* e, int32_t sample_rate) {
       le_inst_devices[i].set_voice_limit(dev_at(e, i, k), LE_INST_DEFAULT_VOICE_LIMIT);
     }
     e->inst_device[k] = LE_INST_DEVICE_NONE;
+    e->inst_device_slots &= ~(1u << k);
     e->inst_device_requested[k] = LE_INST_DEVICE_NONE;
     e->inst_device_request[k] = 0;
     e->dev_param_seen[k] = 0;
@@ -225,6 +226,7 @@ void le_instruments_reset(le_engine* e, int32_t sample_rate) {
   atomic_store_explicit(&e->a_inst_events_refused, 0u, memory_order_relaxed);
   atomic_store_explicit(&e->a_inst_fallback_blocks, 0u, memory_order_relaxed);
   atomic_store_explicit(&e->a_inst_sustain_refused, 0u, memory_order_relaxed);
+  atomic_store_explicit(&e->a_inst_sustain_mask, 0u, memory_order_relaxed);
   memset(e->inst_routes, 0, sizeof(e->inst_routes));
   memset(e->inst_remap_index, 0, sizeof(e->inst_remap_index));
   memset(e->inst_remap_insts, 0, sizeof(e->inst_remap_insts));
@@ -628,7 +630,7 @@ static void slot_note_on(le_engine* e, le_synth* s, int32_t k, uint32_t origin,
 /* A note-off reaches every instrument, whatever it plays. */
 static void all_note_off(le_engine* e, le_synth* s, uint32_t origin) {
   le_synth_note_off(s, origin);
-  for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
+  for (int k = 0; (e->inst_device_slots >> k) != 0u; ++k) {
     void* d = NULL;
     const le_inst_device* dv = slot_device(e, k, &d);
     if (dv != NULL) dv->note_off(d, origin);
@@ -647,7 +649,7 @@ static int slot_sustain(le_engine* e, le_synth* s, int32_t k, uint32_t origin,
 
 static void all_sustain_off(le_engine* e, le_synth* s, uint32_t origin) {
   le_synth_sustain_off(s, origin);
-  for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
+  for (int k = 0; (e->inst_device_slots >> k) != 0u; ++k) {
     void* d = NULL;
     const le_inst_device* dv = slot_device(e, k, &d);
     if (dv != NULL) dv->sustain(d, origin, 0);
@@ -964,6 +966,7 @@ static void end_device(le_engine* e, int32_t k) {
   if (e->inst_device[k] == LE_INST_DEVICE_NONE) return;
   cut_devices(e, k);
   e->inst_device[k] = LE_INST_DEVICE_NONE;
+  e->inst_device_slots &= ~(1u << k);
   e->dev_request[k] = 0;
   e->dev_values_wait[k] = 0;
   store_i32(&e->a_inst_device[k], LE_INST_DEVICE_NONE);
@@ -1016,6 +1019,7 @@ static void apply_event(le_engine* e, le_synth* s, const le_inst_event* ev) {
       /* the next configure re-initialises it */
       e->inst_dev_used[ev->slot][ev->note - LE_INST_DEVICE_DRIFT] = 1;
       e->inst_device[ev->slot] = ev->note;
+      e->inst_device_slots |= 1u << ev->slot;
       e->dev_request[ev->slot] = ev->seq;
       store_i32(&e->a_inst_device[ev->slot], ev->note);
       e->dev_values_wait[ev->slot] = slot_device_fading(e, ev->slot) > 0;
@@ -1119,6 +1123,19 @@ static void enforce_voice_budget(le_engine* e, le_synth* s) {
   }
 }
 
+/* Which slots a sustain contributor holds, for the snapshot: the slot's
+ * device's own table, else the synth's (a kit never takes one). */
+static void publish_sustain(le_engine* e, const le_synth* s) {
+  uint32_t mask = 0u;
+  for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
+    void* d = NULL;
+    const le_inst_device* dv = slot_device(e, k, &d);
+    const int held = dv != NULL ? dv->sustained(d) : s->inst[k].sustain_n > 0;
+    if (held) mask |= 1u << k;
+  }
+  atomic_store_explicit(&e->a_inst_sustain_mask, mask, memory_order_relaxed);
+}
+
 void le_instruments_apply(le_engine* e) {
   le_synth* s = (le_synth*)e->synth;
   if (s == NULL) return;
@@ -1134,6 +1151,7 @@ void le_instruments_render(le_engine* e, uint32_t frames) {
   if (s == NULL) return;
   /* after the rings and the MIDI drain, so a MIDI note counts this block */
   enforce_voice_budget(e, s);
+  publish_sustain(e, s);
   if (frames == 0) return;
   /* A slot with a device loaded renders every block, silent or not, so the
    * device's own time (its free-running LFOs, its parameter grid) runs on

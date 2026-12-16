@@ -121,10 +121,14 @@ shows that cause instead of switching.
 
 ## As built
 
+- SEG-200 merged while this was in review and changed the fit rule stated
+  under the engine facts above. Multi now takes one length only, and Sync
+  and Band take 1/2, 1, 2 or 4 times the timing track. The gate and
+  `le_engine_looper_mode_unfit` share `le_mode_span_fits`, so both follow it.
 - The lengths panel's title is "Multi cannot start with these lengths", not
-  "Multi needs every track the same length": the engine takes whole
-  multiples in Multi (4 and 8 bars fit), so the prototype's sentence would
-  be wrong for some rigs.
+  "Multi needs every track the same length": when it was written the engine
+  took whole multiples in Multi (4 and 8 bars fit), and one title serves
+  Sync and Band too.
 - Tracks are named as the app names them ("TRACK 3", or the name the player
   gave).
 - `RecordOptionsCubit` keeps which card's panel is open, not the page: the

@@ -431,6 +431,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "4.1.2"
+  instrument_art:
+    dependency: "direct main"
+    description:
+      path: "packages/instrument_art"
+      relative: true
+    source: path
+    version: "0.1.0"
   instrument_repository:
     dependency: "direct main"
     description:

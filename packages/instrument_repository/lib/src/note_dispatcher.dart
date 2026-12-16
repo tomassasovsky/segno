@@ -5,6 +5,9 @@ import 'package:segno_engine/segno_engine.dart';
 /// A release the engine could not take yet: retried until accepted.
 typedef _Owed = ({int token, int? sustainSlot});
 
+/// What a control holds: notes by their token, or sustain on a slot.
+typedef _Hold = ({String instrument, _Owed release});
+
 /// Plays the notes Dart owns: computer keys, the touch keyboard and action
 /// tokens. Each press gets an origin token the engine releases by; a chord
 /// is one token. A release the engine's lane cannot take yet is kept and
@@ -14,15 +17,25 @@ class NoteDispatcher {
   /// Creates a [NoteDispatcher] over [_engine]; [_instruments] reads the
   /// current definitions. Only the instrument repository makes one.
   @internal
-  new({required this._engine, required this._instruments});
+  new({
+    required this._engine,
+    required this._instruments,
+    this._started,
+    this._holdsChanged,
+  });
 
   final InstrumentHost _engine;
   final List<Instrument> Function() _instruments;
+
+  /// Told what the engine answered each note start, by instrument id.
+  final void Function(String id, EngineResult result)? _started;
+
+  /// Told when what controls hold changes.
+  final void Function()? _holdsChanged;
   int _lastToken = 0;
   final List<_Owed> _owed = [];
   final Map<String, List<int>> _keysDown = {};
-  final Map<Object, int> _latched = {};
-  final Map<Object, ({int token, int slot})> _sustains = {};
+  final Map<Object, _Hold> _holds = {};
 
   /// Releases waiting for room in the engine's release lane.
   int get owedReleases => _owed.length;
@@ -42,12 +55,20 @@ class NoteDispatcher {
   /// Starts [notes] on instrument [id] as one token (a chord when there are
   /// several, at most `kMaxChordNotes`) and returns it, or null for an
   /// unknown instrument.
-  int? press(String id, List<int> notes, {int velocity = 100}) {
+  int? press(String id, List<int> notes, {int velocity = 100}) =>
+      _press(id, notes, velocity: velocity)?.token;
+
+  ({int token, EngineResult? result})? _press(
+    String id,
+    List<int> notes, {
+    int velocity = 100,
+  }) {
     final instrument = _find(id);
     if (instrument == null) return null;
     final token = _token();
+    EngineResult? result;
     if (notes.length == 1) {
-      _engine.instrumentNoteOn(
+      result = _engine.instrumentNoteOn(
         slot: instrument.slot,
         origin: token,
         note: notes.single,
@@ -55,58 +76,78 @@ class NoteDispatcher {
       );
     } else if (notes.isNotEmpty) {
       // one origin, one sounding note: a chord goes as one
-      _engine.instrumentChordOn(
+      result = _engine.instrumentChordOn(
         slot: instrument.slot,
         origin: token,
         notes: notes.take(kMaxChordNotes).toList(growable: false),
         velocity: velocity,
       );
     }
-    return token;
+    if (result != null) _started?.call(id, result);
+    return (token: token, result: result);
   }
 
   /// Releases [token]'s notes on every instrument.
   void release(int token) => _settle((token: token, sustainSlot: null));
 
-  /// Latches [notes] on [id] under [key], or releases them when [key] is
-  /// already latched. Returns whether [key] is latched afterwards.
-  bool toggleLatch(
-    Object key,
-    String id,
-    List<int> notes, {
-    int velocity = 100,
-  }) {
-    final held = _latched.remove(key);
-    if (held != null) {
-      release(held);
-      return false;
-    }
-    final token = press(id, notes, velocity: velocity);
-    if (token != null) _latched[key] = token;
-    return token != null;
+  /// Holds [notes] on instrument [id] for the control [key] until [letGo].
+  /// Returns whether [key] holds afterwards: false for an unknown
+  /// instrument or a note the engine refused. A [key] that already holds
+  /// keeps what it holds.
+  bool holdNotes(Object key, String id, List<int> notes) {
+    if (_holds.containsKey(key)) return true;
+    final pressed = _press(id, notes);
+    if (pressed == null || !(pressed.result?.isOk ?? false)) return false;
+    _hold(key, id, (token: pressed.token, sustainSlot: null));
+    return true;
   }
 
-  /// Whether [key] holds a latch.
-  bool isLatched(Object key) => _latched.containsKey(key);
-
-  /// Holds ([on]) or lets go of sustain on instrument [id] for [key], one
-  /// contributor among the engine's others.
-  void sustain(Object key, String id, {required bool on}) {
-    if (!on) {
-      final held = _sustains.remove(key);
-      if (held != null) _settle((token: held.token, sustainSlot: held.slot));
-      return;
-    }
+  /// Holds sustain on instrument [id] for the control [key] until [letGo],
+  /// one contributor among the engine's others. Returns as [holdNotes].
+  bool holdSustain(Object key, String id) {
+    if (_holds.containsKey(key)) return true;
     final instrument = _find(id);
-    if (instrument == null || _sustains.containsKey(key)) return;
+    if (instrument == null) return false;
     final token = _token();
     final result = _engine.instrumentSustain(
       slot: instrument.slot,
       origin: token,
       on: true,
     );
-    if (result.isOk) _sustains[key] = (token: token, slot: instrument.slot);
+    if (!result.isOk) return false;
+    _hold(key, id, (token: token, sustainSlot: instrument.slot));
+    return true;
   }
+
+  void _hold(Object key, String id, _Owed release) {
+    _holds[key] = (instrument: id, release: release);
+    _holdsChanged?.call();
+  }
+
+  /// Whether the control [key] holds notes or sustain.
+  bool isHeld(Object key) => _holds.containsKey(key);
+
+  /// Ends what the control [key] holds, if anything.
+  void letGo(Object key) => letGoWhere((held, _) => held == key);
+
+  /// Ends every hold [test] accepts, given its control's key and its
+  /// instrument's id.
+  void letGoWhere(bool Function(Object key, String instrument) test) {
+    final ended = [
+      for (final MapEntry(:key, :value) in _holds.entries)
+        if (test(key, value.instrument)) key,
+    ];
+    if (ended.isEmpty) return;
+    for (final key in ended) {
+      _settle(_holds.remove(key)!.release);
+    }
+    _holdsChanged?.call();
+  }
+
+  /// The slots a sustain contributor Dart owns holds.
+  Set<int> get sustainedSlots => {
+    for (final hold in _holds.values) ?hold.release.sustainSlot,
+  };
 
   /// A computer key went down: every instrument whose keys are enabled and
   /// that maps [key] plays its notes. Repeats of a held key are ignored.
@@ -152,12 +193,13 @@ class NoteDispatcher {
   }
 
   /// The engine re-initialised its synth: everything held is gone there, so
-  /// latches, sustain, held keys and owed releases are dropped here too.
+  /// holds, held keys and owed releases are dropped here too.
   void reset() {
     _owed.clear();
     _keysDown.clear();
-    _latched.clear();
-    _sustains.clear();
+    if (_holds.isEmpty) return;
+    _holds.clear();
+    _holdsChanged?.call();
   }
 
   void _settle(_Owed owed) {

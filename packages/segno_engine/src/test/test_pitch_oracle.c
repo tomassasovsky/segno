@@ -1,10 +1,10 @@
 /*
  * test_pitch_oracle.c — the pitch kinds render as they did before #1755.
  *
- * #1755 makes the pitch family cheaper (the Octaver in both modes and the
- * Dual Octaver; the Whammy and Smart Tune have since left the octaver's
- * kernel, SEG-132) on the rule that none of them
- * changes its sound. This holds each of them to the kernels as they were
+ * #1755 makes the Octaver cheaper in both modes (the Whammy, Smart Tune and
+ * the Dual Octaver have since left its kernel, SEG-132, SEG-207) on the rule
+ * that it does not
+ * change its sound. This holds it to the kernels as they were
  * before it, frozen in test/pitch_ref/pitch_ref.c: every case renders twice
  * through the same engine, once on the live kernels and once on the frozen
  * ones (le_fx_test_process_hook), and the two must be bit-identical. The
@@ -17,8 +17,7 @@
  * bass line, a sung vowel gliding with vibrato, a sine sweep, clicks
  * between stretches of digital silence, noise, and signals at the floor and
  * at full scale, while their settings move (the shift, the mix and the tone
- * sweeping, the mode and the formants switching, the Dual Octaver's switch
- * and levels).
+ * sweeping, the mode and the formants switching).
  * Two instances share each chain, so two hop phases run. A stereo pass
  * through fx_apply_chain feeds the two channels different signals.
  *
@@ -222,30 +221,12 @@ static void mv_oct_psola(int e, double u, float* p) {
   p[4] = 0.0f;
 }
 
-static void mv_dual(int e, double u, float* p) {
-  p[0] = e == 0 ? (fmod(u * 3.0, 1.0) < 0.5 ? 0.0f : 1.0f) : 0.0f;
-  p[1] = e == 0 ? 1.0f : tri(u, 2.0);
-  p[2] = e == 0 ? 1.0f : 0.5f + 0.5f * tri(u, 3.0);
-  p[3] = e == 0 ? 0.7f : tri(u, 1.0);
-}
-
-static void mv_mixed(int e, double u, float* p) {
-  if (e == 0) {
-    mv_oct_pv(0, u, p);
-  } else {
-    mv_dual(1, u, p);
-  }
-}
-
 static const po_case k_cases[] = {
     {"octaver PV, held and moved formants", 2, {LE_FX_OCTAVER, LE_FX_OCTAVER},
      mv_oct_pv},
     {"octaver, every setting moving", 2, {LE_FX_OCTAVER, LE_FX_OCTAVER},
      mv_oct_moving},
     {"octaver PSOLA", 2, {LE_FX_OCTAVER, LE_FX_OCTAVER}, mv_oct_psola},
-    {"dual octaver", 2, {LE_FX_DUAL_OCTAVER, LE_FX_DUAL_OCTAVER}, mv_dual},
-    {"octaver then dual octaver", 2, {LE_FX_OCTAVER, LE_FX_DUAL_OCTAVER},
-     mv_mixed},
 };
 
 /* ---- Rendering ---- */

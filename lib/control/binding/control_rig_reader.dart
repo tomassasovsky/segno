@@ -1,3 +1,4 @@
+import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/control/binding/control_rig.dart';
 import 'package:segno/control/binding/control_value_resolver.dart';
@@ -6,9 +7,18 @@ import 'package:segno/control/binding/fx_binding_resolver.dart';
 
 /// Reads [looper]'s chains, targets and values into a [ControlRig]: every
 /// chain `chainEntriesAt` answers for, the binding and parameter targets it
-/// offers, and its Mixer controls.
-ControlRig readControlRig(LooperRepository looper) {
+/// offers, and its Mixer controls; and [instruments]' button notes and
+/// parameters.
+ControlRig readControlRig(
+  LooperRepository looper, {
+  InstrumentRepository? instruments,
+}) {
   final buses = looper.state.outputBusCount;
+  final played = instruments?.workingCopy.instruments ?? const <Instrument>[];
+  final families = {
+    for (final sound in instruments?.sounds ?? const <InstrumentSound>[])
+      sound.id: sound.family,
+  };
   final chains = <FxAddress, List<TrackEffect>>{
     for (final input in looper.allMonitors().keys)
       FxAddress(stage: FxStage.input, index: input): looper.monitorEffects(
@@ -30,6 +40,20 @@ ControlRig readControlRig(LooperRepository looper) {
     bindingTargets: looper.availableBindingTargets(),
     paramTargets: looper.availableFxParamTargets(),
     mixTargets: looper.availableMixValueTargets(),
+    instrumentNames: {
+      for (final source in looper.state.liveSources)
+        ?source.instrument: source.name,
+    },
+    instrumentNotes: {
+      for (final instrument in played) instrument.id: instrument.buttonNotes,
+    },
+    instrumentParams: {
+      for (final instrument in played)
+        if (instrument.sound case PatchSound(:final id))
+          if (families[id] case final family?)
+            for (final parameter in instruments!.parametersOf(id))
+              InstrumentParamTarget(instrument.id, parameter.key): family,
+    },
   );
 }
 
@@ -64,7 +88,13 @@ final class LooperRigReads implements RigReads {
     },
     MixValueTarget() =>
       hasMixControl(target)
-          ? mixValueIn(_looper.mixSettingsSnapshot, target)
+          ? switch (_looper.resolveMixTarget(target)) {
+              final resolved? => mixValueIn(
+                _looper.mixSettingsSnapshot,
+                resolved,
+              ),
+              null => null,
+            }
           : null,
     MasterGainTarget() => _looper.masterGain,
     OwnedValueTarget() => null,

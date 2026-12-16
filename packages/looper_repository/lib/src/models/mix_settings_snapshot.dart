@@ -105,12 +105,14 @@ class MixSettingsSnapshot extends Equatable {
   /// Active lane counts, independent from whether audio is present.
   final Map<int, int> laneCounts;
 
-  /// Structural validity, independent of the outgoing rig's arm state.
+  /// Structural validity, independent of the outgoing rig's arm state. Lane
+  /// inputs and monitor levels take any source below [kMaxSources]: whether
+  /// a new route may name one is `LooperRepository.isSource`'s answer.
   bool get isValid =>
       inputSetup.isValid &&
       outputSetup.isValid &&
       laneInputs.entries.every(
-        (e) => _lane(e.key) && e.value >= -1 && e.value < kMaxChannels,
+        (e) => _lane(e.key) && e.value >= -1 && e.value < kMaxSources,
       ) &&
       laneOutputs.entries.every(
         (e) => _lane(e.key) && e.value >= 0 && e.value <= 0xffffffff,
@@ -136,7 +138,7 @@ class MixSettingsSnapshot extends Equatable {
       monitorLevels.entries.every(
         (e) =>
             e.key >= 0 &&
-            e.key < kMaxChannels &&
+            e.key < kMaxSources &&
             _level(e.value) &&
             e.value <= 1,
       );

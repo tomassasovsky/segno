@@ -798,13 +798,6 @@ class FakeSessionEngine with SimulatedInstruments implements AudioEngine {
     required double? feedback,
   }) => EngineResult.ok;
   @override
-  EngineResult setTrackMultiple({
-    required int channel,
-    required int multiple,
-  }) => EngineResult.ok;
-  @override
-  EngineResult setDefaultMultiple({required int multiple}) => EngineResult.ok;
-  @override
   EngineResult setRecDub({required bool enabled}) => EngineResult.ok;
   @override
   EngineResult setMasterGain(double gain) => EngineResult.ok;

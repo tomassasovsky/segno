@@ -78,8 +78,8 @@ extension ControlValueResolver on LooperRepository {
 
   /// Every Mixer control the live rig has, in signal order: each track's
   /// volume, pan and lanes, each input's volume and its pan or its pair's
-  /// balance, and each output bus. A Mixer control exists exactly when it is
-  /// listed here.
+  /// balance, each instrument's level and pan, and each output bus. A Mixer
+  /// control exists exactly when it is listed here.
   List<MixValueTarget> availableMixValueTargets() {
     final targets = <MixValueTarget>[];
     final rig = state;
@@ -105,6 +105,17 @@ extension ControlValueResolver on LooperRepository {
         targets.add(PairBalanceTarget(input));
       }
     }
+    // An instrument's level and pan, keyed by the instrument (#1197, D7):
+    // a removed instrument's are not listed, so its bindings are unavailable.
+    for (final source in rig.liveSources) {
+      final instrument = source.instrument;
+      if (source.kind != LiveSourceKind.instrument || instrument == null) {
+        continue;
+      }
+      targets
+        ..add(InstrumentLevelTarget(instrument))
+        ..add(InstrumentPanTarget(instrument));
+    }
     for (var bus = 0; bus < rig.outputBusCount; bus++) {
       targets
         ..add(OutputLevelTarget(bus))
@@ -118,8 +129,8 @@ extension ControlValueResolver on LooperRepository {
   ///
   /// A binding's endpoints and a controller's value (MIDI, an expression
   /// pedal, an External button) are points of the range the rack shows, which
-  /// for a rack variant can be narrower than the kind's (the Pitch Shift's
-  /// -12..+12 on the octaver's -24..+24), as is what `RigRules.value`
+  /// for a rack variant can be narrower than the kind's (the Drum Rack's
+  /// ER rooms, 12 of the Reverb's 16 modes), as is what `RigRules.value`
   /// reports. The control layer converts each controller value with this as
   /// it comes in; holders, persistence and the chain hold the kind's setting.
   /// A target that does not resolve passes through.
@@ -128,6 +139,16 @@ extension ControlValueResolver on LooperRepository {
         final slot? => fxEntryKindSetting(slot.effect, target.param, shown),
         null => shown,
       };
+
+  /// [target] as the source-keyed control it drives now
+  /// ([MixValueTarget.bySource]): an instrument's level or pan resolves
+  /// against the live sources, and only then are they read; every other
+  /// target is itself. Null for an instrument no slot holds (#1197, D7).
+  MixValueTarget? resolveMixTarget(MixValueTarget target) => switch (target) {
+    InstrumentLevelTarget() ||
+    InstrumentPanTarget() => target.bySource(state.liveSources),
+    _ => target,
+  };
 
   /// The CURRENT position and entry [target] names, or `null` when the chain,
   /// the slot, or the parameter index is gone (A9).
@@ -157,8 +178,10 @@ extension ControlValueResolver on LooperRepository {
 }
 
 /// The value the Mixer control [target] holds in [mix], normalized `0..1`
-/// as a mapping reads it. The caller has resolved [target].
-double mixValueIn(MixSettingsSnapshot mix, MixValueTarget target) {
+/// as a mapping reads it. The caller has resolved [target]
+/// ([ControlValueResolver.resolveMixTarget]); an instrument's target that
+/// was not resolved has no value here (null).
+double? mixValueIn(MixSettingsSnapshot mix, MixValueTarget target) {
   final value = switch (target) {
     TrackVolumeTarget(:final channel) => mix.trackLevels[channel] ?? 1,
     LaneVolumeTarget(:final channel, :final lane) =>
@@ -169,6 +192,7 @@ double mixValueIn(MixSettingsSnapshot mix, MixValueTarget target) {
     PairBalanceTarget(:final input) => mix.inputSetup.balanceOf(input),
     OutputLevelTarget(:final bus) => mix.outputSetup.of(bus).level,
     OutputBalanceTarget(:final bus) => mix.outputSetup.of(bus).balance,
+    InstrumentLevelTarget() || InstrumentPanTarget() => null,
   };
-  return target.fromDomain(value);
+  return value == null ? null : target.fromDomain(value);
 }

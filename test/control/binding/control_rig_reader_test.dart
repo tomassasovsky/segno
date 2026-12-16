@@ -20,16 +20,16 @@ BuiltInEffect _drive(String slotId) => BuiltInEffect(
   params: const [0.3, 0.5, 0.5, 0.5],
 );
 
-/// A Studio Rack Pitch Shift: a rack variant whose shown range is narrower
-/// than its kind's.
-BuiltInEffect _pitch(String slotId) => fxModuleEntry(
-  kFxModules.firstWhere((module) => module.name == 'Pitch shift'),
+/// A Drum Rack Reverb on its sixth ER room of 12, position 9 of the kind's
+/// 16: a rack variant whose shown range is narrower than its kind's.
+BuiltInEffect _reverb(String slotId) => fxModuleEntry(
+  kFxModules.firstWhere((module) => module.name == 'Reverb'),
   const FxPreset(
-    family: 'Studio Rack',
+    family: 'Drum Rack',
     name: 'p',
     id: 'p',
     type: 0,
-    params: {'Pitch': 1, 'Pitch Shift': 0.75, 'Pitch Mix': 1},
+    params: {'Rev ER': 5 / 14},
   ),
 ).copyWith(slotId: slotId);
 
@@ -57,7 +57,7 @@ void main() {
     for (final result in [
       looper.setMonitorEffects(input: 2, effects: [_drive('in-2')]),
       looper.setLaneEffects(channel: 1, lane: 1, effects: [_drive('ln-1')]),
-      looper.setTrackEffects(channel: 0, effects: [_pitch('pitch')]),
+      looper.setTrackEffects(channel: 0, effects: [_reverb('reverb')]),
       looper.setAllTracksEffects(effects: [_drive('all')]),
       looper.setOutputEffects(bus: 1, effects: [_drive('out-1')]),
     ]) {
@@ -128,7 +128,7 @@ void main() {
       ),
       const FxParamTarget(
         address: FxAddress(stage: FxStage.track),
-        slotId: 'pitch',
+        slotId: 'reverb',
         param: 99,
       ),
       ...mixTargets,
@@ -178,20 +178,61 @@ void main() {
     },
   );
 
+  test("an instrument's level and pan exist only while it does (#1197)", () {
+    const level = InstrumentLevelTarget('keys-1');
+    const pan = InstrumentPanTarget('keys-1');
+    expect(readControlRig(looper).valueResolves(level), isFalse);
+    looper.setInstrumentSources(const [
+      LiveSource.instrument(
+        slot: 0,
+        instrument: 'keys-1',
+        name: 'Electric keys',
+      ),
+    ]);
+    expect(
+      looper.setMonitorVolume(input: kInstrumentSourceBase, volume: .75),
+      EngineResult.ok,
+    );
+    var rig = readControlRig(looper);
+    expect(rig.valueResolves(level), isTrue);
+    expect(rig.valueResolves(pan), isTrue);
+    expect(rig.instrumentNames, {'keys-1': 'Electric keys'});
+    expect(LooperRigReads(looper).value(level), .75);
+    // Removed, and a new instrument of the same sound in the same slot: the
+    // old binding stays unavailable rather than driving the new one.
+    looper.setInstrumentSources(const [
+      LiveSource.instrument(
+        slot: 0,
+        instrument: 'keys-2',
+        name: 'Electric keys',
+      ),
+    ]);
+    rig = readControlRig(looper);
+    expect(rig.valueResolves(level), isFalse);
+    expect(rig.valueResolves(pan), isFalse);
+    expect(LooperRigReads(looper).value(level), isNull);
+    expect(rig.valueResolves(const InstrumentLevelTarget('keys-2')), isTrue);
+    // The slot's index form is never offered for an instrument.
+    expect(
+      rig.valueResolves(const MonitorVolumeTarget(kInstrumentSourceBase)),
+      isFalse,
+    );
+  });
+
   test("the live reads give a parameter in its rack's range, a Mixer value "
       'and the master gain', () {
     final live = LooperRigReads(looper);
-    const shift = FxParamTarget(
+    const room = FxParamTarget(
       address: FxAddress(stage: FxStage.track),
-      slotId: 'pitch',
-      param: 0,
+      slotId: 'reverb',
+      param: 2,
     );
-    expect(live.value(shift), closeTo(0.75, 1e-9));
+    expect(live.value(room), closeTo(5 / 11, 1e-9));
     expect(
       live.value(
         const FxParamTarget(
           address: FxAddress(stage: FxStage.track),
-          slotId: 'pitch',
+          slotId: 'reverb',
           param: 99,
         ),
       ),
@@ -202,8 +243,8 @@ void main() {
     expect(live.value(const TrackVolumeTarget(8)), isNull);
     expect(live.value(const ClickVolumeTarget()), isNull);
     expect(
-      (looper.trackEffects(0).single as BuiltInEffect).params[0],
-      closeTo(0.625, 1e-9),
+      (looper.trackEffects(0).single as BuiltInEffect).params[2],
+      closeTo(9 / 15, 1e-9),
     );
   });
 
@@ -225,7 +266,7 @@ void main() {
     // track and the output.
     expect(
       targets.whereType<FxParamTarget>().map((t) => t.slotId).toSet().toList(),
-      ['in-2', 'ln-1', 'pitch', 'all', 'out-1'],
+      ['in-2', 'ln-1', 'reverb', 'all', 'out-1'],
     );
   });
 }

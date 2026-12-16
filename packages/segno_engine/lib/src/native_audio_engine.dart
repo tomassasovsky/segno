@@ -1582,22 +1582,6 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
-  EngineResult setTrackMultiple({required int channel, required int multiple}) {
-    _checkAlive();
-    return EngineResult.fromCode(
-      le_engine_set_track_multiple(_engine, channel, multiple),
-    );
-  }
-
-  @override
-  EngineResult setDefaultMultiple({required int multiple}) {
-    _checkAlive();
-    return EngineResult.fromCode(
-      le_engine_set_default_multiple(_engine, multiple),
-    );
-  }
-
-  @override
   EngineResult setRecDub({required bool enabled}) {
     _checkAlive();
     return EngineResult.fromCode(
@@ -2989,6 +2973,39 @@ class NativeAudioEngine implements AudioEngine {
     _checkAlive();
     return EngineResult.fromCode(
       le_engine_set_instrument_param(_engine, slot, param, value),
+    );
+  }
+
+  @override
+  EngineResult setInstrumentDevice({
+    required int slot,
+    required InstrumentDevice device,
+    required List<double> values,
+  }) {
+    _checkAlive();
+    if (values.length != device.params) return EngineResult.invalid;
+    final valuesPtr = calloc<Float>(values.length);
+    try {
+      for (var p = 0; p < values.length; p++) {
+        valuesPtr[p] = values[p];
+      }
+      return EngineResult.fromCode(
+        le_engine_set_instrument_device(_engine, slot, device.id, valuesPtr),
+      );
+    } finally {
+      calloc.free(valuesPtr);
+    }
+  }
+
+  @override
+  EngineResult setInstrumentDeviceParam({
+    required int slot,
+    required int param,
+    required double value,
+  }) {
+    _checkAlive();
+    return EngineResult.fromCode(
+      le_engine_set_instrument_device_param(_engine, slot, param, value),
     );
   }
 

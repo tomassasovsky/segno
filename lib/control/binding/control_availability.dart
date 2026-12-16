@@ -28,16 +28,18 @@ class ControlAvailability {
   final OwnedValueSnapshots owned;
 
   /// Every value target on offer, in signal order: the effect parameters,
-  /// the Mixer controls, the owned values whose owners are ready, then the
-  /// master gain.
+  /// the Mixer controls, the instruments' parameters, the owned values whose
+  /// owners are ready, then the master gain.
   List<ControlValueTarget> get targets => [
     ...rig.paramTargets,
     ...rig.mixTargets,
+    ...rig.instrumentParams.keys,
     ...ownedValueTargets.where(owned.resolves),
     const MasterGainTarget(),
   ];
 
   bool resolves(Object? target) => switch (target) {
+    InstrumentParamTarget() => rig.instrumentParams.containsKey(target),
     OwnedValueTarget() => owned.resolves(target),
     ControlValueTarget() => rig.valueResolves(target),
     FxBindingTarget() => rig.bindingResolves(target),

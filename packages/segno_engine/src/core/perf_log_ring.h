@@ -237,6 +237,12 @@ typedef enum le_perf_log_code {
                                * LE_PLOG_HEARD_* below. Logged at a block's
                                * first frame for every such lane at its first
                                * block after PERF_ARM, and at every change. */
+  LE_PLOG_FX_CHORDS = 334, /* generic arm: arg_i = the chords the
+                            * Harmonizer's Auto mode sings on from this frame
+                            * (SEG-85, events.log version 19), packed as
+                            * le_fx_tempo::chords. Logged at PERF_ARM and at
+                            * every change; a render with none sings on
+                            * A major (0), so an arm on that logs nothing. */
 } le_perf_log_code;
 
 /* LE_PLOG_HEARD_SOURCE's value: the lane plays its clean take through its

@@ -217,6 +217,82 @@ void main() {
     });
   });
 
+  group('OpenMidiCaptures', () {
+    late OpenMidiCaptures captures;
+    late List<Map<String, OpenMidiCapture>> seen;
+
+    setUp(() {
+      captures = OpenMidiCaptures();
+      seen = [];
+      // Synchronous: what a listener reads is the list at that moment.
+      captures.changes.listen((_) => seen.add(captures.byDevice));
+    });
+
+    MidiCaptureHandle handleOf(FakeMidiBindings bindings) =>
+        MidiCaptureHandle(bindings.handle);
+
+    test('lists a port from its open until its close', () {
+      final bindings = FakeMidiBindings();
+      final client = MidiClient(bindings: bindings, captures: captures);
+      addTearDown(client.dispose);
+
+      client.open('uid-1', _ignore);
+      expect(seen, [
+        {'uid-1': OpenMidiCapture(handle: handleOf(bindings), generation: 1)},
+      ]);
+      client.close();
+      expect(seen.last, isEmpty);
+      // Unlisted before the native close detaches it.
+      expect(bindings.calls.last, 'close');
+      expect(seen, hasLength(2));
+    });
+
+    test('a reopen is a new generation; a failed open lists nothing', () {
+      final bindings = FakeMidiBindings();
+      final client = MidiClient(bindings: bindings, captures: captures);
+      addTearDown(client.dispose);
+
+      client
+        ..open('uid-1', _ignore)
+        ..open('uid-1', _ignore);
+      expect(captures.byDevice['uid-1']!.generation, 2);
+      expect(seen.map((s) => s.length), [1, 0, 1]);
+
+      bindings.openResult = 3;
+      client.open('uid-1', _ignore);
+      expect(captures.byDevice, isEmpty);
+    });
+
+    test('a dispose unlists the port; each client has its own handle', () {
+      final first = FakeMidiBindings();
+      final second = FakeMidiBindings();
+      final a = MidiClient(bindings: first, captures: captures)
+        ..open('uid-1', _ignore);
+      final b = MidiClient(bindings: second, captures: captures)
+        ..open('uid-2', _ignore);
+      addTearDown(b.dispose);
+      expect(handleOf(first), isNot(handleOf(second)));
+      expect(captures.byDevice['uid-2']!.handle, handleOf(second));
+
+      a.dispose();
+      expect(captures.byDevice.keys, ['uid-2']);
+      expect(a.isDisposed, isTrue);
+    });
+
+    test('a client closing does not unlist another that opened the same '
+        'device since', () {
+      final a = MidiClient(bindings: FakeMidiBindings(), captures: captures)
+        ..open('uid-1', _ignore);
+      final second = FakeMidiBindings();
+      final b = MidiClient(bindings: second, captures: captures)
+        ..open('uid-1', _ignore);
+      addTearDown(b.dispose);
+
+      a.dispose();
+      expect(captures.byDevice['uid-1']!.handle, handleOf(second));
+    });
+  });
+
   group('MidiException', () {
     test('toString carries the message', () {
       expect(const MidiException('boom').toString(), 'MidiException: boom');

@@ -1,0 +1,119 @@
+{
+  "source": "segno-design docs/design/instrument-catalogue.js art(), rasterized at 2x (600 x 330) with a transparent ground",
+  "sounds": [
+    {
+      "id": "piano",
+      "file": "sounds/piano.png",
+      "sha256": "32e7862948bf9aa2ba26769195b97c4d6535623a7c22ae7018b335501e7150d5",
+      "bytes": 7491
+    },
+    {
+      "id": "keys",
+      "file": "sounds/keys.png",
+      "sha256": "9787a20c89ca8d71a05960be96382ff76d6b12b6980261d49d832959a8493f21",
+      "bytes": 4828
+    },
+    {
+      "id": "clav",
+      "file": "sounds/clav.png",
+      "sha256": "9e74f549f88d18fe0f7be6af20af0deb8381250ded8a6a3a4098ac8c0a0be1df",
+      "bytes": 3133
+    },
+    {
+      "id": "organ",
+      "file": "sounds/organ.png",
+      "sha256": "0c41683c3c41b48e30fb660b87b9b935d3e71ade3ebcdedfe0eadfd4845869e8",
+      "bytes": 5160
+    },
+    {
+      "id": "reed",
+      "file": "sounds/reed.png",
+      "sha256": "3a2a0d61536aba5309dccd445e1dd9de6444d23a36b82159f7122c7eeff81d06",
+      "bytes": 5409
+    },
+    {
+      "id": "lead",
+      "file": "sounds/lead.png",
+      "sha256": "2d4b47ff3ba34a1d8709759b18b98362c71d1ce8802ccf57d9f9cb12fa5a3a02",
+      "bytes": 9700
+    },
+    {
+      "id": "pad",
+      "file": "sounds/pad.png",
+      "sha256": "37fadab2d7da13741710c93539db38227731e70e06294e034e7cc365026f5186",
+      "bytes": 11141
+    },
+    {
+      "id": "pluck",
+      "file": "sounds/pluck.png",
+      "sha256": "d16d186e9aca89d25ea6827fe40948012f4253a5a8bdb9700307a8565574ae1e",
+      "bytes": 5149
+    },
+    {
+      "id": "bass",
+      "file": "sounds/bass.png",
+      "sha256": "d1cf4733893e84d56b9a09f027302acb3476657413df109bf1404608c20c6f2f",
+      "bytes": 11454
+    },
+    {
+      "id": "synth-bass",
+      "file": "sounds/synth-bass.png",
+      "sha256": "6ebc0af3ea49e8eb94163706494898a84ceeac7e84d0a6e3c9f6ed0524ac9a13",
+      "bytes": 11222
+    },
+    {
+      "id": "sub",
+      "file": "sounds/sub.png",
+      "sha256": "ce6eca5d451a69ced9b7e569b5360edae1af5f52331ca80f9fa4ae927a9bad87",
+      "bytes": 8437
+    },
+    {
+      "id": "strings",
+      "file": "sounds/strings.png",
+      "sha256": "6f344a90d6143350e17165307be7fc3e4fb6e64f15969d688a9fce1e38f83da5",
+      "bytes": 12031
+    },
+    {
+      "id": "violin",
+      "file": "sounds/violin.png",
+      "sha256": "93a4ca2aea8fadd4b9a3c0f2522597d5e3b0cddf4406b9c96dc6b7dbdadc3b24",
+      "bytes": 5385
+    },
+    {
+      "id": "cello",
+      "file": "sounds/cello.png",
+      "sha256": "2162b19f8995d95726279f1b71618ad59054c38fb53863db61c417eb81400a06",
+      "bytes": 5537
+    },
+    {
+      "id": "drums",
+      "file": "sounds/drums.png",
+      "sha256": "d2627defa46e260aac89d881e66ce3f51eee0b91dd97c1c920014de415fb0591",
+      "bytes": 18696
+    },
+    {
+      "id": "electronic-drums",
+      "file": "sounds/electronic-drums.png",
+      "sha256": "4a96371354c5c2f488156e337cb7be7dda28a1c4fdd2abbee931e443ff85dce4",
+      "bytes": 4794
+    },
+    {
+      "id": "marimba",
+      "file": "sounds/marimba.png",
+      "sha256": "f443375d74bb18f303dc6119027d4d31d38d0b79c6b0ddf6c34762c265d9f665",
+      "bytes": 8614
+    },
+    {
+      "id": "vibes",
+      "file": "sounds/vibes.png",
+      "sha256": "2485518edb35ad78758f57b3c5b5a957ac95b3ab1396d28b508b6176b21f775b",
+      "bytes": 8105
+    },
+    {
+      "id": "bells",
+      "file": "sounds/bells.png",
+      "sha256": "07d9b1e8a54b8d22e5e339cb8e8b27d9fb8fb9ac933a38fa75268a667758415f",
+      "bytes": 11981
+    }
+  ]
+}

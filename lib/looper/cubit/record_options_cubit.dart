@@ -37,8 +37,6 @@ class RecordOptionsCubit({required RecordSettings settings})
 
   Future<void> setRecDub({required bool value}) =>
       _settings.setRecDub(value: value);
-  Future<void> setDefaultMultiple(int multiple) =>
-      _settings.setDefaultMultiple(multiple);
   Future<void> setDefaultLengthBars(int bars) => _setLength(null, bars);
 
   /// Measures what switching to each looper mode would do right now, into

@@ -7,7 +7,6 @@ class RecordOptions extends Equatable {
   /// Creates a [RecordOptions].
   const new({
     this.recDub = false,
-    this.defaultMultiple = 0,
     this.defaultLengthBars = 0,
     this.recordLengthReady = false,
     this.trackLengthPresetOverrides = const {},
@@ -18,9 +17,6 @@ class RecordOptions extends Equatable {
   /// When `true`, a record press finalizing a recording continues into overdub
   /// instead of playback (the second-press "rec/dub" mode).
   final bool recDub;
-
-  /// The global default loop length used by inheriting tracks (`0` = auto).
-  final int defaultMultiple;
 
   /// The default length preset for a defining recording (`0` = Auto, else
   /// `1..64` bars; accepted design, Length & quantize). Tracks follow it
@@ -44,7 +40,6 @@ class RecordOptions extends Equatable {
   /// Returns a copy with the given overrides.
   RecordOptions copyWith({
     bool? recDub,
-    int? defaultMultiple,
     int? defaultLengthBars,
     bool? recordLengthReady,
     Map<int, int>? trackLengthPresetOverrides,
@@ -52,7 +47,6 @@ class RecordOptions extends Equatable {
     bool? recordLengthCaptureLocked,
   }) => RecordOptions(
     recDub: recDub ?? this.recDub,
-    defaultMultiple: defaultMultiple ?? this.defaultMultiple,
     defaultLengthBars: defaultLengthBars ?? this.defaultLengthBars,
     recordLengthReady: recordLengthReady ?? this.recordLengthReady,
     trackLengthPresetOverrides:
@@ -65,7 +59,6 @@ class RecordOptions extends Equatable {
   @override
   List<Object?> get props => [
     recDub,
-    defaultMultiple,
     defaultLengthBars,
     recordLengthReady,
     trackLengthPresetOverrides,

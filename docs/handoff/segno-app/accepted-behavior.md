@@ -75,8 +75,11 @@ Sources:
    Playing/Empty/Recording captions at the bottom. A queued action appears
    centrally, with its action and boundary, and is not focusable.
 5. Header/footer convey session name, compact CPU/clock status, BPM, signature,
-   elapsed time since first recording and loop mode. These readouts must use real
-   owners in production. A crown beside the name marks the first completed
+   the count-in and click the next take starts with, elapsed time since first
+   recording and loop mode. These readouts must use real owners in production.
+   Tapping the tempo opens a panel above the footer with the tempo, Tap tempo,
+   Count-in and Hear click; it does not leave the stage. A running count-in
+   counts down in the header in place of the session name. A crown beside the name marks the first completed
    recording; later selection or a lower-numbered recording does not move it.
    Explicit timing handoff moves it. Empty sessions have none. Track, Wave,
    Mixer and the selected-track display agree; the crown is not an input control.

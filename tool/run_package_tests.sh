@@ -112,6 +112,7 @@ uart_client           dart    89
 update_repository     flutter 98
 appliance_client      dart    100
 fx_catalogue          flutter 100
+instrument_art        flutter 100
 fx_catalogue_repository dart  100
 brightness_client     dart    82
 console_facts_repository dart 100

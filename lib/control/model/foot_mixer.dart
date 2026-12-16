@@ -7,7 +7,8 @@ enum FootMixerDomain {
   /// Recorded track playback.
   tracks,
 
-  /// Hardware input live monitoring.
+  /// Live monitoring of the open device's inputs and the instruments
+  /// (#1197).
   inputs,
 }
 
@@ -132,6 +133,7 @@ class FootMixerProjection extends Equatable {
     required this.selection,
     required this.channels,
     required this.channelCount,
+    this.jackCount = 0,
   });
 
   /// Selection normalized against the current source inventory.
@@ -142,6 +144,14 @@ class FootMixerProjection extends Equatable {
 
   /// Actual source inventory size, not the configured-monitor map size.
   final int channelCount;
+
+  /// How many of the Inputs inventory's first positions are the device's
+  /// jacks; the instruments follow them (#1197). Zero for Tracks.
+  final int jackCount;
+
+  /// The channel a slot past the inventory carries: no source has it, so it
+  /// never matches a selection.
+  static const int noChannel = -1;
 
   /// One role table drives captions, dispatch and physical selection LEDs.
   static const pedalRoles = <PedalButton, FootMixerPedal>{
@@ -186,7 +196,7 @@ class FootMixerProjection extends Equatable {
   };
 
   /// Number of local pages (an empty source retains one disabled page).
-  int get pageCount => ((channelCount + 3) ~/ 4).clamp(1, 8);
+  int get pageCount => ((channelCount + 3) ~/ 4).clamp(1, kFootMixerMaxPages);
 
   /// The selected available channel, when any exists on this page.
   FootMixerChannel? get selected => channels
@@ -204,8 +214,40 @@ class FootMixerProjection extends Equatable {
   bool get canDecrease => selected != null && selected!.gain - .05 >= -1e-9;
 
   @override
-  List<Object?> get props => [selection, channels, channelCount];
+  List<Object?> get props => [selection, channels, channelCount, jackCount];
 }
+
+/// The most pages either domain has: every source, four to a page.
+const int kFootMixerMaxPages = (kMaxSources + 3) ~/ 4;
+
+/// How many jacks lead the Inputs inventory: the device's input channels.
+int _footMixerJacks(LooperState looper) =>
+    looper.status.inputChannels.clamp(0, kMaxChannels);
+
+/// The channels of [domain] in page order: for Inputs the open device's jacks
+/// (a loopback capture keeps its position, unavailable), then the instrument
+/// sources while a device is open, as Output routing lists them (#1197); for
+/// Tracks the eight track channels.
+List<int> footMixerChannels(LooperState looper, FootMixerDomain domain) =>
+    switch (domain) {
+      FootMixerDomain.tracks => [for (var c = 0; c < 8; c++) c],
+      FootMixerDomain.inputs => [
+        for (var c = 0; c < _footMixerJacks(looper); c++) c,
+        if (looper.status.isConnected && looper.status.devicePresent)
+          for (final source in looper.liveSources)
+            if (source.kind == LiveSourceKind.instrument) source.source,
+      ],
+    };
+
+/// The channel at [slot] of [selection]'s page, or null past the inventory.
+int? footMixerSlotChannel(
+  LooperState looper,
+  FootMixerSelection selection,
+  int slot,
+) => footMixerChannels(
+  looper,
+  selection.domain,
+).elementAtOrNull(selection.page * 4 + slot);
 
 /// Projects only control facts; meter/transport position never enters equality.
 FootMixerProjection projectFootMixer(
@@ -214,12 +256,17 @@ FootMixerProjection projectFootMixer(
   required Map<int, InputMonitor> monitors,
 }) {
   final inputs = selection.domain == FootMixerDomain.inputs;
-  final count = inputs ? looper.status.inputChannels.clamp(0, 32) : 8;
-  final pages = ((count + 3) ~/ 4).clamp(1, 8);
+  final order = footMixerChannels(looper, selection.domain);
+  final count = order.length;
+  final pages = ((count + 3) ~/ 4).clamp(1, kFootMixerMaxPages);
   final page = selection.page.clamp(0, pages - 1);
   final slots = <FootMixerChannel>[];
   for (var index = 0; index < 4; index++) {
-    final channel = page * 4 + index;
+    final position = page * 4 + index;
+    // A position past the inventory carries no channel, unavailable.
+    final channel = position < count
+        ? order[position]
+        : FootMixerProjection.noChannel;
     if (inputs) {
       final monitor = monitors[channel] ?? InputMonitor(input: channel);
       final live = switch (monitor.mode) {
@@ -235,8 +282,9 @@ FootMixerProjection projectFootMixer(
         FootMixerChannel(
           channel: channel,
           available:
-              channel < count &&
-              (looper.status.excludedInputMask & (1 << channel)) == 0,
+              position < count &&
+              (channel >= kMaxChannels ||
+                  (looper.status.excludedInputMask & (1 << channel)) == 0),
           gain: monitor.volume,
           muted: monitor.muted,
           monitorMode: monitor.mode,
@@ -270,5 +318,6 @@ FootMixerProjection projectFootMixer(
     ),
     channels: List.unmodifiable(slots),
     channelCount: count,
+    jackCount: inputs ? _footMixerJacks(looper) : 0,
   );
 }

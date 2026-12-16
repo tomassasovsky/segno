@@ -1,0 +1,23 @@
+name: instrument_art
+description: >-
+  The pictures of Segno's instrument sounds: one PNG per sound id, drawn from
+  the accepted instrument catalogue. Data and its names only — no engine, no
+  UI.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.14.0
+  flutter: ^3.50.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  very_good_analysis: ^11.0.0
+
+flutter:
+  # The app draws these with Image.asset(package: instrumentArtPackage). This
+  # package does not import Flutter; the tool still bundles these assets.
+  assets:
+    - assets/manifest.json
+    - assets/sounds/

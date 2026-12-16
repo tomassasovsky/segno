@@ -179,8 +179,6 @@ void main() {
     });
     when(() => looper.setRecDub(enabled: any(named: 'enabled')))
         .thenReturn(EngineResult.ok);
-    when(() => looper.setDefaultMultiple(multiple: any(named: 'multiple')))
-        .thenReturn(EngineResult.ok);
   });
 
   setUpAll(() {
@@ -526,6 +524,47 @@ void main() {
       expect(
         tester.widget<AppText>(find.byKey(const Key('external_note'))).data,
         l10n.externalHoldNote,
+      );
+    });
+
+    testWidgets('a While held note refuses a Hold beside it, and says why', (
+      tester,
+    ) async {
+      await pump(tester);
+      await control.setPedalSetup(
+        const PedalSetup().copyWith(
+          external: ExternalPedalSetup(
+            jacks: const {
+              PedalCtrlJack.ctrl1: ExternalJackSetup(
+                single: ExternalSwitchSetup(
+                  gestures: ControlGesturePair(
+                    press: InstrumentSustainAction(
+                      instrument: 'a',
+                      hold: InstrumentHold.held,
+                    ),
+                  ),
+                ),
+              ),
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await choose(
+        tester,
+        field: 'external_hold',
+        group: 'transport',
+        choice: 'command:stop',
+      );
+      expect(
+        find.text('CTRL 1 · Button 1: While held needs Hold set to None.'),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<LoopOutlinedButton>(find.byKey(const Key('external_save')))
+            .onTap,
+        isNull,
       );
     });
 

@@ -43,6 +43,8 @@ sealed class ControlValueTarget extends Equatable {
     TrackVolumeTarget(:final channel) => channel >= 0,
     LaneVolumeTarget(:final channel, :final lane) => channel >= 0 && lane >= 0,
     MonitorVolumeTarget(:final input) => input >= 0,
+    InstrumentLevelTarget(:final instrument) ||
+    InstrumentPanTarget(:final instrument) => instrument.isNotEmpty,
     TrackPanTarget(:final channel) => channel >= 0,
     InputPanTarget(:final input) => input >= 0,
     PairBalanceTarget(:final input) => input >= 0 && input.isEven,
@@ -63,6 +65,8 @@ sealed class ControlValueTarget extends Equatable {
     DefaultFadeTarget() => true,
     TrackFadeTarget(:final channel) => channel >= 0 && channel < 8,
     BackingLevelTarget() || BackingPanTarget() || ClickPanTarget() => true,
+    InstrumentParamTarget(:final instrument, :final param) =>
+      instrument.isNotEmpty && param.isNotEmpty,
   };
 
   /// Where a new mapping's top endpoint sits: unity gain on a level fader,
@@ -130,6 +134,30 @@ sealed class ControlValueTarget extends Equatable {
       }
       if (ctl == 'clickPan') {
         return raw.length == 1 ? const ClickPanTarget() : null;
+      }
+      if (ctl == 'instrument') {
+        final id = raw['id'];
+        final param = raw['param'];
+        return raw.length == 3 &&
+                id is String &&
+                id.isNotEmpty &&
+                param is String &&
+                param.isNotEmpty
+            ? InstrumentParamTarget(id, param)
+            : null;
+      }
+      // An instrument source is named by its instrument, never its slot
+      // (#1197, D7).
+      if (raw.containsKey('instrument')) {
+        final instrument = raw['instrument'];
+        if (instrument is! String || instrument.isEmpty || raw.length != 2) {
+          return null;
+        }
+        return switch (ctl) {
+          'monitorVolume' => InstrumentLevelTarget(instrument),
+          'inputPan' => InstrumentPanTarget(instrument),
+          _ => null,
+        };
       }
       final index = raw['index'];
       final lane = raw['lane'];
@@ -227,9 +255,10 @@ sealed class MixValueTarget extends ControlValueTarget {
     final value = normalized.clamp(0.0, 1.0);
     return switch (this) {
       TrackVolumeTarget() || LaneVolumeTarget() => mixerGainAt(value),
-      MonitorVolumeTarget() => value,
+      MonitorVolumeTarget() || InstrumentLevelTarget() => value,
       TrackPanTarget() ||
       InputPanTarget() ||
+      InstrumentPanTarget() ||
       PairBalanceTarget() ||
       OutputBalanceTarget() => value * 2 - 1,
       OutputLevelTarget() => value,
@@ -239,9 +268,10 @@ sealed class MixValueTarget extends ControlValueTarget {
   /// Converts the accepted Mixer value back to a normalized source position.
   double fromDomain(double domain) => switch (this) {
     TrackVolumeTarget() || LaneVolumeTarget() => mixerTravelFor(domain),
-    MonitorVolumeTarget() => domain.clamp(0.0, 1.0),
+    MonitorVolumeTarget() || InstrumentLevelTarget() => domain.clamp(0.0, 1.0),
     TrackPanTarget() ||
     InputPanTarget() ||
+    InstrumentPanTarget() ||
     PairBalanceTarget() ||
     OutputBalanceTarget() => ((domain + 1) / 2).clamp(0.0, 1.0),
     OutputLevelTarget() => domain.clamp(0.0, 1.0),
@@ -249,13 +279,45 @@ sealed class MixValueTarget extends ControlValueTarget {
 
   /// One relative-controller detent in normalized source travel.
   double get relativeStep => switch (this) {
-    TrackVolumeTarget() || LaneVolumeTarget() || MonitorVolumeTarget() => 0.02,
+    TrackVolumeTarget() ||
+    LaneVolumeTarget() ||
+    MonitorVolumeTarget() ||
+    InstrumentLevelTarget() => 0.02,
     TrackPanTarget() => 0.025,
     InputPanTarget() ||
+    InstrumentPanTarget() ||
     PairBalanceTarget() ||
     OutputLevelTarget() ||
     OutputBalanceTarget() => 0.01,
   };
+
+  /// This target as the source-keyed control it drives now: an instrument's
+  /// level or pan becomes the [MonitorVolumeTarget] or [InputPanTarget] of
+  /// the slot that holds the instrument in [sources]
+  /// (`LooperState.liveSources`), and every other target is
+  /// itself. Null when no slot holds the instrument: a removed instrument's
+  /// binding is unavailable and is never moved to whatever plays in its old
+  /// slot (#1197, D7).
+  MixValueTarget? bySource(List<LiveSource> sources) {
+    final String instrument;
+    switch (this) {
+      case InstrumentLevelTarget(instrument: final id) ||
+          InstrumentPanTarget(instrument: final id):
+        instrument = id;
+      default:
+        return this;
+    }
+    for (final source in sources) {
+      if (source.kind != LiveSourceKind.instrument ||
+          source.instrument != instrument) {
+        continue;
+      }
+      return this is InstrumentLevelTarget
+          ? MonitorVolumeTarget(source.source)
+          : InputPanTarget(source.source);
+    }
+    return null;
+  }
 }
 
 /// One active lane's independent playback gain.
@@ -306,6 +368,42 @@ final class TrackPanTarget extends MixValueTarget {
 
   @override
   List<Object?> get props => [channel];
+}
+
+/// An instrument's live level (its Hear live level, #1197), keyed by the
+/// instrument's id so the binding follows the instrument and not its slot
+/// (D7). Stored as `{"ctl":"monitorVolume","instrument":"<id>"}` beside the
+/// device channel's `{"ctl":"monitorVolume","index":N}`.
+final class InstrumentLevelTarget extends MixValueTarget {
+  /// Creates the level target of instrument [instrument].
+  const new(this.instrument);
+
+  /// The instrument's id.
+  final String instrument;
+
+  @override
+  String canonicalString() =>
+      jsonEncode({'ctl': 'monitorVolume', 'instrument': instrument});
+
+  @override
+  List<Object?> get props => [instrument];
+}
+
+/// An instrument's pan (#1197), keyed by the instrument's id like
+/// [InstrumentLevelTarget]: `{"ctl":"inputPan","instrument":"<id>"}`.
+final class InstrumentPanTarget extends MixValueTarget {
+  /// Creates the pan target of instrument [instrument].
+  const new(this.instrument);
+
+  /// The instrument's id.
+  final String instrument;
+
+  @override
+  String canonicalString() =>
+      jsonEncode({'ctl': 'inputPan', 'instrument': instrument});
+
+  @override
+  List<Object?> get props => [instrument];
 }
 
 /// The stored pan of a mono hardware input.
@@ -913,4 +1011,43 @@ final class ClickPanTarget extends OwnedPanTarget {
 
   @override
   List<Object?> get props => ['clickPan'];
+}
+
+/// One parameter of an instrument's patch (#1197), keyed by the instrument's
+/// id and the parameter's key (`cutoff`):
+/// `{"ctl":"instrument","id":"<id>","param":"<key>"}`. Travel 0..1 is the
+/// whole range the instrument page's slider covers. It is unavailable while
+/// the instrument plays a sound without that parameter.
+final class InstrumentParamTarget extends OwnedValueTarget {
+  /// Creates the target of [instrument]'s parameter [param].
+  const new(this.instrument, this.param);
+
+  /// The instrument's id.
+  final String instrument;
+
+  /// The parameter's key.
+  final String param;
+
+  @override
+  OwnedSetting get family => OwnedSetting.instruments;
+
+  @override
+  double coerce(double normalized) =>
+      normalized.isFinite ? normalized.clamp(0.0, 1.0) : normalized;
+
+  /// Converts normalized travel to the parameter's setting, 0..100.
+  double toDomain(double normalized) => normalized.clamp(0.0, 1.0) * 100;
+
+  /// Converts a setting to normalized travel.
+  double fromDomain(double setting) => (setting / 100).clamp(0.0, 1.0);
+
+  @override
+  double get relativeStep => 0.01;
+
+  @override
+  String canonicalString() =>
+      jsonEncode({'ctl': 'instrument', 'id': instrument, 'param': param});
+
+  @override
+  List<Object?> get props => [instrument, param];
 }

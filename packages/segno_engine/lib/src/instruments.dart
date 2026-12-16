@@ -11,6 +11,12 @@ const int kMaxInstruments = LE_MAX_INSTRUMENTS;
 /// routing, meters). Mirrors the native `LE_INSTRUMENT_SOURCE_BASE`.
 const int kInstrumentSourceBase = LE_INSTRUMENT_SOURCE_BASE;
 
+/// The size of the source index space, mirroring the native `LE_MAX_SOURCES`:
+/// the device channels `[0, kMaxChannels)` and the instrument slots
+/// `[kInstrumentSourceBase, kMaxSources)`. Lane inputs and live monitors take
+/// any source; trim and stereo pairs stay on the device channels.
+const int kMaxSources = LE_MAX_SOURCES;
+
 /// The highest voice limit the engine accepts (its pool size), mirroring the
 /// native `LE_INST_MAX_VOICES`.
 const int kMaxVoiceLimit = LE_INST_MAX_VOICES;
@@ -27,6 +33,50 @@ const int kMaxInstrumentRemaps = LE_INST_MAX_REMAPS;
 
 /// Notes one remap plays, mirroring the native `LE_INST_REMAP_NOTES`.
 const int kMaxRemapNotes = LE_INST_REMAP_NOTES;
+
+/// A device an instrument slot plays instead of a patch (SEG-109): a
+/// synthesizer with its own parameters, rendered in stereo. Mirrors the
+/// native `LE_INST_DEVICE_*` ids; [params] is the device's parameter count,
+/// its native `le_<device>_param` order being the order
+/// `InstrumentHost.setInstrumentDevice` takes the values in.
+enum InstrumentDevice {
+  /// Drift (`le_drift_param`).
+  drift(LE_INST_DEVICE_DRIFT),
+
+  /// Operator (`le_operator_param`).
+  operator(LE_INST_DEVICE_OPERATOR),
+
+  /// Meld (`le_meld_param`).
+  meld(LE_INST_DEVICE_MELD),
+
+  /// Analog (`le_analog_param`).
+  analog(LE_INST_DEVICE_ANALOG),
+
+  /// Electric (`le_electric_param`).
+  electric(LE_INST_DEVICE_ELECTRIC),
+
+  /// Tension (`le_tension_param`).
+  tension(LE_INST_DEVICE_TENSION),
+
+  /// Collision (`le_collision_param`).
+  collision(LE_INST_DEVICE_COLLISION);
+
+  new(this.id);
+
+  /// The native device id.
+  final int id;
+
+  /// How many parameters the device takes.
+  int get params => switch (this) {
+    drift => le_drift_param.LE_DRIFT_PARAMS.value,
+    operator => le_operator_param.LE_OPERATOR_PARAMS.value,
+    meld => le_meld_param.LE_MELD_PARAMS.value,
+    analog => le_analog_param.LE_ANALOG_PARAMS.value,
+    electric => le_electric_param.LE_ELECTRIC_PARAMS.value,
+    tension => le_tension_param.LE_TENSION_PARAMS.value,
+    collision => le_collision_param.LE_COLLISION_PARAMS.value,
+  };
+}
 
 /// What a remap matches.
 enum MidiRemapKind {
@@ -187,6 +237,7 @@ class InstrumentsSnapshot {
     this.eventsRefused = 0,
     this.fallbackBlocks = 0,
     this.sustainRefused = 0,
+    this.sustainMask = 0,
   });
 
   /// Projects the instrument fields of a native snapshot.
@@ -211,6 +262,7 @@ class InstrumentsSnapshot {
     eventsRefused: native.instrument_events_refused,
     fallbackBlocks: native.instrument_fallback_blocks,
     sustainRefused: native.instrument_sustain_refused,
+    sustainMask: native.instrument_sustain_mask,
   );
 
   /// No instruments: every slot empty and silent.
@@ -257,6 +309,13 @@ class InstrumentsSnapshot {
   /// Sustain contributors refused because an instrument had sixteen.
   final int sustainRefused;
 
+  /// Bit k is set while a sustain contributor holds slot k: a CC64 from its
+  /// MIDI device as much as a pedal or control. A kit takes none.
+  final int sustainMask;
+
+  /// Whether a sustain contributor holds [slot].
+  bool sustained(int slot) => (sustainMask >> slot) & 1 == 1;
+
   /// The total sounding voices.
   int get totalVoices => voices.fold(0, (a, b) => a + b);
 
@@ -273,7 +332,8 @@ class InstrumentsSnapshot {
       other.synthEpoch == synthEpoch &&
       other.eventsRefused == eventsRefused &&
       other.fallbackBlocks == fallbackBlocks &&
-      other.sustainRefused == sustainRefused;
+      other.sustainRefused == sustainRefused &&
+      other.sustainMask == sustainMask;
 
   @override
   int get hashCode => Object.hash(
@@ -288,6 +348,7 @@ class InstrumentsSnapshot {
     eventsRefused,
     fallbackBlocks,
     sustainRefused,
+    sustainMask,
   );
 }
 

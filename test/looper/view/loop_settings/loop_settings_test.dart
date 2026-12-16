@@ -492,9 +492,6 @@ void main() {
       () =>
           when(() => repository.setRecDub(enabled: any(named: 'enabled')))
               .thenReturn(EngineResult.ok),
-      () => when(
-        () => repository.setDefaultMultiple(multiple: any(named: 'multiple')),
-      ).thenReturn(EngineResult.ok),
       () =>
           when(() => repository.setDefaultLengthPreset(any()))
               .thenAnswer((call) {
@@ -1315,8 +1312,6 @@ void main() {
         'loop_recording_overdub',
         'loop_length_auto',
         'loop_length_bars',
-        'loop_default_multiple_0',
-        'loop_default_multiple_2',
         for (final timing in RecordTiming.values) 'loop_timing_${timing.name}',
       ])) {
         expect(button.enabled, isFalse, reason: button.label);
@@ -1332,10 +1327,8 @@ void main() {
       );
       clearInteractions(repository);
       await tester.tap(find.byKey(const Key('loop_recording_overdub')));
-      await tester.tap(find.byKey(const Key('loop_default_multiple_2')));
       await tester.pumpAndSettle();
       expect(options.state.recDub, isFalse);
-      expect(options.state.defaultMultiple, 0);
     });
 
     testWidgets('the locked Recording layout ends inside the frame', (
@@ -1374,14 +1367,13 @@ void main() {
 
   group('merged pages (#1659)', () {
     testWidgets('Recording: start and second press side by side over the '
-        'selector, then length, later tracks and timing', (tester) async {
+        'selector, then length and timing', (tester) async {
       await pump(tester, initial: LoopSettingsTab.recording);
       Rect at(Finder finder) => tester.getRect(finder);
       final pedal = at(find.byKey(const Key('loop_recording_pedal')));
       final play = at(find.byKey(const Key('loop_recording_play')));
       final selector = at(find.byKey(const Key('loop_scope_defaults')));
       final length = at(find.byKey(const Key('loop_length_auto')));
-      final later = at(find.byKey(const Key('loop_default_multiple_0')));
       final timing = at(find.byKey(const Key('loop_timing_immediately')));
       expect(pedal.top, play.top);
       expect(pedal.left, 32);
@@ -1396,9 +1388,8 @@ void main() {
       expect(selector.bottom, lessThan(length.top));
       expect(
         at(find.byKey(const Key('loop_length_note'))).bottom,
-        lessThan(later.top),
+        lessThan(timing.top),
       );
-      expect(later.bottom, lessThan(timing.top));
       expect(
         at(find.byKey(const Key('loop_timing_sixteenth'))).right,
         moreOrLessEquals(1920 - 32),
@@ -2954,55 +2945,16 @@ void main() {
       await tester.tap(find.byKey(const Key('loop_timing_quarter')));
       await tester.pumpAndSettle();
       expect(timing.state.defaultTiming, RecordTiming.immediately);
-      await tester.tap(find.byKey(const Key('loop_default_multiple_2')));
-      await tester.pumpAndSettle();
-      verifyNever(() => repository.setDefaultMultiple(multiple: 2));
-      expect(options.state.defaultMultiple, 0);
     });
 
-    testWidgets('Defaults sets how long later tracks record; a track scope '
-        'does not offer it', (tester) async {
+    testWidgets('Recording offers no later-tracks length (SEG-200)', (
+      tester,
+    ) async {
       await pump(tester, initial: LoopSettingsTab.recording);
-      expect(find.byKey(const Key('loop_default_multiple')), findsOneWidget);
-
-      await tester.tap(find.byKey(const Key('loop_default_multiple_2')));
-      await tester.pumpAndSettle();
-      verify(() => repository.setDefaultMultiple(multiple: 2)).called(1);
-      expect(options.state.defaultMultiple, 2);
-      expect(await settings.loadDefaultMultiple(), 2);
-
-      await tester.tap(find.byKey(const Key('loop_default_multiple_0')));
-      await tester.pumpAndSettle();
-      expect(options.state.defaultMultiple, 0);
-      // What ×2 is a multiple of is said beside the choices.
-      expect(find.text(l10nOf(tester).loopDefaultMultipleNote), findsOneWidget);
-
+      expect(find.byKey(const Key('loop_default_multiple')), findsNothing);
       await tester.tap(find.byKey(const Key('loop_scope_track_0')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('loop_default_multiple')), findsNothing);
-    });
-
-    testWidgets('a capture keeps the later-tracks row inside the frame', (
-      tester,
-    ) async {
-      await pump(
-        tester,
-        state: const LooperState(
-          tracks: [Track(state: TrackState.recording, lengthFrames: 10)],
-        ),
-        initial: LoopSettingsTab.recording,
-      );
-      expect(find.byKey(const Key('loop_lock_banner')), findsOneWidget);
-      final row = tester.getRect(
-        find.byKey(const Key('loop_default_multiple')),
-      );
-      final timing = tester.getRect(
-        find.byKey(const Key('loop_timing_immediately')),
-      );
-      final note = tester.getRect(find.byKey(const Key('loop_timing_note')));
-      // Directly under Loop length, above Record timing (#1659).
-      expect(row.bottom, lessThan(timing.top));
-      expect(note.bottom, lessThanOrEqualTo(1080));
     });
   });
 
