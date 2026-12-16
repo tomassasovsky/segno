@@ -6203,15 +6203,15 @@
     },
     "actionUndoRecording": "Undo recording",
     "@actionUndoRecording": {
-        "description": "What a Record / Play hold does in the fixed Track controls."
+        "description": "What a Record / Play hold does in Record and Mute."
     },
     "actionArmOverdub": "Arm overdub",
     "@actionArmOverdub": {
-        "description": "What a track footswitch hold does in the fixed Track controls."
+        "description": "What a track footswitch hold does in Record and Mute."
     },
     "actionClearTrack": "Clear track",
     "@actionClearTrack": {
-        "description": "The other choice for a track footswitch hold in the fixed Track controls."
+        "description": "The other choice for a track footswitch hold in Record and Mute."
     },
     "actionGroupFunctions": "Modes & functions",
     "@actionGroupFunctions": {
@@ -6290,14 +6290,6 @@
     "@pedalSetupCrumb": {
         "description": "Breadcrumb over the Pedals setup page title."
     },
-    "pedalSetupContextTracks": "Track controls",
-    "@pedalSetupContextTracks": {
-        "description": "The Pedals setup context that edits the fixed plate."
-    },
-    "pedalSetupContextCustom": "Custom controls",
-    "@pedalSetupContextCustom": {
-        "description": "The Pedals setup context that edits the free footswitch map."
-    },
     "pedalSetupSave": "Save",
     "@pedalSetupSave": {
         "description": "Applies the Pedals setup draft."
@@ -6332,18 +6324,68 @@
     "@pedalSetupHold": {
         "description": "Label over a control's hold assignment."
     },
-    "pedalSetupTrackPress": "Track control",
+    "pedalSetupSubCustom": "Custom mode",
+    "@pedalSetupSubCustom": {
+        "description": "Under a built-in pedal's name on the Pedals tab: the mode its Press and Hold apply in."
+    },
+    "pedalSetupSubCustomBank": "Custom mode · Bank {bank}",
+    "@pedalSetupSubCustomBank": {
+        "description": "Under a track pedal's name on the Pedals tab: the mode its Press and Hold apply in, and the bank being edited.",
+        "placeholders": {
+            "bank": {
+                "type": "String"
+            }
+        }
+    },
+    "pedalSetupSubRecordMute": "Record and Mute",
+    "@pedalSetupSubRecordMute": {
+        "description": "Under MODE's name on the Pedals tab, and over a pedal's Record and Mute setting: the modes that setting applies in."
+    },
+    "pedalSetupSubBankShowing": "Bank {bank} is showing",
+    "@pedalSetupSubBankShowing": {
+        "description": "Under BANK's name on the Pedals tab: the bank the track pedals on the map show.",
+        "placeholders": {
+            "bank": {
+                "type": "String"
+            }
+        }
+    },
+    "pedalSetupRecordMuteTracks": "Record and Mute · all track pedals",
+    "@pedalSetupRecordMuteTracks": {
+        "description": "Over the track pedals' hold setting on the Pedals tab: it applies in Record and Mute, and to all four track pedals."
+    },
+    "pedalSetupHoldValue": "Hold · {action}",
+    "@pedalSetupHoldValue": {
+        "description": "The value of a pedal's Record and Mute field: the gesture and what it does.",
+        "placeholders": {
+            "action": {
+                "type": "String"
+            }
+        }
+    },
+    "pedalSetupModeNote": "In Custom, FX and the other modes, MODE exits. That cannot be changed.",
+    "@pedalSetupModeNote": {
+        "description": "Under MODE's Press and Hold on the Pedals tab."
+    },
+    "pedalSetupBankNote": "BANK switches the four track pedals between bank A and bank B. Outside Custom mode, holding it starts and stops performance recording. Neither can be changed.",
+    "@pedalSetupBankNote": {
+        "description": "What BANK does, shown on the Pedals tab when BANK is selected."
+    },
+    "pedalSetupBankNoteAgain": "Press it here again to see the other bank.",
+    "@pedalSetupBankNoteAgain": {
+        "description": "Under the BANK note on the Pedals tab: a second tap on BANK on the map shows the other bank."
+    },
     "pedalSetupTrackGroup": "Track pedals",
     "@pedalSetupTrackGroup": {
-        "description": "What the editor calls the four track footswitches, which are edited as one group in Track controls."
+        "description": "The four track pedals as one group: the name beside their LED colors, and in the title of the picker for the hold they share in Record and Mute."
     },
     "pedalSetupClearCustom": "Clear custom assignments",
     "@pedalSetupClearCustom": {
-        "description": "Empties every Custom controls assignment in the draft."
+        "description": "Empties every Custom mode assignment in the draft."
     },
     "pedalSetupRestoreCustom": "Restore assignments",
     "@pedalSetupRestoreCustom": {
-        "description": "Puts back the Custom controls assignments the draft just cleared or replaced with the default."
+        "description": "Puts back the Custom mode assignments the draft just cleared or replaced with the default."
     },
     "pedalSetupClearTitle": "Clear custom assignments?",
     "@pedalSetupClearTitle": {
@@ -6353,7 +6395,7 @@
     "@pedalSetupClearScope": {
         "description": "What the clear covers."
     },
-    "pedalSetupClearKeeps": "MODE keeps its mode assignments and BANK keeps switching banks. Track controls stay as set.",
+    "pedalSetupClearKeeps": "MODE keeps its mode assignments and BANK keeps switching banks. Record and Mute settings, FX mode controls and external pedals stay as set.",
     "@pedalSetupClearKeeps": {
         "description": "What the clear leaves alone."
     },
@@ -6367,7 +6409,7 @@
     },
     "pedalSetupUseDefault": "Use default assignments",
     "@pedalSetupUseDefault": {
-        "description": "Replaces every Custom controls assignment in the draft with the default map (#1908)."
+        "description": "Replaces every Custom mode assignment in the draft with the default map (#1908)."
     },
     "pedalSetupClearConfirm": "Clear both banks",
     "@pedalSetupClearConfirm": {
@@ -10424,15 +10466,6 @@
     "@instrumentsAbletonPartNotSupported": {
         "description": "Why a preset of a supported device cannot play: it uses Operator's older filters, which Segno does not have."
     },
-    "instrumentsAbletonDevice": "Ableton device · {device}",
-    "@instrumentsAbletonDevice": {
-        "description": "The card line of an instrument whose Live device has no editor; device is its name, such as Operator.",
-        "placeholders": {
-            "device": {
-                "type": "String"
-            }
-        }
-    },
     "instrumentsAbletonPresetUnreadable": "This preset could not be read",
     "@instrumentsAbletonPresetUnreadable": {
         "description": "Why a preset of a supported device cannot play: a value is missing or unreadable."
@@ -10490,6 +10523,14 @@
     "@deviceEditorStepUp": {
         "description": "Screen reader name of a device editor stepper's plus button, after the control's name."
     },
+    "deviceEditorMoreSettings": "More settings",
+    "@deviceEditorMoreSettings": {
+        "description": "Device editor: shows the settings of the tab that are hidden at first"
+    },
+    "deviceEditorFewerSettings": "Fewer settings",
+    "@deviceEditorFewerSettings": {
+        "description": "Device editor: hides the settings More settings showed"
+    },
     "deviceEditorKeyboard": "Keyboard",
     "@deviceEditorKeyboard": {
         "description": "Shows or hides the touch keyboard under the device editor."
@@ -10527,7 +10568,7 @@
     "@deviceEditorHint": {
         "description": "The device editor's hint at the right of the feedback line."
     },
-    "deviceEditorTab": "{tab, select, oscillators{Oscillators} mixer{Mixer} filter{Filter} envelopes{Envelopes} lfo{LFO} modMatrix{Mod matrix} voice{Voice} mallet{Mallet} fork{Fork} damperPickup{Damper and pickup} other{Group}}",
+    "deviceEditorTab": "{tab, select, oscillators{Oscillators} mixer{Mixer} filter{Filter} envelopes{Envelopes} lfo{LFO} modMatrix{Mod matrix} voice{Voice} mallet{Mallet} fork{Fork} damperPickup{Damper and pickup} exciter{Exciter} exciters{Exciters} string{String} body{Body} resonator1{Resonator 1} resonator2{Resonator 2} filters{Filters} lfos{LFOs} other{Group}}",
     "@deviceEditorTab": {
         "description": "A tab of the device editor, one per group of the device's controls.",
         "placeholders": {
@@ -10536,7 +10577,7 @@
             }
         }
     },
-    "deviceEditorRow": "{row, select, osc1{Oscillator 1} osc2{Oscillator 2} pitchMod{Pitch mod} noise{Noise} lowPass{Low-pass} highPass{High-pass} modulation{Modulation} env1{Envelope 1} env2{Envelope 2} cycling{Cycling envelope} cycleShape{Cycle shape} lfo{LFO} rate{Rate} slot1{Slot 1} slot2{Slot 2} slot3{Slot 3} voices{Voices} depth{Depth} pitchLevel{Pitch and level} engine{Engine} stiffness{Stiffness} force{Force} tine{Tine} tone{Tone bar} release{Release} damper{Damper} pickup{Pickup} pickupLevel{Pickup level} pitch{Pitch} other{Controls}}",
+    "deviceEditorRow": "{row, select, osc1{Oscillator 1} osc2{Oscillator 2} pitchMod{Pitch mod} noise{Noise} lowPass{Low-pass} highPass{High-pass} modulation{Modulation} env1{Envelope 1} env2{Envelope 2} cycling{Cycling envelope} cycleShape{Cycle shape} lfo{LFO} rate{Rate} slot1{Slot 1} slot2{Slot 2} slot3{Slot 3} voices{Voices} depth{Depth} pitchLevel{Pitch and level} engine{Engine} stiffness{Stiffness} force{Force} tine{Tine} tone{Tone bar} release{Release} damper{Damper} pickup{Pickup} pickupLevel{Pickup level} pitch{Pitch} filter{Filter} filter1{Filter 1} filter2{Filter 2} filterA{Filter A} filterB{Filter B} filterEnv1{Filter env 1} filterEnv2{Filter env 2} ampEnv1{Amp env 1} ampEnv2{Amp env 2} ampEnvA{Amp env A} ampEnvB{Amp env B} modEnvA{Mod env A} modEnvB{Mod env B} lfo1{LFO 1} lfo2{LFO 2} lfo1A{LFO 1 A} lfo2A{LFO 2 A} lfo1B{LFO 1 B} lfo2B{LFO 2 B} unison{Unison} glide{Glide} exciter{Exciter} contact{Contact} string{String} finger{Finger} envelope{Envelope} body{Body} cuts{Cuts} mallet{Mallet} noiseEnv{Noise env} resonator{Resonator} ring{Ring} oscA{Oscillator A} oscB{Oscillator B} oscC{Oscillator C} oscD{Oscillator D} envA{Envelope A} envB{Envelope B} envC{Envelope C} envD{Envelope D} pitchEnv{Pitch env} routing{Routing} engineA{Engine A} engineB{Engine B} pitchA{Pitch A} pitchB{Pitch B} output{Output} exciterKey{Exciter by key} exciterVelocity{Exciter by vel.} stringKey{String by key} fingerForce{Finger force} damperKey{Damper by key} damperContact{Damper contact} filterKey{Filter by key} envelopeVelocity{Envelope by vel.} lfoStart{LFO start} vibrato{Vibrato} vibratoStart{Vibrato start} other{Controls}}",
     "@deviceEditorRow": {
         "description": "The name of a row of controls in the device editor.",
         "placeholders": {
@@ -10545,7 +10586,7 @@
             }
         }
     },
-    "deviceEditorControl": "{control, select, wave{Wave} shape{Shape} shapeMod{Shape mod} shapeModSource{Shape mod source} octave{Octave} detune{Detune} source1{Source 1} amount1{Amount 1} source2{Source 2} amount2{Amount 2} enabled{Enabled} level{Level} intoFilter{Into filter} type{Type} frequency{Frequency} resonance{Resonance} keyTracking{Key tracking} attack{Attack} decay{Decay} sustain{Sustain} release{Release} mode{Mode} rateMode{Rate mode} rate{Rate} ratio{Ratio} period{Time} syncedRate{Synced rate} midPoint{Mid point} hold{Hold} amount{Amount} retrigger{Retrigger} source{Source} target{Target} voiceMode{Voice mode} voiceCount{Voice count} glide{Glide} legato{Legato} monoDepth{Mono depth} stereoDepth{Stereo depth} unisonDepth{Unison depth} drift{Drift} transpose{Transpose} pitchBendRange{Pitch bend range} volume{Volume} velocityToVolume{Velocity to volume} resetPhase{Reset oscillator phase} highQuality{High quality} keyboard{Keyboard} velocity{Velocity} pitch{Pitch} color{Color} tone{Tone} pressRelease{Press / release} symmetry{Symmetry} distance{Distance} input{Input} output{Output} stretch{Stretch} other{Control}}",
+    "deviceEditorControl": "{control, select, wave{Wave} shape{Shape} shapeMod{Shape mod} shapeModSource{Shape mod source} octave{Octave} detune{Detune} source1{Source 1} amount1{Amount 1} source2{Source 2} amount2{Amount 2} enabled{Enabled} level{Level} intoFilter{Into filter} type{Type} frequency{Frequency} resonance{Resonance} keyTracking{Key tracking} attack{Attack} decay{Decay} sustain{Sustain} release{Release} mode{Mode} rateMode{Rate mode} rate{Rate} ratio{Ratio} period{Time} syncedRate{Synced rate} midPoint{Mid point} hold{Hold} amount{Amount} retrigger{Retrigger} source{Source} target{Target} voiceMode{Voice mode} voiceCount{Voice count} glide{Glide} legato{Legato} monoDepth{Mono depth} stereoDepth{Stereo depth} unisonDepth{Unison depth} drift{Drift} transpose{Transpose} pitchBendRange{Pitch bend range} volume{Volume} velocityToVolume{Velocity to volume} resetPhase{Reset oscillator phase} highQuality{High quality} keyboard{Keyboard} velocity{Velocity} pitch{Pitch} color{Color} tone{Tone} pressRelease{Press / release} symmetry{Symmetry} distance{Distance} input{Input} output{Output} stretch{Stretch} semitones{Semitones} envToFrequency{Envelope to freq.} lfoToFrequency{LFO to freq.} strength{Force / mass} stiffness{Stiffness} speed{Speed} position{Position} damping{Damping} releaseRatio{Release ratio} inharmonicity{Inharmonicity} force{Force} fretStiffness{Fret stiffness} mass{Mass} size{Size} mix{Mix} lowCut{Low cut} highCut{High cut} releaseDamping{Release damping} material{Material} brightness{Brightness} radius{Radius} opening{Opening} pan{Pan} noise{Noise} resonators{Resonators} coarse{Coarse} fine{Fine} multiplier{Multiplier} algorithm{Algorithm} spread{Spread} macro1{Macro 1} macro2{Macro 2} unison{Unison} glideA{Glide A} glideB{Glide B} drive{Drive} limiter{Limiter} fixedPosition{Fixed position} positionByKey{Position by key} positionByVelocity{Position by vel.} gated{Gated} envToResonance{Envelope to res.} lfoToResonance{LFO to res.} delay{Delay} fadeIn{Fade-in} notePriority{Note priority} tuningError{Tuning error} constantTime{Constant time} modWheel{Mod wheel} variation{Variation} other{Control}}",
     "@deviceEditorControl": {
         "description": "The name of one control in the device editor.",
         "placeholders": {
@@ -10554,7 +10595,7 @@
             }
         }
     },
-    "deviceEditorOption": "{option, select, sine{Sine} triangle{Triangle} sharkTooth{Shark tooth} saturated{Saturated} saw{Saw} pulse{Pulse} rectangle{Rectangle} env1{Env 1} env2Cyc{Env 2 / Cyc} lfo{LFO} key{Key} velocity{Velocity} modwheel{Modwheel} pressure{Pressure} slide{Slide} none{None} osc1Gain{Osc 1 Gain} osc1Shape{Osc 1 Shape} osc2Gain{Osc 2 Gain} osc2Detune{Osc 2 Detune} noiseGain{Noise Gain} lpFrequency{LP Frequency} lpResonance{LP Resonance} hpFrequency{HP Frequency} lfoRate{LFO Rate} cycEnvRate{Cyc Env Rate} mainVolume{Main Volume} poly{Poly} mono{Mono} stereo{Stereo} unison{Unison} filterOne{I} filterTwo{II} envelope{Envelope} cycling{Cycling} frequency{Frequency} timeMode{Time} ratio{Ratio} sync{Sync} sawUp{Saw up} sawDown{Saw down} square{Square} randomSteps{Random steps} randomSmooth{Random smooth} fallOnce{Fall once} fallOnceCurved{Fall once, curved} electromagnetic{Electromagnetic} electrostatic{Electrostatic} other{Option}}",
+    "deviceEditorOption": "{option, select, sine{Sine} triangle{Triangle} sharkTooth{Shark tooth} saturated{Saturated} saw{Saw} pulse{Pulse} rectangle{Rectangle} env1{Env 1} env2Cyc{Env 2 / Cyc} lfo{LFO} key{Key} velocity{Velocity} modwheel{Modwheel} pressure{Pressure} slide{Slide} none{None} osc1Gain{Osc 1 Gain} osc1Shape{Osc 1 Shape} osc2Gain{Osc 2 Gain} osc2Detune{Osc 2 Detune} noiseGain{Noise Gain} lpFrequency{LP Frequency} lpResonance{LP Resonance} hpFrequency{HP Frequency} lfoRate{LFO Rate} cycEnvRate{Cyc Env Rate} mainVolume{Main Volume} poly{Poly} mono{Mono} stereo{Stereo} unison{Unison} filterOne{I} filterTwo{II} envelope{Envelope} cycling{Cycling} frequency{Frequency} timeMode{Time} ratio{Ratio} sync{Sync} sawUp{Saw up} sawDown{Saw down} square{Square} randomSteps{Random steps} randomSmooth{Random smooth} fallOnce{Fall once} fallOnceCurved{Fall once, curved} electromagnetic{Electromagnetic} electrostatic{Electrostatic} noise{Noise} free{Free} lp12{Low-pass 12} lp24{Low-pass 24} bp6{Band-pass 6} bp12{Band-pass 12} notch2{Notch 2} notch4{Notch 4} hp12{High-pass 12} hp24{High-pass 24} formant6{Formant 6} formant12{Formant 12} bow{Bow} hammer{Hammer} bouncingHammer{Bouncing hammer} plectrum{Plectrum} piano{Piano} guitar{Guitar} violin{Violin} generic{Generic} beam{Beam} marimba{Marimba} string{String} membrane{Membrane} plate{Plate} pipe{Pipe} tube{Tube} lowPass{Low-pass} highPass{High-pass} bandPass{Band-pass} lowHighPass{Low + high-pass} notch{Notch} morph{Morph} sine4{Sine 4-bit} sine8{Sine 8-bit} sawDigital{Saw digital} squareDigital{Square digital} noiseLooped{Noise looped} noiseWhite{Noise white} user{User} low{Low} high{High} basicShapes{Basic Shapes} dualBasicShapes{Dual Basic Shapes} noisyShapes{Noisy Shapes} squareSync{Square Sync} squareFifth{Square 5th} sub{Sub} swarmSine{Swarm Sine} swarmTriangle{Swarm Triangle} swarmSaw{Swarm Saw} swarmSquare{Swarm Square} harmonicFm{Harmonic FM} foldFm{Fold FM} squelch{Squelch} simpleFm{Simple FM} chip{Chip} shepard{Shepard} tarp{Tarp} extratone{Extratone} noiseLoop{Noise Loop} filteredNoise{Filtered Noise} bitgrunge{Bitgrunge} crackle{Crackle} rain{Rain} bubble{Bubble} chord{Chord} svf12{SVF 12} svf24{SVF 24} dfm{DFM} srf{SRF} filther{Filther} eqPeak{EQ Peak} eqNotch{EQ Notch} phaser{Phaser} redux{Redux} vowel{Vowel} comb{Comb} combInverted{Comb inverted} ramp{Ramp} wander{Wander} alternate{Alternate} euclid{Euclid} pulsate{Pulsate} random{Random} last{Last} other{Option}}",
     "@deviceEditorOption": {
         "description": "One option of a device editor picker or selector, in Segno's words for what the engine does.",
         "placeholders": {
