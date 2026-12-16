@@ -64,6 +64,10 @@ extension FxLabels on AppLocalizations {
     // Smart Tune's reference reads to a tenth, as the Looper X shows it:
     // its whole range is 40 Hz, and A = 441 or 442 is what it is for.
     if (p.key == 'reference') return fxValueHzFine(tenths);
+    // The Harmonizer's voices are late by whole milliseconds.
+    if (p.key case 'voice_1_delay_ms' || 'voice_2_delay_ms') {
+      return fxValueMs(value.round());
+    }
     return switch (p.unit) {
       FxParamUnit.percent => fxValuePercent(value.round()),
       FxParamUnit.ms =>
@@ -128,6 +132,11 @@ extension FxLabels on AppLocalizations {
     ('slicer_step', final i) => _slicerSteps[i],
     ('lfo_rate', final i) => _lfoRates[i],
     ('delay_time', final i) => _delayTimes[i],
+    (
+      'delay_time_mode' || 'voice_1_delay_mode' || 'voice_2_delay_mode',
+      final i,
+    ) =>
+      i == 0 ? fxTimeByNote : fxTimeByTime,
     ('delay_mode', final i) => _delayModes[i],
     ('cabinet', final i) => _cabinets[i],
     // The Looper X's rack modules, named as it names them, as the

@@ -545,6 +545,8 @@ void main() {
           0.0,
           0.5,
           0.35,
+          0.0,
+          0.8580104,
         ],
         // Ed's Rack's Dual Octaver: down, Octave 1 at 100 %, all wet.
         TrackEffectType.dualOctaver: [0.0, 1.0, 1.0, 0.0],
@@ -571,6 +573,7 @@ void main() {
           1.0, 3 / 13, 1 / 6, 60 / 66, 0.5, 0.5, 0.0, //
           1.0, 5 / 13, 2 / 6, 60 / 66, 0.5, 0.5, 0.0, //
           0.0, //
+          0.0, 0.0, 0.0, 0.0, //
         ],
       };
       for (final type in TrackEffectType.values) {

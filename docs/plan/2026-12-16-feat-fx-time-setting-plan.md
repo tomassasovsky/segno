@@ -109,9 +109,9 @@ instead of the song's:
   the Tremolo, so the cycle renders where it was heard with nothing new logged.
 - **Segno-only controls.** `FxModuleBuild.params` holds preset keys, and saved
   chains are recognised by them (`fxLegacyEntryVariant`). The new parameters
-  are not preset keys, so `FxModuleBuild` gets a `times` map from the note's
-  parameter to its choice. The time is always the parameter after the choice.
-  `exposed` lists both after the note.
+  are not preset keys, so they come from a table by kind, `fxNoteTimes`: each
+  note's parameter, its choice and the notes' lengths. The time is always the
+  parameter after the choice. An entry that shows the note shows both after it.
 - **What the editors list.** `fxEntryControls` lists all three, so bindings see
   them. `fxEditorControls` gives the editors one row for the three. The
   single-effect editor calls it too, which it does not today.
@@ -132,7 +132,7 @@ The owner chose the engine clock over a cycle that starts with the press
 
 ### Phase 1: Time on the delays
 
-- **Status:** Not started
+- **Status:** Built
 - **Scope:** The Looper X delay and the Harmonizer's voice delays, with the
   shared pieces: the parameter rows, the rack model, the copy, the two-button
   control and its strings. Branch `feat/fx-time-setting-p1`, on top of
@@ -141,7 +141,7 @@ The owner chose the engine clock over a cycle that starts with the press
   1. Engine: the new rows, each time's default being its default note at 120
      BPM; the mode delay's beat from the time; `le_harm_delay_ms` returns the
      time in Time, snapped to whole ms.
-  2. Dart tables: `track_effect.dart`, `FxModuleBuild.times`, `exposed`,
+  2. Dart tables: `track_effect.dart`, `fxNoteTimes`, `exposed`,
      `fxEntryControls`.
   3. The copy function, with both kinds' note lengths.
   4. The editors' one row: the existing choice buttons, then the list or the
@@ -176,9 +176,9 @@ The owner chose the engine clock over a cycle that starts with the press
   1. Engine: the shared cycle count out of `le_clock_lfo`; the rows; each
      kernel's position and speed in Time. Time runs with no usable tempo, where
      Note passes the input. Seeding a Pumper for a render uses its own cycle.
-  2. Dart tables, `times` for the three builds, the copy's note lengths, Bar
+  2. Dart tables, `fxNoteTimes` for the three kinds, the copy's note lengths, Bar
      and the 1/4T step (4/3 of a beat in the kernel) among them, and the Hz
-     text. The Lo-Fi Rack's filter gets no `times`.
+     text. The Lo-Fi Rack's filter shows no LFO rate, so it gets no time.
   3. The one knob on the three pedals.
   4. Strings, plugin files and factory settings regenerated; Penpot and the
      paired segno-design PR.

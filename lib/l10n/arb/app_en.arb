@@ -1044,6 +1044,32 @@
             }
         }
     },
+    "paramNoteOrTime": "{name}: note or time",
+    "@paramNoteOrTime": {
+        "description": "The parameter that chooses whether another one, by its name, is set as a note value or as a time. Shown where pedal and MIDI controls pick a parameter.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "paramInMs": "{name} in ms",
+    "@paramInMs": {
+        "description": "The parameter that sets another one, by its name, in milliseconds instead of as a note value. Shown where pedal and MIDI controls pick a parameter.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "fxTimeByNote": "Note",
+    "@fxTimeByNote": {
+        "description": "A button: set an effect's time as a note value, which follows the tempo. Beside fxTimeByTime."
+    },
+    "fxTimeByTime": "Time",
+    "@fxTimeByTime": {
+        "description": "A button: set an effect's time in milliseconds, which the tempo does not move. Beside fxTimeByNote."
+    },
     "fxModuleAmbience": "Ambience",
     "@fxModuleAmbience": {
         "description": "The name of the factory racks' Ambience pedal (the catalogue module 'Ambience'), on every surface that names it."
