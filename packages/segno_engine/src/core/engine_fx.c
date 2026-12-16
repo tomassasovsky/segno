@@ -5366,9 +5366,14 @@ static void fx_distortion_kprocess(void* ks, float* l, float* r) {
  * pedal: at 48 kHz the folds of a 1320 Hz tone's harmonics are about -44 dB
  * of its output, -37 dB at 2640 Hz.
  * It runs in the Looper X's 64-frame blocks, the first at the block's first
- * frame: a setting that moved takes effect at the next block's start, in
- * one step with no glide, as on the pedal. Its noise bed runs on whatever
- * the loop does, so a vinyl with noise up never prints. Each instance seeds
+ * frame: a setting that moved takes effect at the next block's start. Drive
+ * and Freq then glide, a second deliberate departure: the pedal's take the
+ * new value in one step, which thumps. Each block moves them at most
+ * 64 frames' share of LE_VIN_GLIDE_MS for the full range, toward the value
+ * last set, so a knob, a pedal or MIDI is never more than that behind. With
+ * the settings still nothing of the glide runs, and a vinyl that was just
+ * cleared starts at its settings. Noise and Tone step, as on the pedal. Its
+ * noise bed runs on whatever the loop does, so a vinyl with noise up never prints. Each instance seeds
  * its generator from its owner and slot (le_fx_kind_rand_seed). */
 static const le_fx_param_desc LE_FX_VINYL_PARAMS[] = {
     {"drive", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.4f,
@@ -5384,13 +5389,15 @@ static const le_fx_param_desc LE_FX_VINYL_PARAMS[] = {
 
 #define LE_VIN_DC_HZ 5.0 /* the output's high-pass, as the amp's coupling */
 #define LE_VIN_WARM_MS 50 /* a Vinyl switched on runs this long unheard */
+#define LE_VIN_GLIDE_MS 250 /* Drive or Freq over its full range */
 
-/* The vinyl's params each control sets. */
+/* The vinyl's params each control sets; the first two glide. */
 static const int LE_VIN_PARAM[4] = {0, 1, 5, 7};
 
 typedef struct le_fx_vinyl {
   le_lx_vinyl v;
   float want[4]; /* the controls, for the next block */
+  float glide;   /* the most Drive or Freq moves in a block */
   int32_t left;  /* frames of the block still to run */
   double dc_k;    /* the high-pass's coefficient */
   double dc_n;    /* frames since the reset, until dc_k is reached */
@@ -5413,6 +5420,8 @@ static void fx_vinyl_update(void* ks, le_fx_dyn_head* h, const float* p, int sr,
     le_lx_vinyl_prepare(&q->v, (float)(sr > 0 ? sr : 48000), v,
                         le_fx_kind_rand_seed(ks));
     q->left = 0;
+    q->glide = (float)(1000.0 * LE_LX_VINYL_BLOCK /
+                       ((double)LE_VIN_GLIDE_MS * (sr > 0 ? sr : 48000)));
     const double g = le_prewarp(LE_VIN_DC_HZ, sr > 0 ? sr : 48000);
     q->dc_k = g / (1.0 + g);
     q->z_dc[0] = q->z_dc[1] = 0.0;
@@ -5425,9 +5434,13 @@ static void fx_vinyl_kprocess(void* ks, float* l, float* r) {
   le_fx_vinyl* q = (le_fx_vinyl*)ks;
   if (q->left == 0) {
     for (int k = 0; k < 4; ++k) {
-      if (q->v.p[LE_VIN_PARAM[k]] != q->want[k]) {
-        le_lx_vinyl_set(&q->v, LE_VIN_PARAM[k], q->want[k]);
+      const float now = q->v.p[LE_VIN_PARAM[k]];
+      float to = q->want[k];
+      if (now == to) continue;
+      if (k < 2 && fabsf(to - now) > q->glide) {
+        to = now + (to > now ? q->glide : -q->glide);
       }
+      le_lx_vinyl_set(&q->v, LE_VIN_PARAM[k], to);
     }
     le_lx_vinyl_begin(&q->v);
     q->left = LE_LX_VINYL_BLOCK;

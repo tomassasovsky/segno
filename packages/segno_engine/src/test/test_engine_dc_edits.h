@@ -741,8 +741,8 @@ enum { DCE_TIMINGS = (int)(sizeof(dce_timings) / sizeof(dce_timings[0])) };
  * They can be heard; an edit may not grow more than a tenth past what is
  * listed. Most change a Drive, whose sound comes or goes by more than a fade
  * hides, or move the Vinyl or what feeds it. The Vinyl's own Drive and Freq
- * take a setting in one step at the next 64-frame block, as the Looper X's
- * do. */
+ * glide over up to 250 ms, and their largest moves still read over the
+ * switch's bar, well under before. */
 static const struct {
   const char* name;
   const char* edit;
@@ -878,10 +878,8 @@ static const struct {
     {"Drive after a Vinyl, 60 ms apart", "on-off-on", 1.21e-02, 1.20e-02},
     {"the Vinyl, 60 ms apart", "on-off-on", 5.82e-03, 8.08e-02},
     {"bounced, rendered [EQ]", "set2", 1.42e-02, 1.42e-02},
-    {"lane [V]", "Drive 100 to 0 %", 1.16e-01, 3.49e-02},
-    {"lane [V]", "Drive 100 to 90 %", 2.10e-02, 6.66e-03},
-    {"lane [V]", "Drive 40 to 100 %", 4.13e-02, 6.11e-02},
-    {"lane [V]", "Freq 251 to 5000 Hz", 1.14e-01, 7.83e-02},
+    {"lane [V]", "Drive 40 to 100 %", 7.69e-03, 6.11e-02},
+    {"lane [V]", "Freq 251 to 5000 Hz", 1.16e-02, 7.83e-02},
 };
 
 static double dce_bar(int edit) {
@@ -1102,7 +1100,114 @@ static void test_dc_edits_bounced(void) {
   }
 }
 
-/* An entry's level, a mute and Cut, and the Vinyl's own Drive and Freq. */
+/* A lane Vinyl at Drive [drive] and Freq [freq], as instance [id]. */
+static void dce_vinyl_at(le_engine* e, uint32_t rev, uint64_t id, float drive,
+                         float freq) {
+  le_fx_recipe r;
+  dce_recipe(&r, LE_FX_OWNER_LANE, 1, dce_vinyl, id);
+  r.params[0][0] = drive;
+  r.params[0][1] = freq;
+  dce_put(e, LE_FX_OWNER_LANE, 0, rev, &r);
+}
+
+/* A preset loaded over a Vinyl, a print and a bounce start at the Vinyl's
+ * settings: bit for bit what they are when no other setting was ever there.
+ * The bounce starts while the live Vinyl still glides. */
+static void test_dc_edits_vinyl_starts(void) {
+  printf("test_dc_edits_vinyl_starts\n");
+  static float y[2][DCE_LOOP];
+  for (int how = 0; how < 3; ++how) {
+    for (int k = 0; k < 2; ++k) {
+      le_engine* e = dce_engine(how == 1 ? LE_CACHE_DEFAULT_CAP_BYTES : 0);
+      dce_live_input = 0;
+      dce_vinyl_at(e, 1, 1, k ? 0.3f : 1.0f, k ? 0.8f : 0.35f);
+      dce_play(e, NULL, how == 2 ? 2 * DCE_LOOP : 640);
+      dce_vinyl_at(e, 2, how == 0 ? 2 : 1, 0.3f, 0.8f);
+      if (how == 0) {
+        dce_play(e, y[k], DCE_LOOP);
+      } else if (how == 1) {
+        dce_print(e, 0, 1);
+        CHECK(dce_prints(e));
+        dce_play(e, NULL, DCE_LOOP - cache_master_pos(e));
+        dce_play(e, y[k], DCE_LOOP);
+        CHECK(dce_prints(e));
+      } else {
+        const uint32_t job = bb_render(e, 0x1);
+        const le_mix_settings two = bb_lanes(1, 2);
+        CHECK(bb_bounce(e, job, 1, &two) == LE_OK);
+        CHECK(atomic_load(&e->tracks[1].lanes[0].a_len) == DCE_LOOP);
+        memcpy(y[k], bb_live(e, 1, 0), sizeof(y[k]));
+      }
+      le_engine_destroy(e);
+    }
+    double peak = 0.0;
+    for (int i = 0; i < DCE_LOOP; ++i) peak = fmax(peak, fabs((double)y[0][i]));
+    CHECK(peak > 0.01);
+    CHECK(memcmp(y[0], y[1], sizeof(y[0])) == 0);
+  }
+}
+
+/* An exported stem starts at the settings its take was armed with, and a
+ * knob moved during the take glides in it as it did live. */
+static void test_dc_edits_vinyl_export(void) {
+  printf("test_dc_edits_vinyl_export\n");
+  enum { CAP = 2 * DCE_LOOP };
+  static float tone[CAP], live[CAP], stem[CAP];
+  for (int i = 0; i < CAP; ++i) {
+    tone[i] = (float)(0.25 * sin(2.0 * M_PI * 1000.0 * i / 48000.0));
+  }
+  const char* dir = heard_perf_dir("dc-edits-export");
+  char path[760];
+  snprintf(path, sizeof(path), "%s/tone.wav", dir);
+  test_write_wav_mono(path, tone, DCE_LOOP, 48000);
+  char manifest[1200];
+  snprintf(manifest, sizeof(manifest),
+           "{\"sample_rate\":48000,\"capture_frames\":%d,\"armSnapshot\":{"
+           "\"followOutput\":false,\"captureBus\":0,\"captureMask\":3,"
+           "\"outputEnabledMask\":3,\"tracks\":[{\"channel\":0,\"volume\":1,"
+           "\"muted\":false,\"lanes\":[{\"lane\":0,\"pcmRef\":\"tone.wav\","
+           "\"effects\":[{\"type\":%d,\"enabled\":true,\"placement\":\"pre\","
+           "\"params\":[1,0.8,0,0.9]}],\"outputMask\":3}]}]}}",
+           CAP, LE_FX_VINYL);
+  test_write_manifest(dir, manifest);
+  snprintf(path, sizeof(path), "%s/events.log", dir);
+  FILE* f = fopen(path, "wb");
+  CHECK(f != NULL);
+  if (f == NULL) return;
+  test_write_log_header(f, 48000, LE_TEST_EVENTS_VERSION);
+  const float low = 0.2f;
+  int32_t bits;
+  memcpy(&bits, &low, sizeof(bits));
+  test_write_log_entry(
+      f, DCE_LOOP,
+      (le_command){.code = LE_PLOG_SET_LANE_FX_PARAM,
+                   .fx = {.channel = 0, .lane = 0,
+                          .index = LE_PLOG_FX_PARAM_PACK(0, 0), .type = bits}});
+  fclose(f);
+  le_engine* e = le_engine_create();
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  test_wait_for_render(e, 10000);
+  CHECK(test_read_wet_stem(dir, 0, stem, CAP) == CAP);
+  le_engine_destroy(e);
+  /* The same Vinyl played by itself, its knob moved at the same frame. */
+  float p[LE_FX_PARAMS] = {1.0f, 0.8f, 0.0f, 0.9f};
+  le_fx_state* fx = dyn_state(LE_FX_VINYL, 48000);
+  uint32_t clock = 0;
+  dyn_run(fx, LE_FX_VINYL, p, 48000, tone, live, NULL, DCE_LOOP, &clock);
+  p[0] = low;
+  dyn_run(fx, LE_FX_VINYL, p, 48000, tone + DCE_LOOP, live + DCE_LOOP, NULL,
+          DCE_LOOP, &clock);
+  dyn_free(fx);
+  const float before = cache_max_diff(live, stem, DCE_LOOP, 0);
+  const float after = cache_max_diff(live, stem, CAP, DCE_LOOP);
+  printf("  stem minus live: %g from the start, %g after the move\n", before,
+         after);
+  CHECK(before < CACHE_TOL);
+  CHECK(after < CACHE_TOL);
+}
+
+/* An entry's level, a mute and Cut, and the Vinyl's own Drive and Freq, which
+ * glide (a full sweep in 250 ms). */
 static void test_dc_edits_moves(void) {
   printf("test_dc_edits_moves\n");
   for (int k = 0; k < DCE_MOVES; ++k) {

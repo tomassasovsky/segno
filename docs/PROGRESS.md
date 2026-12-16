@@ -252,13 +252,11 @@ rules follow the Looper X.
 ## December 2026 The Vinyl matches the Looper X, without its DC offset (SEG-206)
 
 - `LE_FX_VINYL` (`core/engine_fx_lx_vinyl.c`) is the Looper X's vinyl: bit for
-  bit the reference model's output at 44.1, 48 and 96 kHz, settings still or
-  moving. It runs at the engine's rate, with no oversampling, and adds no
-  latency. Its Drive and Freq take a setting in one step at the next 64-frame
-  block, as the Looper X's do.
-- A first-order 5 Hz high-pass follows it (`LE_VIN_DC_HZ`, `engine_fx.c`), a
-  deliberate departure. The Looper X's vinyl puts out a DC
-  offset, up to about -10 dBFS, that follows its input, so edits to its chain
+  bit the reference model's output at 44.1, 48 and 96 kHz. It runs at the
+  engine's rate, with no oversampling, and adds no latency. Segno departs
+  from it in two places, both on purpose and both in `engine_fx.c`.
+- First departure: a first-order 5 Hz high-pass follows it (`LE_VIN_DC_HZ`).
+  The Looper X's vinyl puts out a DC offset, up to about -10 dBFS, that follows its input, so edits to its chain
   stepped the offset and thumped. Against the twelve captures the vinyl alone
   scores -133.5 dB from 20 Hz to 20 kHz, and with the high-pass -38.2 dB.
   Nearly all of that is phase (14 degrees at 20 Hz, 7 at 41 Hz). With the
@@ -266,7 +264,14 @@ rules follow the Looper X.
 - A Drive, Amp, Distortion or Compressor right after a Vinyl no longer gets
   the offset, so that pair sounds different from the Looper X's.
 - After a reset the high-pass averages the output for 32 ms to learn the
-  offset, and a Vinyl switched on runs 50 ms unheard before it fades in.
+  offset, and a Vinyl switched on runs 50 ms unheard (`LE_VIN_WARM_MS`)
+  before it fades in. The dry signal passes meanwhile.
+- Second departure: Drive and Freq glide, the full range in 250 ms at every
+  rate (`LE_VIN_GLIDE_MS`). The Looper X's take a setting in one step at the
+  next 64-frame block, which thumps. With the knobs still the output does not
+  change by a bit, and a Vinyl that is new, reset, loaded from a preset,
+  printed, bounced or exported starts at its settings. Noise and Tone still
+  step.
 - With its noise at 0 % a Vinyl prints, as before.
 - `test_engine_dc_edits.h` runs every edit at every place and reads the 20 to
   150 Hz peak after it. The edits that are still over its bars are listed

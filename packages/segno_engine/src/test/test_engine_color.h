@@ -687,6 +687,164 @@ static void test_vinyl_is_high_passed(void) {
   }
 }
 
+/* The Vinyl over [n] frames with Drive and Freq at [knob] (a pair every 64
+ * frames), as the engine is to play it: the Looper X's vinyl, each setting a
+ * step of a straight line nearer its knob at every 64-frame block, the full
+ * range taking a quarter second, then the 5 Hz high-pass. [at] takes the
+ * settings each block played. */
+static void color_vinyl_gliding(const float* p, float (*knob)[2],
+                                float (*at)[2], int sr, const float* in,
+                                float* y, int n) {
+  static le_lx_vinyl v;
+  const float all[LE_LX_VINYL_PARAMS] = {p[0], p[1], 0.2f,  0.7f, 0.0f,  p[2],
+                                         0.5f, p[3], 0.33f, 0.334f, 0.667f};
+  const double g = tan(M_PI * 5.0 / sr);
+  const float most = (float)(64.0 / (0.25 * sr));
+  double was = 0.0, out = 0.0;
+  float now[2] = {p[0], p[1]};
+  le_lx_vinyl_prepare(&v, (float)sr, all, 1);
+  for (int i = 0; i < n; ++i) {
+    const int b = i / 64;
+    if (i % 64 == 0) {
+      for (int k = 0; k < 2; ++k) {
+        const float far = knob[b][k] - now[k];
+        now[k] = fabsf(far) <= most ? knob[b][k]
+                                    : now[k] + (far > 0.0f ? most : -most);
+        le_lx_vinyl_set(&v, k, now[k]);
+        at[b][k] = now[k];
+      }
+      le_lx_vinyl_begin(&v);
+    }
+    float l = in[i], r = in[i];
+    le_lx_vinyl_tick(&v, &l, &r);
+    out = (l - was) / (1.0 + g) + (1.0 - g) / (1.0 + g) * out;
+    was = l;
+    y[i] = (float)out;
+  }
+}
+
+/* Drive and Freq glide, a full sweep in 250 ms at every rate, half of one in
+ * half that. A knob that moves in many small steps, as MIDI and a pedal send
+ * them, is followed within one of its steps while it is slower than that;
+ * one that jumps about is reached at most 250 ms after its last move. */
+static void test_vinyl_drive_and_freq_glide(void) {
+  printf("test_vinyl_drive_and_freq_glide\n");
+  const int rates[5] = {44100, 48000, 88200, 96000, 192000};
+  for (int r = 0; r < 5; ++r) {
+    const int sr = rates[r], blocks = 26 * sr / 640, n = 64 * blocks;
+    float(*knob)[2] = malloc(sizeof(*knob) * (size_t)blocks);
+    float(*at)[2] = malloc(sizeof(*at) * (size_t)blocks);
+    float* x = malloc(sizeof(float) * (size_t)n);
+    float* y = malloc(sizeof(float) * (size_t)n);
+    float* want = malloc(sizeof(float) * (size_t)n);
+    for (int i = 0; i < n; ++i) {
+      x[i] = (float)(0.25 * sin(2.0 * M_PI * 1000.0 * i / sr));
+    }
+    for (int b = 0; b < blocks; ++b) {
+      const double s = 64.0 * b / sr;
+      const double turns = (s - 1.5) * 2.0; /* a full turn in half a second */
+      knob[b][0] = s < 0.6   ? 1.0f
+                   : s < 1.0 ? 0.0f
+                   : s < 1.3 ? 0.5f
+                   : s < 1.5 ? 0.0f
+                   : s < 2.0 ? (float)(floor(turns * 127.0) / 127.0)
+                   : s < 2.1 ? (float)((int)((s - 2.0) * 50.0) % 2)
+                             : 0.3f;
+      knob[b][1] = s < 1.0 ? 0.35f : 1.0f;
+    }
+    const float p[LE_FX_PARAMS] = {1.0f, 0.35f, 0.5f, 0.9f};
+    color_vinyl_gliding(p, knob, at, sr, x, want, n);
+    le_fx_state* fx = dyn_state(LE_FX_VINYL, sr);
+    uint32_t clock = 0;
+    for (int b = 0; b < blocks; ++b) {
+      const float q[LE_FX_PARAMS] = {knob[b][0], knob[b][1], p[2], p[3]};
+      dyn_run(fx, LE_FX_VINYL, q, sr, x + 64 * b, y + 64 * b, NULL, 64,
+              &clock);
+    }
+    dyn_free(fx);
+    double e = 0.0, s = 0.0;
+    for (int i = sr / 2; i < n; ++i) {
+      e += ((double)y[i] - want[i]) * ((double)y[i] - want[i]);
+      s += (double)want[i] * want[i];
+    }
+    const double db = 10.0 * log10(e / s + 1e-30);
+    /* What the settings did: how long the moves at 0.6 and 1.0 s and the
+     * last one took, and the furthest the turned knob got ahead. */
+    const double from[3] = {0.6, 1.0, 2.1};
+    double took[3];
+    for (int k = 0; k < 3; ++k) {
+      int b = (int)ceil(from[k] * sr / 64.0);
+      const int first = b;
+      while (b < blocks && at[b][0] != knob[b][0]) ++b;
+      CHECK(b < blocks);
+      took[k] = 64.0 * (b + 1 - first) / sr;
+    }
+    double behind = 0.0;
+    for (int b = 0; b < blocks; ++b) {
+      const double t = 64.0 * b / sr;
+      if (t >= 1.5 && t < 2.0) {
+        behind = fmax(behind, fabs((double)knob[b][0] - at[b][0]));
+      }
+    }
+    printf("  %d Hz: %.1f dB from the glide; a full sweep %.1f ms, half %.1f, "
+           "after jumps %.1f, a turned knob at most %.4f ahead\n",
+           sr, db, 1e3 * took[0], 1e3 * took[1], 1e3 * took[2], behind);
+    CHECK(db < -100.0);
+    CHECK(fabs(took[0] - 0.25) < 2 * 64.0 / sr);
+    CHECK(fabs(took[1] - 0.125) < 2 * 64.0 / sr);
+    CHECK(took[2] < 0.25);
+    CHECK(behind <= 1.0 / 127.0 + 1e-6);
+    CHECK(at[blocks - 1][0] == 0.3f && at[blocks - 1][1] == 1.0f);
+    free(knob);
+    free(at);
+    free(x);
+    free(y);
+    free(want);
+  }
+}
+
+/* Nothing glides from an older setting: a Vinyl that is cleared, or switched
+ * on again, after its knobs moved plays, bit for bit, what one that had those
+ * settings all along plays. */
+static void test_vinyl_starts_at_its_settings(void) {
+  printf("test_vinyl_starts_at_its_settings\n");
+  enum { N = 24000 };
+  static float x[N], y[2][N];
+  for (int i = 0; i < N; ++i) {
+    x[i] = (float)(0.25 * sin(2.0 * M_PI * 1000.0 * i / COLOR_SR));
+  }
+  const float old[LE_FX_PARAMS] = {1.0f, 0.35f, 0.5f, 0.9f};
+  const float set[LE_FX_PARAMS] = {0.2f, 0.9f, 0.5f, 0.9f};
+  for (int how = 0; how < 2; ++how) {
+    for (int k = 0; k < 2; ++k) {
+      le_fx_state* fx = dyn_state(LE_FX_VINYL, COLOR_SR);
+      uint32_t clock = 0;
+      const float* before = k == 0 ? old : set;
+      dyn_run(fx, LE_FX_VINYL, before, COLOR_SR, x, y[k], NULL, N, &clock);
+      if (how == 0) {
+        le_fx_entry_reset(fx, 0, LE_FX_VINYL);
+        dyn_run(fx, LE_FX_VINYL, set, COLOR_SR, x, y[k], NULL, N, &clock);
+      } else {
+        static float params[LE_FX_MAX][LE_FX_PARAMS];
+        const int32_t types[1] = {LE_FX_VINYL};
+        for (int i = 0; i < 2 * N; ++i) { /* off, then on */
+          const int32_t on[1] = {i >= N};
+          /* the knobs move halfway through the time off */
+          memcpy(params[0], i < N / 2 ? before : set,
+                 sizeof(float) * LE_FX_PARAMS);
+          fx->clock = clock++;
+          float l = x[i % N], r = x[i % N];
+          fx_apply_chain(fx, COLOR_SR, COLOR_SR, &l, &r, 1, types, params, on);
+          y[k][i % N] = l;
+        }
+      }
+      dyn_free(fx);
+    }
+    CHECK(memcmp(y[0], y[1], sizeof(y[0])) == 0);
+    CHECK(memcmp(y[0], x, sizeof(x)) != 0);
+  }
+}
+
 /* The vinyl's bed follows the input, as the Looper X's does: in digital
  * silence it stays shut; while |L + R| passes 0.003 it sounds, holds 0.1 s
  * after the input goes quiet, then falls away at the Release (about 15 dB
@@ -773,6 +931,8 @@ static void run_color_tests(void) {
   test_degrade_huge_input_keeps_its_period();
   test_degrade_at_96k_sounds_as_48k();
   test_vinyl_is_high_passed();
+  test_vinyl_drive_and_freq_glide();
+  test_vinyl_starts_at_its_settings();
   test_vinyl_bed_follows_the_input();
   test_vinyl_limiter_survives_a_huge_sample();
 }
