@@ -502,7 +502,7 @@ void main() {
     expect(texts, hasLength(FootLengthRefusal.values.length));
     expect(
       footLengthRefusalText(l10n, FootLengthRefusal.incompatible),
-      'That length does not fit the other loops, or would leave half a beat.',
+      'That length does not fit the other loops or the current tempo.',
     );
   });
 }

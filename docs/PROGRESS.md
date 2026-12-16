@@ -38,12 +38,12 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
+| SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, in review; Parts 2-5 (jacks on the map, the External pedals page goes, FX mode controls) to follow | in-review | needs-merge | `feat/one-pedals-screen-p1` |
 | SEG-85 | The Vocal Tuner Rack's Harmonizer: its rack controls (part 2) and the chords Auto sings on, from an input or MIDI (part 3, closes the issue), in review | in-review | needs-merge | `feat/fx-harmonizer-looperx-match-p3` |
 | SEG-121 | The Guitar, Drum and Dub delays match the Looper X (one delay, three racks' settings) | in-review | needs-merge | `feat/fx-delay-looperx-match` |
 | SEG-131 | The Dub Rack's Dub-Verb and Amb-Verb match the Looper X: the Room reverb's kernel at the rack's settings, -134.7 and -129.9 dB mean on the captures | in-review | needs-merge | `feat/fx-dub-verbs-looperx-match` |
 | SEG-122 | The Reverb and Spring match the Looper X: -130.5 dB mean on the 104 reverb captures, -103.2 dB on the 12 spring captures | in-review | needs-merge | `feat/fx-reverb-looperx-match` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
-| SEG-197 | One Settings > Pedals screen for the ten console pedals and both jacks, with a Controls list per pedal that runs in FX mode. Plan approved 2026-12-09, all six open points as recommended (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`, #2066). Design round 1 (Penpot page 08) and Part 1 are in progress | build | needs-merge | `feat/one-pedals-screen-p1` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
 | SEG-62 | A finished export to a FAT stick is on the device: copies and the export end with a volume sync | in-review | needs-hardware | `claude/usb-export-durable-1797` |
 | SEG-8 | Start helper programs with posix_spawn, never fork the app | in-review | needs-merge | `claude/no-fork-1367` |
@@ -67,7 +67,80 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-48 | Effects budget from the app's measured headroom: 10-minute untraced in-app ladder at 48 kHz / 32 (build 279); track job 200 → 300 ns, chains on the callback charged 2.5× (`kFxSerialFactor`); 4 inputs + 7 tracks or + 1 output rack fit | in-review | agent-merges | `claude/fx-headroom-1724-p3` |
 | SEG-22 | Effects on more than one core: plan merged (#1517); part 1 merged (#1521); effects that do not fit switch off at record and when the rig comes up (owner's R1, R2) in review; part 2 (track and lane chains) is #1729 | build | needs-plan-approval | `claude/fx-multicore-1515-p1b` |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
-| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). `feat/device-editor-layouts`: the editor takes any device's layout, and Electric has one. Next: the main settings of Tension, Collision, Analog, Operator and Meld, then a More settings button that shows the rest of a tab, then Live's other instruments and the effects | build | needs-merge | none |
+| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). `feat/device-editors-main-settings`: the main settings of Tension, Collision, Analog, Operator and Meld. Next: a More settings button that shows the rest of a tab, then Live's other instruments and the effects | build | needs-merge | none |
+
+---
+
+## December 2026 Loops from two tempos switch between Multi, Sync and Band (SEG-209)
+
+With Follow tempo on, one bar recorded at 120 BPM and one recorded at 90 play
+together, but have different numbers of frames. The mode check compared frames,
+so it refused Sync and Band.
+
+- **The switch keeps the tempo.** `le_apply_mode_switch` used to return the
+  song to its recorded tempo and drop every take's ratio, which would have put
+  those loops out of time. Between Multi, Sync and Band it now keeps the clock,
+  the tempo and the ratios (owner decision, 2026-12-16). When a half or a
+  multiple becomes the timing track, the clock and every take's lap scale with
+  it. Free and Song have no shared loop: each take plays at its own recorded
+  length there, as before.
+- **One check.** `le_mode_take_fits` compares takes in laps of the loop each
+  was recorded on. The control gate, the callback's recheck and
+  `le_engine_looper_mode_unfit` all use it, so the Loop mode panel no longer
+  asks to clear a loop that fits. Takes from one tempo compare by frames, as
+  SEG-200 set.
+- **Undo of a clear** counts the laps of the takes that stay the same way. It
+  was refused beside a take from a third tempo.
+- **Multiply and Divide** re-clocked a lone take's loop without moving the
+  length the tempo is measured against, so a later tempo change or mode switch
+  read the take at the wrong speed. The edit now makes the take the reference,
+  and is refused while the song plays at another tempo than the take's.
+
+## December 2026 A blocked loop mode shows its cause and the action that clears it (SEG-195, SEG-158)
+
+- Loop settings, Loop mode: a card the engine refuses is dimmed with a lock,
+  keeps its description, says why under it and offers "See how". Picking it
+  opens a panel under the cards that names the cause and has two buttons:
+  keep the current mode, or the one action that clears the cause and
+  switches.
+  - Lengths: one row per recorded track with its bars, the tracks to clear
+    outlined; "Clear TRACK 3 and switch". The cleared takes come back with
+    Undo after switching back to Song or Free, or after switching to Free
+    from the other modes, and the panel says so.
+  - A take or a count-in: "Stop the take and switch to Sync" ends it as the
+    record control's Stop does (the take is kept). The panel reads
+    "Finishing the take" until the take ends, then the mode switches.
+  - A queued record: "Cancel it and switch".
+  - Playing loops: the stop-and-switch question is in the same panel; the
+    dialog is gone.
+  - After a switch one line says what was done.
+- The engine names the tracks: `le_engine_looper_mode_unfit(engine, mode)`
+  returns the fewest tracks whose clearing lets the mode start, from the
+  gate's own fit rule. Sync and Band keep the timing track on a tie;
+  otherwise the lowest-numbered track the two choices disagree on is kept.
+  `LooperRepository.looperModeBlock` and `clearLooperModeBlock` carry it;
+  `RecordOptionsCubit` owns the open panel, the held switch and the result.
+- The mode gate no longer reads an arm that has fired as a queued action.
+  The control-side arm flag is only reset by the next arm on that track, so
+  after a quantized take every other mode read "an action is queued", and a
+  switch held for a take's end never went through. The flag now counts only
+  while a posted command is unapplied.
+- The take's action leaves a take whose end is already armed to end (a
+  second Stop drops that end), and while a count-in runs it only cancels the
+  count-in: the panel then asks about a take that is still running.
+- A switch the engine rejects after its gate passed raises the looper-mode
+  notice with the mode's name ("Free: the switch was refused. Try again."),
+  in place of the Loop settings length advice (SEG-158).
+- Scenes: `loop_settings_mode`, `_lengths`, `_lengths_eight`, `_take`,
+  `_take_finishing`, `_queued`, `_stop` and `_switched`, in English and
+  Spanish. `loop_settings_mode_confirm` is removed.
+- Design: Penpot page 01 CURRENT UX / 05 Loop setup. Frames 03 (the
+  refused card) and 10 (the stop-and-switch question, in the panel) are
+  redrawn, frames 12 to 15 are the panel for lengths, a take and a queued
+  record and the line after a switch, and a `c/` note records the
+  reasoning. The confirm dialog frame is removed. Snapshot:
+  tomassasovsky/segno-design#42.
+- Plan: `docs/plan/2026-12-09-feat-blocked-loop-mode-panel-plan.md`.
 
 ---
 
@@ -314,6 +387,18 @@ rules follow the Looper X.
   -20. Like the Looper X they alias (the effects matrix lists them as
   known).
 
+## December 2026 Every Live device has an editor (SEG-109)
+
+- Edit sound opens an editor for Tension, Collision, Analog, Operator and
+  Meld too, each with its main settings in five tabs. The settings not shown
+  keep the preset's values. A More settings button will show them.
+- A knob stored 0..1 whose curve is known reads what it sets (`EditorKnob`):
+  filter frequencies and LFO rates in hertz, envelope times in seconds.
+- Operator's algorithms are named by their routing: in `D > C > B > A`, D
+  modulates C, and only A is heard.
+- The card's plain device line is gone: every device Segno plays has an
+  editor, and an instrument of any other device is unavailable.
+
 ## December 2026 The device editor takes any device's layout (SEG-109)
 
 - `DeviceEditorLayout` (`lib/instruments/view/device_editor_layout.dart`)
@@ -344,8 +429,7 @@ rules follow the Looper X.
   1.99526238).
 - A preset that uses Operator's older filters is listed and does not play:
   Segno has only the newer ones.
-- The library shows each device by the name Live shows. The card of a device
-  without an editor shows its name in place of Edit sound.
+- The library shows each device by the name Live shows.
 
 ## December 2026 The devices' own math functions (SEG-109 P13)
 

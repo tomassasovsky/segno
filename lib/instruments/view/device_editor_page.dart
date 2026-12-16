@@ -349,7 +349,7 @@ class _ControlView extends StatelessWidget {
                 Expanded(child: PanelText(label, size: 21)),
                 if (control.kind == EditorControlKind.slider)
                   PanelText(
-                    editorReadout(control.unit, value),
+                    control.readout(value),
                     size: 20,
                     mono: true,
                     color: surface.panelValue,
@@ -432,7 +432,7 @@ class _Slider extends StatelessWidget {
         max: parameter.max,
       ),
       semanticLabel: label,
-      semanticValueBuilder: (p) => editorReadout(control.unit, _valueAt(p)),
+      semanticValueBuilder: (p) => control.readout(_valueAt(p)),
       onChanged: (p) => cubit.move(control.parameter, _valueAt(p)),
       onChangeEnd: (p) =>
           unawaited(cubit.commit(control.parameter, _valueAt(p))),
@@ -526,7 +526,7 @@ class _Selector extends StatelessWidget {
       keyOf: (i) => Key('editor_option_${control.parameter}_$i'),
       selected: value.round(),
       onSelected: (i) {
-        // A rate mode hides the other modes' controls: one of them being
+        // A mode hides the other modes' controls: one of them being
         // dragged would never be let go.
         if (cubit.state.moving case final moving?
             when layout.hides(control, i, moving)) {
@@ -610,7 +610,7 @@ class _Stepper extends StatelessWidget {
         ),
         Expanded(
           child: PanelText(
-            editorReadout(control.unit, value),
+            control.readout(value),
             size: 20,
             mono: true,
             color: surface.panelValue,
