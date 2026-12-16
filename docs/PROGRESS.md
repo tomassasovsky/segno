@@ -73,6 +73,21 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 ---
 
+## December 2026 A Bounce that waits for an effect tail keeps what it needs (SEG-213)
+
+A Bounce over a track whose effects still sound waits up to 8 s before it goes
+in. The control side took "the command was read" as "the Bounce is in", and
+released its state too early. No app screen calls Bounce yet.
+
+- **Effect chains and plugins.** The next drain freed the prepared chains and
+  destroyed the plugins the Bounce brought, and the callback then used them. It
+  crashed the engine. They are now kept until the Bounce goes in or is refused.
+- **Result.** The request read as finished and refused while the Bounce still
+  waited, and its place could go to another request, which then received the
+  Bounce's result. It now reads as not ready until the Bounce goes in.
+- **Lane count.** The track's lane count is refused while the Bounce waits, as
+  it already was while a lane change was on its way.
+
 ## December 2026 Bounce and file renders follow a tempo change (SEG-212)
 
 With Follow tempo on, a render of one bar recorded at 120 BPM and one recorded
