@@ -1006,6 +1006,20 @@ class ControlCubit({
                 activations[entry.key] = false;
               }
             }
+            // A parameter nothing else holds keeps its setting, and the one
+            // tied to it stays with it.
+            for (final target
+                in _parameterHolders.keys.whereType<FxParamTarget>().toList()) {
+              if (!_parameterHolders[target]!.containsKey(trigger) ||
+                  parameters.containsKey(target) ||
+                  _survivingParameter(target, excluding: trigger) != null) {
+                continue;
+              }
+              final tied = _looper.fxTiedTarget(target);
+              if (tied != null && !parameters.containsKey(tied)) {
+                _parameterHolders[tied]?.remove(trigger);
+              }
+            }
             for (final entry in _parameterHolders.entries) {
               if (!entry.value.containsKey(trigger)) continue;
               final survivor = _survivingParameter(

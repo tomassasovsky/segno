@@ -754,15 +754,20 @@ class FxChainPersistence {
     final enabled =
         _powers[FxSlotTarget(address: address, slotId: id)] ?? effect.enabled;
     return switch (effect) {
-      BuiltInEffect() => fxEntryWithSettings(effect, {
-        for (var index = 0; index < effect.type.params.length; index++)
-          index:
-              ?_parameters[FxParamTarget(
-                address: address,
-                slotId: id,
-                param: index,
-              )],
-      }).copyWith(enabled: enabled),
+      // Each row as the ledger names it: it names a tied row itself when that
+      // one has a released value of its own.
+      BuiltInEffect() => effect.copyWith(
+        enabled: enabled,
+        params: [
+          for (final (index, value) in effect.params.indexed)
+            _parameters[FxParamTarget(
+                  address: address,
+                  slotId: id,
+                  param: index,
+                )] ??
+                value,
+        ],
+      ),
       PluginEffect() => effect.copyWith(enabled: enabled),
     };
   }

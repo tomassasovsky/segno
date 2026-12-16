@@ -334,7 +334,10 @@ void main() {
     },
   );
 
-  test("the Dub EQ's Mid Freq is saved with the gain it sets", () {
+  // The ledger names the tied gain itself when the control that holds Mid
+  // Freq holds it too. A gain it does not name was set by something else.
+  test("the Dub EQ's Mid Freq and gain are each saved as the ledger names "
+      'them', () {
     final eq = fxModuleEntry(
       kFxModules.firstWhere((m) => m.name == 'Parametric EQ'),
       const FxPreset(
@@ -359,7 +362,8 @@ void main() {
     }
 
     expect(saved(const {}), (0.5, 0.8));
-    expect(saved({freq: 0.2}), (0.2, 0.2));
+    expect(saved({freq: 0.2, gain: 0.2}), (0.2, 0.2));
+    expect(saved({freq: 0.2}), (0.2, 0.8));
     expect(saved({gain: 0.6}), (0.5, 0.6));
     expect(saved({freq: 0.2, gain: 0.6}), (0.2, 0.6));
   });

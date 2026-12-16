@@ -1666,6 +1666,109 @@ void main() {
     );
   }
   check(
+    'one MIDI mapping on both Dub EQ rows releases each to its own low',
+    ExternalJackSetup.empty,
+    (r) {
+      expect(
+        looper.setTrackEffects(channel: 0, effects: [_dubEq()]),
+        EngineResult.ok,
+      );
+      r
+        ..settle()
+        ..bindMidi(
+          controls: [
+            MidiParameterControl(
+              key: _midFreq.canonicalString(),
+              low: .1,
+              high: .9,
+            ),
+            MidiParameterControl(
+              key: _midGain.canonicalString(),
+              low: .2,
+              high: .8,
+            ),
+          ],
+        )
+        ..midiValue(127);
+      expect(_eqRow(looper, _midFreq), closeTo(.9, 1e-6));
+      expect(_eqRow(looper, _midGain), closeTo(.8, 1e-6));
+      r.midiValue(0);
+      expect(_eqRow(looper, _midFreq), closeTo(.1, 1e-6));
+      expect(_eqRow(looper, _midGain), closeTo(.2, 1e-6));
+    },
+  );
+  check(
+    "a gain set while MIDI holds the Dub EQ's Mid Freq is the one saved",
+    ExternalJackSetup.empty,
+    (r) {
+      expect(
+        looper.setTrackEffects(channel: 0, effects: [_dubEq()]),
+        EngineResult.ok,
+      );
+      r
+        ..settle()
+        ..bindMidi(target: _midFreq.canonicalString())
+        ..midiValue(127);
+      expect(
+        looper.setTrackEffectParam(
+          channel: 0,
+          index: 0,
+          param: _midGain.param,
+          value: .6,
+        ),
+        EngineResult.ok,
+      );
+      r.fx.ordinaryParameterAt(_midGain.address, 0, _midGain.param, .6);
+      r.settle();
+      final saved =
+          r.fx
+                  .project(
+                    _midGain.address,
+                    FxChainEnvelope(entries: looper.trackEffects(0)),
+                  )
+                  .entries
+                  .single
+              as BuiltInEffect;
+      expect(saved.params[_midFreq.param], closeTo(0, 1e-6));
+      expect(saved.params[_midGain.param], closeTo(.6, 1e-6));
+    },
+  );
+  check(
+    "calibrating a pedal latched on the Dub EQ's Mid Freq moves nothing",
+    button(
+      [],
+      parameters: [ExternalParameter(target: _midFreq, active: 1, inactive: 0)],
+    ),
+    (r) {
+      expect(
+        looper.setTrackEffects(channel: 0, effects: [_dubEq()]),
+        EngineResult.ok,
+      );
+      r.settle();
+      expect(
+        looper.setTrackEffectParam(
+          channel: 0,
+          index: 0,
+          param: _midGain.param,
+          value: .3,
+        ),
+        EngineResult.ok,
+      );
+      r.fx.ordinaryParameterAt(_midGain.address, 0, _midGain.param, .3);
+      r
+        ..settle()
+        ..sample(255)
+        ..sample(0)
+        ..settle();
+      expect(_eqRow(looper, _midGain), closeTo(1, 1e-6));
+      r
+        ..cubit.beginExternalCalibration(PedalCtrlJack.ctrl1, owner: Object())
+        ..settle();
+      expect(_eqRow(looper, _midFreq), closeTo(1, 1e-6));
+      expect(_eqRow(looper, _midGain), closeTo(1, 1e-6));
+    },
+  );
+  check(
     "an expression pedal moves a Harmonizer's interval its mode hides",
     ExternalJackSetup(
       type: ExternalJackType.expression,

@@ -766,12 +766,17 @@ extension MidiControlEditing on ControlCubit {
         // A tied parameter goes with the one that sets it, unless the
         // proposal names it too. A release hands it to whatever else holds
         // it, as it does the parameter itself.
-        final named = values.keys.toSet();
+        final named = {for (final record in rows.values) record.target};
+        ControlValueTarget? tiedUnnamed(ControlValueTarget target) =>
+            switch (_tiedTarget(target)) {
+              final tied? when !named.contains(tied) => tied,
+              _ => null,
+            };
         for (final record in rows.values) {
           final target = record.target;
           if (target is! ControlValueTarget || record.value == null) continue;
-          final tied = _tiedTarget(target);
-          if (tied == null || named.contains(tied)) continue;
+          final tied = tiedUnnamed(target);
+          if (tied == null) continue;
           values[tied] = record.ending
               ? _survivingParameter(tied, excluding: record.holder) ??
                     record.value!
@@ -815,7 +820,7 @@ extension MidiControlEditing on ControlCubit {
                   );
                 case final ControlValueTarget target:
                   if (_isSharedValue(target)) _retireMixBaseline(target);
-                  for (final held in [target, ?_tiedTarget(target)]) {
+                  for (final held in [target, ?tiedUnnamed(target)]) {
                     if (values[held] case final value?) {
                       (_parameterHolders[held] ??= {})[holder] = (
                         value: value,
