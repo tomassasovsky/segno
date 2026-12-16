@@ -834,6 +834,44 @@ void main() {
         expect(called, isFalse);
       });
 
+      test('a reset puts one value of an External parameter where the page '
+          'shows its target, and leaves the other', () {
+        final parameter = ExternalParameter(
+          target: const ClickVolumeTarget(),
+          active: 0.1,
+          inactive: 0.9,
+        );
+        const owned = OwnedValueSnapshots(clickVolume: 0.25);
+        final now = owned.read(const ClickVolumeTarget());
+        for (final active in [true, false]) {
+          ExternalParameter? reset;
+          cubit.resetExternalParameter(
+            parameter,
+            active: active,
+            owned: owned,
+            onReset: (next) => reset = next,
+          );
+          expect(reset!.active, active ? now : 0.1);
+          expect(reset!.inactive, active ? 0.9 : now);
+        }
+      });
+
+      test('a reset of a target that holds no value changes nothing', () {
+        final parameter = ExternalParameter(
+          target: const FxParamTarget(address: address, slotId: 'x', param: 0),
+          active: 0.1,
+          inactive: 0.9,
+        );
+        var called = false;
+        cubit.resetExternalParameter(
+          parameter,
+          active: true,
+          owned: const OwnedValueSnapshots(),
+          onReset: (_) => called = true,
+        );
+        expect(called, isFalse);
+      });
+
       test('stops listening for the rig when closed', () async {
         expect(monitorChanges.hasListener, isTrue);
         expect(rigReplaced.hasListener, isTrue);

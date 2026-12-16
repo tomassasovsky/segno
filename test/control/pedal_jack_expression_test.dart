@@ -41,6 +41,7 @@ import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
+import '../helpers/double_tap.dart';
 import '../helpers/fake_audio_engine.dart';
 import '../helpers/mock_click_tempo_settings.dart';
 import '../helpers/mock_decay_playback_settings.dart';
@@ -1046,6 +1047,32 @@ void main() {
       },
     );
 
+    expressionTestWidgets('a double tap puts each endpoint back to the travel '
+        'a new control has', (tester) async {
+      const target = TrackVolumeTarget(0);
+      await pump(
+        tester,
+        jack: ExternalJackSetup(
+          type: ExternalJackType.expression,
+          expression: ExternalExpressionSetup(
+            calibration: ExpressionCalibration(heel: 0, toe: 255),
+            mappings: [ExpressionMapping(target: target, heel: 0.5, toe: 0.6)],
+          ),
+        ),
+      );
+      await openControl(tester, target);
+      for (final id in ['heel', 'toe']) {
+        await doubleTap(tester, find.byKey(Key('expression_endpoint_$id')));
+      }
+      await save(tester);
+      final saved = control.state.pedalSetup.external
+          .forJack(PedalCtrlJack.ctrl1)
+          .expression
+          .mappings
+          .single;
+      expect((saved.heel, saved.toe), (0, target.mappingTop));
+    });
+
     expressionTestWidgets('an endpoint moves, and the pedal writes it', (
       tester,
     ) async {
@@ -1054,7 +1081,8 @@ void main() {
       // Drag the heel slider to its middle.
       final slider = find.byKey(const Key('expression_endpoint_heel'));
       await tester.tapAt(tester.getCenter(slider));
-      await tester.pumpAndSettle();
+      // A single tap lands once no second one came.
+      await tester.pump(const Duration(milliseconds: 400));
       expect(textOf('expression_endpoint_heel_label'), '−27.0 dB');
 
       await save(tester);

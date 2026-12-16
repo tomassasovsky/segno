@@ -1317,6 +1317,13 @@ class _LoopSliderState extends State<LoopSlider> {
     widget.onChangeEnd?.call(value);
   }
 
+  /// The default replaces an open keyboard draft: left open, the draft would
+  /// stay on screen and its cancel would undo the reset.
+  void _reset() {
+    if (_keyboardDraft != null) _cancelEdit();
+    widget.onDoubleTap?.call();
+  }
+
   String _semanticValue(double value) =>
       widget.semanticValueBuilder?.call(value) ?? '${(value * 100).round()}';
 
@@ -1386,7 +1393,9 @@ class _LoopSliderState extends State<LoopSlider> {
                 // Gesture arena arbitration withholds the single-tap write
                 // until a double tap is ruled out. A reset never sends an
                 // intermediate tempo/decay value to the engine or store.
-                onDoubleTap: enabled ? widget.onDoubleTap : null,
+                onDoubleTap: enabled && widget.onDoubleTap != null
+                    ? _reset
+                    : null,
                 onHorizontalDragStart: enabled
                     ? (details) => _touchSet(details.localPosition.dx)
                     : null,

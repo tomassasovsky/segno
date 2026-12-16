@@ -43,6 +43,7 @@ import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
+import '../helpers/double_tap.dart';
 import '../helpers/fake_audio_engine.dart';
 import '../helpers/mock_click_tempo_settings.dart';
 import '../helpers/mock_decay_playback_settings.dart';
@@ -942,9 +943,44 @@ void main() {
     await openControl(tester, const TrackVolumeTarget(0));
     final slider = find.byKey(const Key('external_value_active'));
     await tester.tapAt(tester.getCenter(slider));
-    await tester.pumpAndSettle();
+    // A single tap lands once no second one came.
+    await tester.pump(const Duration(milliseconds: 400));
     await save(tester);
     expect(saved().parameters.single.active, closeTo(0.5, 0.02));
+    verifyNever(() => looper.setVolume(any(), channel: any(named: 'channel')));
+  });
+
+  testWidgets('a double tap puts a value back where adding it starts', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      jack: ExternalJackSetup(
+        single: ExternalSwitchSetup(
+          controls: ExternalControls(
+            parameters: [
+              ExternalParameter(
+                target: const TrackVolumeTarget(0),
+                active: 0.9,
+                inactive: 0.2,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    // Track 1's fader, which the rig reports at 40%.
+    final now = closeTo(mixerTravelFor(0.4), 1e-9);
+    await openControl(tester, const TrackVolumeTarget(0));
+    await doubleTap(tester, find.byKey(const Key('external_value_active')));
+    await save(tester);
+    expect(saved().parameters.single.active, now);
+    expect(saved().parameters.single.inactive, 0.2);
+
+    await openControl(tester, const TrackVolumeTarget(0));
+    await doubleTap(tester, find.byKey(const Key('external_value_inactive')));
+    await save(tester);
+    expect(saved().parameters.single.inactive, now);
     verifyNever(() => looper.setVolume(any(), channel: any(named: 'channel')));
   });
 

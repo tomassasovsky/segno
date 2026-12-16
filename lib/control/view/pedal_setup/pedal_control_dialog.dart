@@ -1,7 +1,10 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_expression.dart';
+import 'package:segno/control/cubit/control_cubit.dart';
+import 'package:segno/control/view/control_availability_view.dart';
 import 'package:segno/control/view/control_value_readout.dart';
 import 'package:segno/control/view/named_value_endpoint_choice.dart';
 import 'package:segno/control/view/pedal_setup/external_control_target_list.dart';
@@ -330,6 +333,14 @@ class _ParameterRule extends StatelessWidget {
   final bool latching;
   final ValueChanged<ExternalParameter> onChanged;
 
+  void _reset(BuildContext context, {required bool active}) =>
+      context.read<ControlCubit>().resetExternalParameter(
+        parameter,
+        active: active,
+        owned: controlAvailability(context).owned,
+        onReset: onChanged,
+      );
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -375,6 +386,7 @@ class _ParameterRule extends StatelessWidget {
               enabled: blocked == null,
               onChanged: (value) =>
                   onChanged(parameter.copyWith(inactive: value)),
+              onReset: () => _reset(context, active: false),
             ),
             _ValueControl(
               id: 'external_value_active',
@@ -387,6 +399,7 @@ class _ParameterRule extends StatelessWidget {
               enabled: blocked == null,
               onChanged: (value) =>
                   onChanged(parameter.copyWith(active: value)),
+              onReset: () => _reset(context, active: true),
             ),
           ],
         ),
@@ -413,6 +426,8 @@ class _RangeRule extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final top = mapping.target.mappingTop;
+    // The range a control has when it is first added.
+    final fresh = ExpressionMapping(target: mapping.target);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -430,6 +445,7 @@ class _RangeRule extends StatelessWidget {
               max: top,
               enabled: blocked == null,
               onChanged: (value) => onChanged(mapping.copyWith(heel: value)),
+              onReset: () => onChanged(mapping.copyWith(heel: fresh.heel)),
             ),
             _ValueControl(
               id: 'expression_endpoint_toe',
@@ -440,6 +456,7 @@ class _RangeRule extends StatelessWidget {
               max: top,
               enabled: blocked == null,
               onChanged: (value) => onChanged(mapping.copyWith(toe: value)),
+              onReset: () => onChanged(mapping.copyWith(toe: fresh.toe)),
             ),
           ],
         ),
@@ -458,6 +475,7 @@ class _ValueControl extends StatelessWidget {
     required this.value,
     required this.enabled,
     required this.onChanged,
+    required this.onReset,
     this.max = 1,
   });
 
@@ -477,6 +495,9 @@ class _ValueControl extends StatelessWidget {
   final double max;
   final bool enabled;
   final ValueChanged<double> onChanged;
+
+  /// Puts a slider back where adding the control starts it.
+  final VoidCallback onReset;
 
   static const double _width = 500;
 
@@ -563,6 +584,7 @@ class _ValueControl extends StatelessWidget {
               onChanged: (next) => onChanged(_snapped(next)),
               // The exact opening value, which may sit between two choices.
               onEditCancel: onChanged,
+              onDoubleTap: onReset,
             ),
           },
         ],

@@ -570,7 +570,8 @@ external int le_engine_discard_prepared_plugin(
 /// PLAYING or STOPPED, or a half of a length below 2; LE_ERR_CAPACITY when the
 /// result exceeds max_loop_frames or the pool has no slot; LE_ERR_MODE_MISMATCH
 /// when it would not fit the mode, a re-clock would leave a fractional bar
-/// count, or the track is the crowned Sync/Band primary of other content;
+/// count, the song plays at another tempo than the take was recorded at, or
+/// the track is the crowned Sync/Band primary of other content;
 /// LE_ERR_NOT_READY while the track captures, drains a layer, has an arm,
 /// launch, pending state, clock or lane command or an unfiled length edit,
 /// while the callback may still write its loop (a seam fold or punch tail), or
@@ -3538,6 +3539,18 @@ external int le_fx_param_info(
   int type,
   int param,
   ffi.Pointer<le_fx_param_desc> out,
+);
+
+/// Reads the value each parameter of device `device` (LE_INST_DEVICE_*) starts
+/// at, in its le_<device>_param order, into `out`: `count` floats, exactly the
+/// device's parameter count. The same values le_engine_set_instrument_device
+/// gives a slot for NULL. A pure read, from any thread. Returns LE_OK or
+/// LE_ERR_INVALID (no such device, a wrong count or a NULL `out`).
+@ffi.Native<ffi.Int32 Function(ffi.Int32, ffi.Pointer<ffi.Float>, ffi.Int32)>()
+external int le_inst_device_defaults(
+  int device,
+  ffi.Pointer<ffi.Float> out,
+  int count,
 );
 
 /// Sets one switch (le_interface_control) of input or phantom group `index`
