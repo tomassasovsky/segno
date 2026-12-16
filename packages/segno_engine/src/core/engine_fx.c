@@ -447,10 +447,8 @@ static double le_tremolo_rate(const float* p) {
 /* frac(x), in [0, 1). */
 static inline double le_frac(double x) { return x - floor(x); }
 
-/* Slot [slot]'s LFO phase, in cycles, at [rate] Hz on the frame [fx] is
- * processing: the clock phase plus the slot's relock offset, which this
- * advances (once per frame: call it once per slot per sample). */
-static double le_clock_lfo(le_fx_state* fx, int slot, double rate, int sr) {
+double le_clock_cycles(le_fx_state* fx, int slot, double rate, int sr,
+                       double* speed) {
   const double hz = (double)(sr > 0 ? sr : 48000);
   const int clocked = fx->clock_src != NULL || fx->clocked;
   const uint32_t now = clocked ? le_fx_now(fx) : fx->lfo_frame[slot]++;
@@ -475,17 +473,30 @@ static double le_clock_lfo(le_fx_state* fx, int slot, double rate, int sr) {
     *offset = (float)o;
   }
   if (clocked) fx->lfo_frame[slot] = now;
+  *speed = rate / hz;
   if (*offset != 0.0f) {
     /* Never faster than half the LFO itself, so a slow one slows down
      * rather than running backwards while it relocks. */
     const double cps =
         rate * 0.5 < LE_LFO_RELOCK_CPS ? rate * 0.5 : LE_LFO_RELOCK_CPS;
     const float step = (float)(cps / hz);
-    *offset = fabsf(*offset) <= step ? 0.0f
-              : *offset > 0.0f       ? *offset - step
-                                     : *offset + step;
+    if (fabsf(*offset) <= step) {
+      *offset = 0.0f;
+    } else if (*offset > 0.0f) {
+      *offset -= step;
+      *speed -= (double)step;
+    } else {
+      *offset += step;
+      *speed += (double)step;
+    }
   }
-  return le_frac(rate * t + (double)*offset);
+  return rate * t + (double)*offset;
+}
+
+/* Slot [slot]'s LFO phase, in cycles, at [rate] Hz (le_clock_cycles). */
+static double le_clock_lfo(le_fx_state* fx, int slot, double rate, int sr) {
+  double speed;
+  return le_frac(le_clock_cycles(fx, slot, rate, sr, &speed));
 }
 
 int le_fx_type_clock_lfo(int32_t type) {
@@ -2547,6 +2558,19 @@ static inline double le_fx_beat_now(const le_fx_state* fx, int sr, float* qpf,
                               (double)t->qpf;
 }
 
+/* The beat of a kind on a time of its own instead of the song's (SEG-218):
+ * [hz] cycles a second on the engine clock (le_clock_cycles), each [beats]
+ * beats long, so the kind runs its cycle wherever the song is. The beat is
+ * kept within [fold] cycles, which the kind's pattern repeats in; [*qpf] is
+ * the beats it moves a frame. */
+static double le_fx_own_beat(le_fx_state* fx, int slot, int sr, double hz,
+                             double beats, double fold, float* qpf) {
+  double speed;
+  const double c = le_clock_cycles(fx, slot, hz, sr, &speed);
+  *qpf = (float)(speed * beats);
+  return (c - fold * floor(c / fold)) * beats;
+}
+
 /* ---- The Looper X's beat-locked kinds: the block ----
  *
  * The Pumper, the Slicer and the LPF match the Looper X's to the float
@@ -2623,7 +2647,14 @@ static int le_lx_recount(const le_fx_lx_beat* st, int f, double unit,
  * toward (1 - Depth)^2, holds, and recovers. Rate and Depth are the rack's
  * two knobs; the other five stay at the Looper X's defaults (Attack 0.1,
  * Hold 0, Release 0.6, Shape 0.1, no trigger offset). Bar is the time
- * signature's bar (the Looper X's four quarters in 4/4). */
+ * signature's bar (the Looper X's four quarters in 4/4).
+ *
+ * Set by time, it ducks that many times a second on the slot's own cycle:
+ * the kernel stays at 120 BPM and takes the speed as its rate, so the dip is
+ * the one a note that long has there. */
+
+/* The ducks a second [p] sets, or 0 where its rate is the note. */
+static double le_pump_time_hz(const float* p);
 
 /* The quarters a bar of [num]/[den] holds. */
 static double le_pump_bar(int32_t num, int32_t den) {
@@ -2641,6 +2672,19 @@ static double le_pump_wrap(const le_lx_pumper* q, int32_t num, int32_t den) {
   return (k < 1.0 ? 1.0 : k) * period;
 }
 
+/* The beat the Pumper at [slot] with the settings [p] is on (le_fx_beat_now,
+ * or its own). */
+static double le_pump_beat(le_fx_state* fx, int slot, int sr, const float* p,
+                           float* qpf, int32_t* num, int32_t* den) {
+  const double hz = le_pump_time_hz(p);
+  if (!(hz > 0.0)) return le_fx_beat_now(fx, sr, qpf, num, den);
+  *num = 4;
+  *den = 4;
+  /* The kernel's own period, in its float. */
+  return le_fx_own_beat(fx, slot, sr, hz, (double)(1.0f / (float)(hz * 0.5)),
+                        1.0, qpf);
+}
+
 /* Sets [st]'s Pumper to the settings [p] where they moved, the bar at
  * [num]/[den] (or all of them, [all]). Returns whether its grid's period
  * changed. */
@@ -2652,11 +2696,15 @@ static int le_pump_settings(le_fx_rhythm* st, const float* p, int32_t num,
     le_lx_pumper_set(q, LE_LX_PUMP_DEPTH, p[1]);
   }
   const int32_t sig = num * 256 + den;
-  if (all || p[0] != st->knob[0] || sig != st->sig) {
+  const float hz = (float)le_pump_time_hz(p);
+  if (all || p[0] != st->knob[0] || hz != st->knob[2] || sig != st->sig) {
     const float was = q->period;
     st->knob[0] = p[0];
+    st->knob[2] = hz;
     st->sig = sig;
-    if (le_lx_pumper_rate_index(p[0]) == 0) {
+    if (hz > 0.0f) {
+      le_lx_pumper_set_rate(q, (float)(le_pump_time_hz(p) * 0.5));
+    } else if (le_lx_pumper_rate_index(p[0]) == 0) {
       le_lx_pumper_set_rate(q, (float)(1.0 / le_pump_bar(num, den)));
     } else {
       le_lx_pumper_set(q, LE_LX_PUMP_RATE, p[0]);
@@ -2684,7 +2732,7 @@ static void fx_pumper_process(le_fx_state* fx, int slot, int sr, int cap,
   const int32_t rate = sr > 0 ? sr : 48000;
   float qpf;
   int32_t num, den;
-  const double beat = le_fx_beat_now(fx, rate, &qpf, &num, &den);
+  const double beat = le_pump_beat(fx, slot, rate, p, &qpf, &num, &den);
   if (!(qpf > 0.0f) || !isfinite(beat)) return; /* no usable tempo: passes */
   le_fx_rhythm* st = &fx->rhythm[slot];
   le_lx_pumper* q = &st->kind.pump;
@@ -2718,7 +2766,7 @@ void le_fx_pumper_seed_settled(le_fx_state* fx, int slot, const float* params,
   const int32_t rate = sr > 0 ? sr : 48000;
   float qpf;
   int32_t num, den;
-  const double beat = le_fx_beat_now(fx, rate, &qpf, &num, &den);
+  const double beat = le_pump_beat(fx, slot, rate, params, &qpf, &num, &den);
   if (!(qpf > 0.0f) || !isfinite(beat)) return;
   le_fx_rhythm* st = &fx->rhythm[slot];
   memset(st, 0, sizeof(*st));
@@ -2736,7 +2784,15 @@ void le_fx_pumper_seed_settled(le_fx_state* fx, int slot, const float* params,
  * each step of the pattern replays a slice of it. The kernel reaches a
  * second back and reads 2 frames past a head; the slot's ring holds sr, so
  * a slice reaches 3 frames short of a second. A frame whose slice reaches past the ring
- * passes the input; the ring and the steps run on. */
+ * passes the input; the ring and the steps run on.
+ *
+ * Set by time, a letter of the pattern lasts that long on the slot's own
+ * cycle: the kernel stays on its step's grid, which a letter crosses once a
+ * cycle. */
+
+/* A letter's length in ms as [p] sets it, or 0 where it is the note. */
+static double le_slice_time_ms(const float* p);
+
 static void fx_slicer_process(le_fx_state* fx, int slot, int sr, int cap,
                               float* l, float* r, const float* p) {
   float* ring_l = fx->delay[slot][0];
@@ -2745,7 +2801,21 @@ static void fx_slicer_process(le_fx_state* fx, int slot, int sr, int cap,
   const int32_t rate = sr > 0 ? sr : 48000;
   float qpf;
   int32_t num, den;
-  const double beat = le_fx_beat_now(fx, rate, &qpf, &num, &den);
+  const double ms = le_slice_time_ms(p);
+  double beat;
+  if (ms > 0.0) {
+    /* A letter is whole frames, at the float tempo a note that long has: the
+     * fading patterns pick a slice's level by which side of a step the beat
+     * rounds to. Two cycles of the pattern are 8 or 6 letters, so the beat
+     * folds at a multiple of both. */
+    const double frames = floor(ms * (double)rate / 1000.0 + 0.5);
+    const double letter =
+        frames * (double)(float)(le_lx_slicer_letter(p[1]) / frames);
+    beat = le_fx_own_beat(fx, slot, rate, (double)rate / frames, letter,
+                          1536.0, &qpf);
+  } else {
+    beat = le_fx_beat_now(fx, rate, &qpf, &num, &den);
+  }
   if (!(qpf > 0.0f) || !isfinite(beat)) return; /* no usable tempo: passes */
   le_fx_rhythm* st = &fx->rhythm[slot];
   le_lx_slicer* q = &st->kind.slice;
@@ -3201,6 +3271,12 @@ static const le_fx_param_desc LE_FX_PUMPER_PARAMS[] = {
     {"pumper_rate", LE_FX_UNIT_CHOICE, 11, 0.0f, 1.0f, LE_FX_CURVE_LINEAR,
      0.3f, 0},
     {"depth", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.7f, 0},
+    /* the rate by note or by time, and the ducks a second (SEG-218), at
+     * first the note's: 1/4 at 120 BPM */
+    {"pumper_time_mode", LE_FX_UNIT_CHOICE, 2, 0.0f, 1.0f, LE_FX_CURVE_LINEAR,
+     0.0f, 0},
+    {"pumper_hz", LE_FX_UNIT_HZ, 0, 0.05f, 30.0f, LE_FX_CURVE_EXPONENTIAL,
+     0.5766641f, 0},
 };
 /* The Rhythmic Rack's Slicer (#891): the pattern and the step in the
  * orders of LE_SLICE_PATTERNS and LE_SLICE_STEP; the mix. */
@@ -3210,6 +3286,12 @@ static const le_fx_param_desc LE_FX_SLICER_PARAMS[] = {
     {"slicer_step", LE_FX_UNIT_CHOICE, 9, 0.0f, 1.0f, LE_FX_CURVE_LINEAR, 0.5f,
      0},
     {"mix", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 1.0f, 0},
+    /* the step by note or by time, and a step's ms (SEG-218), at first the
+     * note's: 1/16 at 120 BPM */
+    {"slicer_time_mode", LE_FX_UNIT_CHOICE, 2, 0.0f, 1.0f, LE_FX_CURVE_LINEAR,
+     0.0f, 0},
+    {"slicer_ms", LE_FX_UNIT_MS, 0, 10.0f, 990.0f, LE_FX_CURVE_EXPONENTIAL,
+     0.5496546f, 0},
 };
 /* The Looper X's delay (SEG-121): the time a note value (in
  * LE_LX_DLY_NOTE8's order), feedback, mix and mode (le_lx_delay_rack). */
@@ -3455,6 +3537,16 @@ static double le_fx_desc_value(const le_fx_param_desc* d, float v) {
 static double le_mdly_time_ms(const float* p) {
   if (!(p[9] >= 0.5f)) return 0.0;
   return le_fx_desc_value(&LE_FX_MODE_DELAY_PARAMS[10], p[10]);
+}
+
+static double le_pump_time_hz(const float* p) {
+  if (!(p[2] >= 0.5f)) return 0.0;
+  return le_fx_desc_value(&LE_FX_PUMPER_PARAMS[3], p[3]);
+}
+
+static double le_slice_time_ms(const float* p) {
+  if (!(p[3] >= 0.5f)) return 0.0;
+  return le_fx_desc_value(&LE_FX_SLICER_PARAMS[4], p[4]);
 }
 
 
@@ -5669,11 +5761,29 @@ static const le_fx_param_desc LE_FX_LPF_PARAMS[] = {
      0.0f, 0},
     {"lfo_rate", LE_FX_UNIT_CHOICE, 16, 0.0f, 1.0f, LE_FX_CURVE_LINEAR, 0.4f,
      0},
+    /* the rate by note or by time, and the sweeps a second (SEG-218), at
+     * first the note's: 2 at 120 BPM */
+    {"lfo_time_mode", LE_FX_UNIT_CHOICE, 2, 0.0f, 1.0f, LE_FX_CURVE_LINEAR,
+     0.0f, 0},
+    {"lfo_hz", LE_FX_UNIT_HZ, 0, 0.05f, 30.0f, LE_FX_CURVE_EXPONENTIAL,
+     0.4683078f, 0},
 };
 
 /* The Looper X's knob each of the LPF's settings sets. */
 static const int LE_LX_VF_FROM[4] = {LE_LX_VF_CUTOFF, LE_LX_VF_RESONANCE,
                                      LE_LX_VF_LFO_DEPTH, LE_LX_VF_LFO_RATE};
+
+/* The sweeps a second [p] sets, or 0 where the rate is the note. The chain
+ * then hands the filter the slot's own cycle for its beat (own_hz). */
+static double fx_lpf_hz(const float* p) {
+  if (!(p[4] >= 0.5f)) return 0.0;
+  return le_fx_desc_value(&LE_FX_LPF_PARAMS[5], p[5]);
+}
+
+/* The filter's knob for setting [k] of [p]: by time, one sweep a beat. */
+static float fx_lpf_knob(const float* p, int k) {
+  return k == 3 && p[4] >= 0.5f ? 9.0f / 15.0f : p[k];
+}
 
 typedef struct le_fx_lpf {
   le_lx_vf vf;
@@ -5687,7 +5797,7 @@ typedef struct le_fx_lpf {
   le_fx_glide amount; /* 1 filtering, 0 off (the cutoff at the top) */
 } le_fx_lpf;
 
-/* [q]'s filter set up afresh at [sr], with the settings [p]. */
+/* [q]'s filter set up afresh at [sr], with the knobs [p]. */
 static void le_lpf_setup(le_fx_lpf* q, int sr, const float* p) {
   float knob[LE_LX_VF_KNOBS];
   for (int k = 0; k < LE_LX_VF_KNOBS; ++k) knob[k] = le_lx_vf_default(k);
@@ -5705,13 +5815,16 @@ static void fx_lpf_update(void* ks, le_fx_dyn_head* h, const float* p, int sr,
   const int settle = (f & LE_FX_DYN_SETTLE) != 0;
   const float k = settle ? 1.0f : h->k;
   if (settle || (f & LE_FX_DYN_NEW_RATE)) {
-    le_lpf_setup(q, sr, p);
+    float knob[4];
+    for (int i = 0; i < 4; ++i) knob[i] = fx_lpf_knob(p, i);
+    le_lpf_setup(q, sr, knob);
     q->at.sr = sr;
     q->cleared = 0;
   } else if (f & LE_FX_DYN_CHANGED) {
     for (int i = 0; i < 4; ++i) {
-      if (p[i] != q->vf.knob[LE_LX_VF_FROM[i]]) {
-        le_lx_vf_set(&q->vf, LE_LX_VF_FROM[i], p[i]);
+      const float knob = fx_lpf_knob(p, i);
+      if (knob != q->vf.knob[LE_LX_VF_FROM[i]]) {
+        le_lx_vf_set(&q->vf, LE_LX_VF_FROM[i], knob);
       }
     }
   }
@@ -6799,6 +6912,11 @@ typedef struct le_fx_vtable {
    * clear. A retype or a renewed entry still clears the block. NULL for
    * the rest. */
   void (*rearm)(void* ks);
+  /* A kind with [beat] that can run on a time of its own (SEG-218): the
+   * beats a second its settings set, which the chain then counts on the
+   * slot's clock (le_fx_own_beat) and hands it for the song's; 0 for the
+   * song's. NULL for the rest. */
+  double (*own_hz)(const float* p);
 } le_fx_vtable;
 
 /* Bypass drains the tail instead of crossfading out: a linear kind that
@@ -6886,7 +7004,7 @@ static const le_fx_vtable LE_FX[] = {
                        fx_degrade_update, fx_degrade_kprocess},
     [LE_FX_LPF] = {NULL, NULL, NULL, LE_FX_LPF_PARAMS, LE_FX_F_FREE_RUNNING,
                    sizeof(le_fx_lpf), fx_lpf_update, fx_lpf_kprocess, NULL,
-                   fx_lpf_beat},
+                   fx_lpf_beat, .own_hz = fx_lpf_hz},
     /* The spring keeps its state in the block and its lines in the slot's
      * rings, and drains its tail on bypass, as the reverbs do. */
     [LE_FX_SPRING] = {NULL, NULL, fx_stereo_ring_prepare, LE_FX_SPRING_PARAMS,
@@ -7158,7 +7276,10 @@ static void* fx_kind_state(le_fx_state* fx, int s, int32_t ty, int sr,
   if (LE_FX[ty].beat != NULL) {
     float qpf;
     int32_t num, den;
-    const double now = le_fx_beat_now(fx, sr, &qpf, &num, &den);
+    const double hz = LE_FX[ty].own_hz != NULL ? LE_FX[ty].own_hz(p) : 0.0;
+    const double now = hz > 0.0
+                           ? le_fx_own_beat(fx, s, sr, hz, 1.0, 1.0, &qpf)
+                           : le_fx_beat_now(fx, sr, &qpf, &num, &den);
     LE_FX[ty].beat(st, now, qpf, le_fx_now(fx), fx->tempo);
   }
   return st;

@@ -476,6 +476,15 @@ int le_fx_entry_lfo_drifts(int32_t type, const float* p, int32_t len, int sr);
  * that runs the chain). */
 int le_fx_lfo_relocking(const le_fx_state* fx, int slot, int32_t type);
 
+/* The cycles slot [slot]'s LFO has run at [rate] Hz by the frame [fx] is
+ * processing, counted from clock 0: the clock's plus the slot's relock
+ * offset, which this advances (once per frame: call it once per slot per
+ * sample). [*speed] is the cycles it runs a frame, the relock's slide
+ * included. A rate move keeps the phase; the whole cycles are the new
+ * rate's. */
+double le_clock_cycles(le_fx_state* fx, int slot, double rate, int sr,
+                       double* speed);
+
 /* Seeds chain slot [slot]'s enable-crossfade runtime SETTLED at enabled so a
  * freshly created (zeroed) le_fx_state does not fade in on first use. Call
  * once after creating/zeroing a standalone le_fx_state (lane/monitor reset,

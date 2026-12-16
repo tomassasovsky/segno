@@ -748,8 +748,11 @@ typedef enum le_fx_type {
    * at 96 kHz it runs at 48 kHz between half-bands and adds 7 frames. Not
    * wet-cached while it holds. */
   LE_FX_DEGRADE = 19,
-  /* LPF: p0 cutoff (20 to 20000 Hz), p1 resonance. A resonant
-   * 12 dB/octave low-pass. */
+  /* LPF: p0 cutoff (20 to 20000 Hz), p1 resonance, p2 the depth of an LFO
+   * over the cutoff, p3 its rate (a choice of 16 note values), p4 whether
+   * the rate is the note or p5 (a choice of 2: note, time), p5 the sweeps a
+   * second (0.05 to 30 Hz) on a cycle of its own. A resonant 24 dB/octave
+   * low-pass. */
   LE_FX_LPF = 20,
   /* SPRING: p0 time (the Looper X's 1 to 10 s, in whole seconds), p1 mix.
    * The Guitar Rack's Spring, matched to the Looper X's captures (SEG-122),
@@ -780,6 +783,8 @@ typedef enum le_fx_type {
    * the beat, one per note value at the song tempo (120 BPM with none), of
    * the Rhythmic Rack's measured shape: a dip of 6, 20 and 40 dB at 30, 70
    * and 100 % depth that recovers by three quarters of the period (#891).
+   * p2 is whether the rate is the note or p3 (a choice of 2: note, time),
+   * p3 the ducks a second (0.05 to 30 Hz) on a cycle of its own.
    * Locked to the beat, so a lane holding one is never printed. */
   LE_FX_PUMPER = 25,
   /* SLICER: p0 pattern (a choice of 20, in the Looper X's order: AABB,
@@ -792,8 +797,10 @@ typedef enum le_fx_type {
    * step, or half a step in a pattern with a lower-case letter; < plays the
    * step before backwards. From one slice to the next the output crossfades
    * over 4 ms from the boundary, and the mix is the slices at m (2 - m) and
-   * the dry at 1 - m^2 (#891, #1447). Locked to the beat, so a lane
-   * holding one is never printed. */
+   * the dry at 1 - m^2 (#891, #1447). p3 is whether the step is the note or
+   * p4 (a choice of 2: note, time), p4 a step's length (10 to 990 ms) on a
+   * cycle of its own. Locked to the beat, so a lane holding one is never
+   * printed. */
   LE_FX_SLICER = 26,
   /* MODE_DELAY: p0 time (a choice of 20 note values: 1/32, 1/16T, 1/32D,
    * 1/16, 1/8T, 1/16D, 1/8, 1/4T, 1/8D, 1/4, 2/4T, 1/4D, 2/4, 5/8, 3/4, 7/8,

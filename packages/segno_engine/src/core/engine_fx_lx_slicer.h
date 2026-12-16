@@ -62,6 +62,10 @@ void le_lx_slicer_init(le_lx_slicer* s, float sr, double bps, int32_t top,
  * in their lists over the list's length less one. */
 void le_lx_slicer_set(le_lx_slicer* s, int k, float v);
 
+/* The beats a letter of the pattern lasts at step knob [v]: two of the
+ * cycle's steps. */
+double le_lx_slicer_letter(float v);
+
 /* The tempo moved: [bps] beats a frame. The step playing keeps its place,
  * its frames left scaled to the new tempo. */
 void le_lx_slicer_tempo(le_lx_slicer* s, double bps);
