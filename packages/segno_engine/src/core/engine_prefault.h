@@ -22,7 +22,11 @@
  *     overdub shadow). Its optional `ready` flag is set when it is done;
  *   - le_prefault_range faults one range in, from its start up (the rest of
  *     a buffer whose first second around the playhead was faulted in on the
- *     press).
+ *     press);
+ *   - le_prefault_range_ahead does the same for a range a write head is
+ *     running into: the rest of a loop a take or a punch-in wraps in. It
+ *     goes before the fills, as a take's follow job does, whenever the head
+ *     is near it.
  *
  * A new job wakes the thread at once.
  *
@@ -58,9 +62,14 @@ void le_prefault_follow(le_engine* e, int32_t channel, float* buf,
 void le_prefault_buffer(le_engine* e, float* buf, int32_t frames,
                         _Atomic int32_t* ready);
 
-/* Faults in frames [from, to) of `buf` in the background, from `from` up:
- * the order a write head that enters the range there reaches it. */
+/* Faults in frames [from, to) of `buf` in the background, from `from` up. No
+ * write head is headed there: it waits for the ranges and takes one is. */
 void le_prefault_range(le_engine* e, float* buf, int32_t from, int32_t to);
+
+/* The same, for a range a write head running at 1x enters at `from`,
+ * `reach_frames` from now. */
+void le_prefault_range_ahead(le_engine* e, float* buf, int32_t from,
+                             int32_t to, int64_t reach_frames);
 
 /* Starts the thread ahead of the first job, so no take start pays for its
  * creation. le_engine_configure calls it. No-op where it would not run. */
@@ -74,8 +83,8 @@ void le_prefault_tick(le_engine* e);
  * which a buffer is faulted in. */
 void le_prefault_pass_for_test(le_engine* e);
 
-/* Exactly one of the thread's paced passes (#1914): while a take's follow
- * job is behind, only the follow jobs take a chunk. Stores how long the
+/* Exactly one of the thread's paced passes (#1914): while a job a write head
+ * is running into is behind, only those and the follow jobs take a chunk. Stores how long the
  * thread would wait after it. Returns whether work is left. */
 int le_prefault_paced_pass_for_test(le_engine* e, int64_t* wait_ns);
 
