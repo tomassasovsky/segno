@@ -59,6 +59,10 @@ enum EditorUnit {
   /// 0..1 as -100% to +100%.
   percentFromMiddle,
 
+  /// Analog's key tracking: 0..1 as the share of the keys' pitch the
+  /// oscillator follows, 100% in the middle (`k1` in `analog_voice.c`).
+  squaredTracking,
+
   /// Analog's oscillator detune: 0..1 as 3 semitones down to 3 up, the
   /// square of the distance from the middle (`det` in `analog_voice.c`).
   squaredDetune,
@@ -83,6 +87,12 @@ enum EditorUnit {
 
   /// A plain whole number (octaves).
   count,
+
+  /// A signed amount to two places, with no unit.
+  amount,
+
+  /// Degrees of a cycle.
+  degrees,
 
   /// An option's name.
   option,
@@ -218,10 +228,6 @@ class EditorRow {
     ...controls,
     if (all) ...more,
   ];
-
-  /// This row with [more] as what More settings adds.
-  EditorRow withMore(List<EditorControl> more) =>
-      EditorRow(label, controls, more: more);
 }
 
 /// One tab: its name key ([AppLocalizations.deviceEditorTab]) and its rows.
@@ -459,6 +465,8 @@ String editorReadout(EditorUnit unit, double value) => switch (unit) {
   EditorUnit.seconds =>
     value < 1
         ? '${(value * 1000).round()} ms'
+        : value >= 100
+        ? '${value.round()} s'
         : '${value.toStringAsFixed(2)} s',
   EditorUnit.decibels => _decibels(value),
   EditorUnit.ratio => '×${value.toStringAsFixed(2)}',
@@ -471,6 +479,8 @@ String editorReadout(EditorUnit unit, double value) => switch (unit) {
   EditorUnit.octavesInSemitones => '${(value * 12).toStringAsFixed(1)} st',
   EditorUnit.centsFromMiddle => _signed(((value - 0.5) * 100).round(), ' ct'),
   EditorUnit.percentFromMiddle => _signed(((value - 0.5) * 200).round(), '%'),
+  EditorUnit.squaredTracking =>
+    '${(100 * math.pow((value * 127).round() / 64, 2)).round()}%',
   EditorUnit.squaredDetune => editorReadout(
     EditorUnit.fineSemitones,
     3 * (2 * value - 1) * (2 * value - 1).abs(),
@@ -481,6 +491,11 @@ String editorReadout(EditorUnit unit, double value) => switch (unit) {
   EditorUnit.percentPoints => '${value.round()}%',
   EditorUnit.signedPercentPoints => _signed(value.round(), '%'),
   EditorUnit.harmonic => value < 0.5 ? '0.5' : '${value.round()}',
+  EditorUnit.amount =>
+    value.abs() < 0.005
+        ? '0.00'
+        : '${value > 0 ? '+' : '-'}${value.abs().toStringAsFixed(2)}',
+  EditorUnit.degrees => '${value.round()}°',
   EditorUnit.count || EditorUnit.option => '${value.round()}',
 };
 
