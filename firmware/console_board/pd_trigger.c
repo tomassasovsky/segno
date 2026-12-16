@@ -3,7 +3,13 @@
 #include <string.h>
 
 /* Registers and NVM (FTP) controller bits, from ST's register map. */
+#define REG_PD_COMMAND_CTRL 0x1Au
+#define CMD_SEND 0x26u           /* send the message in TX_HEADER */
 #define REG_VBUS_SELECT 0x21u    /* negotiated voltage, 100 mV steps */
+#define REG_TX_HEADER_LOW 0x51u
+#define MSG_SOFT_RESET 0x0Du
+#define REG_DPM_PDO_NUMB 0x70u   /* live PDO count, from NVM at power-up */
+#define REG_DPM_SNK_PDO1 0x85u   /* three live sink PDOs, LE32 each */
 #define REG_RW_BUFFER 0x53u      /* one sector, in and out */
 #define REG_RDO 0x91u            /* request data object of the contract, LE32 */
 #define REG_FTP_PASSWORD 0x95u
@@ -141,4 +147,53 @@ int pd_trigger_read_contract(const pd_trigger_bus *bus, pd_trigger_contract *out
   out->mismatch = (uint8_t)((value >> 26) & 1u);
   out->millivolts = (uint16_t)(volts * 100u);
   return 0;
+}
+
+/* A fixed-supply sink PDO: bits 19:10 voltage (50 mV), 9:0 current (10 mA).
+ * In PDO1, bit 27 is unconstrained (external) power and bit 26 USB comms,
+ * both off in the console profile. Other bits stay as the chip has them. */
+#define PDO_FIELDS 0x000FFFFFu
+#define PDO1_PROFILE_FLAGS 0x0C000000u
+
+static uint32_t pdo(uint32_t found, uint16_t millivolts, uint16_t milliamps) {
+  return (found & ~PDO_FIELDS) | (uint32_t)(millivolts / 50u) << 10 | (uint32_t)(milliamps / 10u);
+}
+
+static uint32_t le32(const uint8_t *b) {
+  return (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24;
+}
+
+static void put_le32(uint8_t *b, uint32_t v) {
+  for (uint8_t i = 0; i < 4; ++i) b[i] = (uint8_t)(v >> (8 * i));
+}
+
+#define FULL_MILLIAMPS 5000u
+#define CONTRACT_POLLS 20u /* of POLL_CONTRACT_MS: a new contract within 1 s */
+#define POLL_CONTRACT_MS 50u
+
+uint8_t pd_trigger_renegotiate(const pd_trigger_bus *bus) {
+  pd_trigger_contract c;
+  if (pd_trigger_read_contract(bus, &c)) return PD_TRIGGER_RENEGOTIATE_NOT_READ;
+  /* With a mismatch the RDO's maximum is what the sink wants, not an offer. */
+  if (c.millivolts != 20000u || c.mismatch || c.milliamps >= c.max_milliamps)
+    return PD_TRIGGER_RENEGOTIATE_NOT_NEEDED;
+  const uint16_t offer = c.max_milliamps < FULL_MILLIAMPS ? c.max_milliamps : FULL_MILLIAMPS;
+
+  uint8_t count, found[12], want[12];
+  if (bus->read(bus->ctx, REG_DPM_PDO_NUMB, &count, 1) ||
+      bus->read(bus->ctx, REG_DPM_SNK_PDO1, found, sizeof(found)))
+    return PD_TRIGGER_RENEGOTIATE_NOT_READ;
+  put_le32(&want[0], pdo(le32(&found[0]), 5000u, 500u) & ~PDO1_PROFILE_FLAGS);
+  put_le32(&want[4], pdo(le32(&found[4]), 20000u, 3000u));
+  put_le32(&want[8], pdo(le32(&found[8]), 20000u, offer));
+  if (put(bus, REG_DPM_PDO_NUMB, (uint8_t)((count & ~0x07u) | 3u)) ||
+      bus->write(bus->ctx, REG_DPM_SNK_PDO1, want, sizeof(want)) ||
+      put(bus, REG_TX_HEADER_LOW, MSG_SOFT_RESET) || put(bus, REG_PD_COMMAND_CTRL, CMD_SEND))
+    return PD_TRIGGER_RENEGOTIATE_NOT_READ;
+  for (uint32_t i = 0; i < CONTRACT_POLLS; ++i) {
+    bus->sleep_ms(bus->ctx, POLL_CONTRACT_MS);
+    if (pd_trigger_read_contract(bus, &c) == 0 && c.millivolts == 20000u && c.milliamps == offer)
+      return PD_TRIGGER_RENEGOTIATE_DONE;
+  }
+  return PD_TRIGGER_RENEGOTIATE_NO_CONTRACT;
 }

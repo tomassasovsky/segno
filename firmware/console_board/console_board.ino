@@ -20,7 +20,8 @@
 //
 // PD trigger: the STUSB4500 on the SparkFun board, over J23 (I2C0, GP0 SDA /
 // GP1 SCL, its own pull-ups). At boot the board makes the trigger's NVM hold
-// the console profile (pd_trigger.h) and from then on reports the contract in
+// the console profile (pd_trigger.h), renegotiates a contract that takes less
+// than the source offers (SEG-136), and from then on reports the contract in
 // a PD_STATUS after every HELLO (#1352).
 //
 // Light sensor: an optional TEPT5600 on J22 (GP28, ADC2), read through
@@ -65,9 +66,12 @@ struct Rgb { uint8_t r, g, b; };
 // (AMBIENT), and shows the pills and the ring at the app's LED_LEVEL (#1564;
 // still protocol 12). 2.8: the pills have no current limit, so a press no
 // longer dims the others (#1957; still protocol 12). 2.9: MODE reads GP5
-// again, where the built v3 board wires SW_MODE.
+// again, where the built v3 board wires SW_MODE. 2.10: a contract
+// that takes less than the source offers is renegotiated by a PD soft reset,
+// so the console takes the charger's full current without a power cycle
+// (SEG-136; still protocol 12).
 static const uint8_t FW_MAJOR = 2;
-static const uint8_t FW_MINOR = 9;
+static const uint8_t FW_MINOR = 10;
 
 // ---- pin map (built v3 console board) ---------------------------------------
 static const uint8_t PIN_LINK_TX = 16, PIN_LINK_RX = 17;
@@ -240,6 +244,17 @@ static uint8_t g_pdProfile = PEDAL_PD_PROFILE_NOT_READ;
 static uint8_t g_pdQuietHellos = 0;
 static const uint8_t PD_RETRY_HELLOS = 10;
 
+// Makes the NVM hold the console profile and, when it just wrote it, takes
+// the rest of the source's offer now instead of at the next power-up. Only
+// after a write: the chip reloads its live PDOs from NVM at each power-up, so
+// a soft reset on every boot could restart the console in a loop behind a
+// source that answers it with a hard reset. A write takes about a second, a
+// renegotiation up to another.
+static void provisionPdTrigger() {
+  g_pdProfile = pd_trigger_provision(&PD_BUS);
+  if (g_pdProfile == PEDAL_PD_PROFILE_WRITTEN) (void)pd_trigger_renegotiate(&PD_BUS);
+}
+
 // The contract is read live: a multi-port charger can renegotiate under us. A
 // trigger that is not answering is asked again only every tenth hello: with
 // J23 unplugged GP0/GP1 have no pull-ups and every read waits out Wire's
@@ -248,7 +263,7 @@ static void sendPdStatus() {
   pd_trigger_contract c = {};
   if (g_pdProfile == PEDAL_PD_PROFILE_NOT_READ && ++g_pdQuietHellos >= PD_RETRY_HELLOS) {
     g_pdQuietHellos = 0;
-    g_pdProfile = pd_trigger_provision(&PD_BUS);
+    provisionPdTrigger();
   }
   if (g_pdProfile != PEDAL_PD_PROFILE_NOT_READ && pd_trigger_read_contract(&PD_BUS, &c)) {
     g_pdProfile = PEDAL_PD_PROFILE_NOT_READ;
@@ -1032,13 +1047,14 @@ void setup() {
   g_ambientPhase = AMBIENT_SAMPLING;
   (void)analogRead(PIN_AMBIENT);
 
-  // Before the link: an NVM write takes about a second, once per trigger.
+  // Before the link: an NVM write takes about a second, once per trigger, and
+  // a renegotiation up to another.
   Wire.setSDA(PIN_PD_SDA);
   Wire.setSCL(PIN_PD_SCL);
   Wire.setClock(100000);
   Wire.setTimeout(25);
   Wire.begin();
-  g_pdProfile = pd_trigger_provision(&PD_BUS);
+  provisionPdTrigger();
 
   LINK.setTX(PIN_LINK_TX);
   LINK.setRX(PIN_LINK_RX);
