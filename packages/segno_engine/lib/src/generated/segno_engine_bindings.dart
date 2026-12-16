@@ -1496,7 +1496,8 @@ external void le_engine_process(
 );
 
 /// Consumes one completed Fade, Reverse, Speed, Transpose, length, Follow
-/// tempo or Pitch result. Returns NOT_READY before callback publication,
+/// tempo, Pitch or Bounce result. Returns NOT_READY before callback publication
+/// (a Bounce over a sounding effect tail lands only when the tail has ended),
 /// INVALID for an absent/consumed/retired id; otherwise OK and fills result.
 @ffi.Native<
   ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Uint64, ffi.Pointer<ffi.Int32>)
@@ -2122,8 +2123,10 @@ external int le_engine_set_instrument_routes(
 /// queues activation; LE_OK means accepted, not published. Await commandsSettled
 /// before depending on the count or importing. A prior count command retains
 /// its buffer lifetime through the end of the callback block. Shrinking refuses
-/// recoverable lanes. Retained routing and effects remain attached to their
-/// lane identities. User routing edits use the atomic mix transaction instead.
+/// recoverable lanes. A track with a Bounce still to land refuses any count
+/// (LE_ERR_INVALID), also once the commands settled. Retained routing and
+/// effects remain attached to their lane identities. User routing edits use the
+/// atomic mix transaction instead.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
 external int le_engine_set_lane_count(
   ffi.Pointer<le_engine> engine,

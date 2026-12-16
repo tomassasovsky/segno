@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include "engine_internal.h"
 #include "engine_private.h"
 #include "engine_core.h"
@@ -118,8 +119,69 @@ static void test_full_recipe_boundary(void) {
   le_engine_destroy(e);
 }
 
+/* A Bounce over a hosted plugin waits for the old chain's tail (SEG-213):
+ * while it waits, drains destroy neither the plugin that sounds nor the one
+ * the Bounce brings; after it lands, the old one goes, once. */
+static void test_waiting_bounce_keeps_plugins(void) {
+  const int live_before = created - destroyed;
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, 4000, 1, 2, 16000) == LE_OK);
+  static float bar[4000];
+  for (int i = 0; i < 4000; ++i) bar[i] = .4f;
+  CHECK(le_engine_import_track(e, 0, bar, 4000) == LE_OK);
+  CHECK(le_engine_import_track(e, 1, bar, 4000) == LE_OK);
+  CHECK(le_engine_commit_session(e, 4000, 0) == LE_OK);
+  float out[128]; pump(e, 0, out); le_engine_drain_events(e);
+  le_plugin_slot *old = NULL, *next = NULL;
+  CHECK(le_engine_prepare_plugin(e, "gain", &old) == LE_OK);
+  le_fx_recipe r = recipe(old);
+  CHECK(le_engine_set_fx_recipe(e, LE_FX_OWNER_LANE, 1, 0, 1, &r) == LE_OK);
+  CHECK(le_engine_play(e, 1) == LE_OK);
+  for (int n = 0; n < 63; ++n) pump(e, 0, out);
+  le_engine_drain_events(e);
+
+  le_render_request q = {0};
+  q.source_mask = 1u;
+  q.tails = LE_RENDER_CUT;
+  q.target = LE_RENDER_TARGET_MEMORY;
+  uint32_t job = 0;
+  CHECK(le_engine_render_begin(e, &q, &job) == LE_OK);
+  int32_t state = 0, permille = 0, result = 0;
+  for (int n = 0; n < 100000; ++n) {
+    pump(e, 0, out);
+    CHECK(le_engine_render_poll(e, job, &state, &permille, &result) == LE_OK);
+    if (state == LE_RENDER_DONE || state == LE_RENDER_FAILED) break;
+    usleep(100);
+  }
+  CHECK(state == LE_RENDER_DONE);
+
+  CHECK(le_engine_prepare_plugin(e, "gain", &next) == LE_OK);
+  const le_fx_recipe chain = recipe(next);
+  le_mix_settings two = {.revision = 1, .lane_count_mask = 1u << 1};
+  two.lane_count[1] = 2;
+  const le_bounce_request b = {job, 1, 1, &two, &chain, 1, NULL};
+  uint64_t receipt = 0;
+  CHECK(le_engine_bounce(e, &b, &receipt) == LE_OK);
+  const int destroyed_before = destroyed;
+  pump(e, 0, out);
+  CHECK(e->tracks[1].bounce_parked != NULL);
+  le_engine_drain_events(e);
+  le_engine_drain_events(e);
+  CHECK(destroyed == destroyed_before);
+  for (int n = 0; n < 9 * 4000 / 64; ++n) pump(e, 0, out);
+  CHECK(e->tracks[1].bounce_parked == NULL);
+  le_engine_drain_events(e);
+  le_engine_drain_events(e);
+  CHECK(destroyed == destroyed_before + 1);
+  CHECK(atomic_load(&e->tracks[1].lanes[0].fx.plugin[0]) == next);
+  le_engine_destroy(e);
+  CHECK(created - destroyed == live_before);
+  created = destroyed = 0; /* main counts its own */
+}
+
 int main(void) {
   test_full_recipe_boundary();
+  test_waiting_bounce_keeps_plugins();
   le_engine* e = le_engine_create();
   CHECK(le_engine_configure(e, 48000, 1, 2, 1000) == LE_OK);
   CHECK(le_engine_set_monitor_input(e, 0, 1) == LE_OK);
