@@ -179,10 +179,11 @@ static int le_track_lap_edge(le_engine* e, le_track* t) {
 /* LE_CMD_RENDER_FREEZE (#1202): records every selected source's complete read
  * law at this drain — its clock position at the top of the current iteration,
  * direction and origin (so render frame f reads exactly what
- * le_track_read_index reads f frames after that top), plus its live slot,
- * length, state, Fade amount and content revision. Reads only; writes the
- * engine-owned record, then publishes it. A stale command for an older job
- * (another id) changes nothing. */
+ * le_track_read_index reads f frames after that top, in frames of the span
+ * the take plays over: SEG-212), plus its live slot, length, span, state,
+ * Fade amount and content revision. Reads only; writes the engine-owned
+ * record, then publishes it. A stale command for an older job (another id)
+ * changes nothing. */
 static void le_render_freeze_apply(le_engine* e, const le_command* cmd) {
   le_render_freeze* fz = cmd->render_freeze.record;
   const uint32_t id = cmd->render_freeze.id;
@@ -202,17 +203,29 @@ static void le_render_freeze_apply(le_engine* e, const le_command* cmd) {
                                                    : 0;
     /* The read law with Speed removed (plan 4.6): the whole sample the head
      * reads now, carried on at rate 1 in the head's direction. At 1x from an
-     * integral origin this is the head's own origin, bit for bit. */
+     * integral origin this is the head's own origin, bit for bit. A take
+     * over another span is rendered laid out over it, in the order it is
+     * heard, so its place is counted there: how far the head is into its
+     * lap, in the span's frames. */
+    const int32_t span = le_track_play_span(e, t);
     int32_t origin = 0;
     if (len > 0) {
       const le_read_head unit = {t->head.reversed, 0.0, 1.0};
-      const double now = (double)(int64_t)le_head_index(&t->head, pos, len);
-      origin = (int32_t)le_head_origin(&unit, now, pos, len);
+      const double index = le_head_index(&t->head, pos, len);
+      double now = (double)(int64_t)index;
+      if (span != len) {
+        const double into = t->head.reversed ? (double)(len - 1) - index
+                                             : index;
+        const int64_t at = llround(into * span / len);
+        now = (double)(t->head.reversed ? span - 1 - at : at);
+      }
+      origin = (int32_t)le_head_origin(&unit, now, pos, span);
     }
-    f->base0 = len > 0 ? (pos - top) % len : 0;
+    f->base0 = len > 0 ? (pos - top) % span : 0;
     f->reversed = t->head.reversed;
     f->offset = origin;
     f->len = len;
+    f->span = span;
     f->slot = load_i32(&t->lanes[0].a_live);
     f->state = load_i32(&t->a_state);
     f->fade = (float)t->fade.amount;
@@ -497,6 +510,18 @@ static void le_track_park_head_logged(le_engine* e, le_track* t,
   }
 }
 
+/* Sets the recorded reference: a loop of [len] frames at [bpm], which the
+ * running clock is a retime of when its length differs. */
+static void le_tempo_refer(le_engine* e, float bpm, int32_t len) {
+  e->rec_bpm = bpm;
+  e->cleared_bpm = 0.0f; /* a new reference: no cleared tempo to restore */
+  e->rec_master_len = len;
+  store_i32(&e->a_rec_master_len, len);
+  e->retime_len = len > 0 && len != e->clock.length ? e->clock.length : 0;
+  store_i32(&e->a_retime_len, e->retime_len);
+  store_f32(&e->a_recorded_tempo_bits, bpm);
+}
+
 /* Latches the tempo the shared clock's length measures as the recorded one
  * (a defined, committed or regridded master), or none without a grid. */
 static void le_tempo_latch(le_engine* e) {
@@ -505,13 +530,7 @@ static void le_tempo_latch(le_engine* e) {
               load_i32(&e->a_tempo_source) != LE_TEMPO_SOURCE_NONE
           ? load_f32(&e->a_tempo_bpm_bits)
           : 0.0f;
-  e->rec_bpm = bpm;
-  e->cleared_bpm = 0.0f; /* a new reference: no cleared tempo to restore */
-  e->rec_master_len = bpm > 0.0f ? e->clock.length : 0;
-  store_i32(&e->a_rec_master_len, e->rec_master_len);
-  e->retime_len = 0; /* a new reference: no retime of it yet */
-  store_i32(&e->a_retime_len, 0);
-  store_f32(&e->a_recorded_tempo_bits, bpm);
+  le_tempo_refer(e, bpm, bpm > 0.0f ? e->clock.length : 0);
 }
 
 /* SEG-117: a tempo derived from a loop goes with it. When every track is
@@ -5219,7 +5238,9 @@ static int le_apply_mix(le_engine* e, const le_mix_settings* mix,
  * b->prev (the history entry control files), then applies the topology and
  * chains, the image, length and clock, state, mutes, Fade and direction —
  * and, for a bounce or its redo, the destination reset (unity gain and lane
- * levels, centred lane pans, image pans -1/+1 on the stereo pair). Refused
+ * levels, centred lane pans, image pans -1/+1 on the stereo pair). Either
+ * side plays at its ratio to the song as it is now (SEG-212): a render made
+ * before a tempo change and a take from another tempo stay in time. Refused
  * whole (LE_ERR_NOT_READY, nothing written) when the track is capturing or a
  * routing change would be blocked; control's admission makes that
  * unreachable, and the refusal is the fail-safe. */
@@ -5239,6 +5260,11 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
   le_track* t = &e->tracks[ch];
   const int32_t st = load_i32(&t->a_state);
   if (le_bounce_blocked(e, t)) return LE_ERR_NOT_READY;
+  /* Where the target sits in the song, measured against the takes as they
+   * are before anything moves. */
+  const int32_t lap = le_bounce_target_lap(e, b);
+  const int32_t reclock = le_bounce_master(e, b);
+  if (reclock > e->max_loop_frames) return LE_ERR_NOT_READY;
   /* The other side, recorded before anything moves. */
   le_hist_entry prev = {LE_HIST_BOUNCE, load_i32(&t->lanes[0].a_live)};
   prev.len = st == LE_TRACK_EMPTY ? 0 : load_i32(&t->lanes[0].a_len);
@@ -5250,6 +5276,9 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
   prev.fade_amount = (float)t->fade.amount;
   prev.master_len = b->reclock_to > 0 ? e->clock.length : 0;
   prev.group_id = b->target.group_id;
+  prev.lap = le_track_lap(e, t);
+  prev.rec_len = e->rec_master_len;
+  prev.rec_bpm = e->rec_bpm;
   for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
     if (load_i32(&t->lanes[l].a_muted)) prev.muted_mask |= 1u << l;
   }
@@ -5283,7 +5312,7 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
     store_i32(&t->a_multiple, 1);
     store_i32(&t->a_sync_divisor, 0);
   } else {
-    const int32_t master = b->reclock_to > 0 ? b->reclock_to
+    const int32_t master = reclock > 0 ? reclock
                            : e->clock.length > 0 ? 0 : g->len;
     if (master > 0) {
       /* The rig keeps running at the same song position: only the master
@@ -5309,8 +5338,18 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
       e->clock.position = (int32_t)(elapsed % master);
       store_i32(&e->a_master_len, master);
       sync_grid_to_loop(e, master);
+      /* The recorded reference moves with the loop: to the one the restored
+       * side was filed under while the loop is a retime of it, else to this
+       * loop at the tempo in force. */
+      if (reclock > 0 && g->rec_len > 0 && g->rec_len != master) {
+        le_tempo_refer(e, g->rec_bpm, g->rec_len);
+      } else {
+        le_tempo_latch(e);
+      }
     }
-    le_restore_multiple_or_divisor(t, e->clock.length, g->len);
+    const int32_t clock = e->clock.length;
+    le_span_set(t, lap == clock ? 0 : lap);
+    le_restore_multiple_or_divisor(t, lap > 0 ? lap : clock, g->len);
     t->start_iter = master > 0 ? e->loop_iteration : g->start_iter;
     /* On the same clock the side keeps its anchor, from lap 0 (#854): a
      * Stop-all since it was filed restarted the lap count below it. */
@@ -5324,6 +5363,9 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
     store_i32(&t->a_reversed, 1);
     le_reverse_log(e, t, frame, (int32_t)le_track_read_index(e, t), 0);
   }
+  le_head_follow(e, t, frame, 0); /* its span's rate */
+  b->prev.over_lap = le_track_lap(e, t);
+  b->prev.over_clock = e->clock.length;
   t->fade = (le_fade){g->fade_amount, g->fade_amount, 0};
   t->fade_sample = g->fade_amount;
   if (t->fade_generation != UINT64_MAX) ++t->fade_generation;

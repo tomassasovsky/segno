@@ -1017,6 +1017,9 @@ static int32_t le_effective_len(le_track* t) {
 static int32_t le_effective_lap(le_engine* engine, le_track* t) {
   if (t->state_cmds_posted >
       atomic_load_explicit(&t->a_state_acks, memory_order_acquire)) {
+    if (t->bounce_inflight) {
+      return le_bounce_target_lap(engine, t->bounce_inflight);
+    }
     return le_restored_lap(t->pending_len, le_rig_effective_master_len(engine),
                            load_i32(&engine->a_rec_master_len));
   }
@@ -6495,7 +6498,7 @@ static int32_t le_bounce_post(le_engine* engine, le_bounce_bundle* b,
     le_mark_state_cmd(t, b->target.state);
     t->pending_len = b->target.len;
     t->pending_master_len = b->reclock_to > 0
-                                ? b->reclock_to
+                                ? le_bounce_master(engine, b)
                                 : le_effective_master_len(engine, t);
   }
   return LE_OK;
@@ -6587,13 +6590,18 @@ int32_t le_engine_bounce(le_engine* engine, const le_bounce_request* request,
   const float* pcm = NULL;
   int32_t len = 0;
   uint64_t i_ref = 0;
-  const int32_t taken = le_render_take(engine, request->job, &pcm, &len, &i_ref);
+  le_render_ref render;
+  const int32_t taken =
+      le_render_take(engine, request->job, &pcm, &len, &i_ref, &render);
   if (taken != LE_OK) return taken;
   if (len <= 0 || len > engine->max_loop_frames) return LE_ERR_CAPACITY;
   if (le_bounce_busy(engine, ch)) return LE_ERR_NOT_READY;
   if (t->undo_count >= LE_POOL_SLOTS) return LE_ERR_NOT_READY;
 
-  /* Mode fit against the rig the destination joins. */
+  /* Mode fit against the rig the destination joins, in laps: a tempo change
+   * since the render leaves its frames on the loop it was made on. */
+  const int32_t lap = le_render_ref_lap(engine, &render);
+  render.lap = lap == load_i32(&engine->a_master_len) ? 0 : lap;
   const int32_t mode = load_i32(&engine->a_looper_mode);
   int32_t reclock_to = 0;
   if (mode != LE_LOOPER_MODE_FREE && mode != LE_LOOPER_MODE_SONG) {
@@ -6601,10 +6609,14 @@ int32_t le_engine_bounce(le_engine* engine, const le_bounce_request* request,
     const int32_t base_ch =
         le_ctl_mode_base_excluding(engine, mode, 1u << ch, &base);
     if (base_ch >= 0) {
-      if (!le_mode_span_fits(mode, base, len)) return LE_ERR_MODE_MISMATCH;
+      if (!le_mode_laps_fit(mode, base,
+                            le_effective_lap(engine, &engine->tracks[base_ch]),
+                            len, lap)) {
+        return LE_ERR_MODE_MISMATCH;
+      }
     } else {
       const int32_t master = le_effective_master_len(engine, t);
-      if (master > 0 && !le_mode_span_fits(mode, master, len)) {
+      if (master > 0 && !le_mode_span_fits(mode, lap > 0 ? lap : master, len)) {
         reclock_to = len; /* the sole content takes the master with it */
       }
     }
@@ -6680,6 +6692,7 @@ int32_t le_engine_bounce(le_engine* engine, const le_bounce_request* request,
   g.group_id = ++engine->bounce_next_group;
   b->target = g;
   b->reclock_to = reclock_to;
+  b->render = render;
   /* Staged before the push (#1143): the callback names this image at the
    * first frame it mixes it. */
   (void)le_stage_source_image(engine, ch, slot, len);
@@ -6720,8 +6733,12 @@ int32_t le_engine_bounce_recover(le_engine* engine,
   if (g.state != LE_TRACK_EMPTY && g.master_len == 0 &&
       mode != LE_LOOPER_MODE_FREE && mode != LE_LOOPER_MODE_SONG) {
     int32_t base = 0;
-    if (le_ctl_mode_base_excluding(engine, mode, 1u << ch, &base) >= 0 &&
-        !le_mode_span_fits(mode, base, g.len)) {
+    const int32_t base_ch =
+        le_ctl_mode_base_excluding(engine, mode, 1u << ch, &base);
+    if (base_ch >= 0 &&
+        !le_mode_laps_fit(mode, base,
+                          le_effective_lap(engine, &engine->tracks[base_ch]),
+                          g.len, le_bounce_side_lap(engine, t, &g))) {
       return LE_ERR_MODE_MISMATCH;
     }
   }
