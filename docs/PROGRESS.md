@@ -93,6 +93,10 @@ so it refused Sync and Band.
   SEG-200 set.
 - **Undo of a clear** counts the laps of the takes that stay the same way. It
   was refused beside a take from a third tempo.
+- **Multiply and Divide** re-clocked a lone take's loop without moving the
+  length the tempo is measured against, so a later tempo change or mode switch
+  read the take at the wrong speed. The edit now makes the take the reference,
+  and is refused while the song plays at another tempo than the take's.
 
 ## December 2026 A blocked loop mode shows its cause and the action that clears it (SEG-195, SEG-158)
 

@@ -9158,7 +9158,7 @@
             }
         }
     },
-    "footLengthIncompatible": "That length does not fit the other loops, or would leave half a beat.",
+    "footLengthIncompatible": "That length does not fit the other loops or the current tempo.",
     "@footLengthIncompatible": {
         "description": "Foot Multiply / Divide: the engine refused the length as incompatible with the rig."
     },

@@ -910,6 +910,52 @@ static void test_follow_undo_beside_another_tempo(void) {
   le_engine_destroy(e);
 }
 
+/* Multiply and Divide re-clock a lone take to its own length, which is not
+ * the loop while the take plays at another tempo: refused until the tempo
+ * returns, and so is the Undo of one (SEG-209). */
+static void test_follow_length_edit_waits_for_the_tempo(void) {
+  printf("test_follow_length_edit_waits_for_the_tempo\n");
+  le_engine* e = tf_fixture(1, 1, 4 * TF_LEN);
+  tf_process(e, NULL, 64, 0.0f);
+  CHECK(le_engine_set_tempo(e, 90.0f) == LE_OK);
+  tf_process(e, NULL, 64, 0.0f);
+  uint64_t id = 0;
+  CHECK(le_engine_edit_length(e, 0, LE_LENGTH_DOUBLE, &id) ==
+        LE_ERR_MODE_MISMATCH);
+  CHECK(le_engine_set_tempo(e, 120.0f) == LE_OK);
+  tf_process(e, NULL, 1024, 0.0f);
+  CHECK(le_engine_edit_length(e, 0, LE_LENGTH_DOUBLE, &id) == LE_OK);
+  tf_process(e, NULL, 512, 0.0f);
+  le_snapshot s = tf_snap(e);
+  CHECK(s.tracks[0].length_frames == 2 * TF_LEN);
+  CHECK(s.master_length_frames == 2 * TF_LEN && s.loop_bars == 2);
+  CHECK(le_engine_set_tempo(e, 90.0f) == LE_OK);
+  tf_process(e, NULL, 64, 0.0f);
+  const int32_t clock = tf_snap(e).master_length_frames;
+  CHECK(clock == 21333);
+  CHECK(le_engine_undo(e, 0) == LE_ERR_MODE_MISMATCH);
+  /* The switch leaves the loop as it is. */
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  tf_process(e, NULL, 64, 0.0f);
+  s = tf_snap(e);
+  CHECK(s.looper_mode == LE_LOOPER_MODE_SYNC && s.tempo_bpm == 90.0f);
+  CHECK(s.master_length_frames == clock);
+  CHECK(s.tracks[0].length_frames == 2 * TF_LEN);
+  CHECK(s.tracks[0].head_rate_milli == 750);
+  /* Back at 120 the doubled take is the whole loop, at its own speed. */
+  CHECK(le_engine_set_tempo(e, 120.0f) == LE_OK);
+  tf_process(e, NULL, 64, 0.0f);
+  s = tf_snap(e);
+  CHECK(s.master_length_frames == 2 * TF_LEN);
+  CHECK(s.tracks[0].head_rate_milli == 1000);
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  tf_process(e, NULL, 512, 0.0f);
+  s = tf_snap(e);
+  CHECK(s.tracks[0].length_frames == TF_LEN);
+  CHECK(s.master_length_frames == TF_LEN);
+  le_engine_destroy(e);
+}
+
 /* A capture across such a switch: the stem renders the stopped gap and the
  * take at its kept ratio from the top, as it was heard. */
 static void test_follow_mode_switch_render_parity(void) {
@@ -959,6 +1005,7 @@ static void test_follow_mode_switch_render_parity(void) {
 
 static void run_tempo_follow_tests(void) {
   test_follow_mode_switch_render_parity();
+  test_follow_length_edit_waits_for_the_tempo();
   test_follow_mode_switch_keeps_tempo();
   test_follow_mode_gate_counts_laps();
   test_follow_mode_switch_to_free_drops_the_ratio();

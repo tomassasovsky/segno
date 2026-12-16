@@ -4844,6 +4844,10 @@ static void le_length_apply(le_engine* e, le_track* t, const le_command* cmd,
     t->start_iter = 0;
     store_i32(&e->a_master_len, len);
     le_restore_musical_grid(e, fit->beats); /* the verdict kept the tempo */
+    /* The edited take is the loop now: its lap and the recorded length both
+     * move with it (SEG-209). */
+    le_span_set(t, 0);
+    le_tempo_latch(e);
     e->loop_viz_bucket = -1;
   } else if (cmd->length.divisor == 0 && e->clock.length > 0) {
     /* The segment the mapped position sits in, counted from the current
@@ -6266,7 +6270,7 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
           }
         }
         verdict = le_length_fit_check(load_i32(&e->a_looper_mode),
-                                      e->clock.length,
+                                      e->clock.length, le_track_lap(e, t),
                                       load_i32(&e->a_loop_beats), others,
                                       load_i32(&e->a_primary_track) == ch,
                                       cmd->length.len, e->max_loop_frames,
