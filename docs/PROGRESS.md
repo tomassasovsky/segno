@@ -1572,6 +1572,10 @@ rules follow the Looper X.
 - A recording take draws its waveform as it records (`le_capture_viz_tap`:
   per block, toward the target or compressing as a free take grows) and is
   mapped onto the loop when it closes, so the first lap has its shape.
+- A take over a running loop draws its waveform, and moves its progress bar,
+  at its place in the loop from the press, and wraps at the loop top
+  (SEG-202). With no target (Sync, Band) both span 1, 2, 4 or 8 loops as the
+  take grows.
 - A free first take's bar count comes from its beat: aubio 0.4.9 (vendored,
   `third_party/aubio`) computes spectral flux on an analysis worker
   (`engine_analysis.c`); at the take's end the power-of-two bar count (1 to

@@ -9562,10 +9562,13 @@ final class le_track_snapshot extends ffi.Struct {
   external int capture_target_frames;
 
   /// Trailing (#1936): how many of the track's LE_VIZ_POINTS waveform buckets
-  /// hold the take in flight while RECORDING, 0 otherwise. Toward a target
-  /// the buckets span the target and fill from the left; without one they
-  /// span what is captured so far, the take compressing as it grows. When the
-  /// take closes, its shape is mapped onto the finished loop.
+  /// hold the take in flight while RECORDING, 0 otherwise. A defining take
+  /// fills them from the left: they span its target, or without one what is
+  /// captured so far, the take compressing as it grows. Over a master all of
+  /// them hold it, each frame at its place in the loop (SEG-202): they span
+  /// the target, which the take wraps at, or without one 1, 2, 4 or 8 loops
+  /// from the loop top, as many as the take has reached. When the take closes,
+  /// its shape is mapped onto the finished loop.
   @ffi.Int32()
   external int capture_viz_points;
 }
