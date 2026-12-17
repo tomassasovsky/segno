@@ -10,8 +10,8 @@
 # homescreen.toml pins.
 #
 # The mode is each panel's native one: 1920x1080 for the 15.6" main screen on
-# HDMI-A-2, 1024x600 for the 7" readout on HDMI-A-1 (#1591). Both connectors
-# read an empty EDID on the console, so the forced mode is what puts the
+# HDMI-A-1, 1024x600 for the 7" readout on HDMI-A-2 (#1591). Both connectors
+# can read an empty EDID, so the forced mode is what puts the
 # native mode in each connector's list. The main view takes the first listed
 # mode; the readout's view pins 1024x600@60 in homescreen.toml, because its
 # connector lists the kernel's 1024x768 fallback first. Every way of breaking
@@ -64,14 +64,14 @@ cmdline() {
 echo "the kernel cmdline force-enables both HDMI connectors"
 check "kas file is where the test expects" yes \
     "$([ -f "$KAS" ] && echo yes || echo no)"
-check "HDMI-A-1 (the 7in readout) is 1024x600@60D" yes \
-    "$(cmdline | grep -qF 'video=HDMI-A-1:1024x600@60D' && echo yes || echo no)"
-check "HDMI-A-2 (the main screen) is 1920x1080@60D" yes \
-    "$(cmdline | grep -qF 'video=HDMI-A-2:1920x1080@60D' && echo yes || echo no)"
-check "one video= for HDMI-A-1" 1 \
-    "$(cmdline | grep -oE 'video=HDMI-A-1:[^ "]*' | wc -l | tr -d ' ')"
+check "HDMI-A-2 (the 7in readout) is 1024x600@60D" yes \
+    "$(cmdline | grep -qF 'video=HDMI-A-2:1024x600@60D' && echo yes || echo no)"
+check "HDMI-A-1 (the main screen) is 1920x1080@60D" yes \
+    "$(cmdline | grep -qF 'video=HDMI-A-1:1920x1080@60D' && echo yes || echo no)"
 check "one video= for HDMI-A-2" 1 \
     "$(cmdline | grep -oE 'video=HDMI-A-2:[^ "]*' | wc -l | tr -d ' ')"
+check "one video= for HDMI-A-1" 1 \
+    "$(cmdline | grep -oE 'video=HDMI-A-1:[^ "]*' | wc -l | tr -d ' ')"
 
 # The `mode` of the [[view]] whose drm_connector is $1 (empty when unpinned).
 # A view's own tables ([view.*]) belong to it; any other table header ends it.
@@ -103,18 +103,18 @@ echo
 echo "homescreen.toml pins the readout to the mode the kernel forces"
 check "homescreen.toml is where the test expects" yes \
     "$([ -f "$TOML" ] && echo yes || echo no)"
-readout_pin=$(view_mode HDMI-A-1)
-check "the HDMI-A-1 view pins a mode" yes \
+readout_pin=$(view_mode HDMI-A-2)
+check "the HDMI-A-2 view pins a mode" yes \
     "$([ -n "$readout_pin" ] && echo yes || echo no)"
-check "the HDMI-A-1 pin is the mode the kernel forces" yes \
-    "$([ -n "$readout_pin" ] && cmdline | grep -qF "video=HDMI-A-1:${readout_pin}D" && echo yes || echo no)"
-check "the HDMI-A-2 view takes the first listed mode" "" "$(view_mode HDMI-A-2)"
+check "the HDMI-A-2 pin is the mode the kernel forces" yes \
+    "$([ -n "$readout_pin" ] && cmdline | grep -qF "video=HDMI-A-2:${readout_pin}D" && echo yes || echo no)"
+check "the HDMI-A-1 view takes the first listed mode" "" "$(view_mode HDMI-A-1)"
 # Unpinned, the main view runs the first mode its connector lists. With no
 # EDID the kernel sorts the list by size, so the forced mode must be larger
 # than its 1024x768 fallback, or the main screen runs at that.
-main_mode=$(cmdline | grep -oE 'video=HDMI-A-2:[0-9]+x[0-9]+' | head -1)
-main_mode=${main_mode#video=HDMI-A-2:}
-check "HDMI-A-2's forced mode is larger than the 1024x768 fallback" yes \
+main_mode=$(cmdline | grep -oE 'video=HDMI-A-1:[0-9]+x[0-9]+' | head -1)
+main_mode=${main_mode#video=HDMI-A-1:}
+check "HDMI-A-1's forced mode is larger than the 1024x768 fallback" yes \
     "$([ -n "$main_mode" ] && [ "$(area "$main_mode")" -gt $((1024 * 768)) ] && echo yes || echo no)"
 
 # Every value the cmdlines give the argument named $1 (a regex), one per

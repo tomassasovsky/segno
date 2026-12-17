@@ -123,8 +123,8 @@ local_conf_header:
     # drops HPD for a moment a connector the embedder drives, and a 7" absent
     # at boot does not make ivi-homescreen exit for want of the connector it
     # pins (#821, #1318). The mode is each panel's native one: the 15.6" main
-    # screen on HDMI-A-2 is 1920x1080, the 7" readout on HDMI-A-1 is 1024x600
-    # (homescreen.toml). Both connectors read an empty EDID on the console, so
+    # screen on HDMI-A-1 is 1920x1080, the 7" readout on HDMI-A-2 is 1024x600
+    # (homescreen.toml). Both connectors can read an empty EDID, so
     # the forced mode is what puts the native mode in each connector's list.
     # The main view takes the first listed mode, 1920x1080; the readout pins
     # 1024x600@60 in homescreen.toml, because the kernel lists its 1024x768
@@ -146,7 +146,7 @@ local_conf_header:
     # 5 GHz channels 36-48 are passive-scan only (#459). The console ships set
     # to the owner's country because it has no first-boot setup to ask, as a
     # Pi OS image built with pi-gen's WPA_COUNTRY does.
-    CMDLINE:append = " console=tty3 fbcon=map:9 audit=0 quiet loglevel=4 logo.nologo vt.global_cursor_default=0 consoleblank=0 video=HDMI-A-1:1024x600@60D video=HDMI-A-2:1920x1080@60D splash plymouth.ignore-serial-consoles cpufreq.default_governor=performance threadirqs cfg80211.ieee80211_regdom=AR"
+    CMDLINE:append = " console=tty3 fbcon=map:9 audit=0 quiet loglevel=4 logo.nologo vt.global_cursor_default=0 consoleblank=0 video=HDMI-A-1:1920x1080@60D video=HDMI-A-2:1024x600@60D splash plymouth.ignore-serial-consoles cpufreq.default_governor=performance threadirqs cfg80211.ieee80211_regdom=AR"
     # Kill the Raspberry Pi firmware's rainbow test square at boot (the plymouth
     # segno splash replaces it). `splash` above triggers plymouth despite `quiet`.
     RPI_EXTRA_CONFIG:append = "\ndisable_splash=1"
