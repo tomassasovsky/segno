@@ -20,9 +20,13 @@ disable_cursor = true
 # at 1080p, 4x kept one view at 60 fps for 112 MiB more V3D memory.
 msaa_samples = 4
 
-# --- Main UI: the 15.6" 1080p touch panel on HDMI-A-2 --------------------------
-# The console's cabling: the 15.6" is on the Pi 5's HDMI1 port (HDMI-A-2) and
-# the 7" on HDMI0 (HDMI-A-1), confirmed on the assembled console 2026-10-17.
+# --- Main UI: the 15.6" 1080p touch panel on HDMI-A-1 --------------------------
+# The console's cabling: the 15.6" is on the Pi 5's HDMI0 port (HDMI-A-1) and
+# the 7" on HDMI1 (HDMI-A-2), as the console was recabled in its rebuild and
+# checked on it 2026-12-17 (SEG-221; until then the two were the other way
+# round). Both panels report an EDID on that console; the forced modes and the
+# readout's pin below stay, so a panel that is missing or reads no EDID at boot
+# still gets its native mode.
 # The app reads both connectors from this file (brightness_client), so the
 # roles follow it.
 [[view]]
@@ -54,18 +58,18 @@ fullscreen = true
     # master and the input devices directly instead of through a seat.
     no_seat = true
     # No `mode`: the first mode the connector lists, its native 1080p. The
-    # connector reads an empty EDID on the console, so no mode is preferred
+    # connector can read an empty EDID, so no mode is preferred
     # and 1920x1080 comes first only because the kernel command line forces it
-    # (video=HDMI-A-2:1920x1080@60D, kas-segno-common.yml) and it is larger
+    # (video=HDMI-A-1:1920x1080@60D, kas-segno-common.yml) and it is larger
     # than the kernel's 1024x768 fallback. A pinned mode the connector does
     # not list stops the whole process at start.
 
   [view.output]
-  drm_connector = 'HDMI-A-2'
+  drm_connector = 'HDMI-A-1'
   # Its touch needs no `touch_device`: touch that matches no view's lands on
   # the first view, this one.
 
-# --- Readout: the 7" 1024x600 touch panel on HDMI-A-1 --------------------------
+# --- Readout: the 7" 1024x600 touch panel on HDMI-A-2 --------------------------
 [[view]]
 bundle = '/opt/segno'
 fullscreen = true
@@ -91,18 +95,18 @@ pixel_ratio = 1.6
     [view.backend.drm]
     no_seat = true
     # The panel's native 1024x600, which pixel_ratio is set for (#1591). The
-    # connector reads an empty EDID on the console, so it marks no mode
+    # connector can read an empty EDID, so it marks no mode
     # preferred and lists the kernel's fallback 1024x768 first: unpinned, the
     # readout ran at 1024x768 and the panel squeezed it to 1024x600. The pin
     # is safe because the kernel command line forces this connector on at
-    # 1024x600@60 (video=HDMI-A-1:1024x600@60D, kas-segno-common.yml), which
+    # 1024x600@60 (video=HDMI-A-2:1024x600@60D, kas-segno-common.yml), which
     # puts the mode in its list with or without a panel or an EDID. A pinned
     # mode the connector does not list stops the whole process at start, so
     # the two must change together.
     mode = '1024x600@60'
 
   [view.output]
-  drm_connector = 'HDMI-A-1'
+  drm_connector = 'HDMI-A-2'
   # The 7"'s controller: a substring of its libinput device name. The
   # console's 7" is a Waveshare panel whose touch reports as "WaveShare
   # WS170120" (USB 0eef:0005, verified on the console 2026-11-26). Touch that
