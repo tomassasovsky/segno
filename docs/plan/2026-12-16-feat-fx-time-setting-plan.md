@@ -175,7 +175,7 @@ The owner chose the engine clock over a cycle that starts with the press
 
 ### Phase 2: Time on the filter, the Pumper and the Slicer
 
-- **Status:** Built, but for the Penpot update
+- **Status:** Built; the design is segno-design PR 62
 - **Scope:** The cycle count and its use by the three effects. Branch
   `feat/fx-time-setting-p2`, stacked on Phase 1.
 - **Tasks:**
