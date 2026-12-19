@@ -38,8 +38,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
-| SEG-214 | The racks show every Looper X control that is heard, and the Dub EQ's Mid Freq sets the gain as it does there | in-review | needs-merge | `feat/fx-looperx-control-parity` |
-| SEG-218 | The tempo-locked effects can be set by time (`docs/plan/2026-12-16-feat-fx-time-setting-plan.md`): Part 1, the delays, and Part 2, the filter, the Pumper and the Slicer, in review; the Penpot update to follow | in-review | needs-merge | `feat/fx-time-setting-p1`, `-p2` |
+| SEG-218 | The tempo-locked effects can be set by time (`docs/plan/2026-12-16-feat-fx-time-setting-plan.md`): Part 1, the delays, merged; Part 2, the filter, the Pumper and the Slicer, in review; the Penpot update to follow | in-review | needs-merge | `feat/fx-time-setting-p2` |
 | SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, in review; Parts 2-5 (jacks on the map, the External pedals page goes, FX mode controls) to follow | in-review | needs-merge | `feat/one-pedals-screen-p1` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
@@ -1586,6 +1585,10 @@ rules follow the Looper X.
 - A recording take draws its waveform as it records (`le_capture_viz_tap`:
   per block, toward the target or compressing as a free take grows) and is
   mapped onto the loop when it closes, so the first lap has its shape.
+- A take over a running loop draws its waveform, and moves its progress bar,
+  at its place in the loop from the press, and wraps at the loop top
+  (SEG-202). With no target (Sync, Band) both span 1, 2, 4 or 8 loops as the
+  take grows.
 - A free first take's bar count comes from its beat: aubio 0.4.9 (vendored,
   `third_party/aubio`) computes spectral flux on an analysis worker
   (`engine_analysis.c`); at the take's end the power-of-two bar count (1 to

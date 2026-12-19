@@ -257,15 +257,23 @@ class LooperRepository {
   /// A take over a running master loop reads the loop's position: the
   /// engine writes it at the master's phase (its write head is the master
   /// position plus whole laps), so a take begun mid-loop shows where the
-  /// loop is rather than counting from its press. Free and Song keep no
+  /// loop is rather than counting from its press. With no target (Sync,
+  /// Band) it can run past one loop: it is then its place in 2, 4 or 8 loops,
+  /// the span its waveform has (SEG-202). Free and Song keep no
   /// master, so their takes, and a first take defining the loop, read the
   /// share of the take's target, `0` with none (#1936).
   static double _progressOf(TrackSnapshot track, EngineSnapshot s) {
     if (track.state == engine.TrackState.recording) {
-      final loop = s.masterLengthFrames;
-      return loop > 0
-          ? (track.positionFrames % loop) / loop
-          : _captureOf(track).progress;
+      if (s.masterLengthFrames <= 0) return _captureOf(track).progress;
+      if (track.captureTargetFrames > 0) {
+        final target = track.captureTargetFrames;
+        return (track.positionFrames % target) / target;
+      }
+      var span = s.masterLengthFrames;
+      while (track.positionFrames >= span) {
+        span *= 2;
+      }
+      return track.positionFrames / span;
     }
     return track.lengthFrames > 0
         ? (track.positionFrames / track.lengthFrames).clamp(0.0, 1.0)
@@ -7172,7 +7180,7 @@ class LooperRepository {
   /// - never while the track stands still (its last shape is kept).
   ///
   /// While a take records, the buckets hold the take so far (#1936): all of
-  /// them toward a target, else only the ones drawn.
+  /// them toward a target or over a master, else only the ones drawn.
   ///
   /// The native tap and playhead both span this track's entire loop, including
   /// multiples, divisions and independent Free/Song clocks.
@@ -7217,8 +7225,9 @@ class LooperRepository {
   }
 
   /// A recording take's shape (#1936): toward a target, every bucket (the
-  /// target's span, filled from the left); without one, the buckets drawn so
-  /// far, which a painter spreads across the row as the take grows.
+  /// target's span); over a master too, where each frame is at its place in
+  /// the loop (SEG-202); else the buckets drawn so far, which a painter
+  /// spreads across the row as the take grows.
   Float32List _takeShape(int channel, _WaveformRead entry) {
     final capture = playhead.capture(channel);
     if (capture.targetFrames > 0) return entry.samples;
