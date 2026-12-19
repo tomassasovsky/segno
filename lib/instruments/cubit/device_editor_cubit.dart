@@ -91,24 +91,36 @@ class DeviceEditorCubit extends Cubit<DeviceEditorState> {
 
   /// Moves parameter [name] to [value]: drafted and heard at once, not
   /// saved; the feedback line names it until it is let go.
-  void move(String name, double value) {
-    if (!_settings.setDeviceParam(_id, name, value).isOk) return;
-    emit(state.copyWith(moving: () => name));
+  void move(String name, double value) => moveAll({name: value}, moving: name);
+
+  /// Moves the parameters [values] names together, as [move] does one; the
+  /// feedback line names [moving].
+  void moveAll(Map<String, double> values, {required String moving}) {
+    if (!_settings.setDeviceParams(_id, values).isOk) return;
+    emit(state.copyWith(moving: () => moving));
   }
 
   /// Lets parameter [name] go at [value] (or sets a switch, a choice or a
   /// step there): drafted, then written with the rest of the sound.
-  Future<void> commit(String name, double value) async {
-    if (!_settings.setDeviceParam(_id, name, value).isOk) return;
-    emit(state.copyWith(moving: () => name));
-    _committing.add(name);
+  Future<void> commit(String name, double value) =>
+      commitAll({name: value}, moving: name);
+
+  /// Lets the parameters [values] names go together, as [commit] does one;
+  /// the feedback line names [moving].
+  Future<void> commitAll(
+    Map<String, double> values, {
+    required String moving,
+  }) async {
+    if (!_settings.setDeviceParams(_id, values).isOk) return;
+    emit(state.copyWith(moving: () => moving));
+    _committing.add(moving);
     final outcome = await _settings.commitParams(_id);
-    _committing.remove(name);
+    _committing.remove(moving);
     if (isClosed) return;
     emit(
       state.copyWith(
         // Another control moving meanwhile keeps its feedback.
-        moving: () => state.moving == name ? null : state.moving,
+        moving: () => state.moving == moving ? null : state.moving,
         saveFailed: !outcome.isOk && outcome.status != SettingStatus.superseded,
       ),
     );

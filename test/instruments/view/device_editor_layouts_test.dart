@@ -38,10 +38,16 @@ const Map<String, Set<String>> _devices = {
     'MpeCC74Target2',
     'MpeCC74Amount2',
   },
+  // Stored without effect.
+  'Operator': {'EnvScale/EnvTimeIncludeAttack'},
+  'InstrumentMeld': {
+    'MeldVoice_EngineA_Oscillator_UseScale',
+    'MeldVoice_EngineB_Oscillator_UseScale',
+    'MeldVoice_EngineA_Filter_UseScale',
+    'MeldVoice_EngineB_Filter_UseScale',
+    'MeldVoice_UseScale',
+  },
 };
-
-/// The devices whose editor shows their main settings only.
-const _mainSettings = ['Operator', 'InstrumentMeld'];
 
 void main() {
   late InstrumentsRig rig;
@@ -53,26 +59,25 @@ void main() {
 
   tearDown(() => rig.dispose());
 
-  for (final device in [..._devices.keys, ..._mainSettings]) {
-    final notShown = _devices[device];
+  for (final MapEntry(key: device, value: notShown) in _devices.entries) {
     group(device, () {
       test(
         'each control edits its own setting, and none is missed unlisted',
         () {
           final layout = deviceEditorLayoutOf(device)!;
           final placed = [
-            for (final tab in layout.tabs)
+            for (final tab in layout.tabs) ...[
               for (final row in tab.rows)
                 for (final control in row.shown(all: true)) control.parameter,
+              for (final bar in tab.bars) bar.parameter,
+            ],
           ];
           expect(placed.toSet(), hasLength(placed.length));
           final settings = {
             for (final p in rig.instruments.parametersOfDevice(device)) p.name,
           };
           expect(placed.toSet().difference(settings), isEmpty);
-          if (notShown != null) {
-            expect(settings.difference(placed.toSet()), notShown);
-          }
+          expect(settings.difference(placed.toSet()), notShown);
         },
       );
 
