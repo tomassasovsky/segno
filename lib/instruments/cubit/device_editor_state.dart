@@ -50,6 +50,11 @@ class DeviceEditorState extends Equatable {
   AbletonParameter? parameter(String name) =>
       parameters.where((p) => p.name == name).firstOrNull;
 
+  /// What [parameter] plays now. A sound leaves out the amounts that are
+  /// zero in Meld's matrix and Operator's drawn waves.
+  double valueOf(AbletonParameter parameter) =>
+      (values[parameter.name] ?? 0).clamp(parameter.min, parameter.max);
+
   /// A copy with the given fields replaced.
   DeviceEditorState copyWith({
     Instrument? Function()? instrument,

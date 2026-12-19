@@ -801,7 +801,9 @@ typedef enum le_fx_type {
    * DIGI, DIGI L/R, DIGI GRV, DAMPED, DAMPED L/R, DAMPED GRV, RESO LO,
    * RES LO L/R, RES LO GRV, RESO HI, RES HI L/R, RES HI GRV, then the Drum
    * Rack's delay and the Dub Rack's), p4 the Drum's Freq, p5-p8 the Dub's
-   * Damp, L/R Ratio, Reso and Res-Freq. The Looper X's delay, matched to
+   * Damp, L/R Ratio, Reso and Res-Freq, p9 whether the time is the note or
+   * p10 (a choice of 2: note, time), p10 the time in ms (1 to 1000). The
+   * Looper X's delay, matched to
    * the #891 captures (SEG-121), at the song tempo on a 1 s line (a longer note value halves until it fits, as on
    * the Looper X). On the song's tempo, so a lane holding one is never
    * printed. */
@@ -874,6 +876,9 @@ typedef enum le_fx_type {
    * pan (-100 to 100 %) and delay (a choice of 23 note values at the song
    * tempo, off to a bar). p26 is where Auto finds its chord (a choice of 5:
    * device inputs 1 to 4, before any effect, or the notes held on MIDI).
+   * p27 to p30 are the voices' delays in time, two a voice: whether the
+   * delay is the note or the time (a choice of 2: note, time), and the time
+   * (0 to 2000 ms, played in whole ms).
    * The Vocal Tuner Rack's Harmonizer (SEG-85): one or two voices sung with
    * the input, in a key or on a chord. It follows the sung note, which the
    * Looper X stops doing shortly after the effect loads; the rest matches
@@ -6148,6 +6153,16 @@ LE_EXPORT int32_t le_engine_set_instrument_device_param(le_engine* engine,
                                                         int32_t slot,
                                                         int32_t param,
                                                         float value);
+
+/* Sets every parameter of the device `slot` plays to `values` (the device's
+ * parameter count of them, as le_engine_set_instrument_device takes them, each
+ * clamped to its range), applied together from the next block; its voices
+ * sound on. For several parameters at once: Operator builds a drawn wave once,
+ * not once per harmonic. Returns LE_OK, LE_ERR_INVALID (a bad slot, NULL or a
+ * NaN value: nothing changed), LE_ERR_NO_INSTRUMENT or LE_ERR_NOT_RUNNING. */
+LE_EXPORT int32_t le_engine_set_instrument_device_params(le_engine* engine,
+                                                         int32_t slot,
+                                                         const float* values);
 
 /* ---- Instrument MIDI routes (#1197 Part 2c) ---------------------------------
  * Which MIDI each instrument plays, from the ports of the shared input sink

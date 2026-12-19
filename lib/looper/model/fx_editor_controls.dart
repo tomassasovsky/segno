@@ -1,8 +1,8 @@
 import 'package:looper_repository/looper_repository.dart';
 
-/// The controls the rack editor lists under [entry]'s pedal, top to bottom:
-/// [controls] (the entry's [fxEntryControls]) as they are, except for the
-/// Harmonizer's.
+/// The controls an editor of [entry] lists, top to bottom: the entry's
+/// [fxEntryControls], except that a time set by note or by time is one row,
+/// its note's, and for the Harmonizer's.
 ///
 /// The Harmonizer lists only the controls its mode reads: the key, the scale
 /// and the voices' scale intervals in Scale, the chord's source and their
@@ -12,10 +12,8 @@ import 'package:looper_repository/looper_repository.dart';
 ///
 /// Only the list changes with the mode. A pedal or MIDI control can hold any
 /// of the entry's controls, and keeps it while the mode hides it here.
-({List<int> params, List<String> keys}) fxEditorControls(
-  BuiltInEffect entry,
-  ({List<int> params, List<String> keys}) controls,
-) {
+({List<int> params, List<String> keys}) fxEditorControls(BuiltInEffect entry) {
+  final controls = _withoutTimes(entry, fxEntryControls(entry));
   if (entry.type != TrackEffectType.harmonizer) return controls;
   // A choice of two, Auto and Scale.
   final scale =
@@ -42,5 +40,41 @@ import 'package:looper_repository/looper_repository.dart';
       for (final key in listed) controls.params[controls.keys.indexOf(key)],
     ],
     keys: listed,
+  );
+}
+
+/// The controls [entry]'s drawn pedal may show as knobs: its
+/// [fxEntryControls], a time set by note or by time being one knob under the
+/// note's name, at whichever of the two the entry runs at.
+({List<int> params, List<String> keys}) fxPedalControls(BuiltInEffect entry) {
+  final controls = _withoutTimes(entry, fxEntryControls(entry));
+  final onTime = {
+    for (final t in fxNoteTimes(entry.type))
+      if (t.onTime(entry)) t.note: t.time,
+  };
+  return (
+    params: [for (final i in controls.params) onTime[i] ?? i],
+    keys: controls.keys,
+  );
+}
+
+/// [controls] less each [FxNoteTime]'s choice and time, which its note's row
+/// or knob stands for.
+({List<int> params, List<String> keys}) _withoutTimes(
+  BuiltInEffect entry,
+  ({List<int> params, List<String> keys}) controls,
+) {
+  final hidden = {
+    for (final t in fxNoteTimes(entry.type)) ...[t.choice, t.time],
+  };
+  return (
+    params: [
+      for (final i in controls.params)
+        if (!hidden.contains(i)) i,
+    ],
+    keys: [
+      for (final (n, key) in controls.keys.indexed)
+        if (!hidden.contains(controls.params[n])) key,
+    ],
   );
 }

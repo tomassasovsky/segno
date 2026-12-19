@@ -100,6 +100,8 @@ const _english = <String, List<String>>{
   'modeDelay.lr_ratio': ['0%', '0%', '100%'],
   'modeDelay.reso': ['0%', '50%', '100%'],
   'modeDelay.res_freq': ['100 Hz', '501 Hz', '10.0 kHz'],
+  'modeDelay.delay_time_mode': ['Note', 'Note', 'Time'],
+  'modeDelay.delay_ms': ['1.0 ms', '375 ms', '1000 ms'],
   'dualOctaver.oct_high_mode': ['Off', 'Off', 'On'],
   'dualOctaver.octave_1_vol': ['0%', '100%', '100%'],
   'dualOctaver.mix': ['0%', '100%', '100%'],
@@ -158,6 +160,10 @@ const _english = <String, List<String>>{
   'harmonizer.voice_2_pan': ['-100%', '0%', '100%'],
   'harmonizer.voice_2_delay': ['Off', 'Off', '4/4'],
   'harmonizer.harm_source': ['Input 1', 'Input 1', 'MIDI'],
+  'harmonizer.voice_1_delay_mode': ['Note', 'Note', 'Time'],
+  'harmonizer.voice_1_delay_ms': ['0 ms', '0 ms', '2000 ms'],
+  'harmonizer.voice_2_delay_mode': ['Note', 'Note', 'Time'],
+  'harmonizer.voice_2_delay_ms': ['0 ms', '0 ms', '2000 ms'],
 };
 
 /// The same in Spanish: a decimal comma, and the Spanish mode name.
@@ -255,6 +261,8 @@ const _spanish = <String, List<String>>{
   'modeDelay.lr_ratio': ['0%', '0%', '100%'],
   'modeDelay.reso': ['0%', '50%', '100%'],
   'modeDelay.res_freq': ['100 Hz', '501 Hz', '10,0 kHz'],
+  'modeDelay.delay_time_mode': ['Nota', 'Nota', 'Tiempo'],
+  'modeDelay.delay_ms': ['1,0 ms', '375 ms', '1000 ms'],
   'dualOctaver.oct_high_mode': ['No', 'No', 'Sí'],
   'dualOctaver.octave_1_vol': ['0%', '100%', '100%'],
   'dualOctaver.mix': ['0%', '100%', '100%'],
@@ -313,6 +321,10 @@ const _spanish = <String, List<String>>{
   'harmonizer.voice_2_pan': ['-100%', '0%', '100%'],
   'harmonizer.voice_2_delay': ['No', 'No', '4/4'],
   'harmonizer.harm_source': ['Entrada 1', 'Entrada 1', 'MIDI'],
+  'harmonizer.voice_1_delay_mode': ['Nota', 'Nota', 'Tiempo'],
+  'harmonizer.voice_1_delay_ms': ['0 ms', '0 ms', '2000 ms'],
+  'harmonizer.voice_2_delay_mode': ['Nota', 'Nota', 'Tiempo'],
+  'harmonizer.voice_2_delay_ms': ['0 ms', '0 ms', '2000 ms'],
 };
 
 void main() {

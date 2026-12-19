@@ -100,6 +100,33 @@ void main() {
     },
   );
 
+  test('several parameters drafted together are sent together', () async {
+    final sound = driftSound();
+    repository.apply(copyOf(sound));
+    await pump();
+    deviceCalls();
+    expect(
+      repository.setDeviceParamDrafts('a', {
+        'Filter_Frequency': 880,
+        'Lfo_Rate': 9,
+      }),
+      EngineResult.ok,
+    );
+    expect(deviceCalls(), ['setInstrumentDeviceParams']);
+    final drafted = sound.withValues({'Filter_Frequency': 880, 'Lfo_Rate': 9});
+    expect(engine.simulatedDeviceValues(2), engineOrder(drafted));
+
+    // One bad value refuses them all.
+    for (final bad in [
+      {'Lfo_Rate': 5.0, 'Unknown': 1.0},
+      {'Lfo_Rate': 5.0, 'Filter_Frequency': double.nan},
+    ]) {
+      expect(repository.setDeviceParamDrafts('a', bad), EngineResult.invalid);
+    }
+    expect(repository.state.deviceDrafts['a'], drafted);
+    expect(deviceCalls(), isEmpty);
+  });
+
   test('discarding a draft sends the saved value back', () async {
     final sound = driftSound();
     repository.apply(copyOf(sound));

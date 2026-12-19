@@ -2791,7 +2791,8 @@ static void fx_slicer_process(le_fx_state* fx, int slot, int sr, int cap,
  * LE_LX_DELAY_BLOCK frames, which the slot
  * counts from its reset; a setting or the tempo moves it at a block's start.
  * Its time is the note value at the live song's tempo, which a print would
- * not keep, so a lane holding one is never printed. */
+ * not keep, so a lane holding one is never printed. Set in ms instead, it
+ * runs at a quarter note whose beat is that time. */
 
 /* A slot's Mode delay: the delay, the settings and tempo it last took, then
  * its ring (2 x frames floats, a second at the rate it was made for). */
@@ -2845,6 +2846,10 @@ static int32_t fx_mode_delay_prepare(le_fx_state* fx, int slot, int cap) {
   return LE_OK;
 }
 
+/* The time set in ms at settings [p], 0 for one set by note (defined with
+ * the parameter table). */
+static double le_mdly_time_ms(const float* p);
+
 static void fx_mode_delay_process(le_fx_state* fx, int slot, int sr, int cap,
                                   float* l, float* r, const float* p) {
   (void)cap;
@@ -2856,10 +2861,16 @@ static void fx_mode_delay_process(le_fx_state* fx, int slot, int sr, int cap,
     float qpf;
     int32_t num, den;
     (void)le_fx_beat_now(fx, rate, &qpf, &num, &den);
-    const double spb = le_mdly_spb(qpf, rate);
+    double spb = le_mdly_spb(qpf, rate);
+    float time = p[0];
+    const double ms = le_mdly_time_ms(p);
+    if (ms > 0.0) {
+      spb = floor(ms * (double)rate / 1000.0 + 0.5);
+      time = 9.0f / 19.0f; /* 1/4 */
+    }
     const int mode = (int)(le_fx_clamp01(p[3]) * 13.0f + 0.5f);
     float q[LE_LX_DLY_PARAMS];
-    le_lx_delay_rack(mode, p[0], p[1], p[2], p[4], p[5], p[6], p[7], p[8],
+    le_lx_delay_rack(mode, time, p[1], p[2], p[4], p[5], p[6], p[7], p[8],
                       q);
     if (line->sr != rate) {
       le_lx_delay_prepare(&line->d, q, line->ring, line->frames, (float)rate,
@@ -3174,6 +3185,15 @@ static const le_fx_param_desc LE_FX_HARMONIZER_PARAMS[] = {
      LE_FX_CURVE_LINEAR, 0.0f, 0},
     {"harm_source", LE_FX_UNIT_CHOICE, LE_CHORD_SOURCES, 0.0f, 1.0f,
      LE_FX_CURVE_LINEAR, 0.0f, 0},
+    /* Each voice's delay by note or by time, and the time (SEG-218) */
+    {"voice_1_delay_mode", LE_FX_UNIT_CHOICE, 2, 0.0f, 1.0f, LE_FX_CURVE_LINEAR,
+     0.0f, 0},
+    {"voice_1_delay_ms", LE_FX_UNIT_MS, 0, 0.0f, 2000.0f, LE_FX_CURVE_LINEAR,
+     0.0f, 0},
+    {"voice_2_delay_mode", LE_FX_UNIT_CHOICE, 2, 0.0f, 1.0f, LE_FX_CURVE_LINEAR,
+     0.0f, 0},
+    {"voice_2_delay_ms", LE_FX_UNIT_MS, 0, 0.0f, 2000.0f, LE_FX_CURVE_LINEAR,
+     0.0f, 0},
 };
 /* The Rhythmic Rack's Pumper (#891): the rate a note value (positions in
  * LE_PUMP_PERIOD's order), the depth the dip. */
@@ -3215,7 +3235,15 @@ static const le_fx_param_desc LE_FX_MODE_DELAY_PARAMS[] = {
     {"reso", LE_FX_UNIT_PERCENT, 0, 0.0f, 100.0f, LE_FX_CURVE_LINEAR, 0.5f, 0},
     {"res_freq", LE_FX_UNIT_HZ, 0, 100.0f, 10000.0f, LE_FX_CURVE_EXPONENTIAL,
      0.35f, 0},
+    /* the time by note or in ms, and the ms (SEG-218), at first the note's:
+     * 1/8D at 120 BPM */
+    {"delay_time_mode", LE_FX_UNIT_CHOICE, 2, 0.0f, 1.0f, LE_FX_CURVE_LINEAR,
+     0.0f, 0},
+    {"delay_ms", LE_FX_UNIT_MS, 0, 1.0f, 1000.0f, LE_FX_CURVE_EXPONENTIAL,
+     0.8580104f, 0},
 };
+/* The Harmonizer's, for its first voice; the second's is two on. */
+#define LE_HARM_TIME_MODE 27
 /* The Amp+Cab's controls: the Looper X amp's Drive, Bass, Treble, Modern and
  * cabinet as the Guitar Rack shows them, and the rack whose mapping runs
  * it (SEG-120). */
@@ -3422,6 +3450,11 @@ static double le_fx_desc_value(const le_fx_param_desc* d, float v) {
     return db > (double)d->at_min ? db : (double)d->at_min;
   }
   return (double)d->at_min + ((double)d->at_max - (double)d->at_min) * v;
+}
+
+static double le_mdly_time_ms(const float* p) {
+  if (!(p[9] >= 0.5f)) return 0.0;
+  return le_fx_desc_value(&LE_FX_MODE_DELAY_PARAMS[10], p[10]);
 }
 
 
@@ -6292,7 +6325,11 @@ static float le_harm_level(const le_fx_harmonizer* q, int i) {
   return (s + s) * v;
 }
 
-static float le_harm_delay_ms(const le_fx_harmonizer* q, int i) {
+/* Voice [v]'s delay: its note value (row [i]) at the tempo, or its time in
+ * whole ms. */
+static float le_harm_delay_ms(const le_fx_harmonizer* q, int v, int i) {
+  const int by = LE_HARM_TIME_MODE + 2 * v;
+  if (le_harm_at(q, by)) return floorf(le_harm_value(q, by + 1) + 0.5f);
   const double beat_ms = le_mdly_spb(q->qpf, q->sr) * 1000.0 / q->sr;
   return (float)((double)LE_HARM_DELAY_BEATS[le_harm_at(q, i)] * beat_ms);
 }
@@ -6321,7 +6358,7 @@ static le_lx_harm_params le_harm_settings(const le_fx_harmonizer* q) {
         .volume = le_harm_gain(q, at + 3),
         .gender = le_fx_clamp01(q->p[at + 4]),
         .pan = le_fx_clamp01(q->p[at + 5]),
-        .delay_ms = le_harm_delay_ms(q, at + 6),
+        .delay_ms = le_harm_delay_ms(q, v, at + 6),
     };
   }
   return s;

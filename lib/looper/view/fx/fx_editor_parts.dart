@@ -5,6 +5,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_labels.dart';
 import 'package:segno/looper/view/loop_settings/loop_select.dart';
@@ -131,37 +132,12 @@ class FxParamControl extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final surface = context.surface;
     return SizedBox(
       width: width,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: AppText(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: surface.textPrimary,
-                    fontSize: 22,
-                    height: 1,
-                  ),
-                ),
-              ),
-              AppText(
-                valueText,
-                style: TextStyle(
-                  color: surface.textSecondary,
-                  fontFamily: SurfaceTheme.monoFont,
-                  fontSize: 20,
-                  height: 1,
-                ),
-              ),
-            ],
-          ),
+          _ParamTitle(label: label, valueText: valueText),
           const SizedBox(height: 14),
           LoopSlider(
             value: value,
@@ -176,13 +152,209 @@ class FxParamControl extends StatelessWidget {
   }
 }
 
+/// A control's name, and its value text beside it when it has one.
+class _ParamTitle extends StatelessWidget {
+  const new({required this.label, this.valueText});
+
+  final String label;
+  final String? valueText;
+
+  @override
+  Widget build(BuildContext context) {
+    final surface = context.surface;
+    final valueText = this.valueText;
+    return Row(
+      children: [
+        Expanded(
+          child: AppText(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: surface.textPrimary,
+              fontSize: 22,
+              height: 1,
+            ),
+          ),
+        ),
+        if (valueText != null)
+          AppText(
+            valueText,
+            style: TextStyle(
+              color: surface.textSecondary,
+              fontFamily: SurfaceTheme.monoFont,
+              fontSize: 20,
+              height: 1,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// One row of an effect editor (`fxEditorControls`): a parameter's own
+/// control, or, for a time set by note or by time, the two ways to set it.
+class FxEntryParamControl extends StatelessWidget {
+  /// Creates an [FxEntryParamControl].
+  const new({
+    required this.effect,
+    required this.index,
+    required this.labelKey,
+    required this.width,
+    required this.onParam,
+    super.key,
+  });
+
+  /// The entry whose parameter this is.
+  final BuiltInEffect effect;
+
+  /// The parameter's index in [effect]'s type.
+  final int index;
+
+  /// The parameter key the row is named by.
+  final String labelKey;
+
+  /// How wide the control is drawn.
+  final double width;
+
+  /// Reports a new value of a parameter.
+  final void Function(int param, double value) onParam;
+
+  @override
+  Widget build(BuildContext context) {
+    for (final time in fxNoteTimes(effect.type)) {
+      if (time.note == index) {
+        return _NoteTimeControl(
+          effect: effect,
+          time: time,
+          label: context.l10n.fxParamKeyName(labelKey),
+          width: width,
+          onParam: onParam,
+        );
+      }
+    }
+    return FxBuiltInParamControl(
+      effect: effect,
+      index: index,
+      labelKey: labelKey,
+      width: width,
+      onChanged: (value) => onParam(index, value),
+    );
+  }
+}
+
+/// A time set by note or by time (SEG-218): its name, a Note and a Time
+/// button, and under them the note list or the time's slider.
+///
+/// Going to the time takes the length the note has at the live tempo, so the
+/// change is not heard. Going back finds the note as it was left.
+class _NoteTimeControl extends StatelessWidget {
+  const new({
+    required this.effect,
+    required this.time,
+    required this.label,
+    required this.width,
+    required this.onParam,
+  });
+
+  final BuiltInEffect effect;
+  final FxNoteTime time;
+  final String label;
+  final double width;
+  final void Function(int param, double value) onParam;
+
+  void _choose(BuildContext context, int way) {
+    // A tap on the way it is already set would copy over the time.
+    if ((way == 1) == time.onTime(effect)) return;
+    if (way == 1) {
+      final tempo = context.read<TempoCubit>().state;
+      // The time first: each write is heard on its own.
+      onParam(
+        time.time,
+        time.settingOfNote(
+          effect,
+          bpm: context.read<LooperBloc>().state.loopBpm ?? tempo.bpm,
+          tsDen: tempo.tsDen,
+        ),
+      );
+    }
+    onParam(time.choice, way.toDouble());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final params = effect.type.params;
+    final FxParamInfo(key: choiceKey) = params[time.choice];
+    final onTime = time.onTime(effect);
+    final shown = onTime ? time.time : time.note;
+    final param = params[shown];
+    final value = effect.params[shown];
+    final gap = context.spacing.sm;
+    return SizedBox(
+      width: width,
+      child: Semantics(
+        container: true,
+        label: label,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Named once, by the container: the title is its visible copy.
+            ExcludeSemantics(
+              child: _ParamTitle(
+                label: label,
+                valueText: onTime ? l10n.fxParamValueText(param, value) : null,
+              ),
+            ),
+            const SizedBox(height: 14),
+            LoopChoiceRow<int>(
+              values: const [0, 1],
+              labelOf: (k) =>
+                  l10n.fxParamValueText(params[time.choice], k.toDouble()),
+              keyOf: (k) => Key('fx_choice_${choiceKey}_$k'),
+              selected: onTime ? 1 : 0,
+              onSelected: (k) => _choose(context, k),
+              width: width,
+              height: 64,
+              gap: gap,
+              fontSize: _ChoicePicker.fontSize,
+            ),
+            SizedBox(height: gap),
+            if (onTime)
+              // As tall as the list, so the rows below stay where they are.
+              SizedBox(
+                height: 64,
+                child: Center(
+                  child: LoopSlider(
+                    value: value,
+                    width: width,
+                    semanticLabel: label,
+                    semanticValueBuilder: (v) =>
+                        l10n.fxParamValueText(param, v),
+                    onChanged: (v) => onParam(shown, v),
+                    onDoubleTap: () => onParam(shown, param.defaultValue),
+                  ),
+                ),
+              )
+            else
+              _ChoicePicker(
+                paramKey: param.key,
+                choices: [
+                  for (var k = 0; k < param.steps; k++)
+                    l10n.fxParamValueText(param, k / (param.steps - 1)),
+                ],
+                selected: param.positionOf(value),
+                onSelected: (k) => onParam(shown, k / (param.steps - 1)),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// A choice parameter: its name over its named positions, across the width
 /// its parent gives it.
-///
-/// A row of [LoopChoiceButton]s, the way Loop settings shows its choices,
-/// while every name fits its button at full size; a [LoopSelect], as the
-/// footer's input choice is, when one would have to shrink to fit, as the
-/// Guitar Rack Mod's three modes would in a rack pedal's column.
 class _ChoiceParamControl extends StatelessWidget {
   const new({
     required this.label,
@@ -207,22 +379,70 @@ class _ChoiceParamControl extends StatelessWidget {
   /// Reports the position picked.
   final ValueChanged<int> onSelected;
 
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      container: true,
+      label: label,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Named once, by the container: the title is its visible copy.
+          ExcludeSemantics(child: _ParamTitle(label: label)),
+          const SizedBox(height: 14),
+          _ChoicePicker(
+            paramKey: paramKey,
+            choices: choices,
+            selected: selected,
+            onSelected: onSelected,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A choice's named positions, across the width its parent gives them.
+///
+/// A row of [LoopChoiceButton]s, the way Loop settings shows its choices,
+/// while every name fits its button at full size; a [LoopSelect], as the
+/// footer's input choice is, when one would have to shrink to fit, as the
+/// Guitar Rack Mod's three modes would in a rack pedal's column.
+class _ChoicePicker extends StatelessWidget {
+  const new({
+    required this.paramKey,
+    required this.choices,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  /// The parameter's stable key, which names each position's widget key.
+  final String paramKey;
+
+  /// Each position's name, in order.
+  final List<String> choices;
+
+  /// The current position.
+  final int selected;
+
+  /// Reports the position picked.
+  final ValueChanged<int> onSelected;
+
   /// The size the position names are set in.
-  static const double _choiceFontSize = 22;
+  static const double fontSize = 22;
 
   /// The room a [LoopChoiceButton] keeps either side of its label.
-  static const double _choiceLabelPadding = 24;
+  static const double _labelPadding = 24;
 
   @override
   Widget build(BuildContext context) {
-    final surface = context.surface;
     final positions = [for (var k = 0; k < choices.length; k++) k];
     Key keyOf(int k) => Key('fx_choice_${paramKey}_$k');
     final gap = context.spacing.sm;
     // Measured as the button sets it: its Material's body style.
     final nameStyle =
         (Theme.of(context).textTheme.bodyMedium ?? const TextStyle()).merge(
-          const TextStyle(fontSize: _choiceFontSize, height: 1),
+          const TextStyle(fontSize: fontSize, height: 1),
         );
     final scaler = MediaQuery.textScalerOf(context);
     double nameWidth(String name) {
@@ -238,56 +458,33 @@ class _ChoiceParamControl extends StatelessWidget {
 
     final widest = choices.map(nameWidth).reduce(math.max);
     return LayoutBuilder(
-      builder: (context, constraints) => Semantics(
-        container: true,
-        label: label,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Named once, by the container: the title is its visible copy.
-            ExcludeSemantics(
-              child: AppText(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: surface.textPrimary,
-                  fontSize: 22,
-                  height: 1,
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            // LoopChoiceRow's equal buttons, less their label padding.
-            if ((constraints.maxWidth - gap * (choices.length - 1)) /
-                        choices.length -
-                    _choiceLabelPadding >=
-                widest)
-              LoopChoiceRow<int>(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        // LoopChoiceRow's equal buttons, less their label padding.
+        final room = (width - gap * (choices.length - 1)) / choices.length;
+        return room - _labelPadding >= widest
+            ? LoopChoiceRow<int>(
                 values: positions,
                 labelOf: (k) => choices[k],
                 keyOf: keyOf,
                 selected: selected,
                 onSelected: onSelected,
-                width: constraints.maxWidth,
+                width: width,
                 height: 64,
                 gap: gap,
-                fontSize: _choiceFontSize,
+                fontSize: fontSize,
               )
-            else
-              LoopSelect<int>(
+            : LoopSelect<int>(
                 key: Key('fx_choice_$paramKey'),
                 value: selected,
                 onSelected: onSelected,
-                width: constraints.maxWidth,
+                width: width,
                 items: [
                   for (final k in positions)
                     LoopSelectItem(key: keyOf(k), value: k, label: choices[k]),
                 ],
-              ),
-          ],
-        ),
-      ),
+              );
+      },
     );
   }
 }

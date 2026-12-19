@@ -152,6 +152,7 @@ const char* const kOctaverModes[] = {"Phase Vocoder", "PSOLA"};
 const char* const kFormants[] = {"Held", "Follow pitch"};
 const char* const kWhammyRanges[] = {"-1 oct", "+1 oct"};
 const char* const kOffOn[] = {"Off", "On"};
+const char* const kNoteOrTime[] = {"Note", "Time"};
 const char* const kEqLayouts[] = {"Shelves", "Bells, cuts", "Bells"};
 const char* const kVoicings[] = {"Amp", "Studio Dist"};
 const char* const kTrackings[] = {"Unworried", "Default", "Selective", "Picky", "Blind"};
@@ -182,6 +183,9 @@ std::string choiceName(const char* key, int i) {
       {"slicer_step", [](int k) { return at(kSlicerSteps, k); }},
       {"lfo_rate", [](int k) { return at(kLfoRates, k); }},
       {"delay_time", [](int k) { return at(kDelayTimes, k); }},
+      {"delay_time_mode", [](int k) { return at(kNoteOrTime, k); }},
+      {"voice_1_delay_mode", [](int k) { return at(kNoteOrTime, k); }},
+      {"voice_2_delay_mode", [](int k) { return at(kNoteOrTime, k); }},
       {"delay_mode", [](int k) { return at(kDelayModes, k); }},
       {"cabinet", [](int k) { return at(kCabinets, k); }},
       {"voicing", [](int k) { return at(kVoicings, k); }},
@@ -227,6 +231,11 @@ std::string settingText(const le_fx_param_desc& d, double v) {
     case LE_FX_UNIT_PERCENT:
       return whole(value) + "%";
     case LE_FX_UNIT_MS:
+      /* The Harmonizer's voices are late by whole milliseconds. */
+      if (std::strcmp(d.key, "voice_1_delay_ms") == 0 ||
+          std::strcmp(d.key, "voice_2_delay_ms") == 0) {
+        return whole(value) + " ms";
+      }
       if (tenths >= 100) return whole(value) + " ms";
       if (value > 0 && value < 0.995) {
         return fixed((double)roundAway(value * 100) / 100, 2) + " ms";

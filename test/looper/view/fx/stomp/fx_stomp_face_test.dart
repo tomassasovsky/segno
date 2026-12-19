@@ -222,6 +222,22 @@ void main() {
       ]);
     });
 
+    test('a delay set to a time keeps its knobs, the first at the time', () {
+      final note = pedal('Dub delay', 'Dub Rack');
+      final time = note.copyWith(
+        params: [...note.params]
+          ..[9] = 1
+          ..[10] = .25,
+      );
+
+      expect(
+        faceOf(time).knobs.map((k) => k.label),
+        faceOf(note).knobs.map((k) => k.label),
+      );
+      expect(faceOf(note).knobs.first.setting, note.params[0]);
+      expect(faceOf(time).knobs.first.setting, .25);
+    });
+
     test('a rocker shows none', () {
       final face = faceOf(pedal('Whammy', 'Guitar Rack'));
 

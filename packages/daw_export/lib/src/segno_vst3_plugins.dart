@@ -321,6 +321,8 @@ const Map<int, SegnoPlugin> segnoPlugins = {
       SegnoParameter('Lr ratio'),
       SegnoParameter('Reso', defaultValue: 0.5),
       SegnoParameter('Res freq', defaultValue: 0.35),
+      SegnoParameter('Delay time mode', steps: 1),
+      SegnoParameter('Delay ms', defaultValue: 0.8580104),
     ],
   ),
   28: SegnoPlugin(
@@ -435,6 +437,10 @@ const Map<int, SegnoPlugin> segnoPlugins = {
       SegnoParameter('Voice 2 pan', defaultValue: 0.5),
       SegnoParameter('Voice 2 delay', steps: 22),
       SegnoParameter('Harm source', steps: 4),
+      SegnoParameter('Voice 1 delay mode', steps: 1),
+      SegnoParameter('Voice 1 delay ms'),
+      SegnoParameter('Voice 2 delay mode', steps: 1),
+      SegnoParameter('Voice 2 delay ms'),
     ],
   ),
 };
