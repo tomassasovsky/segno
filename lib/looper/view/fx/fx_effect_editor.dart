@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/fx_art.dart';
 import 'package:segno/looper/model/fx_destination.dart';
+import 'package:segno/looper/model/fx_editor_controls.dart';
 import 'package:segno/looper/model/fx_names.dart';
 import 'package:segno/looper/view/fx/fx_art_view.dart';
 import 'package:segno/looper/view/fx/fx_chain_power.dart';
@@ -272,23 +273,21 @@ class _Parameters extends StatelessWidget {
   Widget build(BuildContext context) {
     final effect = this.effect;
     if (effect == null) return const SizedBox.shrink();
-    final controls = fxEntryControls(effect);
+    final controls = fxEditorControls(effect);
     return Wrap(
       spacing: 58,
       runSpacing: 46,
       children: [
         for (var j = 0; j < controls.params.length; j++)
-          FxBuiltInParamControl(
+          FxEntryParamControl(
             key: Key('fx_param_${controls.params[j]}'),
             effect: effect,
             index: controls.params[j],
             labelKey: controls.keys[j],
             width: 493,
-            onChanged: (value) {
+            onParam: (param, value) {
               final id = slotId;
-              if (id != null) {
-                edits.setParam(id, controls.params[j], value);
-              }
+              if (id != null) edits.setParam(id, param, value);
             },
           ),
       ],

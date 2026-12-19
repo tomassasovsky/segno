@@ -72,7 +72,7 @@ class FxStompKnob extends Equatable {
 }
 
 /// The controls a pedal of [look] shows as knobs on a face with room for
-/// [room], as positions into [controls] (an entry's [fxEntryControls]).
+/// [room], as positions into [controls] (an entry's `fxPedalControls`).
 ///
 /// Every control while they fit. A variant with more shows the first [room]
 /// in the order of [controls], except where [kFxStompKnobKeys] names the ones

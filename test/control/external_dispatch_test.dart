@@ -1783,7 +1783,7 @@ void main() {
         EngineResult.ok,
       );
       expect(
-        fxEditorControls(_harmonizer(), fxEntryControls(_harmonizer())).params,
+        fxEditorControls(_harmonizer()).params,
         isNot(contains(_interval.param)),
       );
       r

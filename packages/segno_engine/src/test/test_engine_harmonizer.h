@@ -555,6 +555,50 @@ static void test_harmonizer_delay_follows_the_tempo(void) {
   free(y);
 }
 
+/* Set in ms (SEG-218), a voice's delay is its note's where the two are as
+ * long, each voice by its own, and no tempo change moves it. */
+static void test_harmonizer_delay_by_time(void) {
+  printf("test_harmonizer_delay_by_time\n");
+  const int n = PITCH_SR;
+  float* x = (float*)malloc(sizeof(float) * (size_t)n);
+  float* out[4];
+  for (int k = 0; k < 4; ++k) out[k] = (float*)malloc(sizeof(float) * (size_t)n);
+  for (int i = 0; i < n; ++i) {
+    x[i] = 0.3f * sinf(2.0f * 3.14159265f * 220.0f * (float)i / (float)PITCH_SR);
+  }
+  float note[LE_FX_PARAMS];
+  le_fx_defaults(LE_FX_HARMONIZER, note);
+  note[18] = 13.0f / 22.0f; /* 1/8: 250 ms at 120 BPM */
+  note[25] = 16.0f / 22.0f; /* 1/4: 500 ms */
+  for (int by = 1; by < 4; ++by) {
+    float p[LE_FX_PARAMS];
+    memcpy(p, note, sizeof p);
+    if (by & 1) p[18] = 0.0f, p[27] = 1.0f, p[28] = 250.0f / 2000.0f;
+    if (by & 2) p[25] = 0.0f, p[29] = 1.0f, p[30] = 500.0f / 2000.0f;
+    harm_run(note, PITCH_SR, x, out[0], out[1], n);
+    harm_run(p, PITCH_SR, x, out[2], out[3], n);
+    CHECK(memcmp(out[0], out[2], sizeof(float) * (size_t)n) == 0);
+    CHECK(memcmp(out[1], out[3], sizeof(float) * (size_t)n) == 0);
+    if (by != 3) continue;
+    le_fx_tempo tempo;
+    memset(&tempo, 0, sizeof tempo);
+    tempo.qpf = (float)(120.0 / 60.0 / PITCH_SR);
+    le_fx_state* fx = harm_state(PITCH_SR);
+    fx->tempo = &tempo;
+    uint32_t clock = 0;
+    dyn_run(fx, LE_FX_HARMONIZER, p, PITCH_SR, x, out[2], out[3], n / 2, &clock);
+    tempo.qpf = (float)(73.0 / 60.0 / PITCH_SR);
+    dyn_run(fx, LE_FX_HARMONIZER, p, PITCH_SR, x + n / 2, out[2] + n / 2,
+            out[3] + n / 2, n - n / 2, &clock);
+    fx->tempo = NULL;
+    dyn_free(fx);
+    CHECK(memcmp(out[0], out[2], sizeof(float) * (size_t)n) == 0);
+    CHECK(memcmp(out[1], out[3], sizeof(float) * (size_t)n) == 0);
+  }
+  for (int k = 0; k < 4; ++k) free(out[k]);
+  free(x);
+}
+
 /* ---- Rates, switching and sleep ---- */
 
 /* At every rate it is finite and as loud as at 48 kHz, also with every
@@ -654,6 +698,7 @@ static void run_harmonizer_tests(void) {
   test_harmonizer_follows_the_sung_note();
   test_harmonizer_keeps_the_octave();
   test_harmonizer_delay_follows_the_tempo();
+  test_harmonizer_delay_by_time();
   test_harmonizer_runs_at_every_rate();
   test_harmonizer_switches_on_without_a_gap();
   test_harmonizer_keeps_running();

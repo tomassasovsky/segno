@@ -81,7 +81,7 @@ void main() {
       // damping, ratio, resonance and resonance frequency.
       expect(entry.params[3], 1);
       expect(entry.params.sublist(5, 9), [0.5, 0.5, 0.5, 0.5]);
-      expect(fxEntryBuild(entry)?.exposed, [0, 1, 5, 6, 7, 8]);
+      expect(fxEntryBuild(entry)?.exposed, [0, 9, 10, 1, 5, 6, 7, 8]);
       expect(dub.path, FxModulePath.dub);
     });
 
@@ -1445,7 +1445,7 @@ void main() {
         expect(position(e, 'harm_scale'), 1); // minor
         final build = fxEntryBuild(e)!;
         expect(position(e, 'harm_source'), 4); // MIDI
-        expect(build.params, hasLength(e.type.params.length));
+        expect(build.exposed, hasLength(e.type.params.length));
       });
 
       test("a voice's stored pitch is a position in its own mode's list", () {
@@ -1984,6 +1984,122 @@ void main() {
           decodeTrackEffects(encodeTrackEffects([entry])).single
               as BuiltInEffect;
       expect(decoded.params, entry.params);
+    });
+  });
+
+  group('fxNoteTimes', () {
+    final delay = fxNoteTimes(TrackEffectType.modeDelay).single;
+    final voices = fxNoteTimes(TrackEffectType.harmonizer);
+
+    BuiltInEffect at(TrackEffectType type, FxNoteTime time, int position) {
+      final fx = BuiltInEffect(type: type);
+      return fx.copyWith(
+        params: [...fx.params]
+          ..[time.note] = position / (type.params[time.note].steps - 1),
+      );
+    }
+
+    double msOf(
+      TrackEffectType type,
+      FxNoteTime time,
+      int position, {
+      double bpm = 120,
+      int tsDen = 4,
+    }) => type.params[time.time].valueAt(
+      time.settingOfNote(at(type, time, position), bpm: bpm, tsDen: tsDen),
+    );
+
+    double delayMs(int position, {double bpm = 120, int tsDen = 4}) => msOf(
+      TrackEffectType.modeDelay,
+      delay,
+      position,
+      bpm: bpm,
+      tsDen: tsDen,
+    );
+
+    test('each is a note list, a choice of two and a time in ms', () {
+      for (final type in TrackEffectType.values) {
+        for (final time in fxNoteTimes(type)) {
+          final params = type.params;
+          expect(time.quarters, hasLength(params[time.note].steps));
+          expect(params[time.choice].steps, 2);
+          expect(params[time.choice].defaultValue, 0);
+          expect(params[time.time].unit, FxParamUnit.ms);
+          // The time starts at the default note's length at 120 BPM.
+          final fx = BuiltInEffect(type: type);
+          expect(
+            time.settingOfNote(fx, bpm: 0, tsDen: 4),
+            closeTo(params[time.time].defaultValue, 1e-5),
+            reason: '${type.name} ${time.note}',
+          );
+          expect(time.onTime(fx), isFalse);
+        }
+      }
+      expect(voices, hasLength(2));
+    });
+
+    test('a note lasts as long as it does at the tempo', () {
+      expect(delayMs(9), closeTo(500, .01)); // 1/4
+      expect(delayMs(9, bpm: 0), closeTo(500, .01)); // no tempo: 120
+      expect(delayMs(9, bpm: 90), closeTo(666.667, .01));
+      // 120 eighths a minute: a quarter lasts two of them.
+      expect(delayMs(6, tsDen: 8), closeTo(500, .01));
+    });
+
+    test('a delay note over a second halves until it fits, as it plays', () {
+      expect(delayMs(12), closeTo(1000, .01)); // 2/4
+      expect(delayMs(14), closeTo(750, .01)); // 3/4: 1500
+      expect(delayMs(19), closeTo(1000, .01)); // 8/4: 4000
+      expect(delayMs(12, bpm: 100), closeTo(600, .01)); // 1200
+      // 7/8 at 104.9998 is 1000.002 ms, 48000 whole frames.
+      expect(delayMs(15, bpm: 104.9998 * 2), closeTo(1000, .01));
+    });
+
+    test("a voice's note is cut to whole ms and stops at the longest", () {
+      double voice(int position, {double bpm = 120}) =>
+          msOf(TrackEffectType.harmonizer, voices.last, position, bpm: bpm);
+      expect(voice(0), 0); // Off
+      expect(voice(13), closeTo(250, 1e-6)); // 1/8
+      expect(voice(14), closeTo(333, 1e-6)); // 1/4T: 333.33
+      expect(voice(15, bpm: 133), closeTo(338, 1e-6)); // 338.35
+      expect(voice(22, bpm: 60), closeTo(2000, 1e-6)); // 4/4: 4000
+    });
+
+    test('a rack shows the choice and the time after the note', () {
+      final module = kFxModules.firstWhere((m) => m.name == 'Delay');
+      final entry = fxModuleEntry(
+        module,
+        const FxPreset(
+          family: 'Drum Rack',
+          name: 'p',
+          id: 'p',
+          type: 0,
+          params: {
+            'Del Time': 0.5,
+            'Del Feedback': 0.5,
+            'Del Mix': 0.5,
+            'Del Freq': 0.5,
+          },
+        ),
+      );
+      final controls = fxEntryControls(entry);
+      expect(controls.params, [0, 9, 10, 1, 2, 4]);
+      expect(controls.keys.take(3), [
+        'delay_time',
+        'delay_time_mode',
+        'delay_ms',
+      ]);
+      expect(delay.onTime(entry), isFalse);
+    });
+
+    test('an entry saved before there was a time reads as its note', () {
+      final fx = BuiltInEffect(type: TrackEffectType.modeDelay);
+      final old = encodeTrackEffects([fx]);
+      final row = (jsonDecode(old) as List<Object?>).single! as Map;
+      row['params'] = (row['params'] as List).take(9).toList();
+      final back = decodeTrackEffects(jsonEncode([row])).single;
+      expect(delay.onTime(back as BuiltInEffect), isFalse);
+      expect(back.params, fx.params);
     });
   });
 }

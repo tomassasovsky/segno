@@ -1371,6 +1371,24 @@ enum TrackEffectType {
         curve: FxParamCurve.exponential,
         defaultValue: 0.35,
       ),
+      // The time by note or in ms, and the ms (SEG-218), at first the
+      // note's: 1/8D at 120 BPM.
+      FxParamInfo(
+        key: 'delay_time_mode',
+        unit: FxParamUnit.choice,
+        steps: 2,
+        atMin: 0,
+        atMax: 1,
+        defaultValue: 0,
+      ),
+      FxParamInfo(
+        key: 'delay_ms',
+        unit: FxParamUnit.ms,
+        atMin: 1,
+        atMax: 1000,
+        curve: FxParamCurve.exponential,
+        defaultValue: 0.8580104,
+      ),
     ],
     // The Looper X's Amp (SEG-120): drive, Bass, Treble and Modern, the
     // cabinet (D.I., BRIT, 1x8", 1x12", 2x10", 2x12", 4x10", 4x12", 1x15",
@@ -1776,6 +1794,37 @@ enum TrackEffectType {
         steps: 5,
         atMin: 0,
         atMax: 1,
+        defaultValue: 0,
+      ),
+      // Each voice's delay by note or by time, and the time (SEG-218).
+      FxParamInfo(
+        key: 'voice_1_delay_mode',
+        unit: FxParamUnit.choice,
+        steps: 2,
+        atMin: 0,
+        atMax: 1,
+        defaultValue: 0,
+      ),
+      FxParamInfo(
+        key: 'voice_1_delay_ms',
+        unit: FxParamUnit.ms,
+        atMin: 0,
+        atMax: 2000,
+        defaultValue: 0,
+      ),
+      FxParamInfo(
+        key: 'voice_2_delay_mode',
+        unit: FxParamUnit.choice,
+        steps: 2,
+        atMin: 0,
+        atMax: 1,
+        defaultValue: 0,
+      ),
+      FxParamInfo(
+        key: 'voice_2_delay_ms',
+        unit: FxParamUnit.ms,
+        atMin: 0,
+        atMax: 2000,
         defaultValue: 0,
       ),
     ],

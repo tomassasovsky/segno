@@ -242,6 +242,25 @@ class LooperState extends Equatable {
   bool get isPlaying =>
       tracks.any((t) => t.state == TrackState.playing || t.isCapturing);
 
+  /// The tempo the effects follow while a shared loop with a grid plays: the
+  /// loop's own, in the signature's beats a minute. Null when they follow
+  /// the song tempo instead: stopped, with no grid, or in Free and Song.
+  ///
+  /// A loop recorded freely against a set tempo keeps that tempo on screen,
+  /// and its whole beats run a little faster or slower.
+  double? get loopBpm {
+    final rate = status.sampleRate;
+    if (rate <= 0 ||
+        !isPlaying ||
+        transport.masterLengthFrames <= 0 ||
+        transport.loopBeats <= 0 ||
+        transport.looperMode == LooperMode.free ||
+        transport.looperMode == LooperMode.song) {
+      return null;
+    }
+    return 60.0 * rate * transport.loopBeats / transport.masterLengthFrames;
+  }
+
   /// Whether [channel] is a section that plays one at a time (#1077, #1323):
   /// any Song track, or a Band track other than an established primary (the
   /// designated one, holding a single-loop take: the engine's
