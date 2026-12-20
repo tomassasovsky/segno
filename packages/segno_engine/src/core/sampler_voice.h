@@ -126,9 +126,12 @@ typedef struct le_smp_voice {
   le_smp_glide glide;
   double ratio;
   int64_t inc;
-  int32_t reverse;
-  /* the readers: the main one, and the one a loop's crossfade fades out */
+  int32_t reverse;   /* the main reader's direction now: 1 backward */
+  int32_t backward;  /* the sample's own direction: 1 played backward */
+  /* the readers: the main one, and the one a loop's crossfade fades out,
+   * with its own direction (a back-and-forth loop turns the main one) */
   le_smp_reader rd, tail;
+  int32_t tail_reverse;
   int32_t xfade_left;
   int64_t xfade_end; /* where the reader fading in reaches full level */
   float xfade_ga, xfade_gb, xfade_ka, xfade_kb; /* the two readers' gains and steps */
@@ -136,6 +139,11 @@ typedef struct le_smp_voice {
    * much, its crossfade), or where the sample stops and its fade */
   int32_t loop;
   int64_t wrap_at, wrap_by, wrap_len;
+  /* a back-and-forth loop: where each leg turns, and where the reader
+   * goes on after the turn; leave_turning: released, it leaves the loop at
+   * its next turn forward */
+  int32_t bounce, leave_turning;
+  int64_t turn_fwd, turn_back, from_top, from_bottom;
   double loop_fade; /* frames */
   int64_t stop_at, end_at;
   int32_t stop_fade; /* 1: at stop_at the envelope's steal fade starts, the voice ends at end_at */

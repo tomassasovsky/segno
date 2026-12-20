@@ -793,8 +793,71 @@ static void test_sampler_aux_envelope(void) {
   CHECK(fabsf(smp_voice_of(4)->gl - g0) < 1e-6f);
 }
 
+/* A zone's back-and-forth loop: the forward leg turns at end - fade and
+ * goes back from the loop's end, the backward leg turns before its start
+ * and goes forward from start - fade; while a turn's crossfade runs, the
+ * reader fading out keeps its own direction. Released going backward, it
+ * turns forward once more and plays on to the end. */
+static void test_sampler_back_and_forth(void) {
+  printf("test_sampler_back_and_forth\n");
+  enum { N = 400 };
+  static float l[N], r[N];
+  le_sampler* d = &g_smp;
+  le_sampler_free_samples(d);
+  CHECK(le_sampler_init(d, OPR_SR) == 0);
+  smp_fixture();
+  float z[LE_SAMPLER_ZONE_SETTINGS];
+  smp_zone(z, SMP_FRAMES, 60);
+  z[LE_SMP_ZONE_SUSTAIN_START] = 100.0f;
+  z[LE_SMP_ZONE_SUSTAIN_END] = 199.0f;
+  z[LE_SMP_ZONE_SUSTAIN_MODE] = 2.0f;
+  z[LE_SMP_ZONE_RELEASE_MODE] = 0.0f;
+  CHECK(le_sampler_begin_samples(d) == 0);
+  CHECK(le_sampler_add_sample(d, z, NULL, g_smp_f, SMP_FRAMES, 1, (double)OPR_SR, NULL, 0) == 0);
+  CHECK(le_sampler_commit_samples(d) == 0);
+  smp_set(d, LE_SMP_AMP_ENV + LE_SMP_ENV_DECAY_SLOPE, 0.0f);
+  smp_set(d, LE_SMP_AMP_ENV + LE_SMP_ENV_DECAY_TIME, 60000.0f);
+  smp_set(d, LE_SMP_INTERPOLATION, 0.0f);
+  CHECK(le_sampler_note_on(d, 1, 60, 127, 0) == 0);
+  const le_smp_voice* v = smp_voice_of(1);
+  const float g = v->gl;
+  le_sampler_render(d, l, r, N - 1);
+  /* 0..199, 199..100, 100..198 */
+  for (int32_t i = 0; i < N - 1; ++i) {
+    const int32_t f = i < 200 ? i : i < 300 ? 399 - i : i - 200;
+    CHECK(l[i] == g_smp_f[f] * g);
+  }
+  /* released while going forward: it plays on past the loop */
+  le_sampler_note_off(d, 1);
+  le_sampler_render(d, l, r, 1);
+  CHECK(!smp_voice_of(1)->loop && smp_voice_of(1)->rd.pos >> 32 == 200);
+  /* with a fade of 10: the turn at 190 goes back from 199 while the reader
+   * fading out goes on forward */
+  z[LE_SMP_ZONE_SUSTAIN_FADE] = 10.0f;
+  le_sampler_free_samples(d);
+  CHECK(le_sampler_init(d, OPR_SR) == 0);
+  CHECK(le_sampler_begin_samples(d) == 0);
+  CHECK(le_sampler_add_sample(d, z, NULL, g_smp_f, SMP_FRAMES, 1, (double)OPR_SR, NULL, 0) == 0);
+  CHECK(le_sampler_commit_samples(d) == 0);
+  smp_set(d, LE_SMP_AMP_ENV + LE_SMP_ENV_DECAY_SLOPE, 0.0f);
+  smp_set(d, LE_SMP_AMP_ENV + LE_SMP_ENV_DECAY_TIME, 60000.0f);
+  CHECK(le_sampler_note_on(d, 2, 60, 127, 0) == 0);
+  const le_smp_voice* w = smp_voice_of(2);
+  le_sampler_render(d, l, r, 190);
+  CHECK(w->reverse && w->rd.pos >> 32 == 199 && !w->tail_reverse && w->tail.pos >> 32 == 190);
+  le_sampler_render(d, l, r, 1);
+  CHECK(w->rd.pos >> 32 == 198 && w->tail.pos >> 32 == 191);
+  /* released going backward: at the next turn it goes forward and
+   * leaves the loop */
+  le_sampler_note_off(d, 2);
+  CHECK(w->loop);
+  le_sampler_render(d, l, r, 100);
+  CHECK(!w->loop && !w->reverse);
+}
+
 static void run_sampler_tests(void) {
   test_sampler_handover();
+  test_sampler_back_and_forth();
   test_sampler_no_samples();
   test_sampler_rates();
   test_sampler_linear_and_int16();

@@ -1019,12 +1019,12 @@ static void voice_region(const le_sampler* d, le_smp_voice* v) {
   v->release_leaves = 0;
   if (zone_mode != 0 && pm == 0) {
     /* A zone's own loop: its release mode 0 leaves the loop at the release,
-     * 3 (Simpler's) keeps it. TODO: back and forth (mode 2) loops forward,
-     * and the release loop (modes 1 and 2) is not played */
+     * 3 (Simpler's) keeps it; mode 2 goes back and forth. TODO: the
+     * release loop (modes 1 and 2) is not played */
     sl_start = (double)z->z[LE_SMP_ZONE_SUSTAIN_START];
     sl_end = (double)z->z[LE_SMP_ZONE_SUSTAIN_END];
     sl_fade = (double)z->z[LE_SMP_ZONE_SUSTAIN_FADE];
-    sl_mode = 1;
+    sl_mode = zone_mode;
     v->release_leaves = (int32_t)z->z[LE_SMP_ZONE_RELEASE_MODE] == 0;
   }
   double start = a, end = end_keep - 1.0;
@@ -1036,6 +1036,10 @@ static void voice_region(const le_sampler* d, le_smp_voice* v) {
   start = start < 0.0 ? 0.0 : start > last ? last : start;
   end = end < 0.0 ? 0.0 : end > last ? last : end;
   v->reverse = rev;
+  v->backward = rev;
+  v->tail_reverse = rev;
+  v->bounce = 0;
+  v->leave_turning = 0;
   v->rd.pos = fixed(start);
   v->rd.gain = 1.0f;
   v->stop_fade = 0;
@@ -1047,11 +1051,19 @@ static void voice_region(const le_sampler* d, le_smp_voice* v) {
   if (sl_mode && period >= 2.0 && sl_fade >= 0.0) {
     v->loop = 1;
     double xf = fmin(sl_fade, period);
-    if (!rev && xf > sl_start - S) xf = fmax(sl_start - S, 0.0);
+    if ((!rev || sl_mode == 2) && xf > sl_start - S) xf = fmax(sl_start - S, 0.0);
     v->loop_fade = xf;
     v->wrap_at = fixed(rev ? sl_start - 1.0 : sl_end - xf + 1.0);
     v->wrap_by = fixed(period);
     v->wrap_len = fixed(period - 1.0);
+    /* back and forth: the forward leg turns at end - fade and goes back
+     * from the end, the backward leg turns before the start and goes
+     * forward from start - fade, each turn crossfading over the fade */
+    v->bounce = sl_mode == 2;
+    v->turn_fwd = fixed(sl_end - xf + 1.0);
+    v->turn_back = fixed(sl_start - 1.0);
+    v->from_top = fixed(sl_end);
+    v->from_bottom = fixed(sl_start - xf);
   }
   /* where the sample stops: past its end, the envelope's steal fade
    * starting 1 ms (at the note's rate) before it with no loop */
@@ -1505,10 +1517,16 @@ static void release_voice(le_sampler* d, le_smp_voice* v) {
   v->state = VOICE_RELEASED;
   const float ms = rate_ms(d);
   if (v->loop && v->release_leaves) {
-    /* the loop is left: the sample plays on to its end */
-    v->loop = 0;
-    v->stop_at = v->end_at;
-    v->stop_fade = 0;
+    if (v->bounce && v->reverse != v->backward) {
+      /* a back-and-forth loop going against the sample finishes its leg,
+       * turns once more and then plays on to the end */
+      v->leave_turning = 1;
+    } else {
+      /* the loop is left: the sample plays on to its end */
+      v->loop = 0;
+      v->stop_at = v->end_at;
+      v->stop_fade = 0;
+    }
   }
   if (one_shot(d)) {
     /* Gate fades out on the release; Trigger plays on */
@@ -1982,10 +2000,28 @@ static void xfade_step(const le_sampler* d, le_smp_voice* v) {
 static int voice_advance(le_sampler* d, le_smp_voice* v) {
   v->rd.pos += v->inc;
   if (v->xfade_left > 0) {
-    v->tail.pos += v->inc;
+    v->tail.pos += v->tail_reverse == v->reverse ? v->inc : -v->inc;
     xfade_step(d, v);
   }
-  if (v->loop) {
+  if (v->loop && v->bounce) {
+    if (v->reverse ? v->rd.pos <= v->wrap_at : v->rd.pos >= v->wrap_at) {
+      /* the overshoot, turned with the reader */
+      int64_t over = v->reverse ? v->wrap_at - v->rd.pos : v->rd.pos - v->wrap_at;
+      if (v->wrap_len > 0) over %= v->wrap_len;
+      v->tail.pos = v->rd.pos;
+      v->tail_reverse = v->reverse;
+      v->reverse = !v->reverse;
+      v->inc = -v->inc;
+      v->rd.pos = v->reverse ? v->from_top - over : v->from_bottom + over;
+      v->wrap_at = v->reverse ? v->turn_back : v->turn_fwd;
+      xfade_start(d, v, v->loop_fade);
+      if (v->leave_turning && v->reverse == v->backward) {
+        v->loop = 0;
+        v->stop_at = v->end_at;
+        v->stop_fade = 0;
+      }
+    }
+  } else if (v->loop) {
     const int wrap = v->reverse ? v->rd.pos <= v->wrap_at : v->rd.pos >= v->wrap_at;
     if (wrap) {
       int64_t over = v->rd.pos - v->wrap_at;
@@ -1993,10 +2029,11 @@ static int voice_advance(le_sampler* d, le_smp_voice* v) {
       v->tail.pos = v->rd.pos;
       v->rd.pos = v->reverse ? v->wrap_at + v->wrap_by + over
                              : v->wrap_at - v->wrap_by + over;
+      v->tail_reverse = v->reverse;
       xfade_start(d, v, v->loop_fade);
     }
   }
-  const int past = v->reverse ? v->rd.pos <= v->stop_at : v->rd.pos >= v->stop_at;
+  const int past = v->backward ? v->rd.pos <= v->stop_at : v->rd.pos >= v->stop_at;
   if (past) {
     if (!v->stop_fade) return 1;
     v->stop_fade = 0;
