@@ -142,7 +142,9 @@ final class SamplerSchema extends DeviceSchema {
       const NumberSpec('Globals/EnvScale/EnvTime', -100, 100),
       const NumberSpec('Globals/EnvScale/EnvTimeKeyScale', -100, 100),
       const SwitchSpec('Globals/EnvScale/EnvTimeIncludeAttack'),
-      const IndexSpec('Globals/PlaybackMode', 3),
+      // Classic and One-Shot; Slicing (2) does not play yet, so a preset
+      // that slices is not read.
+      const IndexSpec('Globals/PlaybackMode', 2),
     ],
   );
 

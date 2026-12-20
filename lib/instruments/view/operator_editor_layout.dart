@@ -1,4 +1,5 @@
 import 'package:segno/instruments/view/device_editor_layout.dart';
+import 'package:segno/instruments/view/live_envelope_rows.dart';
 import 'package:segno/l10n/l10n.dart';
 
 /// The waves, in the order `tables_build` in `operator_voice.c` builds them;
@@ -37,25 +38,6 @@ const _algorithms = [
   'D > (A + B + C)',
   'D > C, A, B',
   'A, B, C, D',
-];
-
-/// The synced rates `LE_OPERATOR_LFO_SYNCED_RATE` 0..14, in bars.
-const List<(int, int)> _syncedRates = [
-  (1, 48),
-  (1, 32),
-  (1, 24),
-  (1, 16),
-  (1, 12),
-  (1, 8),
-  (1, 6),
-  (1, 4),
-  (1, 3),
-  (1, 2),
-  (1, 1),
-  (3, 2),
-  (2, 1),
-  (3, 1),
-  (4, 1),
 ];
 
 const _operators = ['A', 'B', 'C', 'D'];
@@ -185,96 +167,6 @@ EditorRow _oscillator(int i) {
   ]);
 }
 
-List<EditorControl> _adsr(String envelope, EditorUnit level) => [
-  for (final (column, (setting, name)) in const [
-    ('AttackTime', 'attack'),
-    ('DecayTime', 'decay'),
-    ('SustainLevel', 'sustain'),
-    ('ReleaseTime', 'release'),
-  ].indexed)
-    if (name == 'sustain')
-      editorSlider('$envelope/$setting', name, column, level)
-    else
-      editorSlider(
-        '$envelope/$setting',
-        name,
-        column,
-        EditorUnit.milliseconds,
-        scale: EditorScale.log,
-      ),
-];
-
-/// How much the velocity shortens or lengthens [envelope]'s times.
-EditorControl _timesByVelocity(String envelope) => editorSlider(
-  '$envelope/TimeVelScale',
-  'timesByVelocity',
-  4,
-  EditorUnit.signedPercentPoints,
-);
-
-/// What More settings adds under [envelope]'s times, its rows named from
-/// [label]: the levels it runs between in [level], its curves and its loop.
-List<EditorRow> _envelopeMore(
-  String label,
-  String envelope,
-  EditorUnit level,
-) => [
-  EditorRow(
-    '${label}Shape',
-    const [],
-    more: [
-      editorSlider('$envelope/AttackLevel', 'startLevel', 0, level),
-      editorSlider(
-        '$envelope/AttackSlope',
-        'attackCurve',
-        1,
-        EditorUnit.signedPercent,
-      ),
-      editorSlider('$envelope/DecayLevel', 'peakLevel', 2, level),
-      editorSlider(
-        '$envelope/DecaySlope',
-        'decayCurve',
-        3,
-        EditorUnit.signedPercent,
-      ),
-      editorSlider('$envelope/ReleaseLevel', 'endLevel', 4, level),
-    ],
-  ),
-  EditorRow(
-    '${label}Loop',
-    const [],
-    more: [
-      editorPicker(
-        '$envelope/LoopMode',
-        'loop',
-        0,
-        options: namedOptions(const ['off', 'loop', 'beat', 'sync', 'trigger']),
-      ),
-      editorSlider(
-        '$envelope/LoopTime',
-        'loopTime',
-        1,
-        EditorUnit.milliseconds,
-        scale: EditorScale.log,
-        shownWhen: (name: '$envelope/LoopMode', values: const {1}),
-      ),
-      editorPicker(
-        '$envelope/RepeatTime',
-        'repeatTime',
-        1,
-        options: syncedRateOptions(_syncedRates),
-        shownWhen: (name: '$envelope/LoopMode', values: const {2, 3}),
-      ),
-      editorSlider(
-        '$envelope/ReleaseSlope',
-        'releaseCurve',
-        2,
-        EditorUnit.signedPercent,
-      ),
-    ],
-  ),
-];
-
 /// The two targets of the MIDI source stored as [source].
 EditorRow _route(
   String label,
@@ -342,10 +234,14 @@ final DeviceEditorLayout operatorEditorLayout = DeviceEditorLayout([
     for (final (i, name) in _operators.indexed) ...[
       EditorRow(
         'env$name',
-        _adsr('Operator.$i/Envelope', EditorUnit.decibels),
-        more: [_timesByVelocity('Operator.$i/Envelope')],
+        liveAdsr('Operator.$i/Envelope', EditorUnit.decibels),
+        more: [liveTimesByVelocity('Operator.$i/Envelope')],
       ),
-      ..._envelopeMore('env$name', 'Operator.$i/Envelope', EditorUnit.decibels),
+      ...liveEnvelopeMore(
+        'env$name',
+        'Operator.$i/Envelope',
+        EditorUnit.decibels,
+      ),
     ],
     EditorRow(
       'envTimes',
@@ -451,10 +347,10 @@ final DeviceEditorLayout operatorEditorLayout = DeviceEditorLayout([
     ),
     EditorRow(
       'envelope',
-      _adsr('Filter/Envelope', EditorUnit.percent),
-      more: [_timesByVelocity('Filter/Envelope')],
+      liveAdsr('Filter/Envelope', EditorUnit.percent),
+      more: [liveTimesByVelocity('Filter/Envelope')],
     ),
-    ..._envelopeMore('envelope', 'Filter/Envelope', EditorUnit.percent),
+    ...liveEnvelopeMore('envelope', 'Filter/Envelope', EditorUnit.percent),
     EditorRow(
       'shaper',
       const [],
@@ -521,7 +417,7 @@ final DeviceEditorLayout operatorEditorLayout = DeviceEditorLayout([
           'Lfo/LfoRateSynced',
           'syncedRate',
           2,
-          options: syncedRateOptions(_syncedRates),
+          options: syncedRateOptions(liveSyncedRates),
           shownWhen: (name: 'Lfo/LfoRange', values: const {2}),
         ),
       ],
@@ -560,11 +456,11 @@ final DeviceEditorLayout operatorEditorLayout = DeviceEditorLayout([
       'lfoEnv',
       const [],
       more: [
-        ..._adsr('Lfo/LfoEnv', EditorUnit.percent),
-        _timesByVelocity('Lfo/LfoEnv'),
+        ...liveAdsr('Lfo/LfoEnv', EditorUnit.percent),
+        liveTimesByVelocity('Lfo/LfoEnv'),
       ],
     ),
-    ..._envelopeMore('lfoEnv', 'Lfo/LfoEnv', EditorUnit.percent),
+    ...liveEnvelopeMore('lfoEnv', 'Lfo/LfoEnv', EditorUnit.percent),
     EditorRow(
       'pitchEnv',
       [
@@ -601,11 +497,15 @@ final DeviceEditorLayout operatorEditorLayout = DeviceEditorLayout([
       'pitchEnvTimes',
       const [],
       more: [
-        ..._adsr('PitchEnv/PitchEnv', EditorUnit.fineSemitones),
-        _timesByVelocity('PitchEnv/PitchEnv'),
+        ...liveAdsr('PitchEnv/PitchEnv', EditorUnit.fineSemitones),
+        liveTimesByVelocity('PitchEnv/PitchEnv'),
       ],
     ),
-    ..._envelopeMore('pitchEnv', 'PitchEnv/PitchEnv', EditorUnit.fineSemitones),
+    ...liveEnvelopeMore(
+      'pitchEnv',
+      'PitchEnv/PitchEnv',
+      EditorUnit.fineSemitones,
+    ),
   ]),
   EditorTab('voice', [
     EditorRow(

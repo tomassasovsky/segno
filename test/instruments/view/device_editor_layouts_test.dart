@@ -9,7 +9,7 @@ import '../helpers/instruments_rig.dart';
 
 /// The devices with an editor, and the settings each keeps as stored and does
 /// not show.
-const Map<String, Set<String>> _devices = {
+final Map<String, Set<String>> _devices = {
   'Drift': {},
   'LoungeLizard': {'PerNotePitchBendRange'},
   // MPE, stored without effect.
@@ -41,6 +41,14 @@ const Map<String, Set<String>> _devices = {
   // Stored without effect.
   'Operator': {'EnvScale/EnvTimeIncludeAttack'},
   'InstrumentVector': {},
+  // Played one way by this build.
+  for (final device in ['OriginalSimpler', 'MultiSampler'])
+    device: {
+      'Player/Snap',
+      'Player/InterpolationMode',
+      'Globals/ModulationResolution',
+      'Globals/EnvScale/EnvTimeIncludeAttack',
+    },
   'InstrumentMeld': {
     'MeldVoice_EngineA_Oscillator_UseScale',
     'MeldVoice_EngineB_Oscillator_UseScale',
@@ -173,6 +181,20 @@ void main() {
       }
     });
   }
+
+  test("a row none of whose controls show in the device's mode is left "
+      'out', () {
+    final sample = deviceEditorLayoutOf('OriginalSimpler')!.tabs.first;
+    List<String> rows(double mode) => [
+      for (final row in sample.shownRows(
+        all: false,
+        values: {'Globals/PlaybackMode': mode},
+      ))
+        row.label,
+    ];
+    expect(rows(0), isNot(contains('oneShot')));
+    expect(rows(1), contains('oneShot'));
+  });
 
   test('a device with no editor has no layout', () {
     expect(deviceEditorLayoutOf('Nope'), isNull);

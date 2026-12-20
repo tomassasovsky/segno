@@ -214,6 +214,23 @@ class EditorControl {
 
   /// [value] of the parameter as the control reads.
   String readout(double value) => editorReadout(unit, knob?.at(value) ?? value);
+
+  /// This control, shown only while [when] holds, unless it already
+  /// belongs to a mode.
+  EditorControl shownIn(EditorShownWhen when) => EditorControl(
+    parameter,
+    label,
+    kind: kind,
+    column: column,
+    unit: unit,
+    scale: scale,
+    curve: curve,
+    knob: knob,
+    span: span,
+    options: options,
+    shownWhen: shownWhen ?? when,
+    fromMiddle: fromMiddle,
+  );
 }
 
 /// One row of a tab: its name key ([AppLocalizations.deviceEditorRow]) and its
@@ -288,10 +305,15 @@ class EditorTab {
   /// Whether More settings adds anything to it.
   bool get hasMore => rows.any((row) => row.more.isNotEmpty);
 
-  /// Its rows while More settings is on ([all]) or off.
-  List<EditorRow> shownRows({required bool all}) => [
+  /// Its rows while More settings is on ([all]) or off, leaving out a row
+  /// none of whose controls show with the device's [values] (One-Shot's
+  /// settings in Classic mode).
+  List<EditorRow> shownRows({
+    required bool all,
+    Map<String, double> values = const {},
+  }) => [
     for (final row in rows)
-      if (row.shown(all: all).isNotEmpty) row,
+      if (row.shown(all: all).any((c) => editorShows(c, values))) row,
   ];
 }
 

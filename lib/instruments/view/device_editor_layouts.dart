@@ -5,6 +5,7 @@ import 'package:segno/instruments/view/drift_editor_layout.dart';
 import 'package:segno/instruments/view/electric_editor_layout.dart';
 import 'package:segno/instruments/view/meld_editor_layout.dart';
 import 'package:segno/instruments/view/operator_editor_layout.dart';
+import 'package:segno/instruments/view/simpler_editor_layout.dart';
 import 'package:segno/instruments/view/tension_editor_layout.dart';
 import 'package:segno/instruments/view/wavetable_editor_layout.dart';
 
@@ -19,5 +20,6 @@ DeviceEditorLayout? deviceEditorLayoutOf(String device) => switch (device) {
   'StringStudio' => tensionEditorLayout,
   'Collision' => collisionEditorLayout,
   'InstrumentVector' => wavetableEditorLayout,
+  'OriginalSimpler' || 'MultiSampler' => simplerEditorLayout,
   _ => null,
 };

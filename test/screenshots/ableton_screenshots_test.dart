@@ -321,6 +321,11 @@ void main() {
       'wavetable',
       ['oscillators', 'filters', 'envelopes', 'lfos', 'voice', 'modulation'],
     ),
+    (
+      'OriginalSimpler',
+      'simpler',
+      ['sample', 'volume', 'filter', 'pitch', 'lfo', 'voice'],
+    ),
   ]) {
     for (final tab in tabs) {
       testWidgets('7 $name editor, $tab', (tester) async {
@@ -360,6 +365,11 @@ void main() {
       'InstrumentVector',
       'wavetable',
       ['oscillators', 'filters', 'envelopes', 'lfos'],
+    ),
+    (
+      'OriginalSimpler',
+      'simpler',
+      ['sample', 'volume', 'filter', 'pitch', 'lfo', 'voice'],
     ),
   ]) {
     for (final (tab, end) in [
