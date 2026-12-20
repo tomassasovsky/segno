@@ -175,6 +175,20 @@ void main() {
     expect(engine.snapshot().instruments.sustainMask, 0);
   });
 
+  test('the drum sampler ignores the sustain pedal', () {
+    engine.setInstrumentDevice(
+      slot: 0,
+      device: InstrumentDevice.impulse,
+      values: List<double>.filled(InstrumentDevice.impulse.params, 0),
+    );
+    expect(
+      engine.instrumentSustain(slot: 0, origin: 100, on: true),
+      EngineResult.ok,
+    );
+    expect(engine.simulatedSustain(0), isEmpty);
+    expect(engine.snapshot().instruments.sustainMask, 0);
+  });
+
   test('a seventeenth contributor is refused and counted', () {
     engine.setInstrument(slot: 0, patch: pad);
     for (var o = 0; o < 17; o++) {

@@ -967,22 +967,12 @@ void le_impulse_note_off(le_impulse* d, uint32_t origin) {
   }
 }
 
-/* TODO: whether Impulse holds its notes under the sustain pedal is not
- * settled; its notes play as if the pedal were up. */
+/* The drum sampler has no sustain: a note-off lets its voice go whatever
+ * the pedal does, and the pedal holds nothing. */
 int32_t le_impulse_sustain(le_impulse* d, uint32_t origin, int on) {
-  if (d == NULL) return -1;
-  int32_t at = -1;
-  for (int32_t i = 0; i < d->sustain_n; ++i) {
-    if (d->sustain[i] == origin) at = i;
-  }
-  if (!on) {
-    if (at >= 0) d->sustain[at] = d->sustain[--d->sustain_n];
-    return 0;
-  }
-  if (at >= 0) return 0;
-  if (d->sustain_n >= LE_IMP_SUSTAIN_MAX) return -1;
-  d->sustain[d->sustain_n++] = origin;
-  return 0;
+  (void)origin;
+  (void)on;
+  return d == NULL ? -1 : 0;
 }
 
 /* Impulse takes no pitch bend, modulation or pressure. */
@@ -994,9 +984,6 @@ void le_impulse_expression(le_impulse* d, int32_t kind, float value) {
 
 void le_impulse_release_matching(le_impulse* d, uint32_t mask, uint32_t value) {
   if (d == NULL) return;
-  for (int32_t i = d->sustain_n - 1; i >= 0; --i) {
-    if ((d->sustain[i] & mask) == value) d->sustain[i] = d->sustain[--d->sustain_n];
-  }
   for (int32_t i = 0; i < LE_IMP_VOICES; ++i) {
     le_imp_voice* v = &d->voices[i];
     if (v->table == ENTRY_HELD && (v->origin & mask) == value) release(d, v);

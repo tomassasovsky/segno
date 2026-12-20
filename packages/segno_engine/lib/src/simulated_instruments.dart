@@ -12,8 +12,9 @@ import 'package:segno_engine/src/synth_catalogue.dart';
 /// refusals, patch changes ending a slot's voices, one sounding note per
 /// origin (a note-on for an origin still held on the slot replaces it, a
 /// sustained voice rings on) and chords through [instrumentChordOn], release
-/// by origin across every slot, sustain contributors (drums ignore them),
-/// the GM notes a kit plays, the voice limit with stealing, and the synth
+/// by origin across every slot, sustain contributors (drums and the drum
+/// sampler ignore them), the GM notes a kit plays, the voice limit with
+/// stealing, and the synth
 /// epoch. A parity test runs one script through this model and the engine.
 /// It renders nothing, so a released voice stops counting at once instead
 /// of after its release time, and it routes no MIDI: attached captures are
@@ -455,7 +456,9 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     }
     if (!_plays(slot)) return EngineResult.noInstrument;
     final family = simulatedCatalogue.byIndex(_patch[slot])?.family;
-    if (family == SynthFamily.drums || held.contains(origin)) {
+    if (family == SynthFamily.drums ||
+        _device[slot] == InstrumentDevice.impulse ||
+        held.contains(origin)) {
       return EngineResult.ok;
     }
     if (held.length >= 16) {

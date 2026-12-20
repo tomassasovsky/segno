@@ -28,7 +28,6 @@ extern "C" {
 
 #define LE_IMP_PADS 8
 #define LE_IMP_VOICES 10
-#define LE_IMP_SUSTAIN_MAX 16
 /* zero frames kept after each channel's samples, so a reader that runs on
  * past the end reads silence */
 #define LE_IMP_PAD_FRAMES 4
@@ -103,8 +102,7 @@ typedef struct le_imp_voice {
 typedef struct le_impulse {
   int32_t sample_rate;
   float values[LE_IMPULSE_PARAMS];
-  uint32_t sustain[LE_IMP_SUSTAIN_MAX];
-  int32_t sustain_n;
+  int32_t sustain_n; /* always 0: the pedal holds nothing (le_impulse_sustain) */
   int32_t voice_limit;
   uint32_t stolen;
   uint32_t rng;

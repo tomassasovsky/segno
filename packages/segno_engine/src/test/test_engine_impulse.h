@@ -261,6 +261,14 @@ static void test_impulse_ended_voices_free_their_place(void) {
   le_impulse_note_off(&g_imp, 50);
   CHECK(le_impulse_note_on(&g_imp, 51, 60, 100, 1) == 0);
   CHECK(le_impulse_active(&g_imp) == 1);
+  /* the sustain pedal holds nothing: the note-off lets the key go */
+  CHECK(le_impulse_sustain(&g_imp, 99, 1) == 0);
+  CHECK(g_imp.sustain_n == 0);
+  le_impulse_note_off(&g_imp, 51);
+  CHECK(!le_impulse_held(&g_imp, 51));
+  CHECK(le_impulse_note_on(&g_imp, 52, 60, 100, 1) == 0);
+  CHECK(le_impulse_held(&g_imp, 52));
+  CHECK(le_impulse_sustain(NULL, 99, 1) == -1);
   le_impulse_free_samples(&g_imp);
 }
 
