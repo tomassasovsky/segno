@@ -28,7 +28,6 @@ final class AbletonDeviceTable {
     this.fixed = const {},
     this.sparse = const {},
     this.unplayed = const {},
-    this.refuses,
     this.tableNames = const [],
     this.absent = const {},
     this.zoneParameters = const [],
@@ -46,7 +45,6 @@ final class AbletonDeviceTable {
     Pattern? sparse,
     Set<String> fixed = const {},
     Map<String, String> unplayed = const {},
-    bool Function(AbletonPreset preset)? refuses,
     List<String> tableNames = const [],
     Map<String, double> absent = const {},
     List<ParameterSpec> zoneParameters = const [],
@@ -70,7 +68,6 @@ final class AbletonDeviceTable {
           if (spec.name.contains(sparse)) spec.name,
     },
     unplayed: unplayed,
-    refuses: refuses,
   );
 
   /// The engine device a slot plays.
@@ -125,17 +122,11 @@ final class AbletonDeviceTable {
   /// wrong.
   final Map<String, String> unplayed;
 
-  /// What else a preset may ask for that this build does not play, when no
-  /// one stored text tells it: true for such a preset.
-  final bool Function(AbletonPreset preset)? refuses;
-
   /// Whether [preset] asks for a part of the device this build does not
-  /// play ([unplayed], [refuses]).
-  bool needsUnplayed(AbletonPreset preset) =>
-      unplayed.entries.any(
-        (part) => preset.values[part.key]?.raw == part.value,
-      ) ||
-      (refuses?.call(preset) ?? false);
+  /// play ([unplayed]).
+  bool needsUnplayed(AbletonPreset preset) => unplayed.entries.any(
+    (part) => preset.values[part.key]?.raw == part.value,
+  );
 
   /// [sound]'s values in the engine's order, each kept in its range, or
   /// null when they are not exactly this device's parameters (one missing
@@ -160,8 +151,7 @@ final class AbletonDeviceTable {
           range,
           options == null
               ? played
-              : options[played.round().clamp(0, options.length - 1)]
-                    .toDouble(),
+              : options[played.round().clamp(0, options.length - 1)].toDouble(),
         ),
       );
     }
@@ -344,49 +334,8 @@ final Map<String, AbletonDeviceTable> abletonDevices = Map.unmodifiable({
         'Globals/PlaybackMode': '2',
         'Globals/LegacyMode': 'true',
       },
-      refuses: _samplerUnplayed,
     ),
 });
-
-/// The sample selector, by the index a connection stores
-/// ([samplerModTargets]): taken as a note arrives, so it plays only from a
-/// source that has a value then.
-final int _samplerSelector = samplerModTargets.indexOf('sampleSelector');
-
-/// Every connection's target setting in a sample player's preset.
-final List<String> _samplerConnections = [
-  for (final spec in SamplerSchema(samplerDevices.last).parameters)
-    if (spec.name.endsWith('/Connection')) spec.name,
-];
-
-/// The switch that turns each source of a sample player's connections on,
-/// by where its connections sit; the key, the velocities and the
-/// controllers are always on.
-final Map<String, String> _samplerSourceSwitches = {
-  for (final (index, lfo) in samplerAuxLfos.indexed)
-    '$lfo/ModDst': 'AuxLfos.$index/IsOn',
-  '$samplerAuxEnvelope/ModDst': 'AuxEnv/IsOn',
-};
-
-/// Whether [preset] uses a part of the sample player this build does not
-/// play: a connection with an amount, from an LFO or the auxiliary envelope
-/// that is on, to the sample selector.
-bool _samplerUnplayed(AbletonPreset preset) {
-  String? raw(String name) => preset.values[name]?.raw;
-  double? number(String name) => double.tryParse(raw(name) ?? '');
-  for (final name in _samplerConnections) {
-    final target = number(name)?.round();
-    if (target != _samplerSelector) continue;
-    if (number('${name.substring(0, name.length - 10)}Amount') == 0) continue;
-    final source = _samplerSourceSwitches.entries
-        .where((entry) => name.startsWith('${entry.key}/'))
-        .map((entry) => entry.value)
-        .firstOrNull;
-    if (source == null || raw(source) != 'true') continue;
-    return true;
-  }
-  return false;
-}
 
 /// What a sample player's parts a preset never opened play as: off, with
 /// the settings the device starts them at.

@@ -1528,6 +1528,20 @@ static le_smp_voice* free_slot(le_sampler* d) {
   return oldest(d, VOICE_RELEASED);
 }
 
+/* A voice's auxiliary envelope and LFOs pass on their first values. */
+static void sources_start(le_sampler* d, le_smp_voice* v) {
+  const int32_t step = mod_step(d);
+  const le_env_par p = env_par_at(d, LE_SMP_AUX_ENV);
+  env_prepare(&v->aux_env, &p, env_fglob(d, v, v->note), v->velocity, (float)step);
+  v->aux_env.curved = 1;
+  if (vi(d, LE_SMP_AUX_ENV_ON)) {
+    le_env_note_on(&v->aux_env, &p, rate_ms(d), d->clock, d->bpm, d->sample_rate);
+    v->aux_env_out = v->aux_env.y;
+    le_env_curve_tick(&v->aux_env);
+  }
+  lfos_step(d, v, 1);
+}
+
 static void start_voice(le_sampler* d, le_smp_voice* v, const le_smp_zone* z, uint32_t origin,
                         int32_t note, float vel, uint64_t serial, int32_t side, float pan_rnd,
                         int glide, float glide_from, float zone_xf, int32_t at) {
@@ -1559,17 +1573,7 @@ static void start_voice(le_sampler* d, le_smp_voice* v, const le_smp_zone* z, ui
   const float fglob = env_fglob(d, v, note);
   /* the auxiliary envelope, the LFOs and the event envelopes pass on their
    * first values now */
-  {
-    const le_env_par p = env_par_at(d, LE_SMP_AUX_ENV);
-    env_prepare(&v->aux_env, &p, fglob, vel, (float)step);
-    v->aux_env.curved = 1;
-    if (vi(d, LE_SMP_AUX_ENV_ON)) {
-      le_env_note_on(&v->aux_env, &p, ms, d->clock, d->bpm, d->sample_rate);
-      v->aux_env_out = v->aux_env.y;
-      le_env_curve_tick(&v->aux_env);
-    }
-  }
-  lfos_step(d, v, 1);
+  sources_start(d, v);
   {
     const le_env_par p = env_par_at(d, LE_SMP_PITCH_ENV);
     env_prepare(&v->penv, &p, fglob, vel, (float)step);
@@ -1718,15 +1722,32 @@ static int zone_plays(const le_smp_zone* z, int32_t key, int32_t vel, int32_t se
          (float)sel >= z->z[LE_SMP_ZONE_SEL_MIN] && (float)sel <= z->z[LE_SMP_ZONE_SEL_MAX];
 }
 
+/* Whether LFO 2, LFO 3 or the auxiliary envelope drives the sample
+ * selector. */
+static int selector_follows_voice(const le_sampler* d) {
+  static const int32_t kVoiceSources[3] = {SRC_LFO2, SRC_LFO3, SRC_AUX_ENV};
+  for (int32_t i = 0; i < 3; ++i) {
+    const int32_t m = src_mod(kVoiceSources[i]);
+    for (int32_t k = 0; k < 2; ++k) {
+      if (vi(d, m + (k ? LE_SMP_MOD_TARGET_B : LE_SMP_MOD_TARGET_A)) == LE_SMP_TARGET_SAMPLE_SELECTOR &&
+          vf(d, m + (k ? LE_SMP_MOD_AMOUNT_B : LE_SMP_MOD_AMOUNT_A)) != 0.0f)
+        return 1;
+    }
+  }
+  return 0;
+}
+
 /* The selector a note's zones are chosen by: the device's, moved by the
- * sample selector target as the note arrives (from the key, the velocities
- * and the controllers; a voice's LFOs and envelope have not started), held
- * in 0..127 and rounded to the nearest step, halves away from zero. */
-static int32_t note_selector(const le_sampler* d, int32_t note, int32_t velocity) {
+ * sample selector target as the note arrives, held in 0..127 and rounded
+ * to the nearest step, halves away from zero. The key, the velocities and
+ * the controllers move it; so do LFO 2, LFO 3 and the auxiliary envelope,
+ * by the first values a voice of the note would start them at. */
+static int32_t note_selector(le_sampler* d, int32_t note, int32_t velocity) {
   le_smp_voice v;
   memset(&v, 0, sizeof(v));
   v.note = note;
   v.velocity = (float)velocity;
+  if (selector_follows_voice(d)) sources_start(d, &v);
   const float s = mod_mono(d, &v, LE_SMP_TARGET_SAMPLE_SELECTOR, vf(d, LE_SMP_SAMPLE_SELECTOR));
   return (int32_t)roundf(s);
 }

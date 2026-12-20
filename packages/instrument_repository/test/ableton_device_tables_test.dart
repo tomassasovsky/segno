@@ -208,8 +208,7 @@ void main() {
     expect(table.soundOf(_preset('Operator', stored)), isNull);
   });
 
-  test('a Sampler preset that uses a part this build does not play yet does '
-      'not play', () {
+  test('a Sampler preset plays its connections', () {
     final table = abletonDevices['MultiSampler']!;
     bool refused(Map<String, String> changes) => table.needsUnplayed(
       _preset('MultiSampler', {...deviceStored('MultiSampler'), ...changes}),
@@ -246,21 +245,16 @@ void main() {
       refused({'$lfo/Connection': time, 'AuxLfos.0/IsOn': 'true'}),
       isFalse,
     );
-    // the selector from an LFO only while it is on
+    // the selector from an LFO and from the auxiliary envelope
     expect(
-      refused({'$lfo/Connection': selector, 'AuxLfos.0/IsOn': 'false'}),
+      refused({'$lfo/Connection': selector, 'AuxLfos.0/IsOn': 'true'}),
       isFalse,
     );
     expect(
-      refused({'$lfo/Connection': selector, 'AuxLfos.0/IsOn': 'true'}),
-      isTrue,
-    );
-    // with an amount
-    expect(
       refused({
-        '$lfo/Connection': selector,
-        '$lfo/Amount': '0',
-        'AuxLfos.0/IsOn': 'true',
+        'AuxEnv/Slot/Value/SimplerAuxEnvelope/ModDst/ModConnections.0/Connection':
+            selector,
+        'AuxEnv/IsOn': 'true',
       }),
       isFalse,
     );

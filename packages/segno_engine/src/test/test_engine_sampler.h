@@ -1071,6 +1071,31 @@ static void test_sampler_selector(void) {
   /* and the lowest velocity leaves it at 0.5, which rounds away from 0 */
   CHECK(le_sampler_note_on(d, 4, 65, 1, 0) == 0);
   CHECK(smp_voice_of(4)->zone->z[LE_SMP_ZONE_ROOT_KEY] == 60.0f);
+  /* LFO 2 moves it by the first value the note's voice starts it at, taken
+   * 0..1: a sine retriggered at its top takes it to 127, at its bottom
+   * leaves it at 0 */
+  smp_set(d, LE_SMP_MOD_VEL + LE_SMP_MOD_TARGET_A, 0.0f);
+  const int32_t lfo2 = LE_SMP_AUX_LFO;
+  smp_set(d, lfo2 + LE_SMP_AUX_LFO_ON, 1.0f);
+  smp_set(d, lfo2 + LE_SMP_AUX_LFO_TYPE, 0.0f);
+  smp_set(d, lfo2 + LE_SMP_AUX_LFO_RETRIGGER, 1.0f);
+  smp_set(d, lfo2 + LE_SMP_AUX_LFO_OFFSET, 90.0f);
+  smp_set(d, lfo2 + LE_SMP_AUX_LFO_MOD + LE_SMP_MOD_AMOUNT_A, 100.0f);
+  smp_set(d, lfo2 + LE_SMP_AUX_LFO_MOD + LE_SMP_MOD_TARGET_A, (float)LE_SMP_TARGET_SAMPLE_SELECTOR);
+  CHECK(le_sampler_note_on(d, 5, 66, 100, 0) == 0);
+  CHECK(smp_voice_of(5)->zone->z[LE_SMP_ZONE_ROOT_KEY] == 72.0f);
+  CHECK(smp_voice_of(5)->zone_xf == 1.0f);
+  smp_set(d, lfo2 + LE_SMP_AUX_LFO_OFFSET, 270.0f);
+  CHECK(le_sampler_note_on(d, 6, 67, 100, 0) == 0);
+  CHECK(smp_voice_of(6)->zone->z[LE_SMP_ZONE_ROOT_KEY] == 60.0f);
+  /* the auxiliary envelope by its first value too */
+  smp_set(d, lfo2 + LE_SMP_AUX_LFO_ON, 0.0f);
+  smp_set(d, LE_SMP_AUX_ENV_ON, 1.0f);
+  smp_set(d, LE_SMP_MOD_AUX_ENV + LE_SMP_MOD_AMOUNT_A, 100.0f);
+  smp_set(d, LE_SMP_MOD_AUX_ENV + LE_SMP_MOD_TARGET_A, (float)LE_SMP_TARGET_SAMPLE_SELECTOR);
+  CHECK(le_sampler_note_on(d, 7, 68, 100, 0) == 0);
+  const float env = smp_voice_of(7)->aux_env_out;
+  CHECK(smp_voice_of(7)->zone->z[LE_SMP_ZONE_ROOT_KEY] == (roundf(127.0f * env) >= 64.0f ? 72.0f : 60.0f));
   le_sampler_free_samples(d);
 }
 
