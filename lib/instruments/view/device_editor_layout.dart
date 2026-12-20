@@ -243,7 +243,8 @@ enum EditorTabPanel {
   /// The tab's rows.
   rows,
 
-  /// Meld's modulation: the rows of one source, or every amount in use.
+  /// A modulation matrix ([EditorTab.matrix]): the rows of one source, or
+  /// every amount in use.
   modulation,
 
   /// Operator's drawn wave: its harmonics as bars, over the row of the
@@ -259,7 +260,18 @@ class EditorTab {
     this.rows, {
     this.panel = EditorTabPanel.rows,
     this.bars = const [],
+    this.matrix,
   });
+
+  /// A modulation tab's matrix.
+  const new modulation(EditorMatrix this.matrix)
+    : name = 'modulation',
+      rows = const [],
+      panel = EditorTabPanel.modulation,
+      bars = const [];
+
+  /// The matrix a modulation tab shows; null for another tab.
+  final EditorMatrix? matrix;
 
   /// The name key.
   final String name;
@@ -283,6 +295,66 @@ class EditorTab {
   ];
 }
 
+/// A device's modulation matrix as its modulation tab shows it: the amounts
+/// of one source at a time, or every amount in use, on each of its pages
+/// (Meld's two engines).
+class EditorMatrix {
+  /// Creates an [EditorMatrix].
+  new({
+    required this.sources,
+    required this.rowsOf,
+    this.pages = const [''],
+    this.unoffered = const {},
+  });
+
+  /// What gives an amount, by its [EditorRow.label], in the order shown.
+  final List<String> sources;
+
+  /// Its pages, by the [EditorRow.label] of each page's button; one page
+  /// with no name has no buttons.
+  final List<String> pages;
+
+  /// The sources that move only for controllers Segno does not read: an
+  /// amount a preset has from them can be changed, and no new one is
+  /// offered.
+  final Set<String> unoffered;
+
+  /// What source (one of [sources]) changes on page.
+  final List<EditorRow> Function(String page, String source) rowsOf;
+
+  /// Every control of [rowsOf].
+  late final Map<String, EditorControl> controls = {
+    for (final page in pages)
+      for (final source in sources)
+        for (final row in rowsOf(page, source))
+          for (final control in row.controls) control.parameter: control,
+  };
+
+  /// The amounts on page that [shows] picks by their setting, the rows of
+  /// each source named for it; a source with more than five goes on in rows
+  /// with no name.
+  List<EditorRow> where(String page, bool Function(String parameter) shows) => [
+    for (final source in sources)
+      if ([
+            for (final row in rowsOf(page, source))
+              for (final control in row.controls)
+                if (shows(control.parameter)) control,
+          ]
+          case final used)
+        for (var from = 0; from < used.length; from += 5)
+          EditorRow(from == 0 ? source : '', [
+            for (final (column, control) in used.skip(from).take(5).indexed)
+              editorSlider(
+                control.parameter,
+                control.label,
+                column,
+                control.unit,
+                fromMiddle: true,
+              ),
+          ]),
+  ];
+}
+
 /// Where the device editor puts each of one device's settings.
 class DeviceEditorLayout {
   /// Creates a [DeviceEditorLayout].
@@ -297,6 +369,7 @@ class DeviceEditorLayout {
       for (final row in tab.rows)
         for (final control in row.shown(all: true)) control.parameter: control,
       for (final bar in tab.bars) bar.parameter: bar,
+      ...?tab.matrix?.controls,
     },
   };
 

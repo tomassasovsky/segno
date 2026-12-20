@@ -834,7 +834,7 @@ void main() {
       await watching.cancel();
       expect(seen, containsAllInOrder([true, false]));
       expect(seen.last, isFalse);
-      expect(ableton.state.ableton!.devices, hasLength(8));
+      expect(ableton.state.ableton!.devices, hasLength(9));
     });
   });
 }

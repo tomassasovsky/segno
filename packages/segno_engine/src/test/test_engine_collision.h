@@ -823,7 +823,7 @@ static void test_engine_collision_params_and_switching(void) {
   le_engine_get_snapshot(e, &snap);
   CHECK(snap.instrument_device[1] == LE_INST_DEVICE_TENSION);
   CHECK(le_collision_active(eng_collision(e, 1)) == 0 && le_collision_fading(eng_collision(e, 1)) == 0);
-  CHECK(le_engine_set_instrument_device(e, 1, LE_INST_DEVICE_COLLISION + 1, NULL) == LE_ERR_INVALID);
+  CHECK(le_engine_set_instrument_device(e, 1, LE_INST_DEVICE_WAVETABLE + 1, NULL) == LE_ERR_INVALID);
   le_engine_destroy(e);
 }
 

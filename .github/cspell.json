@@ -68,6 +68,8 @@
     "oversampled",
     "waveshaper",
     "waveshapers",
+    "wavetable",
+    "wavetables",
     "bassstim",
     "Linkwitz",
     "smoothstep",

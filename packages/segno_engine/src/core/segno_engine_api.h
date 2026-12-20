@@ -5391,6 +5391,7 @@ LE_EXPORT int32_t le_engine_instrument_sustain(le_engine* engine, int32_t slot,
 #define LE_INST_DEVICE_ELECTRIC 5
 #define LE_INST_DEVICE_TENSION 6
 #define LE_INST_DEVICE_COLLISION 7
+#define LE_INST_DEVICE_WAVETABLE 8
 
 typedef enum le_drift_param {
   LE_DRIFT_OSC1_TYPE = 0,      /* 0..6: Sine, Triangle, Shark Tooth, Saturated,
@@ -6128,6 +6129,119 @@ typedef enum le_collision_param {
 #define LE_COLLISION_RES(r, field) (LE_COLLISION_RES1 + (r) * LE_COLLISION_R_FIELDS + (field))
 #define LE_COLLISION_LFO(l, field) (LE_COLLISION_LFO1 + (l) * LE_COLLISION_L_FIELDS + (field))
 
+/* Wavetable (docs/brainstorm/2026-11-24-ableton-devices-brainstorm-doc.md,
+ * "Wavetable: behavior"): two wavetable oscillators, each with an effect
+ * (FM, Classic or Modern) and unison, a sub oscillator, two filters, three
+ * envelopes, two LFOs and a matrix of 13 sources into 52 targets. The
+ * oscillators' wavetables are set apart (le_engine_set_instrument_wavetable).
+ * Values are in the units Live's presets store. */
+/* A wavetable frame's samples, and the most frames a wavetable holds
+ * (le_engine_set_instrument_wavetable). */
+#define LE_WAVETABLE_FRAME 1024
+#define LE_WAVETABLE_FRAMES_MAX 256
+#define LE_WT_OSC_FIELDS 9
+#define LE_WT_FILTER_FIELDS 9
+#define LE_WT_AMP_FIELDS 8
+#define LE_WT_ENV_FIELDS 11
+#define LE_WT_LFO_FIELDS 9
+#define LE_WT_MOD_SOURCES 13
+#define LE_WT_MOD_TARGETS 52
+
+/* An oscillator's fields, from LE_WT_OSC1 or LE_WT_OSC2. */
+enum {
+  LE_WT_OSC_ON = 0,       /* 0/1 */
+  LE_WT_OSC_TRANSPOSE,    /* semitones, -24..24 */
+  LE_WT_OSC_DETUNE,       /* semitones, -0.5..0.5 */
+  LE_WT_OSC_POSITION,     /* 0..1 */
+  LE_WT_OSC_EFFECT_MODE,  /* 0 None, 1 FM, 2 Classic, 3 Modern */
+  LE_WT_OSC_EFFECT1,      /* -1..1 */
+  LE_WT_OSC_EFFECT2,      /* 0..1 */
+  LE_WT_OSC_PAN,          /* -1..1 */
+  LE_WT_OSC_GAIN          /* 0..1 */
+};
+
+/* A filter's fields, from LE_WT_FILTER1 or LE_WT_FILTER2. */
+enum {
+  LE_WT_FILTER_ON = 0,       /* 0/1 */
+  LE_WT_FILTER_TYPE,         /* 0 Lowpass, 1 Highpass, 2 Bandpass, 3 Notch, 4 Morph */
+  LE_WT_FILTER_CIRCUIT_LPHP, /* 0 Clean, 1 OSR, 2 MS2, 3 SMP, 4 PRD */
+  LE_WT_FILTER_CIRCUIT_BPNOMO, /* 0 Clean, 1 OSR */
+  LE_WT_FILTER_SLOPE,        /* 0: 12 dB, 1: 24 dB */
+  LE_WT_FILTER_FREQUENCY,    /* Hz, 20..20480 */
+  LE_WT_FILTER_RESONANCE,    /* 0..1.25 */
+  LE_WT_FILTER_DRIVE,        /* dB, 0..24 */
+  LE_WT_FILTER_MORPH         /* 0..1 */
+};
+
+/* An envelope's fields, from LE_WT_ENV2 or LE_WT_ENV3. The Amp envelope,
+ * from LE_WT_AMP_ENV, has the first six, then its sustain and loop mode
+ * (LE_WT_AMP_SUSTAIN, LE_WT_AMP_LOOP_MODE): it rises from 0 to 1 and falls
+ * to 0. */
+enum {
+  LE_WT_ENV_ATTACK = 0,   /* seconds, 0..20 */
+  LE_WT_ENV_DECAY,        /* seconds, 0.0015..20 */
+  LE_WT_ENV_RELEASE,      /* seconds, 0.0015..20 */
+  LE_WT_ENV_ATTACK_SLOPE, /* -1..1 */
+  LE_WT_ENV_DECAY_SLOPE,  /* -1..1 */
+  LE_WT_ENV_RELEASE_SLOPE, /* -1..1 */
+  LE_WT_ENV_INITIAL,      /* 0..1 */
+  LE_WT_ENV_PEAK,         /* 0..1 */
+  LE_WT_ENV_SUSTAIN,      /* 0..1 */
+  LE_WT_ENV_FINAL,        /* 0..1 */
+  LE_WT_ENV_LOOP_MODE,    /* 0 None, 1 Trigger, 2 Loop */
+  LE_WT_AMP_SUSTAIN = LE_WT_ENV_INITIAL,       /* 0..1 */
+  LE_WT_AMP_LOOP_MODE = LE_WT_ENV_INITIAL + 1  /* 0 None, 1 Trigger, 2 Loop */
+};
+
+/* An LFO's fields, from LE_WT_LFO1 or LE_WT_LFO2. */
+enum {
+  LE_WT_LFO_RETRIGGER = 0, /* 0/1 */
+  LE_WT_LFO_TYPE,          /* 0 Sine, 1 Triangle, 2 Saw, 3 Square, 4 Random */
+  LE_WT_LFO_AMOUNT,        /* 0..1 */
+  LE_WT_LFO_SHAPING,       /* -1..1 */
+  LE_WT_LFO_PHASE_OFFSET,  /* degrees, 0..360 */
+  LE_WT_LFO_SYNC,          /* 0 Hz, 1 tempo */
+  LE_WT_LFO_RATE,          /* Hz, 0.01..30 */
+  LE_WT_LFO_SYNCED_RATE,   /* 0..21 */
+  LE_WT_LFO_ATTACK         /* seconds, 0..20 */
+};
+
+typedef enum le_wavetable_param {
+  LE_WT_OSC1 = 0,
+  LE_WT_OSC2 = LE_WT_OSC1 + LE_WT_OSC_FIELDS,
+  LE_WT_SUB_ON = LE_WT_OSC2 + LE_WT_OSC_FIELDS, /* 0/1 */
+  LE_WT_SUB_TONE,           /* 0..1 */
+  LE_WT_SUB_GAIN,           /* 0..1 */
+  LE_WT_SUB_TRANSPOSE,      /* octaves down, 0..2 */
+  LE_WT_FILTER1,
+  LE_WT_FILTER2 = LE_WT_FILTER1 + LE_WT_FILTER_FIELDS,
+  LE_WT_AMP_ENV = LE_WT_FILTER2 + LE_WT_FILTER_FIELDS,
+  LE_WT_ENV2 = LE_WT_AMP_ENV + LE_WT_AMP_FIELDS,
+  LE_WT_ENV3 = LE_WT_ENV2 + LE_WT_ENV_FIELDS,
+  LE_WT_LFO1 = LE_WT_ENV3 + LE_WT_ENV_FIELDS,
+  LE_WT_LFO2 = LE_WT_LFO1 + LE_WT_LFO_FIELDS,
+  LE_WT_TIME_SCALE = LE_WT_LFO2 + LE_WT_LFO_FIELDS, /* -1..1 */
+  LE_WT_MOD_AMOUNT_ALL,     /* 0..2: the matrix's depth */
+  LE_WT_UNISON_MODE,        /* 0 None, 1 Classic, 2 Shimmer, 3 Noise, 4 Phase Sync, 5 Position Spread, 6 Random Note */
+  LE_WT_UNISON_VOICES,      /* 2..8 */
+  LE_WT_UNISON_AMOUNT,      /* 0..1 */
+  LE_WT_TRANSPOSE,          /* semitones, -48..48 */
+  LE_WT_FILTER_ROUTING,     /* 0 Serial, 1 Parallel, 2 Split */
+  LE_WT_GLIDE,              /* seconds, 0..20 */
+  LE_WT_VOLUME,             /* 0..1 */
+  LE_WT_MONO_POLY,          /* 0 Mono, 1 Poly */
+  LE_WT_POLY_VOICES,        /* 0..6: 2, 3, 4, 5, 6, 7, 8 */
+  LE_WT_HIGH_QUALITY,       /* 0/1 */
+  LE_WT_MOD,                /* the matrix: LE_WT_MOD_INDEX */
+  LE_WT_PARAMS = LE_WT_MOD + LE_WT_MOD_TARGETS * LE_WT_MOD_SOURCES
+} le_wavetable_param;
+
+/* The matrix amount of source `source` (0..12: Amp, Env 2, Env 3, LFO 1,
+ * LFO 2, Velocity, Note, Pitch Bend, Pressure, Mod Wheel, Random, Note
+ * Pitch Bend and Slide; the last two are MPE's, stored) into target
+ * `target` (0..51, the order Live's presets list them in). */
+#define LE_WT_MOD_INDEX(target, source) (LE_WT_MOD + (target) * LE_WT_MOD_SOURCES + (source))
+
 /* The most parameters any device takes. */
 #define LE_INST_DEVICE_MAX_PARAMS LE_MELD_PARAMS
 
@@ -6140,10 +6254,10 @@ LE_EXPORT int32_t le_inst_device_defaults(int32_t device, float* out,
                                           int32_t count);
 
 /* Gives `slot` device `device` (LE_INST_DEVICE_DRIFT, _OPERATOR, _MELD,
- * _ANALOG, _ELECTRIC, _TENSION or _COLLISION) with `values` (the device's
- * parameter count of them, in its le_<device>_param order:
+ * _ANALOG, _ELECTRIC, _TENSION, _COLLISION or _WAVETABLE) with `values` (the
+ * device's parameter count of them, in its le_<device>_param order:
  * LE_DRIFT_PARAMS, LE_OPERATOR_PARAMS, LE_MELD_PARAMS, LE_ANALOG_PARAMS,
- * LE_ELECTRIC_PARAMS, LE_TENSION_PARAMS or LE_COLLISION_PARAMS; NULL: the
+ * LE_ELECTRIC_PARAMS, LE_TENSION_PARAMS, LE_COLLISION_PARAMS or LE_WT_PARAMS; NULL: the
  * device's defaults; each clamped to its range). Ends a patch or device the slot
  * played (its voices fade). Returns LE_OK, LE_ERR_INVALID (a bad slot,
  * device or NaN value), LE_ERR_CAPACITY (the note-on ring is full: nothing
@@ -6170,6 +6284,17 @@ LE_EXPORT int32_t le_engine_set_instrument_device_param(le_engine* engine,
 LE_EXPORT int32_t le_engine_set_instrument_device_params(le_engine* engine,
                                                          int32_t slot,
                                                          const float* values);
+
+/* Hands Wavetable oscillator `osc` (0, 1) of slot `slot` its wavetable:
+ * `frames` frames of 1024 samples, frame after frame (at most 256; 0 frames
+ * goes back to the built-in table: a sine, a triangle, a saw and a square).
+ * Built into spectra on the calling thread, off the audio thread, and taken
+ * up at the slot's next block; the slot keeps it until another is handed
+ * over, whatever device it plays meanwhile. Returns LE_OK or LE_ERR_INVALID
+ * (a bad slot, oscillator or frame count, or NULL samples for frames). */
+LE_EXPORT int32_t le_engine_set_instrument_wavetable(le_engine* engine, int32_t slot,
+                                                     int32_t osc, const float* samples,
+                                                     int32_t frames);
 
 /* ---- Instrument MIDI routes (#1197 Part 2c) ---------------------------------
  * Which MIDI each instrument plays, from the ports of the shared input sink

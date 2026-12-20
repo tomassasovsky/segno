@@ -62,7 +62,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-48 | Effects budget from the app's measured headroom: 10-minute untraced in-app ladder at 48 kHz / 32 (build 279); track job 200 → 300 ns, chains on the callback charged 2.5× (`kFxSerialFactor`); 4 inputs + 7 tracks or + 1 output rack fit | in-review | agent-merges | `claude/fx-headroom-1724-p3` |
 | SEG-22 | Effects on more than one core: plan merged (#1517); part 1 merged (#1521); effects that do not fit switch off at record and when the rig comes up (owner's R1, R2) in review; part 2 (track and lane chains) is #1729 | build | needs-plan-approval | `claude/fx-multicore-1515-p1b` |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
-| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). The main settings of Tension, Collision, Analog, Operator and Meld (#2097). A More settings button shows the rest of a tab, in Tension (#2100), Collision and Analog (#2105). `feat/operator-drawn-wave`: Operator's drawn waves, Meld's modulation, and every other setting of both; next, Live's other instruments and the effects | build | needs-merge | none |
+| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). The main settings of Tension, Collision, Analog, Operator and Meld (#2097). A More settings button shows the rest of a tab, in Tension (#2100), Collision and Analog (#2105). Operator's drawn waves, Meld's modulation, and every other setting of both (#2110). `feat/wavetable-device`: Wavetable presets play with the wavetables a drive brings, with an editor and the modulation panel Meld now shares; next, Simpler, Sampler, Impulse, racks and the effects | build | needs-merge | none |
 
 ---
 
@@ -557,6 +557,28 @@ rules follow the Looper X.
   (3) and -98.4 on the Lo-Fi Distort (12); the fitted models left about
   -20. Like the Looper X they alias (the effects matrix lists them as
   known).
+
+## December 2026 Wavetable presets play (SEG-109)
+
+- Wavetable has two oscillators that read wavetables, a sub oscillator, two
+  filters, the Amp envelope and two more, two LFOs, and a matrix of 13
+  sources by 52 targets (`LE_WT_MOD`).
+- A preset names its wavetables by name. A drive scan copies the wavetable
+  files it finds into `Wavetables/` under the internal presets folder, so a
+  preset keeps playing after the drive is removed. A file is read as 16-bit
+  or 32-bit float WAV, channels averaged, in whole frames of 1024 samples,
+  at most 256 frames (`LiveWavetables`).
+- The repository sends an instrument its tables when its sound changes, and
+  keeps the last 16 it read. A missing table leaves that oscillator on the
+  built-in table (sine, triangle, saw and square) until the preset changes.
+- The editor has six tabs like the other devices. Modulation is one panel
+  for every device with a matrix (`EditorTab.modulation`, `EditorMatrix`):
+  In use lists the sources that move something, By source shows all of one
+  source's targets, and page buttons appear only when a device has more
+  than one page (Meld's two engines).
+- Not yet checked against Live's renders: unison detune and spread, the FM
+  and Modern oscillator effects, how modulation moves the filter
+  frequency, the envelope slopes, and glide.
 
 ## December 2026 Operator's drawn waves and Meld's modulation (SEG-109)
 

@@ -11,7 +11,7 @@ import 'package:segno/instruments/view/device_editor_layouts.dart';
 import 'package:segno/instruments/view/device_editor_panel.dart';
 import 'package:segno/instruments/view/instrument_keyboard.dart';
 import 'package:segno/instruments/view/instrument_panel_widgets.dart';
-import 'package:segno/instruments/view/meld_modulation_panel.dart';
+import 'package:segno/instruments/view/modulation_panel.dart';
 import 'package:segno/instruments/view/operator_wave_panel.dart';
 import 'package:segno/instruments/view/silent_reasons.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -186,8 +186,9 @@ class _DeviceEditorPageState extends State<DeviceEditorPage> {
                       ),
                     ),
                   ),
-                  EditorTabPanel.modulation => MeldModulationPanel(
+                  EditorTabPanel.modulation => ModulationPanel(
                     layout: layout,
+                    matrix: layout.tabs[_tab].matrix!,
                     state: state,
                     rows: room,
                   ),

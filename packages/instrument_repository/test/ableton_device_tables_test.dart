@@ -72,6 +72,22 @@ const Map<String, (InstrumentDevice, Map<String, int>)> _devices = {
       'MpeCC74Target2/Amount': 138,
     },
   ),
+  'InstrumentVector': (
+    InstrumentDevice.wavetable,
+    {
+      'Voice_Oscillator1_On': 0,
+      'Voice_Oscillator2_On': 9,
+      'Voice_SubOscillator_On': 18,
+      'Voice_Filter1_On': 22,
+      'Voice_Filter2_On': 31,
+      'Voice_Modulators_TimeScale': 88,
+      'HiQ': 99,
+      'ModulationConnections/Voice_Oscillator1_Pitch_PitchModulation'
+              '/ModulationAmounts.0':
+          100,
+      'ModulationConnections/Voice_Global_Glide/ModulationAmounts.12': 775,
+    },
+  ),
 };
 
 /// The engine's ranges by its device's name, one entry per parameter: the
