@@ -125,6 +125,11 @@ typedef struct le_smp_voice {
   /* pitch: the glided key (glide.key), and the rate the readers step at */
   le_smp_glide glide;
   double ratio;
+  /* a loop's own detune, which multiplies the rate while the loop plays;
+   * left at the release, it holds until the reader passes detune_end */
+  double loop_detune;
+  int64_t detune_end;
+  int32_t detune_held;
   int64_t inc;
   int32_t reverse;   /* the main reader's direction now: 1 backward */
   int32_t backward;  /* the sample's own direction: 1 played backward */

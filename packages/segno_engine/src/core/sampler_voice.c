@@ -814,7 +814,7 @@ static void lfos_step(le_sampler* d, le_smp_voice* v, int first) {
  * are, and the fade ends when the reader fading in reaches the fade's last
  * frame at that rate. */
 static void xfade_rate(const le_sampler* d, le_smp_voice* v) {
-  const double r = v->ratio;
+  const double r = v->ratio * v->loop_detune;
   const double pos = (double)v->rd.pos / FRAC_ONE;
   const double endx = (double)v->wrap_at / FRAC_ONE;
   if (v->reverse ? pos <= endx : pos >= endx) return;
@@ -886,11 +886,10 @@ static void voice_rate(const le_sampler* d, le_smp_voice* v) {
   const float r = le_exp2_linear(s / 12.0f);
   double ratio = ((double)r * z->rate) / (double)d->sample_rate;
   if (ratio > 1024.0) ratio = 1024.0;
-  /* TODO: a loop's own detune (the zone's loops' Detune) is not applied; a
-   * preset that detunes a loop does not play */
   const int changed = ratio != v->ratio;
   v->ratio = ratio;
-  v->inc = (int64_t)((v->reverse ? -ratio : ratio) * FRAC_ONE);
+  const double rate = ratio * v->loop_detune;
+  v->inc = (int64_t)((v->reverse ? -rate : rate) * FRAC_ONE);
   if (changed && v->xfade_left > 0) xfade_rate(d, v);
 }
 
@@ -1144,9 +1143,13 @@ static void loop_set(le_smp_voice* v, double ls, double le, double xf, int32_t m
   v->bounce = mode == 2;
 }
 
+static void set_detune(le_smp_voice* v, double m);
+static double detune_ratio(float cents);
+
 /* The note's start, its end (1 ms early with no loop, so its last ms fades
  * out) and its sustain and release loops, from Simpler's region or the
- * zone's own. */
+ * zone's own. A zone that starts inside its sustain loop plays at the
+ * loop's detune from the start. */
 static void voice_region(const le_sampler* d, le_smp_voice* v) {
   const le_smp_zone* z = v->zone;
   const double last = (double)(z->frames - 1);
@@ -1187,6 +1190,9 @@ static void voice_region(const le_sampler* d, le_smp_voice* v) {
   v->sl_mode = g.sl_mode;
   if (g.sl_mode && g.sl_end - g.sl_start >= 1.0 && g.sl_fade >= 0.0) {
     loop_set(v, g.sl_start, g.sl_end, g.sl_fade, g.sl_mode);
+    if (!vi(d, LE_SMP_LOOP_MODULATED) && start >= g.sl_start - 1.0 && start <= g.sl_end + 1.0) {
+      set_detune(v, detune_ratio(z->z[LE_SMP_ZONE_SUSTAIN_DETUNE]));
+    }
   }
   /* where the sample stops: past its end, the envelope's steal fade
    * starting 1 ms (at the note's rate) before it with no loop */
@@ -1516,6 +1522,7 @@ static void start_voice(le_sampler* d, le_smp_voice* v, const le_smp_zone* z, ui
                         int32_t note, float vel, uint64_t serial, int32_t side, float pan_rnd,
                         int glide, float glide_from, float zone_xf, int32_t at) {
   memset(v, 0, sizeof(*v));
+  v->loop_detune = 1.0;
   zone_gains(z, &v->zl, &v->zr);
   v->zone_xf = zone_xf;
   v->state = VOICE_HELD;
@@ -1648,8 +1655,11 @@ static void release_voice(le_sampler* d, le_smp_voice* v) {
        * turns once more and then plays on to the end */
       v->leave_turning = 1;
     } else {
-      /* the loop is left: the sample plays on to its end */
+      /* the loop is left: the sample plays on to its end, at the loop's
+       * detune until the reader passes where the loop would have wrapped */
       v->loop = 0;
+      v->detune_end = v->wrap_at;
+      v->detune_held = v->loop_detune != 1.0;
       v->stop_at = v->end_at;
       v->stop_fade = 0;
     }
@@ -2108,7 +2118,7 @@ static void voice_tick(le_sampler* d, le_smp_voice* v) {
  * going on from the loop's start fades in as the one past its end fades
  * out, linearly or along a quarter sine and cosine stepped by rotation. */
 static void xfade_start(const le_sampler* d, le_smp_voice* v, double fade) {
-  int32_t n = (int32_t)(fade / v->ratio);
+  int32_t n = (int32_t)(fade / (v->ratio * v->loop_detune));
   if (n < 1) return;
   v->xfade_left = n;
   v->xfade_end = v->rd.pos + (int64_t)((v->reverse ? -fade : fade) * FRAC_ONE);
@@ -2143,8 +2153,21 @@ static void xfade_step(const le_sampler* d, le_smp_voice* v) {
  * from le, the overshoot carried, crossfading over that fade. Outside, it
  * plays on toward le - xf when that lies ahead (or either way, back and
  * forth) with no crossfade, or else goes on at ls less the fade. */
+/* The rate's loop detune becomes m: 1 outside a loop, the loop's own in
+ * it. */
+static void set_detune(le_smp_voice* v, double m) {
+  v->loop_detune = m;
+  const double rate = v->ratio * m;
+  v->inc = (int64_t)((v->reverse ? -rate : rate) * FRAC_ONE);
+}
+
+/* A loop's detune, its cents as a rate. */
+static double detune_ratio(float cents) {
+  return (double)exp2f((cents * 0.01f) / 12.0f);
+}
+
 static void loop_enter(const le_sampler* d, le_smp_voice* v, double ls, double le, double xf,
-                       int32_t mode, int in) {
+                       int32_t mode, int in, double detune) {
   const double prev = v->loop_fade;
   xf = fmin(xf, le - ls + 1.0);
   int64_t over = v->reverse ? v->wrap_at - v->rd.pos : v->rd.pos - v->wrap_at;
@@ -2162,8 +2185,8 @@ static void loop_enter(const le_sampler* d, le_smp_voice* v, double ls, double l
     const double target = le - xf;
     const int back = pos > target;
     if (!back || mode == 2) {
-      if (back != was) v->inc = -v->inc;
       v->reverse = back;
+      set_detune(v, 1.0);
       loop_set(v, ls, le, xf, mode);
       v->wrap_at = fixed(back ? target - 1.0 : target + 1.0);
       return;
@@ -2171,7 +2194,7 @@ static void loop_enter(const le_sampler* d, le_smp_voice* v, double ls, double l
     v->reverse = 0;
     at = fixed(ls - prev);
   }
-  if (v->reverse != was) v->inc = -v->inc;
+  set_detune(v, detune);
   v->tail.pos = v->rd.pos;
   v->tail_reverse = was;
   loop_set(v, ls, le, xf, mode);
@@ -2196,13 +2219,17 @@ static void loop_wrap(const le_sampler* d, le_smp_voice* v) {
     v->rl_fade = g.rl_fade;
   }
   if (v->release_next || v->in_release) {
-    loop_enter(d, v, v->rl_start, v->rl_end, v->rl_fade, v->rl_mode, v->in_release);
+    loop_enter(d, v, v->rl_start, v->rl_end, v->rl_fade, v->rl_mode, v->in_release,
+               detune_ratio(v->zone->z[LE_SMP_ZONE_RELEASE_DETUNE]));
     v->release_next = 0;
     v->in_release = 1;
     return;
   }
-  loop_enter(d, v, v->sl_start, v->sl_end, v->sl_fade, v->sl_mode, 1);
+  loop_enter(d, v, v->sl_start, v->sl_end, v->sl_fade, v->sl_mode, 1,
+             vi(d, LE_SMP_LOOP_MODULATED) ? 1.0
+                                          : detune_ratio(v->zone->z[LE_SMP_ZONE_SUSTAIN_DETUNE]));
   if (v->leave_turning && v->reverse == v->backward) {
+    set_detune(v, 1.0);
     v->loop = 0;
     v->stop_at = v->end_at;
     v->stop_fade = 0;
@@ -2215,6 +2242,10 @@ static void loop_wrap(const le_sampler* d, le_smp_voice* v) {
  * ended. */
 static int voice_advance(le_sampler* d, le_smp_voice* v) {
   v->rd.pos += v->inc;
+  if (v->detune_held && (v->reverse ? v->rd.pos <= v->detune_end : v->rd.pos >= v->detune_end)) {
+    v->detune_held = 0;
+    set_detune(v, 1.0);
+  }
   if (v->xfade_left > 0) {
     v->tail.pos += v->tail_reverse == v->reverse ? v->inc : -v->inc;
     xfade_step(d, v);

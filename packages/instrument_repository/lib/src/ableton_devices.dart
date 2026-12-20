@@ -372,11 +372,12 @@ final Map<String, String> _samplerSourceSwitches = {
 
 /// Whether [preset] uses a part of the sample player this build does not
 /// play: a connection with an amount, from an LFO or the auxiliary envelope
-/// that is on, to the sample selector or Time; or a zone's loop detuned.
+/// that is on, to the sample selector or Time; or, in Simpler, whose loop
+/// is its own, a zone's sustain loop detuned.
 bool _samplerUnplayed(AbletonPreset preset) {
-  for (final part in preset.sampleParts) {
-    for (final loop in const ['SustainLoop', 'ReleaseLoop']) {
-      final detune = double.tryParse(part['$loop/Detune']?.raw ?? '');
+  if (preset.device == 'OriginalSimpler') {
+    for (final part in preset.sampleParts) {
+      final detune = double.tryParse(part['SustainLoop/Detune']?.raw ?? '');
       if (detune != null && detune != 0) return true;
     }
   }

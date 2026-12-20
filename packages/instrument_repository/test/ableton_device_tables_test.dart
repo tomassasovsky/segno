@@ -266,14 +266,17 @@ void main() {
     // every wave of the oscillator plays
     expect(refused({'$samplerOsc/Type': '20'}), isFalse);
     // a zone whose loop is detuned
-    bool zoneRefused(Map<String, String> part) => table.needsUnplayed(
+    bool zoneRefused(
+      Map<String, String> part, {
+      String device = 'MultiSampler',
+    }) => abletonDevices[device]!.needsUnplayed(
       AbletonPreset(
-        device: 'MultiSampler',
+        device: device,
         kind: PresetKind.device,
         name: 'Zones',
         folderPath: const [],
         values: {
-          for (final e in deviceStored('MultiSampler').entries)
+          for (final e in deviceStored(device).entries)
             e.key: StoredValue(e.value),
         },
         unread: const [],
@@ -282,10 +285,21 @@ void main() {
         ],
       ),
     );
-    expect(zoneRefused({'SustainLoop/Detune': '0'}), isFalse);
-    expect(zoneRefused({'ReleaseLoop/Detune': 'x'}), isFalse);
-    expect(zoneRefused({'SustainLoop/Detune': '3'}), isTrue);
-    expect(zoneRefused({'ReleaseLoop/Detune': '-2'}), isTrue);
+    // Sampler's zones play their loops' detune; Simpler's loop does not
+    expect(zoneRefused({'SustainLoop/Detune': '3'}), isFalse);
+    expect(zoneRefused({'ReleaseLoop/Detune': '-2'}), isFalse);
+    expect(
+      zoneRefused({'SustainLoop/Detune': '0'}, device: 'OriginalSimpler'),
+      isFalse,
+    );
+    expect(
+      zoneRefused({'SustainLoop/Detune': 'x'}, device: 'OriginalSimpler'),
+      isFalse,
+    );
+    expect(
+      zoneRefused({'SustainLoop/Detune': '3'}, device: 'OriginalSimpler'),
+      isTrue,
+    );
   });
 }
 

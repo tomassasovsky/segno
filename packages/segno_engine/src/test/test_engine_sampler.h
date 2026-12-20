@@ -1056,6 +1056,52 @@ static void test_sampler_selector(void) {
   le_sampler_free_samples(d);
 }
 
+/* A loop's own detune: the rate it plays at inside the loop (an octave
+ * here), from the first pass, or from the start when the zone starts in
+ * it; a release that leaves the loop keeps it until the reader passes
+ * where the loop would have wrapped. */
+static const le_smp_voice* smp_detuned_loop_note(float link) {
+  le_sampler* d = &g_smp;
+  le_sampler_free_samples(d);
+  CHECK(le_sampler_init(d, OPR_SR) == 0);
+  float z[LE_SAMPLER_ZONE_SETTINGS];
+  smp_zone(z, SMP_FRAMES, 60);
+  z[LE_SMP_ZONE_END] = 399.0f;
+  z[LE_SMP_ZONE_SUSTAIN_START] = 100.0f;
+  z[LE_SMP_ZONE_SUSTAIN_END] = 199.0f;
+  z[LE_SMP_ZONE_SUSTAIN_MODE] = 1.0f;
+  z[LE_SMP_ZONE_SUSTAIN_DETUNE] = 1200.0f;
+  z[LE_SMP_ZONE_RELEASE_MODE] = 0.0f;
+  z[LE_SMP_ZONE_LINK] = link;
+  CHECK(le_sampler_begin_samples(d) == 0);
+  CHECK(le_sampler_add_sample(d, z, NULL, g_smp_f, SMP_FRAMES, 1, (double)OPR_SR, NULL, 0) == 0);
+  CHECK(le_sampler_commit_samples(d) == 0);
+  smp_set(d, LE_SMP_LOOP_MODULATED, 0.0f);
+  smp_set(d, LE_SMP_INTERPOLATION, 0.0f);
+  CHECK(le_sampler_note_on(d, 1, 60, 127, 0) == 0);
+  return smp_voice_of(1);
+}
+
+static void test_sampler_loop_detune(void) {
+  printf("test_sampler_loop_detune\n");
+  static float l[400], r[400];
+  le_sampler* d = &g_smp;
+  smp_fixture();
+  const int64_t one = (int64_t)1 << 32;
+  const le_smp_voice* v = smp_detuned_loop_note(0.0f);
+  CHECK(v->inc == one);
+  le_sampler_render(d, l, r, 200);
+  CHECK(v->rd.pos >> 32 == 100 && v->inc == 2 * one);
+  le_sampler_note_off(d, 1);
+  le_sampler_render(d, l, r, 49);
+  CHECK(v->rd.pos >> 32 == 198 && v->inc == 2 * one && !v->loop);
+  le_sampler_render(d, l, r, 1);
+  CHECK(v->rd.pos >> 32 == 200 && v->inc == one);
+  v = smp_detuned_loop_note(1.0f);
+  CHECK(v->rd.pos >> 32 == 100 && v->inc == 2 * one);
+  le_sampler_free_samples(d);
+}
+
 static void run_sampler_tests(void) {
   test_sampler_handover();
   test_sampler_back_and_forth();
@@ -1063,6 +1109,7 @@ static void run_sampler_tests(void) {
   test_sampler_release_loop();
   test_sampler_time();
   test_sampler_selector();
+  test_sampler_loop_detune();
   test_sampler_no_samples();
   test_sampler_rates();
   test_sampler_linear_and_int16();
