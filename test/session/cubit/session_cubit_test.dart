@@ -2642,8 +2642,8 @@ void main() {
         });
 
         test('a template that does not fit applies nothing, names nothing, '
-            'releases no held pedal, and says why, after saving the outgoing '
-            'session', () async {
+            'and says why, after saving the outgoing session without what a '
+            'pedal held (SEG-197)', () async {
           stubNewLoop();
           stubLiveChains();
           // Two racks of one entry: 200, less nothing on tracks 0 and 1 live.
@@ -2663,7 +2663,9 @@ void main() {
           verifyNever(() => looper.applySession(any()));
           verifyNever(repository.newSessionId);
           expect(renamed, isEmpty);
-          expect(events, isNot(contains('release')));
+          // A New session lets go of a held pedal first, before the outgoing
+          // rig is saved.
+          expect(events, contains('release'));
           expect(cubit.state.status, SessionStatus.failure);
           expect(cubit.state.error, SessionError.templateDoesNotFit);
           expect(cubit.state.currentSessionId, 'A');
@@ -3805,7 +3807,7 @@ void main() {
     }
 
     test(
-      'a release that throws rolls the mix back and applies nothing',
+      'a release that throws writes no mix and applies nothing',
       () async {
         stubOpenX();
         final persistence = _WriteThenThrowPersistence()..failWrite = false;
@@ -3827,7 +3829,9 @@ void main() {
 
         expect(cubit.state.status, SessionStatus.failure);
         expect(cubit.state.errorMessage, contains('release'));
-        expect(persistence.restores, 1);
+        // The release comes before anything is written, so there is nothing
+        // to roll back.
+        expect(persistence.restores, 0);
         expect(persistence.durable, 'previous mix');
         verifyNever(() => looper.applySession(any()));
       },

@@ -497,8 +497,8 @@ void main() {
         sessions.controls.follow(
           release: () async {
             events.add('release: loaded ${loaded()}');
-            // The let-go goes through the Controls write path's queue, which
-            // runs it in the next microtask: still on the outgoing rig.
+            // The let-go goes through the Controls write path's queue, and
+            // the session waits for it: still on the outgoing rig.
             scheduleMicrotask(() {
               final restored = repository.bindingEnabled(allTracks) == false;
               final rig = repository.sessionRevision == outgoing

@@ -1283,12 +1283,14 @@ class ControlCubit({
               if (cancelled()) return;
               // An empty chain switched off is not saved, as the Effects
               // page's own switch does not save it: every boot would restore
-              // a bypass on the effects added there later (#1711). Switched
-              // on, it is saved, so a stored bypass does not come back.
+              // a bypass on the effects added there later (#1711). An On/Off
+              // row that switches it on is saved, so a stored bypass does
+              // not come back; a Held row's momentary state is not.
               final entries = _looper.chainEntriesAt(address);
               if (entries == null ||
                   (entries.isEmpty &&
-                      !(_looper.chainEnabledAt(address) ?? false))) {
+                      (held != null ||
+                          !(_looper.chainEnabledAt(address) ?? false)))) {
                 continue;
               }
               await saveFxOwner(

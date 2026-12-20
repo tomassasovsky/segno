@@ -5863,6 +5863,22 @@ void main() {
         expect(await settings.loadTrackFxChain(0), isNotNull);
       });
 
+      test("a Held row's momentary state of an empty chain is not saved "
+          '(#1711)', () async {
+        chainEnabled[0] = false;
+        await give(
+          PedalButton.track1,
+          list([
+            const FxChainTarget(FxAddress(stage: FxStage.track)),
+          ], condition: ExternalCondition.held),
+        );
+        await press(PedalButton.track1);
+        expect(chainEnabled[0], isTrue);
+        await release(PedalButton.track1);
+        expect(chainEnabled[0], isFalse);
+        expect(await settings.loadTrackFxChain(0), isNull);
+      });
+
       test('a save over budget throws and stores nothing', () async {
         final before = cubit.state.pedalSetup;
         final stored = await settings.loadPedalSetup();

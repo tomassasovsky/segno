@@ -507,6 +507,10 @@ class SessionCubit({
   }
 
   Future<void> _open(SessionId id) => _run(subject: id, () async {
+    // A held momentary belongs to the outgoing rig: it is let go before the
+    // rig is saved or another applied, and outside the settings lock its
+    // writes take.
+    await _controls.releaseHeld();
     try {
       return await _captureSettings.runExclusive(() async {
         // The target is read and validated first (read-only: a refusal
@@ -587,6 +591,9 @@ class SessionCubit({
     NewLoopTemplate? template,
     bool announceKept = false,
   }) => _run(() async {
+    // As for Open: a held momentary is let go before the outgoing rig is
+    // saved or captured, outside the settings lock its writes take.
+    await _controls.releaseHeld();
     SessionId? reserved;
     var applied = false;
     try {
@@ -600,9 +607,6 @@ class SessionCubit({
         if (template != null && !newLoopTemplateFits(_looper, template)) {
           throw const _SessionRefusal(SessionError.templateDoesNotFit);
         }
-        // A held momentary belongs to the outgoing rig, not to the chains
-        // the new session keeps.
-        await _controls.releaseHeld();
         final revision = _looper.sessionRevision;
         final generation = _looper.mixGeneration;
         final device = _looper.state.status.deviceName;
@@ -781,25 +785,6 @@ class SessionCubit({
             throw MixSettingsRecoveryException(rollback);
           }
           throw StateError('audio device changed before session load');
-        }
-        // The controls hear a load through their own seam rather than
-        // `SessionRig`, in two halves on opposite sides of the apply.
-        //
-        // Release first: a held momentary's state belongs on the outgoing
-        // rig. After apply it would instead stamp the old values onto
-        // old session's values onto the chains the new one just installed,
-        // bringing a freshly loaded session up bypassed.
-        try {
-          await _controls.releaseHeld();
-        } on Object {
-          final rollback = await _mixSettings.rollbackExclusive(
-            device: device,
-            checkpoint: checkpoint,
-          );
-          if (rollback.status == MixSettingsStatus.recoveryRequired) {
-            throw MixSettingsRecoveryException(rollback);
-          }
-          rethrow;
         }
         // The instruments before the rig (#1197 D7), so its lanes and
         // monitors are routed to sources that exist. A failed write leaves
