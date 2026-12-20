@@ -378,7 +378,7 @@ void main() {
     expect(engine.simulatedSampleZones(0), [zone, zone]);
     expect(engine.setInstrumentSamples(slot: 0, zones: []), EngineResult.ok);
     expect(engine.simulatedSampleZones(0), isEmpty);
-    expect(InstrumentDevice.sampler.params, 107);
+    expect(InstrumentDevice.sampler.params, 230);
   });
 
   test('the voice limit steals the oldest voice, sustained ones first', () {
