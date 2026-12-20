@@ -2464,7 +2464,7 @@ static void voice_filter_tick(le_operator* d, le_operator_voice* v) {
     if (!v->f_started || v->f_key != key) {
       v->f_started = 1;
       v->f_key = key;
-      le_circuit_init(&v->f_circ, (double)d->sample_rate, type, circuit, slope);
+      le_circuit_init(&v->f_circ, (double)d->sample_rate, type, circuit, slope, 0.5f);
       le_circuit_set(&v->f_circ, ft.fc, ft.r, ft.drive, 0.0f);
       if (type == 4) le_circuit_set_morph(&v->f_circ, morph, 0.0f);
       le_circuit_reset(&v->f_circ);

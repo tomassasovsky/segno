@@ -41,7 +41,8 @@ final List<ParameterSpec> samplerZoneParameters = List.unmodifiable(
     const NumberSpec('Detune', -50, 50),
     const NumberSpec('TuneScale', 0, 100),
     const NumberSpec('Panorama', -1, 1),
-    const NumberSpec('Volume', 0, 1),
+    // a linear gain up to +24 dB, the most a sample's volume takes
+    const NumberSpec('Volume', 0, 15.848932),
     const IntegerSpec('SampleStart', 0, 0x7fffffff),
     const IntegerSpec('SampleEnd', 0, 0x7fffffff),
     for (final loop in ['SustainLoop', 'ReleaseLoop']) ...[

@@ -184,6 +184,13 @@ void main() {
       final sent = simpler.zoneValues(sound.zones.single)!;
       expect(sent, hasLength(zoneNames.length));
       expect(sent[zoneNames.indexOf('RootKey')], 127);
+      // a zone louder than its sample keeps its gain (+9.6 dB here)
+      final loud = {...sound.zones.single.values, 'Volume': 3.0288};
+      expect(
+        simpler.zoneValues(SampleZone(place: 'Samples/a.wav', values: loud))![
+            zoneNames.indexOf('Volume')],
+        3.0288,
+      );
       expect(
         simpler.zoneValues(
           const SampleZone(place: 'Samples/a.wav', values: {'RootKey': 1}),

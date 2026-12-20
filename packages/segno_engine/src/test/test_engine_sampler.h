@@ -360,6 +360,56 @@ static void test_sampler_steal_waits(void) {
   for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
     if (g_smp.voices[i].state != 0) CHECK(g_smp.voices[i].state == 2);
   }
+  /* a note that waited finds the LFO's clock running: its LFO has stepped
+   * once more than a note's that starts at once */
+  smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+  smp_set(&g_smp, LE_SMP_VOICES, 0.0f);
+  smp_set(&g_smp, LE_SMP_LFO_ON, 1.0f);
+  smp_set(&g_smp, LE_SMP_LFO_RATE, 5.0f);
+  smp_set(&g_smp, LE_SMP_LFO_RETRIGGER, 1.0f);
+  smp_set(&g_smp, LE_SMP_RESOLUTION, 5.0f); /* 128-sample steps */
+  CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+  le_sampler_render(&g_smp, l, r, 64);
+  CHECK(le_sampler_note_on(&g_smp, 2, 64, 100, 0) == 0);
+  le_sampler_render(&g_smp, l, r, 100); /* the fade ends at 48, no step yet */
+  v = NULL;
+  for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+    if (g_smp.voices[i].state == 1) v = &g_smp.voices[i];
+  }
+  CHECK(v != NULL && v->note == 64 && v->lfo.inc[0] > 0.0);
+  CHECK(fabs(v->lfo.phase[0] - v->lfo.inc[0]) < 1e-9);
+  /* a note's first LFO value is the shape as read, and the smoother starts
+   * settled on it: a square that starts low stays at -1 */
+  smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+  smp_set(&g_smp, LE_SMP_LFO_ON, 1.0f);
+  smp_set(&g_smp, LE_SMP_LFO_TYPE, 1.0f);
+  smp_set(&g_smp, LE_SMP_LFO_RETRIGGER, 1.0f);
+  smp_set(&g_smp, LE_SMP_LFO_OFFSET, 270.0f);
+  smp_set(&g_smp, LE_SMP_LFO_RATE, 1.0f);
+  CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+  le_sampler_render(&g_smp, l, r, 1);
+  v = NULL;
+  for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+    if (g_smp.voices[i].state == 1) v = &g_smp.voices[i];
+  }
+  CHECK(v != NULL && v->lfo.out[0] == -1.0f);
+  le_sampler_render(&g_smp, l, r, 64);
+  CHECK(fabsf(v->lfo.out[0] + 1.0f) < 1e-6f);
+  /* its saws: 3 starts at the top and falls, 4 starts at the bottom */
+  for (int32_t t = 3; t <= 4; ++t) {
+    smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+    smp_set(&g_smp, LE_SMP_LFO_ON, 1.0f);
+    smp_set(&g_smp, LE_SMP_LFO_TYPE, (float)t);
+    smp_set(&g_smp, LE_SMP_LFO_RETRIGGER, 1.0f);
+    smp_set(&g_smp, LE_SMP_LFO_RATE, 1.0f);
+    CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+    le_sampler_render(&g_smp, l, r, 1);
+    v = NULL;
+    for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+      if (g_smp.voices[i].state == 1) v = &g_smp.voices[i];
+    }
+    CHECK(v != NULL && v->lfo.out[0] == (t == 3 ? 1.0f : -1.0f));
+  }
   /* Retrigger: the key's own voice fades first, even with voices to spare */
   smp_reference(&g_smp, 0, (double)OPR_SR, 1);
   smp_set(&g_smp, LE_SMP_VOICES, 7.0f);

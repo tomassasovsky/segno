@@ -457,8 +457,10 @@ static void lfo_smoother(const le_sampler* d, le_smp_lfo* l) {
   l->a1 = (1.0f - it) / (it + 1.0f);
 }
 
-/* One event: each channel's phase steps, its shape is read and smoothed. */
-static void lfo_event(le_sampler* d, le_smp_voice* v) {
+/* One event: each channel's phase steps and its shape is read. The
+ * smoother follows, except on the note's first event, which passes the
+ * shape as read and sets the smoother as if it had held that value. */
+static void lfo_step(le_sampler* d, le_smp_voice* v, int smooth) {
   le_smp_lfo* l = &v->lfo;
   const int32_t type = vi(d, LE_SMP_LFO_TYPE);
   float hz[2];
@@ -479,7 +481,9 @@ static void lfo_event(le_sampler* d, le_smp_voice* v) {
       const int32_t ip = (int32_t)l->phase[c];
       const int32_t i = ip & 511;
       const float fr = (float)(l->phase[c] - (double)ip);
-      const float* t = le_lfo_shape(type);
+      /* the sample player numbers its saws the other way round from the
+       * shapes: its 3 falls (Saw Down) and its 4 rises (Saw Up) */
+      const float* t = le_lfo_shape(type == 3 ? 4 : type == 4 ? 3 : type);
       raw[c] = t[i] + (t[i + 1] - t[i]) * fr;
     }
   }
@@ -491,6 +495,12 @@ static void lfo_event(le_sampler* d, le_smp_voice* v) {
     raw[1] = w * -b + (1.0f - w) * a;
   }
   for (int c = 0; c < 2; ++c) {
+    if (!smooth) {
+      l->x[c] = raw[c] * l->b0;
+      l->y[c] = raw[c];
+      l->out[c] = raw[c] * l->att;
+      continue;
+    }
     const float x = raw[c] * l->b0;
     const float y = (l->x[c] + x) - l->y[c] * l->a1;
     l->x[c] = x;
@@ -534,8 +544,10 @@ static void lfo_start(le_sampler* d, le_smp_voice* v) {
     l->phase[c] -= (double)hz[c] * 512.0 / fs_ev;
     if (l->phase[c] < 0.0) l->phase[c] += 512.0;
   }
-  lfo_event(d, v);
+  lfo_step(d, v, 0);
 }
+
+static void lfo_event(le_sampler* d, le_smp_voice* v) { lfo_step(d, v, 1); }
 
 /* ---- pitch ---- */
 
@@ -840,7 +852,7 @@ static void voice_filter_tick(const le_sampler* d, le_smp_voice* v) {
     for (int c = 0; c < 2; ++c) {
       le_circuit* f = &v->flt[c].circ;
       if (fresh) {
-        le_circuit_init(f, (double)d->sample_rate, type, circuit, slope);
+        le_circuit_init(f, (double)d->sample_rate, type, circuit, slope, 1.0f);
         le_circuit_set(f, ft.fc[c], ft.r, ft.drive, 0.0f);
         if (type == 4) le_circuit_set_morph(f, morph, 0.0f);
         le_circuit_reset(f);
@@ -1215,17 +1227,20 @@ static void enqueue(le_sampler* d, uint32_t origin, int32_t note, int32_t veloci
 }
 
 /* The waiting notes start, in order, while there are voices for them, at
- * sample `at` of the block. One let go while it waited is let go at once. */
+ * sample `at` of the block. One let go while it waited is let go at once.
+ * A voice taken over this way finds its LFO's clock running: the LFO steps
+ * once more as the note starts. */
 static void dequeue(le_sampler* d, int32_t at) {
   while (d->queue_n > 0 && voice_count(d) - notes_in(d, 0) >= 1) {
     const le_smp_queued q = d->queue[0];
     memmove(d->queue, d->queue + 1, sizeof(le_smp_queued) * (size_t)(d->queue_n - 1));
     d->queue_n--;
     start_note(d, q.origin, q.note, q.velocity, q.glide, q.from, at);
-    if (!q.released) continue;
     for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
       le_smp_voice* v = &d->voices[i];
-      if (v->state == VOICE_HELD && v->origin == q.origin) let_go(d, v);
+      if (v->state != VOICE_HELD || v->origin != q.origin || v->from != at) continue;
+      if (vi(d, LE_SMP_LFO_ON)) lfo_event(d, v);
+      if (q.released) let_go(d, v);
     }
   }
 }
