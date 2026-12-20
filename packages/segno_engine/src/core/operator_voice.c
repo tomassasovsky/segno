@@ -698,6 +698,8 @@ static void tables_build(void) {
 
 static void tables_ensure(void) { (void)pthread_once(&g_tables_once, tables_build); }
 
+void le_operator_tables_ensure(void) { tables_ensure(); }
+
 const float* le_operator_wave_table(int32_t wave) {
   tables_ensure();
   wave = wave < 0 ? 0 : wave > 21 ? 21 : wave;

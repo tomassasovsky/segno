@@ -208,6 +208,8 @@ static float g_exp10[EXP10_N];
 static pthread_once_t g_once = PTHREAD_ONCE_INIT;
 
 static void tables_build(void) {
+  /* the Osc's waves and the Shaper's curves are Operator's */
+  le_operator_tables_ensure();
   le_env_tables();
   le_circuit_tables();
   for (int32_t i = 0; i < EXP10_N; ++i) {
