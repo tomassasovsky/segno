@@ -1011,6 +1011,24 @@ static void test_sampler_time(void) {
   smp_set(d, LE_SMP_ENV_TIME, 50.0f);
   CHECK(le_sampler_note_on(d, 3, 64, 127, 0) == 0);
   CHECK(smp_voice_of(3)->amp.fglob == le_exp2_linear(3.0f));
+  /* the mod wheel moved during a note: the running segments take the new
+   * length from the next step */
+  smp_set(d, LE_SMP_ENV_TIME, 0.0f);
+  smp_set(d, LE_SMP_MOD_VEL + LE_SMP_MOD_AMOUNT_A, 0.0f);
+  smp_set(d, LE_SMP_MOD_CTRL + 2 * LE_SMP_MOD_FIELDS + LE_SMP_MOD_AMOUNT_A, 100.0f);
+  smp_set(d, LE_SMP_MOD_CTRL + 2 * LE_SMP_MOD_FIELDS + LE_SMP_MOD_TARGET_A,
+          (float)LE_SMP_TARGET_TIME);
+  smp_set(d, LE_SMP_AMP_ENV + LE_SMP_ENV_ATTACK_TIME, 1000.0f);
+  CHECK(le_sampler_note_on(d, 4, 66, 127, 0) == 0);
+  const le_smp_voice* v = smp_voice_of(4);
+  CHECK(v->amp.fglob == 1.0f);
+  const int32_t timer = v->amp.timer;
+  static float l[256], r[256];
+  le_sampler_expression(d, LE_SYNTH_MOD, 1.0f);
+  le_sampler_render(d, l, r, 256);
+  CHECK(v->amp.fglob == le_exp2_linear(3.0f));
+  CHECK(v->amp.timer > 4 * timer);
+  le_sampler_expression(d, LE_SYNTH_MOD, 0.0f);
   le_sampler_free_samples(d);
 }
 

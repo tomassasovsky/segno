@@ -2085,6 +2085,16 @@ static float shaper(int32_t type, le_smp_voice* v, int c, float x) {
 
 /* ---- rendering ---- */
 
+/* A new Time factor for a running envelope: its segment aimed afresh over
+ * the steps it has left at the new length. */
+static void env_retime(const le_sampler* d, le_env* e, int32_t at, float f, float ms) {
+  if (e->fglob == f) return;
+  e->fglob = f;
+  if (e->state == LE_ENV_OFF) return;
+  const le_env_par p = env_par_at(d, at);
+  le_env_reaim(e, &p, e->res, (float)e->since, ms);
+}
+
 /* A modulation step: the LFO and the event envelopes move, then the rate,
  * the filter's coefficients and the gains, ramped over the step. */
 static void voice_tick(le_sampler* d, le_smp_voice* v) {
@@ -2094,6 +2104,15 @@ static void voice_tick(le_sampler* d, le_smp_voice* v) {
     v->aux_env_out = le_env_event(&v->aux_env, &p, ms, d->bpm, d->sample_rate);
   }
   lfos_step(d, v, 0);
+  /* Time as its connections set it now */
+  const float fglob = env_fglob(d, v, v->note);
+  if (fglob != v->amp.fglob) {
+    env_retime(d, &v->aux_env, LE_SMP_AUX_ENV, fglob, ms);
+    env_retime(d, &v->penv, LE_SMP_PITCH_ENV, fglob, ms);
+    env_retime(d, &v->fenv, LE_SMP_FILTER_ENV, fglob, ms);
+    env_retime(d, &v->amp, LE_SMP_AMP_ENV, fglob, ms);
+    if (vi(d, LE_SMP_OSC_ON)) env_retime(d, &v->osc_env, LE_SMP_OSC_ENV, fglob, ms);
+  }
   if (vi(d, LE_SMP_PITCH_ENV_ON) && v->penv.state != LE_ENV_OFF) {
     const le_env_par p = env_par_at(d, LE_SMP_PITCH_ENV);
     v->penv_out = le_env_event(&v->penv, &p, ms, d->bpm, d->sample_rate);

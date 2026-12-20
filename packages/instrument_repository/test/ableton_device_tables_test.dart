@@ -221,7 +221,7 @@ void main() {
     final volume = '${samplerModTargets.indexOf('volume')}';
     expect(refused(const {}), isFalse);
     expect(refused({'$key/Connection': volume}), isFalse);
-    // the selector and Time from the key play, taken as the note starts
+    // the selector and Time from the key play
     expect(refused({'$key/Connection': selector}), isFalse);
     expect(refused({'$key/Connection': time}), isFalse);
     // the zone's region and loops
@@ -241,14 +241,15 @@ void main() {
       refused({'$key/Connection': '${samplerModTargets.indexOf('filterQ')}'}),
       isFalse,
     );
-    // from an LFO only while it is on
-    expect(
-      refused({'$lfo/Connection': time, 'AuxLfos.0/IsOn': 'false'}),
-      isFalse,
-    );
+    // Time follows an LFO during the note
     expect(
       refused({'$lfo/Connection': time, 'AuxLfos.0/IsOn': 'true'}),
-      isTrue,
+      isFalse,
+    );
+    // the selector from an LFO only while it is on
+    expect(
+      refused({'$lfo/Connection': selector, 'AuxLfos.0/IsOn': 'false'}),
+      isFalse,
     );
     expect(
       refused({'$lfo/Connection': selector, 'AuxLfos.0/IsOn': 'true'}),

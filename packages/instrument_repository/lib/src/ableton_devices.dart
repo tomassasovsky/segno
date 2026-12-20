@@ -348,12 +348,10 @@ final Map<String, AbletonDeviceTable> abletonDevices = Map.unmodifiable({
     ),
 });
 
-/// The targets a sample player's connections may drive only from a source
-/// that does not move during a note, by the index the connection stores
-/// ([samplerModTargets]): the sample selector and Time, both taken as the
-/// note starts.
+/// The sample selector, by the index a connection stores
+/// ([samplerModTargets]): taken as a note arrives, so it plays only from a
+/// source that has a value then.
 final int _samplerSelector = samplerModTargets.indexOf('sampleSelector');
-final int _samplerTime = samplerModTargets.indexOf('time');
 
 /// Every connection's target setting in a sample player's preset.
 final List<String> _samplerConnections = [
@@ -372,7 +370,7 @@ final Map<String, String> _samplerSourceSwitches = {
 
 /// Whether [preset] uses a part of the sample player this build does not
 /// play: a connection with an amount, from an LFO or the auxiliary envelope
-/// that is on, to the sample selector or Time; or, in Simpler, whose loop
+/// that is on, to the sample selector; or, in Simpler, whose loop
 /// is its own, a zone's sustain loop detuned.
 bool _samplerUnplayed(AbletonPreset preset) {
   if (preset.device == 'OriginalSimpler') {
@@ -385,7 +383,7 @@ bool _samplerUnplayed(AbletonPreset preset) {
   double? number(String name) => double.tryParse(raw(name) ?? '');
   for (final name in _samplerConnections) {
     final target = number(name)?.round();
-    if (target != _samplerSelector && target != _samplerTime) continue;
+    if (target != _samplerSelector) continue;
     if (number('${name.substring(0, name.length - 10)}Amount') == 0) continue;
     final source = _samplerSourceSwitches.entries
         .where((entry) => name.startsWith('${entry.key}/'))
