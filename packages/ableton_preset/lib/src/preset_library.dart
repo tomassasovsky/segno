@@ -4,6 +4,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ableton_preset/src/ableton_preset.dart';
+import 'package:ableton_preset/src/live_samples.dart';
 import 'package:ableton_preset/src/live_wavetables.dart';
 import 'package:ableton_preset/src/preset_reader.dart';
 import 'package:meta/meta.dart';
@@ -70,6 +71,11 @@ final class PresetLibrary {
   /// Walks [root] and reads every `.adv` and `.adg` under it, each file
   /// once. With [wavetablesInto], each of Live's wavetables found on the
   /// way ([LiveWavetables.nameOf]) is copied there ([LiveWavetables.keep]).
+  /// With [samplesInto], each sample a preset found names
+  /// ([AbletonPreset.sampleParts]) is copied there ([LiveSamples.keep])
+  /// from the first folder of the walk that holds it at that place: one
+  /// with a `Samples` folder in it (a copy of Live's Core Library), or
+  /// [root].
   /// Hidden files and folders (names starting with `.`, such as the
   /// `._` files macOS leaves on FAT drives), [systemFolders], links,
   /// folders that cannot be listed, and entries a listing reports as an
@@ -84,7 +90,8 @@ final class PresetLibrary {
   /// does the same at once, even while a batch is being decoded: that
   /// batch's result is dropped. [filesRead] is called once the last file
   /// has been read, before the last batch is decoded, so the caller can let
-  /// go of the folder's volume early.
+  /// go of the folder's volume early; with [samplesInto], once the samples
+  /// are copied.
   ///
   /// [runElsewhere] runs a batch's decoding; a new isolate unless a test
   /// gives another.
@@ -94,6 +101,7 @@ final class PresetLibrary {
     Future<void>? stopRequested,
     void Function()? filesRead,
     LiveWavetables? wavetablesInto,
+    LiveSamples? samplesInto,
     @visibleForTesting DecodeRunner runElsewhere = _onNewIsolate,
   }) async {
     var asked = false;
@@ -105,8 +113,15 @@ final class PresetLibrary {
       wavetablesInto,
     );
     await walk.folder(root, const []);
-    filesRead?.call();
-    await walk.flush();
+    if (samplesInto == null) {
+      filesRead?.call();
+      await walk.flush();
+    } else {
+      // The samples are copied from the folder once every preset is read.
+      await walk.flush();
+      await walk.keepSamples(root, samplesInto);
+      filesRead?.call();
+    }
     return PresetLibrary(List.unmodifiable(walk.entries));
   }
 
@@ -159,6 +174,9 @@ final class _Walk {
   final DecodeRunner _runElsewhere;
   final LiveWavetables? _wavetablesInto;
   final entries = <LibraryEntry>[];
+
+  /// The folders of the walk that hold a `Samples` folder, in walk order.
+  final _libraries = <Directory>[];
   final _pending = <_Read>[];
   var _pendingBytes = 0;
 
@@ -186,6 +204,11 @@ final class _Walk {
         .forEach(children.add);
     _check();
     children.sort((a, b) => a.path.compareTo(b.path));
+    if (children.any(
+      (child) => child is Directory && p.basename(child.path) == 'Samples',
+    )) {
+      _libraries.add(directory);
+    }
     for (final child in children) {
       final base = p.basename(child.path);
       if (base.startsWith('.')) continue;
@@ -226,6 +249,31 @@ final class _Walk {
     _pendingBytes += bytes?.length ?? 0;
     if (_pending.length >= _batchFiles || _pendingBytes >= _batchBytes) {
       await flush();
+    }
+  }
+
+  /// Copies into [into] each sample the presets found name, from the first
+  /// of the walk's libraries, or [root], that holds it.
+  Future<void> keepSamples(Directory root, LiveSamples into) async {
+    final places = <String>{
+      for (final entry in entries)
+        for (final part
+            in entry.preset?.sampleParts ??
+                const <Map<String, StoredValue>>[])
+          ?part['SampleRef/FileRef/RelativePath']?.raw,
+    };
+    final libraries = [
+      ..._libraries,
+      if (!_libraries.any((library) => library.path == root.path)) root,
+    ];
+    for (final place in places) {
+      final parts = LiveSamples.partsOf(place);
+      if (parts == null) continue;
+      for (final library in libraries) {
+        _check();
+        final file = File(p.joinAll([library.path, ...parts]));
+        if (file.existsSync() && await into.keep(file, place)) break;
+      }
     }
   }
 

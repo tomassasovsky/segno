@@ -179,6 +179,7 @@ Future<void> runSegno(
   // from the capture the controls read, never a second one (#1197 D8).
   final openMidiCaptures = OpenMidiCaptures();
   final keptWavetables = internalWavetablesFolder(defaultPresetsRoot);
+  final keptSamples = internalSamplesFolder(defaultPresetsRoot);
   final instruments = InstrumentRepository(
     engine: audio,
     snapshots: engineSnapshots.stream,
@@ -282,6 +283,7 @@ Future<void> runSegno(
     beginDriveRead: presetDrives.beginDriveRead,
     log: AppLog.warn,
     wavetables: keptWavetables,
+    samples: keptSamples,
   );
   // Captures every plugged-in MIDI input (hotplug, persistence of the page's
   // controller). Held independent of the engine so MIDI changes never

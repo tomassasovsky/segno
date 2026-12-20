@@ -15,6 +15,7 @@ typedef PresetScan = Future<PresetLibrary> Function(
   Future<void>? stopRequested,
   void Function()? filesRead,
   LiveWavetables? wavetablesInto,
+  LiveSamples? samplesInto,
 });
 
 /// Where Live's wavetables are kept: those found on a drive are copied
@@ -34,6 +35,20 @@ Future<Float32List?> Function(String name) internalWavetables(
   KeptWavetables kept,
 ) =>
     (name) async => await (await kept()).read(name);
+
+/// Where the samples Live's presets play are kept: those a drive's presets
+/// name are copied there, and Simpler and Sampler read them from there.
+typedef KeptSamples = Future<LiveSamples> Function();
+
+/// The samples Internal keeps: at their places in Live's Core Library
+/// (`Samples/...`) under Internal's presets ([internalRoot], the one the
+/// library is read with).
+KeptSamples internalSamplesFolder(Future<String> Function() internalRoot) =>
+    () async => LiveSamples(Directory(await internalRoot()));
+
+/// Reads the samples [kept] holds, for `InstrumentRepository`'s `samples`.
+Future<LiveSample?> Function(String place) internalSamples(KeptSamples kept) =>
+    (place) async => await (await kept()).read(place);
 
 /// A read of one drive that gives way to its eject: `stopRequested`
 /// completes when the eject (or the drive going) asks the read to stop, and
@@ -71,6 +86,7 @@ class AbletonLibraryRepository {
     required this._beginDriveRead,
     this._log,
     this._wavetables,
+    this._samples,
   }) {
     _drives = drives.listen(_onDrives);
     unawaited(_read(const _Internal()));
@@ -81,6 +97,7 @@ class AbletonLibraryRepository {
   final BeginPresetDriveRead _beginDriveRead;
   final void Function(String message)? _log;
   final KeptWavetables? _wavetables;
+  final KeptSamples? _samples;
   late final StreamSubscription<List<DrivePresets>> _drives;
   final _libraries = StreamController<AbletonLibrary>.broadcast();
 
@@ -113,6 +130,16 @@ class AbletonLibraryRepository {
   Future<LiveWavetables?> _keptWavetables() async {
     try {
       return await _wavetables?.call();
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  /// Where a drive's samples are copied; null when none are kept, or when
+  /// Internal cannot be found (the drive is still listed).
+  Future<LiveSamples?> _keptSamples() async {
+    try {
+      return await _samples?.call();
     } on FileSystemException {
       return null;
     }
@@ -163,13 +190,14 @@ class AbletonLibraryRepository {
           ? place
           : InternalPresets(await _internalRoot());
       // The drive is let go once its last file is read, while the last
-      // batch is still decoded.
+      // batch is still decoded, or once its samples are copied.
       final found = await _scan(
         Directory(where.path),
         stopped: () => stopAsked || !current(),
         stopRequested: hold?.stopRequested,
         filesRead: hold?.release,
         wavetablesInto: place is DrivePresets ? await _keptWavetables() : null,
+        samplesInto: place is DrivePresets ? await _keptSamples() : null,
       );
       if (!current()) return;
       final entries = <AbletonPresetEntry>[];

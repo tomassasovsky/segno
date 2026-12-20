@@ -111,6 +111,14 @@ List<int> rackPreset() => _gzipped(
   '<LomId Value="0" /></InstrumentGroupDevice></Device></GroupDevicePreset>',
 );
 
+/// A Simpler preset file's bytes: one zone, playing the sample at [place].
+List<int> simplerPreset(String place) => _gzipped(
+  '<OriginalSimpler><Player><MultiSampleMap><SampleParts>'
+  '<MultiSamplePart Id="0"><SampleRef><FileRef>'
+  '<RelativePath Value="$place" /></FileRef></SampleRef></MultiSamplePart>'
+  '</SampleParts></MultiSampleMap></Player></OriginalSimpler>',
+);
+
 /// Writes [bytes] to [path] under [root], making its folders.
 void writePreset(Directory root, String path, List<int> bytes) =>
     File('${root.path}/$path')

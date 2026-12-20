@@ -93,6 +93,9 @@ void main() {
       wavetables: internalWavetablesFolder(
         internalRoot ?? () async => internal.path,
       ),
+      samples: internalSamplesFolder(
+        internalRoot ?? () async => internal.path,
+      ),
       drives: drives.stream,
       beginDriveRead: (generation) {
         final hold = _Hold();
@@ -215,6 +218,25 @@ void main() {
     expect(await read('Other'), isNull);
   });
 
+  test("the samples a drive's presets name are copied to Internal, which "
+      'reads them after the drive goes', () async {
+    writePreset(usb, 'Simpler/Keys.adv', simplerPreset('Samples/Keys/A.wav'));
+    File('${usb.path}/Core/Samples/Keys/A.wav')
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(wavetableFile(Float32List(4)..[1] = 0.5));
+    await start();
+    drives.add([mounted()]);
+    await settled();
+    usb
+      ..deleteSync(recursive: true)
+      ..createSync();
+    final read = internalSamples(
+      internalSamplesFolder(() async => internal.path),
+    );
+    expect((await read('Samples/Keys/A.wav'))!.int16, [0, 16384, 0, 0]);
+    expect(await read('Samples/Keys/B.wav'), isNull);
+  });
+
   test('a removed drive takes its presets out at once; an instrument keeps '
       'the values it took', () async {
     await start();
@@ -246,6 +268,7 @@ void main() {
             stopRequested,
             filesRead,
             wavetablesInto,
+            samplesInto,
           }) async {
             if (root.path == usb.path) {
               await reading.future;
@@ -282,6 +305,7 @@ void main() {
             stopRequested,
             filesRead,
             wavetablesInto,
+            samplesInto,
           }) async {
             if (root.path == usb.path) await reading.future;
             return await PresetLibrary.scan(
@@ -340,6 +364,7 @@ void main() {
           stopRequested,
           filesRead,
           wavetablesInto,
+          samplesInto,
         }) async => throw StateError('broken'),
       );
       expect(library.scanning, isFalse);
@@ -433,6 +458,7 @@ void main() {
             stopRequested,
             filesRead,
             wavetablesInto,
+            samplesInto,
           }) async {
             final found = await PresetLibrary.scan(
               root,
@@ -474,6 +500,7 @@ void main() {
             stopRequested,
             filesRead,
             wavetablesInto,
+            samplesInto,
           }) async {
             filesRead?.call();
             if (root.path != drive.path) return const PresetLibrary([]);

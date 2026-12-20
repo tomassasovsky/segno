@@ -13,6 +13,7 @@ export 'src/collision_schema.dart';
 export 'src/device_schema.dart';
 export 'src/drift_schema.dart';
 export 'src/electric_schema.dart';
+export 'src/live_samples.dart';
 export 'src/live_wavetables.dart';
 export 'src/meld_schema.dart';
 export 'src/operator_schema.dart';

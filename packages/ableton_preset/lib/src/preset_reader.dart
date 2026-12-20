@@ -158,9 +158,10 @@ abstract final class AbletonPresetReader {
     }
     final values = <String, StoredValue>{};
     final unread = <String>[];
+    final parts = <Map<String, StoredValue>>[];
     for (final child in element.childElements) {
       if (_ignored.contains(child.name.local)) continue;
-      _collect(child, '', 1, values, unread);
+      _collect(child, '', 1, values, unread, parts);
     }
     return AbletonPreset(
       device: element.name.local,
@@ -169,6 +170,7 @@ abstract final class AbletonPresetReader {
       folderPath: folderPath,
       values: values,
       unread: unread,
+      sampleParts: List.unmodifiable(parts),
     );
   }
 
@@ -181,11 +183,23 @@ abstract final class AbletonPresetReader {
     String path,
     int depth,
     Map<String, StoredValue> values,
-    List<String> unread,
-  ) {
+    List<String> unread, [
+    List<Map<String, StoredValue>>? parts,
+  ]) {
     // Connections share one element name: each is told by its target.
     final key =
         '$path${element.getAttribute('TargetId') ?? element.name.local}';
+    // A sample player's zones share their names: each is read on its own.
+    if (parts != null && element.name.local == 'SampleParts') {
+      for (final part in element.findElements('MultiSamplePart')) {
+        final zone = <String, StoredValue>{};
+        for (final child in part.childElements) {
+          _collect(child, '', depth + 2, zone, unread);
+        }
+        parts.add(Map.unmodifiable(zone));
+      }
+      return;
+    }
     final value = _parameter(element);
     if (value != null && !values.containsKey(key)) {
       values[key] = value;
@@ -202,7 +216,7 @@ abstract final class AbletonPresetReader {
       return;
     }
     for (final child in element.childElements) {
-      _collect(child, '$key/', depth + 1, values, unread);
+      _collect(child, '$key/', depth + 1, values, unread, parts);
     }
   }
 
