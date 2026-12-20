@@ -22,8 +22,8 @@
 #include "synth_voice.h" /* LE_SYNTH_BEND, LE_SYNTH_MOD, LE_SYNTH_PRESSURE */
 
 _Static_assert(LE_SMP_PITCH_ENV == 13 && LE_SMP_FILTER_ON == 28 && LE_SMP_FILTER_ENV == 38 &&
-                   LE_SMP_VOLUME == 56 && LE_SMP_AMP_ENV == 64 && LE_SMP_LFO_ON == 81 &&
-                   LE_SMP_VOICES == 95 && LE_SAMPLER_PARAMS == 107 &&
+                   LE_SMP_VOLUME == 57 && LE_SMP_AMP_ENV == 65 && LE_SMP_LFO_ON == 82 &&
+                   LE_SMP_VOICES == 96 && LE_SAMPLER_PARAMS == 108 &&
                    LE_SAMPLER_ZONE_SETTINGS == 29,
                "the sample player's parameters keep the presets' order");
 
@@ -96,6 +96,7 @@ static smp_def param_def(int32_t p) {
     case LE_SMP_FILTER_KEY: return (smp_def){0.0f, 0.0f, 1.0f, 0};
     case LE_SMP_FILTER_VEL: return (smp_def){0.0f, 0.0f, 1.0f, 0};
     case LE_SMP_FILTER_LFO: return (smp_def){0.0f, 0.0f, 24.0f, 0};
+    case LE_SMP_FILTER_LEGACY_TYPE: return (smp_def){0.0f, 0.0f, 6.0f, 1};
     case LE_SMP_VOLUME: return (smp_def){0.0f, -36.0f, 36.0f, 0};
     case LE_SMP_VOLUME_VEL: return (smp_def){0.0f, 0.0f, 1.0f, 0};
     case LE_SMP_VOLUME_KEY: return (smp_def){0.0f, -1.0f, 1.0f, 0};
@@ -555,6 +556,33 @@ static void lfo_event(le_sampler* d, le_smp_voice* v) { lfo_step(d, v, 1); }
  * detune and tune scale, the transpose, and the modulation (Spread, the
  * LFO, the pitch envelope, the bend), as 2^(s / 12) from the table, x the
  * sample's rate over the engine's, at most 1024, as a 32.32 step. */
+/* A rate change during a loop's crossfade: the steps are worked out again
+ * from the whole fade at the new rate, the gains going on from where they
+ * are, and the fade ends when the reader fading in reaches the fade's last
+ * frame at that rate. */
+static void xfade_rate(const le_sampler* d, le_smp_voice* v) {
+  const double r = v->ratio;
+  const double pos = (double)v->rd.pos / FRAC_ONE;
+  const double endx = (double)v->wrap_at / FRAC_ONE;
+  if (v->reverse ? pos <= endx : pos >= endx) return;
+  double target = (double)v->xfade_end / FRAC_ONE;
+  if (v->reverse ? target - r <= endx : target + r >= endx) target += v->reverse ? r : -r;
+  double left = fabs(target - pos) / r;
+  if (left <= 1.0) left = 1.0;
+  v->xfade_left = (int32_t)left;
+  int32_t n = (int32_t)(v->loop_fade / r);
+  if (vi(d, LE_SMP_CONST_POWER_FADE)) {
+    const float w = 1.5707964f / (float)(n + 2);
+    v->xfade_ka = w;
+    v->xfade_kb = -w;
+  } else {
+    n = n - (int32_t)((double)n - left);
+    if (n < 2) n = 1;
+    v->xfade_ka = (1.0f - v->xfade_ga) / (float)n;
+    v->xfade_kb = -v->xfade_gb / (float)n;
+  }
+}
+
 static void voice_rate(const le_sampler* d, le_smp_voice* v) {
   const le_smp_zone* z = v->zone;
   const float k = v->glide.key - (float)(int32_t)z->z[LE_SMP_ZONE_ROOT_KEY];
@@ -573,8 +601,10 @@ static void voice_rate(const le_sampler* d, le_smp_voice* v) {
   double ratio = ((double)r * z->rate) / (double)d->sample_rate;
   if (ratio > 1024.0) ratio = 1024.0;
   /* TODO: a loop's own detune (the zone's SustainLoop Detune) is not applied */
+  const int changed = ratio != v->ratio;
   v->ratio = ratio;
   v->inc = (int64_t)((v->reverse ? -ratio : ratio) * FRAC_ONE);
+  if (changed && v->xfade_left > 0) xfade_rate(d, v);
 }
 
 /* A glide from g's key to `to` in steps of 32 samples: the first comes
@@ -928,6 +958,12 @@ static void voice_gains(const le_sampler* d, const le_smp_voice* v, float* gl, f
   pan_law(p, &l, &r);
   *gl = g * l;
   *gr = g * r;
+  /* the filter's older types 1, 3 and 5 play 6 dB quieter, filtered */
+  const int32_t legacy = vi(d, LE_SMP_FILTER_LEGACY_TYPE);
+  if (vi(d, LE_SMP_FILTER_ON) && (legacy == 1 || legacy == 3 || legacy == 5)) {
+    *gl = *gl * 0.5011872f;
+    *gr = *gr * 0.5011872f;
+  }
   if (vi(d, LE_SMP_LFO_ON)) {
     const float a = vf(d, LE_SMP_VOLUME_LFO);
     float pl, pr;
@@ -1227,20 +1263,17 @@ static void enqueue(le_sampler* d, uint32_t origin, int32_t note, int32_t veloci
 }
 
 /* The waiting notes start, in order, while there are voices for them, at
- * sample `at` of the block. One let go while it waited is let go at once.
- * A voice taken over this way finds its LFO's clock running: the LFO steps
- * once more as the note starts. */
+ * sample `at` of the block. One let go while it waited is let go at once. */
 static void dequeue(le_sampler* d, int32_t at) {
   while (d->queue_n > 0 && voice_count(d) - notes_in(d, 0) >= 1) {
     const le_smp_queued q = d->queue[0];
     memmove(d->queue, d->queue + 1, sizeof(le_smp_queued) * (size_t)(d->queue_n - 1));
     d->queue_n--;
     start_note(d, q.origin, q.note, q.velocity, q.glide, q.from, at);
+    if (!q.released) continue;
     for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
       le_smp_voice* v = &d->voices[i];
-      if (v->state != VOICE_HELD || v->origin != q.origin || v->from != at) continue;
-      if (vi(d, LE_SMP_LFO_ON)) lfo_event(d, v);
-      if (q.released) let_go(d, v);
+      if (v->state == VOICE_HELD && v->origin == q.origin) let_go(d, v);
     }
   }
 }
@@ -1520,6 +1553,7 @@ static void xfade_start(const le_sampler* d, le_smp_voice* v, double fade) {
   int32_t n = (int32_t)(fade / v->ratio);
   if (n < 1) return;
   v->xfade_left = n;
+  v->xfade_end = v->rd.pos + (int64_t)((v->reverse ? -fade : fade) * FRAC_ONE);
   v->xfade_ga = 0.0f;
   v->xfade_gb = 1.0f;
   if (vi(d, LE_SMP_CONST_POWER_FADE)) {

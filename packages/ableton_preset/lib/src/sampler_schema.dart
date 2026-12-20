@@ -103,6 +103,9 @@ final class SamplerSchema extends DeviceSchema {
       const NumberSpec('$samplerFilter/ModByPitch', 0, 1),
       const NumberSpec('$samplerFilter/ModByVelocity', 0, 1),
       const NumberSpec('$samplerFilter/ModByLfo', 0, 24),
+      // the type in the older filters' numbering, which the newer filters
+      // keep for their level
+      const IndexSpec('$samplerFilter/LegacyType', 7),
       // Volume and pan.
       const NumberSpec('VolumeAndPan/Volume', -36, 36),
       const NumberSpec('VolumeAndPan/VolumeVelScale', 0, 1),

@@ -6301,6 +6301,8 @@ typedef enum le_sampler_param {
   LE_SMP_FILTER_KEY,         /* 0..1 */
   LE_SMP_FILTER_VEL,         /* 0..1 */
   LE_SMP_FILTER_LFO,         /* semitones, 0..24 */
+  LE_SMP_FILTER_LEGACY_TYPE, /* 0..6: the type in the older filters' numbering; with the filter
+                              * on, 1, 3 and 5 play 6 dB quieter */
   LE_SMP_VOLUME,             /* dB, -36..36 */
   LE_SMP_VOLUME_VEL,         /* 0..1 */
   LE_SMP_VOLUME_KEY,         /* -1..1 */
@@ -6314,7 +6316,7 @@ typedef enum le_sampler_param {
   LE_SMP_ONE_SHOT_SUSTAIN_MODE, /* 0 Trigger, 1 Gate */
   LE_SMP_ONE_SHOT_FADE_OUT,  /* ms, 0..2000 */
   LE_SMP_LFO_ON,             /* 0/1 */
-  LE_SMP_LFO_TYPE,           /* 0 Sine, 1 Square, 2 Triangle, 3 Saw Up, 4 Saw Down, 5 S&H */
+  LE_SMP_LFO_TYPE,           /* 0 Sine, 1 Square, 2 Triangle, 3 Saw Down, 4 Saw Up, 5 S&H */
   LE_SMP_LFO_RATE,           /* Hz, 0.01..30 */
   LE_SMP_LFO_RATE_TYPE,      /* 0 Hz, 1 tempo */
   LE_SMP_LFO_BEAT_RATE,      /* 0..21 */

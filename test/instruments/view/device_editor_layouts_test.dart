@@ -48,6 +48,9 @@ final Map<String, Set<String>> _devices = {
       'Player/InterpolationMode',
       'Globals/ModulationResolution',
       'Globals/EnvScale/EnvTimeIncludeAttack',
+      // The older filters' type, which sets the filter's level; a preset's
+      // own, not a control.
+      'Filter/Slot/Value/SimplerFilter/LegacyType',
     },
   'InstrumentMeld': {
     'MeldVoice_EngineA_Oscillator_UseScale',

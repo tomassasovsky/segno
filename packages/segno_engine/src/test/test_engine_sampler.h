@@ -360,24 +360,6 @@ static void test_sampler_steal_waits(void) {
   for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
     if (g_smp.voices[i].state != 0) CHECK(g_smp.voices[i].state == 2);
   }
-  /* a note that waited finds the LFO's clock running: its LFO has stepped
-   * once more than a note's that starts at once */
-  smp_reference(&g_smp, 0, (double)OPR_SR, 1);
-  smp_set(&g_smp, LE_SMP_VOICES, 0.0f);
-  smp_set(&g_smp, LE_SMP_LFO_ON, 1.0f);
-  smp_set(&g_smp, LE_SMP_LFO_RATE, 5.0f);
-  smp_set(&g_smp, LE_SMP_LFO_RETRIGGER, 1.0f);
-  smp_set(&g_smp, LE_SMP_RESOLUTION, 5.0f); /* 128-sample steps */
-  CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
-  le_sampler_render(&g_smp, l, r, 64);
-  CHECK(le_sampler_note_on(&g_smp, 2, 64, 100, 0) == 0);
-  le_sampler_render(&g_smp, l, r, 100); /* the fade ends at 48, no step yet */
-  v = NULL;
-  for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
-    if (g_smp.voices[i].state == 1) v = &g_smp.voices[i];
-  }
-  CHECK(v != NULL && v->note == 64 && v->lfo.inc[0] > 0.0);
-  CHECK(fabs(v->lfo.phase[0] - v->lfo.inc[0]) < 1e-9);
   /* a note's first LFO value is the shape as read, and the smoother starts
    * settled on it: a square that starts low stays at -1 */
   smp_reference(&g_smp, 0, (double)OPR_SR, 1);
@@ -556,6 +538,57 @@ static void test_engine_sampler_slot_matches_offline(void) {
   le_sampler_free_samples(&g_smp);
 }
 
+/* The filter's older types 1, 3 and 5 play 6 dB quieter while the filter
+ * is on; the others, and any type with the filter off, do not. */
+static void test_sampler_legacy_filter_level(void) {
+  printf("test_sampler_legacy_filter_level\n");
+  float g[7];
+  for (int32_t t = 0; t < 7; ++t) {
+    smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+    smp_set(&g_smp, LE_SMP_FILTER_ON, 1.0f);
+    smp_set(&g_smp, LE_SMP_FILTER_LEGACY_TYPE, (float)t);
+    CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+    g[t] = g_smp.voices[0].gl;
+  }
+  for (int32_t t = 0; t < 7; ++t) {
+    CHECK(g[t] == (t == 1 || t == 3 || t == 5 ? g[0] * 0.5011872f : g[0]));
+  }
+  smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+  smp_set(&g_smp, LE_SMP_FILTER_LEGACY_TYPE, 1.0f);
+  CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+  CHECK(g_smp.voices[0].gl == g[0]);
+}
+
+/* A pitch change during a loop's crossfade: the fade ends where the reader
+ * fading in reaches the fade's last frame, at the new rate, not after the
+ * count of samples the old rate gave. */
+static void test_sampler_crossfade_rate(void) {
+  printf("test_sampler_crossfade_rate\n");
+  float l[1], r[1];
+  smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+  smp_set(&g_smp, LE_SMP_LOOP_ON, 1.0f);
+  smp_set(&g_smp, LE_SMP_LOOP_LENGTH, 0.5f);
+  smp_set(&g_smp, LE_SMP_LOOP_FADE, 0.2f);
+  CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+  const le_smp_voice* v = &g_smp.voices[0];
+  int32_t i = 0;
+  while (v->xfade_left == 0 && i < 2 * SMP_FRAMES) {
+    le_sampler_render(&g_smp, l, r, 1);
+    ++i;
+  }
+  CHECK(v->xfade_left > 300);
+  smp_set(&g_smp, LE_SMP_TRANSPOSE, 12.0f);
+  while (v->xfade_left > 0 && i < 4 * SMP_FRAMES) {
+    le_sampler_render(&g_smp, l, r, 1);
+    ++i;
+  }
+  CHECK(v->ratio == 2.0);
+  const double at = (double)v->rd.pos / 4294967296.0;
+  const double end = (double)v->xfade_end / 4294967296.0;
+  CHECK(at <= end && at >= end - 2.0 * v->ratio);
+  CHECK(v->xfade_ga == 1.0f);
+}
+
 static void run_sampler_tests(void) {
   test_sampler_handover();
   test_sampler_no_samples();
@@ -567,5 +600,7 @@ static void run_sampler_tests(void) {
   test_sampler_steal_waits();
   test_sampler_portamento();
   test_sampler_extremes();
+  test_sampler_legacy_filter_level();
+  test_sampler_crossfade_rate();
   test_engine_sampler_slot_matches_offline();
 }

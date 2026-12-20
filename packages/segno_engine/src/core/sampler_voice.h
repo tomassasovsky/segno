@@ -130,6 +130,7 @@ typedef struct le_smp_voice {
   /* the readers: the main one, and the one a loop's crossfade fades out */
   le_smp_reader rd, tail;
   int32_t xfade_left;
+  int64_t xfade_end; /* where the reader fading in reaches full level */
   float xfade_ga, xfade_gb, xfade_ka, xfade_kb; /* the two readers' gains and steps */
   /* the region: the sustain loop (32.32 frames: where it wraps, by how
    * much, its crossfade), or where the sample stops and its fade */
