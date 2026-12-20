@@ -8684,7 +8684,11 @@ enum le_sampler_param {
   /// 0..127, the selector a note's zones are chosen by (each zone's
   /// selector range), before the sample selector target moves it
   LE_SMP_SAMPLE_SELECTOR(228),
-  LE_SAMPLER_PARAMS(229);
+
+  /// 0 linear, 1 sine: the curve of the zones' key, velocity and selector
+  /// crossfades
+  LE_SMP_LAYER_CROSSFADE(229),
+  LE_SAMPLER_PARAMS(230);
 
   final int value;
   const le_sampler_param(this.value);
@@ -8784,7 +8788,8 @@ enum le_sampler_param {
     223 => LE_SMP_MOD_AUX_ENV,
     227 => LE_SMP_LOOP_MODULATED,
     228 => LE_SMP_SAMPLE_SELECTOR,
-    229 => LE_SAMPLER_PARAMS,
+    229 => LE_SMP_LAYER_CROSSFADE,
+    230 => LE_SAMPLER_PARAMS,
     _ => throw ArgumentError('Unknown value for le_sampler_param: $value'),
   };
 }

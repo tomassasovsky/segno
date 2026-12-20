@@ -70,6 +70,8 @@ final Map<String, Set<String>> _devices = {
       // The older filters' type, which sets the filter's level; a preset's
       // own, not a control.
       'Filter/Slot/Value/SimplerFilter/LegacyType',
+      // The curve of the zones' crossfades; a preset's own, not a control.
+      'Player/MultiSampleMap/LayerCrossfade',
       if (device == 'OriginalSimpler') ..._samplerParts,
     },
   'InstrumentMeld': {

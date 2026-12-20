@@ -248,6 +248,8 @@ final class SamplerSchema extends DeviceSchema {
       const SwitchSpec('Player/LoopModulators/IsModulated'),
       // the selector each zone's selector range is matched against
       const NumberSpec('Player/SampleSelector', 0, 127),
+      // the curve of the zones' crossfades: linear (0) or sine (1)
+      const IndexSpec('Player/MultiSampleMap/LayerCrossfade', 2),
     ],
   );
 

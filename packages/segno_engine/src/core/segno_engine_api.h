@@ -6447,6 +6447,9 @@ typedef enum le_sampler_param {
   /* 0..127, the selector a note's zones are chosen by (each zone's
    * selector range), before the sample selector target moves it */
   LE_SMP_SAMPLE_SELECTOR,
+  /* 0 linear, 1 sine: the curve of the zones' key, velocity and selector
+   * crossfades */
+  LE_SMP_LAYER_CROSSFADE,
   LE_SAMPLER_PARAMS
 } le_sampler_param;
 

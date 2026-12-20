@@ -24,7 +24,7 @@
 
 _Static_assert(LE_SMP_PITCH_ENV == 13 && LE_SMP_FILTER_ON == 28 && LE_SMP_FILTER_ENV == 38 &&
                    LE_SMP_VOLUME == 57 && LE_SMP_AMP_ENV == 65 && LE_SMP_LFO_ON == 82 &&
-                   LE_SMP_VOICES == 168 && LE_SMP_OSC_ON == 180 && LE_SAMPLER_PARAMS == 229 &&
+                   LE_SMP_VOICES == 168 && LE_SMP_OSC_ON == 180 && LE_SAMPLER_PARAMS == 230 &&
                    LE_SAMPLER_ZONE_SETTINGS == 30,
                "the sample player's parameters keep the presets' order");
 
@@ -93,6 +93,7 @@ static smp_def param_def(int32_t p) {
     case LE_SMP_LOOP_FADE: return (smp_def){0.0f, 0.0f, 1.0f, 0};
     case LE_SMP_LOOP_MODULATED: return (smp_def){1.0f, 0.0f, 1.0f, 1};
     case LE_SMP_SAMPLE_SELECTOR: return (smp_def){0.0f, 0.0f, 127.0f, 0};
+    case LE_SMP_LAYER_CROSSFADE: return (smp_def){0.0f, 0.0f, 1.0f, 1};
     case LE_SMP_REVERSE: return (smp_def){0.0f, 0.0f, 1.0f, 1};
     case LE_SMP_SNAP: return (smp_def){0.0f, 0.0f, 1.0f, 1};
     case LE_SMP_INTERPOLATION: return (smp_def){1.0f, 0.0f, 3.0f, 1};
@@ -1427,28 +1428,32 @@ static void zone_gains(const le_smp_zone* z, float* l, float* r) {
 }
 
 /* One range's crossfade: rising across lo .. fade_lo, falling across
- * fade_hi .. hi, and 1 outside the range (Zone Shift can choose a zone for
- * a key outside its own range). */
-static float range_fade(float x, float lo, float hi, float fade_lo, float fade_hi) {
+ * fade_hi .. hi, on a straight line or (sine) a quarter sine of it, and 1
+ * outside the range (Zone Shift can choose a zone for a key outside its own
+ * range). */
+static float range_fade(float x, float lo, float hi, float fade_lo, float fade_hi, int sine) {
+  float f;
   if (x >= lo && x <= fade_lo && fade_lo - lo > 0.0f) {
-    return ((x - lo) + 1.0f) / ((fade_lo - lo) + 1.0f);
+    f = ((x - lo) + 1.0f) / ((fade_lo - lo) + 1.0f);
+  } else if (x >= fade_hi && x <= hi && hi - fade_hi > 0.0f) {
+    f = ((hi - x) + 1.0f) / ((hi - fade_hi) + 1.0f);
+  } else {
+    return 1.0f;
   }
-  if (x >= fade_hi && x <= hi && hi - fade_hi > 0.0f) {
-    return ((hi - x) + 1.0f) / ((hi - fade_hi) + 1.0f);
-  }
-  return 1.0f;
+  return sine ? (float)sin((double)f * 1.5707963267948966) : f;
 }
 
-/* The zone's key, velocity and selector crossfade for a note. TODO: the
- * zone set's sine crossfade mode is not read. */
-static float zone_fade(const le_smp_zone* z, int32_t key, int32_t vel, int32_t sel) {
+/* The zone's key, velocity and selector crossfade for a note. */
+static float zone_fade(const le_sampler* d, const le_smp_zone* z, int32_t key, int32_t vel,
+                       int32_t sel) {
   const float* s = z->z;
+  const int sine = vi(d, LE_SMP_LAYER_CROSSFADE) == 1;
   return range_fade((float)key, s[LE_SMP_ZONE_KEY_MIN], s[LE_SMP_ZONE_KEY_MAX],
-                    s[LE_SMP_ZONE_KEY_FADE_MIN], s[LE_SMP_ZONE_KEY_FADE_MAX]) *
+                    s[LE_SMP_ZONE_KEY_FADE_MIN], s[LE_SMP_ZONE_KEY_FADE_MAX], sine) *
          range_fade((float)vel, s[LE_SMP_ZONE_VEL_MIN], s[LE_SMP_ZONE_VEL_MAX],
-                    s[LE_SMP_ZONE_VEL_FADE_MIN], s[LE_SMP_ZONE_VEL_FADE_MAX]) *
+                    s[LE_SMP_ZONE_VEL_FADE_MIN], s[LE_SMP_ZONE_VEL_FADE_MAX], sine) *
          range_fade((float)sel, s[LE_SMP_ZONE_SEL_MIN], s[LE_SMP_ZONE_SEL_MAX],
-                    s[LE_SMP_ZONE_SEL_FADE_MIN], s[LE_SMP_ZONE_SEL_FADE_MAX]);
+                    s[LE_SMP_ZONE_SEL_FADE_MIN], s[LE_SMP_ZONE_SEL_FADE_MAX], sine);
 }
 
 /* ---- voices ---- */
@@ -1752,7 +1757,7 @@ static void start_note(le_sampler* d, uint32_t origin, int32_t note, int32_t vel
       if (v == NULL) break;
       start_voice(d, v, z, origin, note, (float)velocity, serial,
                   sides == 1 ? SIDE_BOTH : s == 0 ? SIDE_LEFT : SIDE_RIGHT, pan_rnd, glide, from,
-                  zone_fade(z, note, velocity, chooser), at);
+                  zone_fade(d, z, note, velocity, chooser), at);
     }
   }
 }

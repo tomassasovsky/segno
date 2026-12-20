@@ -35,7 +35,7 @@ void main() {
         'StringStudio': 107,
         'Collision': 139,
         'InstrumentVector': 776,
-        'OriginalSimpler': 229,
+        'OriginalSimpler': 230,
       },
     );
     for (final schema in schemas) {

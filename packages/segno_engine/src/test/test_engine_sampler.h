@@ -1075,7 +1075,8 @@ static void test_sampler_selector(void) {
 }
 
 /* Zone Shift moves the key zones are chosen by; their key crossfades keep
- * the note's own key, and a key outside a zone's range takes it whole. */
+ * the note's own key, and a key outside a zone's range takes it whole. The
+ * crossfades run on a line or a quarter sine. */
 static void test_sampler_zone_shift(void) {
   printf("test_sampler_zone_shift\n");
   le_sampler* d = &g_smp;
@@ -1113,6 +1114,10 @@ static void test_sampler_zone_shift(void) {
   CHECK(le_sampler_note_on(d, 2, 48, 100, 0) == 0);
   CHECK(smp_voice_of(2)->zone->z[LE_SMP_ZONE_ROOT_KEY] == 60.0f);
   CHECK(fabsf(smp_voice_of(2)->zone_xf - 1.0f / 13.0f) < 1e-6f);
+  /* the sine crossfade: a quarter sine over the same line */
+  smp_set(d, LE_SMP_LAYER_CROSSFADE, 1.0f);
+  CHECK(le_sampler_note_on(d, 3, 50, 100, 0) == 0);
+  CHECK(fabsf(smp_voice_of(3)->zone_xf - (float)sin(1.5707963267948966 * 3.0 / 13.0)) < 1e-6f);
   le_sampler_free_samples(d);
 }
 
