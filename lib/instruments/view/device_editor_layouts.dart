@@ -20,6 +20,7 @@ DeviceEditorLayout? deviceEditorLayoutOf(String device) => switch (device) {
   'StringStudio' => tensionEditorLayout,
   'Collision' => collisionEditorLayout,
   'InstrumentVector' => wavetableEditorLayout,
-  'OriginalSimpler' || 'MultiSampler' => simplerEditorLayout,
+  'OriginalSimpler' => simplerEditorLayout,
+  'MultiSampler' => samplerEditorLayout,
   _ => null,
 };

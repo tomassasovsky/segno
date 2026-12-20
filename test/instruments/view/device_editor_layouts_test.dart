@@ -3,17 +3,25 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:segno/instruments/view/device_editor_layout.dart';
 import 'package:segno/instruments/view/device_editor_layouts.dart';
+import 'package:segno/instruments/view/simpler_editor_layout.dart';
 import 'package:segno/l10n/gen/app_localizations_en.dart';
 import 'package:segno/l10n/gen/app_localizations_es.dart';
 
 import '../helpers/instruments_rig.dart';
 
-/// A sample player's LFO 2 and LFO 3 and its modulation sources'
-/// connections.
-final Set<String> _modulation = {
+/// Sampler's parts played and not yet shown: LFO 2 and LFO 3, the
+/// oscillator, the shaper and the auxiliary envelope, and (in Simpler,
+/// which has no modulation tab) every modulation connection.
+Set<String> _modulation({required bool connections}) => {
   for (final spec in SamplerSchema(samplerDevices.first).parameters)
-    if (spec.name.startsWith('AuxLfos.') ||
-        samplerModSources.any((source) => spec.name.startsWith('$source/')))
+    if (connections && spec.name.contains('ModConnections.') ||
+        !spec.name.contains('/ModDst/') &&
+            [
+              'AuxLfos.',
+              'Player/SubOsc/',
+              'Shaper/',
+              'AuxEnv/',
+            ].any(spec.name.startsWith))
       spec.name,
 };
 
@@ -61,9 +69,7 @@ final Map<String, Set<String>> _devices = {
       // The older filters' type, which sets the filter's level; a preset's
       // own, not a control.
       'Filter/Slot/Value/SimplerFilter/LegacyType',
-      // LFO 2, LFO 3 and the modulation connections, played and not yet
-      // shown.
-      ..._modulation,
+      ..._modulation(connections: device == 'OriginalSimpler'),
     },
   'InstrumentMeld': {
     'MeldVoice_EngineA_Oscillator_UseScale',
@@ -83,6 +89,24 @@ List<EditorRow> _rowsOf(EditorTab tab) => [
 ];
 
 void main() {
+  test("Sampler's modulation in use shows each connection's target before "
+      'its amount', () {
+    final matrix = samplerEditorLayout.tabs.last.matrix!;
+    final rows = matrix.where('', (p) => p == 'KeyDst/ModConnections.1/Amount');
+    expect(rows.single.label, 'key');
+    expect(
+      [for (final c in rows.single.controls) (c.parameter, c.kind, c.column)],
+      [
+        ('KeyDst/ModConnections.1/Connection', EditorControlKind.picker, 0),
+        ('KeyDst/ModConnections.1/Amount', EditorControlKind.slider, 1),
+      ],
+    );
+    expect(
+      rows.single.controls.first.options(AppLocalizationsEn()),
+      hasLength(32),
+    );
+  });
+
   late InstrumentsRig rig;
 
   setUp(() async {

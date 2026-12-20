@@ -510,12 +510,86 @@ final _voice = EditorTab('voice', [
   ),
 ]);
 
-/// Simpler's editor, and Sampler's for the settings the two share. The
-/// sample comes with the preset and is not chosen here. Snap (the markers
-/// moved to the sample's transients), the reading quality, the rate the
-/// modulation is worked out at and whether the envelope time scale moves
-/// the attack are kept as stored and not shown: this build plays them one
-/// way.
+/// Where each modulation source keeps its two connections, by the row
+/// that names it.
+const Map<String, String> _modSources = {
+  'lfo2': 'AuxLfos.0/Slot/Value/SimplerAuxLfo/ModDst',
+  'lfo3': 'AuxLfos.1/Slot/Value/SimplerAuxLfo/ModDst',
+  'auxEnv': 'AuxEnv/Slot/Value/SimplerAuxEnvelope/ModDst',
+  'key': 'KeyDst',
+  'velocity': 'VelDst',
+  'releaseVelocity': 'RelVelDst',
+  'pressure': 'MidiCtrl.0',
+  'pitchBend': 'MidiCtrl.1',
+  'modWheel': 'MidiCtrl.2',
+  'cc4': 'MidiCtrl.3',
+  'cc74': 'MidiCtrl.4',
+  'noteBend': 'MidiCtrl.5',
+};
+
+/// What a connection drives, by the index it stores.
+const List<String> _modTargets = [
+  'off',
+  'sampleSelector',
+  'sampleOffset',
+  'loopStart',
+  'loopLength',
+  'releaseLoop',
+  'pitch',
+  'pitchSample',
+  'pitchOsc',
+  'pitchEnvelope',
+  'oscVolume',
+  'shaperAmount',
+  'filterFrequency',
+  'filterQ',
+  'filterResonance',
+  'filterMorph',
+  'filterDrive',
+  'filterEnvelope',
+  'volume',
+  'pan',
+  'times',
+  'lfo1Rate',
+  'lfo1Volume',
+  'lfo1Pan',
+  'lfo1Filter',
+  'lfo1Pitch',
+  'lfo2Rate',
+  'lfo2AmountA',
+  'lfo2AmountB',
+  'lfo3Rate',
+  'lfo3AmountA',
+  'lfo3AmountB',
+];
+
+/// [source]'s two connections: each the target it drives, then by how
+/// much.
+List<EditorRow> _connectionRows(String source) => [
+  EditorRow(source, [
+    for (var i = 0; i < 2; i++) ...[
+      editorPicker(
+        '${_modSources[source]}/ModConnections.$i/Connection',
+        'target${i + 1}',
+        i * 2,
+        options: namedOptions(_modTargets),
+      ),
+      editorSlider(
+        '${_modSources[source]}/ModConnections.$i/Amount',
+        'amount${i + 1}',
+        i * 2 + 1,
+        EditorUnit.signedPercentPoints,
+        fromMiddle: true,
+      ),
+    ],
+  ]),
+];
+
+/// Simpler's editor. The sample comes with the preset and is not chosen
+/// here. Snap (the markers moved to the sample's transients), the reading
+/// quality, the rate the modulation is worked out at and whether the
+/// envelope time scale moves the attack are kept as stored and not shown:
+/// this build plays them one way.
 final DeviceEditorLayout simplerEditorLayout = DeviceEditorLayout([
   _sample,
   _volume,
@@ -523,4 +597,19 @@ final DeviceEditorLayout simplerEditorLayout = DeviceEditorLayout([
   _pitch,
   _lfoTab,
   _voice,
+]);
+
+/// Sampler's editor: Simpler's, and the modulation connections of Sampler's
+/// sources.
+final DeviceEditorLayout samplerEditorLayout = DeviceEditorLayout([
+  ...simplerEditorLayout.tabs,
+  EditorTab.modulation(
+    EditorMatrix(
+      sources: _modSources.keys.toList(),
+      // They move only for what this build does not read: the release
+      // velocity, CC 4, CC 74 and the note's own pitch bend.
+      unoffered: const {'releaseVelocity', 'cc4', 'cc74', 'noteBend'},
+      rowsOf: (_, source) => _connectionRows(source),
+    ),
+  ),
 ]);
