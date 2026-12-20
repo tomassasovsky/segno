@@ -429,15 +429,12 @@ class ControlCubit({
     }
     _refreshRig();
     _unfollowSessions = _sessions.follow(
-      loadedBindings: (encoded) =>
-          applySessionBindings(PedalBindingSet.decode(encoded)),
+      loaded: _onSessionLoaded,
       release: releaseAllMomentary,
     );
-    _sessions.setBindingsInForce(state.bindings.encode());
   }
 
-  // Stops following a loaded session's bindings and the release of held
-  // momentaries.
+  // Stops following the session loads and the release of held momentaries.
   late final void Function() _unfollowSessions;
 
   final MidiDeviceRepository? _midiDevices = midiDevices;
@@ -4322,56 +4319,41 @@ class ControlCubit({
   // ---------------------------------------------------------------------------
 
   // The remap is READ off `state` (`state.bindings` / `.globalBindings` /
-  // `.sessionBindings` / `.stompFor`) — the cubit exposes only the writers
+  // `.stompFor`) — the cubit exposes only the writers
   // below. No pass-through getters: a cubit's public surface is its commands,
   // and the state object is already the read surface every widget watches.
 
-  /// Replaces the global remap and persists it (the assignment screen's edit
-  /// path).
+  /// Replaces the console's remap, the only one, and persists it (the
+  /// assignment screen's edit path).
   ///
   /// Releases every held momentary FIRST: the binding the foot is holding may
   /// not survive the edit, and a target left enabled with no binding to
   /// release it is exactly the wedge (B1) the release-all rule exists to
   /// prevent.
   ///
-  /// With [promote], the session's remap is dropped first, so [next] is the
-  /// set in force: the FX page's editor rule.
-  ///
   /// Throws [FxReachOverBudget], saving nothing, when the effects [next]
   /// could switch on would not fit the effects budget (#1723).
-  Future<void> setGlobalBindings(
-    PedalBindingSet next, {
-    bool promote = false,
-  }) => _serializeReach(() async {
-    if (isClosed) return;
-    final session = promote ? PedalBindingSet.empty : state.sessionBindings;
-    if (next == state.globalBindings && session == state.sessionBindings) {
-      return;
-    }
-    _admitReach(state.copyWith(globalBindings: next, sessionBindings: session));
-    // One emit for both sets: the old globals never come in force between
-    // them, so the effects budget never weighs that in-between set.
-    final saves = next != state.globalBindings;
-    if (session != state.sessionBindings) _customLastActions.clear();
-    _invalidateGestures();
-    emit(state.copyWith(globalBindings: next, sessionBindings: session));
-    if (!saves) return;
-    await _settings.savePedalBindings(next.encode());
-  });
+  Future<void> setGlobalBindings(PedalBindingSet next) =>
+      _serializeReach(() async {
+        if (isClosed || next == state.globalBindings) return;
+        _admitReach(state.copyWith(globalBindings: next));
+        _invalidateGestures();
+        emit(state.copyWith(globalBindings: next));
+        await _settings.savePedalBindings(next.encode());
+      });
 
   /// Removes every MIDI and pedal assignment to the effects [slotIds] and the
   /// racks [rackIds] of the chain at [address] (the ones `fxAssignmentsTo`
   /// counts) and saves each
-  /// store that changed: the session and global pedal bindings, the external
-  /// pedal setup and the MIDI mappings.
+  /// store that changed: the console's pedal bindings, the external pedal
+  /// setup and the MIDI mappings.
   ///
   /// What re-adding a rack promises when the player confirms it: the old
   /// rack's effects are gone, so their assignments go with them. Each store
   /// is cleaned from its own latest value at its own write, so a change
   /// queued meanwhile is kept, and every store is cleaned even when an
   /// earlier one fails to save. Returns whether all of them saved; a failure
-  /// is reported, never thrown. The session set is saved with the session,
-  /// like any other session edit.
+  /// is reported, never thrown.
   // ignore: prefer_void_public_cubit_methods
   Future<bool> removeFxAssignments(
     FxAddress address,
@@ -4390,8 +4372,6 @@ class ControlCubit({
       }
     }
 
-    final session = state.sessionBindings.withoutTargets(names);
-    if (session != state.sessionBindings) applySessionBindings(session);
     await attempt(
       () => setGlobalBindings(state.globalBindings.withoutTargets(names)),
     );
@@ -4457,14 +4437,14 @@ class ControlCubit({
     unawaited(_settings.saveFxStopChangeNoticeShown());
   }
 
-  /// Applies the remap carried by a loaded session (or clears it when the
-  /// bundle has none). Called from the session apply seam; releases held
-  /// momentaries on the same rule as [setGlobalBindings].
-  void applySessionBindings(PedalBindingSet next) {
-    _invalidateGestures();
+  /// What a session load ends: the gestures in flight, every held
+  /// momentary, and the last Custom actions. Called from the session load
+  /// seam ([SessionControls.sessionLoaded]); the pedal map stays the
+  /// console's (SEG-197).
+  void _onSessionLoaded() {
+    // Forgotten first: the projection the invalidation pushes reads them.
     _customLastActions.clear();
-    if (next == state.sessionBindings) return;
-    emit(state.copyWith(sessionBindings: next));
+    _invalidateGestures();
   }
 
   void _invalidateGestures() {
@@ -4495,9 +4475,9 @@ class ControlCubit({
   /// enforcement point (B1).
   ///
   /// Every path that can strand a press without its release funnels here:
-  /// mode exit ([setMode]), a binding-set change ([setGlobalBindings] /
-  /// [applySessionBindings], which covers the assignment screen's live edits
-  /// AND a session load), and pedal disconnect ([_onLinkStatus]). A physical
+  /// mode exit ([setMode]), a binding-set change ([setGlobalBindings], the
+  /// assignment screen's live edits), a session load ([_onSessionLoaded]),
+  /// and pedal disconnect ([_onLinkStatus]). A physical
   /// release goes through [_releaseBinding] instead, which restores just that
   /// one — but both write the captured state, so no target can be left
   /// enabled by a press whose release never arrived.
@@ -5156,19 +5136,13 @@ class ControlCubit({
     final external = state.pedalSetup.external;
     final reachChanged =
         !identical(state.globalBindings, this.state.globalBindings) ||
-        !identical(state.sessionBindings, this.state.sessionBindings) ||
         !identical(state.midiMappings, this.state.midiMappings) ||
         // A press's logical state is in the setup too, and reaches nothing.
         !identical(external, this.state.pedalSetup.external) &&
             !external.sameConfigurationAs(this.state.pedalSetup.external);
-    final bindingsChanged =
-        !identical(state.globalBindings, this.state.globalBindings) ||
-        !identical(state.sessionBindings, this.state.sessionBindings);
     super.emit(state);
     // A changed or removed assignment ends what it was holding.
     _letGoInstruments((hold) => !_stillAssigned(hold));
-    // A session save captures the bindings in force as they are now.
-    if (bindingsChanged) _sessions.setBindingsInForce(state.bindings.encode());
     // What the controls can turn on is what the effects budget reserves room
     // for (#1723), so the repository hears every change to it.
     if (reachChanged) _looper.setFxReach(fxReachOf(state));

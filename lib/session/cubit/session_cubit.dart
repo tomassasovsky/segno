@@ -56,20 +56,17 @@ class SessionCubit({
   /// Creates a [SessionCubit] backed by [_repository], [_looper], and
   /// [_performance].
   ///
-  /// [_controls] crosses the session's pedal remap (part 6b) as an opaque
-  /// string: the bindings in force are read fresh at each save, and a load
-  /// hands its own back. Through it this cubit also releases any held
-  /// momentary BEFORE a load applies its rig (see [open] for why the two
-  /// halves sit on opposite sides of the apply), and follows the session
-  /// commands a control can be assigned. It is shared through the session
-  /// repository rather than a `ControlCubit` dependency for the usual
-  /// reason: a cubit never calls a cubit, and the binding model belongs to
-  /// the control layer. A load's bindings and a release are direct calls
-  /// into the controls: they have applied a load's bindings before this
-  /// cubit says it loaded, and a throw there reaches this cubit, which rolls
-  /// back or fails the boot on it. The commands arrive as a synchronous
-  /// stream, each run on its own. With no bindings in force set there, a
-  /// save has no session remap (the global set applies, A12).
+  /// Through [_controls] this cubit releases any held momentary BEFORE a
+  /// load applies its rig, tells the controls AFTER it that a session was
+  /// loaded (see [open] for why the two halves sit on opposite sides of the
+  /// apply), and follows the session commands a control can be assigned. It
+  /// is shared through the session repository rather than a `ControlCubit`
+  /// dependency for the usual reason: a cubit never calls a cubit. A load
+  /// signal and a release are direct calls into the controls: they have
+  /// settled a load before this cubit says it loaded, and a throw there
+  /// reaches this cubit, which rolls back or fails the boot on it. The
+  /// commands arrive as a synchronous stream, each run on its own. A session
+  /// carries no pedal map: the console's is the only one (SEG-197).
   ///
   /// [_renameTracks] writes a loop template's track names (#1513), which are
   /// global settings outside the session; it defaults to a no-op.
@@ -92,7 +89,6 @@ class SessionCubit({
 
   /// What a refusal names a session apply by.
   static const String applyPurpose = 'opening a session';
-  String? _pendingLoadedBindings;
   SessionId? _pendingLoadedId;
   String? _pendingLoadedName;
   List<SessionSummary>? _pendingLoadedSessions;
@@ -310,7 +306,6 @@ class SessionCubit({
     return _repository.fingerprint(
       settings: captured.settings,
       chains: captured.chains,
-      pedalBindings: _controls.bindingsInForce,
     );
   }
 
@@ -474,17 +469,14 @@ class SessionCubit({
       throw StateError('session changed before save');
     }
     final captured = await _captureSettings.capture(stillOwned: stillOwned);
-    final pedalBindings = _controls.bindingsInForce;
     final fingerprint = _repository.fingerprint(
       settings: captured.settings,
       chains: captured.chains,
-      pedalBindings: pedalBindings,
     );
     await _repository.save(
       directory,
       chains: captured.chains,
       settings: captured.settings,
-      pedalBindings: pedalBindings,
       name: name,
       captureStillValid: stillOwned,
     );
@@ -540,7 +532,6 @@ class SessionCubit({
             defaultMs: bundle.session.defaultFadeDurationMs,
             overrides: bundle.session.trackFadeDurationOverrides,
           ),
-          pedalBindings: bundle.session.pedalBindings,
           backing: (
             backing: bundle.session.backing,
             clickPan: bundle.session.clickPan,
@@ -625,7 +616,6 @@ class SessionCubit({
         final live = _repository.liveSession(
           settings: captured.settings,
           chains: captured.chains,
-          pedalBindings: _controls.bindingsInForce,
         );
         final name = await _repository.nextAutomaticName(automaticNamePrefix);
         final id = reserved = await _repository.newSessionId();
@@ -637,7 +627,6 @@ class SessionCubit({
             defaultMs: live.defaultFadeDurationMs,
             overrides: live.trackFadeDurationOverrides,
           ),
-          pedalBindings: live.pedalBindings,
         );
         applied = true;
         var namesSaved = true;
@@ -720,7 +709,6 @@ class SessionCubit({
     required String name,
     required SessionRig rig,
     required FadeDurations fade,
-    required String pedalBindings,
     ({SessionBacking backing, double clickPan})? backing,
     SessionInstruments? instruments,
     String? path,
@@ -794,9 +782,8 @@ class SessionCubit({
           }
           throw StateError('audio device changed before session load');
         }
-        // The remap is control-surface configuration outside the rig.
-        // applies, so it leaves through its own seam rather than
-        // `SessionRig`. Its halves sit on opposite sides of the apply.
+        // The controls hear a load through their own seam rather than
+        // `SessionRig`, in two halves on opposite sides of the apply.
         //
         // Release first: a held momentary's state belongs on the outgoing
         // rig. After apply it would instead stamp the old values onto
@@ -888,14 +875,13 @@ class SessionCubit({
             : await _commitConversion(path, conversion);
         _pendingLoadedId = id;
         _pendingLoadedName = name;
-        _pendingLoadedBindings = pedalBindings;
         _pendingLoadedSessions = sessions;
         _pendingLoadedFade = fade;
         _pendingLoadedBacking = backing;
         _pendingConversion = notice;
         _pendingUnavailable = unavailable;
         // The live rig is the new session, even if boot keys fail later.
-        // Do not publish loaded or enable its bindings until persistence
+        // Do not publish loaded or tell the controls until persistence
         // and readback of the full image have finished.
         if (!isClosed) {
           emit(
@@ -910,12 +896,11 @@ class SessionCubit({
         await _fxPersistence.persistLoadedSession(_settings);
         await _captureSettings.installFade(fade);
         await _installBacking(backing);
-        _controls.loadBindings(pedalBindings);
+        _controls.sessionLoaded();
         _fxPersistence.completeSessionBoot();
         _looper.clearSessionBootStartBlock();
         _pendingLoadedId = null;
         _pendingLoadedName = null;
-        _pendingLoadedBindings = null;
         _pendingLoadedSessions = null;
         _pendingLoadedFade = null;
         _pendingLoadedBacking = null;
@@ -995,7 +980,7 @@ class SessionCubit({
     );
   }
 
-  /// Retries the stopped loaded rig's exact retained boot image and bindings.
+  /// Retries the stopped loaded rig's exact retained boot image.
   ///
   /// Takes no `sessionApply` guard: it re-persists settings for a rig that is
   /// already applied and stopped, and never re-applies audio to the engine.
@@ -1003,7 +988,6 @@ class SessionCubit({
     () => _captureSettings.runExclusive(() async {
       final id = _pendingLoadedId;
       final name = _pendingLoadedName;
-      final bindings = _pendingLoadedBindings;
       final sessions = _pendingLoadedSessions;
       final fade = _pendingLoadedFade;
       final backing = _pendingLoadedBacking;
@@ -1011,7 +995,6 @@ class SessionCubit({
       final unavailable = _pendingUnavailable;
       if (id == null ||
           name == null ||
-          bindings == null ||
           sessions == null ||
           fade == null ||
           !_fxPersistence.sessionBootRecoveryRequired) {
@@ -1021,12 +1004,11 @@ class SessionCubit({
         await _fxPersistence.retrySessionBoot();
         await _captureSettings.installFade(fade);
         await _installBacking(backing);
-        _controls.loadBindings(bindings);
+        _controls.sessionLoaded();
         _fxPersistence.completeSessionBoot();
         _looper.clearSessionBootStartBlock();
         _pendingLoadedId = null;
         _pendingLoadedName = null;
-        _pendingLoadedBindings = null;
         _pendingLoadedSessions = null;
         _pendingLoadedFade = null;
         _pendingLoadedBacking = null;

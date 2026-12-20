@@ -528,12 +528,17 @@ Sources:
    Complete appliance backup separately reviews sessions, recordings, backing,
    presets and settings; Restore and restart explicitly replaces appliance data.
 9. Recall restores musical setup: audio/layers/history, timing, FX, routes,
-   input pair/trim, mix/performing state, instruments, pedal colors/actions,
-   expression ranges, musical MIDI assignments and prepared backing. It preserves
-   current physical interface/format/latency, input/output aliases, CTRL hardware
+   input pair/trim, mix/performing state, instruments, expression ranges,
+   musical MIDI assignments and prepared backing. It preserves current physical
+   interface/format/latency, input/output aliases, CTRL hardware
    type/calibration, real connections, global MIDI enable/sync settings, catalogues,
-   performance recordings and appliance preferences. No held contacts or running
-   gestures are restored. Files retain stable identities across copies/references.
+   performance recordings and appliance preferences. The pedal setup belongs to
+   the console, not the session (SEG-197): a session carries no pedal map, so
+   opening one keeps the console's FX pedal assignments, Custom actions and
+   colours. A session saved with its own FX pedal map still opens; that map is
+   not applied. No held contacts or running gestures are restored: a load ends
+   every gesture in flight and forgets the last Custom action each pedal ran.
+   Files retain stable identities across copies/references.
 10. Recovery opens from the pending Library transaction. Missing/damaged recorded
     audio identifies track/layer and accepts only exact original/intact backup
     identity/integrity/format/duration, including Undo/Redo dependencies. Same name

@@ -219,6 +219,7 @@ void main() {
     late PedalRepository pedal;
     late PerformanceRepository performance;
     late ControlCubit cubit;
+    late SessionControls sessions;
     late RecordingLog recordedLog;
     late bool takeIsLocked;
     late Directory tempDir;
@@ -443,8 +444,9 @@ void main() {
       when(() => looper.state).thenReturn(_stateWith(_emptyTracks()));
       final ownedFade = testFadeSettings();
       recordedLog = RecordingLog();
+      sessions = SessionControls();
       cubit = ControlCubit(
-        sessions: SessionControls(),
+        sessions: sessions,
         log: recordedLog.sink,
         fxPersistence: FxChainPersistence(looper: looper),
         looper: looper,
@@ -898,11 +900,6 @@ void main() {
             PedalBinding(key: track2, target: chain.canonicalString()),
           ]),
         );
-        cubit.applySessionBindings(
-          PedalBindingSet([
-            PedalBinding(key: track1, target: slot.canonicalString()),
-          ]),
-        );
         await cubit.setPedalSetup(
           cubit.state.pedalSetup.copyWith(
             external: ExternalPedalSetup(
@@ -941,7 +938,7 @@ void main() {
         );
         cubit.endMidiEdit(owner);
         expect(saved.saved, isTrue);
-        expect(fxAssignmentsTo(cubit.state, address, {'gone'}), 4);
+        expect(fxAssignmentsTo(cubit.state, address, {'gone'}), 3);
       }
 
       void expectExternalAndMidiCleaned() {
@@ -965,7 +962,6 @@ void main() {
           cubit.state.globalBindings.bindings.single.decodeTarget(),
           chain,
         );
-        expect(cubit.state.sessionBindings.isEmpty, isTrue);
         expectExternalAndMidiCleaned();
         // Saved, not only shown.
         expect(
@@ -2818,6 +2814,56 @@ void main() {
           expect(transport.lastFrame?.isLit(PedalButton.stop), isFalse);
         },
       );
+
+      test('a session load cancels a gesture in flight and forgets the last '
+          'Custom action (SEG-197)', () async {
+        await assign(
+          PedalButton.track1,
+          const ControlGesturePair(
+            press: TrackOperationAction(
+              operation: TrackOperation.mute,
+              scope: FixedTrackScope(0),
+            ),
+            hold: TrackOperationAction(
+              operation: TrackOperation.mute,
+              scope: FixedTrackScope(1),
+            ),
+          ),
+        );
+        final bindings = cubit.state.bindings;
+        // The Hold fires and is the last action: the LED follows track 2.
+        transport.press(PedalButton.track1, down: true);
+        await pumpEventQueue();
+        await Future<void>.delayed(const Duration(milliseconds: 850));
+        setEngine(_tracksWith(const [Track(channel: 1, muted: true)]));
+        await pumpEventQueue();
+        transport.press(PedalButton.track1, down: false);
+        await pumpEventQueue();
+        expect(transport.lastFrame?.trackLeds[0], PedalTrackLed.blue);
+
+        // A load forgets it: the LED reads the Press's track again.
+        sessions.sessionLoaded();
+        await pumpEventQueue();
+        expect(transport.lastFrame?.trackLeds[0], PedalTrackLed.off);
+
+        // A press in flight when a session loads fires neither its Hold nor
+        // its Press.
+        clearInteractions(looper);
+        transport.press(PedalButton.track1, down: true);
+        await pumpEventQueue();
+        sessions.sessionLoaded();
+        await Future<void>.delayed(const Duration(milliseconds: 850));
+        transport.press(PedalButton.track1, down: false);
+        await pumpEventQueue();
+        verifyNever(
+          () => looper.setMute(
+            muted: any(named: 'muted'),
+            channel: any(named: 'channel'),
+          ),
+        );
+        // The pedal map is the console's, as before (SEG-197).
+        expect(cubit.state.bindings, bindings);
+      });
 
       test('Hold LED follows fired function, not unrelated Press', () async {
         await assign(
@@ -5610,10 +5656,10 @@ void main() {
           expect(chainEnabled, isEmpty);
         });
 
-        test('equal session binding recall retires a pending hold', () async {
+        test('a session load retires a pending hold', () async {
           await assign();
           await press(PedalButton.track1);
-          cubit.applySessionBindings(PedalBindingSet.empty);
+          sessions.sessionLoaded();
           await Future<void>.delayed(const Duration(milliseconds: 850));
           await release(PedalButton.track1);
           expect(chainEnabled, isEmpty);
@@ -5627,7 +5673,7 @@ void main() {
             await assign();
             await press(PedalButton.track1);
             session =
-                1; // applySession begins before applySessionBindings is called
+                1; // applySession begins before the session says it loaded
             await Future<void>.delayed(const Duration(milliseconds: 850));
             await release(PedalButton.track1);
             expect(chainEnabled, isEmpty);
@@ -6262,11 +6308,11 @@ void main() {
             expect(chainEnabled[3], isFalse);
           });
 
-          test('a session load replacing the binding set', () async {
-            cubit.applySessionBindings(
-              PedalBindingSet([bind(PedalButton.stop)]),
-            );
+          test('a session load', () async {
+            sessions.sessionLoaded();
             expect(chainEnabled[3], isFalse);
+            // The console's map stays in force (SEG-197).
+            expect(cubit.state.bindings.isEmpty, isFalse);
           });
 
           test('a live edit from the assignment screen', () async {
@@ -6424,46 +6470,6 @@ void main() {
             ),
             isNull,
           );
-        });
-      });
-
-      group('merge rule (A12)', () {
-        test(
-          'a session with bindings overrides the globals WHOLESALE',
-          () async {
-            await cubit.setGlobalBindings(
-              PedalBindingSet([
-                bind(PedalButton.recPlay),
-                bind(PedalButton.stop),
-              ]),
-            );
-            cubit.applySessionBindings(
-              PedalBindingSet([bind(PedalButton.undo)]),
-            );
-
-            // The session's own button acts...
-            await stomp(PedalButton.undo);
-            expect(chainEnabled[3], isFalse);
-
-            // ...and a global-only button is back to its contextual default.
-            chainEnabled.clear();
-            await stomp(PedalButton.recPlay);
-            expect(
-              chainEnabled,
-              isEmpty,
-              reason: 'recPlay is inert in FX (A4)',
-            );
-          },
-        );
-
-        test('a session with NO bindings falls back to the globals', () async {
-          await cubit.setGlobalBindings(
-            PedalBindingSet([bind(PedalButton.recPlay)]),
-          );
-          cubit.applySessionBindings(PedalBindingSet.empty);
-
-          await stomp(PedalButton.recPlay);
-          expect(chainEnabled[3], isFalse);
         });
       });
 

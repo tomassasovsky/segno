@@ -32,7 +32,7 @@
     "sessionLoadedConvertedUnsaved": "Sesión convertida por ahora",
     "sessionConvertedKept": "El original se conservó junto a ella.",
     "sessionConvertedNotWritten": "No se pudo guardar convertida; el original no cambió.",
-    "sessionConvertedMasterMoved": "Sus efectos Master, y los pedales asignados a ellos, ahora actúan en Todas las pistas.",
+    "sessionConvertedMasterMoved": "Sus efectos Master ahora actúan en Todas las pistas.",
     "sessionConvertedMonitorLowered": "Una entrada en vivo por encima del 100% se bajó al 100%.",
     "sessionConvertedTempoFromLoop": "No guardaba tempo, así que su tempo se tomó de la duración del loop.",
     "sessionSave": "Guardar",

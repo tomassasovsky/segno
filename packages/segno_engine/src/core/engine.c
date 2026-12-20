@@ -541,7 +541,7 @@ static int le_engine_reset_material(le_engine* engine,
   store_i32(&engine->a_rec_master_len, 0);
   engine->retime_len = 0;
   engine->retime_frac = 0.0;
-  store_i32(&engine->a_retime_len, 0);
+  store_i32(&engine->a_dormant_len, 0);
   for (int t = 0; t < LE_MAX_TRACKS; ++t) {
     le_track* tr = &engine->tracks[t];
     /* Track transport: one lane active by default, empty, one base loop. */
@@ -579,6 +579,8 @@ static int le_engine_reset_material(le_engine* engine,
     tr->log_play_len = 0;
     tr->span_clock = 0;
     store_i32(&tr->a_span_clock, 0);
+    store_i32(&tr->a_back_lap, 0);
+    store_i32(&engine->a_bounce_lap[t], 0);
     store_i32(&tr->a_undo_depth, 0);
     store_i32(&tr->a_clear_restore, 0);
     store_i32(&tr->a_redo_depth, 0);
@@ -788,7 +790,7 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
     atomic_store_explicit(&tr->a_clear_generation, 0, memory_order_relaxed);
     atomic_store_explicit(&tr->a_clear_fade_amount, 0, memory_order_relaxed);
     atomic_store_explicit(&tr->a_clear_len, 0, memory_order_relaxed);
-    atomic_store_explicit(&tr->a_clear_master_len, 0, memory_order_relaxed);
+    atomic_store_explicit(&tr->a_clear_span, 0, memory_order_relaxed);
     tr->cancel_pending = 0;
     tr->length_pending = 0; /* #1168: an unapplied edit dies with the ring */
     tr->depth_republish = 0;
@@ -798,6 +800,7 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
     tr->pending_target = LE_TRACK_EMPTY;
     tr->pending_len = 0;
     tr->pending_master_len = 0;
+    tr->pending_lap = 0;
     tr->pending_anchor = 0;
     tr->pending_anchor_cmd = 0;
     tr->empty_command = 0;
