@@ -4,6 +4,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ableton_preset/src/ableton_preset.dart';
+import 'package:ableton_preset/src/impulse_schema.dart';
 import 'package:ableton_preset/src/live_samples.dart';
 import 'package:ableton_preset/src/live_wavetables.dart';
 import 'package:ableton_preset/src/preset_reader.dart';
@@ -261,6 +262,10 @@ final class _Walk {
         for (final part
             in entry.preset?.sampleParts ?? const <Map<String, StoredValue>>[])
           ?part[samplerZonePlace]?.raw,
+      for (final entry in entries)
+        if (entry.preset case final preset?)
+          for (final slot in impulseSamples(preset))
+            ?slot[samplerZonePlace]?.raw,
     };
     final libraries = [
       ..._libraries,

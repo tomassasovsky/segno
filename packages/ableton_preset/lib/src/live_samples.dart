@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:ableton_preset/src/live_sample_markers.dart';
 import 'package:path/path.dart' as p;
 
 /// One sample a preset plays, decoded: its frames, channel after channel
@@ -14,6 +15,7 @@ final class LiveSample {
     required this.sampleRate,
     this.int16,
     this.float32,
+    this.markers,
   }) : assert((int16 == null) != (float32 == null), 'one of the two');
 
   /// 1 or 2.
@@ -28,8 +30,21 @@ final class LiveSample {
   /// The frames of any other file, in -1..1.
   final Float32List? float32;
 
+  /// The frames where the sample's transients start, from the analysis
+  /// file beside it ([LiveSampleMarkers]), or null when it has none.
+  final Int32List? markers;
+
   /// How many frames the sample holds.
   int get frames => (int16?.length ?? float32!.length) ~/ channels;
+
+  /// This sample with [markers].
+  LiveSample withMarkers(Int32List? markers) => LiveSample(
+    channels: channels,
+    sampleRate: sampleRate,
+    int16: int16,
+    float32: float32,
+    markers: markers,
+  );
 }
 
 /// The samples Live's presets play, as files: a preset names each by its
@@ -71,11 +86,29 @@ final class LiveSamples {
   /// Copies [file] into [folder] as the sample a preset names
   /// [relativePath] ([partsOf]), unless a copy of its size, no older than
   /// it, is already there. Returns whether the folder holds it afterwards.
+  /// The analysis file beside it ([LiveSampleMarkers]), when there is one,
+  /// is copied beside the copy the same way.
   Future<bool> keep(File file, String relativePath) async {
     final parts = partsOf(relativePath);
     if (parts == null) return false;
+    final target = _fileOf(parts);
+    if (!await _copy(file, target, maxFileBytes)) return false;
+    final analysis = File('${file.path}${LiveSampleMarkers.extension}');
+    if (analysis.existsSync()) {
+      await _copy(
+        analysis,
+        File('${target.path}${LiveSampleMarkers.extension}'),
+        LiveSampleMarkers.maxFileBytes,
+      );
+    }
+    return true;
+  }
+
+  /// Copies [file] to [target] unless a copy of its size, no older than it,
+  /// is already there, and when it has at most [maxBytes]. Returns whether
+  /// [target] holds it afterwards.
+  static Future<bool> _copy(File file, File target, int maxBytes) async {
     try {
-      final target = _fileOf(parts);
       final length = await file.length();
       // Kept already when the copy has its size and is not older.
       if (target.existsSync() &&
@@ -83,10 +116,10 @@ final class LiveSamples {
           !target.lastModifiedSync().isBefore(file.lastModifiedSync())) {
         return true;
       }
-      if (length > maxFileBytes) return false;
+      if (length > maxBytes) return false;
       await target.parent.create(recursive: true);
       // Written beside it and renamed, so a cut-short copy never stands in
-      // for the sample.
+      // for the file.
       final partial = File('${target.path}.part');
       await file.copy(partial.path);
       await partial.rename(target.path);
@@ -97,14 +130,29 @@ final class LiveSamples {
   }
 
   /// The sample a preset names [relativePath], or null when [folder] does
-  /// not hold it or it is not a file [decode] reads.
+  /// not hold it or it is not a file [decode] reads. Its markers come from
+  /// the analysis file beside it, when there is one [LiveSampleMarkers]
+  /// reads.
   Future<LiveSample?> read(String relativePath) async {
     final parts = partsOf(relativePath);
     if (parts == null) return null;
     final file = _fileOf(parts);
+    final LiveSample? sample;
     try {
       if (await file.length() > maxFileBytes) return null;
-      return decode(await file.readAsBytes());
+      sample = decode(await file.readAsBytes());
+    } on FileSystemException {
+      return null;
+    }
+    if (sample == null) return null;
+    return sample.withMarkers(await _markers(file));
+  }
+
+  static Future<Int32List?> _markers(File sample) async {
+    final file = File('${sample.path}${LiveSampleMarkers.extension}');
+    try {
+      if (await file.length() > LiveSampleMarkers.maxFileBytes) return null;
+      return LiveSampleMarkers.decode(await file.readAsBytes());
     } on FileSystemException {
       return null;
     }

@@ -22,6 +22,7 @@ void main() {
     CollisionSchema(),
     WavetableSchema(),
     SamplerSchema('OriginalSimpler'),
+    ImpulseSchema(),
   ];
 
   test('each device lists its own parameters once', () {
@@ -36,6 +37,7 @@ void main() {
         'Collision': 139,
         'InstrumentVector': 776,
         'OriginalSimpler': 107,
+        'InstrumentImpulse': 204,
       },
     );
     for (final schema in schemas) {
@@ -91,5 +93,79 @@ void main() {
     for (final raw in ['3', '-1', '1.5', 'NaN', 'true', '']) {
       expect(read(raw), isNull, reason: raw);
     }
+  });
+
+  group('Impulse', () {
+    AbletonPreset impulse(List<String?> places) =>
+        AbletonPresetReader.decode(gzipped(impulsePreset(places)), name: 'Kit');
+
+    test("reads the globals and every slot's settings by slot", () {
+      final read = ImpulseSchema().read(impulse(['Samples/Kick.wav']));
+      expect(read.missing, isEmpty);
+      expect(read.clamped, isEmpty);
+      expect(read.values['GlobalVolume'], const NumberValue(-3));
+      expect(read.values['LinkVoices7and8'], const SwitchValue(true));
+      expect(read.values['StartTune.0'], const NumberValue(-3));
+      expect(read.values['StartStretchType.1'], const SwitchValue(true));
+      expect(read.values['FilterOn.2'], const SwitchValue(true));
+      expect(read.values['FilterType.6'], const IntegerValue(6));
+      expect(read.values['DecayDecay.7'], const NumberValue(407));
+      expect(ImpulseSchema().parameters.take(5).map((p) => p.name), [
+        'GlobalVolume',
+        'GlobalTime',
+        'GlobalPitch',
+        'LinkVoices7and8',
+        'StartStart.0',
+      ]);
+      expect(impulseSlotParameters, hasLength(25));
+      expect(impulseZoneParameters.map((p) => p.name), [
+        'Slot',
+        'Start',
+        'End',
+      ]);
+    });
+
+    test('lists the samples its slots hold, as zones', () {
+      final slots = impulseSamples(
+        impulse(['Samples/Kick.wav', null, 'Samples/Snare.aif']),
+      );
+      expect(slots, [
+        {
+          samplerZonePlace: const StoredValue('Samples/Kick.wav'),
+          'Slot': const StoredValue('0'),
+          'Start': const StoredValue('0'),
+          'End': const StoredValue('1000'),
+        },
+        {
+          samplerZonePlace: const StoredValue('Samples/Snare.aif'),
+          'Slot': const StoredValue('2'),
+          'Start': const StoredValue('0'),
+          'End': const StoredValue('1002'),
+        },
+      ]);
+    });
+
+    test("another device's preset, or a rack, holds no slot samples", () {
+      expect(
+        impulseSamples(
+          AbletonPresetReader.decode(
+            gzipped(
+              samplerPreset('OriginalSimpler', [samplePart('Samples/A.wav')]),
+            ),
+            name: 'Keys',
+          ),
+        ),
+        isEmpty,
+      );
+      expect(
+        impulseSamples(
+          AbletonPresetReader.decode(
+            gzipped(rackPreset('InstrumentImpulse')),
+            name: 'Rack',
+          ),
+        ),
+        isEmpty,
+      );
+    });
   });
 }

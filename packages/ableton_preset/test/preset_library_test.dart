@@ -281,7 +281,10 @@ void main() {
 
     test('copies each sample a preset names from the drive', () async {
       write('Presets/Keys.adv', sampler(['Samples/Keys/A.wav', '../x.wav']));
-      write('Presets/More.adv', sampler(['Samples/Keys/A.wav', 'Samples/B.aif']));
+      write(
+        'Presets/More.adv',
+        sampler(['Samples/Keys/A.wav', 'Samples/B.aif']),
+      );
       write('Library/Samples/Keys/A.wav', const [1, 2]);
       // Found at the drive's top when no library folder holds it.
       write('Samples/B.aif', const [3]);
@@ -297,6 +300,22 @@ void main() {
       expect(keptAt('Samples/Keys/A.wav').readAsBytesSync(), [1, 2]);
       expect(keptAt('Samples/B.aif').readAsBytesSync(), [3]);
       expect(keptAt('Samples/Unnamed.wav').existsSync(), isFalse);
+    });
+
+    test("copies the samples an Impulse preset's slots hold, with their "
+        'analysis files', () async {
+      write(
+        'Presets/Kit.adv',
+        gzipped(impulsePreset(['Samples/Kit/Kick.wav', null, 'Samples/S.aif'])),
+      );
+      write('Library/Samples/Kit/Kick.wav', const [1]);
+      write('Library/Samples/Kit/Kick.wav.asd', const [6, 73]);
+      write('Samples/S.aif', const [2]);
+      await PresetLibrary.scan(root, samplesInto: LiveSamples(kept));
+      expect(keptAt('Samples/Kit/Kick.wav').readAsBytesSync(), [1]);
+      expect(keptAt('Samples/Kit/Kick.wav.asd').readAsBytesSync(), [6, 73]);
+      expect(keptAt('Samples/S.aif').readAsBytesSync(), [2]);
+      expect(keptAt('Samples/S.aif.asd').existsSync(), isFalse);
     });
 
     test('skips a sample no folder holds', () async {

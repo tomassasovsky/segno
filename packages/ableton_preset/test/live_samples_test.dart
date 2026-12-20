@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:ableton_preset/ableton_preset.dart';
 import 'package:test/test.dart';
 
+import 'helpers/fixtures.dart' show asd;
+
 /// One chunk: its id, its size and its body, padded to an even length.
 List<int> _chunk(String id, List<int> body, {int? size}) {
   final head = ByteData(8)..setUint32(4, size ?? body.length);
@@ -360,6 +362,40 @@ void main() {
       final at = File('${kept.folder.path}/$place')
         ..parent.createSync(recursive: true);
       big.copySync(at.path);
+      expect(await kept.read(place), isNull);
+    });
+
+    test('copies and reads the analysis file beside the sample', () async {
+      final analysis = File('${source.path}.asd')
+        ..writeAsBytesSync(asd([0, 1]));
+      expect(await kept.keep(source, place), isTrue);
+      expect((await kept.read(place))!.markers, [0, 1]);
+      // A file it does not read gives no markers.
+      final copy = File('${kept.folder.path}/$place.asd')
+        ..writeAsBytesSync(const [1, 2, 3]);
+      expect((await kept.read(place))!.markers, isNull);
+      // Nor does one larger than the limit, which is not copied either.
+      copy.deleteSync();
+      analysis.openSync(mode: FileMode.write)
+        ..setPositionSync(LiveSampleMarkers.maxFileBytes)
+        ..writeByteSync(0)
+        ..closeSync();
+      expect(await kept.keep(source, place), isTrue);
+      expect(copy.existsSync(), isFalse);
+      analysis.copySync(copy.path);
+      expect((await kept.read(place))!.markers, isNull);
+    });
+
+    test('reads no markers for a sample with no analysis file', () async {
+      expect(await kept.keep(source, place), isTrue);
+      expect((await kept.read(place))!.markers, isNull);
+    });
+
+    test('reads nothing from a file that is no sample', () async {
+      final copy = File('${kept.folder.path}/$place')
+        ..parent.createSync(recursive: true)
+        ..writeAsBytesSync(const [1, 2, 3]);
+      expect(copy.existsSync(), isTrue);
       expect(await kept.read(place), isNull);
     });
   });
