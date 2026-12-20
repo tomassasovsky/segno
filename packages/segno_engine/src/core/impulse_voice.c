@@ -732,6 +732,18 @@ static void steal(le_impulse* d, le_imp_voice* v) {
   v->env_left = (int32_t)n10;
 }
 
+/* The output gains: pan and volume, then Global Volume, which is the one
+ * setting a playing voice follows, then the Moog make-up. */
+static void voice_gains(const le_impulse* d, le_imp_voice* v) {
+  const float gv = le_exp10f(d->values[LE_IMP_GLOBAL_VOLUME] * 0.05f);
+  v->gl = v->pl * gv;
+  v->gr = v->pr * gv;
+  if (v->comp != 1.0f) {
+    v->gl = v->gl * v->comp;
+    v->gr = v->gr * v->comp;
+  }
+}
+
 static void voice_start(le_impulse* d, le_imp_voice* v, const le_imp_sample* z, int32_t pad,
                         uint32_t origin, int32_t note, float vel) {
   memset(&v->sample, 0, sizeof(*v) - offsetof(le_imp_voice, sample));
@@ -822,13 +834,10 @@ static void voice_start(le_impulse* d, le_imp_voice* v, const le_imp_sample* z, 
   const float gr = le_cosf((float)(1.5707963267948966 - (double)th));
   const float db = v->sat ? pv(d, pad, LE_IMP_VOLUME) : vel_db + pv(d, pad, LE_IMP_VOLUME);
   const float vol = le_exp10f(db * 0.05f);
-  const float gv = le_exp10f(d->values[LE_IMP_GLOBAL_VOLUME] * 0.05f);
-  v->gl = gl * vol * gv;
-  v->gr = gr * vol * gv;
-  if (filter_on) {
-    v->gl = v->gl * comp;
-    v->gr = v->gr * comp;
-  }
+  v->pl = gl * vol;
+  v->pr = gr * vol;
+  v->comp = filter_on ? comp : 1.0f;
+  voice_gains(d, v);
   v->decay_ms = le_exp2_linear(d->values[LE_IMP_GLOBAL_TIME]) * pv(d, pad, LE_IMP_DECAY);
   v->drive = le_exp10f((vel_db + pv(d, pad, LE_IMP_DRIVE) + -3.0f) * 0.05f);
   v->env = 1.0f;
@@ -1086,7 +1095,14 @@ int32_t le_impulse_init(le_impulse* d, int32_t sample_rate) {
 
 void le_impulse_set_values(le_impulse* d, const float* values) {
   if (d == NULL || values == NULL) return;
+  const float before = d->values[LE_IMP_GLOBAL_VOLUME];
   for (int32_t p = 0; p < LE_IMPULSE_PARAMS; ++p) d->values[p] = le_impulse_clamp(p, values[p]);
+  /* every other setting is read when a note starts */
+  if (d->values[LE_IMP_GLOBAL_VOLUME] != before) {
+    for (int32_t i = 0; i < LE_IMP_VOICES; ++i) {
+      if (d->voices[i].sounding) voice_gains(d, &d->voices[i]);
+    }
+  }
 }
 
 /* ---- rendering ---- */

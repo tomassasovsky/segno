@@ -92,6 +92,9 @@ typedef struct le_imp_voice {
                     * high-pass, 5 ladder band-pass */
   int32_t sat, gate, decaying;
   float drive, gl, gr, q;
+  /* the pan and volume gains before Global Volume, and the Moog make-up
+   * (1 without), kept so Global Volume can change while the voice plays */
+  float pl, pr, comp;
   float env, env_target, env_c, decay_ms;
   int32_t env_left; /* samples to the cut, or -1 */
   float bq[6];      /* b0, b1, b2, 1/a0, a1, a2 */

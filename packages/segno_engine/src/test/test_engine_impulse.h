@@ -272,6 +272,28 @@ static void test_impulse_ended_voices_free_their_place(void) {
   le_impulse_free_samples(&g_imp);
 }
 
+/* Global Volume follows a playing voice; a slot's own volume waits for the
+ * next note. */
+static void test_impulse_global_volume_is_live(void) {
+  printf("test_impulse_global_volume_is_live\n");
+  enum { N = 100 };
+  static float a[N], b[N], c[N], r[N];
+  imp_reference(&g_imp, 0, 0, 1);
+  CHECK(le_impulse_note_on(&g_imp, 1, 60, 100, 1) == 0);
+  le_impulse_render(&g_imp, a, r, N);
+  imp_set(&g_imp, LE_IMP_PAD_INDEX(0, LE_IMP_VOLUME), -20.0f);
+  le_impulse_render(&g_imp, b, r, N);
+  imp_set(&g_imp, LE_IMP_GLOBAL_VOLUME, -20.0f);
+  le_impulse_render(&g_imp, c, r, N);
+  const float gv = le_exp10f(-1.0f);
+  for (int32_t i = 0; i < N; ++i) {
+    CHECK(b[i] == g_imp_f[N + i] * le_cosf(0.78539819f));
+    CHECK(c[i] == g_imp_f[2 * N + i] * (le_cosf(0.78539819f) * gv));
+  }
+  (void)a;
+  le_impulse_free_samples(&g_imp);
+}
+
 /* Every stretch mode, filter, saturator and random amount plays a bounded
  * sound that ends. */
 static void test_impulse_extremes(void) {
@@ -400,6 +422,7 @@ static void run_impulse_tests(void) {
   test_impulse_decay();
   test_impulse_voices();
   test_impulse_ended_voices_free_their_place();
+  test_impulse_global_volume_is_live();
   test_impulse_extremes();
   test_impulse_arguments();
   test_engine_impulse_slot_matches_offline();
