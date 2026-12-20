@@ -105,6 +105,50 @@ leaves it to the player.
   reference lists Quantize and track length under Track Length & Quantize,
   and records no trim of a free take.
 
+### Measured behaviour of the Sheeran app
+
+The guide says little, so the app was measured from outside. Test takes were
+played into Sheeran Looper 1.0.4 on a Mac through a loopback audio device,
+and its output was recorded on the same clock. Each repetition of the phrase
+carried its own quiet ID tone, which showed which part of the source played
+back and when the loop restarted. Settings: Multi mode, Threshold Recording
+on, Auto Loop Detection on. Press times are corrected for about 70 ms of
+output delay.
+
+| Take | True loop | Press | Loop kept | Tempo shown |
+| --- | --- | --- | --- | --- |
+| Drums, 2 bars at 100 BPM, 2 passes | 9.600 s | 0.33 s early | 9.270 s (as pressed) | 103.56 |
+| same | 9.600 s | 0.09 s early | 9.510 s (as pressed) | |
+| same | 9.600 s | 0.30 s late | 9.600 s | 100 |
+| same | 9.600 s | 0.64 s late | 9.605 s | |
+| same | 9.600 s | 1.55 s late | 9.700 s (0.10 s long) | 99 |
+| Drums, 7 beats at 100 BPM, 2 passes | 8.400 s | 0.31 s late | 8.710 s (as pressed) | 110.23 |
+| Drums, 3 bars at 123 BPM, 2 passes (6 bars) | 11.707 s | 0.52 s late | 11.707 s | 82 |
+| Drums, one 2-bar pass, then silence | 4.800 s | 0.43 s late | 4.80 s, no gap | 100 |
+| Sustained chords, no drums, 4 bars at 100 BPM | 9.600 s | 0.43 s late | 4.95 s, starting 1.4 s into the take | 97 |
+
+What it shows:
+
+- It only shortens. An early press is never lengthened, and the tempo is
+  then worked out from the wrong length.
+- On takes with a clear beat in whole 4/4 bars, a press up to about a beat
+  late snaps to the true end within 5 ms. A press 1.55 s late gives a loop
+  0.10 s too long.
+- The trim is decided at the press. Playback starts at once at the trimmed
+  length, and nothing moves after playback begins.
+- An odd-length phrase (7 beats) is not trimmed.
+- The tempo label assumes a power-of-two bar count: the 6-bar loop was
+  trimmed correctly but labelled 82 BPM.
+- Trailing silence is trimmed.
+- Sustained sound with no drums fails badly: the app moved the start as
+  well as the end and kept half the chord cycle.
+
+This supports B: decide at the press, act only on a clear beat, and allow a
+window of about a beat, wider than the third of a beat proposed below. Segno
+can do better in three places: extend an early press to the next bar line,
+leave a take with no clear beat as pressed, and add 3- and 6-bar candidates
+(`le_analysis_choose_bars` scores only powers of two, 1 to 64).
+
 What Segno can take from this:
 
 - The scope matches: the first loop, with no tempo set.
