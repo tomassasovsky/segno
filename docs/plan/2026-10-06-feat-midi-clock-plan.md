@@ -8,7 +8,8 @@ Status: revision 2, after the plan review of PR #1236
 (`claude-published-review/1228-plan-review/review.md`, request changes:
 H1-H4, M1-M11, L1-L10); section 10 maps every finding to where it is met.
 Part 1 (the shared MIDI input sink) is built on `claude/midi-clock-1228-p1`
-(`69e18c403`).
+(`69e18c403`). Parts 1 and 2 are on master (#1246, #1295); Part 3a is on
+`feat/midi-clock-phase-lock-p3a` (SEG-66).
 Related: #1069 (DIN MIDI reaches the app; this plan answers its
 routing question in D8 and closes it with Part 7), #1040 (multi-device MIDI
 input), #1197 / PR #1204 (instruments: the shared MIDI input path, D1).
@@ -1077,7 +1078,38 @@ NON-GOALS:
 VERIFICATION COMMAND: bash packages/segno_engine/src/test/run_native_tests.sh && EXTRA_CFLAGS='-fsanitize=address -g' bash packages/segno_engine/src/test/run_native_tests.sh
 ```
 
-### Part 3a. Phase lock without resampling: anchor, receive latency, slips and whole-bar takes (about 400 production lines)
+### Part 3a. Phase lock without resampling: anchor, receive latency, slips and whole-bar takes (built: `feat/midi-clock-phase-lock-p3a`, SEG-66)
+
+As built, with these departures from the text below:
+
+- The anchor is taken at the first tempo-ready block with the transport
+  running on a shared clock, and again after anything that moves the clock
+  other than its own frames (a stop, a relaunch, a retime, a new length, a
+  re-fit or a real tempo change). It pairs the shared clock's song frame
+  with the master's pulse phase there, so a loop keeps whatever offset it
+  had to the master's bar line. A loop defined under the clock is anchored
+  just after its lock rather than at its take's start; the two differ by
+  the drift over the take, which the next slips remove.
+- `L_out` and the Start anchor (`d + L_out`) move to Part 4, the first part
+  with an external Start. A slip compares two phases measured the same way,
+  so a constant output latency cancels out of it.
+- The callback's block start times go through a second-order DLL
+  (`le_clock_time`, 0.1 Hz) before the pulse phase is read at them, so the
+  callback's wake jitter does not reach the slips.
+- The slip is applied at the first block after the loop top, not on the
+  wrap frame itself, and waits a block if moving back would cross the top.
+  A real tempo change (0.05 BPM for a beat) drops the anchor and sets the
+  held state; the held state is engine-internal (`clock_tempo_held`). The
+  snapshot fields and the page line come with Part 3b and Part 8.
+- The fact carries the tracks it turned: `LE_PLOG_CLOCK_SLIP` (349)
+  `{slip, turn_frames, position, length, turned}`, events.log version 20.
+- The whole-bar end is the Auto defining take's press under a Synced clock,
+  queued through the auto-finalize target; the press's own end state is
+  kept for when the target is reached.
+- The tests are in `test_engine_clock.h`: the 50 ppm drift over 600 s, the
+  overdub deferral, the 380000/390000 whole-bar ends, and the render
+  parity (one bar at 300 BPM, 120 ppm, five laps). The sine-through-a-slip
+  oracle is the turn window's, already covered by Reverse and Speed.
 
 D4's anchors with `d + L_out`, the take-start phase offset, the per-wrap slip
 under the Reverse turn crossfade with its ±2 ms clamp and capture deferral,

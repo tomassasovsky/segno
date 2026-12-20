@@ -964,6 +964,7 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
     le_clock_follow_reset(&engine->clock_follow, load_i32(&engine->a_ts_den));
     store_i32(&engine->a_clock_state, LE_CLOCK_STATE_WAITING);
   }
+  le_clock_lock_reset(engine);
   /* Callback telemetry + the flat dropout tally (#722), cleared together and
    * per session. Rate 0 = INERT on purpose: the device is not open yet at
    * configure time (le_engine_start calls le_engine_configure_callback_budget
