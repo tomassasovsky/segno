@@ -16,11 +16,19 @@ const samplerPitchEnvelope = 'Pitch/Envelope/Slot/Value/SimplerPitchEnvelope';
 /// The groups a sample player's preset holds only while that part of the
 /// device has been opened once: a preset without one stores no values for
 /// it, and plays it as off.
-const samplerSlots = [samplerFilter, samplerLfo, samplerPitchEnvelope];
+const List<String> samplerSlots = [
+  samplerFilter,
+  samplerLfo,
+  samplerPitchEnvelope,
+];
+
+/// Where a sample zone names the sample it plays: its place in Live's Core
+/// Library (`Samples/...`).
+const samplerZonePlace = 'SampleRef/FileRef/RelativePath';
 
 /// Every setting of one sample zone a sample player plays, typed, in the
 /// order Segno's device takes them. A zone also names its sample
-/// (`SampleRef/FileRef/RelativePath`), which is text, not a setting.
+/// ([samplerZonePlace]), which is text, not a setting.
 final List<ParameterSpec> samplerZoneParameters = List.unmodifiable(
   <ParameterSpec>[
     for (final range in ['KeyRange', 'VelocityRange', 'SelectorRange']) ...[

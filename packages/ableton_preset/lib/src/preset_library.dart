@@ -7,6 +7,7 @@ import 'package:ableton_preset/src/ableton_preset.dart';
 import 'package:ableton_preset/src/live_samples.dart';
 import 'package:ableton_preset/src/live_wavetables.dart';
 import 'package:ableton_preset/src/preset_reader.dart';
+import 'package:ableton_preset/src/sampler_schema.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 
@@ -258,9 +259,8 @@ final class _Walk {
     final places = <String>{
       for (final entry in entries)
         for (final part
-            in entry.preset?.sampleParts ??
-                const <Map<String, StoredValue>>[])
-          ?part['SampleRef/FileRef/RelativePath']?.raw,
+            in entry.preset?.sampleParts ?? const <Map<String, StoredValue>>[])
+          ?part[samplerZonePlace]?.raw,
     };
     final libraries = [
       ..._libraries,

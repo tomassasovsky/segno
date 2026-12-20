@@ -185,6 +185,7 @@ Future<void> runSegno(
     snapshots: engineSnapshots.stream,
     midiCaptures: openMidiCaptures,
     wavetables: internalWavetables(keptWavetables),
+    samples: internalSamples(keptSamples),
   );
 
   // One native MIDI capture per plugged-in device; null when no MIDI backend

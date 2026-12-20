@@ -29,6 +29,8 @@ final class AbletonDeviceTable {
     this.sparse = const {},
     this.unplayed = const {},
     this.tableNames = const [],
+    this.absent = const {},
+    this.zoneParameters = const [],
   });
 
   /// The table of a device whose [schema] lists exactly what the engine
@@ -40,10 +42,14 @@ final class AbletonDeviceTable {
     Pattern? sparse,
     Map<String, String> unplayed = const {},
     List<String> tableNames = const [],
+    Map<String, double> absent = const {},
+    List<ParameterSpec> zoneParameters = const [],
   }) => AbletonDeviceTable(
     engine: engine,
     schema: schema,
     tableNames: tableNames,
+    absent: absent,
+    zoneParameters: List.unmodifiable(zoneParameters.map(_rangeOf)),
     parameters: List.unmodifiable(schema.parameters.map(_rangeOf)),
     sparse: {
       if (sparse != null)
@@ -77,6 +83,15 @@ final class AbletonDeviceTable {
   /// sound keeps in [AbletonSound.wavetables].
   final List<String> tableNames;
 
+  /// The value a parameter takes when the preset does not store it: the
+  /// parts of a sample player a preset never opened ([samplerSlots]).
+  final Map<String, double> absent;
+
+  /// Every setting of a sample zone the engine takes, by its name in the
+  /// zone, in the engine's order, with the engine's ranges; empty for a
+  /// device that plays no samples.
+  final List<AbletonRange> zoneParameters;
+
   /// What a preset may ask for that this build does not play, by the stored
   /// text that asks for it: such a preset does not play, rather than sound
   /// wrong.
@@ -109,6 +124,19 @@ final class AbletonDeviceTable {
     return held == sound.values.length ? values : null;
   }
 
+  /// [zone]'s settings in the engine's order, each kept in its range, or
+  /// null when they are not exactly [zoneParameters].
+  List<double>? zoneValues(SampleZone zone) {
+    if (zone.values.length != zoneParameters.length) return null;
+    final values = <double>[];
+    for (final range in zoneParameters) {
+      final value = zone.values[range.name];
+      if (value == null || !value.isFinite) return null;
+      values.add(settleIn(range, value));
+    }
+    return values;
+  }
+
   /// The parameters for an editor, in the engine's order, with the
   /// engine's ranges and its [defaults] (one for each of [parameters]);
   /// [fixed] ones left out.
@@ -138,6 +166,11 @@ final class AbletonDeviceTable {
       final raw = preset.values[range.name]?.raw;
       final sparse = this.sparse.contains(range.name);
       if (raw == null && sparse) continue;
+      final fallback = absent[range.name];
+      if (raw == null && fallback != null) {
+        values[range.name] = fallback;
+        continue;
+      }
       final value = switch (raw) {
         'true' => 1.0,
         'false' => 0.0,
@@ -150,6 +183,14 @@ final class AbletonDeviceTable {
       if (value == 0 && sparse) continue;
       values[range.name] = value;
     }
+    final zones = <SampleZone>[];
+    if (zoneParameters.isNotEmpty) {
+      for (final part in preset.sampleParts) {
+        final zone = _zoneOf(part);
+        if (zone == null) return null;
+        zones.add(zone);
+      }
+    }
     return AbletonSound(
       device: schema.device,
       presetName: preset.name,
@@ -157,7 +198,25 @@ final class AbletonDeviceTable {
       wavetables: List.unmodifiable([
         for (final name in tableNames) preset.values[name]?.raw ?? '',
       ]),
+      zones: List.unmodifiable(zones),
     );
+  }
+
+  /// The zone [part] stores, or null when it does not store a sample's
+  /// place and every setting the engine takes as a finite number, or asks
+  /// for warped playback, which this build does not play.
+  SampleZone? _zoneOf(Map<String, StoredValue> part) {
+    final place = part[samplerZonePlace]?.raw;
+    if (place == null || part['SampleWarpProperties/IsWarped']?.raw == 'true') {
+      return null;
+    }
+    final values = <String, double>{};
+    for (final range in zoneParameters) {
+      final value = double.tryParse(part[range.name]?.raw ?? '');
+      if (value == null || !value.isFinite) return null;
+      values[range.name] = value;
+    }
+    return SampleZone(place: place, values: Map.unmodifiable(values));
   }
 }
 
@@ -203,7 +262,53 @@ final Map<String, AbletonDeviceTable> abletonDevices = Map.unmodifiable({
     sparse: '$wavetableConnections/',
     tableNames: wavetableNames,
   ),
+  for (final device in samplerDevices)
+    device: AbletonDeviceTable.ofSchema(
+      engine: InstrumentDevice.sampler,
+      schema: SamplerSchema(device),
+      absent: _samplerAbsent,
+      zoneParameters: samplerZoneParameters,
+      // Slicing, and Live's older filters.
+      unplayed: const {
+        'Globals/PlaybackMode': '2',
+        'Globals/LegacyMode': 'true',
+      },
+    ),
 });
+
+/// What a sample player's parts a preset never opened play as: off, with
+/// the settings the device starts them at.
+final Map<String, double> _samplerAbsent = Map.unmodifiable({
+  for (final spec in SamplerSchema(samplerDevices.first).parameters)
+    for (final slot in samplerSlots)
+      if (spec.name.startsWith('$slot/'))
+        spec.name: _slotDefaults[spec.name.substring(slot.length + 1)] ?? 0,
+});
+
+/// The settings a part of a sample player starts at, by their name inside
+/// it; any other starts at 0.
+const Map<String, double> _slotDefaults = {
+  'Freq': 22000,
+  'Envelope/AttackTime': 0.1,
+  'Envelope/DecayTime': 600,
+  'Envelope/DecayLevel': 1,
+  'Envelope/DecaySlope': 1,
+  'Envelope/SustainLevel': 0.5,
+  'Envelope/ReleaseTime': 50,
+  'Envelope/ReleaseSlope': 1,
+  'Envelope/LoopTime': 100,
+  'AttackTime': 0.1,
+  'DecayTime': 600,
+  'DecayLevel': 1,
+  'DecaySlope': 1,
+  'SustainLevel': 0.5,
+  'ReleaseTime': 50,
+  'ReleaseSlope': 1,
+  'LoopTime': 100,
+  'Frequency': 1,
+  'Smooth': 0.5,
+  'Attack': 0.1,
+};
 
 /// The range [spec] gives its parameter.
 AbletonRange _rangeOf(ParameterSpec spec) => switch (spec) {
