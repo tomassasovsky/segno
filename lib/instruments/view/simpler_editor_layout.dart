@@ -27,8 +27,8 @@ const List<int> simplerVoiceCounts = [
   12,
   14,
   16,
+  20,
   24,
-  32,
 ];
 
 /// The synced LFO rates `BeatRate` 0..21 stands for, in bars.

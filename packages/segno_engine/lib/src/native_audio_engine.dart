@@ -3107,43 +3107,39 @@ class NativeAudioEngine implements AudioEngine {
   ) {
     final int16 = zone.int16;
     final float32 = zone.float32;
-    if (int16 != null) {
-      final data = calloc<Int16>(int16.length);
-      try {
-        data.asTypedList(int16.length).setAll(0, int16);
-        return EngineResult.fromCode(
-          le_engine_add_instrument_sample(
-            _engine,
-            slot,
-            settings,
-            data,
-            nullptr,
-            zone.frames,
-            zone.channels,
-            zone.sampleRate,
-          ),
-        );
-      } finally {
-        calloc.free(data);
-      }
-    }
-    final data = calloc<Float>(float32!.length);
+    final markerCount = zone.markers.length;
+    final markers = markerCount == 0 ? nullptr : calloc<Int32>(markerCount);
+    Pointer<Int16> intData = nullptr;
+    Pointer<Float> floatData = nullptr;
     try {
-      data.asTypedList(float32.length).setAll(0, float32);
+      if (markerCount > 0) {
+        markers.asTypedList(markerCount).setAll(0, zone.markers);
+      }
+      if (int16 != null) {
+        intData = calloc<Int16>(int16.length);
+        intData.asTypedList(int16.length).setAll(0, int16);
+      } else {
+        floatData = calloc<Float>(float32!.length);
+        floatData.asTypedList(float32.length).setAll(0, float32);
+      }
       return EngineResult.fromCode(
         le_engine_add_instrument_sample(
           _engine,
           slot,
           settings,
-          nullptr,
-          data,
+          intData,
+          floatData,
           zone.frames,
           zone.channels,
           zone.sampleRate,
+          markers,
+          markerCount,
         ),
       );
     } finally {
-      calloc.free(data);
+      if (markers != nullptr) calloc.free(markers);
+      if (intData != nullptr) calloc.free(intData);
+      if (floatData != nullptr) calloc.free(floatData);
     }
   }
 

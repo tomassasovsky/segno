@@ -216,6 +216,7 @@ void main() {
       float32: sine,
       channels: 1,
       sampleRate: 48000,
+      markers: const [0, 6000, 12000, frames],
     );
     final stereo = InstrumentSampleZone(
       settings: sampleZoneSettings(frames),

@@ -898,6 +898,7 @@ class InstrumentRepository {
           float32: sample.float32,
           channels: sample.channels,
           sampleRate: sample.sampleRate,
+          markers: sample.markers,
         ),
       );
     }

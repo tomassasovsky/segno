@@ -283,6 +283,7 @@ void main() {
       int16: Int16List.fromList([1, 2, 3, 4]),
       channels: 1,
       sampleRate: 44100,
+      markers: const [0, 2, 2, 4],
     );
     expect(engine.simulatedSampleZones(0), isEmpty);
     expect(
@@ -338,6 +339,27 @@ void main() {
         float32: Float32List(4),
         channels: 1,
         sampleRate: 0,
+      ),
+      InstrumentSampleZone(
+        settings: sampleZoneSettings(4),
+        float32: Float32List(4),
+        channels: 1,
+        sampleRate: 44100,
+        markers: const [3, 1],
+      ),
+      InstrumentSampleZone(
+        settings: sampleZoneSettings(4),
+        float32: Float32List(4),
+        channels: 1,
+        sampleRate: 44100,
+        markers: const [0, 5],
+      ),
+      InstrumentSampleZone(
+        settings: sampleZoneSettings(4),
+        float32: Float32List(4),
+        channels: 1,
+        sampleRate: 44100,
+        markers: List.filled(kSamplerMarkersMax + 1, 0),
       ),
     ]) {
       expect(bad.isValid, isFalse);

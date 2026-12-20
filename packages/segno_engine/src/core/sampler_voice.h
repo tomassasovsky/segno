@@ -35,7 +35,9 @@ extern "C" {
  * fade; a note playing several zones takes a voice for each. */
 #define LE_SMP_VOICE_SLOTS 96
 #define LE_SMP_SUSTAIN_MAX 16
-#define LE_SMP_HELD_MAX 16
+#define LE_SMP_HELD_MAX 128
+/* notes waiting for a voice another note gives up */
+#define LE_SMP_QUEUE_MAX 32
 /* zero frames kept before and after each channel's samples, so the
  * interpolators read past the ends */
 #define LE_SMP_PAD 4
@@ -48,7 +50,11 @@ typedef struct le_smp_zone {
   double rate;       /* the sample's rate, Hz */
   const int16_t* i16[2]; /* frame 0 of each channel (the right = the left when mono) */
   const float* f32[2];
-  void* mem;         /* the allocation the channels live in */
+  /* the sample's transient markers (frames, ascending), which Snap moves
+   * the start, the end and the loop's start to */
+  const int32_t* marks;
+  int32_t mark_n;
+  void* mem;         /* the allocation the channels and markers live in */
 } le_smp_zone;
 
 typedef struct le_smp_set {
@@ -88,9 +94,27 @@ typedef struct le_smp_oneshot {
   double v, inc;
 } le_smp_oneshot;
 
+/* A note waiting for a voice: it starts once a stolen voice has faded. */
+typedef struct le_smp_queued {
+  uint32_t origin;
+  int32_t note, velocity;
+  int32_t glide;    /* glides from `from` */
+  float from;
+  int32_t released; /* let go while it waited */
+} le_smp_queued;
+
+/* A glide in steps of 32 samples (the glide of Simpler's Glide and
+ * Portamento, for a voice and for the key the next glide starts from). */
+typedef struct le_smp_glide {
+  float key, target, step;
+  int32_t count, ticks; /* steps taken, and the steps before it lands */
+  int32_t wait;         /* samples to the next step; 0 when still */
+} le_smp_glide;
+
 typedef struct le_smp_voice {
   int32_t state; /* sampler_voice.c's VOICE_* */
-  int32_t note;
+  int32_t note;  /* the note it started with: key tracking follows it */
+  int32_t key;   /* the key it plays now, Portamento's moves included */
   uint32_t origin;
   uint64_t serial;
   int32_t side;    /* 0 both channels, 1 left only, 2 right only (Spread) */
@@ -98,10 +122,8 @@ typedef struct le_smp_voice {
   float spread;    /* semitones */
   float pan_rnd;
   const le_smp_zone* zone;
-  /* pitch: the glided key, and the rate the readers step at */
-  float key;
-  float glide_from, glide_step;
-  int32_t glide_ticks, glide_count, glide_wait;
+  /* pitch: the glided key (glide.key), and the rate the readers step at */
+  le_smp_glide glide;
   double ratio;
   int64_t inc;
   int32_t reverse;
@@ -133,6 +155,8 @@ typedef struct le_smp_voice {
   le_smp_filter flt[2];
   /* the output gains, ramped */
   float gl, gr, dgl, dgr;
+  /* render bookkeeping: drawn this block, and the sample it starts at */
+  int32_t drawn, from;
 } le_smp_voice;
 
 typedef struct le_sampler {
@@ -143,8 +167,12 @@ typedef struct le_sampler {
   uint32_t sustain[LE_SMP_SUSTAIN_MAX];
   int32_t sustain_n;
   uint32_t sustain_refused;
+  /* the notes held, in the order pressed */
   int32_t held_n;
   uint32_t held_origin[LE_SMP_HELD_MAX];
+  int32_t held_note[LE_SMP_HELD_MAX];
+  le_smp_queued queue[LE_SMP_QUEUE_MAX];
+  int32_t queue_n;
   int32_t voice_limit;
   uint32_t stolen;
   uint32_t rng;
@@ -152,8 +180,7 @@ typedef struct le_sampler {
   uint64_t* start_clock;
   double lfo_free; /* the free-running LFO's phase, cycles */
   double clock;    /* samples rendered */
-  float last_key;  /* the glide's source */
-  int32_t played;
+  le_smp_glide gkey; /* the key a Glide starts from: the last note's, gliding */
   le_smp_voice voices[LE_SMP_VOICE_SLOTS];
   /* ---- the samples: kept across inits (the first init needs them zeroed,
    * as le_rt_alloc gives them) ---- */
@@ -175,7 +202,7 @@ void le_sampler_set_values(le_sampler* d, const float* values);
 int32_t le_sampler_begin_samples(le_sampler* d);
 int32_t le_sampler_add_sample(le_sampler* d, const float* zone, const int16_t* int16,
                               const float* float32, int32_t frames, int32_t channels,
-                              double sample_rate);
+                              double sample_rate, const int32_t* markers, int32_t marker_count);
 int32_t le_sampler_commit_samples(le_sampler* d);
 /* Frees every set, with no audio thread running (the engine's teardown). */
 void le_sampler_free_samples(le_sampler* d);

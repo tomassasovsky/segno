@@ -106,6 +106,7 @@ export 'src/instruments.dart'
         kMaxSources,
         kMaxVoiceLimit,
         kSamplerFramesMax,
+        kSamplerMarkersMax,
         kSamplerZoneSettings,
         kSamplerZonesMax,
         kWavetableFrame,

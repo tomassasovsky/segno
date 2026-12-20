@@ -2,7 +2,6 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:ableton_preset/src/live_sample_markers.dart';
 import 'package:path/path.dart' as p;
 
 /// One sample a preset plays, decoded: its frames, channel after channel
@@ -15,7 +14,7 @@ final class LiveSample {
     required this.sampleRate,
     this.int16,
     this.float32,
-    this.markers,
+    this.markers = const [],
   }) : assert((int16 == null) != (float32 == null), 'one of the two');
 
   /// 1 or 2.
@@ -30,27 +29,20 @@ final class LiveSample {
   /// The frames of any other file, in -1..1.
   final Float32List? float32;
 
-  /// The frames where the sample's transients start, from the analysis
-  /// file beside it ([LiveSampleMarkers]), or null when it has none.
-  final Int32List? markers;
+  /// The sample's transient markers, frames in ascending order within
+  /// 0..[frames], from the analysis file Live keeps beside it; empty when
+  /// there is none.
+  final List<int> markers;
 
   /// How many frames the sample holds.
   int get frames => (int16?.length ?? float32!.length) ~/ channels;
-
-  /// This sample with [markers].
-  LiveSample withMarkers(Int32List? markers) => LiveSample(
-    channels: channels,
-    sampleRate: sampleRate,
-    int16: int16,
-    float32: float32,
-    markers: markers,
-  );
 }
 
 /// The samples Live's presets play, as files: a preset names each by its
 /// place in Live's Core Library (`Samples/One Shots/Drums/Kick 1.aif`). A
 /// console holds the ones copied from a drive under one folder ([folder]),
-/// at those same places; none come with Segno.
+/// at those same places, each with the analysis file Live keeps beside it
+/// (the sample's name and `.asd`) when there is one; none come with Segno.
 final class LiveSamples {
   /// The samples under [folder].
   const new(this.folder);
@@ -83,79 +75,106 @@ final class LiveSamples {
 
   File _fileOf(List<String> parts) => File(p.joinAll([folder.path, ...parts]));
 
+  /// The analysis file Live keeps beside [sample].
+  static File analysisOf(File sample) => File('${sample.path}.asd');
+
   /// Copies [file] into [folder] as the sample a preset names
-  /// [relativePath] ([partsOf]), unless a copy of its size, no older than
-  /// it, is already there. Returns whether the folder holds it afterwards.
-  /// The analysis file beside it ([LiveSampleMarkers]), when there is one,
-  /// is copied beside the copy the same way.
+  /// [relativePath] ([partsOf]), with its analysis file ([analysisOf]) when
+  /// it has one, unless copies of their size, no older than them, are
+  /// already there. Returns whether the folder holds the sample afterwards.
   Future<bool> keep(File file, String relativePath) async {
     final parts = partsOf(relativePath);
     if (parts == null) return false;
-    final target = _fileOf(parts);
-    if (!await _copy(file, target, maxFileBytes)) return false;
-    final analysis = File('${file.path}${LiveSampleMarkers.extension}');
-    if (analysis.existsSync()) {
-      await _copy(
-        analysis,
-        File('${target.path}${LiveSampleMarkers.extension}'),
-        LiveSampleMarkers.maxFileBytes,
-      );
-    }
-    return true;
-  }
-
-  /// Copies [file] to [target] unless a copy of its size, no older than it,
-  /// is already there, and when it has at most [maxBytes]. Returns whether
-  /// [target] holds it afterwards.
-  static Future<bool> _copy(File file, File target, int maxBytes) async {
     try {
-      final length = await file.length();
-      // Kept already when the copy has its size and is not older.
-      if (target.existsSync() &&
-          target.lengthSync() == length &&
-          !target.lastModifiedSync().isBefore(file.lastModifiedSync())) {
-        return true;
-      }
-      if (length > maxBytes) return false;
-      await target.parent.create(recursive: true);
-      // Written beside it and renamed, so a cut-short copy never stands in
-      // for the file.
-      final partial = File('${target.path}.part');
-      await file.copy(partial.path);
-      await partial.rename(target.path);
+      final target = _fileOf(parts);
+      if (!await _copy(file, target)) return false;
+      final analysis = analysisOf(file);
+      if (analysis.existsSync()) await _copy(analysis, analysisOf(target));
       return true;
     } on FileSystemException {
       return false;
     }
   }
 
-  /// The sample a preset names [relativePath], or null when [folder] does
-  /// not hold it or it is not a file [decode] reads. Its markers come from
-  /// the analysis file beside it, when there is one [LiveSampleMarkers]
-  /// reads.
+  /// Copies [file] to [target] unless a copy of its size, no older than it,
+  /// is there. Returns whether [target] holds it afterwards.
+  static Future<bool> _copy(File file, File target) async {
+    final length = await file.length();
+    // Kept already when the copy has its size and is not older.
+    if (target.existsSync() &&
+        target.lengthSync() == length &&
+        !target.lastModifiedSync().isBefore(file.lastModifiedSync())) {
+      return true;
+    }
+    if (length > maxFileBytes) return false;
+    await target.parent.create(recursive: true);
+    // Written beside it and renamed, so a cut-short copy never stands in
+    // for the file.
+    final partial = File('${target.path}.part');
+    await file.copy(partial.path);
+    await partial.rename(target.path);
+    return true;
+  }
+
+  /// The sample a preset names [relativePath], with the markers of its
+  /// analysis file ([markersOf]), or null when [folder] does not hold it or
+  /// it is not a file [decode] reads.
   Future<LiveSample?> read(String relativePath) async {
     final parts = partsOf(relativePath);
     if (parts == null) return null;
     final file = _fileOf(parts);
-    final LiveSample? sample;
     try {
       if (await file.length() > maxFileBytes) return null;
-      sample = decode(await file.readAsBytes());
+      final sample = decode(await file.readAsBytes());
+      if (sample == null) return null;
+      final markers = await _markersBeside(file, sample.frames);
+      if (markers.isEmpty) return sample;
+      return LiveSample(
+        channels: sample.channels,
+        sampleRate: sample.sampleRate,
+        int16: sample.int16,
+        float32: sample.float32,
+        markers: markers,
+      );
     } on FileSystemException {
       return null;
     }
-    if (sample == null) return null;
-    return sample.withMarkers(await _markers(file));
   }
 
-  static Future<Int32List?> _markers(File sample) async {
-    final file = File('${sample.path}${LiveSampleMarkers.extension}');
+  static Future<List<int>> _markersBeside(File file, int frames) async {
+    final analysis = analysisOf(file);
     try {
-      if (await file.length() > LiveSampleMarkers.maxFileBytes) return null;
-      return LiveSampleMarkers.decode(await file.readAsBytes());
+      if (await analysis.length() > maxFileBytes) return const [];
+      return markersOf(await analysis.readAsBytes(), frames);
     } on FileSystemException {
-      return null;
+      return const [];
     }
+  }
+
+  /// The transient markers in an analysis file's [bytes] for a sample of
+  /// [frames] frames, or none when they are not ones this reads. The file
+  /// opens with a version byte and a byte order (`I` little-endian, `M`
+  /// big-endian), then a 32-bit count and that many 32-bit frames: in
+  /// ascending order, within 0..[frames], the last the sample's end.
+  static List<int> markersOf(Uint8List bytes, int frames) {
+    if (bytes.length < 6) return const [];
+    final endian = switch (bytes[1]) {
+      0x49 => Endian.little,
+      0x4d => Endian.big,
+      _ => null,
+    };
+    if (endian == null) return const [];
+    final data = ByteData.sublistView(bytes);
+    final count = data.getUint32(2, endian);
+    if (count < 2 || count > (bytes.length - 6) ~/ 4) return const [];
+    final markers = List<int>.filled(count, 0);
+    var last = 0;
+    for (var i = 0; i < count; i++) {
+      final m = data.getInt32(6 + 4 * i, endian);
+      if (m < last || m > frames) return const [];
+      markers[i] = last = m;
+    }
+    return markers[count - 1] == frames ? markers : const [];
   }
 
   /// The sample in a file's [bytes], or null when they are not one this

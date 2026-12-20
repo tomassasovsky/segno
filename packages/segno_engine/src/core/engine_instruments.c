@@ -456,11 +456,13 @@ LE_EXPORT int32_t le_engine_begin_instrument_samples(le_engine* engine, int32_t 
 LE_EXPORT int32_t le_engine_add_instrument_sample(le_engine* engine, int32_t slot,
                                                   const float* zone, const int16_t* int16,
                                                   const float* float32, int32_t frames,
-                                                  int32_t channels, double sample_rate) {
+                                                  int32_t channels, double sample_rate,
+                                                  const int32_t* markers,
+                                                  int32_t marker_count) {
   le_sampler* d = sampler_at(engine, slot);
   if (d == NULL) return LE_ERR_INVALID;
-  return sampler_result(
-      le_sampler_add_sample(d, zone, int16, float32, frames, channels, sample_rate));
+  return sampler_result(le_sampler_add_sample(d, zone, int16, float32, frames, channels,
+                                              sample_rate, markers, marker_count));
 }
 
 LE_EXPORT int32_t le_engine_commit_instrument_samples(le_engine* engine, int32_t slot) {

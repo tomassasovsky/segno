@@ -39,9 +39,13 @@ const int kSamplerZonesMax = LE_SAMPLER_ZONES_MAX;
 /// The most frames one zone's sample holds.
 const int kSamplerFramesMax = LE_SAMPLER_FRAMES_MAX;
 
+/// The most transient markers one zone's sample holds.
+const int kSamplerMarkersMax = LE_SAMPLER_MARKERS_MAX;
+
 /// One zone a sample player plays: its [kSamplerZoneSettings] settings in
-/// the zone order (`le_sampler_zone_setting`), and its sample, interleaved,
-/// in exactly one of [int16] and [float32].
+/// the zone order (`le_sampler_zone_setting`), its sample, interleaved,
+/// in exactly one of [int16] and [float32], and the sample's transient
+/// [markers].
 @immutable
 final class InstrumentSampleZone {
   /// A zone of [channels] (1 or 2) channels at [sampleRate].
@@ -51,6 +55,7 @@ final class InstrumentSampleZone {
     required this.sampleRate,
     this.int16,
     this.float32,
+    this.markers = const [],
   });
 
   /// The zone's settings, [kSamplerZoneSettings] of them.
@@ -68,11 +73,17 @@ final class InstrumentSampleZone {
   /// The sample's rate in Hz.
   final double sampleRate;
 
+  /// The sample's transient markers, frames in ascending order within
+  /// 0..[frames]: Snap moves the start, the end and the loop's start to
+  /// them.
+  final List<int> markers;
+
   /// The sample's frames.
   int get frames => (int16?.length ?? float32?.length ?? 0) ~/ channels;
 
   /// Whether the engine takes the zone: its settings all finite and of the
-  /// right count, one sample of whole frames, 1 or 2 channels, a rate.
+  /// right count, one sample of whole frames, 1 or 2 channels, a rate, and
+  /// markers in order within the sample.
   bool get isValid {
     final length = int16?.length ?? float32?.length ?? 0;
     return (channels == 1 || channels == 2) &&
@@ -83,7 +94,18 @@ final class InstrumentSampleZone {
         length % channels == 0 &&
         length ~/ channels <= kSamplerFramesMax &&
         sampleRate > 0 &&
-        sampleRate < 1e7;
+        sampleRate < 1e7 &&
+        _markersValid();
+  }
+
+  bool _markersValid() {
+    if (markers.length > kSamplerMarkersMax) return false;
+    var last = 0;
+    for (final m in markers) {
+      if (m < last || m > frames) return false;
+      last = m;
+    }
+    return true;
   }
 }
 

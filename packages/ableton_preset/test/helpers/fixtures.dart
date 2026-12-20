@@ -9,7 +9,6 @@
 
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 /// A parameter stored with `<Manual>`, and a range when [min] and [max] are
 /// given, as Live writes continuous parameters, switches and steps.
@@ -231,15 +230,3 @@ String impulsePreset(
   leaf('LinkVoices7and8', true),
   leaf('RelativePitchScrollPosition', 0),
 ]);
-
-/// An analysis file holding [markers], then [tail].
-Uint8List asd(List<int> markers, {int? count, List<int> tail = const []}) {
-  final data = ByteData(6 + 4 * markers.length)
-    ..setUint8(0, 0x06)
-    ..setUint8(1, 0x49)
-    ..setInt32(2, count ?? markers.length, Endian.little);
-  for (final (i, frame) in markers.indexed) {
-    data.setInt32(6 + 4 * i, frame, Endian.little);
-  }
-  return Uint8List.fromList([...data.buffer.asUint8List(), ...tail]);
-}

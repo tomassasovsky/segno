@@ -197,6 +197,8 @@ external int le_digest_update(
     ffi.Int32,
     ffi.Int32,
     ffi.Double,
+    ffi.Pointer<ffi.Int32>,
+    ffi.Int32,
   )
 >()
 external int le_engine_add_instrument_sample(
@@ -208,6 +210,8 @@ external int le_engine_add_instrument_sample(
   int frames,
   int channels,
   double sample_rate,
+  ffi.Pointer<ffi.Int32> markers,
+  int marker_count,
 );
 
 /// Attaches capture `m` to engine input port `port` (0..LE_MAX_MIDI_PORTS-1).
@@ -361,6 +365,10 @@ external int le_engine_backing_transport(ffi.Pointer<le_engine> engine, int op);
 /// order. The sample is `frames` frames of `channels` (1 or 2) interleaved
 /// channels at `sample_rate` Hz, as 16-bit integers (`int16`) or floats
 /// (`float32`): exactly one of the two. 16-bit samples stay 16-bit.
+/// `markers` holds the sample's `marker_count` transient markers (frames,
+/// ascending, each within 0..frames; at most LE_SAMPLER_MARKERS_MAX, NULL when
+/// there are none): Snap moves the start, the end and the loop's start to
+/// them.
 /// Each returns LE_OK, or LE_ERR_INVALID (a bad slot or argument, a NaN
 /// setting, no set begun, or a set that already holds LE_SAMPLER_ZONES_MAX
 /// zones) or LE_ERR_CAPACITY (out of memory: the zone is not added).
@@ -4772,6 +4780,8 @@ const int LE_PERF_RING_SECONDS_DEFAULT = 2;
 const int LE_PERF_RING_SECONDS_MAX = 8;
 
 const int LE_SAMPLER_FRAMES_MAX = 134217728;
+
+const int LE_SAMPLER_MARKERS_MAX = 1048576;
 
 const int LE_SAMPLER_ZONES_MAX = 128;
 
