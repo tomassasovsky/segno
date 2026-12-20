@@ -40,6 +40,7 @@ const Map<String, Set<String>> _devices = {
   },
   // Stored without effect.
   'Operator': {'EnvScale/EnvTimeIncludeAttack'},
+  'InstrumentVector': {},
   'InstrumentMeld': {
     'MeldVoice_EngineA_Oscillator_UseScale',
     'MeldVoice_EngineB_Oscillator_UseScale',
@@ -48,6 +49,14 @@ const Map<String, Set<String>> _devices = {
     'MeldVoice_UseScale',
   },
 };
+
+/// [tab]'s rows, and those of its matrix on every page.
+List<EditorRow> _rowsOf(EditorTab tab) => [
+  ...tab.rows,
+  if (tab.matrix case final matrix?)
+    for (final page in matrix.pages)
+      for (final source in matrix.sources) ...matrix.rowsOf(page, source),
+];
 
 void main() {
   late InstrumentsRig rig;
@@ -67,7 +76,7 @@ void main() {
           final layout = deviceEditorLayoutOf(device)!;
           final placed = [
             for (final tab in layout.tabs) ...[
-              for (final row in tab.rows)
+              for (final row in _rowsOf(tab))
                 for (final control in row.shown(all: true)) control.parameter,
               for (final bar in tab.bars) bar.parameter,
             ],
@@ -104,7 +113,7 @@ void main() {
 
       test('no two controls of a row share a column', () {
         for (final tab in deviceEditorLayoutOf(device)!.tabs) {
-          for (final row in tab.rows) {
+          for (final row in _rowsOf(tab)) {
             final taken = <(int, int?)>{};
             for (final c in row.shown(all: true)) {
               for (var i = 0; i < c.span; i++) {
@@ -130,7 +139,17 @@ void main() {
               isNot(l10n.deviceEditorTab('-')),
               reason: tab.name,
             );
-            for (final row in tab.rows) {
+            for (final label in [
+              ...?tab.matrix?.sources,
+              ...?tab.matrix?.pages.where((page) => page.isNotEmpty),
+            ]) {
+              expect(
+                l10n.deviceEditorRow(label),
+                isNot(l10n.deviceEditorRow('-')),
+                reason: label,
+              );
+            }
+            for (final row in _rowsOf(tab)) {
               expect(
                 l10n.deviceEditorRow(row.label),
                 isNot(l10n.deviceEditorRow('-')),

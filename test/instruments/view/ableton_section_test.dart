@@ -86,16 +86,8 @@ void main() {
       'Ableton presets · Choose a device',
     );
     expect(find.text('54 presets'), findsOneWidget);
-    expect(find.text('This device is not supported yet'), findsOneWidget);
-    // Each device by the name Live shows.
-    for (final name in [
-      'Analog',
-      'Electric',
-      'Impulse',
-      'Meld',
-      'Tension',
-      'Wavetable',
-    ]) {
+    // Each device by the name Live shows (Impulse, last, further down).
+    for (final name in ['Analog', 'Electric', 'Meld', 'Tension', 'Wavetable']) {
       expect(find.text(name), findsOneWidget, reason: name);
     }
     expect(find.byKey(const Key('instruments_listen')), findsOneWidget);
@@ -103,10 +95,19 @@ void main() {
     expect(enabled(tester, 'instruments_dialog_confirm'), isFalse);
 
     // An unsupported device still opens, so its presets can be browsed.
-    await tester.ensureVisible(
+    await tester.scrollUntilVisible(
       find.byKey(const Key('ableton_device_InstrumentImpulse')),
+      200,
+      scrollable: find
+          .ancestor(
+            of: find.byKey(const Key('ableton_device_Drift')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
     );
     await tester.pump();
+    expect(find.text('Impulse'), findsOneWidget);
+    expect(find.text('This device is not supported yet'), findsOneWidget);
     await tapKey(tester, 'ableton_device_InstrumentImpulse');
     expect(find.text('Other presets'), findsOneWidget);
     await tapKey(tester, 'ableton_crumb_0');

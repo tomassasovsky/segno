@@ -316,6 +316,11 @@ void main() {
       'collision',
       ['exciters', 'resonator1', 'resonator2', 'lfos', 'voice'],
     ),
+    (
+      'InstrumentVector',
+      'wavetable',
+      ['oscillators', 'filters', 'envelopes', 'lfos', 'voice', 'modulation'],
+    ),
   ]) {
     for (final tab in tabs) {
       testWidgets('7 $name editor, $tab', (tester) async {
@@ -350,6 +355,11 @@ void main() {
       'UltraAnalog',
       'analog',
       ['oscillators', 'filters', 'envelopes', 'lfos', 'voice'],
+    ),
+    (
+      'InstrumentVector',
+      'wavetable',
+      ['oscillators', 'filters', 'envelopes', 'lfos'],
     ),
   ]) {
     for (final (tab, end) in [
@@ -405,9 +415,14 @@ void main() {
       ['editor_tab_modulation', 'editor_mod_source'],
     ),
     (
+      'InstrumentVector',
+      'wavetable_modulation_source',
+      ['editor_tab_modulation', 'editor_row_env2'],
+    ),
+    (
       'InstrumentMeld',
       'meld_modulation_none',
-      ['editor_tab_modulation', 'editor_mod_engine_B'],
+      ['editor_tab_modulation', 'editor_mod_page_engineB'],
     ),
   ]) {
     testWidgets('9 $shot', (tester) async {

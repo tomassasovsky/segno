@@ -676,7 +676,7 @@ void main() {
       // A sixth amount of a source goes on in a row of its own.
       expect(control(meldAmount('lfo1A', 'lfo2Rate')), findsOneWidget);
       expect(control(meldAmount('lfo1A', 'volume')), findsNothing);
-      await tapKey(tester, 'editor_mod_engine_B');
+      await tapKey(tester, 'editor_mod_page_engineB');
       expect(find.text('In use · 0'), findsOneWidget);
       expect(find.textContaining('Nothing is modulated here'), findsOneWidget);
     });

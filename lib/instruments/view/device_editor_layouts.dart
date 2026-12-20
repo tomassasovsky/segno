@@ -6,6 +6,7 @@ import 'package:segno/instruments/view/electric_editor_layout.dart';
 import 'package:segno/instruments/view/meld_editor_layout.dart';
 import 'package:segno/instruments/view/operator_editor_layout.dart';
 import 'package:segno/instruments/view/tension_editor_layout.dart';
+import 'package:segno/instruments/view/wavetable_editor_layout.dart';
 
 /// The editor of [device], by its preset element name; null for a device
 /// with no editor.
@@ -17,5 +18,6 @@ DeviceEditorLayout? deviceEditorLayoutOf(String device) => switch (device) {
   'LoungeLizard' => electricEditorLayout,
   'StringStudio' => tensionEditorLayout,
   'Collision' => collisionEditorLayout,
+  'InstrumentVector' => wavetableEditorLayout,
   _ => null,
 };

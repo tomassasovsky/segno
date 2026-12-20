@@ -9,6 +9,7 @@ import 'package:segno/instruments/view/device_editor_layout.dart';
 import 'package:segno/instruments/view/device_editor_layouts.dart';
 import 'package:segno/instruments/view/meld_editor_layout.dart';
 import 'package:segno/instruments/view/operator_editor_layout.dart';
+import 'package:segno/instruments/view/wavetable_editor_layout.dart';
 import 'package:segno_engine/segno_engine.dart'
     show MockAudioEngine, OpenMidiCaptures;
 
@@ -267,12 +268,32 @@ AbletonSound editorSound(String device, List<AbletonParameter> parameters) {
       values[meldAmount(source, target)] = amount;
     }
   }
+  if (device == 'InstrumentVector') {
+    for (final (source, target, amount) in const [
+      ('env2', 'filter1Frequency', 0.55),
+      ('env2', 'osc1Position', 0.3),
+      ('lfo1', 'osc1Pitch', 0.05),
+      ('lfo1', 'osc1Pan', -0.4),
+      ('velocity', 'volume', 0.5),
+      ('modWheel', 'osc2Position', 0.7),
+    ]) {
+      values[wavetableAmount(source, target)] = amount;
+    }
+  }
   return AbletonSound(
     device: device,
     presetName: 'Night Garden',
     values: values,
   );
 }
+
+/// The setting of how much [source] changes [target] in Wavetable's
+/// matrix, by the names its editor gives them.
+String wavetableAmount(String source, String target) => [
+  for (final row in wavetableModulationRows(source))
+    for (final control in row.controls)
+      if (control.label == target) control.parameter,
+].single;
 
 /// The setting of how much [source] changes [target] in Meld's engine
 /// [engine], by the names its editor gives them.
