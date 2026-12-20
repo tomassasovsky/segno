@@ -67,6 +67,31 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 ---
 
+## December 2026 Undo brings a take back at its own ratio to the song (SEG-211)
+
+With Follow tempo on, two one-bar takes at 120 BPM, the tempo set to 60 and one
+take cleared: Undo brought it back playing twice per loop, out of time with the
+other. A take from neither the first nor the current tempo was refused. The
+history kept no record of the loop length a take was recorded on, so the engine
+guessed it from lengths.
+
+- **The history stores it.** A clear, and an Undo that empties a track, file the
+  loop length the take counted its laps against (`le_hist_entry.span`). The
+  restore command carries it, and it decides the loop an empty rig gets back.
+  The guess (`le_restored_lap`) is gone.
+- **The callback keeps it current.** Multiply, Divide, a Bounce or a mode
+  switch can change the loop's length at the same tempo while the take is away.
+  `le_track.a_back_lap` moves with them, so the take still returns at its
+  share of the loop. A tempo change leaves it alone, which is what gives the
+  take its ratio. A new loop replaces it: the take's frames then count against
+  that one.
+- **Redo and grouped Undo** follow the same rule, and the mode check measures
+  every returning take by it.
+- **A Bounce onto an empty track** keeps its result's loop length the same way
+  for its Redo (`a_bounce_lap`), apart from the take cleared before it. Into an
+  empty rig that Redo brings the loop back at the tempo in force, as Undo of a
+  clear does.
+
 ## December 2026 A Bounce that waits for an effect tail keeps what it needs (SEG-213)
 
 A Bounce over a track whose effects still sound waits up to 8 s before it goes
