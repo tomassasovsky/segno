@@ -1,6 +1,6 @@
 # Import an audio file into a loop track
 
-<!-- cspell:ignore Signalsmith -->
+<!-- cspell:ignore Signalsmith retimed retimes reclock reclocks -->
 
 Date: 2026-12-20. Tracking: SEG-225 (`needs-plan-approval`). Base: `master`
 at `01fd3bdd5`. Every `file:line` below is on that head.
