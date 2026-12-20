@@ -47,8 +47,10 @@ typedef struct le_wt_env {
 } le_wt_env;
 
 typedef struct le_wt_lfo {
-  float phase, inc, held, rand_from, out_b, out_u;
-  float fade, fade_step;
+  float phase, last_phase; /* the phase, and the one the last sample read */
+  float held;              /* the sample-and-hold value */
+  float out_b, out_u;      /* the matrix's bipolar and unipolar values */
+  float fade, fade_to, fade_step;
   int32_t fade_left;
   uint32_t rng[2];
 } le_wt_lfo;
@@ -139,6 +141,7 @@ typedef struct le_wavetable {
   uint32_t stolen;
   uint64_t serial;
   uint64_t* start_clock;
+  uint64_t clock; /* samples rendered: the free-running LFOs' time */
   float last_note; /* the glide's source */
   int32_t has_last;
   le_wt_voice voices[LE_WT_VOICE_SLOTS];

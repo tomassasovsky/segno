@@ -418,80 +418,147 @@ static env_def env_settings(const le_wavetable* d, const le_wt_voice* v, int32_t
 
 /* ---- LFOs ---- */
 
-static uint32_t xs_next(uint32_t s[2]) {
-  uint32_t x = s[0];
-  const uint32_t y = s[1];
-  s[0] = y;
-  x ^= x << 23;
-  s[1] = x ^ y ^ (x >> 17) ^ (y >> 26);
-  return s[1] + y;
-}
-static float xs_bipolar(uint32_t s[2]) {
-  return (float)(xs_next(s) >> 8) * (2.0f / 16777216.0f) - 1.0f;
+/* xorshift: the LFOs' random source, a value in [-1, 1) from its bits */
+static float lfo_random(uint32_t s[2]) {
+  const uint32_t a = s[0] ^ (s[0] << 10);
+  const uint32_t b = s[1];
+  const uint32_t n = (b >> 10) ^ (a >> 13) ^ b ^ a;
+  s[0] = b;
+  s[1] = n;
+  const uint32_t bits = (n >> 9) | 0x40000000u;
+  float f;
+  memcpy(&f, &bits, sizeof f);
+  return f - 3.0f;
 }
 
-/* The shape at phase p: 0 sine, 1 triangle, 2 saw, 3 square, 4 random. */
-static float lfo_shape(le_wt_lfo* l, int32_t type, float p, float shaping) {
-  float y;
+/* The Shaping knob's curve: a table from -1 to 1 in steps of 0.04. */
+static const float k_shaping[51] = {
+    0.0f,    0.0835f, 0.1465f, 0.1955f, 0.2355f, 0.2675f, 0.2935f, 0.3155f, 0.3345f,
+    0.3515f, 0.3655f, 0.3785f, 0.3895f, 0.3995f, 0.4085f, 0.4165f, 0.4235f, 0.4305f,
+    0.4365f, 0.4435f, 0.4485f, 0.4545f, 0.4605f, 0.4675f, 0.4745f, 0.5f,    0.5825f,
+    0.5945f, 0.6035f, 0.6105f, 0.6165f, 0.6235f, 0.6295f, 0.6355f, 0.6415f, 0.6475f,
+    0.6545f, 0.6615f, 0.6685f, 0.6765f, 0.6855f, 0.6955f, 0.7055f, 0.7185f, 0.7325f,
+    0.7495f, 0.7705f, 0.7975f, 0.8335f, 0.8885f, 1.0f};
+
+/* Shaping s bends a shape y: a > 0 an arctangent of y a over that of a,
+ * a < 0 a tangent of y b over a (b = atan a). */
+typedef struct lfo_bend {
+  float s, a, b;
+} lfo_bend;
+
+static lfo_bend lfo_bend_of(float s) {
+  float x = (s + 1.0f) * 25.0f;
+  const uint32_t i = (uint32_t)x;
+  const float f = x - (float)i;
+  const uint32_t j = i > 48u ? 49u : i;
+  float v = (f * k_shaping[j + 1] + k_shaping[i] * (1.0f - f)) * 2.0f + -1.0f;
+  float w = fabsf(sqrtf(fabsf(v))) * -0.8f;
+  if (v >= 0.0f) w = v;
+  const float a = powf(w, 3.0f) * 100.0f + 1e-06f;
+  return (lfo_bend){s, a, atanf(a)};
+}
+
+static float lfo_tan(float x) {
+  const float x2 = x * x;
+  return (x * (x2 * -0.09652461f + 0.99999946f)) / ((x2 * 0.009981878f + -0.42986727f) * x2 + 1.0f);
+}
+
+static float lfo_bent(const lfo_bend* k, float y) {
+  if (k->a >= 0.0f) return atanf(y * k->a) / k->b;
+  return lfo_tan(y * k->b) / k->a;
+}
+
+/* The shape at phase p: 0 sine, 1 triangle, 2 saw, 3 square, 4 random.
+ * Shaping skews the triangle and widens the square. */
+static float lfo_shape(le_wt_lfo* l, int32_t type, float p, const lfo_bend* k) {
   switch (type) {
-    case 0: y = mm_sin(p); break;
-    case 1: y = 1.0f - 4.0f * fabsf(p - 0.5f); y = -y; break;
-    case 2: y = 1.0f - 2.0f * p; break;
-    case 3: y = p >= 0.5f ? -1.0f : 1.0f; break;
-    default: y = l->held; break;
+    case 0: {
+      float y = mm_sin(p);
+      if (y < -1.0f) y = -1.0f;
+      return k->s != 0.0f ? lfo_bent(k, y) : y;
+    }
+    case 1: {
+      const float w = k->s * 0.5f + 0.5f;
+      const float up = fminf(2.0f / w, 3.4028235e+38f);
+      const float down = fminf(2.0f / (1.0f - w), 3.4028235e+38f);
+      const float c = clampf((0.5f - p) * down, -1.0f, 1.0f);
+      return (fminf(p * up, 1.0f) - fminf((1.0f - p) * up, 1.0f)) + c;
+    }
+    case 2: {
+      const float y = (p >= 0.5f ? p - 1.0f : p) * -2.0f;
+      return k->s != 0.0f ? lfo_bent(k, y) : y;
+    }
+    case 3: return k->s * 0.45f + 0.5f <= p ? -1.0f : 1.0f;
+    case 4: {
+      if (l->last_phase <= p) return l->held;
+      float y = lfo_random(l->rng);
+      const float s = k->s;
+      if (s > 0.0f) {
+        y = lfo_bent(k, y);
+      } else if (s < 0.0f) {
+        /* negative Shaping flattens the middle into steps */
+        const float m = (s + 1.0f) * 0.83000004f + 0.02f;
+        const float e = (1.0f - m) / 0.14999998f;
+        if (y > 0.85f) y = (y + -1.0f) * e + 1.0f;
+        else if (y < -0.85f) y = (y + 1.0f) * e + -1.0f;
+        else y = (m / 0.85f) * y;
+      }
+      return l->held = y;
+    }
+    default: return 0.0f;
   }
-  if (shaping > 0.0f) {
-    const float a = shaping * 10.0f + 1.0f;
-    y = atanf(y * a) / atanf(a);
-  } else if (shaping < 0.0f) {
-    const float a = 1.0f + shaping * 0.95f;
-    y = copysignf(powf(fabsf(y), 1.0f / a), y);
-  }
-  return y;
 }
 
-/* The tempo-synced rates: 0..21, 1/64 to 8 bars. */
+/* The synced rates, longest first, in whole notes: 8 bars to 1/64. */
 static float synced_hz(int32_t idx, float bpm) {
-  static const float beats[22] = {0.0625f, 0.125f, 0.1666667f, 0.25f, 0.3333333f, 0.375f,
-                                  0.5f, 0.6666667f, 0.75f, 1.0f, 1.3333333f, 1.5f,
-                                  2.0f, 2.6666667f, 3.0f, 4.0f, 6.0f, 8.0f,
-                                  12.0f, 16.0f, 24.0f, 32.0f};
+  static const int32_t len[22][2] = {{8, 1},  {6, 1},  {4, 1},  {3, 1},  {2, 1},  {3, 2},
+                                     {1, 1},  {3, 4},  {1, 2},  {3, 8},  {1, 3},  {5, 16},
+                                     {1, 4},  {3, 16}, {1, 6},  {1, 8},  {1, 12}, {1, 16},
+                                     {1, 24}, {1, 32}, {1, 48}, {1, 64}};
   idx = idx < 0 ? 0 : idx > 21 ? 21 : idx;
-  return bpm / 60.0f / beats[idx];
+  return bpm / (((float)len[idx][0] / (float)len[idx][1]) * 240.0f);
 }
 
 static float lfo_hz(const le_wavetable* d, int32_t l, float rate_sum) {
   const int32_t base = LE_WT_LFO1 + l * LE_WT_LFO_FIELDS;
   if (vi(d, base + LE_WT_LFO_SYNC)) {
-    const float idx = (vf(d, base + LE_WT_LFO_SYNCED_RATE) / 22.0f + rate_sum * 0.5f) * 22.0f;
-    return synced_hz((int32_t)clampf(idx, 0.0f, 21.0f), d->bpm);
+    const float idx = rate_sum * 0.5f * 22.0f + vf(d, base + LE_WT_LFO_SYNCED_RATE);
+    return synced_hz((int32_t)fmaxf(idx, 0.0f), d->bpm);
   }
   const float min = 0.009999999776f, range = 30.0f - min;
-  return knob_value(knob_pos(vf(d, base + LE_WT_LFO_RATE), min, range, 3.0f) + rate_sum, min,
-                    range, 3.0f);
+  const float hz = knob_value(knob_pos(vf(d, base + LE_WT_LFO_RATE), min, range, 3.0f) + rate_sum,
+                              min, range, 3.0f);
+  return fmaxf(hz, 0.0f);
 }
 
 static void lfo_start(le_wavetable* d, le_wt_voice* v, int32_t l) {
   const int32_t base = LE_WT_LFO1 + l * LE_WT_LFO_FIELDS;
   le_wt_lfo* o = &v->lfo[l];
-  if (vi(d, base + LE_WT_LFO_RETRIGGER) || o->rng[0] == 0u) {
-    o->phase = vf(d, base + LE_WT_LFO_PHASE_OFFSET) / 360.0f;
-    o->phase -= floorf(o->phase);
-  }
-  if (o->rng[0] == 0u) {
+  if (o->rng[0] == 0u && o->rng[1] == 0u) {
     o->rng[0] = 0x9E3779B9u ^ (d->rng += 0x6D2B79F5u);
-    o->rng[1] = 0x85EBCA6Bu ^ (uint32_t)l;
+    o->rng[1] = 0x85EBCA6Bu ^ (uint32_t)(l + 1);
   }
-  o->held = xs_bipolar(o->rng);
-  const float attack = vf(d, base + LE_WT_LFO_ATTACK);
-  o->fade_left = (int32_t)(attack * (float)d->sample_rate);
-  if (o->fade_left > 0) {
-    o->fade = 0.0f;
-    o->fade_step = 1.0f / (float)o->fade_left;
-  } else {
+  const float offset = vf(d, base + LE_WT_LFO_PHASE_OFFSET) / 360.0f;
+  float p = offset;
+  if (!vi(d, base + LE_WT_LFO_RETRIGGER)) {
+    /* free running: the phase the device clock has reached */
+    const double hz = (double)lfo_hz(d, l, 0.0f);
+    p = (float)fmod((double)offset + hz * (double)d->clock / (double)d->sample_rate, 1.0);
+  }
+  p -= (float)(int32_t)p;
+  o->phase = p;
+  o->last_phase = p;
+  const int32_t n = (int32_t)(vf(d, base + LE_WT_LFO_ATTACK) * (float)d->sample_rate);
+  o->fade_to = 1.0f;
+  if (n <= 1) {
     o->fade = 1.0f;
-    o->fade_step = 0.0f;
+    o->fade_left = 0;
+  } else {
+    o->fade = 0.0f;
+    o->fade_left = n - 1;
+    o->fade_step = 1.0f / (float)(n - 1);
   }
+  o->held = lfo_random(o->rng);
 }
 
 static void lfo_tick(le_wavetable* d, le_wt_voice* v, int32_t l) {
@@ -499,24 +566,25 @@ static void lfo_tick(le_wavetable* d, le_wt_voice* v, int32_t l) {
   const int32_t t = l == 0 ? T_LFO1 : T_LFO2;
   le_wt_lfo* o = &v->lfo[l];
   const float p = o->phase;
-  const int32_t type = vi(d, base + LE_WT_LFO_TYPE);
-  const float shaping = clampf(vf(d, base + LE_WT_LFO_SHAPING) + v->mod.add[t + 1], -1.0f, 1.0f);
-  const float y = lfo_shape(o, type, p, shaping);
-  const float amount = clamp01(vf(d, base + LE_WT_LFO_AMOUNT) + v->mod.add[t]) * v->mod.mul[t];
-  if (o->fade_left > 0) {
-    o->fade += o->fade_step;
-    if (--o->fade_left == 0) o->fade = 1.0f;
-  }
-  const float a = amount * o->fade;
-  o->out_b = y * a;
-  o->out_u = (y * 0.5f + 0.5f) * a;
   const float hz = lfo_hz(d, l, v->mod.add[t + 2]);
-  float np = p + hz / (float)d->sample_rate;
-  if (np >= 1.0f) {
-    np -= 1.0f;
-    o->held = xs_bipolar(o->rng);
+  const float np = p + hz / (float)d->sample_rate;
+  o->phase = np < 1.0f ? np : np + -1.0f;
+  const lfo_bend k = lfo_bend_of(
+      clampf(vf(d, base + LE_WT_LFO_SHAPING) + v->mod.add[t + 1], -1.0f, 1.0f));
+  const float y = lfo_shape(o, vi(d, base + LE_WT_LFO_TYPE), p, &k);
+  o->last_phase = p;
+  const float fade = o->fade;
+  if (o->fade_left != 0) {
+    o->fade_left--;
+    o->fade = o->fade_to - o->fade_step * (float)o->fade_left;
   }
-  o->phase = np;
+  const float amount = clamp01(vf(d, base + LE_WT_LFO_AMOUNT) + v->mod.add[t]) * v->mod.mul[t];
+  const float a = fade * amount;
+  const float yb = y * a;
+  /* the unipolar value spans [1 - a, 1] below full amount */
+  const float half = (a + yb) * 0.5f;
+  o->out_b = yb;
+  o->out_u = a >= 1.0f ? half : (half + 1.0f) - a;
 }
 
 /* ---- the matrix ---- */
@@ -918,8 +986,8 @@ static void voice_start(le_wavetable* d, le_wt_voice* v, const le_wt_key* k, int
   v->start = d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
   if (!legato) {
     const int was_free = v->state == V_FREE;
-    v->random = (float)(xs_next((uint32_t[2]){d->rng += 0x9E3779B9u, 0x2545F491u}) >> 8) /
-                16777216.0f;
+    uint32_t seed[2] = {d->rng += 0x9E3779B9u, 0x2545F491u};
+    v->random = lfo_random(seed) * 0.5f + 0.5f;
     if (was_free) {
       memset(&v->mod, 0, sizeof v->mod);
       for (int32_t t = 0; t < LE_WT_MOD_TARGETS; ++t) v->mod.mul[t] = 1.0f;
@@ -1261,4 +1329,5 @@ void le_wavetable_render(le_wavetable* d, float* left, float* right, int32_t fra
     left[i] = (float)(l * (double)volume);
     right[i] = (float)(r * (double)volume);
   }
+  d->clock += (uint64_t)frames;
 }
