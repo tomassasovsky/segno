@@ -131,6 +131,116 @@ void main() {
     expect(extra.values.containsKey('Global_NotePitchBend'), isFalse);
   });
 
+  group('a sample player', () {
+    final simpler = abletonDevices['OriginalSimpler']!;
+    final zoneNames = [for (final r in simpler.zoneParameters) r.name];
+
+    /// Every parameter stored, a quarter up its range, but the parts a
+    /// preset may never open.
+    Map<String, String> stored() => {
+      for (final range in simpler.parameters)
+        if (!samplerSlots.any((slot) => range.name.startsWith('$slot/')))
+          range.name: settleIn(
+            range,
+            range.min + (range.max - range.min) * 0.25,
+          ).toString(),
+    };
+
+    Map<String, StoredValue> zone({int root = 48}) => {
+      for (final name in zoneNames) name: const StoredValue('1'),
+      'RootKey': StoredValue('$root'),
+      samplerZonePlace: const StoredValue('Samples/Keys/A.wav'),
+      'SampleWarpProperties/IsWarped': const StoredValue('false'),
+    };
+
+    AbletonPreset sampler(
+      Map<String, String> values,
+      List<Map<String, StoredValue>> zones,
+    ) => AbletonPreset(
+      device: 'OriginalSimpler',
+      kind: PresetKind.device,
+      name: 'Keys',
+      folderPath: const [],
+      values: {for (final e in values.entries) e.key: StoredValue(e.value)},
+      unread: const [],
+      sampleParts: zones,
+    );
+
+    test('plays its zones, and the parts it never opened as they start', () {
+      final sound = simpler.soundOf(sampler(stored(), [zone(), zone()]))!;
+      expect(sound.zones, hasLength(2));
+      expect(sound.zones.first.place, 'Samples/Keys/A.wav');
+      expect(sound.zones.first.values['RootKey'], 48);
+      expect(sound.zones.first.values.keys, zoneNames);
+      expect(sound.values['$samplerFilter/Freq'], 22000);
+      expect(sound.values['$samplerLfo/Smooth'], 0.5);
+      expect(sound.values['$samplerPitchEnvelope/DecayTime'], 600);
+      expect(sound.values['$samplerFilter/Envelope/SustainLevel'], 0.5);
+      expect(sound.values['$samplerFilter/Res'], 0);
+      expect(simpler.engineValues(sound), hasLength(simpler.parameters.length));
+      expect(abletonDevices['MultiSampler']!.engine, InstrumentDevice.sampler);
+    });
+
+    test("sends a zone's settings in the engine's order and ranges", () {
+      final sound = simpler.soundOf(sampler(stored(), [zone(root: 200)]))!;
+      final sent = simpler.zoneValues(sound.zones.single)!;
+      expect(sent, hasLength(zoneNames.length));
+      expect(sent[zoneNames.indexOf('RootKey')], 127);
+      expect(
+        simpler.zoneValues(
+          const SampleZone(place: 'Samples/a.wav', values: {'RootKey': 1}),
+        ),
+        isNull,
+      );
+      final nan = {...sound.zones.single.values, 'RootKey': double.nan};
+      expect(
+        simpler.zoneValues(SampleZone(place: 'Samples/a.wav', values: nan)),
+        isNull,
+      );
+    });
+
+    test('does not play a zone it cannot read, a warped one, or slicing', () {
+      expect(
+        simpler.soundOf(sampler(stored(), [zone()..remove(samplerZonePlace)])),
+        isNull,
+      );
+      expect(
+        simpler.soundOf(sampler(stored(), [zone()..remove('RootKey')])),
+        isNull,
+      );
+      expect(
+        simpler.soundOf(
+          sampler(stored(), [
+            zone()..['SampleWarpProperties/IsWarped'] = const StoredValue('true'),
+          ]),
+        ),
+        isNull,
+      );
+      expect(
+        simpler.soundOf(sampler({...stored(), 'Globals/PlaybackMode': '2'}, [])),
+        isNull,
+      );
+      // Another device keeps no zones.
+      expect(
+        drift.soundOf(
+          AbletonPreset(
+            device: 'Drift',
+            kind: PresetKind.device,
+            name: 'x',
+            folderPath: const [],
+            values: {
+              for (final e in driftStored().entries)
+                e.key: StoredValue(e.value),
+            },
+            unread: const [],
+            sampleParts: [zone()],
+          ),
+        )!.zones,
+        isEmpty,
+      );
+    });
+  });
+
   test('values that are not exactly the device parameters do not play', () {
     final sound = driftSound();
     expect(drift.engineValues(sound), isNotNull);

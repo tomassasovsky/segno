@@ -88,6 +88,39 @@ List<int> devicePreset(String device, Map<String, String> stored) {
   return _gzipped('<$device><LomId Value="0" />${_markup(root)}</$device>');
 }
 
+/// A sample player preset file's bytes: [device] storing [stored] as
+/// [devicePreset] does, and one sample zone for each of [zones], storing its
+/// settings the same way.
+List<int> samplerPreset(
+  String device,
+  Map<String, String> stored,
+  List<Map<String, String>> zones,
+) {
+  Map<String, Object> tree(Map<String, String> values) {
+    final root = <String, Object>{};
+    for (final MapEntry(:key, :value) in values.entries) {
+      final path = key.split('/');
+      var group = root;
+      for (final name in path.take(path.length - 1)) {
+        group = (group[name] ??= <String, Object>{}) as Map<String, Object>;
+      }
+      group[path.last] = value;
+    }
+    return root;
+  }
+
+  final parts = [
+    for (final zone in zones)
+      '<MultiSamplePart Id="0">${_markup(tree(zone))}</MultiSamplePart>',
+  ].join();
+  final body = _markup(tree(stored)).replaceFirst(
+    '<Player>',
+    '<Player><MultiSampleMap><SampleParts>$parts</SampleParts>'
+        '</MultiSampleMap>',
+  );
+  return _gzipped('<$device><LomId Value="0" />$body</$device>');
+}
+
 /// [group]'s elements; a connection is one element name with its target in
 /// an attribute.
 String _markup(Map<String, Object> group, {bool connections = false}) {
