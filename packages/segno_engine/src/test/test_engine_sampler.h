@@ -622,6 +622,27 @@ static void test_sampler_lfo_stereo_phase(void) {
   CHECK(smp_voice_of(2)->aux[0].out[0] == smp_voice_of(2)->aux[0].out[1]);
 }
 
+/* A modulation tick's new rate and cutoff reach the voice from the sample
+ * after the tick's own: with a step of 16, the voice's first 16 samples
+ * keep the note's rate and filter, the 17th takes the transpose and the
+ * cutoff set during them. */
+static void test_sampler_tick_applies_next_sample(void) {
+  printf("test_sampler_tick_applies_next_sample\n");
+  float l[1], r[1];
+  smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+  smp_set(&g_smp, LE_SMP_FILTER_ON, 1.0f);
+  CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+  const le_smp_voice* v = &g_smp.voices[0];
+  const int64_t start = v->rd.pos;
+  smp_set(&g_smp, LE_SMP_TRANSPOSE, 12.0f);
+  smp_set(&g_smp, LE_SMP_FILTER_FREQ, 1000.0f);
+  for (int32_t i = 0; i < 16; ++i) le_sampler_render(&g_smp, l, r, 1);
+  CHECK(v->rd.pos - start == (int64_t)16 << 32);
+  CHECK(v->f_dg[0] != 0.0f);
+  le_sampler_render(&g_smp, l, r, 1);
+  CHECK(v->rd.pos - start == (int64_t)18 << 32);
+}
+
 static void test_sampler_connections(void) {
   printf("test_sampler_connections\n");
   const int32_t lfo2 = LE_SMP_AUX_LFO, lfo3 = LE_SMP_AUX_LFO + LE_SMP_AUX_LFO_FIELDS;
@@ -1240,6 +1261,7 @@ static void run_sampler_tests(void) {
   test_sampler_extremes();
   test_sampler_legacy_filter_level();
   test_sampler_crossfade_rate();
+  test_sampler_tick_applies_next_sample();
   test_sampler_connections();
   test_sampler_lfo_stereo_phase();
   test_sampler_oscillator();

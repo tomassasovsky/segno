@@ -2133,6 +2133,9 @@ static void env_retime(const le_sampler* d, le_env* e, int32_t at, float f, floa
 
 /* A modulation step: the LFO and the event envelopes move, then the rate,
  * the filter's coefficients and the gains, ramped over the step. */
+/* A modulation tick: the sources step and the gains take their targets.
+ * The reader's rate and the filter's cutoff follow the tick from the next
+ * sample (render_voice). */
 static void voice_tick(le_sampler* d, le_smp_voice* v) {
   const float ms = rate_ms(d);
   if (vi(d, LE_SMP_AUX_ENV_ON) && v->aux_env.state != LE_ENV_OFF) {
@@ -2158,8 +2161,6 @@ static void voice_tick(le_sampler* d, le_smp_voice* v) {
     const le_env_par p = env_par_at(d, LE_SMP_FILTER_ENV);
     v->fenv_out = le_env_event(&v->fenv, &p, ms, d->bpm, d->sample_rate);
   }
-  voice_rate(d, v);
-  if (filter_on) voice_filter_tick(d, v);
   float gl, gr;
   voice_gains(d, v, &gl, &gr);
   const float n = (float)mod_step(d);
@@ -2336,9 +2337,11 @@ static int32_t render_voice(le_sampler* d, le_smp_voice* v, double* left, double
   const int32_t shaper_type = vi(d, LE_SMP_SHAPER_TYPE);
   const int shaper_after = shaper_on && filter_on && vi(d, LE_SMP_SHAPER_STRUCTURE) == 1;
   for (int32_t i = 0; i < frames; ++i) {
+    int mod_due = 0;
     if (--v->tick <= 0) {
       v->tick = mod_step(d);
       voice_tick(d, v);
+      mod_due = 1;
     }
     if (glide_tick(&v->glide)) voice_rate(d, v);
     /* the envelope's state for this sample */
@@ -2434,6 +2437,12 @@ static int32_t render_voice(le_sampler* d, le_smp_voice* v, double* left, double
     if (voice_advance(d, v)) {
       v->state = VOICE_FREE;
       return i + 1 < frames ? i + 1 : -1;
+    }
+    /* after the tick's sample: the rate and the cutoff it set, from the
+     * next sample */
+    if (mod_due) {
+      voice_rate(d, v);
+      if (filter_on) voice_filter_tick(d, v);
     }
   }
   return -1;
