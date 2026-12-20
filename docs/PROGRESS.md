@@ -38,7 +38,6 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
-| SEG-214 | The racks show every Looper X control that is heard, and the Dub EQ's Mid Freq sets the gain as it does there | in-review | needs-merge | `feat/fx-looperx-control-parity` |
 | SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, in review; Parts 2-5 (jacks on the map, the External pedals page goes, FX mode controls) to follow | in-review | needs-merge | `feat/one-pedals-screen-p1` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
@@ -64,7 +63,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-48 | Effects budget from the app's measured headroom: 10-minute untraced in-app ladder at 48 kHz / 32 (build 279); track job 200 → 300 ns, chains on the callback charged 2.5× (`kFxSerialFactor`); 4 inputs + 7 tracks or + 1 output rack fit | in-review | agent-merges | `claude/fx-headroom-1724-p3` |
 | SEG-22 | Effects on more than one core: plan merged (#1517); part 1 merged (#1521); effects that do not fit switch off at record and when the rig comes up (owner's R1, R2) in review; part 2 (track and lane chains) is #1729 | build | needs-plan-approval | `claude/fx-multicore-1515-p1b` |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
-| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). The main settings of Tension, Collision, Analog, Operator and Meld (#2097). `feat/editor-more-settings`: a More settings button that shows the rest of a tab, in Tension (#2100), Collision and Analog; Operator and Meld next, then Live's other instruments and the effects | build | needs-merge | none |
+| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). The main settings of Tension, Collision, Analog, Operator and Meld (#2097). A More settings button shows the rest of a tab, in Tension (#2100), Collision and Analog (#2105). `feat/operator-drawn-wave`: Operator's drawn waves, Meld's modulation, and every other setting of both; next, Live's other instruments and the effects | build | needs-merge | none |
 
 ---
 
@@ -84,6 +83,33 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   chain from before it. A take recorded during a test keeps what was heard.
 - The status line says why a test is silent: effects off, Hear live off or on
   Auto, muted in the Mixer, or the track stopped.
+
+---
+
+## December 2026 Undo brings a take back at its own ratio to the song (SEG-211)
+
+With Follow tempo on, two one-bar takes at 120 BPM, the tempo set to 60 and one
+take cleared: Undo brought it back playing twice per loop, out of time with the
+other. A take from neither the first nor the current tempo was refused. The
+history kept no record of the loop length a take was recorded on, so the engine
+guessed it from lengths.
+
+- **The history stores it.** A clear, and an Undo that empties a track, file the
+  loop length the take counted its laps against (`le_hist_entry.span`). The
+  restore command carries it, and it decides the loop an empty rig gets back.
+  The guess (`le_restored_lap`) is gone.
+- **The callback keeps it current.** Multiply, Divide, a Bounce or a mode
+  switch can change the loop's length at the same tempo while the take is away.
+  `le_track.a_back_lap` moves with them, so the take still returns at its
+  share of the loop. A tempo change leaves it alone, which is what gives the
+  take its ratio. A new loop replaces it: the take's frames then count against
+  that one.
+- **Redo and grouped Undo** follow the same rule, and the mode check measures
+  every returning take by it.
+- **A Bounce onto an empty track** keeps its result's loop length the same way
+  for its Redo (`a_bounce_lap`), apart from the take cleared before it. Into an
+  empty rig that Redo brings the loop back at the tempo in force, as Undo of a
+  clear does.
 
 ---
 
@@ -285,6 +311,35 @@ rules follow the Looper X.
   tile and a `c/` note in a new row, and the Track frame's footer as built.
   The other tiles there still draw the earlier footer. Snapshot:
   tomassasovsky/segno-design#43.
+
+## December 2026 The delays can be set by time (SEG-218, Part 1)
+
+- The Looper X delay and the Harmonizer's two voice delays have two buttons,
+  Note and Time. Note is the list they had and the default. Time is a slider,
+  1 to 1000 ms for the delay and 0 to 2000 ms for a voice, that no tempo
+  change moves. The Looper X has only the notes.
+- Pressing Time copies the length the note has at the live tempo, so the
+  change is not heard (`FxNoteTime`, `_NoteTimeControl`). A pedal or MIDI
+  control can hold the choice and the time too; switched that way nothing is
+  copied.
+- Each is two parameters at the end of its kind's table, so a saved chain is
+  shorter and reads as Note. The Harmonizer holds 31 of the 32 a kind can have.
+- Engine: the delay runs a quarter note whose beat is the time
+  (`test_engine_mode_delay.h`, `test_engine_harmonizer.h`).
+
+## December 2026 The filter, the Pumper and the Slicer can be set by time (SEG-218, Part 2)
+
+- The same two buttons: the LPF's sweep and the Pumper's ducks in Hz (0.05 to
+  30), the Slicer's step in ms (10 to 990). The Lo-Fi Rack's filter shows no
+  rate, so it has no time.
+- By time each runs on a cycle of its own on the engine clock, as the Tremolo
+  does, so neither the tempo nor a loop top moves it (`le_clock_cycles`,
+  `le_fx_own_beat`). A moved speed goes on from where the cycle is and is back
+  on the clock within a few seconds, longer for slow cycles. The Slicer gets
+  there only by running faster and the Pumper only slower.
+- The Pumper's dip keeps the shape it has at 120 BPM. The Slicer's long steps
+  can pass the input in the patterns that reach back more than a second.
+- Tests: `test_engine_rhythmic.h`, "Set by time".
 
 ## December 2026 The racks show every Looper X control that is heard (SEG-214)
 
@@ -505,6 +560,25 @@ rules follow the Looper X.
   -20. Like the Looper X they alias (the effects matrix lists them as
   known).
 
+## December 2026 Operator's drawn waves and Meld's modulation (SEG-109)
+
+- Operator's Drawn wave tab shows the harmonics of one oscillator's wave as
+  bars. A finger sets every bar it crosses, and Level sets the one touched
+  last. With the encoder, a press on the bars lets a turn choose one.
+- Undo puts back what each change replaced, up to 50 changes an oscillator,
+  until the tab is left. An oscillator that plays another wave says so, with
+  a button that makes it play the drawn one.
+- Meld's Modulation tab opens on the amounts in use in one engine, by source.
+  A source's name opens all 25 of its targets. Sliders fill from the middle.
+  Note bend and slide, which move only for MPE controllers, are listed only
+  where a preset uses them.
+- A sound's values leave out amounts that are zero: read one with
+  `DeviceEditorState.valueOf`.
+- Parameters changed together go to the engine in one call
+  (`setInstrumentDeviceParams`), so a wave is rebuilt once a stroke event.
+- More settings shows everything else in both. The settings without effect
+  (Operator's attack scaling, Meld's scale switches) are not shown.
+
 ## December 2026 Every slider resets on a double tap (SEG-162)
 
 - A double tap puts any slider back to its default, through the same callback
@@ -533,8 +607,7 @@ rules follow the Looper X.
 ## December 2026 Every Live device has an editor (SEG-109)
 
 - Edit sound opens an editor for Tension, Collision, Analog, Operator and
-  Meld too, each with its main settings in five tabs. The settings not shown
-  keep the preset's values. A More settings button will show them.
+  Meld too, each with its main settings in five tabs.
 - A knob stored 0..1 whose curve is known reads what it sets (`EditorKnob`):
   filter frequencies and LFO rates in hertz, envelope times in seconds.
 - Operator's algorithms are named by their routing: in `D > C > B > A`, D

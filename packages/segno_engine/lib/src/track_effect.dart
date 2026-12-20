@@ -1174,6 +1174,24 @@ enum TrackEffectType {
         atMax: 1,
         defaultValue: 0.4,
       ),
+      // The rate by note or by time, and the sweeps a second (SEG-218), at
+      // first the note's: 1/2 at 120 BPM.
+      FxParamInfo(
+        key: 'lfo_time_mode',
+        unit: FxParamUnit.choice,
+        steps: 2,
+        atMin: 0,
+        atMax: 1,
+        defaultValue: 0,
+      ),
+      FxParamInfo(
+        key: 'lfo_hz',
+        unit: FxParamUnit.hz,
+        atMin: 0.05,
+        atMax: 30,
+        curve: FxParamCurve.exponential,
+        defaultValue: 0.4683078,
+      ),
     ],
     // Fit to the Guitar Rack's Spring (#891); the Looper X's ranges.
     TrackEffectType.spring => const [
@@ -1288,6 +1306,24 @@ enum TrackEffectType {
         atMax: 100,
         defaultValue: 0.7,
       ),
+      // The rate by note or by time, and the ducks a second (SEG-218), at
+      // first the note's: 1/4 at 120 BPM.
+      FxParamInfo(
+        key: 'pumper_time_mode',
+        unit: FxParamUnit.choice,
+        steps: 2,
+        atMin: 0,
+        atMax: 1,
+        defaultValue: 0,
+      ),
+      FxParamInfo(
+        key: 'pumper_hz',
+        unit: FxParamUnit.hz,
+        atMin: 0.05,
+        atMax: 30,
+        curve: FxParamCurve.exponential,
+        defaultValue: 0.5766641,
+      ),
     ],
     // The Rhythmic Rack's Slicer, matching the Looper X's (SEG-123): the
     // pattern (AABB, ABCC, AACD, ABC_, A_C_, A_CC, A___C___, ABcccc, AAccdd,
@@ -1370,6 +1406,24 @@ enum TrackEffectType {
         atMax: 10000,
         curve: FxParamCurve.exponential,
         defaultValue: 0.35,
+      ),
+      // The time by note or in ms, and the ms (SEG-218), at first the
+      // note's: 1/8D at 120 BPM.
+      FxParamInfo(
+        key: 'delay_time_mode',
+        unit: FxParamUnit.choice,
+        steps: 2,
+        atMin: 0,
+        atMax: 1,
+        defaultValue: 0,
+      ),
+      FxParamInfo(
+        key: 'delay_ms',
+        unit: FxParamUnit.ms,
+        atMin: 1,
+        atMax: 1000,
+        curve: FxParamCurve.exponential,
+        defaultValue: 0.8580104,
       ),
     ],
     // The Looper X's Amp (SEG-120): drive, Bass, Treble and Modern, the
@@ -1478,6 +1532,24 @@ enum TrackEffectType {
         atMin: 0,
         atMax: 100,
         defaultValue: 1,
+      ),
+      // The step by note or by time, and a step's ms (SEG-218), at first the
+      // note's: 1/16 at 120 BPM.
+      FxParamInfo(
+        key: 'slicer_time_mode',
+        unit: FxParamUnit.choice,
+        steps: 2,
+        atMin: 0,
+        atMax: 1,
+        defaultValue: 0,
+      ),
+      FxParamInfo(
+        key: 'slicer_ms',
+        unit: FxParamUnit.ms,
+        atMin: 10,
+        atMax: 990,
+        curve: FxParamCurve.exponential,
+        defaultValue: 0.5496546,
       ),
     ],
     // The Vocal Tuner's Smart Tune (SEG-132): the speed (32 ms by default,
@@ -1776,6 +1848,37 @@ enum TrackEffectType {
         steps: 5,
         atMin: 0,
         atMax: 1,
+        defaultValue: 0,
+      ),
+      // Each voice's delay by note or by time, and the time (SEG-218).
+      FxParamInfo(
+        key: 'voice_1_delay_mode',
+        unit: FxParamUnit.choice,
+        steps: 2,
+        atMin: 0,
+        atMax: 1,
+        defaultValue: 0,
+      ),
+      FxParamInfo(
+        key: 'voice_1_delay_ms',
+        unit: FxParamUnit.ms,
+        atMin: 0,
+        atMax: 2000,
+        defaultValue: 0,
+      ),
+      FxParamInfo(
+        key: 'voice_2_delay_mode',
+        unit: FxParamUnit.choice,
+        steps: 2,
+        atMin: 0,
+        atMax: 1,
+        defaultValue: 0,
+      ),
+      FxParamInfo(
+        key: 'voice_2_delay_ms',
+        unit: FxParamUnit.ms,
+        atMin: 0,
+        atMax: 2000,
         defaultValue: 0,
       ),
     ],

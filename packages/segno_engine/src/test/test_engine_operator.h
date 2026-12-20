@@ -1379,6 +1379,19 @@ static void test_engine_operator_user_wave_built_when_set(void) {
   drift_run(e, N, 64, 0, l, r);
   CHECK(d->user_live[0] == 1 - live);
   CHECK(opr_component(l + N / 2, N / 2, 2.0 * opr_note_hz(48)) > 0.9);
+  /* every parameter at once: the third harmonic alone, and the same note */
+  values[LE_OPERATOR_OP(0, LE_OPERATOR_OP_USER_HARMONIC + 1)] = 0.0f;
+  values[LE_OPERATOR_OP(0, LE_OPERATOR_OP_USER_HARMONIC + 2)] = 1.0f;
+  CHECK(le_engine_set_instrument_device_params(e, 0, values) == LE_OK);
+  drift_run(e, N, 64, 0, l, r);
+  CHECK(le_operator_active(d) == 1 && d->user_live[0] == live);
+  CHECK(opr_component(l + N / 2, N / 2, 3.0 * opr_note_hz(48)) > 0.9);
+  /* a NaN refuses them all, and a slot without a device takes none */
+  values[LE_OPERATOR_VOLUME] = NAN;
+  CHECK(le_engine_set_instrument_device_params(e, 0, values) == LE_ERR_INVALID);
+  CHECK(le_engine_set_instrument_device_params(e, 0, NULL) == LE_ERR_INVALID);
+  values[LE_OPERATOR_VOLUME] = 1.0f;
+  CHECK(le_engine_set_instrument_device_params(e, 1, values) == LE_ERR_NO_INSTRUMENT);
   le_engine_destroy(e);
 }
 

@@ -225,14 +225,15 @@ typedef struct le_command {
       uint32_t revision;
     } timing;
     struct { /* LE_CMD_RESTORE_CLEAR: undo of an undoable clear. `state` is the
-              * pre-clear LE_TRACK_*; `master_len` re-establishes the grid when
-              * the clear emptied the last track and reset the clock (0 = the
-              * clear left the grid standing). The multiple is derived from the
+              * pre-clear LE_TRACK_*; `span` is the loop length the take
+              * counted its laps against at the clear (le_hist_entry.span),
+              * which re-establishes the grid when the rig has none (0: the
+              * take's own len does). The multiple is derived from the
               * base, exactly as LE_CMD_REDO_FROM_EMPTY does. `anchor` is the
               * lap the take was played on (le_track_anchor, #854).
               * LE_CMD_REDO_FROM_EMPTY and LE_EVT_TAKE_CANCELLED carry the
               * channel, the take's len and its anchor here too. */
-      int32_t channel, len, state, master_len, anchor;
+      int32_t channel, len, state, span, anchor;
       float fade_amount;
     } restore;
   };

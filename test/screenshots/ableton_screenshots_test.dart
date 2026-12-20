@@ -294,12 +294,12 @@ void main() {
     (
       'Operator',
       'operator',
-      ['oscillators', 'envelopes', 'filter', 'lfo', 'voice'],
+      ['oscillators', 'envelopes', 'filter', 'lfo', 'voice', 'drawnWave'],
     ),
     (
       'InstrumentMeld',
       'meld',
-      ['oscillators', 'filters', 'envelopes', 'lfos', 'voice'],
+      ['oscillators', 'filters', 'envelopes', 'lfos', 'voice', 'modulation'],
     ),
     (
       'UltraAnalog',
@@ -338,6 +338,12 @@ void main() {
   }
 
   for (final (device, name, tabs) in const [
+    (
+      'Operator',
+      'operator',
+      ['oscillators', 'envelopes', 'filter', 'lfo', 'voice'],
+    ),
+    ('InstrumentMeld', 'meld', ['oscillators', 'envelopes', 'lfos', 'voice']),
     ('StringStudio', 'tension', ['exciter', 'string', 'filter', 'voice']),
     ('Collision', 'collision', ['exciters', 'resonator1', 'lfos', 'voice']),
     (
@@ -375,6 +381,53 @@ void main() {
         await shoot(tester, 'editor_${name}_$shot');
       }, skip: !rendersScreenshots);
     }
+  }
+
+  for (final (device, shot, taps) in const [
+    (
+      'Operator',
+      'operator_drawnWave_unheard',
+      ['editor_tab_drawnWave', 'editor_wave_B'],
+    ),
+    (
+      'Operator',
+      'operator_drawnWave_keyboard',
+      ['editor_tab_drawnWave', 'editor_keyboard'],
+    ),
+    (
+      'InstrumentMeld',
+      'meld_modulation_source',
+      ['editor_tab_modulation', 'editor_row_lfo1A'],
+    ),
+    (
+      'InstrumentMeld',
+      'meld_modulation_sources',
+      ['editor_tab_modulation', 'editor_mod_source'],
+    ),
+    (
+      'InstrumentMeld',
+      'meld_modulation_none',
+      ['editor_tab_modulation', 'editor_mod_engine_B'],
+    ),
+  ]) {
+    testWidgets('9 $shot', (tester) async {
+      await tester.runAsync(() async {
+        await rig.settings.addAbletonPreset(
+          sound: editorSound(
+            device,
+            rig.instruments.parametersOfDevice(device),
+          ),
+          name: 'Night Garden',
+        );
+        await rig.tick();
+      });
+      await pumpInstruments(tester, rig);
+      await tapKey(tester, 'instruments_edit_sound');
+      for (final tap in taps) {
+        await tapKey(tester, tap);
+      }
+      await shoot(tester, 'editor_$shot');
+    }, skip: !rendersScreenshots);
   }
 
   testWidgets('5 Drift editor, keyboard shown, a control moving', (

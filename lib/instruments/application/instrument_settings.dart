@@ -430,6 +430,11 @@ class InstrumentSettings {
   EngineResult setDeviceParam(String id, String name, double value) =>
       repository.setDeviceParamDraft(id, name, value);
 
+  /// Drafts several device parameters of [id] together, as [setDeviceParam]
+  /// does one ([InstrumentRepository.setDeviceParamDrafts]).
+  EngineResult setDeviceParams(String id, Map<String, double> values) =>
+      repository.setDeviceParamDrafts(id, values);
+
   /// The setting (0..100) of [at] as it plays, without drafts and auditions;
   /// null when its instrument is gone, plays a sound without that parameter,
   /// or the instruments cannot be edited now.

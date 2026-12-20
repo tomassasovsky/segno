@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno/looper/model/fx_editor_controls.dart';
 
 /// The picture a surface draws for a rack or one of its pedals.
 sealed class FxArt extends Equatable {
@@ -55,7 +56,7 @@ final class FxPedalPicture extends FxArt {
   final String look;
 
   /// The controls it shows knobs for: a built-in entry's
-  /// ([fxEntryControls]), and none for an entry this build runs as a plugin.
+  /// ([fxPedalControls]), and none for an entry this build runs as a plugin.
   final ({List<int> params, List<String> keys}) controls;
 
   /// Whether its knobs and LED show [effect]'s state. A surface that does
@@ -123,7 +124,7 @@ FxPedalPicture? fxEntryArt(
     effect,
     look,
     effect is BuiltInEffect
-        ? fxEntryControls(effect)
+        ? fxPedalControls(effect)
         : (params: const <int>[], keys: const <String>[]),
     live: live,
     chainOn: chainOn,
