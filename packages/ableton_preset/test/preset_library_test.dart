@@ -244,7 +244,7 @@ void main() {
     expect([for (final entry in entries) entry.name], ['A', 'B']);
   });
 
-  test("keeps the wavetables it finds, and lists only the presets", () async {
+  test('keeps the wavetables it finds, and lists only the presets', () async {
     write('Instruments/Drift/Bass/Deep.adv', drift());
     write('Wavetables/Vector_Sprite_Retro Chip.wav', const [1, 2, 3]);
     write('Samples/Kick.wav', const [1, 2, 3]);
