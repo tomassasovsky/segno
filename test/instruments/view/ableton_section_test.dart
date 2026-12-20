@@ -88,7 +88,14 @@ void main() {
     expect(find.text('54 presets'), findsOneWidget);
     expect(find.text('This device is not supported yet'), findsOneWidget);
     // Each device by the name Live shows.
-    for (final name in ['Analog', 'Electric', 'Meld', 'Tension', 'Wavetable']) {
+    for (final name in [
+      'Analog',
+      'Electric',
+      'Impulse',
+      'Meld',
+      'Tension',
+      'Wavetable',
+    ]) {
       expect(find.text(name), findsOneWidget, reason: name);
     }
     expect(find.byKey(const Key('instruments_listen')), findsOneWidget);
@@ -97,10 +104,10 @@ void main() {
 
     // An unsupported device still opens, so its presets can be browsed.
     await tester.ensureVisible(
-      find.byKey(const Key('ableton_device_InstrumentVector')),
+      find.byKey(const Key('ableton_device_InstrumentImpulse')),
     );
     await tester.pump();
-    await tapKey(tester, 'ableton_device_InstrumentVector');
+    await tapKey(tester, 'ableton_device_InstrumentImpulse');
     expect(find.text('Other presets'), findsOneWidget);
     await tapKey(tester, 'ableton_crumb_0');
 
@@ -168,10 +175,20 @@ void main() {
     var scans = 0;
     await tester.runAsync(() async {
       library = AbletonLibraryRepository(
-        scan: (root, {required stopped, stopRequested, filesRead}) async {
-          scans++;
-          return await fixtureScan(const [], const [])(root, stopped: stopped);
-        },
+        scan:
+            (
+              root, {
+              required stopped,
+              stopRequested,
+              filesRead,
+              wavetablesInto,
+            }) async {
+              scans++;
+              return await fixtureScan(const [], const [])(
+                root,
+                stopped: stopped,
+              );
+            },
         internalRoot: () async => internalPresetsRoot,
         drives: const Stream.empty(),
         beginDriveRead: (_) => null,

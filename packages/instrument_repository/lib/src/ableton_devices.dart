@@ -28,6 +28,7 @@ final class AbletonDeviceTable {
     this.fixed = const {},
     this.sparse = const {},
     this.unplayed = const {},
+    this.tableNames = const [],
   });
 
   /// The table of a device whose [schema] lists exactly what the engine
@@ -38,9 +39,11 @@ final class AbletonDeviceTable {
     required DeviceSchema schema,
     Pattern? sparse,
     Map<String, String> unplayed = const {},
+    List<String> tableNames = const [],
   }) => AbletonDeviceTable(
     engine: engine,
     schema: schema,
+    tableNames: tableNames,
     parameters: List.unmodifiable(schema.parameters.map(_rangeOf)),
     sparse: {
       if (sparse != null)
@@ -68,6 +71,11 @@ final class AbletonDeviceTable {
   /// harmonics): a sound keeps only those that are not, and one it does not
   /// hold plays as zero.
   final Set<String> sparse;
+
+  /// The settings naming the wavetables the device's oscillators play
+  /// (Wavetable's `SpriteName1` and `SpriteName2`), in their order: text a
+  /// sound keeps in [AbletonSound.wavetables].
+  final List<String> tableNames;
 
   /// What a preset may ask for that this build does not play, by the stored
   /// text that asks for it: such a preset does not play, rather than sound
@@ -146,6 +154,9 @@ final class AbletonDeviceTable {
       device: schema.device,
       presetName: preset.name,
       values: Map.unmodifiable(values),
+      wavetables: List.unmodifiable([
+        for (final name in tableNames) preset.values[name]?.raw ?? '',
+      ]),
     );
   }
 }
@@ -185,6 +196,12 @@ final Map<String, AbletonDeviceTable> abletonDevices = Map.unmodifiable({
   'Collision': AbletonDeviceTable.ofSchema(
     engine: InstrumentDevice.collision,
     schema: CollisionSchema(),
+  ),
+  'InstrumentVector': AbletonDeviceTable.ofSchema(
+    engine: InstrumentDevice.wavetable,
+    schema: WavetableSchema(),
+    sparse: '$wavetableConnections/',
+    tableNames: wavetableNames,
   ),
 });
 

@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:ableton_preset/ableton_preset.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
+import 'package:instrument_repository/src/ableton_devices.dart';
 import 'package:segno_engine/segno_engine.dart' hide EngineResult;
 
 import 'helpers/presets.dart';
@@ -217,7 +220,7 @@ void main() {
   test('Listen refuses a device sound this build cannot play', () async {
     repository.apply(copyOf(const PatchSound(id: 'pad', params: [1, 2, 3])));
     const unknown = AbletonSound(
-      device: 'InstrumentVector',
+      device: 'InstrumentImpulse',
       presetName: 'Glass',
       values: {'Volume': 0.5},
     );
@@ -269,7 +272,7 @@ void main() {
   test('a device this build lacks, or values it cannot take, leave the '
       'instrument unavailable and its slot silent', () async {
     const unknown = AbletonSound(
-      device: 'InstrumentVector',
+      device: 'InstrumentImpulse',
       presetName: 'Glass',
       values: {'Volume': 0.5},
     );
@@ -286,7 +289,49 @@ void main() {
       expect(engine.simulatedDevice(2), isNull);
       expect(repository.workingCopy.byId('a')!.sound, sound);
     }
-    expect(repository.parametersOfDevice('InstrumentVector'), isEmpty);
+    expect(repository.parametersOfDevice('InstrumentImpulse'), isEmpty);
+  });
+
+  test("a Wavetable preset hands its oscillators' tables to the engine; "
+      'one this console lacks plays the built-in table', () async {
+    final asked = <String>[];
+    final ticks = StreamController<EngineSnapshot>();
+    final tables = InstrumentRepository(
+      engine: engine,
+      snapshots: ticks.stream,
+      midiCaptures: OpenMidiCaptures(),
+      wavetables: (name) async {
+        asked.add(name);
+        return name == 'Glass' ? Float32List(kWavetableFrame * 3) : null;
+      },
+    );
+    addTearDown(() async {
+      await tables.dispose();
+      await ticks.close();
+    });
+    final sound = abletonDevices['InstrumentVector']!.soundOf(
+      AbletonPresetReader.decode(
+        devicePreset('InstrumentVector', {
+          ...deviceStored('InstrumentVector'),
+          'SpriteName1': 'Glass',
+          'SpriteName2': 'Lost',
+        }),
+        name: 'Pad',
+      ),
+    )!;
+    expect(sound.wavetables, ['Glass', 'Lost']);
+    expect(tables.apply(copyOf(sound)), EngineResult.ok);
+    ticks.add(engine.snapshot());
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+    expect(engine.simulatedDevice(2), InstrumentDevice.wavetable);
+    expect(engine.simulatedWavetableFrames(2, 0), 3);
+    expect(engine.simulatedWavetableFrames(2, 1), 0);
+    // The same tables again are not read or sent again.
+    asked.clear();
+    tables.apply(copyOf(sound.withValues({...sound.values})));
+    await Future<void>.delayed(Duration.zero);
+    expect(asked, isEmpty);
   });
 
   test('drafts are refused where they do not belong', () async {

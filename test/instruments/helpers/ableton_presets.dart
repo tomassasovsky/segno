@@ -125,32 +125,34 @@ PresetScan fixtureScan(
   List<AbletonParameter> parameters,
   List<FixturePreset> presets, {
   Map<String, Completer<void>> held = const {},
-}) => (root, {required stopped, stopRequested, filesRead}) async {
-  await held[root.path]?.future;
-  filesRead?.call();
-  return PresetLibrary([
-    for (final p in presets)
-      if (p.root == root.path)
-        LibraryEntry(
-          path: p.path,
-          name: p.name,
-          folderPath: [if (p.folder.isNotEmpty) p.folder],
-          preset: AbletonPreset(
-            device: p.device,
-            kind: p.rack ? PresetKind.rack : PresetKind.device,
-            name: p.name,
-            folderPath: [if (p.folder.isNotEmpty) p.folder],
-            values: {
-              ...p.device == 'Drift'
-                  ? driftStored(parameters, shift: p.shift)
-                  : deviceStored(p.device, shift: p.shift),
-              if (p.unreadable) 'Filter_Frequency': const StoredValue('loud'),
-            },
-            unread: const [],
-          ),
-        ),
-  ]);
-};
+}) =>
+    (root, {required stopped, stopRequested, filesRead, wavetablesInto}) async {
+      await held[root.path]?.future;
+      filesRead?.call();
+      return PresetLibrary([
+        for (final p in presets)
+          if (p.root == root.path)
+            LibraryEntry(
+              path: p.path,
+              name: p.name,
+              folderPath: [if (p.folder.isNotEmpty) p.folder],
+              preset: AbletonPreset(
+                device: p.device,
+                kind: p.rack ? PresetKind.rack : PresetKind.device,
+                name: p.name,
+                folderPath: [if (p.folder.isNotEmpty) p.folder],
+                values: {
+                  ...p.device == 'Drift'
+                      ? driftStored(parameters, shift: p.shift)
+                      : deviceStored(p.device, shift: p.shift),
+                  if (p.unreadable)
+                    'Filter_Frequency': const StoredValue('loud'),
+                },
+                unread: const [],
+              ),
+            ),
+      ]);
+    };
 
 /// An Ableton library listing [presets] on Internal and, while [drives]
 /// lists it, on [stageKit].
@@ -201,6 +203,7 @@ List<FixturePreset> penLibrary({int morePlucks = 0}) => [
     'Operator',
     'StringStudio',
     'InstrumentVector',
+    'InstrumentImpulse',
   ])
     FixturePreset(
       '${abletonDeviceName(device)} One',

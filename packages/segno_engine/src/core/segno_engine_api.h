@@ -6128,6 +6128,10 @@ typedef enum le_collision_param {
  * envelopes, two LFOs and a matrix of 13 sources into 52 targets. The
  * oscillators' wavetables are set apart (le_engine_set_instrument_wavetable).
  * Values are in the units Live's presets store. */
+/* A wavetable frame's samples, and the most frames a wavetable holds
+ * (le_engine_set_instrument_wavetable). */
+#define LE_WAVETABLE_FRAME 1024
+#define LE_WAVETABLE_FRAMES_MAX 256
 #define LE_WT_OSC_FIELDS 9
 #define LE_WT_FILTER_FIELDS 9
 #define LE_WT_AMP_FIELDS 8

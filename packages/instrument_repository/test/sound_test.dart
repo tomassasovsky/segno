@@ -33,6 +33,23 @@ void main() {
     expect(ableton.params, isEmpty);
   });
 
+  test("a Wavetable sound keeps its tables' names, through an edit too", () {
+    const sound = AbletonSound(
+      device: 'InstrumentVector',
+      presetName: 'Glass Pad',
+      values: {'Voice_Global_Volume': 0.5},
+      wavetables: ['Glass', ''],
+    );
+    final wavetable = instrument(sound);
+    final json = wavetable.toJson();
+    expect((json['ableton'] as Map)['wavetables'], ['Glass', '']);
+    expect(Instrument.fromJson(json), wavetable);
+    expect(sound.withValue('Voice_Global_Volume', 1).wavetables, [
+      'Glass',
+      '',
+    ]);
+  });
+
   test('an edit changes one value and keeps the preset', () {
     final edited = driftSound().withValue('Filter_Frequency', 880);
     expect(edited.values['Filter_Frequency'], 880);
@@ -50,6 +67,12 @@ void main() {
         'values': {'Lfo_Rate': 'fast'},
       },
       {'device': 1, 'preset': 'x', 'values': <String, Object>{}},
+      {
+        'device': 'InstrumentVector',
+        'preset': 'x',
+        'values': <String, Object>{},
+        'wavetables': [1],
+      },
     ]) {
       expect(
         () => Instrument.fromJson({

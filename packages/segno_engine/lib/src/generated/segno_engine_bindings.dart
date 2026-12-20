@@ -4727,6 +4727,10 @@ const int LE_SYNTH_PATCHES = 19;
 
 const int LE_VIZ_POINTS = 512;
 
+const int LE_WAVETABLE_FRAME = 1024;
+
+const int LE_WAVETABLE_FRAMES_MAX = 256;
+
 const int LE_WT_AMP_FIELDS = 8;
 
 const int LE_WT_AMP_LOOP_MODE = 7;

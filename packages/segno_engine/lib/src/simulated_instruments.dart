@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:segno_engine/src/audio_engine.dart';
 import 'package:segno_engine/src/instruments.dart';
 import 'package:segno_engine/src/synth_catalogue.dart';
@@ -219,6 +221,34 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     _deviceValues[slot] = List.unmodifiable(
       List<double>.of(_deviceValues[slot])..[param] = value,
     );
+    return EngineResult.ok;
+  }
+
+  /// The wavetable frames each slot's two oscillators were last handed.
+  final List<List<int>> _wavetableFrames = List.generate(
+    kMaxInstruments,
+    (_) => [0, 0],
+  );
+
+  /// How many frames [slot]'s oscillator [oscillator] was last handed.
+  int simulatedWavetableFrames(int slot, int oscillator) =>
+      _wavetableFrames[slot][oscillator];
+
+  @override
+  EngineResult setInstrumentWavetable({
+    required int slot,
+    required int oscillator,
+    required Float32List samples,
+  }) {
+    instrumentCalls.add('setInstrumentWavetable');
+    if (!_validSlot(slot) ||
+        oscillator < 0 ||
+        oscillator > 1 ||
+        samples.length % kWavetableFrame != 0 ||
+        samples.length > kWavetableFrame * kWavetableFramesMax) {
+      return EngineResult.invalid;
+    }
+    _wavetableFrames[slot][oscillator] = samples.length ~/ kWavetableFrame;
     return EngineResult.ok;
   }
 

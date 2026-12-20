@@ -25,9 +25,9 @@ extern "C" {
 
 #define LE_WT_VOICE_SLOTS 8
 #define LE_WT_UNISON_MAX 8
-#define LE_WT_FRAME 1024
+#define LE_WT_FRAME LE_WAVETABLE_FRAME
 #define LE_WT_BINS (LE_WT_FRAME / 2 + 1)
-#define LE_WT_FRAMES_MAX 256
+#define LE_WT_FRAMES_MAX LE_WAVETABLE_FRAMES_MAX
 #define LE_WT_BLOCK 32 /* the control block: matrix sources move per block */
 #define LE_WT_SUSTAIN_MAX 16
 #define LE_WT_HELD_MAX 16

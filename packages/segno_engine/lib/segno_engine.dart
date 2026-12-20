@@ -103,7 +103,9 @@ export 'src/instruments.dart'
         kMaxMidiPorts,
         kMaxRemapNotes,
         kMaxSources,
-        kMaxVoiceLimit;
+        kMaxVoiceLimit,
+        kWavetableFrame,
+        kWavetableFramesMax;
 export 'src/interface_inputs.dart'
     show
         InterfaceControl,

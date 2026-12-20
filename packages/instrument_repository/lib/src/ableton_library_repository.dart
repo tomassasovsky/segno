@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:ableton_preset/ableton_preset.dart';
 import 'package:instrument_repository/src/ableton_devices.dart';
@@ -13,7 +14,21 @@ typedef PresetScan = Future<PresetLibrary> Function(
   required bool Function() stopped,
   Future<void>? stopRequested,
   void Function()? filesRead,
+  LiveWavetables? wavetablesInto,
 });
+
+/// Where Internal keeps Live's wavetables, under its presets: those found
+/// on a drive are copied there, and Wavetable reads them from there.
+String _wavetablesFolder(String internalRoot) => '$internalRoot/Wavetables';
+
+/// Reads the wavetables Internal keeps under [internalRoot] (the one the
+/// library is read with), for `InstrumentRepository`'s `wavetables`.
+Future<Float32List?> Function(String name) internalWavetables(
+  Future<String> Function() internalRoot,
+) => (name) async {
+  final root = await internalRoot();
+  return await LiveWavetables(Directory(_wavetablesFolder(root))).read(name);
+};
 
 /// A read of one drive that gives way to its eject: `stopRequested`
 /// completes when the eject (or the drive going) asks the read to stop, and
@@ -86,6 +101,18 @@ class AbletonLibraryRepository {
     for (final drive in _mounted.values) _read(drive),
   ]);
 
+  /// Where a drive's wavetables are copied; null, so the drive is still
+  /// listed, when Internal cannot be found.
+  Future<LiveWavetables?> _wavetables() async {
+    try {
+      return LiveWavetables(
+        Directory(_wavetablesFolder(await _internalRoot())),
+      );
+    } on FileSystemException {
+      return null;
+    }
+  }
+
   /// Stops following the drives.
   Future<void> dispose() async {
     _disposed = true;
@@ -137,6 +164,7 @@ class AbletonLibraryRepository {
         stopped: () => stopAsked || !current(),
         stopRequested: hold?.stopRequested,
         filesRead: hold?.release,
+        wavetablesInto: place is DrivePresets ? await _wavetables() : null,
       );
       if (!current()) return;
       final entries = <AbletonPresetEntry>[];

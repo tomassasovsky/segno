@@ -3044,6 +3044,35 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  EngineResult setInstrumentWavetable({
+    required int slot,
+    required int oscillator,
+    required Float32List samples,
+  }) {
+    _checkAlive();
+    if (samples.length % kWavetableFrame != 0 ||
+        samples.length > kWavetableFrame * kWavetableFramesMax) {
+      return EngineResult.invalid;
+    }
+    final frames = samples.length ~/ kWavetableFrame;
+    final samplesPtr = calloc<Float>(samples.isEmpty ? 1 : samples.length);
+    try {
+      samplesPtr.asTypedList(samples.length).setAll(0, samples);
+      return EngineResult.fromCode(
+        le_engine_set_instrument_wavetable(
+          _engine,
+          slot,
+          oscillator,
+          samplesPtr,
+          frames,
+        ),
+      );
+    } finally {
+      calloc.free(samplesPtr);
+    }
+  }
+
+  @override
   EngineResult setVoiceLimit(int limit) {
     _checkAlive();
     return EngineResult.fromCode(le_engine_set_voice_limit(_engine, limit));
