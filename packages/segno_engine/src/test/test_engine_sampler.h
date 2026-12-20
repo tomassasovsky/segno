@@ -660,8 +660,8 @@ static float smp_linear(int64_t i, float f) {
 }
 
 /* The oscillator's wave one step on from the note's start. */
-static float smp_osc_first(const le_smp_voice* v, int c) {
-  const float* t = le_operator_wave_table(LE_OPR_WAVE_FOR_TEST);
+static float smp_osc_first(const le_smp_voice* v, int c, int32_t wave) {
+  const float* t = le_operator_wave_table(wave);
   const float p = v->osc_inc[c];
   const int32_t i = (int32_t)p;
   const float f = p - (float)i;
@@ -690,24 +690,28 @@ static void test_sampler_oscillator(void) {
   CHECK(le_sampler_note_on(&g_smp, 3, 40, 100, 0) == 0);
   CHECK(fabsf(smp_voice_of(3)->osc_inc[0] - 2500.0f * k) < 1e-3f);
   /* FM: the wave times its envelope and volume moves the reader by that
-   * many units of ten middle-C cycles in the sample's frames */
-  smp_reference(&g_smp, 0, (double)OPR_SR / 2.0, 1);
-  smp_set(&g_smp, LE_SMP_INTERPOLATION, 1.0f);
-  smp_set(&g_smp, LE_SMP_OSC_ON, 1.0f);
-  smp_set(&g_smp, LE_SMP_OSC_TYPE, (float)LE_OPR_WAVE_FOR_TEST);
-  smp_set(&g_smp, LE_SMP_OSC_COARSE, 48.0f);
-  smp_set(&g_smp, LE_SMP_OSC_ENV + LE_SMP_ENV_ATTACK_LEVEL, 1.0f);
-  CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
-  const le_smp_voice* v = &g_smp.voices[0];
-  const float g = v->gl;
-  CHECK(fabsf(v->fm_k - 10.0f * (float)OPR_SR / 2.0f / 261.62558f) < 0.01f);
-  const float w = smp_osc_first(v, 0);
-  const float e = v->osc_env.y;
-  CHECK(w > 0.1f && e == 1.0f);
-  const float x = ((w * e) * ((1.0f * v->osc_vel) * v->osc_vm[0])) * v->fm_k;
-  const float fl = floorf(x);
-  le_sampler_render(&g_smp, l, r, 1);
-  CHECK(l[0] == smp_linear((int64_t)fl, x - fl) * g);
+   * many units of ten middle-C cycles in the sample's frames; the noise
+   * (20) reads as a table like the others */
+  for (int32_t n = 0; n < 2; ++n) {
+    const int32_t wave = n ? 20 : LE_OPR_WAVE_FOR_TEST;
+    smp_reference(&g_smp, 0, (double)OPR_SR / 2.0, 1);
+    smp_set(&g_smp, LE_SMP_INTERPOLATION, 1.0f);
+    smp_set(&g_smp, LE_SMP_OSC_ON, 1.0f);
+    smp_set(&g_smp, LE_SMP_OSC_TYPE, (float)wave);
+    smp_set(&g_smp, LE_SMP_OSC_COARSE, 48.0f);
+    smp_set(&g_smp, LE_SMP_OSC_ENV + LE_SMP_ENV_ATTACK_LEVEL, 1.0f);
+    CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+    const le_smp_voice* v = &g_smp.voices[0];
+    const float g = v->gl;
+    CHECK(fabsf(v->fm_k - 10.0f * (float)OPR_SR / 2.0f / 261.62558f) < 0.01f);
+    const float w = smp_osc_first(v, 0, wave);
+    const float e = v->osc_env.y;
+    CHECK(w != 0.0f && e == 1.0f);
+    const float x = ((w * e) * ((1.0f * v->osc_vel) * v->osc_vm[0])) * v->fm_k;
+    const float fl = floorf(x);
+    le_sampler_render(&g_smp, l, r, 1);
+    CHECK(l[0] == smp_linear((int64_t)fl, x - fl) * g);
+  }
   /* a sample at a higher rate moves at most 1024 frames per unit */
   smp_reference(&g_smp, 0, (double)OPR_SR, 1);
   smp_set(&g_smp, LE_SMP_OSC_ON, 1.0f);
@@ -723,8 +727,8 @@ static void test_sampler_oscillator(void) {
   smp_set(&g_smp, LE_SMP_OSC_COARSE, 48.0f);
   smp_set(&g_smp, LE_SMP_OSC_ENV + LE_SMP_ENV_ATTACK_LEVEL, 1.0f);
   CHECK(le_sampler_note_on(&g_smp, 2, 60, 100, 0) == 0);
-  v = &g_smp.voices[0];
-  const float wa = smp_osc_first(v, 0);
+  const le_smp_voice* v = &g_smp.voices[0];
+  const float wa = smp_osc_first(v, 0, LE_OPR_WAVE_FOR_TEST);
   const float ga = fmaf((1.0f * 0.5f) * 1.0f * -(wa + 1.0f), v->osc_env.y, 1.0f) * v->zl;
   const float g2 = v->gl;
   le_sampler_render(&g_smp, l, r, 1);

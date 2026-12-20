@@ -373,14 +373,10 @@ final Map<String, String> _samplerSourceSwitches = {
 
 /// Whether [preset] uses a part of the sample player this build does not
 /// play: a connection with an amount, from a source that is on, to one of
-/// [_samplerUnplayedTargets], or the oscillator on one of its noise waves.
+/// [_samplerUnplayedTargets].
 bool _samplerUnplayed(AbletonPreset preset) {
   String? raw(String name) => preset.values[name]?.raw;
   double? number(String name) => double.tryParse(raw(name) ?? '');
-  if (raw('Player/SubOsc/IsOn') == 'true' &&
-      (number('$samplerOsc/Type') ?? 0) >= 19) {
-    return true;
-  }
   for (final name in _samplerConnections) {
     final target = number(name)?.round();
     if (!_samplerUnplayedTargets.contains(target)) continue;

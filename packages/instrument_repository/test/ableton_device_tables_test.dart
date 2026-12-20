@@ -237,13 +237,8 @@ void main() {
       isFalse,
     );
     expect(refused({'$lfo/Connection': '2', 'AuxLfos.0/IsOn': 'true'}), isTrue);
-    // the oscillator's noise waves, while it is on
-    expect(refused({'$samplerOsc/Type': '19'}), isTrue);
-    expect(
-      refused({'$samplerOsc/Type': '20', 'Player/SubOsc/IsOn': 'false'}),
-      isFalse,
-    );
-    expect(refused({'$samplerOsc/Type': '18'}), isFalse);
+    // every wave of the oscillator plays
+    expect(refused({'$samplerOsc/Type': '20'}), isFalse);
   });
 }
 
