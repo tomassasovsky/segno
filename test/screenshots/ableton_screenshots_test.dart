@@ -326,7 +326,7 @@ void main() {
       'simpler',
       ['sample', 'volume', 'filter', 'pitch', 'lfo', 'voice'],
     ),
-    ('MultiSampler', 'sampler', ['modulation']),
+    ('MultiSampler', 'sampler', ['filter', 'pitch', 'lfo', 'modulation']),
   ]) {
     for (final tab in tabs) {
       testWidgets('7 $name editor, $tab', (tester) async {
@@ -372,6 +372,7 @@ void main() {
       'simpler',
       ['sample', 'volume', 'filter', 'pitch', 'lfo', 'voice'],
     ),
+    ('MultiSampler', 'sampler', ['pitch', 'lfo']),
   ]) {
     for (final (tab, end) in [
       for (final tab in tabs) ...[(tab, false), (tab, true)],

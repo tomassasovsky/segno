@@ -3,8 +3,9 @@ import 'package:segno/instruments/view/live_envelope_rows.dart';
 import 'package:segno/l10n/l10n.dart';
 
 /// The waves, in the order `tables_build` in `operator_voice.c` builds them;
-/// the number is how many harmonics a saw or square has.
-List<String> _waves(AppLocalizations l10n) {
+/// the number is how many harmonics a saw or square has. Sampler's
+/// oscillator plays the first 21.
+List<String> operatorWaveNames(AppLocalizations l10n) {
   final saw = l10n.deviceEditorOption('saw');
   final square = l10n.deviceEditorOption('square');
   const harmonics = [3, 4, 6, 8, 16, 32, 64];
@@ -133,7 +134,7 @@ EditorRow _oscillator(int i) {
   final fixed = '$op/Tune/FixedFrequencyOn';
   return EditorRow('osc${_operators[i]}', [
     editorCheck('$op/IsOn', 'enabled', 0),
-    editorPicker('$op/WaveForm', 'wave', 1, options: _waves),
+    editorPicker('$op/WaveForm', 'wave', 1, options: operatorWaveNames),
     editorStepper(
       '$op/Tune/Coarse',
       'coarse',

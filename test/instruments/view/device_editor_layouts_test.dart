@@ -9,19 +9,18 @@ import 'package:segno/l10n/gen/app_localizations_es.dart';
 
 import '../helpers/instruments_rig.dart';
 
-/// Sampler's parts played and not yet shown: LFO 2 and LFO 3, the
-/// oscillator, the shaper and the auxiliary envelope, and (in Simpler,
-/// which has no modulation tab) every modulation connection.
-Set<String> _modulation({required bool connections}) => {
+/// Sampler's parts, which Simpler's editor does not show: LFO 2 and LFO 3,
+/// the oscillator, the shaper, the auxiliary envelope and every modulation
+/// connection.
+final Set<String> _samplerParts = {
   for (final spec in SamplerSchema(samplerDevices.first).parameters)
-    if (connections && spec.name.contains('ModConnections.') ||
-        !spec.name.contains('/ModDst/') &&
-            [
-              'AuxLfos.',
-              'Player/SubOsc/',
-              'Shaper/',
-              'AuxEnv/',
-            ].any(spec.name.startsWith))
+    if (spec.name.contains('ModConnections.') ||
+        [
+          'AuxLfos.',
+          'Player/SubOsc/',
+          'Shaper/',
+          'AuxEnv/',
+        ].any(spec.name.startsWith))
       spec.name,
 };
 
@@ -69,7 +68,7 @@ final Map<String, Set<String>> _devices = {
       // The older filters' type, which sets the filter's level; a preset's
       // own, not a control.
       'Filter/Slot/Value/SimplerFilter/LegacyType',
-      ..._modulation(connections: device == 'OriginalSimpler'),
+      if (device == 'OriginalSimpler') ..._samplerParts,
     },
   'InstrumentMeld': {
     'MeldVoice_EngineA_Oscillator_UseScale',
@@ -311,6 +310,8 @@ void main() {
     expect(editorReadout(EditorUnit.percentPoints, 40), '40%');
     expect(editorReadout(EditorUnit.signedPercentPoints, 40), '+40%');
     expect(editorReadout(EditorUnit.harmonic, 0), '0.5');
+    expect(editorReadout(EditorUnit.harmonic, -1), '0.25');
+    expect(editorReadout(EditorUnit.harmonic, -2), '0.125');
     expect(editorReadout(EditorUnit.harmonic, 3), '3');
   });
 }

@@ -83,7 +83,8 @@ enum EditorUnit {
   /// -100..100 as a signed percentage.
   signedPercentPoints,
 
-  /// A whole ratio to the note's frequency, where 0 is half.
+  /// A whole ratio to the note's frequency, where 0 is half, -1 a quarter
+  /// and -2 an eighth.
   harmonic,
 
   /// A plain whole number (octaves).
@@ -643,7 +644,14 @@ String editorReadout(EditorUnit unit, double value) => switch (unit) {
   EditorUnit.decibelValue => '${_signed1(value)} dB',
   EditorUnit.percentPoints => '${value.round()}%',
   EditorUnit.signedPercentPoints => _signed(value.round(), '%'),
-  EditorUnit.harmonic => value < 0.5 ? '0.5' : '${value.round()}',
+  EditorUnit.harmonic =>
+    value < -1.5
+        ? '0.125'
+        : value < -0.5
+        ? '0.25'
+        : value < 0.5
+        ? '0.5'
+        : '${value.round()}',
   EditorUnit.amount =>
     value.abs() < 0.005
         ? '0.00'

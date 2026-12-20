@@ -1,5 +1,6 @@
 import 'package:segno/instruments/view/device_editor_layout.dart';
 import 'package:segno/instruments/view/live_envelope_rows.dart';
+import 'package:segno/instruments/view/operator_editor_layout.dart';
 import 'package:segno/l10n/l10n.dart';
 
 const _filter = 'Filter/Slot/Value/SimplerFilter';
@@ -335,13 +336,15 @@ final _pitch = EditorTab('pitch', [
   ...liveEnvelopeMore('pitchEnv', _pitchEnv, EditorUnit.signedPercent),
 ]);
 
-final _lfoTab = EditorTab('lfo', [
+/// An LFO's rows, named from [label]: [on] turns it on, [lfo] holds its
+/// settings.
+List<EditorRow> _lfoRows(String label, String on, String lfo) => [
   EditorRow(
-    'lfo',
+    label,
     [
-      editorCheck('Lfo/IsOn', 'enabled', 0),
+      editorCheck(on, 'enabled', 0),
       editorPicker(
-        '$_lfo/Type',
+        '$lfo/Type',
         'wave',
         1,
         options: namedOptions(const [
@@ -354,30 +357,30 @@ final _lfoTab = EditorTab('lfo', [
         ]),
       ),
       editorSelector(
-        '$_lfo/RateType',
+        '$lfo/RateType',
         'rateMode',
         2,
         namedOptions(const ['free', 'sync']),
       ),
       editorSlider(
-        '$_lfo/Frequency',
+        '$lfo/Frequency',
         'rate',
         3,
         EditorUnit.hertz,
         scale: EditorScale.log,
-        shownWhen: (name: '$_lfo/RateType', values: const {0}),
+        shownWhen: (name: '$lfo/RateType', values: const {0}),
       ),
       editorPicker(
-        '$_lfo/BeatRate',
+        '$lfo/BeatRate',
         'syncedRate',
         3,
         options: _beatRateNames,
-        shownWhen: (name: '$_lfo/RateType', values: const {1}),
+        shownWhen: (name: '$lfo/RateType', values: const {1}),
       ),
     ],
     more: [
       editorSlider(
-        '$_lfo/FrequencyKeyScale',
+        '$lfo/FrequencyKeyScale',
         'rateByKey',
         4,
         EditorUnit.percent,
@@ -385,53 +388,57 @@ final _lfoTab = EditorTab('lfo', [
     ],
   ),
   EditorRow(
-    'lfoStart',
+    '${label}Start',
     [
-      editorCheck('$_lfo/Retrigger', 'retrigger', 0),
-      editorSlider('$_lfo/Offset', 'startPhase', 1, EditorUnit.degrees),
+      editorCheck('$lfo/Retrigger', 'retrigger', 0),
+      editorSlider('$lfo/Offset', 'startPhase', 1, EditorUnit.degrees),
       editorSlider(
-        '$_lfo/Attack',
+        '$lfo/Attack',
         'fadeIn',
         2,
         EditorUnit.milliseconds,
         scale: EditorScale.log,
       ),
     ],
-    more: [editorSlider('$_lfo/Smooth', 'smooth', 3, EditorUnit.percent)],
+    more: [editorSlider('$lfo/Smooth', 'smooth', 3, EditorUnit.percent)],
   ),
   EditorRow(
-    'lfoStereo',
+    '${label}Stereo',
     const [],
     more: [
       editorSelector(
-        '$_lfo/StereoMode',
+        '$lfo/StereoMode',
         'stereoMode',
         0,
         namedOptions(const ['phase', 'spin']),
       ),
       editorSlider(
-        '$_lfo/Phase',
+        '$lfo/Phase',
         'stereoPhase',
         1,
         EditorUnit.degrees,
-        shownWhen: (name: '$_lfo/StereoMode', values: const {0}),
+        shownWhen: (name: '$lfo/StereoMode', values: const {0}),
       ),
       editorSlider(
-        '$_lfo/Spin',
+        '$lfo/Spin',
         'spin',
         1,
         EditorUnit.percent,
-        shownWhen: (name: '$_lfo/StereoMode', values: const {1}),
+        shownWhen: (name: '$lfo/StereoMode', values: const {1}),
       ),
       editorSlider(
-        '$_lfo/Width',
+        '$lfo/Width',
         'width',
         2,
         EditorUnit.percent,
-        shownWhen: (name: '$_lfo/Type', values: const {5}),
+        shownWhen: (name: '$lfo/Type', values: const {5}),
       ),
     ],
   ),
+];
+
+final _lfoTab = EditorTab('lfo', [
+  ..._lfoRows('lfo', 'Lfo/IsOn', _lfo),
   EditorRow('lfoTargets', [
     editorSlider(
       'VolumeAndPan/VolumeLfoAmount',
@@ -599,10 +606,120 @@ final DeviceEditorLayout simplerEditorLayout = DeviceEditorLayout([
   _voice,
 ]);
 
-/// Sampler's editor: Simpler's, and the modulation connections of Sampler's
-/// sources.
+const _osc = 'Player/SubOsc/Slot/Value/SimplerSubOsc';
+const _oscFixed = '$_osc/IsFixedFreq';
+const _shaper = 'Shaper/Slot/Value/SimplerShaper';
+const _auxEnv = 'AuxEnv/Slot/Value/SimplerAuxEnvelope';
+
+/// Sampler's oscillator: what it does to the sample, its pitch and its
+/// envelope.
+final List<EditorRow> _oscRows = [
+  EditorRow('subOsc', [
+    editorCheck('Player/SubOsc/IsOn', 'enabled', 0),
+    editorSelector('$_osc/Mode', 'mode', 1, namedOptions(const ['fm', 'amRm'])),
+    editorPicker(
+      '$_osc/Type',
+      'wave',
+      2,
+      options: (l10n) => operatorWaveNames(l10n).take(21).toList(),
+    ),
+    editorSlider('$_osc/Volume', 'level', 3, EditorUnit.decibels),
+    editorSlider(
+      '$_osc/VolumeVelScale',
+      'levelByVelocity',
+      4,
+      EditorUnit.percent,
+    ),
+  ]),
+  EditorRow('subOscTune', [
+    editorCheck(_oscFixed, 'fixedFrequency', 0),
+    editorStepper(
+      '$_osc/TuneCoarse',
+      'coarse',
+      1,
+      EditorUnit.harmonic,
+      shownWhen: (name: _oscFixed, values: const {0}),
+    ),
+    editorSlider(
+      '$_osc/TuneFine',
+      'fine',
+      2,
+      EditorUnit.count,
+      shownWhen: (name: _oscFixed, values: const {0}),
+    ),
+    editorSlider(
+      '$_osc/FreqFixed',
+      'frequency',
+      1,
+      EditorUnit.hertz,
+      scale: EditorScale.log,
+      shownWhen: (name: _oscFixed, values: const {1}),
+    ),
+    editorPicker(
+      '$_osc/FreqFixedMul',
+      'multiplier',
+      2,
+      options: (_) => const ['×0.001', '×0.01', '×0.1', '×1', '×10'],
+      shownWhen: (name: _oscFixed, values: const {1}),
+    ),
+  ]),
+  EditorRow(
+    'oscEnv',
+    liveAdsr('$_osc/Envelope', EditorUnit.decibels),
+    more: [liveTimesByVelocity('$_osc/Envelope')],
+  ),
+  ...liveEnvelopeMore('oscEnv', '$_osc/Envelope', EditorUnit.decibels),
+];
+
+/// Sampler's shaper: its curve, how much of it, and whether it comes
+/// before the filter or after it.
+final EditorRow _shaperRow = EditorRow('shaper', [
+  editorCheck('Shaper/IsOn', 'enabled', 0),
+  editorPicker(
+    '$_shaper/Type',
+    'type',
+    1,
+    options: namedOptions(const ['soft', 'hard', 'sine', 'fourBit']),
+  ),
+  editorSlider('$_shaper/Amount', 'amount', 2, EditorUnit.percentPoints),
+  editorSelector(
+    '$_shaper/Structure',
+    'routing',
+    3,
+    namedOptions(const ['preFilter', 'postFilter']),
+  ),
+]);
+
+/// Sampler's auxiliary envelope, a modulation source.
+final List<EditorRow> _auxEnvRows = [
+  EditorRow(
+    'auxEnv',
+    [editorCheck('AuxEnv/IsOn', 'enabled', 0)],
+    more: [liveTimesByVelocity(_auxEnv)],
+  ),
+  EditorRow('auxEnvTimes', liveAdsr(_auxEnv, EditorUnit.percent)),
+  ...liveEnvelopeMore('auxEnv', _auxEnv, EditorUnit.percent),
+];
+
+/// Sampler's editor: Simpler's tabs with Sampler's shaper (filter), its
+/// oscillator (pitch), LFO 2, LFO 3 and its auxiliary envelope (LFO), and
+/// the modulation connections of its sources.
 final DeviceEditorLayout samplerEditorLayout = DeviceEditorLayout([
-  ...simplerEditorLayout.tabs,
+  _sample,
+  _volume,
+  EditorTab('filter', [..._filterTab.rows, _shaperRow]),
+  EditorTab('pitch', [..._pitch.rows, ..._oscRows]),
+  EditorTab('lfo', [
+    ..._lfoTab.rows,
+    for (final (i, label) in const ['lfo2', 'lfo3'].indexed)
+      ..._lfoRows(
+        label,
+        'AuxLfos.$i/IsOn',
+        'AuxLfos.$i/Slot/Value/SimplerAuxLfo',
+      ),
+    ..._auxEnvRows,
+  ]),
+  _voice,
   EditorTab.modulation(
     EditorMatrix(
       sources: _modSources.keys.toList(),
