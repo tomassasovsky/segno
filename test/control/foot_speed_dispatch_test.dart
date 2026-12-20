@@ -434,6 +434,8 @@ void main() {
         expect(rig.engine.speeds, [le.SpeedFactor.half, le.SpeedFactor.normal]);
         expect(rig.control.state.footSpeedFailure, 1);
         expect(rig.control.state.footSpeedRefusedEmpty, isTrue);
+        // One cause, one notice: the generic assigned refusal stays quiet.
+        expect(rig.control.state.assignedActionFailure, 0);
       } finally {
         await rig.close();
       }

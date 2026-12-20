@@ -3693,6 +3693,8 @@ class ControlCubit({
           TrackOperation.peel,
     ) =>
       true,
+    // A refused Speed says why itself (`_runAssignedSpeed`).
+    CommandAction(:final command) when command.speedFactor != null => true,
     _ => false,
   };
 
