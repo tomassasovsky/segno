@@ -44,6 +44,7 @@ final class AbletonDeviceTable {
     required InstrumentDevice engine,
     required DeviceSchema schema,
     Pattern? sparse,
+    Set<String> fixed = const {},
     Map<String, String> unplayed = const {},
     bool Function(AbletonPreset preset)? refuses,
     List<String> tableNames = const [],
@@ -60,6 +61,7 @@ final class AbletonDeviceTable {
     schema: schema,
     tableNames: tableNames,
     absent: absent,
+    fixed: fixed,
     zoneParameters: List.unmodifiable(zoneParameters.map(_rangeOf)),
     parameters: List.unmodifiable(schema.parameters.map(_rangeOf)),
     sparse: {
@@ -82,7 +84,8 @@ final class AbletonDeviceTable {
   final List<AbletonRange> parameters;
 
   /// Parameters kept as the preset stores them and never offered for
-  /// editing (Drift's serial number, which seeds its randomness).
+  /// editing (Drift's serial number, which seeds its randomness; which of
+  /// the sample players' two regions a preset plays).
   final Set<String> fixed;
 
   /// Amounts that are mostly zero (Meld's matrix, Operator's drawn
@@ -253,7 +256,11 @@ final class AbletonDeviceTable {
     }
     final values = <String, double>{};
     for (final range in zoneParameters) {
-      final value = double.tryParse(part[range.name]?.raw ?? '');
+      final value = switch (part[range.name]?.raw) {
+        'true' => 1.0,
+        'false' => 0.0,
+        final raw => double.tryParse(raw ?? ''),
+      };
       if (value == null || !value.isFinite) return null;
       values[range.name] = value;
     }
@@ -308,6 +315,7 @@ final Map<String, AbletonDeviceTable> abletonDevices = Map.unmodifiable({
       engine: InstrumentDevice.sampler,
       schema: SamplerSchema(device),
       absent: _samplerAbsent,
+      fixed: const {'Player/LoopModulators/IsModulated'},
       zoneParameters: samplerZoneParameters,
       // Simpler plays its own loop over the whole sample; Sampler plays
       // each zone's loops, the whole sample from its start.

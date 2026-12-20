@@ -99,8 +99,9 @@ const List<String> samplerSlots = [
 const samplerZonePlace = 'SampleRef/FileRef/RelativePath';
 
 /// Every setting of one sample zone a sample player plays, typed, in the
-/// order Segno's device takes them. A zone also names its sample
-/// ([samplerZonePlace]), which is text, not a setting.
+/// order Segno's device takes them: numbers, and one switch (`Link`). A
+/// zone also names its sample ([samplerZonePlace]), which is text, not a
+/// setting.
 final List<ParameterSpec> samplerZoneParameters = List.unmodifiable(
   <ParameterSpec>[
     for (final range in ['KeyRange', 'VelocityRange', 'SelectorRange']) ...[
@@ -124,6 +125,8 @@ final List<ParameterSpec> samplerZoneParameters = List.unmodifiable(
       IntegerSpec('$loop/Crossfade', 0, 0x7fffffff),
       NumberSpec('$loop/Detune', -50, 50),
     ],
+    // with a sustain loop, the zone starts at the loop's start
+    const SwitchSpec('Link'),
   ],
 );
 
@@ -239,6 +242,10 @@ final class SamplerSchema extends DeviceSchema {
       const SwitchSpec('AuxEnv/IsOn'),
       ..._envelope(samplerAuxEnvelope, level: 0),
       ..._connections('$samplerAuxEnvelope/ModDst'),
+      // Simpler's (true): Start, Length and Loop above set the region over
+      // the whole zone. Sampler's (false): each zone plays its own region
+      // and loops, which its connections move.
+      const SwitchSpec('Player/LoopModulators/IsModulated'),
     ],
   );
 

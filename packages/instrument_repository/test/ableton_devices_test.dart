@@ -194,6 +194,22 @@ void main() {
       }
     });
 
+    test("reads a zone's Link as a switch, and keeps the region's kind", () {
+      for (final (raw, read) in [('true', 1.0), ('false', 0.0)]) {
+        final sound = simpler.soundOf(
+          sampler(stored(), [zone()..['Link'] = StoredValue(raw)]),
+        )!;
+        expect(sound.zones.single.values['Link'], read);
+      }
+      expect(
+        simpler.soundOf(
+          sampler(stored(), [zone()..['Link'] = const StoredValue('on')]),
+        ),
+        isNull,
+      );
+      expect(simpler.fixed, {'Player/LoopModulators/IsModulated'});
+    });
+
     test("sends a zone's settings in the engine's order and ranges", () {
       final sound = simpler.soundOf(sampler(stored(), [zone(root: 200)]))!;
       final sent = simpler.zoneValues(sound.zones.single)!;

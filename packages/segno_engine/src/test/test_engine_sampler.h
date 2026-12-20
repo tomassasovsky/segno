@@ -818,6 +818,7 @@ static void test_sampler_back_and_forth(void) {
   smp_set(d, LE_SMP_AMP_ENV + LE_SMP_ENV_DECAY_SLOPE, 0.0f);
   smp_set(d, LE_SMP_AMP_ENV + LE_SMP_ENV_DECAY_TIME, 60000.0f);
   smp_set(d, LE_SMP_INTERPOLATION, 0.0f);
+  smp_set(d, LE_SMP_LOOP_MODULATED, 0.0f);
   CHECK(le_sampler_note_on(d, 1, 60, 127, 0) == 0);
   const le_smp_voice* v = smp_voice_of(1);
   const float g = v->gl;
@@ -841,6 +842,7 @@ static void test_sampler_back_and_forth(void) {
   CHECK(le_sampler_commit_samples(d) == 0);
   smp_set(d, LE_SMP_AMP_ENV + LE_SMP_ENV_DECAY_SLOPE, 0.0f);
   smp_set(d, LE_SMP_AMP_ENV + LE_SMP_ENV_DECAY_TIME, 60000.0f);
+  smp_set(d, LE_SMP_LOOP_MODULATED, 0.0f);
   CHECK(le_sampler_note_on(d, 2, 60, 127, 0) == 0);
   const le_smp_voice* w = smp_voice_of(2);
   le_sampler_render(d, l, r, 190);
@@ -855,9 +857,66 @@ static void test_sampler_back_and_forth(void) {
   CHECK(!w->loop && !w->reverse);
 }
 
+/* A zone's own region (Sampler's): its loop, snapped to the markers, Link,
+ * and the loop length a connection moves. */
+static void smp_zone_region_note(const float* z, const int32_t* marks, int32_t mark_n, int snap,
+                                 float vel_to_length) {
+  le_sampler* d = &g_smp;
+  le_sampler_free_samples(d);
+  CHECK(le_sampler_init(d, OPR_SR) == 0);
+  CHECK(le_sampler_begin_samples(d) == 0);
+  CHECK(le_sampler_add_sample(d, z, NULL, g_smp_f, SMP_FRAMES, 1, 48000.0, marks, mark_n) == 0);
+  CHECK(le_sampler_commit_samples(d) == 0);
+  smp_set(d, LE_SMP_LOOP_MODULATED, 0.0f);
+  smp_set(d, LE_SMP_SNAP, (float)snap);
+  smp_set(d, LE_SMP_MOD_VEL + LE_SMP_MOD_AMOUNT_A, vel_to_length);
+  smp_set(d, LE_SMP_MOD_VEL + LE_SMP_MOD_TARGET_A, (float)LE_SMP_TARGET_LOOP_LENGTH);
+  CHECK(le_sampler_note_on(d, 1, 60, 127, 0) == 0);
+}
+
+static void test_sampler_zone_region(void) {
+  printf("test_sampler_zone_region\n");
+  static const int32_t marks[9] = {0, 500, 1000, 1500, 2000, 2500, 3000, 3500, SMP_FRAMES};
+  smp_fixture();
+  float z[LE_SAMPLER_ZONE_SETTINGS];
+  smp_zone(z, SMP_FRAMES, 60);
+  z[LE_SMP_ZONE_SUSTAIN_START] = 1100.0f;
+  z[LE_SMP_ZONE_SUSTAIN_END] = 2700.0f;
+  z[LE_SMP_ZONE_SUSTAIN_MODE] = 1.0f;
+  z[LE_SMP_ZONE_SUSTAIN_FADE] = 300.0f;
+  const le_smp_voice* v = &g_smp.voices[0];
+  /* unsnapped: the stored loop, the whole zone */
+  smp_zone_region_note(z, marks, 9, 0, 0.0f);
+  CHECK(v->rd.pos == 0 && v->loop);
+  CHECK(v->wrap_at == (int64_t)2401 << 32 && v->wrap_by == (int64_t)1601 << 32);
+  CHECK(v->end_at == (int64_t)4000 << 32);
+  /* snapped: the loop from the marker at 1000 to just past the one at
+   * 2500, the zone's end just past the last marker inside it */
+  smp_zone_region_note(z, marks, 9, 1, 0.0f);
+  CHECK(v->rd.pos == 0);
+  CHECK(v->wrap_at == (int64_t)2202 << 32 && v->wrap_by == (int64_t)1502 << 32);
+  CHECK(v->end_at == (int64_t)3502 << 32);
+  /* the crossfade keeps within the frames before the loop */
+  z[LE_SMP_ZONE_SUSTAIN_FADE] = 1500.0f;
+  smp_zone_region_note(z, marks, 9, 0, 0.0f);
+  CHECK(v->wrap_at == (int64_t)1601 << 32);
+  z[LE_SMP_ZONE_SUSTAIN_FADE] = 300.0f;
+  /* Link starts the zone at the loop's start */
+  z[LE_SMP_ZONE_LINK] = 1.0f;
+  smp_zone_region_note(z, marks, 9, 0, 0.0f);
+  CHECK(v->rd.pos == (int64_t)1100 << 32);
+  z[LE_SMP_ZONE_LINK] = 0.0f;
+  /* the velocity lengthens the loop from its start */
+  smp_zone_region_note(z, marks, 9, 0, 50.0f);
+  CHECK(v->wrap_at > (int64_t)2401 << 32 && v->wrap_by > (int64_t)1601 << 32);
+  CHECK(llabs((v->wrap_at - v->wrap_by) - ((int64_t)800 << 32)) < (1 << 16));
+  le_sampler_free_samples(&g_smp);
+}
+
 static void run_sampler_tests(void) {
   test_sampler_handover();
   test_sampler_back_and_forth();
+  test_sampler_zone_region();
   test_sampler_no_samples();
   test_sampler_rates();
   test_sampler_linear_and_int16();

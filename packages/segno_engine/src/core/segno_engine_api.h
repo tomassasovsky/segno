@@ -6439,7 +6439,12 @@ typedef enum le_sampler_param {
   LE_SMP_AUX_ENV_ON,         /* 0/1 */
   LE_SMP_AUX_ENV,            /* LE_SMP_ENV_FIELDS fields, levels 0..1 */
   LE_SMP_MOD_AUX_ENV = LE_SMP_AUX_ENV + LE_SMP_ENV_FIELDS, /* LE_SMP_MOD_FIELDS fields */
-  LE_SAMPLER_PARAMS = LE_SMP_MOD_AUX_ENV + LE_SMP_MOD_FIELDS
+  /* 0/1. 1 (Simpler's): LE_SMP_START..LE_SMP_LOOP_FADE set the region and
+   * the loop over the whole zone. 0 (Sampler's): each zone plays its own
+   * region and loops, which the sample offset, loop start, loop length and
+   * release loop targets move */
+  LE_SMP_LOOP_MODULATED = LE_SMP_MOD_AUX_ENV + LE_SMP_MOD_FIELDS,
+  LE_SAMPLER_PARAMS
 } le_sampler_param;
 
 /* A zone's settings (le_engine_add_instrument_sample), in this order. Keys
@@ -6474,6 +6479,7 @@ typedef enum le_sampler_zone_setting {
   LE_SMP_ZONE_RELEASE_MODE,
   LE_SMP_ZONE_RELEASE_FADE,
   LE_SMP_ZONE_RELEASE_DETUNE,
+  LE_SMP_ZONE_LINK,          /* 0/1: with a sustain loop, the zone starts at the loop's start */
   LE_SAMPLER_ZONE_SETTINGS
 } le_sampler_zone_setting;
 

@@ -24,8 +24,8 @@
 
 _Static_assert(LE_SMP_PITCH_ENV == 13 && LE_SMP_FILTER_ON == 28 && LE_SMP_FILTER_ENV == 38 &&
                    LE_SMP_VOLUME == 57 && LE_SMP_AMP_ENV == 65 && LE_SMP_LFO_ON == 82 &&
-                   LE_SMP_VOICES == 168 && LE_SMP_OSC_ON == 180 && LE_SAMPLER_PARAMS == 227 &&
-                   LE_SAMPLER_ZONE_SETTINGS == 29,
+                   LE_SMP_VOICES == 168 && LE_SMP_OSC_ON == 180 && LE_SAMPLER_PARAMS == 228 &&
+                   LE_SAMPLER_ZONE_SETTINGS == 30,
                "the sample player's parameters keep the presets' order");
 
 enum { VOICE_FREE = 0, VOICE_HELD, VOICE_RELEASED, VOICE_SUSTAINED, VOICE_FADING };
@@ -74,7 +74,7 @@ static smp_def mod_def(int32_t f) {
 static smp_def param_def(int32_t p) {
   if (p >= LE_SMP_OSC_ENV && p < LE_SMP_SHAPER_ON) return env_def(p - LE_SMP_OSC_ENV, 2);
   if (p >= LE_SMP_AUX_ENV && p < LE_SMP_MOD_AUX_ENV) return env_def(p - LE_SMP_AUX_ENV, 1);
-  if (p >= LE_SMP_MOD_AUX_ENV && p < LE_SAMPLER_PARAMS) return mod_def(p - LE_SMP_MOD_AUX_ENV);
+  if (p >= LE_SMP_MOD_AUX_ENV && p < LE_SMP_LOOP_MODULATED) return mod_def(p - LE_SMP_MOD_AUX_ENV);
   if (p >= LE_SMP_AUX_LFO && p < LE_SMP_MOD_KEY) {
     const int32_t f = (p - LE_SMP_AUX_LFO) % LE_SMP_AUX_LFO_FIELDS;
     if (f == LE_SMP_AUX_LFO_ON) return (smp_def){0.0f, 0.0f, 1.0f, 1};
@@ -91,6 +91,7 @@ static smp_def param_def(int32_t p) {
     case LE_SMP_LOOP_ON: return (smp_def){0.0f, 0.0f, 1.0f, 1};
     case LE_SMP_LOOP_LENGTH: return (smp_def){1.0f, 0.0f, 1.0f, 0};
     case LE_SMP_LOOP_FADE: return (smp_def){0.0f, 0.0f, 1.0f, 0};
+    case LE_SMP_LOOP_MODULATED: return (smp_def){1.0f, 0.0f, 1.0f, 1};
     case LE_SMP_REVERSE: return (smp_def){0.0f, 0.0f, 1.0f, 1};
     case LE_SMP_SNAP: return (smp_def){0.0f, 0.0f, 1.0f, 1};
     case LE_SMP_INTERPOLATION: return (smp_def){1.0f, 0.0f, 3.0f, 1};
@@ -956,13 +957,23 @@ static double snap_end(const le_smp_zone* z, double x, int32_t is, double lo, do
   return lo <= t ? fmin(t, E) : lo;
 }
 
-/* Simpler's Start, Length and Loop (its LoopModulators) on the zone, and
- * the note's start, its end (1 ms early with no loop, so its last ms fades
- * out) or its sustain loop. With Snap, the start, the end and the loop's
- * start move to the sample's markers at or before them (the end at least
- * two markers past the start, the loop's start at least two before the
- * end). A zone with a sustain loop of its own (Sampler's) keeps it. */
-static void voice_region(const le_sampler* d, le_smp_voice* v) {
+/* A voice's region: its first and last frame, and its sustain and release
+ * loops, each from its first to its last frame; the release loop ends
+ * with the region. */
+typedef struct smp_region {
+  double start, end;
+  double sl_start, sl_end, sl_fade;
+  int32_t sl_mode;
+  double rl_start, rl_fade;
+  int32_t rl_mode;
+} smp_region;
+
+/* Simpler's Start, Length and Loop (its LoopModulators) over the zone. With
+ * Snap, the start, the end and the loop's start move to the sample's
+ * markers at or before them (the end at least two markers past the start,
+ * the loop's start at least two before the end). The release keeps the
+ * sustain loop. */
+static void simpler_region(const le_sampler* d, const le_smp_voice* v, smp_region* r) {
   const le_smp_zone* z = v->zone;
   const double last = (double)(z->frames - 1);
   int32_t pm = vi(d, LE_SMP_PLAYBACK_MODE);
@@ -1012,22 +1023,116 @@ static void voice_region(const le_sampler* d, le_smp_voice* v) {
     const double t = mark_at(z, i >= is ? (i < ie - 2 ? i : ie - 2) : is);
     ls = a <= t ? fmin(t, c - 1.0) : a;
   }
-  const double fade = fmin(lf * ((c - 1.0) - ls), ls - S);
-  double sl_start = ls, sl_end = c - 1.0, sl_fade = fade;
-  int32_t sl_mode = loop_on;
-  const int32_t zone_mode = (int32_t)z->z[LE_SMP_ZONE_SUSTAIN_MODE];
-  v->release_leaves = 0;
-  if (zone_mode != 0 && pm == 0) {
-    /* A zone's own loop: its release mode 0 leaves the loop at the release,
-     * 3 (Simpler's) keeps it; mode 2 goes back and forth. TODO: the
-     * release loop (modes 1 and 2) is not played */
-    sl_start = (double)z->z[LE_SMP_ZONE_SUSTAIN_START];
-    sl_end = (double)z->z[LE_SMP_ZONE_SUSTAIN_END];
-    sl_fade = (double)z->z[LE_SMP_ZONE_SUSTAIN_FADE];
-    sl_mode = zone_mode;
-    v->release_leaves = (int32_t)z->z[LE_SMP_ZONE_RELEASE_MODE] == 0;
+  r->start = a;
+  r->end = end_keep - 1.0;
+  r->sl_start = ls;
+  r->sl_end = c - 1.0;
+  r->sl_fade = fmin(lf * ((c - 1.0) - ls), ls - S);
+  r->sl_mode = loop_on;
+  r->rl_start = S;
+  r->rl_fade = 0.0;
+  r->rl_mode = 3;
+}
+
+/* Sampler's region: the zone's own, its loops moved by the sample offset,
+ * loop start, loop length and release loop targets. The sustain loop keeps
+ * at least 50 frames inside the zone, its crossfade within the loop and
+ * the frames before it; Link starts the zone at the loop's start. With
+ * Snap, the loop's start moves to the marker at or before it (at least two
+ * before the last), the loop's end to just past the marker at or before it
+ * (past the loop's start), the release loop's start and the zone's start
+ * to the marker at or before them, and its end to just past the marker at
+ * or before it, at least the loop's end and two markers past the loop's
+ * start. */
+static void zone_region(const le_sampler* d, const le_smp_voice* v, smp_region* r) {
+  const le_smp_zone* z = v->zone;
+  const float* q = z->z;
+  const double last = (double)(z->frames - 1);
+  const int32_t m = z->mark_n - 1;
+  const int snap = vi(d, LE_SMP_SNAP) && m > 2;
+  const int rev = vi(d, LE_SMP_REVERSE);
+  const double off = (double)mod_mono(d, v, LE_SMP_TARGET_SAMPLE_OFFSET, 0.0f);
+  const double lsm = (double)mod_mono(d, v, LE_SMP_TARGET_LOOP_START, 0.0f);
+  const double llm = (double)mod_mono(d, v, LE_SMP_TARGET_LOOP_LENGTH, 0.0f);
+  const double rlm = (double)mod_mono(d, v, LE_SMP_TARGET_RELEASE_LOOP, 0.0f);
+  double S = (double)q[LE_SMP_ZONE_START];
+  S = S < 0.0 ? 0.0 : S > last ? last : S;
+  double E = (double)q[LE_SMP_ZONE_END];
+  E = E < S ? S : E > last ? last : E;
+  const int sl_on = (int32_t)q[LE_SMP_ZONE_SUSTAIN_MODE] != 0;
+  const int link = q[LE_SMP_ZONE_LINK] != 0.0f && sl_on;
+  const double base = link ? (double)q[LE_SMP_ZONE_SUSTAIN_START] : S;
+  const double span = E - base;
+  double ls = (double)q[LE_SMP_ZONE_SUSTAIN_START];
+  double le = (double)q[LE_SMP_ZONE_SUSTAIN_END];
+  double xf = (double)q[LE_SMP_ZONE_SUSTAIN_FADE];
+  double rs = (double)q[LE_SMP_ZONE_RELEASE_START];
+  double rxf = (double)q[LE_SMP_ZONE_RELEASE_FADE];
+  int32_t is = 0, ie = 0;
+  if (sl_on) {
+    const double want = (llm + 1.0) * ((le - ls) + 1.0);
+    const double len = (want >= 50.0 ? fmin(want, (E - ls) + 1.0) : 50.0) - 1.0;
+    ls = fmin(ls + lsm * span, E - len);
+    xf = fmin(fmin(xf, ls), len);
+    le = len + ls;
+    if (snap) {
+      is = mark_index(z, ls);
+      is = is < m - 2 ? is : m - 2;
+      ls = mark_at(z, is);
+      const int32_t j = mark_index(z, le);
+      ie = j <= is ? is + 1 : j < m - 1 ? j : m - 1;
+      le = mark_at(z, ie) + 1.0;
+      xf = fmin(fmin(ls, xf), (le - ls) - 1.0);
+    }
+    const double rl = fmax((1.0 - rlm) * ((E - rs) + 1.0), 50.0) - 1.0;
+    rs = E - rl;
+    rxf = fmin(fmin(rxf, rl), rs);
+    if (snap) {
+      const int32_t i = mark_index(z, rs);
+      rs = mark_at(z, i < m - 3 ? i : m - 3);
+    }
   }
-  double start = a, end = end_keep - 1.0;
+  double lo = ls;
+  if (!link) {
+    lo = rev ? base : fmin(base + off * span, sl_on ? le : E);
+    if (snap) {
+      const int32_t i = mark_index(z, lo);
+      const int32_t most = sl_on ? ie : m - 3;
+      lo = mark_at(z, i < most ? i : most);
+    }
+  }
+  double hi = E;
+  if (rev) hi = fmax(sl_on ? ls : lo, E - off * span);
+  if (snap) {
+    int32_t k = sl_on ? (ie > is + 2 ? ie : is + 2) : 2;
+    const int32_t j = mark_index(z, hi);
+    if (k <= j) k = j < m - 1 ? j : m - 1;
+    hi = mark_at(z, k) + 1.0;
+  }
+  r->start = lo;
+  r->end = hi;
+  r->sl_start = ls;
+  r->sl_end = le;
+  r->sl_fade = xf;
+  r->sl_mode = (int32_t)q[LE_SMP_ZONE_SUSTAIN_MODE];
+  r->rl_start = rs;
+  r->rl_fade = rxf;
+  r->rl_mode = (int32_t)q[LE_SMP_ZONE_RELEASE_MODE];
+}
+
+/* The note's start, its end (1 ms early with no loop, so its last ms fades
+ * out) and its sustain loop, from Simpler's region or the zone's own. */
+static void voice_region(const le_sampler* d, le_smp_voice* v) {
+  const le_smp_zone* z = v->zone;
+  const double last = (double)(z->frames - 1);
+  smp_region g;
+  if (vi(d, LE_SMP_LOOP_MODULATED)) simpler_region(d, v, &g);
+  else zone_region(d, v, &g);
+  const int rev = vi(d, LE_SMP_REVERSE);
+  /* the release leaves the loop (mode 0) or keeps it (3). TODO: the
+   * release loop (modes 1 and 2) is not played */
+  v->release_leaves = g.rl_mode == 0;
+  double start = g.start, end = g.end;
   if (rev) {
     const double t = start;
     start = end;
@@ -1047,11 +1152,11 @@ static void voice_region(const le_sampler* d, le_smp_voice* v) {
   /* the loop's end is its last frame: a forward pass runs to end - fade
    * and goes on at start - fade, the frames before the loop fading in as
    * those after it fade out; a reverse pass runs from end to start */
+  const double sl_start = g.sl_start, sl_end = g.sl_end;
   const double period = sl_end - sl_start + 1.0;
-  if (sl_mode && period >= 2.0 && sl_fade >= 0.0) {
+  if (g.sl_mode && period >= 2.0 && g.sl_fade >= 0.0) {
     v->loop = 1;
-    double xf = fmin(sl_fade, period);
-    if ((!rev || sl_mode == 2) && xf > sl_start - S) xf = fmax(sl_start - S, 0.0);
+    const double xf = fmin(g.sl_fade, period);
     v->loop_fade = xf;
     v->wrap_at = fixed(rev ? sl_start - 1.0 : sl_end - xf + 1.0);
     v->wrap_by = fixed(period);
@@ -1059,7 +1164,7 @@ static void voice_region(const le_sampler* d, le_smp_voice* v) {
     /* back and forth: the forward leg turns at end - fade and goes back
      * from the end, the backward leg turns before the start and goes
      * forward from start - fade, each turn crossfading over the fade */
-    v->bounce = sl_mode == 2;
+    v->bounce = g.sl_mode == 2;
     v->turn_fwd = fixed(sl_end - xf + 1.0);
     v->turn_back = fixed(sl_start - 1.0);
     v->from_top = fixed(sl_end);
@@ -1070,9 +1175,9 @@ static void voice_region(const le_sampler* d, le_smp_voice* v) {
   double stop = end + (rev ? -1.0 : 1.0);
   v->end_at = fixed(stop);
   if (!v->loop) {
-    const double g = (double)d->sample_rate * 0.001 * v->ratio;
-    if (fabs(start - end) > g + 50.0) {
-      stop = rev ? fmin(end + g, start - 50.0) : fmax(end - g, start + 50.0);
+    const double ms = (double)d->sample_rate * 0.001 * v->ratio;
+    if (fabs(start - end) > ms + 50.0) {
+      stop = rev ? fmin(end + ms, start - 50.0) : fmax(end - ms, start + 50.0);
       v->stop_fade = 1;
     }
   }

@@ -8674,7 +8674,13 @@ enum le_sampler_param {
 
   /// LE_SMP_MOD_FIELDS fields
   LE_SMP_MOD_AUX_ENV(223),
-  LE_SAMPLER_PARAMS(227);
+
+  /// 0/1. 1 (Simpler's): LE_SMP_START..LE_SMP_LOOP_FADE set the region and
+  /// the loop over the whole zone. 0 (Sampler's): each zone plays its own
+  /// region and loops, which the sample offset, loop start, loop length and
+  /// release loop targets move
+  LE_SMP_LOOP_MODULATED(227),
+  LE_SAMPLER_PARAMS(228);
 
   final int value;
   const le_sampler_param(this.value);
@@ -8772,7 +8778,8 @@ enum le_sampler_param {
     208 => LE_SMP_AUX_ENV_ON,
     209 => LE_SMP_AUX_ENV,
     223 => LE_SMP_MOD_AUX_ENV,
-    227 => LE_SAMPLER_PARAMS,
+    227 => LE_SMP_LOOP_MODULATED,
+    228 => LE_SAMPLER_PARAMS,
     _ => throw ArgumentError('Unknown value for le_sampler_param: $value'),
   };
 }
@@ -8825,7 +8832,10 @@ enum le_sampler_zone_setting {
   LE_SMP_ZONE_RELEASE_MODE(26),
   LE_SMP_ZONE_RELEASE_FADE(27),
   LE_SMP_ZONE_RELEASE_DETUNE(28),
-  LE_SAMPLER_ZONE_SETTINGS(29);
+
+  /// 0/1: with a sustain loop, the zone starts at the loop's start
+  LE_SMP_ZONE_LINK(29),
+  LE_SAMPLER_ZONE_SETTINGS(30);
 
   final int value;
   const le_sampler_zone_setting(this.value);
@@ -8860,7 +8870,8 @@ enum le_sampler_zone_setting {
     26 => LE_SMP_ZONE_RELEASE_MODE,
     27 => LE_SMP_ZONE_RELEASE_FADE,
     28 => LE_SMP_ZONE_RELEASE_DETUNE,
-    29 => LE_SAMPLER_ZONE_SETTINGS,
+    29 => LE_SMP_ZONE_LINK,
+    30 => LE_SAMPLER_ZONE_SETTINGS,
     _ => throw ArgumentError(
       'Unknown value for le_sampler_zone_setting: $value',
     ),
