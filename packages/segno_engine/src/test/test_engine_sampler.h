@@ -1014,12 +1014,55 @@ static void test_sampler_time(void) {
   le_sampler_free_samples(d);
 }
 
+/* The selector: a note plays the zones whose selector range holds it, the
+ * device's selector moved by its connections as the note arrives, and a
+ * zone's selector fade scales it. */
+static void test_sampler_selector(void) {
+  printf("test_sampler_selector\n");
+  le_sampler* d = &g_smp;
+  smp_fixture();
+  float lo[LE_SAMPLER_ZONE_SETTINGS], hi[LE_SAMPLER_ZONE_SETTINGS];
+  smp_zone(lo, SMP_FRAMES, 60);
+  smp_zone(hi, SMP_FRAMES, 72);
+  lo[LE_SMP_ZONE_SEL_MAX] = 63.0f;
+  lo[LE_SMP_ZONE_SEL_FADE_MAX] = 63.0f;
+  hi[LE_SMP_ZONE_SEL_MIN] = 64.0f;
+  hi[LE_SMP_ZONE_SEL_FADE_MIN] = 96.0f;
+  le_sampler_free_samples(d);
+  CHECK(le_sampler_init(d, OPR_SR) == 0);
+  CHECK(le_sampler_begin_samples(d) == 0);
+  CHECK(le_sampler_add_sample(d, lo, NULL, g_smp_f, SMP_FRAMES, 1, 48000.0, NULL, 0) == 0);
+  CHECK(le_sampler_add_sample(d, hi, NULL, g_smp_f, SMP_FRAMES, 1, 48000.0, NULL, 0) == 0);
+  CHECK(le_sampler_commit_samples(d) == 0);
+  CHECK(le_sampler_note_on(d, 1, 60, 100, 0) == 0);
+  CHECK(smp_voice_of(1)->zone->z[LE_SMP_ZONE_ROOT_KEY] == 60.0f);
+  CHECK(smp_voice_of(1)->zone_xf == 1.0f);
+  /* 80 picks the upper zone, (80 - 64 + 1) / (96 - 64 + 1) into its fade */
+  smp_set(d, LE_SMP_SAMPLE_SELECTOR, 80.0f);
+  CHECK(le_sampler_note_on(d, 2, 62, 100, 0) == 0);
+  CHECK(smp_voice_of(2)->zone->z[LE_SMP_ZONE_ROOT_KEY] == 72.0f);
+  CHECK(fabsf(smp_voice_of(2)->zone_xf - 17.0f / 33.0f) < 1e-6f);
+  /* from 0, the velocity takes it up: 127 * (1 + 126 / 127) / 2, past the
+   * upper zone's fade */
+  smp_set(d, LE_SMP_SAMPLE_SELECTOR, 0.0f);
+  smp_set(d, LE_SMP_MOD_VEL + LE_SMP_MOD_AMOUNT_A, 100.0f);
+  smp_set(d, LE_SMP_MOD_VEL + LE_SMP_MOD_TARGET_A, (float)LE_SMP_TARGET_SAMPLE_SELECTOR);
+  CHECK(le_sampler_note_on(d, 3, 64, 127, 0) == 0);
+  CHECK(smp_voice_of(3)->zone->z[LE_SMP_ZONE_ROOT_KEY] == 72.0f);
+  CHECK(smp_voice_of(3)->zone_xf == 1.0f);
+  /* and the lowest velocity leaves it at 0.5, which rounds away from 0 */
+  CHECK(le_sampler_note_on(d, 4, 65, 1, 0) == 0);
+  CHECK(smp_voice_of(4)->zone->z[LE_SMP_ZONE_ROOT_KEY] == 60.0f);
+  le_sampler_free_samples(d);
+}
+
 static void run_sampler_tests(void) {
   test_sampler_handover();
   test_sampler_back_and_forth();
   test_sampler_zone_region();
   test_sampler_release_loop();
   test_sampler_time();
+  test_sampler_selector();
   test_sampler_no_samples();
   test_sampler_rates();
   test_sampler_linear_and_int16();

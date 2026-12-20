@@ -220,14 +220,9 @@ void main() {
     final time = '${samplerModTargets.indexOf('time')}';
     final volume = '${samplerModTargets.indexOf('volume')}';
     expect(refused(const {}), isFalse);
-    // a connection to an unplayed target, with an amount
-    expect(refused({'$key/Connection': selector}), isTrue);
-    expect(
-      refused({'$key/Connection': selector, '$key/Amount': '0'}),
-      isFalse,
-    );
     expect(refused({'$key/Connection': volume}), isFalse);
-    // Time from the key plays, taken as the note starts
+    // the selector and Time from the key play, taken as the note starts
+    expect(refused({'$key/Connection': selector}), isFalse);
     expect(refused({'$key/Connection': time}), isFalse);
     // the zone's region and loops
     for (final target in [
@@ -254,6 +249,19 @@ void main() {
     expect(
       refused({'$lfo/Connection': time, 'AuxLfos.0/IsOn': 'true'}),
       isTrue,
+    );
+    expect(
+      refused({'$lfo/Connection': selector, 'AuxLfos.0/IsOn': 'true'}),
+      isTrue,
+    );
+    // with an amount
+    expect(
+      refused({
+        '$lfo/Connection': selector,
+        '$lfo/Amount': '0',
+        'AuxLfos.0/IsOn': 'true',
+      }),
+      isFalse,
     );
     // every wave of the oscillator plays
     expect(refused({'$samplerOsc/Type': '20'}), isFalse);

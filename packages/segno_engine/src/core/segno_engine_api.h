@@ -6444,6 +6444,9 @@ typedef enum le_sampler_param {
    * region and loops, which the sample offset, loop start, loop length and
    * release loop targets move */
   LE_SMP_LOOP_MODULATED = LE_SMP_MOD_AUX_ENV + LE_SMP_MOD_FIELDS,
+  /* 0..127, the selector a note's zones are chosen by (each zone's
+   * selector range), before the sample selector target moves it */
+  LE_SMP_SAMPLE_SELECTOR,
   LE_SAMPLER_PARAMS
 } le_sampler_param;
 

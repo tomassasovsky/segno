@@ -919,3 +919,4 @@ sampler 224 224 0 31 1
 sampler 225 225 -100 100 0
 sampler 226 226 0 31 1
 sampler 227 227 0 1 1
+sampler 228 228 0 127 0

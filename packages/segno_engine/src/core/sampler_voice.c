@@ -24,7 +24,7 @@
 
 _Static_assert(LE_SMP_PITCH_ENV == 13 && LE_SMP_FILTER_ON == 28 && LE_SMP_FILTER_ENV == 38 &&
                    LE_SMP_VOLUME == 57 && LE_SMP_AMP_ENV == 65 && LE_SMP_LFO_ON == 82 &&
-                   LE_SMP_VOICES == 168 && LE_SMP_OSC_ON == 180 && LE_SAMPLER_PARAMS == 228 &&
+                   LE_SMP_VOICES == 168 && LE_SMP_OSC_ON == 180 && LE_SAMPLER_PARAMS == 229 &&
                    LE_SAMPLER_ZONE_SETTINGS == 30,
                "the sample player's parameters keep the presets' order");
 
@@ -92,6 +92,7 @@ static smp_def param_def(int32_t p) {
     case LE_SMP_LOOP_LENGTH: return (smp_def){1.0f, 0.0f, 1.0f, 0};
     case LE_SMP_LOOP_FADE: return (smp_def){0.0f, 0.0f, 1.0f, 0};
     case LE_SMP_LOOP_MODULATED: return (smp_def){1.0f, 0.0f, 1.0f, 1};
+    case LE_SMP_SAMPLE_SELECTOR: return (smp_def){0.0f, 0.0f, 127.0f, 0};
     case LE_SMP_REVERSE: return (smp_def){0.0f, 0.0f, 1.0f, 1};
     case LE_SMP_SNAP: return (smp_def){0.0f, 0.0f, 1.0f, 1};
     case LE_SMP_INTERPOLATION: return (smp_def){1.0f, 0.0f, 3.0f, 1};
@@ -1427,14 +1428,16 @@ static float range_fade(float x, float lo, float hi, float fade_lo, float fade_h
   return 1.0f;
 }
 
-/* The zone's key and velocity crossfade for a note. TODO: the selector's
- * range and its fade, and the zone set's sine crossfade mode, are not read. */
-static float zone_fade(const le_smp_zone* z, int32_t key, int32_t vel) {
+/* The zone's key, velocity and selector crossfade for a note. TODO: the
+ * zone set's sine crossfade mode is not read. */
+static float zone_fade(const le_smp_zone* z, int32_t key, int32_t vel, int32_t sel) {
   const float* s = z->z;
   return range_fade((float)key, s[LE_SMP_ZONE_KEY_MIN], s[LE_SMP_ZONE_KEY_MAX],
                     s[LE_SMP_ZONE_KEY_FADE_MIN], s[LE_SMP_ZONE_KEY_FADE_MAX]) *
          range_fade((float)vel, s[LE_SMP_ZONE_VEL_MIN], s[LE_SMP_ZONE_VEL_MAX],
-                    s[LE_SMP_ZONE_VEL_FADE_MIN], s[LE_SMP_ZONE_VEL_FADE_MAX]);
+                    s[LE_SMP_ZONE_VEL_FADE_MIN], s[LE_SMP_ZONE_VEL_FADE_MAX]) *
+         range_fade((float)sel, s[LE_SMP_ZONE_SEL_MIN], s[LE_SMP_ZONE_SEL_MAX],
+                    s[LE_SMP_ZONE_SEL_FADE_MIN], s[LE_SMP_ZONE_SEL_FADE_MAX]);
 }
 
 /* ---- voices ---- */
@@ -1688,10 +1691,24 @@ static void let_go(le_sampler* d, le_smp_voice* v) {
   else release_voice(d, v);
 }
 
-/* Whether zone z plays `key` at `vel`. TODO: the selector is not read. */
-static int zone_plays(const le_smp_zone* z, int32_t key, int32_t vel) {
+/* Whether zone z plays `key` at `vel` with the selector at `sel`. */
+static int zone_plays(const le_smp_zone* z, int32_t key, int32_t vel, int32_t sel) {
   return (float)key >= z->z[LE_SMP_ZONE_KEY_MIN] && (float)key <= z->z[LE_SMP_ZONE_KEY_MAX] &&
-         (float)vel >= z->z[LE_SMP_ZONE_VEL_MIN] && (float)vel <= z->z[LE_SMP_ZONE_VEL_MAX];
+         (float)vel >= z->z[LE_SMP_ZONE_VEL_MIN] && (float)vel <= z->z[LE_SMP_ZONE_VEL_MAX] &&
+         (float)sel >= z->z[LE_SMP_ZONE_SEL_MIN] && (float)sel <= z->z[LE_SMP_ZONE_SEL_MAX];
+}
+
+/* The selector a note's zones are chosen by: the device's, moved by the
+ * sample selector target as the note arrives (from the key, the velocities
+ * and the controllers; a voice's LFOs and envelope have not started), held
+ * in 0..127 and rounded to the nearest step, halves away from zero. */
+static int32_t note_selector(const le_sampler* d, int32_t note, int32_t velocity) {
+  le_smp_voice v;
+  memset(&v, 0, sizeof(v));
+  v.note = note;
+  v.velocity = (float)velocity;
+  const float s = mod_mono(d, &v, LE_SMP_TARGET_SAMPLE_SELECTOR, vf(d, LE_SMP_SAMPLE_SELECTOR));
+  return (int32_t)roundf(s);
 }
 
 /* The key zones are chosen by. TODO: Zone Shift moves that key, not the
@@ -1708,18 +1725,19 @@ static void start_note(le_sampler* d, uint32_t origin, int32_t note, int32_t vel
   const le_smp_set* set = d->live;
   if (set == NULL) return;
   const int32_t sel = zone_key(d, note);
+  const int32_t chooser = note_selector(d, note, velocity);
   const uint64_t serial = d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
   const float pan_rnd = lcg_bipolar(&d->rng);
   const int32_t sides = vf(d, LE_SMP_SPREAD) > 0.0f ? 2 : 1;
   for (int32_t i = 0; i < set->count; ++i) {
     const le_smp_zone* z = &set->zones[i];
-    if (!zone_plays(z, sel, velocity)) continue;
+    if (!zone_plays(z, sel, velocity, chooser)) continue;
     for (int32_t s = 0; s < sides; ++s) {
       le_smp_voice* v = free_slot(d);
       if (v == NULL) break;
       start_voice(d, v, z, origin, note, (float)velocity, serial,
                   sides == 1 ? SIDE_BOTH : s == 0 ? SIDE_LEFT : SIDE_RIGHT, pan_rnd, glide, from,
-                  zone_fade(z, sel, velocity), at);
+                  zone_fade(z, sel, velocity, chooser), at);
     }
   }
 }
@@ -1808,9 +1826,10 @@ int32_t le_sampler_note_on(le_sampler* d, uint32_t origin, int32_t note, int32_t
   }
   const le_smp_set* set = d->live;
   const int32_t sel = zone_key(d, note);
+  const int32_t chooser = note_selector(d, note, velocity);
   int any = 0;
   for (int32_t i = 0; set != NULL && i < set->count && !any; ++i) {
-    any = zone_plays(&set->zones[i], sel, velocity);
+    any = zone_plays(&set->zones[i], sel, velocity, chooser);
   }
   const int glide = gmode == 1 && d->held_n > 0;
   const float from = d->gkey.key;

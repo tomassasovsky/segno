@@ -8680,7 +8680,11 @@ enum le_sampler_param {
   /// region and loops, which the sample offset, loop start, loop length and
   /// release loop targets move
   LE_SMP_LOOP_MODULATED(227),
-  LE_SAMPLER_PARAMS(228);
+
+  /// 0..127, the selector a note's zones are chosen by (each zone's
+  /// selector range), before the sample selector target moves it
+  LE_SMP_SAMPLE_SELECTOR(228),
+  LE_SAMPLER_PARAMS(229);
 
   final int value;
   const le_sampler_param(this.value);
@@ -8779,7 +8783,8 @@ enum le_sampler_param {
     209 => LE_SMP_AUX_ENV,
     223 => LE_SMP_MOD_AUX_ENV,
     227 => LE_SMP_LOOP_MODULATED,
-    228 => LE_SAMPLER_PARAMS,
+    228 => LE_SMP_SAMPLE_SELECTOR,
+    229 => LE_SAMPLER_PARAMS,
     _ => throw ArgumentError('Unknown value for le_sampler_param: $value'),
   };
 }

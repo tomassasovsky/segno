@@ -246,6 +246,8 @@ final class SamplerSchema extends DeviceSchema {
       // the whole zone. Sampler's (false): each zone plays its own region
       // and loops, which its connections move.
       const SwitchSpec('Player/LoopModulators/IsModulated'),
+      // the selector each zone's selector range is matched against
+      const NumberSpec('Player/SampleSelector', 0, 127),
     ],
   );
 
