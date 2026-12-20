@@ -409,10 +409,18 @@ static void reader_read(const le_imp_sample* z, le_imp_reader* r, float* l, floa
   r->gain += r->step;
 }
 
-static void voice_end(le_imp_voice* v) {
+/* A voice falls silent. Its table entry is freed only if its note was let
+ * go: a voice that ends while its key is held keeps the entry until the
+ * note-off, and then until a later note takes it. */
+static void voice_end(le_impulse* d, le_imp_voice* v) {
   v->sounding = 0;
   v->a.on = v->b.on = 0;
   v->xstate = SEG_IDLE;
+  if (v->table == ENTRY_RELEASED) {
+    v->table = ENTRY_FREE;
+    v->stamp = d->clock;
+    v->key = -1;
+  }
 }
 
 /* Samples until the segment playing reaches its end. */
@@ -469,7 +477,7 @@ static void next_segment(le_impulse* d, le_imp_voice* v) {
   double clip = v->end - from;
   if (len + from <= v->end) clip = len;
   if (clip <= 10.0) {
-    voice_end(v);
+    voice_end(d, v);
     return;
   }
   const double fade = v->pos == from ? v->fade : clip * 0.33;
@@ -524,11 +532,11 @@ static void player_event(le_impulse* d, le_imp_voice* v) {
         v->xstate = SEG_FADE_OUT;
         v->timer = n;
       } else {
-        voice_end(v);
+        voice_end(d, v);
       }
       return;
     default:
-      voice_end(v);
+      voice_end(d, v);
       return;
   }
 }
@@ -902,6 +910,10 @@ int32_t le_impulse_note_on(le_impulse* d, uint32_t origin, int32_t note, int32_t
                            int chord) {
   if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
   take_samples(d);
+  /* a key already held is not struck again, whichever origin holds it */
+  for (int32_t i = 0; i < LE_IMP_VOICES; ++i) {
+    if (d->voices[i].table == ENTRY_HELD && d->voices[i].key == note) return 0;
+  }
   if (!chord) {
     for (int32_t i = 0; i < LE_IMP_VOICES; ++i) {
       le_imp_voice* v = &d->voices[i];
@@ -1098,7 +1110,7 @@ static void render_voice(le_impulse* d, le_imp_voice* v, double* accl, double* a
   const int mono = z->channels == 1;
   for (int32_t s = 0; s < n; ++s) {
     if (v->env_left == 0) {
-      voice_end(v);
+      voice_end(d, v);
       return;
     }
     while (v->sounding && v->timer == 0) player_event(d, v);
@@ -1127,7 +1139,7 @@ static void render_voice(le_impulse* d, le_imp_voice* v, double* accl, double* a
     accr[s] += (double)(r * v->gr);
     if (v->timer > 0) v->timer--;
     if (v->env_left > 0 && --v->env_left == 0) {
-      voice_end(v); /* its last sample played */
+      voice_end(d, v); /* its last sample played */
       return;
     }
   }

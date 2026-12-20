@@ -209,6 +209,61 @@ static void test_impulse_voices(void) {
   le_impulse_free_samples(&g_imp);
 }
 
+/* A voice that ends after its note-off frees its place in the table, so a
+ * later note takes that place instead of stealing a voice still sounding;
+ * a voice that ends while its key is held keeps its place. A key held by
+ * one origin is not struck again from the same origin. */
+static void test_impulse_ended_voices_free_their_place(void) {
+  printf("test_impulse_ended_voices_free_their_place\n");
+  enum { N = 960 };
+  static float l[N], r[N];
+  le_impulse_free_samples(&g_imp);
+  CHECK(le_impulse_init(&g_imp, IMP_SR) == 0);
+  imp_fixture();
+  CHECK(le_impulse_begin_samples(&g_imp) == 0);
+  for (int32_t pad = 0; pad < 4; ++pad) {
+    const double z[LE_IMPULSE_ZONE_SETTINGS] = {(double)pad, 0.0, (double)IMP_FRAMES};
+    CHECK(le_impulse_add_sample(&g_imp, z, NULL, g_imp_f, IMP_FRAMES, 1, IMP_SR, NULL, 0) == 0);
+  }
+  CHECK(le_impulse_commit_samples(&g_imp) == 0);
+  static const int32_t keys[4] = {60, 62, 64, 65};
+  uint32_t origin = 1;
+  /* six notes on three pads, let go, played to their ends */
+  for (int32_t pad = 0; pad < 3; ++pad) {
+    for (int32_t k = 0; k < 2; ++k) {
+      CHECK(le_impulse_note_on(&g_imp, origin, keys[pad], 100, 1) == 0);
+      le_impulse_note_off(&g_imp, origin++);
+      for (int32_t t = 0; t < IMP_FRAMES + N; t += N) le_impulse_render(&g_imp, l, r, N);
+      CHECK(le_impulse_active(&g_imp) == 0);
+    }
+  }
+  /* three on the fourth pad, the first two still sounding when the third
+   * starts: none is stolen */
+  for (int32_t k = 0; k < 3; ++k) {
+    CHECK(le_impulse_note_on(&g_imp, origin, 65, 100, 1) == 0);
+    le_impulse_note_off(&g_imp, origin++);
+    le_impulse_render(&g_imp, l, r, N);
+  }
+  CHECK(le_impulse_active(&g_imp) == 3);
+  le_impulse_cut(&g_imp);
+  le_impulse_render(&g_imp, l, r, N);
+  /* a held key: the same origin striking it again is dropped */
+  CHECK(le_impulse_note_on(&g_imp, 50, 60, 100, 0) == 0);
+  le_impulse_render(&g_imp, l, r, 100);
+  CHECK(le_impulse_note_on(&g_imp, 50, 60, 100, 0) == 0);
+  CHECK(le_impulse_active(&g_imp) == 1);
+  CHECK(le_impulse_held(&g_imp, 50));
+  /* played to its end while held, it still holds the key */
+  for (int32_t t = 0; t < IMP_FRAMES + N; t += N) le_impulse_render(&g_imp, l, r, N);
+  CHECK(le_impulse_active(&g_imp) == 0);
+  CHECK(le_impulse_note_on(&g_imp, 51, 60, 100, 1) == 0);
+  CHECK(le_impulse_active(&g_imp) == 0);
+  le_impulse_note_off(&g_imp, 50);
+  CHECK(le_impulse_note_on(&g_imp, 51, 60, 100, 1) == 0);
+  CHECK(le_impulse_active(&g_imp) == 1);
+  le_impulse_free_samples(&g_imp);
+}
+
 /* Every stretch mode, filter, saturator and random amount plays a bounded
  * sound that ends. */
 static void test_impulse_extremes(void) {
@@ -336,6 +391,7 @@ static void run_impulse_tests(void) {
   test_impulse_solo_and_mute();
   test_impulse_decay();
   test_impulse_voices();
+  test_impulse_ended_voices_free_their_place();
   test_impulse_extremes();
   test_impulse_arguments();
   test_engine_impulse_slot_matches_offline();
