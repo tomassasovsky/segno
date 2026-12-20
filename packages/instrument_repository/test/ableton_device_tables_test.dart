@@ -226,6 +226,11 @@ void main() {
       isFalse,
     );
     expect(refused({'$key/Connection': volume}), isFalse);
+    // the older filters' Q, which the newer filters do not read
+    expect(
+      refused({'$key/Connection': '${samplerModTargets.indexOf('filterQ')}'}),
+      isFalse,
+    );
     // from an LFO only while it is on
     expect(
       refused({'$lfo/Connection': '2', 'AuxLfos.0/IsOn': 'false'}),

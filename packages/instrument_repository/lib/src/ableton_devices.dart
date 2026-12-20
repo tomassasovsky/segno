@@ -342,6 +342,8 @@ final Map<String, AbletonDeviceTable> abletonDevices = Map.unmodifiable({
 
 /// What a sample player's connections may drive that this build does not
 /// play yet, by the index the connection stores ([samplerModTargets]).
+/// The older filters' Q is not here: only those filters read it, and a
+/// preset that plays them does not play.
 final Set<int> _samplerUnplayedTargets = {
   for (final target in const [
     'sampleSelector',
@@ -349,7 +351,6 @@ final Set<int> _samplerUnplayedTargets = {
     'loopStart',
     'loopLength',
     'releaseLoop',
-    'filterQ',
     'time',
   ])
     samplerModTargets.indexOf(target),

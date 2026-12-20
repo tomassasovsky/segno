@@ -6285,7 +6285,7 @@ typedef enum le_sampler_mod_target {
   LE_SMP_TARGET_OSC_VOLUME,
   LE_SMP_TARGET_SHAPER_AMOUNT,
   LE_SMP_TARGET_FILTER_FREQ,
-  LE_SMP_TARGET_FILTER_Q,
+  LE_SMP_TARGET_FILTER_Q, /* the older filters' Q, which the newer filters do not read */
   LE_SMP_TARGET_FILTER_RES,
   LE_SMP_TARGET_FILTER_MORPH,
   LE_SMP_TARGET_FILTER_DRIVE,
