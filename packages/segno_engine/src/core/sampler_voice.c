@@ -195,9 +195,8 @@ static int32_t mod_step(const le_sampler* d) {
   return kSteps[vi(d, LE_SMP_RESOLUTION) & 7];
 }
 
-/* The voice counts NumVoices chooses. TODO: the list is assumed (Live's
- * voice menu without its last entry); check it against Simpler. */
-static const int32_t kVoiceCounts[14] = {1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 24, 32};
+/* The voice counts NumVoices chooses: the first 14 of Operator's list. */
+static const int32_t kVoiceCounts[14] = {1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24};
 
 static float rate_ms(const le_sampler* d) { return (float)d->sample_rate / 1000.0f; }
 
@@ -225,20 +224,26 @@ int32_t le_sampler_begin_samples(le_sampler* d) {
 
 int32_t le_sampler_add_sample(le_sampler* d, const float* zone, const int16_t* int16,
                               const float* float32, int32_t frames, int32_t channels,
-                              double sample_rate) {
+                              double sample_rate, const int32_t* markers, int32_t marker_count) {
   if (d == NULL || d->building == NULL || zone == NULL || (int16 == NULL) == (float32 == NULL) ||
       frames < 1 || frames > LE_SAMPLER_FRAMES_MAX || channels < 1 || channels > 2 ||
-      !(sample_rate > 0.0 && sample_rate < 1e7)) {
+      !(sample_rate > 0.0 && sample_rate < 1e7) || marker_count < 0 ||
+      marker_count > LE_SAMPLER_MARKERS_MAX || (marker_count > 0 && markers == NULL)) {
     return -1;
   }
   for (int32_t i = 0; i < LE_SAMPLER_ZONE_SETTINGS; ++i) {
     if (!isfinite(zone[i])) return -1;
   }
+  for (int32_t i = 0; i < marker_count; ++i) {
+    if (markers[i] < 0 || markers[i] > frames || (i > 0 && markers[i] < markers[i - 1])) return -1;
+  }
   le_smp_set* s = d->building;
   if (s->count >= LE_SAMPLER_ZONES_MAX) return -1;
   const size_t span = (size_t)frames + 2 * LE_SMP_PAD;
   const size_t elem = int16 != NULL ? sizeof(int16_t) : sizeof(float);
-  void* mem = calloc(span * (size_t)channels, elem);
+  /* the channels, then the markers at a 4-byte boundary */
+  const size_t marks_at = (span * (size_t)channels * elem + 3) & ~(size_t)3;
+  void* mem = calloc(marks_at + (size_t)marker_count * sizeof(int32_t), 1);
   if (mem == NULL) return -2;
   le_smp_zone* z = &s->zones[s->count];
   memset(z, 0, sizeof(*z));
@@ -264,6 +269,10 @@ int32_t le_sampler_add_sample(le_sampler* d, const float* zone, const int16_t* i
       z->f32[c] = ch;
     }
   }
+  int32_t* marks = (int32_t*)((char*)mem + marks_at);
+  if (marker_count > 0) memcpy(marks, markers, (size_t)marker_count * sizeof(int32_t));
+  z->marks = marks;
+  z->mark_n = marker_count;
   s->count++;
   return 0;
 }
@@ -536,7 +545,7 @@ static void lfo_start(le_sampler* d, le_smp_voice* v) {
  * sample's rate over the engine's, at most 1024, as a 32.32 step. */
 static void voice_rate(const le_sampler* d, le_smp_voice* v) {
   const le_smp_zone* z = v->zone;
-  const float k = v->key - (float)(int32_t)z->z[LE_SMP_ZONE_ROOT_KEY];
+  const float k = v->glide.key - (float)(int32_t)z->z[LE_SMP_ZONE_ROOT_KEY];
   const float a = fmaf(z->z[LE_SMP_ZONE_DETUNE], 0.01f, k);
   const float tr = vf(d, LE_SMP_TRANSPOSE) + vf(d, LE_SMP_FINE) * 0.01f;
   float lfo = 0.0f;
@@ -556,42 +565,87 @@ static void voice_rate(const le_sampler* d, le_smp_voice* v) {
   v->inc = (int64_t)((v->reverse ? -ratio : ratio) * FRAC_ONE);
 }
 
-static void glide_start(const le_sampler* d, le_smp_voice* v, float from, float to) {
-  float n = ((vf(d, LE_SMP_GLIDE_TIME) * (float)d->sample_rate) * 0.001f) / 32.0f;
+/* A glide from g's key to `to` in steps of 32 samples: the first comes
+ * 32 samples on, the last lands on `to`. The steps are counted from the
+ * Glide time at 44.1 kHz whatever the engine's rate, so at 48 kHz a glide
+ * takes 44.1/48 of its time. */
+static void glide_begin(const le_sampler* d, le_smp_glide* g, float to) {
+  float n = ((vf(d, LE_SMP_GLIDE_TIME) * 44100.0f) * 0.001f) / 32.0f;
   n = n < 1.0f ? 1.0f : n;
-  v->glide_ticks = (int32_t)n;
-  v->glide_count = 0;
-  v->glide_wait = 33; /* counted down from this sample: the first step comes 32 later */
-  v->glide_step = (to - from) / n;
-  v->glide_from = from;
-  /* TODO: until the first step the voice plays its own key, as read */
-  v->key = (float)v->note;
+  g->ticks = (int32_t)n;
+  g->count = 0;
+  g->wait = 33; /* counted down before each sample */
+  g->target = to;
+  g->step = (to - g->key) / n;
 }
 
-static void glide_step(const le_sampler* d, le_smp_voice* v) {
-  v->key = (v->glide_count == 0 ? v->glide_from : v->key) + v->glide_step;
-  if (v->glide_count < v->glide_ticks) {
-    v->glide_wait = 32;
-  } else {
-    v->key = (float)v->note;
-    v->glide_ticks = 0;
-  }
-  v->glide_count++;
-  voice_rate(d, v);
+static void glide_set(le_smp_glide* g, float key) {
+  g->key = g->target = key;
+  g->wait = 0;
+}
+
+/* Before a sample. Returns 1 when the key has moved. */
+static int glide_tick(le_smp_glide* g) {
+  if (g->wait == 0 || --g->wait > 0) return 0;
+  g->key = g->key + g->step;
+  if (g->count < g->ticks) g->wait = 32;
+  else g->key = g->target;
+  g->count++;
+  return 1;
 }
 
 /* ---- the region: start, end and the sustain loop ---- */
 
 static int64_t fixed(double frames) { return (int64_t)(frames * FRAC_ONE); }
 
+/* Snap's markers: the index of the marker at or before frame x (the
+ * position truncated, within the sample; 0 before the first), among all but
+ * the last marker, which closes the sample. */
+static int32_t mark_index(const le_smp_zone* z, double x) {
+  int64_t f = (int64_t)(int32_t)x;
+  f = f < 0 ? 0 : f > z->frames ? z->frames : f;
+  int32_t lo = 0, hi = z->mark_n - 2;
+  while (lo <= hi) {
+    const int32_t mid = (lo + hi) >> 1;
+    if ((int64_t)z->marks[mid] > f) {
+      hi = mid - 1;
+    } else if (mid >= z->mark_n - 2 || f < (int64_t)z->marks[mid + 1]) {
+      return mid;
+    } else {
+      lo = mid + 1;
+    }
+  }
+  return 0;
+}
+
+/* The marker at index i, held within the markers mark_index returns. */
+static double mark_at(const le_smp_zone* z, int32_t i) {
+  const int32_t last = z->mark_n - 2;
+  i = i > last ? last : i;
+  return (double)z->marks[i < 0 ? 0 : i];
+}
+
+/* Snap on an end-side position x: the marker at or before it, at least two
+ * past the start's (is) and not past the last; then within [lo, E]. */
+static double snap_end(const le_smp_zone* z, double x, int32_t is, double lo, double E) {
+  const int32_t i = mark_index(z, x);
+  const int32_t last = z->mark_n - 2;
+  const double t = mark_at(z, i >= is + 2 ? (i < last ? i : last) : is + 2);
+  return lo <= t ? fmin(t, E) : lo;
+}
+
 /* Simpler's Start, Length and Loop (its LoopModulators) on the zone, and
  * the note's start, its end (1 ms early with no loop, so its last ms fades
- * out) or its sustain loop. A zone with a sustain loop of its own
- * (Sampler's) keeps it. */
+ * out) or its sustain loop. With Snap, the start, the end and the loop's
+ * start move to the sample's markers at or before them (the end at least
+ * two markers past the start, the loop's start at least two before the
+ * end). A zone with a sustain loop of its own (Sampler's) keeps it. */
 static void voice_region(const le_sampler* d, le_smp_voice* v) {
   const le_smp_zone* z = v->zone;
   const double last = (double)(z->frames - 1);
   int32_t pm = vi(d, LE_SMP_PLAYBACK_MODE);
+  /* M markers bound the sample's segments: Snap needs more than two */
+  const int snap = vi(d, LE_SMP_SNAP) && pm != 2 && z->mark_n - 1 > 2;
   if (pm == 2) pm = 0; /* Slicing plays as Classic */
   double S = (double)z->z[LE_SMP_ZONE_START];
   S = S < 0.0 ? 0.0 : S > last ? last : S;
@@ -605,14 +659,38 @@ static void voice_region(const le_sampler* d, le_smp_voice* v) {
   s = s < 0.0 ? 0.0 : s > 1.0 ? 1.0 : s;
   l = l < 0.0 ? 0.0 : l > 1.0 ? 1.0 : l;
   ll = ll < 0.0 ? 0.0 : ll;
-  const double a = fmin(S + (E - S) * s, fmax(E - 50.0, 0.0));
-  const double c = fmax(a + 50.0, fmin(a + (E - S) * l, E));
-  const double ls = fmax(a, fmin(c - ll * (c - a), c - 50.0));
-  const double fade = fmin(lf * ((c - 1.0) - ls), ls - S);
   const int loop_on = vi(d, LE_SMP_LOOP_ON) && pm == 0;
   const int rev = vi(d, LE_SMP_REVERSE);
-  const double end_keep = rev && loop_on ? E : c;
-  /* TODO: Snap (moving the positions to the sample's markers) */
+  double a = fmin(S + (E - S) * s, fmax(E - 50.0, 0.0));
+  int32_t is = 0;
+  if (snap) {
+    is = mark_index(z, a);
+    const int32_t most = z->mark_n - 1 - 3;
+    is = is < 0 ? 0 : is > most ? most : is;
+    const double t = mark_at(z, is);
+    a = S <= t ? fmin(t, E - 1.0) : S;
+  }
+  double c = fmax(a + 50.0, fmin(a + (E - S) * l, E));
+  int32_t ie = -2;
+  double end_keep;
+  if (snap) {
+    const int32_t i = mark_index(z, c);
+    const int32_t most = z->mark_n - 2;
+    ie = i >= is + 2 ? (i < most ? i : most) : is + 2;
+    /* a sample within fewer than two markers keeps its whole end */
+    const double t = snap_end(z, c, is, a, E);
+    c = mark_index(z, E) - mark_index(z, S) > 1 ? t : E;
+    end_keep = snap_end(z, rev && loop_on ? E : c, is, c, E);
+  } else {
+    end_keep = rev && loop_on ? E : c;
+  }
+  double ls = fmax(a, fmin(c - ll * (c - a), c - 50.0));
+  if (snap) {
+    const int32_t i = mark_index(z, ls);
+    const double t = mark_at(z, i >= is ? (i < ie - 2 ? i : ie - 2) : is);
+    ls = a <= t ? fmin(t, c - 1.0) : a;
+  }
+  const double fade = fmin(lf * ((c - 1.0) - ls), ls - S);
   double sl_start = ls, sl_end = c - 1.0, sl_fade = fade;
   int32_t sl_mode = loop_on;
   const int32_t zone_mode = (int32_t)z->z[LE_SMP_ZONE_SUSTAIN_MODE];
@@ -908,15 +986,16 @@ static void fade_note(le_sampler* d, uint64_t serial) {
   }
 }
 
-/* Sounding notes: one per start, whatever its zones and Spread. */
-static int32_t note_count(const le_sampler* d) {
+/* Notes holding voices, one per start whatever its zones and Spread:
+ * all of them, or (fading) only those fading out. */
+static int32_t notes_in(const le_sampler* d, int fading) {
   int32_t n = 0;
   for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
     const le_smp_voice* v = &d->voices[i];
-    if (!sounding(v)) continue;
+    if (v->state == VOICE_FREE || (fading && v->state != VOICE_FADING)) continue;
     int first = 1;
     for (int32_t j = 0; j < i && first; ++j) {
-      first = !(sounding(&d->voices[j]) && d->voices[j].serial == v->serial);
+      first = !(d->voices[j].state != VOICE_FREE && d->voices[j].serial == v->serial);
     }
     n += first;
   }
@@ -950,14 +1029,15 @@ static le_smp_voice* free_slot(le_sampler* d) {
 
 static void start_voice(le_sampler* d, le_smp_voice* v, const le_smp_zone* z, uint32_t origin,
                         int32_t note, float vel, uint64_t serial, int32_t side, float pan_rnd,
-                        int glide, float glide_from, float zone_xf) {
+                        int glide, float glide_from, float zone_xf, int32_t at) {
   memset(v, 0, sizeof(*v));
   zone_gains(z, &v->zl, &v->zr);
   v->zone_xf = zone_xf;
   v->state = VOICE_HELD;
   v->zone = z;
   v->note = note;
-  v->key = (float)note;
+  v->key = note;
+  v->from = at;
   v->origin = origin;
   v->serial = serial;
   v->side = side;
@@ -965,7 +1045,12 @@ static void start_voice(le_sampler* d, le_smp_voice* v, const le_smp_zone* z, ui
   v->pan_rnd = pan_rnd;
   const float spread = vf(d, LE_SMP_SPREAD) * 0.01f;
   v->spread = side == SIDE_LEFT ? (spread * 0.1f) * -1.0f : side == SIDE_RIGHT ? (spread * 0.1f) : 0.0f;
-  if (glide) glide_start(d, v, glide_from, (float)note);
+  if (glide) {
+    v->glide.key = glide_from;
+    glide_begin(d, &v->glide, (float)note);
+  } else {
+    glide_set(&v->glide, (float)note);
+  }
   const int32_t step = mod_step(d);
   v->tick = step;
   const float ms = rate_ms(d);
@@ -1011,20 +1096,35 @@ static void start_voice(le_sampler* d, le_smp_voice* v, const le_smp_zone* z, ui
   voice_gains(d, v, &v->gl, &v->gr);
 }
 
-static void held_push(le_sampler* d, uint32_t origin) {
+/* The notes held, in order: the last pressed is the top. The key a Glide
+ * starts from follows the top, gliding when it changes. */
+static void held_push(le_sampler* d, uint32_t origin, int32_t note) {
   if (d->held_n == LE_SMP_HELD_MAX) {
     memmove(d->held_origin, d->held_origin + 1, sizeof(uint32_t) * (LE_SMP_HELD_MAX - 1));
+    memmove(d->held_note, d->held_note + 1, sizeof(int32_t) * (LE_SMP_HELD_MAX - 1));
     d->held_n--;
   }
-  d->held_origin[d->held_n++] = origin;
+  if (d->held_n == 0 || vi(d, LE_SMP_GLIDE_MODE) == 0) glide_set(&d->gkey, (float)note);
+  else glide_begin(d, &d->gkey, (float)note);
+  d->held_origin[d->held_n] = origin;
+  d->held_note[d->held_n++] = note;
 }
 
 static void held_drop(le_sampler* d, uint32_t origin) {
   int32_t keep = 0;
+  int top = 0;
   for (int32_t i = 0; i < d->held_n; ++i) {
-    if (d->held_origin[i] != origin) d->held_origin[keep++] = d->held_origin[i];
+    if (d->held_origin[i] != origin) {
+      d->held_origin[keep] = d->held_origin[i];
+      d->held_note[keep++] = d->held_note[i];
+    } else {
+      top = i == d->held_n - 1;
+    }
   }
   d->held_n = keep;
+  if (top && keep > 0 && vi(d, LE_SMP_GLIDE_MODE) != 0) {
+    glide_begin(d, &d->gkey, (float)d->held_note[keep - 1]);
+  }
 }
 
 static void release_voice(le_sampler* d, le_smp_voice* v) {
@@ -1070,6 +1170,98 @@ static int zone_plays(const le_smp_zone* z, int32_t key, int32_t vel) {
          (float)vel >= z->z[LE_SMP_ZONE_VEL_MIN] && (float)vel <= z->z[LE_SMP_ZONE_VEL_MAX];
 }
 
+/* The key zones are chosen by. TODO: Zone Shift moves that key, not the
+ * pitch */
+static int32_t zone_key(const le_sampler* d, int32_t note) {
+  const int32_t sel = note + (int32_t)vf(d, LE_SMP_ZONE_SHIFT);
+  return sel < 0 ? 0 : sel > 127 ? 127 : sel;
+}
+
+/* Starts a note's voices, one per zone it plays (two with Spread), at
+ * sample `at` of the block being rendered. */
+static void start_note(le_sampler* d, uint32_t origin, int32_t note, int32_t velocity, int glide,
+                       float from, int32_t at) {
+  const le_smp_set* set = d->live;
+  if (set == NULL) return;
+  const int32_t sel = zone_key(d, note);
+  const uint64_t serial = d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
+  const float pan_rnd = lcg_bipolar(&d->rng);
+  const int32_t sides = vf(d, LE_SMP_SPREAD) > 0.0f ? 2 : 1;
+  for (int32_t i = 0; i < set->count; ++i) {
+    const le_smp_zone* z = &set->zones[i];
+    if (!zone_plays(z, sel, velocity)) continue;
+    for (int32_t s = 0; s < sides; ++s) {
+      le_smp_voice* v = free_slot(d);
+      if (v == NULL) break;
+      start_voice(d, v, z, origin, note, (float)velocity, serial,
+                  sides == 1 ? SIDE_BOTH : s == 0 ? SIDE_LEFT : SIDE_RIGHT, pan_rnd, glide, from,
+                  zone_fade(z, sel, velocity), at);
+    }
+  }
+}
+
+/* A note that has to wait for a voice. With one voice only the newest
+ * waits. */
+static void enqueue(le_sampler* d, uint32_t origin, int32_t note, int32_t velocity, int glide,
+                    float from) {
+  if (vi(d, LE_SMP_VOICES) == 0) d->queue_n = 0;
+  if (d->queue_n == LE_SMP_QUEUE_MAX) {
+    memmove(d->queue, d->queue + 1, sizeof(le_smp_queued) * (LE_SMP_QUEUE_MAX - 1));
+    d->queue_n--;
+  }
+  d->queue[d->queue_n++] =
+      (le_smp_queued){.origin = origin, .note = note, .velocity = velocity, .glide = glide,
+                      .from = from, .released = 0};
+}
+
+/* The waiting notes start, in order, while there are voices for them, at
+ * sample `at` of the block. One let go while it waited is let go at once. */
+static void dequeue(le_sampler* d, int32_t at) {
+  while (d->queue_n > 0 && voice_count(d) - notes_in(d, 0) >= 1) {
+    const le_smp_queued q = d->queue[0];
+    memmove(d->queue, d->queue + 1, sizeof(le_smp_queued) * (size_t)(d->queue_n - 1));
+    d->queue_n--;
+    start_note(d, q.origin, q.note, q.velocity, q.glide, q.from, at);
+    if (!q.released) continue;
+    for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+      le_smp_voice* v = &d->voices[i];
+      if (v->state == VOICE_HELD && v->origin == q.origin) let_go(d, v);
+    }
+  }
+}
+
+/* A held note's voices take a new key and note, gliding to it from where
+ * they are. */
+static void repitch(le_sampler* d, uint64_t serial, uint32_t origin, int32_t note) {
+  for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+    le_smp_voice* v = &d->voices[i];
+    if (!sounding(v) || v->serial != serial) continue;
+    v->origin = origin;
+    v->key = note;
+    glide_begin(d, &v->glide, (float)note);
+  }
+}
+
+/* Portamento's voice: a held or sustained one, the top note's if it has
+ * one. */
+static le_smp_voice* legato_voice(le_sampler* d) {
+  le_smp_voice* found = NULL;
+  const int32_t top = d->held_note[d->held_n - 1];
+  for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+    le_smp_voice* v = &d->voices[i];
+    if (v->state != VOICE_HELD && v->state != VOICE_SUSTAINED) continue;
+    if (v->key == top) return v;
+    if (found == NULL) found = v;
+  }
+  return found;
+}
+
+/* A note-on. Portamento (Glide mode 2) moves a held voice to the new key
+ * while other notes are held. Otherwise a new voice starts: at once if
+ * one is free, else once the voices it steals have faded out (released
+ * notes go first, then sustained, then held, oldest first). Retrigger
+ * fades the key's own voices and waits for them. Glide (mode 1) slides a
+ * new voice from the key of the note before while that is still held. */
 int32_t le_sampler_note_on(le_sampler* d, uint32_t origin, int32_t note, int32_t velocity,
                            int chord) {
   if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
@@ -1081,59 +1273,77 @@ int32_t le_sampler_note_on(le_sampler* d, uint32_t origin, int32_t note, int32_t
     }
     held_drop(d, origin);
   }
+  const int32_t gmode = vi(d, LE_SMP_GLIDE_MODE);
+  if (gmode == 2 && d->held_n > 0) {
+    le_smp_voice* v = legato_voice(d);
+    if (v != NULL) {
+      repitch(d, v->serial, origin, note);
+      held_push(d, origin, note);
+      return 0;
+    }
+  }
   const le_smp_set* set = d->live;
-  /* TODO: Zone Shift moves the key the zones are chosen by, not the pitch */
-  int32_t sel = note + (int32_t)vf(d, LE_SMP_ZONE_SHIFT);
-  sel = sel < 0 ? 0 : sel > 127 ? 127 : sel;
+  const int32_t sel = zone_key(d, note);
   int any = 0;
   for (int32_t i = 0; set != NULL && i < set->count && !any; ++i) {
     any = zone_plays(&set->zones[i], sel, velocity);
   }
-  const int32_t gmode = vi(d, LE_SMP_GLIDE_MODE);
-  /* TODO: Portamento (2) glides as Glide (1) does, a new note from the
-   * last while another is held; its release back to a held key is not
-   * played */
-  const int glide = gmode != 0 && d->played && d->held_n > 0;
-  const float glide_from = d->last_key;
-  held_push(d, origin);
-  if (!any) return 0;
-  const int32_t count = voice_count(d);
-  if (vi(d, LE_SMP_RETRIGGER)) {
-    for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
-      le_smp_voice* v = &d->voices[i];
-      if (sounding(v) && v->note == note) fade_note(d, v->serial);
+  const int glide = gmode == 1 && d->held_n > 0;
+  const float from = d->gkey.key;
+  if (any) {
+    int wait = 0;
+    if (vi(d, LE_SMP_RETRIGGER)) {
+      for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+        le_smp_voice* v = &d->voices[i];
+        if (v->state == VOICE_FREE || v->key != note) continue;
+        wait = 1;
+        if (sounding(v)) fade_note(d, v->serial);
+      }
     }
-  }
-  while (note_count(d) >= count) {
-    le_smp_voice* v = oldest(d, VOICE_RELEASED);
-    if (v == NULL) v = oldest(d, VOICE_SUSTAINED);
-    if (v == NULL) v = oldest(d, VOICE_HELD);
-    if (v == NULL) break;
-    fade_note(d, v->serial);
-    d->stolen++;
-  }
-  const uint64_t serial = d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
-  const float pan_rnd = lcg_bipolar(&d->rng);
-  const int32_t sides = vf(d, LE_SMP_SPREAD) > 0.0f ? 2 : 1;
-  for (int32_t i = 0; i < set->count; ++i) {
-    const le_smp_zone* z = &set->zones[i];
-    if (!zone_plays(z, sel, velocity)) continue;
-    for (int32_t s = 0; s < sides; ++s) {
-      le_smp_voice* v = free_slot(d);
-      if (v == NULL) break;
-      start_voice(d, v, z, origin, note, (float)velocity, serial,
-                  sides == 1 ? SIDE_BOTH : s == 0 ? SIDE_LEFT : SIDE_RIGHT, pan_rnd, glide,
-                  glide_from, zone_fade(z, sel, velocity));
+    const int32_t used = notes_in(d, 0);
+    const int32_t count = voice_count(d);
+    if (count - used < 1) {
+      wait = 1;
+      for (int32_t need = used - count + 1 - notes_in(d, 1); need > 0; --need) {
+        le_smp_voice* v = oldest(d, VOICE_RELEASED);
+        if (v == NULL) v = oldest(d, VOICE_SUSTAINED);
+        if (v == NULL) v = oldest(d, VOICE_HELD);
+        if (v == NULL) break;
+        fade_note(d, v->serial);
+        d->stolen++;
+      }
     }
+    if (wait) enqueue(d, origin, note, velocity, glide, from);
+    else start_note(d, origin, note, velocity, glide, from, 0);
   }
-  d->last_key = (float)note;
-  d->played = 1;
+  held_push(d, origin, note);
   return 0;
 }
 
+/* A note-off. Under the sustain pedal the note's voices sustain. With
+ * Portamento and other notes still held the voice moves back to the top
+ * one's key and the other voices fade. */
 void le_sampler_note_off(le_sampler* d, uint32_t origin) {
   if (d == NULL) return;
   held_drop(d, origin);
+  le_smp_voice* held = NULL;
+  for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS && held == NULL; ++i) {
+    if (d->voices[i].state == VOICE_HELD && d->voices[i].origin == origin) held = &d->voices[i];
+  }
+  if (held == NULL) {
+    for (int32_t i = 0; i < d->queue_n; ++i) {
+      if (d->queue[i].origin == origin) d->queue[i].released = 1;
+    }
+    return;
+  }
+  if (d->sustain_n == 0 && vi(d, LE_SMP_GLIDE_MODE) == 2 && d->held_n > 0) {
+    for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+      le_smp_voice* v = &d->voices[i];
+      if (sounding(v) && v->serial != held->serial) steal_voice(d, v);
+    }
+    repitch(d, held->serial, d->held_origin[d->held_n - 1], d->held_note[d->held_n - 1]);
+    return;
+  }
   for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
     le_smp_voice* v = &d->voices[i];
     if (v->state == VOICE_HELD && v->origin == origin) let_go(d, v);
@@ -1197,6 +1407,9 @@ int32_t le_sampler_held(const le_sampler* d, uint32_t origin) {
   for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
     if (d->voices[i].state == VOICE_HELD && d->voices[i].origin == origin) return 1;
   }
+  for (int32_t i = 0; i < d->queue_n; ++i) {
+    if (d->queue[i].origin == origin && !d->queue[i].released) return 1;
+  }
   return 0;
 }
 
@@ -1205,6 +1418,8 @@ void le_sampler_cut(le_sampler* d) {
   for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) steal_voice(d, &d->voices[i]);
   d->sustain_n = 0;
   d->held_n = 0;
+  d->queue_n = 0;
+  d->gkey.wait = 0;
   d->bend = d->mod_wheel = d->pressure = 0.0f;
 }
 
@@ -1344,8 +1559,9 @@ static int voice_advance(le_sampler* d, le_smp_voice* v) {
   return 0;
 }
 
-static void render_voice(le_sampler* d, le_smp_voice* v, double* left, double* right,
-                         int32_t frames) {
+/* Returns the sample the voice ended at, or -1. */
+static int32_t render_voice(le_sampler* d, le_smp_voice* v, double* left, double* right,
+                            int32_t frames) {
   const le_smp_zone* z = v->zone;
   const int32_t mode = vi(d, LE_SMP_INTERPOLATION);
   const int stereo = z->channels == 2;
@@ -1358,7 +1574,7 @@ static void render_voice(le_sampler* d, le_smp_voice* v, double* left, double* r
       v->tick = mod_step(d);
       voice_tick(d, v);
     }
-    if (v->glide_ticks > 0 && --v->glide_wait == 0) glide_step(d, v);
+    if (glide_tick(&v->glide)) voice_rate(d, v);
     /* the envelope's state for this sample */
     float env;
     if (oneshot) {
@@ -1366,7 +1582,7 @@ static void render_voice(le_sampler* d, le_smp_voice* v, double* left, double* r
     } else {
       if (le_env_due(&v->amp, &ap, ms, d->bpm, d->sample_rate)) {
         v->state = VOICE_FREE;
-        return;
+        return i;
       }
       env = v->amp.y;
     }
@@ -1407,7 +1623,7 @@ static void render_voice(le_sampler* d, le_smp_voice* v, double* left, double* r
           o->inc = 0.0;
         } else {
           v->state = VOICE_FREE;
-          return;
+          return i;
         }
       }
     } else {
@@ -1416,9 +1632,10 @@ static void render_voice(le_sampler* d, le_smp_voice* v, double* left, double* r
     }
     if (voice_advance(d, v)) {
       v->state = VOICE_FREE;
-      return;
+      return i + 1 < frames ? i + 1 : -1;
     }
   }
+  return -1;
 }
 
 int32_t le_sampler_init(le_sampler* d, int32_t sample_rate) {
@@ -1449,9 +1666,24 @@ void le_sampler_render(le_sampler* d, float* left, float* right, int32_t frames)
     if (n > 256) n = 256;
     memset(accl, 0, sizeof(double) * (size_t)n);
     memset(accr, 0, sizeof(double) * (size_t)n);
-    for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
-      le_smp_voice* v = &d->voices[i];
-      if (v->state != VOICE_FREE) render_voice(d, v, accl, accr, n);
+    for (int32_t i = 0; i < n; ++i) glide_tick(&d->gkey);
+    /* a voice that ends frees its slot for a waiting note, which starts
+     * at that sample */
+    for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) d->voices[i].drawn = 0;
+    for (int again = 1; again;) {
+      again = 0;
+      for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+        le_smp_voice* v = &d->voices[i];
+        if (v->state == VOICE_FREE || v->drawn) continue;
+        v->drawn = 1;
+        const int32_t from = v->from;
+        v->from = 0;
+        const int32_t e = render_voice(d, v, accl + from, accr + from, n - from);
+        if (e >= 0 && d->queue_n > 0) {
+          dequeue(d, from + e);
+          again = 1;
+        }
+      }
     }
     for (int32_t i = 0; i < n; ++i) {
       left[done + i] = (float)accl[i];

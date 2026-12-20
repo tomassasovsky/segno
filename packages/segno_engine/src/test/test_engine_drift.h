@@ -1168,7 +1168,7 @@ static void ins_device_samples(le_engine* e, int32_t slot, int32_t id) {
   z[LE_SMP_ZONE_END] = (float)(INS_SR - 1);
   z[LE_SMP_ZONE_RELEASE_MODE] = 3.0f;
   CHECK(le_engine_begin_instrument_samples(e, slot) == LE_OK);
-  CHECK(le_engine_add_instrument_sample(e, slot, z, NULL, wave, INS_SR, 1, INS_SR) == LE_OK);
+  CHECK(le_engine_add_instrument_sample(e, slot, z, NULL, wave, INS_SR, 1, INS_SR, NULL, 0) == LE_OK);
   CHECK(le_engine_commit_instrument_samples(e, slot) == LE_OK);
 }
 

@@ -84,7 +84,52 @@ Uint8List _aiff(List<List<int>> chunks, {String form = 'AIFF'}) =>
       for (final chunk in chunks) ...chunk,
     ]);
 
+/// An analysis file: a version byte, the byte order, a count and the
+/// markers.
+Uint8List _analysis(List<int> markers, {Endian endian = Endian.little}) {
+  final data = ByteData(6 + 4 * markers.length)
+    ..setUint8(0, 6)
+    ..setUint8(1, endian == Endian.little ? 0x49 : 0x4d)
+    ..setUint32(2, markers.length, endian);
+  for (final (i, m) in markers.indexed) {
+    data.setInt32(6 + 4 * i, m, endian);
+  }
+  return data.buffer.asUint8List();
+}
+
 void main() {
+  group('markersOf', () {
+    test('reads the markers in either byte order', () {
+      expect(LiveSamples.markersOf(_analysis([0, 5, 9, 12]), 12), [
+        0,
+        5,
+        9,
+        12,
+      ]);
+      expect(
+        LiveSamples.markersOf(_analysis([0, 3, 3, 8], endian: Endian.big), 8),
+        [0, 3, 3, 8],
+      );
+    });
+
+    test('reads none from a file it does not take', () {
+      expect(LiveSamples.markersOf(Uint8List(5), 12), isEmpty);
+      expect(
+        LiveSamples.markersOf(_analysis([0, 12])..[1] = 0x58, 12),
+        isEmpty,
+      );
+      expect(LiveSamples.markersOf(_analysis([12]), 12), isEmpty);
+      final cut = _analysis([0, 6, 12]);
+      expect(
+        LiveSamples.markersOf(cut.sublist(0, cut.length - 1), 12),
+        isEmpty,
+      );
+      expect(LiveSamples.markersOf(_analysis([0, 7, 6, 12]), 12), isEmpty);
+      expect(LiveSamples.markersOf(_analysis([0, 13]), 12), isEmpty);
+      expect(LiveSamples.markersOf(_analysis([0, 6, 11]), 12), isEmpty);
+    });
+  });
+
   group('partsOf', () {
     test('takes a place under Samples/ naming a sample file', () {
       expect(LiveSamples.partsOf('Samples/Drums/Kick.aif'), [
@@ -338,6 +383,39 @@ void main() {
       expect(await kept.keep(source, place), isTrue);
       expect(copy.lastModifiedSync(), stamp);
       expect((await kept.read(place))!.int16, [7, 8]);
+    });
+
+    test("keeps a sample's analysis file and reads its markers", () async {
+      final analysis = LiveSamples.analysisOf(source)
+        ..writeAsBytesSync(_analysis([0, 1, 2]));
+      expect(await kept.keep(source, place), isTrue);
+      final copy = File('${kept.folder.path}/$place.asd');
+      expect(copy.readAsBytesSync(), analysis.readAsBytesSync());
+      expect((await kept.read(place))!.markers, [0, 1, 2]);
+      // a copy already kept is not written again
+      final stamp = copy.lastModifiedSync();
+      expect(await kept.keep(source, place), isTrue);
+      expect(copy.lastModifiedSync(), stamp);
+      // markers that do not fit the sample are left out
+      copy.writeAsBytesSync(_analysis([0, 1, 3]));
+      final sample = (await kept.read(place))!;
+      expect(sample.markers, isEmpty);
+      expect(sample.int16, [7, 8]);
+    });
+
+    test('reads no markers from an analysis file over the limit', () async {
+      expect(await kept.keep(source, place), isTrue);
+      File('${kept.folder.path}/$place.asd').openSync(mode: FileMode.write)
+        ..setPositionSync(LiveSamples.maxFileBytes)
+        ..writeByteSync(0)
+        ..closeSync();
+      expect((await kept.read(place))!.markers, isEmpty);
+    });
+
+    test('reads nothing from a kept file it cannot decode', () async {
+      final junk = File('${dir.path}/Junk.wav')..writeAsBytesSync([1, 2, 3]);
+      expect(await kept.keep(junk, place), isTrue);
+      expect(await kept.read(place), isNull);
     });
 
     test('keeps and reads nothing at a place a preset may not name', () async {

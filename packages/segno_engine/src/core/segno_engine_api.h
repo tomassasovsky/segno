@@ -6381,6 +6381,8 @@ typedef enum le_sampler_zone_setting {
 #define LE_SAMPLER_ZONES_MAX 128
 /* The most frames one zone's sample holds (about 50 minutes at 44.1 kHz). */
 #define LE_SAMPLER_FRAMES_MAX (1 << 27)
+/* The most transient markers one zone's sample holds. */
+#define LE_SAMPLER_MARKERS_MAX (1 << 20)
 
 /* The most parameters any device takes. */
 #define LE_INST_DEVICE_MAX_PARAMS LE_MELD_PARAMS
@@ -6452,6 +6454,10 @@ LE_EXPORT int32_t le_engine_set_instrument_wavetable(le_engine* engine, int32_t 
  * order. The sample is `frames` frames of `channels` (1 or 2) interleaved
  * channels at `sample_rate` Hz, as 16-bit integers (`int16`) or floats
  * (`float32`): exactly one of the two. 16-bit samples stay 16-bit.
+ * `markers` holds the sample's `marker_count` transient markers (frames,
+ * ascending, each within 0..frames; at most LE_SAMPLER_MARKERS_MAX, NULL when
+ * there are none): Snap moves the start, the end and the loop's start to
+ * them.
  * Each returns LE_OK, or LE_ERR_INVALID (a bad slot or argument, a NaN
  * setting, no set begun, or a set that already holds LE_SAMPLER_ZONES_MAX
  * zones) or LE_ERR_CAPACITY (out of memory: the zone is not added). */
@@ -6459,7 +6465,9 @@ LE_EXPORT int32_t le_engine_begin_instrument_samples(le_engine* engine, int32_t 
 LE_EXPORT int32_t le_engine_add_instrument_sample(le_engine* engine, int32_t slot,
                                                   const float* zone, const int16_t* int16,
                                                   const float* float32, int32_t frames,
-                                                  int32_t channels, double sample_rate);
+                                                  int32_t channels, double sample_rate,
+                                                  const int32_t* markers,
+                                                  int32_t marker_count);
 LE_EXPORT int32_t le_engine_commit_instrument_samples(le_engine* engine, int32_t slot);
 
 /* ---- Instrument MIDI routes (#1197 Part 2c) ---------------------------------

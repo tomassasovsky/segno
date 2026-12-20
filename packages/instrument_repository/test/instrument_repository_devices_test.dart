@@ -472,7 +472,12 @@ void main() {
           );
         }
         return place == 'Samples/A.wav'
-            ? LiveSample(channels: 1, sampleRate: 44100, int16: Int16List(6))
+            ? LiveSample(
+                channels: 1,
+                sampleRate: 44100,
+                int16: Int16List(6),
+                markers: const [0, 3, 6],
+              )
             : null;
       });
       final keys = sound([
@@ -488,6 +493,7 @@ void main() {
       final sent = engine.simulatedSampleZones(2);
       expect(sent, hasLength(2));
       expect(sent.first.int16, hasLength(6));
+      expect(sent.first.markers, [0, 3, 6]);
       expect(sent.first.sampleRate, 44100);
       expect(sent.last.float32, hasLength(8));
       expect(sent.last.channels, 2);
