@@ -1,0 +1,204 @@
+/*
+ * sampler_voice.h — the sample player (SEG-109): Simpler's Classic and
+ * One-Shot modes, unwarped, which also plays Sampler's zones. A note plays
+ * every zone whose key and velocity ranges hold it, each through a reader
+ * (none, linear or cubic interpolation) at the note's rate, with Simpler's
+ * start, length and sustain loop, then a filter (Clean or one of the analog
+ * circuits), an amp envelope (or the one-shot fades), volume and pan. A
+ * filter envelope, a pitch envelope and an LFO move pitch, cutoff, volume
+ * and pan at the modulation rate (every 1 to 128 samples). The envelopes
+ * and the Clean filter are Operator's (ableton_env.h), the circuits are
+ * ableton_filters.h's.
+ *
+ * Real-time safe like the other devices but for one handover: the samples
+ * (le_sampler_begin_samples, _add_sample, _commit_samples) are copied and
+ * allocated on the thread that sets them, and the audio thread takes a
+ * committed set at its next render. The audio thread never frees: a set
+ * it let go is handed back and freed by the setter's next call (or
+ * le_sampler_free_samples).
+ */
+#ifndef SEGNO_SAMPLER_VOICE_H
+#define SEGNO_SAMPLER_VOICE_H
+
+#include <stdatomic.h>
+#include <stdint.h>
+
+#include "ableton_env.h"     /* le_env */
+#include "ableton_filters.h" /* le_circuit */
+#include "segno_engine_api.h" /* le_sampler_param, LE_SAMPLER_PARAMS */
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* 32 notes, each with its Spread partner, and room for stolen voices to
+ * fade; a note playing several zones takes a voice for each. */
+#define LE_SMP_VOICE_SLOTS 96
+#define LE_SMP_SUSTAIN_MAX 16
+#define LE_SMP_HELD_MAX 16
+/* zero frames kept before and after each channel's samples, so the
+ * interpolators read past the ends */
+#define LE_SMP_PAD 4
+
+/* One zone: its settings and its sample, channel by channel. */
+typedef struct le_smp_zone {
+  float z[LE_SAMPLER_ZONE_SETTINGS];
+  int32_t frames, channels;
+  int32_t is16;      /* 16-bit samples: `i16`, else `f32` */
+  double rate;       /* the sample's rate, Hz */
+  const int16_t* i16[2]; /* frame 0 of each channel (the right = the left when mono) */
+  const float* f32[2];
+  void* mem;         /* the allocation the channels live in */
+} le_smp_zone;
+
+typedef struct le_smp_set {
+  int32_t count;
+  le_smp_zone zones[LE_SAMPLER_ZONES_MAX];
+} le_smp_set;
+
+/* A sample reader: its 32.32 position (frames) and its gain. */
+typedef struct le_smp_reader {
+  int64_t pos;
+  float gain;
+} le_smp_reader;
+
+/* The LFO, per voice: each channel's phase (0..512) and smoother. */
+typedef struct le_smp_lfo {
+  double phase[2], inc[2];
+  float x[2], y[2]; /* the smoother's last input and output */
+  float out[2];     /* this tick's value */
+  float held[2];    /* S&H */
+  float b0, a1;
+  float att, att_step;
+  int32_t att_left;
+} le_smp_lfo;
+
+/* The filter on one channel: Clean's two sections or a circuit. */
+typedef struct le_smp_filter {
+  float s[2][3];
+  le_circuit circ;
+} le_smp_filter;
+
+/* One-Shot's fades. */
+typedef struct le_smp_oneshot {
+  int32_t state; /* 0 silent, 1 fade in, 2 hold, 3 fade out, 4 steal */
+  int32_t left;  /* samples to the state's end */
+  int32_t timer; /* samples to the timed fade-out, or -1 */
+  int32_t fade_out; /* the fade-out's length in samples */
+  double v, inc;
+} le_smp_oneshot;
+
+typedef struct le_smp_voice {
+  int32_t state; /* sampler_voice.c's VOICE_* */
+  int32_t note;
+  uint32_t origin;
+  uint64_t serial;
+  int32_t side;    /* 0 both channels, 1 left only, 2 right only (Spread) */
+  float velocity;
+  float spread;    /* semitones */
+  float pan_rnd;
+  const le_smp_zone* zone;
+  /* pitch: the glided key, and the rate the readers step at */
+  float key;
+  float glide_from, glide_step;
+  int32_t glide_ticks, glide_count, glide_wait;
+  double ratio;
+  int64_t inc;
+  int32_t reverse;
+  /* the readers: the main one, and the one a loop's crossfade fades out */
+  le_smp_reader rd, tail;
+  int32_t xfade_left;
+  float xfade_ga, xfade_gb, xfade_ka, xfade_kb; /* the two readers' gains and steps */
+  /* the region: the sustain loop (32.32 frames: where it wraps, by how
+   * much, its crossfade), or where the sample stops and its fade */
+  int32_t loop;
+  int64_t wrap_at, wrap_by, wrap_len;
+  double loop_fade; /* frames */
+  int64_t stop_at, end_at;
+  int32_t stop_fade; /* 1: at stop_at the envelope's steal fade starts, the voice ends at end_at */
+  int32_t release_leaves; /* 1: the release leaves the loop and plays to the end */
+  /* the zone's gains (its volume, its pan, the 16-bit scale) and its key
+   * and velocity crossfade */
+  float zl, zr, zone_xf;
+  /* modulation */
+  int32_t tick;
+  le_env amp, fenv, penv;
+  float fenv_out, penv_out;
+  le_smp_oneshot one;
+  le_smp_lfo lfo;
+  /* the filter: Clean's coefficients and their ramps, per channel */
+  float f_g[2], f_k[2], f_k2[2], f_w[2][3];
+  float f_dg[2], f_dk[2], f_dk2[2], f_dw[2][3];
+  int32_t f_key, f_started;
+  le_smp_filter flt[2];
+  /* the output gains, ramped */
+  float gl, gr, dgl, dgr;
+} le_smp_voice;
+
+typedef struct le_sampler {
+  int32_t sample_rate;
+  float bpm;
+  float values[LE_SAMPLER_PARAMS];
+  float bend, mod_wheel, pressure;
+  uint32_t sustain[LE_SMP_SUSTAIN_MAX];
+  int32_t sustain_n;
+  uint32_t sustain_refused;
+  int32_t held_n;
+  uint32_t held_origin[LE_SMP_HELD_MAX];
+  int32_t voice_limit;
+  uint32_t stolen;
+  uint32_t rng;
+  uint64_t serial;
+  uint64_t* start_clock;
+  double lfo_free; /* the free-running LFO's phase, cycles */
+  double clock;    /* samples rendered */
+  float last_key;  /* the glide's source */
+  int32_t played;
+  le_smp_voice voices[LE_SMP_VOICE_SLOTS];
+  /* ---- the samples: kept across inits (the first init needs them zeroed,
+   * as le_rt_alloc gives them) ---- */
+  le_smp_set* live;               /* audio thread: the set notes play */
+  le_smp_set* old;                /* audio thread: the set fading voices still read */
+  _Atomic(le_smp_set*) pending;   /* setter -> audio: committed, not taken */
+  _Atomic(le_smp_set*) retired;   /* audio -> setter: let go, to free */
+  le_smp_set* building;           /* setter: begun, not committed */
+} le_sampler;
+
+float le_sampler_default(int32_t param);
+float le_sampler_clamp(int32_t param, float value);
+/* Resets everything but the samples. */
+int32_t le_sampler_init(le_sampler* d, int32_t sample_rate);
+void le_sampler_set_values(le_sampler* d, const float* values);
+
+/* The setter's calls (le_engine_begin_instrument_samples & co.): 0, or -1
+ * on bad arguments, -2 out of memory. */
+int32_t le_sampler_begin_samples(le_sampler* d);
+int32_t le_sampler_add_sample(le_sampler* d, const float* zone, const int16_t* int16,
+                              const float* float32, int32_t frames, int32_t channels,
+                              double sample_rate);
+int32_t le_sampler_commit_samples(le_sampler* d);
+/* Frees every set, with no audio thread running (the engine's teardown). */
+void le_sampler_free_samples(le_sampler* d);
+
+int32_t le_sampler_note_on(le_sampler* d, uint32_t origin, int32_t note, int32_t velocity,
+                           int chord);
+void le_sampler_note_off(le_sampler* d, uint32_t origin);
+int32_t le_sampler_sustain(le_sampler* d, uint32_t origin, int on);
+void le_sampler_expression(le_sampler* d, int32_t kind, float value);
+void le_sampler_release_matching(le_sampler* d, uint32_t mask, uint32_t value);
+int32_t le_sampler_held(const le_sampler* d, uint32_t origin);
+void le_sampler_cut(le_sampler* d);
+void le_sampler_set_voice_limit(le_sampler* d, int32_t limit);
+void le_sampler_share_clock(le_sampler* d, uint64_t* clock);
+uint64_t le_sampler_oldest(const le_sampler* d, int released);
+int32_t le_sampler_fade_oldest(le_sampler* d, int released);
+void le_sampler_set_tempo(le_sampler* d, float bpm);
+void le_sampler_render(le_sampler* d, float* left, float* right, int32_t frames);
+int32_t le_sampler_active(const le_sampler* d);
+int32_t le_sampler_fading(const le_sampler* d);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* SEGNO_SAMPLER_VOICE_H */

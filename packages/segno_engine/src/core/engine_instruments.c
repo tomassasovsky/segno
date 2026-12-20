@@ -40,6 +40,7 @@
 #include "rt_alloc.h" /* le_rt_alloc(_prefaulted) / le_rt_prefault / le_rt_free */
 #include "segno_engine_api.h"
 #include "instrument_devices.h"
+#include "sampler_voice.h"   /* le_sampler_begin_samples & co. */
 #include "wavetable_voice.h" /* le_wavetable_prepare_table */
 #include "synth_voice.h"
 
@@ -170,6 +171,11 @@ void le_instruments_destroy(le_engine* e) {
   e->synth = NULL;
   e->inst_bus = NULL;
   for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
+    /* the sample player's samples live apart from its instances */
+    for (int k = 0; e->dev[i] != NULL && le_inst_devices[i].id == LE_INST_DEVICE_SAMPLER &&
+                    k < LE_MAX_INSTRUMENTS; ++k) {
+      le_sampler_free_samples((le_sampler*)dev_at(e, i, k));
+    }
     le_rt_free(e->dev[i]);
     e->dev[i] = NULL;
   }
@@ -425,6 +431,36 @@ LE_EXPORT int32_t le_engine_set_instrument_wavetable(le_engine* engine, int32_t 
   const le_inst_device* dv = le_inst_device_find(LE_INST_DEVICE_WAVETABLE);
   le_wavetable* w = (le_wavetable*)dev_at(engine, (int)(dv - le_inst_devices), slot);
   return le_wavetable_prepare_table(w, osc, samples, frames) == 0 ? LE_OK : LE_ERR_INVALID;
+}
+
+/* Slot k's sample player, or NULL for a bad engine or slot. */
+static le_sampler* sampler_at(le_engine* e, int32_t slot) {
+  if (e == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS) return NULL;
+  return (le_sampler*)le_instruments_device(e, LE_INST_DEVICE_SAMPLER, slot);
+}
+
+static int32_t sampler_result(int32_t r) {
+  return r == 0 ? LE_OK : r == -2 ? LE_ERR_CAPACITY : LE_ERR_INVALID;
+}
+
+LE_EXPORT int32_t le_engine_begin_instrument_samples(le_engine* engine, int32_t slot) {
+  le_sampler* d = sampler_at(engine, slot);
+  return d == NULL ? LE_ERR_INVALID : sampler_result(le_sampler_begin_samples(d));
+}
+
+LE_EXPORT int32_t le_engine_add_instrument_sample(le_engine* engine, int32_t slot,
+                                                  const float* zone, const int16_t* int16,
+                                                  const float* float32, int32_t frames,
+                                                  int32_t channels, double sample_rate) {
+  le_sampler* d = sampler_at(engine, slot);
+  if (d == NULL) return LE_ERR_INVALID;
+  return sampler_result(
+      le_sampler_add_sample(d, zone, int16, float32, frames, channels, sample_rate));
+}
+
+LE_EXPORT int32_t le_engine_commit_instrument_samples(le_engine* engine, int32_t slot) {
+  le_sampler* d = sampler_at(engine, slot);
+  return d == NULL ? LE_ERR_INVALID : sampler_result(le_sampler_commit_samples(d));
 }
 
 LE_EXPORT int32_t le_engine_set_instrument_param(le_engine* engine, int32_t slot,

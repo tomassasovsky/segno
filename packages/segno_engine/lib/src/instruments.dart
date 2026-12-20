@@ -1,4 +1,5 @@
 import 'dart:ffi';
+import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 import 'package:segno_engine/src/generated/segno_engine_bindings.dart';
@@ -26,6 +27,65 @@ const int kWavetableFrame = LE_WAVETABLE_FRAME;
 
 /// The most frames a wavetable holds.
 const int kWavetableFramesMax = LE_WAVETABLE_FRAMES_MAX;
+
+/// The settings each sample player zone carries, in the native
+/// `le_sampler_zone_setting` order.
+final int kSamplerZoneSettings =
+    le_sampler_zone_setting.LE_SAMPLER_ZONE_SETTINGS.value;
+
+/// The most zones one sample player holds.
+const int kSamplerZonesMax = LE_SAMPLER_ZONES_MAX;
+
+/// The most frames one zone's sample holds.
+const int kSamplerFramesMax = LE_SAMPLER_FRAMES_MAX;
+
+/// One zone a sample player plays: its [kSamplerZoneSettings] settings in
+/// the zone order (`le_sampler_zone_setting`), and its sample, interleaved,
+/// in exactly one of [int16] and [float32].
+@immutable
+final class InstrumentSampleZone {
+  /// A zone of [channels] (1 or 2) channels at [sampleRate].
+  const new({
+    required this.settings,
+    required this.channels,
+    required this.sampleRate,
+    this.int16,
+    this.float32,
+  });
+
+  /// The zone's settings, [kSamplerZoneSettings] of them.
+  final List<double> settings;
+
+  /// The sample as 16-bit integers, interleaved.
+  final Int16List? int16;
+
+  /// The sample as floats in -1..1, interleaved.
+  final Float32List? float32;
+
+  /// The sample's channels, 1 or 2.
+  final int channels;
+
+  /// The sample's rate in Hz.
+  final double sampleRate;
+
+  /// The sample's frames.
+  int get frames => (int16?.length ?? float32?.length ?? 0) ~/ channels;
+
+  /// Whether the engine takes the zone: its settings all finite and of the
+  /// right count, one sample of whole frames, 1 or 2 channels, a rate.
+  bool get isValid {
+    final length = int16?.length ?? float32?.length ?? 0;
+    return (channels == 1 || channels == 2) &&
+        settings.length == kSamplerZoneSettings &&
+        settings.every((v) => v.isFinite) &&
+        (int16 == null) != (float32 == null) &&
+        length > 0 &&
+        length % channels == 0 &&
+        length ~/ channels <= kSamplerFramesMax &&
+        sampleRate > 0 &&
+        sampleRate < 1e7;
+  }
+}
 
 /// The notes one chord note-on carries, mirroring the native
 /// `LE_INST_CHORD_NOTES`.
@@ -68,7 +128,12 @@ enum InstrumentDevice {
   collision(LE_INST_DEVICE_COLLISION),
 
   /// Wavetable (`le_wavetable_param`).
-  wavetable(LE_INST_DEVICE_WAVETABLE);
+  wavetable(LE_INST_DEVICE_WAVETABLE),
+
+  /// The sample player, for Simpler and Sampler presets
+  /// (`le_sampler_param`). It plays the zones
+  /// `InstrumentHost.setInstrumentSamples` gives its slot.
+  sampler(LE_INST_DEVICE_SAMPLER);
 
   new(this.id);
 
@@ -85,6 +150,7 @@ enum InstrumentDevice {
     tension => le_tension_param.LE_TENSION_PARAMS.value,
     collision => le_collision_param.LE_COLLISION_PARAMS.value,
     wavetable => le_wavetable_param.LE_WT_PARAMS.value,
+    sampler => le_sampler_param.LE_SAMPLER_PARAMS.value,
   };
 }
 

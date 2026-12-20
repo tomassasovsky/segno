@@ -252,6 +252,31 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     return EngineResult.ok;
   }
 
+  /// The zones each slot's sample player was last handed.
+  final List<List<InstrumentSampleZone>> _sampleZones = List.generate(
+    kMaxInstruments,
+    (_) => const [],
+  );
+
+  /// The zones [slot]'s sample player was last handed.
+  List<InstrumentSampleZone> simulatedSampleZones(int slot) =>
+      _sampleZones[slot];
+
+  @override
+  EngineResult setInstrumentSamples({
+    required int slot,
+    required List<InstrumentSampleZone> zones,
+  }) {
+    instrumentCalls.add('setInstrumentSamples');
+    if (!_validSlot(slot) ||
+        zones.length > kSamplerZonesMax ||
+        zones.any((z) => !z.isValid)) {
+      return EngineResult.invalid;
+    }
+    _sampleZones[slot] = List.unmodifiable(zones);
+    return EngineResult.ok;
+  }
+
   @override
   EngineResult setInstrumentDeviceParams({
     required int slot,

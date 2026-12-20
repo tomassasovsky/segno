@@ -3073,6 +3073,81 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  EngineResult setInstrumentSamples({
+    required int slot,
+    required List<InstrumentSampleZone> zones,
+  }) {
+    _checkAlive();
+    if (zones.length > kSamplerZonesMax || zones.any((z) => !z.isValid)) {
+      return EngineResult.invalid;
+    }
+    final begun = EngineResult.fromCode(
+      le_engine_begin_instrument_samples(_engine, slot),
+    );
+    if (begun != EngineResult.ok) return begun;
+    final settings = calloc<Float>(kSamplerZoneSettings);
+    try {
+      for (final zone in zones) {
+        settings.asTypedList(kSamplerZoneSettings).setAll(0, zone.settings);
+        final added = _addSampleZone(slot, zone, settings);
+        if (added != EngineResult.ok) return added;
+      }
+    } finally {
+      calloc.free(settings);
+    }
+    return EngineResult.fromCode(
+      le_engine_commit_instrument_samples(_engine, slot),
+    );
+  }
+
+  EngineResult _addSampleZone(
+    int slot,
+    InstrumentSampleZone zone,
+    Pointer<Float> settings,
+  ) {
+    final int16 = zone.int16;
+    final float32 = zone.float32;
+    if (int16 != null) {
+      final data = calloc<Int16>(int16.length);
+      try {
+        data.asTypedList(int16.length).setAll(0, int16);
+        return EngineResult.fromCode(
+          le_engine_add_instrument_sample(
+            _engine,
+            slot,
+            settings,
+            data,
+            nullptr,
+            zone.frames,
+            zone.channels,
+            zone.sampleRate,
+          ),
+        );
+      } finally {
+        calloc.free(data);
+      }
+    }
+    final data = calloc<Float>(float32!.length);
+    try {
+      data.asTypedList(float32.length).setAll(0, float32);
+      return EngineResult.fromCode(
+        le_engine_add_instrument_sample(
+          _engine,
+          slot,
+          settings,
+          nullptr,
+          data,
+          zone.frames,
+          zone.channels,
+          zone.sampleRate,
+        ),
+      );
+    } finally {
+      calloc.free(data);
+    }
+  }
+
+  @override
   EngineResult setVoiceLimit(int limit) {
     _checkAlive();
     return EngineResult.fromCode(le_engine_set_voice_limit(_engine, limit));

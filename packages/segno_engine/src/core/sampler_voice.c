@@ -1,0 +1,1465 @@
+/*
+ * sampler_voice.c — the sample player (sampler_voice.h, SEG-109).
+ *
+ * Simpler's Classic mode, unwarped, in a fixed arithmetic, precision and
+ * operation order; One-Shot's fades; Sampler's zones each played the same
+ * way. Slicing and warped samples play as Classic. Where Simpler's
+ * behavior is not settled yet the choice made is marked TODO.
+ */
+/* Multiply-adds are fused only where this file says fmaf: no other may be
+ * fused. GCC ignores this pragma, so CMakeLists.txt and test/engine_build.sh
+ * also pass -ffp-contract=off. */
+#pragma STDC FP_CONTRACT OFF
+#include "sampler_voice.h"
+
+#include <math.h>
+#include <pthread.h>
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "le_math.h"
+#include "synth_voice.h" /* LE_SYNTH_BEND, LE_SYNTH_MOD, LE_SYNTH_PRESSURE */
+
+_Static_assert(LE_SMP_PITCH_ENV == 13 && LE_SMP_FILTER_ON == 28 && LE_SMP_FILTER_ENV == 38 &&
+                   LE_SMP_VOLUME == 56 && LE_SMP_AMP_ENV == 64 && LE_SMP_LFO_ON == 81 &&
+                   LE_SMP_VOICES == 95 && LE_SAMPLER_PARAMS == 107 &&
+                   LE_SAMPLER_ZONE_SETTINGS == 29,
+               "the sample player's parameters keep the presets' order");
+
+enum { VOICE_FREE = 0, VOICE_HELD, VOICE_RELEASED, VOICE_SUSTAINED, VOICE_FADING };
+enum { SIDE_BOTH = 0, SIDE_LEFT, SIDE_RIGHT };
+enum { ONE_SILENT = 0, ONE_FADE_IN, ONE_HOLD, ONE_FADE_OUT, ONE_STEAL };
+
+#define FRAC_ONE 4294967296.0
+
+/* ---- parameters ---- */
+
+typedef struct smp_def {
+  float def, lo, hi;
+  int whole;
+} smp_def;
+
+/* An envelope's field: `kind` 0 the pitch envelope, 1 the filter's, 2 the
+ * amp's. */
+static smp_def env_def(int32_t f, int kind) {
+  const float lo = kind == 0 ? -1.0f : kind == 1 ? 0.0f : 0.0003162277571f;
+  const float floor_level = kind == 0 ? 0.0f : lo;
+  switch (f) {
+    case LE_SMP_ENV_ATTACK_TIME: return (smp_def){0.1f, 0.1000000015f, 20000.0f, 0};
+    case LE_SMP_ENV_ATTACK_LEVEL: return (smp_def){floor_level, lo, 1.0f, 0};
+    case LE_SMP_ENV_ATTACK_SLOPE: return (smp_def){0.0f, -1.0f, 1.0f, 0};
+    case LE_SMP_ENV_DECAY_TIME: return (smp_def){600.0f, 1.0f, 60000.0f, 0};
+    case LE_SMP_ENV_DECAY_LEVEL: return (smp_def){kind == 0 ? 0.0f : 1.0f, lo, 1.0f, 0};
+    case LE_SMP_ENV_DECAY_SLOPE: return (smp_def){1.0f, -1.0f, 1.0f, 0};
+    case LE_SMP_ENV_SUSTAIN_LEVEL: return (smp_def){kind == 2 ? 1.0f : 0.0f, lo, 1.0f, 0};
+    case LE_SMP_ENV_RELEASE_TIME: return (smp_def){50.0f, 1.0f, 60000.0f, 0};
+    case LE_SMP_ENV_RELEASE_LEVEL: return (smp_def){floor_level, lo, 1.0f, 0};
+    case LE_SMP_ENV_RELEASE_SLOPE: return (smp_def){1.0f, -1.0f, 1.0f, 0};
+    case LE_SMP_ENV_LOOP_MODE: return (smp_def){0.0f, 0.0f, 4.0f, 1};
+    case LE_SMP_ENV_LOOP_TIME: return (smp_def){100.0f, 0.200000003f, 20000.0f, 0};
+    case LE_SMP_ENV_REPEAT_TIME: return (smp_def){3.0f, 0.0f, 14.0f, 1};
+    default: return (smp_def){0.0f, -100.0f, 100.0f, 0}; /* time vel */
+  }
+}
+
+static smp_def param_def(int32_t p) {
+  if (p >= LE_SMP_PITCH_ENV && p < LE_SMP_PITCH_ENV_AMOUNT) return env_def(p - LE_SMP_PITCH_ENV, 0);
+  if (p >= LE_SMP_FILTER_ENV && p < LE_SMP_FILTER_ENV_AMOUNT) return env_def(p - LE_SMP_FILTER_ENV, 1);
+  if (p >= LE_SMP_AMP_ENV && p < LE_SMP_ONE_SHOT_FADE_IN) return env_def(p - LE_SMP_AMP_ENV, 2);
+  switch (p) {
+    case LE_SMP_START: return (smp_def){0.0f, 0.0f, 1.0f, 0};
+    case LE_SMP_LENGTH: return (smp_def){1.0f, 0.0f, 1.0f, 0};
+    case LE_SMP_LOOP_ON: return (smp_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_SMP_LOOP_LENGTH: return (smp_def){1.0f, 0.0f, 1.0f, 0};
+    case LE_SMP_LOOP_FADE: return (smp_def){0.0f, 0.0f, 1.0f, 0};
+    case LE_SMP_REVERSE: return (smp_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_SMP_SNAP: return (smp_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_SMP_INTERPOLATION: return (smp_def){1.0f, 0.0f, 3.0f, 1};
+    case LE_SMP_CONST_POWER_FADE: return (smp_def){1.0f, 0.0f, 1.0f, 1};
+    case LE_SMP_TRANSPOSE: return (smp_def){0.0f, -48.0f, 48.0f, 0};
+    case LE_SMP_FINE: return (smp_def){0.0f, -50.0f, 50.0f, 0};
+    case LE_SMP_PITCH_LFO: return (smp_def){0.0f, 0.0f, 1.0f, 0};
+    case LE_SMP_PITCH_ENV_ON: return (smp_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_SMP_PITCH_ENV_AMOUNT: return (smp_def){0.0f, -48.0f, 48.0f, 0};
+    case LE_SMP_FILTER_ON: return (smp_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_SMP_FILTER_TYPE: return (smp_def){0.0f, 0.0f, 4.0f, 1};
+    case LE_SMP_FILTER_CIRCUIT_LPHP: return (smp_def){0.0f, 0.0f, 4.0f, 1};
+    case LE_SMP_FILTER_CIRCUIT_BPNOMO: return (smp_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_SMP_FILTER_SLOPE: return (smp_def){1.0f, 0.0f, 1.0f, 1};
+    case LE_SMP_FILTER_FREQ: return (smp_def){22000.0f, 30.0f, 22000.0f, 0};
+    case LE_SMP_FILTER_RES: return (smp_def){0.0f, 0.0f, 1.25f, 0};
+    case LE_SMP_FILTER_MORPH: return (smp_def){0.0f, 0.0f, 1.0f, 0};
+    case LE_SMP_FILTER_DRIVE: return (smp_def){0.0f, 0.0f, 24.0f, 0};
+    case LE_SMP_FILTER_ENV_ON: return (smp_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_SMP_FILTER_ENV_AMOUNT: return (smp_def){0.0f, -72.0f, 72.0f, 0};
+    case LE_SMP_FILTER_KEY: return (smp_def){0.0f, 0.0f, 1.0f, 0};
+    case LE_SMP_FILTER_VEL: return (smp_def){0.0f, 0.0f, 1.0f, 0};
+    case LE_SMP_FILTER_LFO: return (smp_def){0.0f, 0.0f, 24.0f, 0};
+    case LE_SMP_VOLUME: return (smp_def){0.0f, -36.0f, 36.0f, 0};
+    case LE_SMP_VOLUME_VEL: return (smp_def){0.0f, 0.0f, 1.0f, 0};
+    case LE_SMP_VOLUME_KEY: return (smp_def){0.0f, -1.0f, 1.0f, 0};
+    case LE_SMP_VOLUME_LFO: return (smp_def){0.0f, 0.0f, 1.0f, 0};
+    case LE_SMP_PAN: return (smp_def){0.0f, -1.0f, 1.0f, 0};
+    case LE_SMP_PAN_KEY: return (smp_def){0.0f, -1.0f, 1.0f, 0};
+    case LE_SMP_PAN_RANDOM: return (smp_def){0.0f, 0.0f, 1.0f, 0};
+    case LE_SMP_PAN_LFO: return (smp_def){0.0f, 0.0f, 1.0f, 0};
+    case LE_SMP_ONE_SHOT_FADE_IN: return (smp_def){0.0f, 0.0f, 2000.0f, 0};
+    case LE_SMP_ONE_SHOT_SUSTAIN_MODE: return (smp_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_SMP_ONE_SHOT_FADE_OUT: return (smp_def){0.1f, 0.0f, 2000.0f, 0};
+    case LE_SMP_LFO_ON: return (smp_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_SMP_LFO_TYPE: return (smp_def){0.0f, 0.0f, 5.0f, 1};
+    case LE_SMP_LFO_RATE: return (smp_def){1.0f, 0.009999999776f, 30.0f, 0};
+    case LE_SMP_LFO_RATE_TYPE: return (smp_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_SMP_LFO_BEAT_RATE: return (smp_def){4.0f, 0.0f, 21.0f, 1};
+    case LE_SMP_LFO_STEREO_MODE: return (smp_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_SMP_LFO_SPIN: return (smp_def){0.0f, 0.0f, 0.5f, 0};
+    case LE_SMP_LFO_PHASE: return (smp_def){0.0f, 0.0f, 360.0f, 0};
+    case LE_SMP_LFO_OFFSET: return (smp_def){0.0f, 0.0f, 360.0f, 0};
+    case LE_SMP_LFO_RATE_KEY: return (smp_def){0.0f, 0.0f, 1.0f, 0};
+    case LE_SMP_LFO_SMOOTH: return (smp_def){0.0f, 0.0f, 1.0f, 0};
+    case LE_SMP_LFO_ATTACK: return (smp_def){0.1f, 0.1000000015f, 20000.0f, 0};
+    case LE_SMP_LFO_RETRIGGER: return (smp_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_SMP_LFO_WIDTH: return (smp_def){0.0f, 0.0f, 1.0f, 0};
+    case LE_SMP_VOICES: return (smp_def){5.0f, 0.0f, 13.0f, 1};
+    case LE_SMP_RETRIGGER: return (smp_def){1.0f, 0.0f, 1.0f, 1};
+    case LE_SMP_RESOLUTION: return (smp_def){2.0f, 0.0f, 7.0f, 1};
+    case LE_SMP_SPREAD: return (smp_def){0.0f, 0.0f, 100.0f, 0};
+    case LE_SMP_ZONE_SHIFT: return (smp_def){0.0f, -48.0f, 48.0f, 0};
+    case LE_SMP_GLIDE_MODE: return (smp_def){0.0f, 0.0f, 2.0f, 1};
+    case LE_SMP_GLIDE_TIME: return (smp_def){50.0f, 0.1000000015f, 10000.0f, 0};
+    case LE_SMP_BEND_RANGE: return (smp_def){5.0f, 0.0f, 48.0f, 1};
+    case LE_SMP_ENV_TIME: return (smp_def){0.0f, -100.0f, 100.0f, 0};
+    case LE_SMP_ENV_TIME_KEY: return (smp_def){0.0f, -100.0f, 100.0f, 0};
+    case LE_SMP_ENV_TIME_ATTACK: return (smp_def){1.0f, 0.0f, 1.0f, 1};
+    case LE_SMP_PLAYBACK_MODE: return (smp_def){0.0f, 0.0f, 2.0f, 1};
+    default: return (smp_def){0.0f, 0.0f, 0.0f, 0};
+  }
+}
+
+float le_sampler_default(int32_t param) {
+  return param >= 0 && param < LE_SAMPLER_PARAMS ? param_def(param).def : 0.0f;
+}
+
+float le_sampler_clamp(int32_t param, float value) {
+  if (param < 0 || param >= LE_SAMPLER_PARAMS) return 0.0f;
+  const smp_def p = param_def(param);
+  if (value != value) return p.def;
+  float v = value < p.lo ? p.lo : value > p.hi ? p.hi : value;
+  if (p.whole) v = floorf(v + 0.5f);
+  return v;
+}
+
+static float vf(const le_sampler* d, int32_t p) { return d->values[p]; }
+static int32_t vi(const le_sampler* d, int32_t p) { return (int32_t)d->values[p]; }
+
+static float clampf(float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; }
+
+/* The LCG Simpler's random pan draws from, mapped to [-1, 1). */
+static float lcg_bipolar(uint32_t* s) {
+  *s = *s * 1664525u + 1013904223u;
+  union { uint32_t u; float f; } m;
+  m.u = (*s & 0x7fffffu) | 0x3f800000u;
+  return m.f * 2.0f + -3.0f;
+}
+
+/* ---- tables ---- */
+
+/* 10^x for x in -7..3.5, 32768 points over the span and guard points. */
+#define EXP10_N (32768 + 3)
+static float g_exp10[EXP10_N];
+static pthread_once_t g_once = PTHREAD_ONCE_INIT;
+
+static void tables_build(void) {
+  le_env_tables();
+  le_circuit_tables();
+  for (int32_t i = 0; i < EXP10_N; ++i) {
+    g_exp10[i] = le_exp10f(fmaf((float)i * 3.0517578125e-05f, 10.5f, -7.0f));
+  }
+}
+static void tables_ensure(void) { (void)pthread_once(&g_once, tables_build); }
+
+/* 10^x through the table, read linearly. */
+static float exp10_linear(float x) {
+  x = clampf(x, -7.0f, 3.5f);
+  const float u = (x - -7.0f) * (32768.0f / 10.5f);
+  int32_t i = (int32_t)u;
+  if (i > 32767) i = 32767;
+  const float* t = g_exp10 + i;
+  return fmaf(u - (float)i, t[1] - t[0], t[0]);
+}
+
+/* The modulation step in samples (ModulationResolution's choices). */
+static int32_t mod_step(const le_sampler* d) {
+  static const int32_t kSteps[8] = {4, 8, 16, 32, 64, 128, 1, 16};
+  return kSteps[vi(d, LE_SMP_RESOLUTION) & 7];
+}
+
+/* The voice counts NumVoices chooses. TODO: the list is assumed (Live's
+ * voice menu without its last entry); check it against Simpler. */
+static const int32_t kVoiceCounts[14] = {1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 24, 32};
+
+static float rate_ms(const le_sampler* d) { return (float)d->sample_rate / 1000.0f; }
+
+/* ---- the samples' handover ---- */
+
+static void free_set(le_smp_set* s) {
+  if (s == NULL) return;
+  for (int32_t i = 0; i < s->count; ++i) free(s->zones[i].mem);
+  free(s);
+}
+
+/* The setter frees a set the audio thread let go. */
+static void collect(le_sampler* d) {
+  free_set(atomic_exchange_explicit(&d->retired, NULL, memory_order_acq_rel));
+}
+
+int32_t le_sampler_begin_samples(le_sampler* d) {
+  if (d == NULL) return -1;
+  tables_ensure();
+  collect(d);
+  free_set(d->building);
+  d->building = (le_smp_set*)calloc(1, sizeof(le_smp_set));
+  return d->building != NULL ? 0 : -2;
+}
+
+int32_t le_sampler_add_sample(le_sampler* d, const float* zone, const int16_t* int16,
+                              const float* float32, int32_t frames, int32_t channels,
+                              double sample_rate) {
+  if (d == NULL || d->building == NULL || zone == NULL || (int16 == NULL) == (float32 == NULL) ||
+      frames < 1 || frames > LE_SAMPLER_FRAMES_MAX || channels < 1 || channels > 2 ||
+      !(sample_rate > 0.0 && sample_rate < 1e7)) {
+    return -1;
+  }
+  for (int32_t i = 0; i < LE_SAMPLER_ZONE_SETTINGS; ++i) {
+    if (!isfinite(zone[i])) return -1;
+  }
+  le_smp_set* s = d->building;
+  if (s->count >= LE_SAMPLER_ZONES_MAX) return -1;
+  const size_t span = (size_t)frames + 2 * LE_SMP_PAD;
+  const size_t elem = int16 != NULL ? sizeof(int16_t) : sizeof(float);
+  void* mem = calloc(span * (size_t)channels, elem);
+  if (mem == NULL) return -2;
+  le_smp_zone* z = &s->zones[s->count];
+  memset(z, 0, sizeof(*z));
+  memcpy(z->z, zone, sizeof(z->z));
+  z->frames = frames;
+  z->channels = channels;
+  z->rate = sample_rate;
+  z->mem = mem;
+  z->is16 = int16 != NULL;
+  for (int32_t c = 0; c < 2; ++c) {
+    const int32_t from = c < channels ? c : 0;
+    if (z->is16) {
+      int16_t* ch = (int16_t*)mem + span * (size_t)from + LE_SMP_PAD;
+      if (c == from) {
+        for (int32_t f = 0; f < frames; ++f) ch[f] = int16[(size_t)f * (size_t)channels + (size_t)c];
+      }
+      z->i16[c] = ch;
+    } else {
+      float* ch = (float*)mem + span * (size_t)from + LE_SMP_PAD;
+      if (c == from) {
+        for (int32_t f = 0; f < frames; ++f) ch[f] = float32[(size_t)f * (size_t)channels + (size_t)c];
+      }
+      z->f32[c] = ch;
+    }
+  }
+  s->count++;
+  return 0;
+}
+
+int32_t le_sampler_commit_samples(le_sampler* d) {
+  if (d == NULL || d->building == NULL) return -1;
+  collect(d);
+  le_smp_set* s = d->building;
+  d->building = NULL;
+  /* a set committed before and not taken was never read: freed here */
+  free_set(atomic_exchange_explicit(&d->pending, s, memory_order_acq_rel));
+  return 0;
+}
+
+void le_sampler_free_samples(le_sampler* d) {
+  if (d == NULL) return;
+  collect(d);
+  free_set(atomic_exchange_explicit(&d->pending, NULL, memory_order_acq_rel));
+  free_set(d->building);
+  free_set(d->live);
+  free_set(d->old);
+  d->building = d->live = d->old = NULL;
+}
+
+static int uses_set(const le_sampler* d, const le_smp_set* s) {
+  if (s == NULL) return 0;
+  for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+    const le_smp_voice* v = &d->voices[i];
+    if (v->state != VOICE_FREE && v->zone >= s->zones && v->zone < s->zones + LE_SAMPLER_ZONES_MAX) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static void steal_voice(le_sampler* d, le_smp_voice* v);
+
+/* The audio thread's half: a set no voice reads any more goes back to the
+ * setter; a committed set is taken once the one before it has gone, and
+ * the voices of the set it replaces fade. */
+static void take_samples(le_sampler* d) {
+  if (d->old != NULL && !uses_set(d, d->old) &&
+      atomic_load_explicit(&d->retired, memory_order_acquire) == NULL) {
+    atomic_store_explicit(&d->retired, d->old, memory_order_release);
+    d->old = NULL;
+  }
+  if (d->old != NULL) return;
+  le_smp_set* p = atomic_exchange_explicit(&d->pending, NULL, memory_order_acq_rel);
+  if (p == NULL) return;
+  d->old = d->live;
+  d->live = p;
+  for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) steal_voice(d, &d->voices[i]);
+}
+
+/* ---- envelopes ---- */
+
+static le_env_par env_par_at(const le_sampler* d, int32_t base) {
+  const float* v = d->values + base;
+  le_env_par e;
+  e.at = v[LE_SMP_ENV_ATTACK_TIME];
+  e.al = v[LE_SMP_ENV_ATTACK_LEVEL];
+  e.as = v[LE_SMP_ENV_ATTACK_SLOPE];
+  e.dt = v[LE_SMP_ENV_DECAY_TIME];
+  e.dl = v[LE_SMP_ENV_DECAY_LEVEL];
+  e.ds = v[LE_SMP_ENV_DECAY_SLOPE];
+  e.sl = v[LE_SMP_ENV_SUSTAIN_LEVEL];
+  e.rt = v[LE_SMP_ENV_RELEASE_TIME];
+  e.rl = v[LE_SMP_ENV_RELEASE_LEVEL];
+  e.rs = v[LE_SMP_ENV_RELEASE_SLOPE];
+  e.loop = (int32_t)v[LE_SMP_ENV_LOOP_MODE];
+  e.lt = v[LE_SMP_ENV_LOOP_TIME];
+  e.repeat = (int32_t)v[LE_SMP_ENV_REPEAT_TIME];
+  e.tvel = v[LE_SMP_ENV_TIME_VEL];
+  return e;
+}
+
+/* EnvTime and its key scaling: 2^((EnvTime% + 2 (key - 70) KeyScale% / -127) 3).
+ * TODO: EnvTimeIncludeAttack off should leave the attack unscaled. */
+static float env_fglob(const le_sampler* d, int32_t key) {
+  const float e = vf(d, LE_SMP_ENV_TIME) * 0.01f;
+  const float k = vf(d, LE_SMP_ENV_TIME_KEY) * 0.01f;
+  const float t = ((float)key + -70.0f) * k;
+  return le_exp2_linear(fmaf(t + t, -0.007874016f, e) * 3.0f);
+}
+
+static void env_prepare(le_env* e, const le_env_par* p, float fglob, float vel, float res) {
+  memset(e, 0, sizeof(*e));
+  e->state = LE_ENV_OFF;
+  e->timer = -1;
+  e->repeat = -1.0;
+  e->b = 1.0f;
+  e->scale = 1.0f;
+  e->res = res;
+  e->fvel = le_env_fvel(p->tvel, vel);
+  e->fglob = fglob;
+  e->fmod = 1.0f;
+}
+
+/* The amp envelope's generator, one sample on. */
+static void amp_next(le_env* e) {
+  if (e->curved) le_env_curve_tick(e);
+  else e->y = e->a + e->y * e->b;
+}
+
+/* ---- One-Shot's fades ---- */
+
+static void one_fade(le_smp_oneshot* o, int32_t state, int32_t n) {
+  o->state = state;
+  if (n < 1) n = 1;
+  const float vf0 = (float)o->v;
+  if (state == ONE_FADE_IN) {
+    o->v = (double)(vf0 + (1.0f - vf0) / (float)(n + 1));
+    o->inc = (1.0 - o->v) / (double)n;
+  } else {
+    o->v = (double)(vf0 - vf0 / (float)(n + 1));
+    o->inc = -o->v / (double)n;
+  }
+  if (fabs(o->inc) < 1e-12) {
+    o->v = state == ONE_FADE_IN ? 1.0 : 0.0;
+    o->inc = 0.0;
+  }
+  o->left = n;
+}
+
+/* One-Shot's fades for a note: the fade-in, and the fade-out timed to end
+ * with the sample, from the region's length at the note's rate. */
+static void one_start(const le_sampler* d, le_smp_oneshot* o, double frames, double ratio) {
+  const double dur = ((frames / ratio) / (double)d->sample_rate) * 1000.0;
+  const double fi = fmin((double)vf(d, LE_SMP_ONE_SHOT_FADE_IN), dur);
+  const double fo = fmax(fmax(dur - (double)vf(d, LE_SMP_ONE_SHOT_FADE_OUT), 0.0), fi);
+  const double k = (double)((float)d->sample_rate / 1000.0f);
+  const int32_t in = (int32_t)(fi * k);
+  const int32_t out = (int32_t)((dur - fo) * k);
+  memset(o, 0, sizeof(*o));
+  o->fade_out = out > 1 ? out : 1;
+  o->timer = (int32_t)(fo * k);
+  one_fade(o, ONE_FADE_IN, in > 1 ? in : 1);
+}
+
+/* ---- the LFO ---- */
+
+/* BeatRate's choices in beats, 1/64 to 8 bars. TODO: a synced period is
+ * assumed to be its beats at the tempo. */
+static float synced_hz(int32_t idx, float bpm) {
+  static const double kBeats[22] = {0.0625, 1.0 / 12, 0.125, 1.0 / 6, 0.25, 1.0 / 3, 0.5, 2.0 / 3,
+                                    0.75,   1.0,      1.25,  4.0 / 3, 1.5,  2.0,      3.0, 4.0,
+                                    6.0,    8.0,      12.0,  16.0,    24.0, 32.0};
+  idx = idx < 0 ? 0 : idx > 21 ? 21 : idx;
+  return (float)((double)bpm / (60.0 * kBeats[idx]));
+}
+
+static float lfo_base_hz(const le_sampler* d) {
+  return vi(d, LE_SMP_LFO_RATE_TYPE) ? synced_hz(vi(d, LE_SMP_LFO_BEAT_RATE), d->bpm)
+                                     : vf(d, LE_SMP_LFO_RATE);
+}
+
+/* The two channels' rates for a voice on `key`. */
+static void lfo_hz(const le_sampler* d, int32_t key, float* hz) {
+  float f = lfo_base_hz(d);
+  const float ks = vf(d, LE_SMP_LFO_RATE_KEY);
+  if (ks > 0.0f) {
+    const float k = ((float)key + d->bend * vf(d, LE_SMP_BEND_RANGE)) + -60.0f;
+    f = f + (ks * le_exp2_linear(k / 12.0f)) * f;
+    if (f < 1e-4f) f = 1e-4f;
+  }
+  const int sh = vi(d, LE_SMP_LFO_TYPE) == 5;
+  hz[0] = f;
+  hz[1] = vi(d, LE_SMP_LFO_STEREO_MODE) == 1 && !sh ? f + vf(d, LE_SMP_LFO_SPIN) * f : f;
+  for (int c = 0; c < 2; ++c) hz[c] = clampf(hz[c], 1e-4f, 35.0f);
+}
+
+/* The output smoother, a one-pole at Smooth's frequency (400 Hz down to
+ * 10 Hz) at the event rate. */
+static void lfo_smoother(const le_sampler* d, le_smp_lfo* l) {
+  const float fs_ev = (float)d->sample_rate / (float)mod_step(d);
+  const float s = vf(d, LE_SMP_LFO_SMOOTH);
+  const float fc = s * 10.0f + (1.0f - s) * 400.0f;
+  const float arg = fc < 1.0f ? 3.1415927f : fminf(fc, 0.499f * fs_ev) * 3.1415927f;
+  const float t = le_tanf(arg / fs_ev);
+  const float it = 1.0f / t;
+  l->b0 = 1.0f / (it + 1.0f);
+  l->a1 = (1.0f - it) / (it + 1.0f);
+}
+
+/* One event: each channel's phase steps, its shape is read and smoothed. */
+static void lfo_event(le_sampler* d, le_smp_voice* v) {
+  le_smp_lfo* l = &v->lfo;
+  const int32_t type = vi(d, LE_SMP_LFO_TYPE);
+  float hz[2];
+  lfo_hz(d, v->note, hz);
+  const double fs_ev = (double)d->sample_rate / (double)mod_step(d);
+  float raw[2];
+  for (int c = 0; c < 2; ++c) {
+    l->inc[c] = (double)hz[c] * 512.0 / fs_ev;
+    l->phase[c] += l->inc[c];
+    if (type == 5) {
+      if (l->phase[c] >= 256.0) {
+        l->phase[c] -= 256.0 * floor(l->phase[c] / 256.0);
+        l->held[c] = lcg_bipolar(&d->rng);
+      }
+      raw[c] = l->held[c];
+    } else {
+      if (l->phase[c] >= 512.0) l->phase[c] -= 512.0 * floor(l->phase[c] / 512.0);
+      const int32_t ip = (int32_t)l->phase[c];
+      const int32_t i = ip & 511;
+      const float fr = (float)(l->phase[c] - (double)ip);
+      const float* t = le_lfo_shape(type);
+      raw[c] = t[i] + (t[i + 1] - t[i]) * fr;
+    }
+  }
+  if (type == 5) {
+    /* TODO: S&H's stereo Width as read; each channel draws its own value */
+    const float w = vf(d, LE_SMP_LFO_WIDTH);
+    const float a = raw[0], b = raw[1];
+    raw[0] = w * b + (1.0f - w) * a;
+    raw[1] = w * -b + (1.0f - w) * a;
+  }
+  for (int c = 0; c < 2; ++c) {
+    const float x = raw[c] * l->b0;
+    const float y = (l->x[c] + x) - l->y[c] * l->a1;
+    l->x[c] = x;
+    l->y[c] = y;
+    l->out[c] = clampf(y, -1.0f, 1.0f) * l->att;
+  }
+  if (l->att_left > 0) {
+    l->att = l->att + l->att_step;
+    if (--l->att_left == 0) l->att = 1.0f;
+  }
+}
+
+static void lfo_start(le_sampler* d, le_smp_voice* v) {
+  le_smp_lfo* l = &v->lfo;
+  memset(l, 0, sizeof(*l));
+  lfo_smoother(d, l);
+  const double offset = (double)vf(d, LE_SMP_LFO_OFFSET) / 360.0;
+  const double phase = vi(d, LE_SMP_LFO_STEREO_MODE) == 0 ? (double)vf(d, LE_SMP_LFO_PHASE) / 360.0 : 0.0;
+  /* TODO: a free-running LFO's phase follows the device's clock at the
+   * unscaled rate. */
+  const double base = vi(d, LE_SMP_LFO_RETRIGGER) ? 0.0 : d->lfo_free;
+  l->phase[0] = fmod(base + offset, 1.0) * 512.0;
+  l->phase[1] = fmod(base + offset + phase, 1.0) * 512.0;
+  l->held[0] = lcg_bipolar(&d->rng);
+  l->held[1] = lcg_bipolar(&d->rng);
+  const float ams = vf(d, LE_SMP_LFO_ATTACK);
+  if (fabsf(ams - 0.1f) > 0.001f) {
+    int32_t n = (int32_t)((ams * 0.001f * (float)d->sample_rate) / (float)mod_step(d));
+    if (n < 1) n = 1;
+    l->att = 0.0f;
+    l->att_step = 1.0f / (float)n;
+    l->att_left = n;
+  } else {
+    l->att = 1.0f;
+  }
+  /* the phase is the first event's: step back one so it reads it */
+  float hz[2];
+  lfo_hz(d, v->note, hz);
+  const double fs_ev = (double)d->sample_rate / (double)mod_step(d);
+  for (int c = 0; c < 2; ++c) {
+    l->phase[c] -= (double)hz[c] * 512.0 / fs_ev;
+    if (l->phase[c] < 0.0) l->phase[c] += 512.0;
+  }
+  lfo_event(d, v);
+}
+
+/* ---- pitch ---- */
+
+/* The rate a voice's reader steps at: the key less the root, the zone's
+ * detune and tune scale, the transpose, and the modulation (Spread, the
+ * LFO, the pitch envelope, the bend), as 2^(s / 12) from the table, x the
+ * sample's rate over the engine's, at most 1024, as a 32.32 step. */
+static void voice_rate(const le_sampler* d, le_smp_voice* v) {
+  const le_smp_zone* z = v->zone;
+  const float k = v->key - (float)(int32_t)z->z[LE_SMP_ZONE_ROOT_KEY];
+  const float a = fmaf(z->z[LE_SMP_ZONE_DETUNE], 0.01f, k);
+  const float tr = vf(d, LE_SMP_TRANSPOSE) + vf(d, LE_SMP_FINE) * 0.01f;
+  float lfo = 0.0f;
+  if (vi(d, LE_SMP_LFO_ON)) {
+    const float amt = vf(d, LE_SMP_PITCH_LFO) * 0.5f + 1.0f;
+    lfo = le_log2f(le_powf(amt, v->lfo.out[0])) * 12.0f;
+  }
+  const float env = vi(d, LE_SMP_PITCH_ENV_ON) ? v->penv_out : 0.0f;
+  float m = fmaf(env, vf(d, LE_SMP_PITCH_ENV_AMOUNT), v->spread + lfo);
+  m = fmaf(d->bend, vf(d, LE_SMP_BEND_RANGE), m);
+  const float s = fmaf(z->z[LE_SMP_ZONE_TUNE_SCALE] * 0.01f, a, tr + m);
+  const float r = le_exp2_linear(s / 12.0f);
+  double ratio = ((double)r * z->rate) / (double)d->sample_rate;
+  if (ratio > 1024.0) ratio = 1024.0;
+  /* TODO: a loop's own detune (the zone's SustainLoop Detune) is not applied */
+  v->ratio = ratio;
+  v->inc = (int64_t)((v->reverse ? -ratio : ratio) * FRAC_ONE);
+}
+
+static void glide_start(const le_sampler* d, le_smp_voice* v, float from, float to) {
+  float n = ((vf(d, LE_SMP_GLIDE_TIME) * (float)d->sample_rate) * 0.001f) / 32.0f;
+  n = n < 1.0f ? 1.0f : n;
+  v->glide_ticks = (int32_t)n;
+  v->glide_count = 0;
+  v->glide_wait = 33; /* counted down from this sample: the first step comes 32 later */
+  v->glide_step = (to - from) / n;
+  v->glide_from = from;
+  /* TODO: until the first step the voice plays its own key, as read */
+  v->key = (float)v->note;
+}
+
+static void glide_step(const le_sampler* d, le_smp_voice* v) {
+  v->key = (v->glide_count == 0 ? v->glide_from : v->key) + v->glide_step;
+  if (v->glide_count < v->glide_ticks) {
+    v->glide_wait = 32;
+  } else {
+    v->key = (float)v->note;
+    v->glide_ticks = 0;
+  }
+  v->glide_count++;
+  voice_rate(d, v);
+}
+
+/* ---- the region: start, end and the sustain loop ---- */
+
+static int64_t fixed(double frames) { return (int64_t)(frames * FRAC_ONE); }
+
+/* Simpler's Start, Length and Loop (its LoopModulators) on the zone, and
+ * the note's start, its end (1 ms early with no loop, so its last ms fades
+ * out) or its sustain loop. A zone with a sustain loop of its own
+ * (Sampler's) keeps it. */
+static void voice_region(const le_sampler* d, le_smp_voice* v) {
+  const le_smp_zone* z = v->zone;
+  const double last = (double)(z->frames - 1);
+  int32_t pm = vi(d, LE_SMP_PLAYBACK_MODE);
+  if (pm == 2) pm = 0; /* Slicing plays as Classic */
+  double S = (double)z->z[LE_SMP_ZONE_START];
+  S = S < 0.0 ? 0.0 : S > last ? last : S;
+  double send = (double)z->z[LE_SMP_ZONE_END];
+  send = send < S ? S : send > last ? last : send;
+  const double E = send + 1.0;
+  double s = pm ? 0.0 : (double)vf(d, LE_SMP_START);
+  double l = pm ? 1.0 : (double)vf(d, LE_SMP_LENGTH);
+  double ll = pm ? 1.0 : (double)vf(d, LE_SMP_LOOP_LENGTH);
+  const double lf = pm ? 0.0 : (double)vf(d, LE_SMP_LOOP_FADE);
+  s = s < 0.0 ? 0.0 : s > 1.0 ? 1.0 : s;
+  l = l < 0.0 ? 0.0 : l > 1.0 ? 1.0 : l;
+  ll = ll < 0.0 ? 0.0 : ll;
+  const double a = fmin(S + (E - S) * s, fmax(E - 50.0, 0.0));
+  const double c = fmax(a + 50.0, fmin(a + (E - S) * l, E));
+  const double ls = fmax(a, fmin(c - ll * (c - a), c - 50.0));
+  const double fade = fmin(lf * ((c - 1.0) - ls), ls - S);
+  const int loop_on = vi(d, LE_SMP_LOOP_ON) && pm == 0;
+  const int rev = vi(d, LE_SMP_REVERSE);
+  const double end_keep = rev && loop_on ? E : c;
+  /* TODO: Snap (moving the positions to the sample's markers) */
+  double sl_start = ls, sl_end = c - 1.0, sl_fade = fade;
+  int32_t sl_mode = loop_on;
+  const int32_t zone_mode = (int32_t)z->z[LE_SMP_ZONE_SUSTAIN_MODE];
+  v->release_leaves = 0;
+  if (zone_mode != 0 && pm == 0) {
+    /* A zone's own loop: its release mode 0 leaves the loop at the release,
+     * 3 (Simpler's) keeps it. TODO: back and forth (mode 2) loops forward,
+     * and the release loop (modes 1 and 2) is not played */
+    sl_start = (double)z->z[LE_SMP_ZONE_SUSTAIN_START];
+    sl_end = (double)z->z[LE_SMP_ZONE_SUSTAIN_END];
+    sl_fade = (double)z->z[LE_SMP_ZONE_SUSTAIN_FADE];
+    sl_mode = 1;
+    v->release_leaves = (int32_t)z->z[LE_SMP_ZONE_RELEASE_MODE] == 0;
+  }
+  double start = a, end = end_keep - 1.0;
+  if (rev) {
+    const double t = start;
+    start = end;
+    end = t;
+  }
+  start = start < 0.0 ? 0.0 : start > last ? last : start;
+  end = end < 0.0 ? 0.0 : end > last ? last : end;
+  v->reverse = rev;
+  v->rd.pos = fixed(start);
+  v->rd.gain = 1.0f;
+  v->stop_fade = 0;
+  v->loop = 0;
+  /* the loop's end is its last frame: a forward pass runs to end - fade
+   * and goes on at start - fade, the frames before the loop fading in as
+   * those after it fade out; a reverse pass runs from end to start */
+  const double period = sl_end - sl_start + 1.0;
+  if (sl_mode && period >= 2.0 && sl_fade >= 0.0) {
+    v->loop = 1;
+    double xf = fmin(sl_fade, period);
+    if (!rev && xf > sl_start - S) xf = fmax(sl_start - S, 0.0);
+    v->loop_fade = xf;
+    v->wrap_at = fixed(rev ? sl_start - 1.0 : sl_end - xf + 1.0);
+    v->wrap_by = fixed(period);
+    v->wrap_len = fixed(period - 1.0);
+  }
+  /* where the sample stops: past its end, the envelope's steal fade
+   * starting 1 ms (at the note's rate) before it with no loop */
+  double stop = end + (rev ? -1.0 : 1.0);
+  v->end_at = fixed(stop);
+  if (!v->loop) {
+    const double g = (double)d->sample_rate * 0.001 * v->ratio;
+    if (fabs(start - end) > g + 50.0) {
+      stop = rev ? fmin(end + g, start - 50.0) : fmax(end - g, start + 50.0);
+      v->stop_fade = 1;
+    }
+  }
+  v->stop_at = fixed(stop);
+}
+
+/* ---- the readers ---- */
+
+static float sample_at(const le_smp_zone* z, int32_t c, int64_t i) {
+  if (i < -LE_SMP_PAD) i = -LE_SMP_PAD;
+  if (i > (int64_t)z->frames + LE_SMP_PAD - 1) i = (int64_t)z->frames + LE_SMP_PAD - 1;
+  return z->is16 ? (float)z->i16[c][i] : z->f32[c][i];
+}
+
+/* One channel at the reader's position: the nearest sample, the linear or
+ * the 4-point cubic. 16-bit samples are read as integers: the zone's gain
+ * carries their scale. */
+static float read_channel(const le_smp_zone* z, int32_t c, int64_t pos, int32_t mode) {
+  const int64_t i = pos >> 32;
+  const uint32_t frac = (uint32_t)pos;
+  float y;
+  const float f = (float)((double)frac * 2.3283063671497593e-10);
+  if (mode == 0) {
+    y = sample_at(z, c, i);
+  } else {
+    if (mode == 1) {
+      const float s0 = sample_at(z, c, i), s1 = sample_at(z, c, i + 1);
+      y = fmaf(s0, 1.0f - f, s1 * f);
+    } else {
+      /* the cubic reads i .. i + 3 and plays between i + 1 and i + 2: a
+       * frame ahead of the linear. TODO: mode 3 plays as the cubic */
+      const float s0 = sample_at(z, c, i), s1 = sample_at(z, c, i + 1);
+      const float s2 = sample_at(z, c, i + 2), s3 = sample_at(z, c, i + 3);
+      const float m = fmaf(s1 - s2, 3.0f, s3 - s0) * 0.5f;
+      const float n = (s2 - s0) * 0.5f;
+      const float p = (s0 - s1) + (n - m);
+      y = fmaf(fmaf(fmaf(m, f, p), f, n), f, s1);
+    }
+  }
+  return y;
+}
+
+/* ---- the filter ---- */
+
+typedef struct filter_target {
+  float g[2], k[2], k2[2], w[3];
+  float fc[2], r, drive;
+} filter_target;
+
+static int32_t filter_circuit(const le_sampler* d) {
+  const int32_t type = vi(d, LE_SMP_FILTER_TYPE);
+  return type <= 1 ? vi(d, LE_SMP_FILTER_CIRCUIT_LPHP) : vi(d, LE_SMP_FILTER_CIRCUIT_BPNOMO);
+}
+
+/* The cutoff on each channel: Frequency x 2^(S / 12), S the key and
+ * velocity terms (60 and 70 their references), the LFO and the envelope
+ * in semitones; within 30 Hz .. min(0.48 fs, 22 kHz). Clean's sections as
+ * Operator's. */
+static void filter_targets(const le_sampler* d, const le_smp_voice* v, filter_target* ft) {
+  const float rate = (float)d->sample_rate;
+  const float key = ((float)v->note + d->bend * vf(d, LE_SMP_BEND_RANGE)) + -60.0f;
+  const float sk = key * vf(d, LE_SMP_FILTER_KEY) + (v->velocity + -70.0f) * vf(d, LE_SMP_FILTER_VEL);
+  const float env = vi(d, LE_SMP_FILTER_ENV_ON) ? v->fenv_out * vf(d, LE_SMP_FILTER_ENV_AMOUNT) : 0.0f;
+  const int lfo_on = vi(d, LE_SMP_LFO_ON);
+  const float fmax_hz = fminf(rate * 0.48f, 22000.0f);
+  const float res = vf(d, LE_SMP_FILTER_RES);
+  const float r = clampf(res, 0.0f, 0.9f);
+  const float q = (r * 4.0f) / fmaf(r, 3.0f, 1.0f);
+  for (int c = 0; c < 2; ++c) {
+    const float lfo = lfo_on ? v->lfo.out[c] * vf(d, LE_SMP_FILTER_LFO) : 0.0f;
+    const float sum = (sk + lfo) + env;
+    const float x = clampf(sum / 12.0f, -31.999998f, 31.999998f);
+    const float fc = clampf(vf(d, LE_SMP_FILTER_FREQ) * le_exp2_linear(x), 30.0f, fmax_hz);
+    ft->fc[c] = fc;
+    ft->g[c] = le_tanf((fminf(fc, rate * 0.48f) * 3.1415927f) / rate);
+    ft->k[c] = (1.0f - q) + (1.0f - q);
+    ft->k2[c] = (1.0f - q * 0.5f) + (1.0f - q * 0.5f);
+  }
+  ft->r = clampf(res, 0.0f, 2.0f);
+  ft->drive = le_exp10f(vf(d, LE_SMP_FILTER_DRIVE) * 0.05f);
+  le_morph_weights(vf(d, LE_SMP_FILTER_MORPH), ft->w);
+}
+
+/* The coefficients for the next N samples: set at once at the note (and a
+ * circuit started from its rest point), else ramped over the step. */
+static void voice_filter_tick(const le_sampler* d, le_smp_voice* v) {
+  filter_target ft;
+  filter_targets(d, v, &ft);
+  const int32_t type = vi(d, LE_SMP_FILTER_TYPE);
+  const int32_t circuit = filter_circuit(d);
+  const int32_t slope = vi(d, LE_SMP_FILTER_SLOPE);
+  const float n = 1.0f / (float)mod_step(d);
+  if (circuit != LE_CIRC_CLEAN) {
+    const int32_t key = (circuit * 8 + type) * 2 + slope + 1;
+    const float morph = vf(d, LE_SMP_FILTER_MORPH);
+    const int fresh = !v->f_started || v->f_key != key;
+    v->f_started = 1;
+    v->f_key = key;
+    for (int c = 0; c < 2; ++c) {
+      le_circuit* f = &v->flt[c].circ;
+      if (fresh) {
+        le_circuit_init(f, (double)d->sample_rate, type, circuit, slope);
+        le_circuit_set(f, ft.fc[c], ft.r, ft.drive, 0.0f);
+        if (type == 4) le_circuit_set_morph(f, morph, 0.0f);
+        le_circuit_reset(f);
+      } else {
+        le_circuit_set(f, ft.fc[c], ft.r, ft.drive, n);
+        if (type == 4) le_circuit_set_morph(f, morph, n);
+      }
+    }
+    return;
+  }
+  const int fresh = !v->f_started || v->f_key != 0;
+  v->f_started = 1;
+  v->f_key = 0;
+  for (int c = 0; c < 2; ++c) {
+    if (fresh) {
+      memset(v->flt[c].s, 0, sizeof(v->flt[c].s));
+      v->f_g[c] = ft.g[c];
+      v->f_k[c] = ft.k[c];
+      v->f_k2[c] = ft.k2[c];
+      memcpy(v->f_w[c], ft.w, sizeof(ft.w));
+      v->f_dg[c] = v->f_dk[c] = v->f_dk2[c] = 0.0f;
+      v->f_dw[c][0] = v->f_dw[c][1] = v->f_dw[c][2] = 0.0f;
+      continue;
+    }
+    v->f_dg[c] = (ft.g[c] - v->f_g[c]) * n;
+    v->f_dk[c] = (ft.k[c] - v->f_k[c]) * n;
+    v->f_dk2[c] = (ft.k2[c] - v->f_k2[c]) * n;
+    for (int i = 0; i < 3; ++i) v->f_dw[c][i] = (ft.w[i] - v->f_w[c][i]) * n;
+  }
+}
+
+static float voice_filter(const le_sampler* d, le_smp_voice* v, int c, float x) {
+  if (v->f_key != 0) return le_circuit_tick(&v->flt[c].circ, x);
+  const int32_t type = vi(d, LE_SMP_FILTER_TYPE);
+  float l, b, h;
+  v->f_g[c] = v->f_g[c] + v->f_dg[c];
+  v->f_k[c] = v->f_k[c] + v->f_dk[c];
+  v->f_k2[c] = v->f_k2[c] + v->f_dk2[c];
+  for (int i = 0; i < 3; ++i) v->f_w[c][i] = v->f_w[c][i] + v->f_dw[c][i];
+  le_clean_tick(v->flt[c].s[0], x, v->f_g[c], v->f_k[c], &l, &b, &h);
+  float y = le_clean_pick(type, v->f_w[c], l, b, h);
+  if (vi(d, LE_SMP_FILTER_SLOPE)) {
+    le_clean_tick(v->flt[c].s[1], y, v->f_g[c], v->f_k2[c], &l, &b, &h);
+    y = le_clean_pick(type, v->f_w[c], l, b, h);
+  }
+  return y;
+}
+
+/* ---- volume and pan ---- */
+
+/* The equal-power pan law, unity at the centre, in double precision. */
+static void pan_law(float p, float* l, float* r) {
+  p = clampf(p, -1.0f, 1.0f);
+  const double th = fma((double)p, 0.7853981633974483, 0.7853981633974483);
+  *l = (float)fmax(le_cos(th) * 1.4142135623730951, 1e-05);
+  *r = (float)fmax(le_cos(1.5707963267948966 - th) * 1.4142135623730951, 1e-05);
+}
+
+/* The voice's output gains: Volume with its velocity and key scaling and
+ * the zone's crossfade, the pan with its key scaling and random draw, then
+ * the LFO's tremolo and auto-pan. */
+static void voice_gains(const le_sampler* d, const le_smp_voice* v, float* gl, float* gr) {
+  const float key = (float)v->note + -70.0f;
+  const float vol = exp10_linear(vf(d, LE_SMP_VOLUME) * 0.05f);
+  const float vs = vf(d, LE_SMP_VOLUME_VEL);
+  const float vel_gain = vs > 0.0f ? exp10_linear((((v->velocity + -70.0f) * 0.4f) * vs) * 0.05f) : 1.0f;
+  const float ks = vf(d, LE_SMP_VOLUME_KEY);
+  const float key_gain = ks > 0.0f ? le_exp2_linear((ks * key) * 0.083333336f) : 1.0f;
+  const float g = vel_gain * (key_gain * (vol * v->zone_xf));
+  const float p = (v->pan_rnd + v->pan_rnd) * vf(d, LE_SMP_PAN_RANDOM) +
+                  (vf(d, LE_SMP_PAN_KEY) * (key * 0.015625f) + vf(d, LE_SMP_PAN));
+  float l, r;
+  pan_law(p, &l, &r);
+  *gl = g * l;
+  *gr = g * r;
+  if (vi(d, LE_SMP_LFO_ON)) {
+    const float a = vf(d, LE_SMP_VOLUME_LFO);
+    float pl, pr;
+    pan_law(clampf(v->lfo.out[0] * vf(d, LE_SMP_PAN_LFO), -1.0f, 1.0f), &pl, &pr);
+    *gl = *gl * ((1.0f + (1.0f - v->lfo.out[0]) * -a * 0.5f) * pl);
+    *gr = *gr * ((1.0f + (1.0f - v->lfo.out[1]) * -a * 0.5f) * pr);
+  }
+  if (v->side == SIDE_LEFT) *gr = 0.0f;
+  if (v->side == SIDE_RIGHT) *gl = 0.0f;
+}
+
+/* The zone's own gains: its volume and pan (the same law as the device's
+ * pan) and, for 16-bit samples, their scale. */
+static void zone_gains(const le_smp_zone* z, float* l, float* r) {
+  const float scale = z->is16 ? 3.0517578125e-05f : 1.0f;
+  float pl, pr;
+  pan_law(z->z[LE_SMP_ZONE_PAN], &pl, &pr);
+  *l = (scale * z->z[LE_SMP_ZONE_VOLUME]) * pl;
+  *r = (scale * z->z[LE_SMP_ZONE_VOLUME]) * pr;
+}
+
+/* One range's crossfade: rising across lo .. fade_lo, falling across
+ * fade_hi .. hi. */
+static float range_fade(float x, float lo, float hi, float fade_lo, float fade_hi) {
+  if (x < fade_lo && fade_lo > lo) return ((x - lo) + 1.0f) / ((fade_lo - lo) + 1.0f);
+  if (x > fade_hi && hi > fade_hi) return ((hi - x) + 1.0f) / ((hi - fade_hi) + 1.0f);
+  return 1.0f;
+}
+
+/* The zone's key and velocity crossfade for a note. TODO: the selector's
+ * range and its fade, and the zone set's sine crossfade mode, are not read. */
+static float zone_fade(const le_smp_zone* z, int32_t key, int32_t vel) {
+  const float* s = z->z;
+  return range_fade((float)key, s[LE_SMP_ZONE_KEY_MIN], s[LE_SMP_ZONE_KEY_MAX],
+                    s[LE_SMP_ZONE_KEY_FADE_MIN], s[LE_SMP_ZONE_KEY_FADE_MAX]) *
+         range_fade((float)vel, s[LE_SMP_ZONE_VEL_MIN], s[LE_SMP_ZONE_VEL_MAX],
+                    s[LE_SMP_ZONE_VEL_FADE_MIN], s[LE_SMP_ZONE_VEL_FADE_MAX]);
+}
+
+/* ---- voices ---- */
+
+static int sounding(const le_smp_voice* v) {
+  return v->state == VOICE_HELD || v->state == VOICE_RELEASED || v->state == VOICE_SUSTAINED;
+}
+
+static int one_shot(const le_sampler* d) { return vi(d, LE_SMP_PLAYBACK_MODE) == 1; }
+
+/* The envelope's steal fade, about 1 ms. */
+static void steal_envelope(le_sampler* d, le_smp_voice* v) {
+  if (one_shot(d)) {
+    one_fade(&v->one, ONE_STEAL, (int32_t)((float)d->sample_rate / 1000.0f));
+  } else {
+    const le_env_par p = env_par_at(d, LE_SMP_AMP_ENV);
+    le_env_steal(&v->amp, &p, rate_ms(d));
+  }
+}
+
+static void steal_voice(le_sampler* d, le_smp_voice* v) {
+  if (v->state == VOICE_FREE || v->state == VOICE_FADING) return;
+  v->state = VOICE_FADING;
+  steal_envelope(d, v);
+}
+
+static void fade_note(le_sampler* d, uint64_t serial) {
+  for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+    le_smp_voice* v = &d->voices[i];
+    if (v->state != VOICE_FREE && v->serial == serial) steal_voice(d, v);
+  }
+}
+
+/* Sounding notes: one per start, whatever its zones and Spread. */
+static int32_t note_count(const le_sampler* d) {
+  int32_t n = 0;
+  for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+    const le_smp_voice* v = &d->voices[i];
+    if (!sounding(v)) continue;
+    int first = 1;
+    for (int32_t j = 0; j < i && first; ++j) {
+      first = !(sounding(&d->voices[j]) && d->voices[j].serial == v->serial);
+    }
+    n += first;
+  }
+  return n;
+}
+
+static int32_t voice_count(const le_sampler* d) {
+  int32_t n = kVoiceCounts[vi(d, LE_SMP_VOICES)];
+  const int32_t lim = vf(d, LE_SMP_SPREAD) > 0.0f ? d->voice_limit / 2 : d->voice_limit;
+  if (n > lim) n = lim;
+  return n < 1 ? 1 : n;
+}
+
+static le_smp_voice* oldest(le_sampler* d, int32_t state) {
+  le_smp_voice* old = NULL;
+  for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+    le_smp_voice* v = &d->voices[i];
+    if (v->state == state && (old == NULL || v->serial < old->serial)) old = v;
+  }
+  return old;
+}
+
+static le_smp_voice* free_slot(le_sampler* d) {
+  for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+    if (d->voices[i].state == VOICE_FREE) return &d->voices[i];
+  }
+  le_smp_voice* v = oldest(d, VOICE_FADING);
+  if (v != NULL) return v;
+  return oldest(d, VOICE_RELEASED);
+}
+
+static void start_voice(le_sampler* d, le_smp_voice* v, const le_smp_zone* z, uint32_t origin,
+                        int32_t note, float vel, uint64_t serial, int32_t side, float pan_rnd,
+                        int glide, float glide_from, float zone_xf) {
+  memset(v, 0, sizeof(*v));
+  zone_gains(z, &v->zl, &v->zr);
+  v->zone_xf = zone_xf;
+  v->state = VOICE_HELD;
+  v->zone = z;
+  v->note = note;
+  v->key = (float)note;
+  v->origin = origin;
+  v->serial = serial;
+  v->side = side;
+  v->velocity = vel;
+  v->pan_rnd = pan_rnd;
+  const float spread = vf(d, LE_SMP_SPREAD) * 0.01f;
+  v->spread = side == SIDE_LEFT ? (spread * 0.1f) * -1.0f : side == SIDE_RIGHT ? (spread * 0.1f) : 0.0f;
+  if (glide) glide_start(d, v, glide_from, (float)note);
+  const int32_t step = mod_step(d);
+  v->tick = step;
+  const float ms = rate_ms(d);
+  const float fglob = env_fglob(d, note);
+  /* the LFO and the event envelopes pass on their first values now */
+  if (vi(d, LE_SMP_LFO_ON)) lfo_start(d, v);
+  {
+    const le_env_par p = env_par_at(d, LE_SMP_PITCH_ENV);
+    env_prepare(&v->penv, &p, fglob, vel, (float)step);
+    v->penv.curved = 1;
+    if (vi(d, LE_SMP_PITCH_ENV_ON)) {
+      le_env_note_on(&v->penv, &p, ms, d->clock, d->bpm, d->sample_rate);
+      v->penv_out = v->penv.y;
+      le_env_curve_tick(&v->penv);
+    }
+  }
+  {
+    const le_env_par p = env_par_at(d, LE_SMP_FILTER_ENV);
+    env_prepare(&v->fenv, &p, fglob, vel, (float)step);
+    v->fenv.curved = 1;
+    if (vi(d, LE_SMP_FILTER_ON) && vi(d, LE_SMP_FILTER_ENV_ON)) {
+      le_env_note_on(&v->fenv, &p, ms, d->clock, d->bpm, d->sample_rate);
+      v->fenv_out = v->fenv.y;
+      le_env_curve_tick(&v->fenv);
+    }
+  }
+  {
+    const le_env_par p = env_par_at(d, LE_SMP_AMP_ENV);
+    env_prepare(&v->amp, &p, fglob, vel, 1.0f);
+    v->amp.auto_curve = 1;
+    v->amp.early = 1;
+    if (!one_shot(d)) le_env_note_on(&v->amp, &p, ms, d->clock, d->bpm, d->sample_rate);
+  }
+  voice_rate(d, v);
+  voice_region(d, v);
+  if (one_shot(d)) {
+    const double last = (double)(z->frames - 1);
+    const double s0 = fmin(fmax((double)z->z[LE_SMP_ZONE_START], 0.0), last);
+    const double s1 = fmin(fmax((double)z->z[LE_SMP_ZONE_END], s0), last);
+    one_start(d, &v->one, s1 - s0, v->ratio);
+  }
+  if (vi(d, LE_SMP_FILTER_ON)) voice_filter_tick(d, v);
+  voice_gains(d, v, &v->gl, &v->gr);
+}
+
+static void held_push(le_sampler* d, uint32_t origin) {
+  if (d->held_n == LE_SMP_HELD_MAX) {
+    memmove(d->held_origin, d->held_origin + 1, sizeof(uint32_t) * (LE_SMP_HELD_MAX - 1));
+    d->held_n--;
+  }
+  d->held_origin[d->held_n++] = origin;
+}
+
+static void held_drop(le_sampler* d, uint32_t origin) {
+  int32_t keep = 0;
+  for (int32_t i = 0; i < d->held_n; ++i) {
+    if (d->held_origin[i] != origin) d->held_origin[keep++] = d->held_origin[i];
+  }
+  d->held_n = keep;
+}
+
+static void release_voice(le_sampler* d, le_smp_voice* v) {
+  v->state = VOICE_RELEASED;
+  const float ms = rate_ms(d);
+  if (v->loop && v->release_leaves) {
+    /* the loop is left: the sample plays on to its end */
+    v->loop = 0;
+    v->stop_at = v->end_at;
+    v->stop_fade = 0;
+  }
+  if (one_shot(d)) {
+    /* Gate fades out on the release; Trigger plays on */
+    if (vi(d, LE_SMP_ONE_SHOT_SUSTAIN_MODE) == 1 &&
+        (v->one.state == ONE_FADE_IN || v->one.state == ONE_HOLD)) {
+      v->one.timer = -1;
+      one_fade(&v->one, ONE_FADE_OUT, v->one.fade_out);
+    }
+  } else {
+    const le_env_par p = env_par_at(d, LE_SMP_AMP_ENV);
+    le_env_note_off(&v->amp, &p, ms);
+  }
+  if (vi(d, LE_SMP_PITCH_ENV_ON) && v->penv.state != LE_ENV_OFF) {
+    const le_env_par p = env_par_at(d, LE_SMP_PITCH_ENV);
+    le_env_note_off(&v->penv, &p, ms);
+    v->penv.fresh = v->tick == 1;
+  }
+  if (vi(d, LE_SMP_FILTER_ON) && vi(d, LE_SMP_FILTER_ENV_ON) && v->fenv.state != LE_ENV_OFF) {
+    const le_env_par p = env_par_at(d, LE_SMP_FILTER_ENV);
+    le_env_note_off(&v->fenv, &p, ms);
+    v->fenv.fresh = v->tick == 1;
+  }
+}
+
+static void let_go(le_sampler* d, le_smp_voice* v) {
+  if (d->sustain_n > 0) v->state = VOICE_SUSTAINED;
+  else release_voice(d, v);
+}
+
+/* Whether zone z plays `key` at `vel`. TODO: the selector is not read. */
+static int zone_plays(const le_smp_zone* z, int32_t key, int32_t vel) {
+  return (float)key >= z->z[LE_SMP_ZONE_KEY_MIN] && (float)key <= z->z[LE_SMP_ZONE_KEY_MAX] &&
+         (float)vel >= z->z[LE_SMP_ZONE_VEL_MIN] && (float)vel <= z->z[LE_SMP_ZONE_VEL_MAX];
+}
+
+int32_t le_sampler_note_on(le_sampler* d, uint32_t origin, int32_t note, int32_t velocity,
+                           int chord) {
+  if (d == NULL || note < 0 || note > 127 || velocity < 1 || velocity > 127) return -1;
+  take_samples(d);
+  if (!chord) {
+    for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+      le_smp_voice* v = &d->voices[i];
+      if (v->state == VOICE_HELD && v->origin == origin) let_go(d, v);
+    }
+    held_drop(d, origin);
+  }
+  const le_smp_set* set = d->live;
+  /* TODO: Zone Shift moves the key the zones are chosen by, not the pitch */
+  int32_t sel = note + (int32_t)vf(d, LE_SMP_ZONE_SHIFT);
+  sel = sel < 0 ? 0 : sel > 127 ? 127 : sel;
+  int any = 0;
+  for (int32_t i = 0; set != NULL && i < set->count && !any; ++i) {
+    any = zone_plays(&set->zones[i], sel, velocity);
+  }
+  const int32_t gmode = vi(d, LE_SMP_GLIDE_MODE);
+  /* TODO: Portamento (2) glides as Glide (1) does, a new note from the
+   * last while another is held; its release back to a held key is not
+   * played */
+  const int glide = gmode != 0 && d->played && d->held_n > 0;
+  const float glide_from = d->last_key;
+  held_push(d, origin);
+  if (!any) return 0;
+  const int32_t count = voice_count(d);
+  if (vi(d, LE_SMP_RETRIGGER)) {
+    for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+      le_smp_voice* v = &d->voices[i];
+      if (sounding(v) && v->note == note) fade_note(d, v->serial);
+    }
+  }
+  while (note_count(d) >= count) {
+    le_smp_voice* v = oldest(d, VOICE_RELEASED);
+    if (v == NULL) v = oldest(d, VOICE_SUSTAINED);
+    if (v == NULL) v = oldest(d, VOICE_HELD);
+    if (v == NULL) break;
+    fade_note(d, v->serial);
+    d->stolen++;
+  }
+  const uint64_t serial = d->start_clock != NULL ? ++*d->start_clock : ++d->serial;
+  const float pan_rnd = lcg_bipolar(&d->rng);
+  const int32_t sides = vf(d, LE_SMP_SPREAD) > 0.0f ? 2 : 1;
+  for (int32_t i = 0; i < set->count; ++i) {
+    const le_smp_zone* z = &set->zones[i];
+    if (!zone_plays(z, sel, velocity)) continue;
+    for (int32_t s = 0; s < sides; ++s) {
+      le_smp_voice* v = free_slot(d);
+      if (v == NULL) break;
+      start_voice(d, v, z, origin, note, (float)velocity, serial,
+                  sides == 1 ? SIDE_BOTH : s == 0 ? SIDE_LEFT : SIDE_RIGHT, pan_rnd, glide,
+                  glide_from, zone_fade(z, sel, velocity));
+    }
+  }
+  d->last_key = (float)note;
+  d->played = 1;
+  return 0;
+}
+
+void le_sampler_note_off(le_sampler* d, uint32_t origin) {
+  if (d == NULL) return;
+  held_drop(d, origin);
+  for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+    le_smp_voice* v = &d->voices[i];
+    if (v->state == VOICE_HELD && v->origin == origin) let_go(d, v);
+  }
+}
+
+static void release_sustained(le_sampler* d) {
+  if (d->sustain_n > 0) return;
+  for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+    if (d->voices[i].state == VOICE_SUSTAINED) release_voice(d, &d->voices[i]);
+  }
+}
+
+int32_t le_sampler_sustain(le_sampler* d, uint32_t origin, int on) {
+  if (d == NULL) return -1;
+  int32_t at = -1;
+  for (int32_t i = 0; i < d->sustain_n; ++i) {
+    if (d->sustain[i] == origin) at = i;
+  }
+  if (!on) {
+    if (at >= 0) {
+      d->sustain[at] = d->sustain[--d->sustain_n];
+      release_sustained(d);
+    }
+    return 0;
+  }
+  if (at >= 0) return 0;
+  if (d->sustain_n >= LE_SMP_SUSTAIN_MAX) {
+    d->sustain_refused++;
+    return -1;
+  }
+  d->sustain[d->sustain_n++] = origin;
+  return 0;
+}
+
+void le_sampler_expression(le_sampler* d, int32_t kind, float value) {
+  if (d == NULL || value != value) return;
+  value = clampf(value, kind == LE_SYNTH_BEND ? -1.0f : 0.0f, 1.0f);
+  if (kind == LE_SYNTH_BEND) d->bend = value;
+  else if (kind == LE_SYNTH_MOD) d->mod_wheel = value;
+  else if (kind == LE_SYNTH_PRESSURE) d->pressure = value;
+}
+
+void le_sampler_release_matching(le_sampler* d, uint32_t mask, uint32_t value) {
+  if (d == NULL) return;
+  for (int32_t i = d->sustain_n - 1; i >= 0; --i) {
+    if ((d->sustain[i] & mask) == value) d->sustain[i] = d->sustain[--d->sustain_n];
+  }
+  for (int32_t i = d->held_n - 1; i >= 0; --i) {
+    if (i < d->held_n && (d->held_origin[i] & mask) == value) held_drop(d, d->held_origin[i]);
+  }
+  for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+    le_smp_voice* v = &d->voices[i];
+    if (v->state == VOICE_HELD && (v->origin & mask) == value) let_go(d, v);
+    else if (v->state == VOICE_SUSTAINED && d->sustain_n == 0) release_voice(d, v);
+  }
+}
+
+int32_t le_sampler_held(const le_sampler* d, uint32_t origin) {
+  if (d == NULL) return 0;
+  for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+    if (d->voices[i].state == VOICE_HELD && d->voices[i].origin == origin) return 1;
+  }
+  return 0;
+}
+
+void le_sampler_cut(le_sampler* d) {
+  if (d == NULL) return;
+  for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) steal_voice(d, &d->voices[i]);
+  d->sustain_n = 0;
+  d->held_n = 0;
+  d->bend = d->mod_wheel = d->pressure = 0.0f;
+}
+
+void le_sampler_share_clock(le_sampler* d, uint64_t* clock) {
+  if (d != NULL) d->start_clock = clock;
+}
+
+uint64_t le_sampler_oldest(const le_sampler* d, int released) {
+  uint64_t old = UINT64_MAX;
+  if (d == NULL) return old;
+  for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+    const le_smp_voice* v = &d->voices[i];
+    if (!sounding(v) || (released && v->state == VOICE_HELD)) continue;
+    if (v->serial < old) old = v->serial;
+  }
+  return old;
+}
+
+int32_t le_sampler_active(const le_sampler* d) {
+  if (d == NULL) return 0;
+  int32_t n = 0;
+  for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) n += sounding(&d->voices[i]);
+  return n;
+}
+
+int32_t le_sampler_fading(const le_sampler* d) {
+  if (d == NULL) return 0;
+  int32_t n = 0;
+  for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) n += d->voices[i].state == VOICE_FADING;
+  return n;
+}
+
+int32_t le_sampler_fade_oldest(le_sampler* d, int released) {
+  const uint64_t old = le_sampler_oldest(d, released);
+  if (old == UINT64_MAX) return 0;
+  const int32_t before = le_sampler_active(d);
+  fade_note(d, old);
+  d->stolen++;
+  return before - le_sampler_active(d);
+}
+
+void le_sampler_set_voice_limit(le_sampler* d, int32_t limit) {
+  if (d == NULL || limit < 1) return;
+  d->voice_limit = limit > LE_SMP_VOICE_SLOTS ? LE_SMP_VOICE_SLOTS : limit;
+  while (le_sampler_active(d) > d->voice_limit) {
+    if (!le_sampler_fade_oldest(d, 0)) break;
+  }
+}
+
+void le_sampler_set_tempo(le_sampler* d, float bpm) {
+  if (d != NULL && bpm > 0.0f && bpm == bpm) d->bpm = bpm;
+}
+
+/* ---- rendering ---- */
+
+/* A modulation step: the LFO and the event envelopes move, then the rate,
+ * the filter's coefficients and the gains, ramped over the step. */
+static void voice_tick(le_sampler* d, le_smp_voice* v) {
+  const float ms = rate_ms(d);
+  if (vi(d, LE_SMP_LFO_ON)) lfo_event(d, v);
+  if (vi(d, LE_SMP_PITCH_ENV_ON) && v->penv.state != LE_ENV_OFF) {
+    const le_env_par p = env_par_at(d, LE_SMP_PITCH_ENV);
+    v->penv_out = le_env_event(&v->penv, &p, ms, d->bpm, d->sample_rate);
+  }
+  const int filter_on = vi(d, LE_SMP_FILTER_ON);
+  if (filter_on && vi(d, LE_SMP_FILTER_ENV_ON) && v->fenv.state != LE_ENV_OFF) {
+    const le_env_par p = env_par_at(d, LE_SMP_FILTER_ENV);
+    v->fenv_out = le_env_event(&v->fenv, &p, ms, d->bpm, d->sample_rate);
+  }
+  voice_rate(d, v);
+  if (filter_on) voice_filter_tick(d, v);
+  float gl, gr;
+  voice_gains(d, v, &gl, &gr);
+  const float n = (float)mod_step(d);
+  v->dgl = (gl - v->gl) / n;
+  v->dgr = (gr - v->gr) / n;
+}
+
+/* A loop's wrap starts the crossfade over `fade` source frames: the reader
+ * going on from the loop's start fades in as the one past its end fades
+ * out, linearly or along a quarter sine and cosine stepped by rotation. */
+static void xfade_start(const le_sampler* d, le_smp_voice* v, double fade) {
+  int32_t n = (int32_t)(fade / v->ratio);
+  if (n < 1) return;
+  v->xfade_left = n;
+  v->xfade_ga = 0.0f;
+  v->xfade_gb = 1.0f;
+  if (vi(d, LE_SMP_CONST_POWER_FADE)) {
+    const float w = 1.5707964f / (float)(n + 2);
+    v->xfade_ka = w;
+    v->xfade_kb = -w;
+  } else {
+    v->xfade_ka = 1.0f / (float)n;
+    v->xfade_kb = -1.0f / (float)n;
+  }
+}
+
+static void xfade_step(const le_sampler* d, le_smp_voice* v) {
+  if (vi(d, LE_SMP_CONST_POWER_FADE)) {
+    v->xfade_ga = fmaf(v->xfade_gb, v->xfade_ka, v->xfade_ga);
+    v->xfade_gb = fmaf(v->xfade_ga, v->xfade_kb, v->xfade_gb);
+  } else {
+    v->xfade_ga = v->xfade_ga + v->xfade_ka;
+    v->xfade_gb = v->xfade_gb + v->xfade_kb;
+  }
+  if (--v->xfade_left == 0) v->xfade_ga = 1.0f;
+}
+
+/* The readers one sample on: the loop wraps (and starts its crossfade),
+ * the overshoot carried; 1 ms before the sample's end the envelope's
+ * steal fade starts, and at the end the voice ends. Returns 1 when it has
+ * ended. */
+static int voice_advance(le_sampler* d, le_smp_voice* v) {
+  v->rd.pos += v->inc;
+  if (v->xfade_left > 0) {
+    v->tail.pos += v->inc;
+    xfade_step(d, v);
+  }
+  if (v->loop) {
+    const int wrap = v->reverse ? v->rd.pos <= v->wrap_at : v->rd.pos >= v->wrap_at;
+    if (wrap) {
+      int64_t over = v->rd.pos - v->wrap_at;
+      if (v->wrap_len > 0) over %= v->wrap_len;
+      v->tail.pos = v->rd.pos;
+      v->rd.pos = v->reverse ? v->wrap_at + v->wrap_by + over
+                             : v->wrap_at - v->wrap_by + over;
+      xfade_start(d, v, v->loop_fade);
+    }
+  }
+  const int past = v->reverse ? v->rd.pos <= v->stop_at : v->rd.pos >= v->stop_at;
+  if (past) {
+    if (!v->stop_fade) return 1;
+    v->stop_fade = 0;
+    v->stop_at = v->end_at;
+    steal_envelope(d, v);
+  }
+  return 0;
+}
+
+static void render_voice(le_sampler* d, le_smp_voice* v, double* left, double* right,
+                         int32_t frames) {
+  const le_smp_zone* z = v->zone;
+  const int32_t mode = vi(d, LE_SMP_INTERPOLATION);
+  const int stereo = z->channels == 2;
+  const int filter_on = vi(d, LE_SMP_FILTER_ON);
+  const int oneshot = one_shot(d);
+  const float ms = rate_ms(d);
+  const le_env_par ap = env_par_at(d, LE_SMP_AMP_ENV);
+  for (int32_t i = 0; i < frames; ++i) {
+    if (--v->tick <= 0) {
+      v->tick = mod_step(d);
+      voice_tick(d, v);
+    }
+    if (v->glide_ticks > 0 && --v->glide_wait == 0) glide_step(d, v);
+    /* the envelope's state for this sample */
+    float env;
+    if (oneshot) {
+      env = (float)v->one.v;
+    } else {
+      if (le_env_due(&v->amp, &ap, ms, d->bpm, d->sample_rate)) {
+        v->state = VOICE_FREE;
+        return;
+      }
+      env = v->amp.y;
+    }
+    /* the sample */
+    float xl = read_channel(z, 0, v->rd.pos, mode);
+    float xr = stereo ? read_channel(z, 1, v->rd.pos, mode) : xl;
+    if (v->xfade_left > 0) {
+      const float tl = read_channel(z, 0, v->tail.pos, mode);
+      const float tr = stereo ? read_channel(z, 1, v->tail.pos, mode) : tl;
+      xl = xl * v->xfade_ga + tl * v->xfade_gb;
+      xr = xr * v->xfade_ga + tr * v->xfade_gb;
+    }
+    xl = xl * v->zl;
+    xr = xr * v->zr;
+    if (filter_on) {
+      const int same = !stereo && v->zl == v->zr;
+      xl = voice_filter(d, v, 0, xl);
+      xr = same ? xl : voice_filter(d, v, 1, xr);
+    }
+    xl = xl * env;
+    xr = xr * env;
+    const float gl = v->gl, gr = v->gr;
+    v->gl = gl + v->dgl;
+    v->gr = gr + v->dgr;
+    left[i] = left[i] + (double)(xl * gl);
+    right[i] = right[i] + (double)(xr * gr);
+    /* the envelope and the readers one sample on */
+    if (oneshot) {
+      le_smp_oneshot* o = &v->one;
+      o->v = o->v + o->inc;
+      if (o->timer >= 0 && --o->timer < 0 && (o->state == ONE_FADE_IN || o->state == ONE_HOLD)) {
+        one_fade(o, ONE_FADE_OUT, o->fade_out);
+      }
+      if (o->left > 0 && --o->left == 0) {
+        if (o->state == ONE_FADE_IN) {
+          o->state = ONE_HOLD;
+          o->v = 1.0;
+          o->inc = 0.0;
+        } else {
+          v->state = VOICE_FREE;
+          return;
+        }
+      }
+    } else {
+      amp_next(&v->amp);
+      le_env_step(&v->amp);
+    }
+    if (voice_advance(d, v)) {
+      v->state = VOICE_FREE;
+      return;
+    }
+  }
+}
+
+int32_t le_sampler_init(le_sampler* d, int32_t sample_rate) {
+  if (d == NULL || sample_rate <= 0) return -1;
+  tables_ensure();
+  memset(d, 0, offsetof(le_sampler, live));
+  d->sample_rate = sample_rate;
+  d->bpm = 120.0f;
+  d->voice_limit = LE_SMP_VOICE_SLOTS;
+  /* TODO: the random pan's first seed */
+  d->rng = 0x2545f491u;
+  for (int32_t p = 0; p < LE_SAMPLER_PARAMS; ++p) d->values[p] = param_def(p).def;
+  return 0;
+}
+
+void le_sampler_set_values(le_sampler* d, const float* values) {
+  if (d == NULL || values == NULL) return;
+  for (int32_t p = 0; p < LE_SAMPLER_PARAMS; ++p) d->values[p] = le_sampler_clamp(p, values[p]);
+}
+
+void le_sampler_render(le_sampler* d, float* left, float* right, int32_t frames) {
+  if (d == NULL || left == NULL || right == NULL || frames <= 0) return;
+  take_samples(d);
+  double accl[256], accr[256];
+  int32_t done = 0;
+  while (done < frames) {
+    int32_t n = frames - done;
+    if (n > 256) n = 256;
+    memset(accl, 0, sizeof(double) * (size_t)n);
+    memset(accr, 0, sizeof(double) * (size_t)n);
+    for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+      le_smp_voice* v = &d->voices[i];
+      if (v->state != VOICE_FREE) render_voice(d, v, accl, accr, n);
+    }
+    for (int32_t i = 0; i < n; ++i) {
+      left[done + i] = (float)accl[i];
+      right[done + i] = (float)accr[i];
+    }
+    d->lfo_free += (double)lfo_base_hz(d) * (double)n / (double)d->sample_rate;
+    if (d->lfo_free >= 1.0) d->lfo_free -= floor(d->lfo_free);
+    d->clock += (double)n;
+    done += n;
+  }
+}

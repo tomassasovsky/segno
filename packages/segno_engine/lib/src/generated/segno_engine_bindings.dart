@@ -187,6 +187,29 @@ external int le_digest_update(
   int length,
 );
 
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Pointer<ffi.Float>,
+    ffi.Pointer<ffi.Int16>,
+    ffi.Pointer<ffi.Float>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Double,
+  )
+>()
+external int le_engine_add_instrument_sample(
+  ffi.Pointer<le_engine> engine,
+  int slot,
+  ffi.Pointer<ffi.Float> zone,
+  ffi.Pointer<ffi.Int16> int16,
+  ffi.Pointer<ffi.Float> float32,
+  int frames,
+  int channels,
+  double sample_rate,
+);
+
 /// Attaches capture `m` to engine input port `port` (0..LE_MAX_MIDI_PORTS-1).
 /// A capture already attached elsewhere moves; a capture already on `port` is
 /// detached first. Returns LE_OK, or LE_ERR_INVALID for a null handle or a port
@@ -323,6 +346,30 @@ external int le_engine_backing_state(
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
 external int le_engine_backing_transport(ffi.Pointer<le_engine> engine, int op);
 
+/// The sample player's samples for slot `slot`, handed over in three calls,
+/// all off the audio thread and from one thread at a time:
+/// le_engine_begin_instrument_samples starts a new set (dropping a set begun
+/// and not committed), le_engine_add_instrument_sample copies one zone into
+/// it, and le_engine_commit_instrument_samples hands it to the audio thread,
+/// which takes it at the slot's next block (the voices of the set it played
+/// fade). A committed set with no zones plays silence, as does a slot that
+/// was never given one. The slot keeps its set until another is committed,
+/// whatever device it plays meanwhile; a set the audio thread let go is
+/// freed by the next of these calls on this slot (or le_engine_destroy).
+///
+/// `zone` holds the LE_SAMPLER_ZONE_SETTINGS settings in le_sampler_zone_setting
+/// order. The sample is `frames` frames of `channels` (1 or 2) interleaved
+/// channels at `sample_rate` Hz, as 16-bit integers (`int16`) or floats
+/// (`float32`): exactly one of the two. 16-bit samples stay 16-bit.
+/// Each returns LE_OK, or LE_ERR_INVALID (a bad slot or argument, a NaN
+/// setting, no set begun, or a set that already holds LE_SAMPLER_ZONES_MAX
+/// zones) or LE_ERR_CAPACITY (out of memory: the zone is not added).
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
+external int le_engine_begin_instrument_samples(
+  ffi.Pointer<le_engine> engine,
+  int slot,
+);
+
 /// Admits a bounce. Returns LE_OK with *request (read the callback outcome
 /// with le_engine_read_request_result), LE_ERR_NOT_READY (the render is not a
 /// finished memory job, or the destination is busy: capturing, armed, a
@@ -456,6 +503,12 @@ external int le_engine_clear_undoable(
 /// active capture and pending overdub layers still require their own checks.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>)>()
 external int le_engine_commands_settled(ffi.Pointer<le_engine> engine);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
+external int le_engine_commit_instrument_samples(
+  ffi.Pointer<le_engine> engine,
+  int slot,
+);
 
 /// Establishes the master loop at `base_frames` and parks every imported track
 /// (EMPTY with a loaded length) STOPPED at its whole-loop multiple
@@ -2053,10 +2106,11 @@ external int le_engine_set_instrument(
 );
 
 /// Gives `slot` device `device` (LE_INST_DEVICE_DRIFT, _OPERATOR, _MELD,
-/// _ANALOG, _ELECTRIC, _TENSION, _COLLISION or _WAVETABLE) with `values` (the
-/// device's parameter count of them, in its le_<device>_param order:
+/// _ANALOG, _ELECTRIC, _TENSION, _COLLISION, _WAVETABLE or _SAMPLER) with `values`
+/// (the device's parameter count of them, in its le_<device>_param order:
 /// LE_DRIFT_PARAMS, LE_OPERATOR_PARAMS, LE_MELD_PARAMS, LE_ANALOG_PARAMS,
-/// LE_ELECTRIC_PARAMS, LE_TENSION_PARAMS, LE_COLLISION_PARAMS or LE_WT_PARAMS; NULL: the
+/// LE_ELECTRIC_PARAMS, LE_TENSION_PARAMS, LE_COLLISION_PARAMS, LE_WT_PARAMS or
+/// LE_SAMPLER_PARAMS; NULL: the
 /// device's defaults; each clamped to its range). Ends a patch or device the slot
 /// played (its voices fade). Returns LE_OK, LE_ERR_INVALID (a bad slot,
 /// device or NaN value), LE_ERR_CAPACITY (the note-on ring is full: nothing
@@ -4441,6 +4495,8 @@ const int LE_INST_DEVICE_NONE = 0;
 
 const int LE_INST_DEVICE_OPERATOR = 2;
 
+const int LE_INST_DEVICE_SAMPLER = 9;
+
 const int LE_INST_DEVICE_TENSION = 6;
 
 const int LE_INST_DEVICE_WAVETABLE = 8;
@@ -4714,6 +4770,40 @@ const int LE_PERF_RING_BYTES_MAX = 67108864;
 const int LE_PERF_RING_SECONDS_DEFAULT = 2;
 
 const int LE_PERF_RING_SECONDS_MAX = 8;
+
+const int LE_SAMPLER_FRAMES_MAX = 134217728;
+
+const int LE_SAMPLER_ZONES_MAX = 128;
+
+const int LE_SMP_ENV_ATTACK_LEVEL = 1;
+
+const int LE_SMP_ENV_ATTACK_SLOPE = 2;
+
+const int LE_SMP_ENV_ATTACK_TIME = 0;
+
+const int LE_SMP_ENV_DECAY_LEVEL = 4;
+
+const int LE_SMP_ENV_DECAY_SLOPE = 5;
+
+const int LE_SMP_ENV_DECAY_TIME = 3;
+
+const int LE_SMP_ENV_FIELDS = 14;
+
+const int LE_SMP_ENV_LOOP_MODE = 10;
+
+const int LE_SMP_ENV_LOOP_TIME = 11;
+
+const int LE_SMP_ENV_RELEASE_LEVEL = 8;
+
+const int LE_SMP_ENV_RELEASE_SLOPE = 9;
+
+const int LE_SMP_ENV_RELEASE_TIME = 7;
+
+const int LE_SMP_ENV_REPEAT_TIME = 12;
+
+const int LE_SMP_ENV_SUSTAIN_LEVEL = 6;
+
+const int LE_SMP_ENV_TIME_VEL = 13;
 
 const int LE_SYNTH_FAMILIES = 7;
 
@@ -8256,6 +8346,379 @@ enum le_result {
     -21 => LE_ERR_SYNC_LOCKED,
     -22 => LE_ERR_WOULD_CLEAR,
     _ => throw ArgumentError('Unknown value for le_result: $value'),
+  };
+}
+
+enum le_sampler_param {
+  /// 0..1 of the zone
+  LE_SMP_START(0),
+
+  /// 0..1
+  LE_SMP_LENGTH(1),
+
+  /// 0/1
+  LE_SMP_LOOP_ON(2),
+
+  /// 0..1
+  LE_SMP_LOOP_LENGTH(3),
+
+  /// 0..1
+  LE_SMP_LOOP_FADE(4),
+
+  /// 0/1
+  LE_SMP_REVERSE(5),
+
+  /// 0/1
+  LE_SMP_SNAP(6),
+
+  /// 0 none, 1 linear, 2 cubic, 3
+  LE_SMP_INTERPOLATION(7),
+
+  /// 0/1: the loop's crossfade
+  LE_SMP_CONST_POWER_FADE(8),
+
+  /// semitones, -48..48
+  LE_SMP_TRANSPOSE(9),
+
+  /// cents, -50..50
+  LE_SMP_FINE(10),
+
+  /// 0..1
+  LE_SMP_PITCH_LFO(11),
+
+  /// 0/1
+  LE_SMP_PITCH_ENV_ON(12),
+
+  /// LE_SMP_ENV_FIELDS fields
+  LE_SMP_PITCH_ENV(13),
+
+  /// semitones, -48..48
+  LE_SMP_PITCH_ENV_AMOUNT(27),
+
+  /// 0/1
+  LE_SMP_FILTER_ON(28),
+
+  /// 0 Lowpass, 1 Highpass, 2 Bandpass, 3 Notch, 4 Morph
+  LE_SMP_FILTER_TYPE(29),
+
+  /// 0 Clean, 1 OSR, 2 MS2, 3 SMP, 4 PRD
+  LE_SMP_FILTER_CIRCUIT_LPHP(30),
+
+  /// 0 Clean, 1 OSR
+  LE_SMP_FILTER_CIRCUIT_BPNOMO(31),
+
+  /// 0: 12 dB, 1: 24 dB
+  LE_SMP_FILTER_SLOPE(32),
+
+  /// Hz, 30..22000
+  LE_SMP_FILTER_FREQ(33),
+
+  /// 0..1.25
+  LE_SMP_FILTER_RES(34),
+
+  /// 0..1
+  LE_SMP_FILTER_MORPH(35),
+
+  /// dB, 0..24
+  LE_SMP_FILTER_DRIVE(36),
+
+  /// 0/1
+  LE_SMP_FILTER_ENV_ON(37),
+
+  /// LE_SMP_ENV_FIELDS fields
+  LE_SMP_FILTER_ENV(38),
+
+  /// semitones, -72..72
+  LE_SMP_FILTER_ENV_AMOUNT(52),
+
+  /// 0..1
+  LE_SMP_FILTER_KEY(53),
+
+  /// 0..1
+  LE_SMP_FILTER_VEL(54),
+
+  /// semitones, 0..24
+  LE_SMP_FILTER_LFO(55),
+
+  /// dB, -36..36
+  LE_SMP_VOLUME(56),
+
+  /// 0..1
+  LE_SMP_VOLUME_VEL(57),
+
+  /// -1..1
+  LE_SMP_VOLUME_KEY(58),
+
+  /// 0..1
+  LE_SMP_VOLUME_LFO(59),
+
+  /// -1..1
+  LE_SMP_PAN(60),
+
+  /// -1..1
+  LE_SMP_PAN_KEY(61),
+
+  /// 0..1
+  LE_SMP_PAN_RANDOM(62),
+
+  /// 0..1
+  LE_SMP_PAN_LFO(63),
+
+  /// LE_SMP_ENV_FIELDS fields
+  LE_SMP_AMP_ENV(64),
+
+  /// ms, 0..2000
+  LE_SMP_ONE_SHOT_FADE_IN(78),
+
+  /// 0 Trigger, 1 Gate
+  LE_SMP_ONE_SHOT_SUSTAIN_MODE(79),
+
+  /// ms, 0..2000
+  LE_SMP_ONE_SHOT_FADE_OUT(80),
+
+  /// 0/1
+  LE_SMP_LFO_ON(81),
+
+  /// 0 Sine, 1 Square, 2 Triangle, 3 Saw Up, 4 Saw Down, 5 S&H
+  LE_SMP_LFO_TYPE(82),
+
+  /// Hz, 0.01..30
+  LE_SMP_LFO_RATE(83),
+
+  /// 0 Hz, 1 tempo
+  LE_SMP_LFO_RATE_TYPE(84),
+
+  /// 0..21
+  LE_SMP_LFO_BEAT_RATE(85),
+
+  /// 0 Phase, 1 Spin
+  LE_SMP_LFO_STEREO_MODE(86),
+
+  /// 0..0.5
+  LE_SMP_LFO_SPIN(87),
+
+  /// degrees, 0..360
+  LE_SMP_LFO_PHASE(88),
+
+  /// degrees, 0..360
+  LE_SMP_LFO_OFFSET(89),
+
+  /// 0..1
+  LE_SMP_LFO_RATE_KEY(90),
+
+  /// 0..1
+  LE_SMP_LFO_SMOOTH(91),
+
+  /// ms, 0.1..20000
+  LE_SMP_LFO_ATTACK(92),
+
+  /// 0/1
+  LE_SMP_LFO_RETRIGGER(93),
+
+  /// 0..1
+  LE_SMP_LFO_WIDTH(94),
+
+  /// 0..13
+  LE_SMP_VOICES(95),
+
+  /// 0/1
+  LE_SMP_RETRIGGER(96),
+
+  /// 0..7: the modulation's step
+  LE_SMP_RESOLUTION(97),
+
+  /// %, 0..100
+  LE_SMP_SPREAD(98),
+
+  /// semitones, -48..48
+  LE_SMP_ZONE_SHIFT(99),
+
+  /// 0 Off, 1 Glide, 2 Portamento
+  LE_SMP_GLIDE_MODE(100),
+
+  /// ms, 0.1..10000
+  LE_SMP_GLIDE_TIME(101),
+
+  /// semitones, 0..48
+  LE_SMP_BEND_RANGE(102),
+
+  /// %, -100..100
+  LE_SMP_ENV_TIME(103),
+
+  /// %, -100..100
+  LE_SMP_ENV_TIME_KEY(104),
+
+  /// 0/1
+  LE_SMP_ENV_TIME_ATTACK(105),
+
+  /// 0 Classic, 1 One-Shot, 2 Slicing (plays as Classic)
+  LE_SMP_PLAYBACK_MODE(106),
+  LE_SAMPLER_PARAMS(107);
+
+  final int value;
+  const le_sampler_param(this.value);
+
+  static le_sampler_param fromValue(int value) => switch (value) {
+    0 => LE_SMP_START,
+    1 => LE_SMP_LENGTH,
+    2 => LE_SMP_LOOP_ON,
+    3 => LE_SMP_LOOP_LENGTH,
+    4 => LE_SMP_LOOP_FADE,
+    5 => LE_SMP_REVERSE,
+    6 => LE_SMP_SNAP,
+    7 => LE_SMP_INTERPOLATION,
+    8 => LE_SMP_CONST_POWER_FADE,
+    9 => LE_SMP_TRANSPOSE,
+    10 => LE_SMP_FINE,
+    11 => LE_SMP_PITCH_LFO,
+    12 => LE_SMP_PITCH_ENV_ON,
+    13 => LE_SMP_PITCH_ENV,
+    27 => LE_SMP_PITCH_ENV_AMOUNT,
+    28 => LE_SMP_FILTER_ON,
+    29 => LE_SMP_FILTER_TYPE,
+    30 => LE_SMP_FILTER_CIRCUIT_LPHP,
+    31 => LE_SMP_FILTER_CIRCUIT_BPNOMO,
+    32 => LE_SMP_FILTER_SLOPE,
+    33 => LE_SMP_FILTER_FREQ,
+    34 => LE_SMP_FILTER_RES,
+    35 => LE_SMP_FILTER_MORPH,
+    36 => LE_SMP_FILTER_DRIVE,
+    37 => LE_SMP_FILTER_ENV_ON,
+    38 => LE_SMP_FILTER_ENV,
+    52 => LE_SMP_FILTER_ENV_AMOUNT,
+    53 => LE_SMP_FILTER_KEY,
+    54 => LE_SMP_FILTER_VEL,
+    55 => LE_SMP_FILTER_LFO,
+    56 => LE_SMP_VOLUME,
+    57 => LE_SMP_VOLUME_VEL,
+    58 => LE_SMP_VOLUME_KEY,
+    59 => LE_SMP_VOLUME_LFO,
+    60 => LE_SMP_PAN,
+    61 => LE_SMP_PAN_KEY,
+    62 => LE_SMP_PAN_RANDOM,
+    63 => LE_SMP_PAN_LFO,
+    64 => LE_SMP_AMP_ENV,
+    78 => LE_SMP_ONE_SHOT_FADE_IN,
+    79 => LE_SMP_ONE_SHOT_SUSTAIN_MODE,
+    80 => LE_SMP_ONE_SHOT_FADE_OUT,
+    81 => LE_SMP_LFO_ON,
+    82 => LE_SMP_LFO_TYPE,
+    83 => LE_SMP_LFO_RATE,
+    84 => LE_SMP_LFO_RATE_TYPE,
+    85 => LE_SMP_LFO_BEAT_RATE,
+    86 => LE_SMP_LFO_STEREO_MODE,
+    87 => LE_SMP_LFO_SPIN,
+    88 => LE_SMP_LFO_PHASE,
+    89 => LE_SMP_LFO_OFFSET,
+    90 => LE_SMP_LFO_RATE_KEY,
+    91 => LE_SMP_LFO_SMOOTH,
+    92 => LE_SMP_LFO_ATTACK,
+    93 => LE_SMP_LFO_RETRIGGER,
+    94 => LE_SMP_LFO_WIDTH,
+    95 => LE_SMP_VOICES,
+    96 => LE_SMP_RETRIGGER,
+    97 => LE_SMP_RESOLUTION,
+    98 => LE_SMP_SPREAD,
+    99 => LE_SMP_ZONE_SHIFT,
+    100 => LE_SMP_GLIDE_MODE,
+    101 => LE_SMP_GLIDE_TIME,
+    102 => LE_SMP_BEND_RANGE,
+    103 => LE_SMP_ENV_TIME,
+    104 => LE_SMP_ENV_TIME_KEY,
+    105 => LE_SMP_ENV_TIME_ATTACK,
+    106 => LE_SMP_PLAYBACK_MODE,
+    107 => LE_SAMPLER_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_sampler_param: $value'),
+  };
+}
+
+/// A zone's settings (le_engine_add_instrument_sample), in this order. Keys
+/// and velocities are MIDI numbers, positions are sample frames.
+enum le_sampler_zone_setting {
+  LE_SMP_ZONE_KEY_MIN(0),
+  LE_SMP_ZONE_KEY_MAX(1),
+  LE_SMP_ZONE_KEY_FADE_MIN(2),
+  LE_SMP_ZONE_KEY_FADE_MAX(3),
+  LE_SMP_ZONE_VEL_MIN(4),
+  LE_SMP_ZONE_VEL_MAX(5),
+  LE_SMP_ZONE_VEL_FADE_MIN(6),
+  LE_SMP_ZONE_VEL_FADE_MAX(7),
+  LE_SMP_ZONE_SEL_MIN(8),
+  LE_SMP_ZONE_SEL_MAX(9),
+  LE_SMP_ZONE_SEL_FADE_MIN(10),
+  LE_SMP_ZONE_SEL_FADE_MAX(11),
+  LE_SMP_ZONE_ROOT_KEY(12),
+
+  /// cents
+  LE_SMP_ZONE_DETUNE(13),
+
+  /// %, 100: a semitone a key
+  LE_SMP_ZONE_TUNE_SCALE(14),
+
+  /// -1..1
+  LE_SMP_ZONE_PAN(15),
+
+  /// linear
+  LE_SMP_ZONE_VOLUME(16),
+  LE_SMP_ZONE_START(17),
+
+  /// the last frame played
+  LE_SMP_ZONE_END(18),
+  LE_SMP_ZONE_SUSTAIN_START(19),
+  LE_SMP_ZONE_SUSTAIN_END(20),
+
+  /// 0 off, 1 forward, 2 back and forth
+  LE_SMP_ZONE_SUSTAIN_MODE(21),
+
+  /// frames
+  LE_SMP_ZONE_SUSTAIN_FADE(22),
+
+  /// cents
+  LE_SMP_ZONE_SUSTAIN_DETUNE(23),
+  LE_SMP_ZONE_RELEASE_START(24),
+  LE_SMP_ZONE_RELEASE_END(25),
+  LE_SMP_ZONE_RELEASE_MODE(26),
+  LE_SMP_ZONE_RELEASE_FADE(27),
+  LE_SMP_ZONE_RELEASE_DETUNE(28),
+  LE_SAMPLER_ZONE_SETTINGS(29);
+
+  final int value;
+  const le_sampler_zone_setting(this.value);
+
+  static le_sampler_zone_setting fromValue(int value) => switch (value) {
+    0 => LE_SMP_ZONE_KEY_MIN,
+    1 => LE_SMP_ZONE_KEY_MAX,
+    2 => LE_SMP_ZONE_KEY_FADE_MIN,
+    3 => LE_SMP_ZONE_KEY_FADE_MAX,
+    4 => LE_SMP_ZONE_VEL_MIN,
+    5 => LE_SMP_ZONE_VEL_MAX,
+    6 => LE_SMP_ZONE_VEL_FADE_MIN,
+    7 => LE_SMP_ZONE_VEL_FADE_MAX,
+    8 => LE_SMP_ZONE_SEL_MIN,
+    9 => LE_SMP_ZONE_SEL_MAX,
+    10 => LE_SMP_ZONE_SEL_FADE_MIN,
+    11 => LE_SMP_ZONE_SEL_FADE_MAX,
+    12 => LE_SMP_ZONE_ROOT_KEY,
+    13 => LE_SMP_ZONE_DETUNE,
+    14 => LE_SMP_ZONE_TUNE_SCALE,
+    15 => LE_SMP_ZONE_PAN,
+    16 => LE_SMP_ZONE_VOLUME,
+    17 => LE_SMP_ZONE_START,
+    18 => LE_SMP_ZONE_END,
+    19 => LE_SMP_ZONE_SUSTAIN_START,
+    20 => LE_SMP_ZONE_SUSTAIN_END,
+    21 => LE_SMP_ZONE_SUSTAIN_MODE,
+    22 => LE_SMP_ZONE_SUSTAIN_FADE,
+    23 => LE_SMP_ZONE_SUSTAIN_DETUNE,
+    24 => LE_SMP_ZONE_RELEASE_START,
+    25 => LE_SMP_ZONE_RELEASE_END,
+    26 => LE_SMP_ZONE_RELEASE_MODE,
+    27 => LE_SMP_ZONE_RELEASE_FADE,
+    28 => LE_SMP_ZONE_RELEASE_DETUNE,
+    29 => LE_SAMPLER_ZONE_SETTINGS,
+    _ => throw ArgumentError(
+      'Unknown value for le_sampler_zone_setting: $value',
+    ),
   };
 }
 

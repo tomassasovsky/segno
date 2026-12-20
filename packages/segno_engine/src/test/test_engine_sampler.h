@@ -1,0 +1,361 @@
+/* SEG-109: the sample player. Its own module first (sampler_voice.c,
+ * driven directly), then a slot of the engine playing it. Included from
+ * test_engine_core.c after test_engine_wavetable.h (opr_* helpers,
+ * drift_run, the ins_* helpers). The samples are made up here, never a
+ * file. */
+
+#include "sampler_voice.h"
+
+static le_sampler g_smp;
+
+enum { SMP_FRAMES = 4000 };
+/* a mono sample of whole 16-bit steps, the same as floats and as int16 */
+static float g_smp_f[2 * SMP_FRAMES];
+static int16_t g_smp_i[2 * SMP_FRAMES];
+
+static void smp_fixture(void) {
+  uint32_t s = 12345u;
+  for (int32_t i = 0; i < 2 * SMP_FRAMES; ++i) {
+    s = s * 1664525u + 1013904223u;
+    const int16_t v = (int16_t)((int32_t)(s >> 16) - 32768);
+    g_smp_i[i] = v;
+    g_smp_f[i] = (float)v / 32768.0f;
+  }
+}
+
+/* A zone over every key and velocity, its root `root`, the whole sample. */
+static void smp_zone(float* z, int32_t frames, int32_t root) {
+  memset(z, 0, sizeof(float) * LE_SAMPLER_ZONE_SETTINGS);
+  z[LE_SMP_ZONE_KEY_MAX] = 127.0f;
+  z[LE_SMP_ZONE_KEY_FADE_MAX] = 127.0f;
+  z[LE_SMP_ZONE_VEL_MIN] = 1.0f;
+  z[LE_SMP_ZONE_VEL_MAX] = 127.0f;
+  z[LE_SMP_ZONE_VEL_FADE_MIN] = 1.0f;
+  z[LE_SMP_ZONE_VEL_FADE_MAX] = 127.0f;
+  z[LE_SMP_ZONE_SEL_MAX] = 127.0f;
+  z[LE_SMP_ZONE_SEL_FADE_MAX] = 127.0f;
+  z[LE_SMP_ZONE_ROOT_KEY] = (float)root;
+  z[LE_SMP_ZONE_TUNE_SCALE] = 100.0f;
+  z[LE_SMP_ZONE_VOLUME] = 1.0f;
+  z[LE_SMP_ZONE_END] = (float)(frames - 1);
+  z[LE_SMP_ZONE_SUSTAIN_END] = (float)(frames - 1);
+  z[LE_SMP_ZONE_RELEASE_END] = (float)(frames - 1);
+  z[LE_SMP_ZONE_RELEASE_MODE] = 3.0f;
+}
+
+static void smp_set(le_sampler* d, int32_t p, float v) {
+  static float vals[LE_SAMPLER_PARAMS];
+  memcpy(vals, d->values, sizeof(vals));
+  vals[p] = v;
+  le_sampler_set_values(d, vals);
+}
+
+/* A fresh device with one zone (the fixture as int16 or float, at `rate`)
+ * and an amp envelope that holds at 1: a linear decay from 1 to 1. */
+static void smp_reference(le_sampler* d, int is16, double rate, int32_t channels) {
+  le_sampler_free_samples(d);
+  CHECK(le_sampler_init(d, OPR_SR) == 0);
+  smp_fixture();
+  float z[LE_SAMPLER_ZONE_SETTINGS];
+  smp_zone(z, SMP_FRAMES, 60);
+  CHECK(le_sampler_begin_samples(d) == 0);
+  CHECK(le_sampler_add_sample(d, z, is16 ? g_smp_i : NULL, is16 ? NULL : g_smp_f, SMP_FRAMES,
+                              channels, rate) == 0);
+  CHECK(le_sampler_commit_samples(d) == 0);
+  smp_set(d, LE_SMP_AMP_ENV + LE_SMP_ENV_DECAY_SLOPE, 0.0f);
+  smp_set(d, LE_SMP_AMP_ENV + LE_SMP_ENV_DECAY_TIME, 60000.0f);
+}
+
+/* The samples' handover: bad calls are refused, a set replaces the last
+ * and the one it replaced goes back to be freed. */
+static void test_sampler_handover(void) {
+  printf("test_sampler_handover\n");
+  enum { N = 480 };
+  static float l[N], r[N];
+  le_sampler* d = &g_smp;
+  le_sampler_free_samples(d);
+  CHECK(le_sampler_init(d, OPR_SR) == 0);
+  smp_fixture();
+  float z[LE_SAMPLER_ZONE_SETTINGS];
+  smp_zone(z, SMP_FRAMES, 60);
+  CHECK(le_sampler_add_sample(d, z, NULL, g_smp_f, SMP_FRAMES, 1, 48000.0) == -1);
+  CHECK(le_sampler_commit_samples(d) == -1);
+  CHECK(le_sampler_begin_samples(d) == 0);
+  CHECK(le_sampler_add_sample(d, z, NULL, NULL, SMP_FRAMES, 1, 48000.0) == -1);
+  CHECK(le_sampler_add_sample(d, z, g_smp_i, g_smp_f, SMP_FRAMES, 1, 48000.0) == -1);
+  CHECK(le_sampler_add_sample(d, z, NULL, g_smp_f, 0, 1, 48000.0) == -1);
+  CHECK(le_sampler_add_sample(d, z, NULL, g_smp_f, SMP_FRAMES, 3, 48000.0) == -1);
+  CHECK(le_sampler_add_sample(d, z, NULL, g_smp_f, SMP_FRAMES, 1, 0.0) == -1);
+  CHECK(le_sampler_add_sample(d, NULL, NULL, g_smp_f, SMP_FRAMES, 1, 48000.0) == -1);
+  z[LE_SMP_ZONE_DETUNE] = NAN;
+  CHECK(le_sampler_add_sample(d, z, NULL, g_smp_f, SMP_FRAMES, 1, 48000.0) == -1);
+  z[LE_SMP_ZONE_DETUNE] = 0.0f;
+  for (int32_t i = 0; i < LE_SAMPLER_ZONES_MAX; ++i) {
+    CHECK(le_sampler_add_sample(d, z, NULL, g_smp_f, 64, 1, 48000.0) == 0);
+  }
+  CHECK(le_sampler_add_sample(d, z, NULL, g_smp_f, 64, 1, 48000.0) == -1);
+  CHECK(d->building->count == LE_SAMPLER_ZONES_MAX);
+  /* begun again: the set begun is dropped */
+  CHECK(le_sampler_begin_samples(d) == 0);
+  CHECK(d->building->count == 0);
+  CHECK(le_sampler_add_sample(d, z, NULL, g_smp_f, SMP_FRAMES, 1, 48000.0) == 0);
+  CHECK(le_sampler_commit_samples(d) == 0);
+  CHECK(d->building == NULL);
+  CHECK(d->live == NULL);
+  le_sampler_render(d, l, r, N);
+  le_smp_set* first = d->live;
+  CHECK(first != NULL && first->count == 1);
+  CHECK(le_sampler_note_on(d, 1, 60, 100, 0) == 0);
+  le_sampler_render(d, l, r, N);
+  CHECK(le_sampler_active(d) == 1);
+  /* a new set: the voice of the first fades, then the first goes back */
+  CHECK(le_sampler_begin_samples(d) == 0);
+  CHECK(le_sampler_add_sample(d, z, g_smp_i, NULL, SMP_FRAMES, 1, 48000.0) == 0);
+  CHECK(le_sampler_commit_samples(d) == 0);
+  le_sampler_render(d, l, r, N);
+  CHECK(d->live != first && d->old == first);
+  CHECK(le_sampler_active(d) == 0);
+  le_sampler_render(d, l, r, N);
+  le_sampler_render(d, l, r, N);
+  CHECK(d->old == NULL);
+  CHECK(atomic_load(&d->retired) == first);
+  CHECK(le_sampler_begin_samples(d) == 0);
+  CHECK(atomic_load(&d->retired) == NULL);
+  /* two commits before the audio thread takes either: the first is freed */
+  CHECK(le_sampler_commit_samples(d) == 0);
+  CHECK(le_sampler_begin_samples(d) == 0);
+  CHECK(le_sampler_commit_samples(d) == 0);
+  le_sampler_render(d, l, r, N);
+  CHECK(d->live != NULL && d->live->count == 0);
+  /* an empty set plays silence */
+  CHECK(le_sampler_note_on(d, 1, 60, 100, 0) == 0);
+  le_sampler_render(d, l, r, N);
+  CHECK(le_sampler_active(d) == 0);
+  CHECK(opr_peak(l, N) == 0.0f && opr_peak(r, N) == 0.0f);
+  le_sampler_free_samples(d);
+  CHECK(d->live == NULL && d->old == NULL && d->building == NULL);
+}
+
+/* Without samples, a note plays nothing. */
+static void test_sampler_no_samples(void) {
+  printf("test_sampler_no_samples\n");
+  enum { N = 2400 };
+  static float l[N], r[N];
+  le_sampler_free_samples(&g_smp);
+  CHECK(le_sampler_init(&g_smp, OPR_SR) == 0);
+  CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+  le_sampler_render(&g_smp, l, r, N);
+  CHECK(le_sampler_active(&g_smp) == 0);
+  CHECK(opr_peak(l, N) == 0.0f && opr_peak(r, N) == 0.0f);
+}
+
+/* At the root key, with the sample at the engine's rate, the reader steps
+ * one frame a sample: the output is the sample times the voice's gain,
+ * bit for bit, nearest or linear. An octave up reads every other frame. */
+static void test_sampler_rates(void) {
+  printf("test_sampler_rates\n");
+  enum { N = 1500 };
+  static float l[N], r[N];
+  for (int32_t mode = 0; mode < 3; ++mode) {
+    smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+    smp_set(&g_smp, LE_SMP_INTERPOLATION, (float)mode);
+    CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+    CHECK(g_smp.voices[0].inc == (int64_t)1 << 32);
+    const float g = g_smp.voices[0].gl;
+    CHECK(fabsf(g - 1.0f) < 1e-5f && g == g_smp.voices[0].gr);
+    le_sampler_render(&g_smp, l, r, N);
+    /* the cubic plays a frame ahead of the linear */
+    const int32_t ahead = mode == 2;
+    int same = 1;
+    for (int32_t i = 0; i < N; ++i) same &= l[i] == g_smp_f[i + ahead] * g && r[i] == l[i];
+    CHECK(same);
+  }
+  smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+  smp_set(&g_smp, LE_SMP_INTERPOLATION, 0.0f);
+  CHECK(le_sampler_note_on(&g_smp, 1, 72, 100, 0) == 0);
+  CHECK(g_smp.voices[0].inc == (int64_t)2 << 32);
+  const float g = g_smp.voices[0].gl;
+  le_sampler_render(&g_smp, l, r, N);
+  int every_other = 1;
+  for (int32_t i = 0; i < N; ++i) every_other &= l[i] == g_smp_f[2 * i] * g;
+  CHECK(every_other);
+}
+
+/* Linear interpolation halfway: a sample at half the engine's rate lands
+ * on every half frame. 16-bit and float samples play alike. */
+static void test_sampler_linear_and_int16(void) {
+  printf("test_sampler_linear_and_int16\n");
+  enum { N = 2000 };
+  static float l[N], r[N], l16[N], r16[N];
+  smp_reference(&g_smp, 0, (double)OPR_SR / 2.0, 1);
+  CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+  CHECK(g_smp.voices[0].inc == (int64_t)1 << 31);
+  const float g = g_smp.voices[0].gl;
+  le_sampler_render(&g_smp, l, r, N);
+  CHECK(l[0] == g_smp_f[0] * g);
+  CHECK(l[1] == fmaf(g_smp_f[0], 0.5f, g_smp_f[1] * 0.5f) * g);
+  CHECK(l[7] == fmaf(g_smp_f[3], 0.5f, g_smp_f[4] * 0.5f) * g);
+  for (int32_t mode = 1; mode < 3; ++mode) {
+    for (int k = 0; k < 2; ++k) {
+      smp_reference(&g_smp, k, (double)OPR_SR * 0.7, 2);
+      smp_set(&g_smp, LE_SMP_INTERPOLATION, (float)mode);
+      smp_set(&g_smp, LE_SMP_FILTER_ON, 1.0f);
+      smp_set(&g_smp, LE_SMP_FILTER_FREQ, 2000.0f);
+      CHECK(le_sampler_note_on(&g_smp, 1, 61, 100, 0) == 0);
+      le_sampler_render(&g_smp, k ? l16 : l, k ? r16 : r, N);
+    }
+    CHECK(memcmp(l, l16, sizeof(l)) == 0);
+    CHECK(memcmp(r, r16, sizeof(r)) == 0);
+    CHECK(memcmp(l, r, sizeof(l)) != 0);
+  }
+}
+
+/* The loop: Loop on with half the sample looped; past the loop's end the
+ * reader plays from its start, and the note sounds on. Its release then
+ * ends the voice. */
+static void test_sampler_loop_and_release(void) {
+  printf("test_sampler_loop_and_release\n");
+  enum { N = 3 * SMP_FRAMES };
+  static float l[N], r[N];
+  smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+  smp_set(&g_smp, LE_SMP_INTERPOLATION, 0.0f);
+  smp_set(&g_smp, LE_SMP_LOOP_ON, 1.0f);
+  smp_set(&g_smp, LE_SMP_LOOP_LENGTH, 0.5f);
+  CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+  /* the loop runs from frame 2000 up to frame 3999, its last */
+  const int64_t loop_start = SMP_FRAMES / 2, loop_end = SMP_FRAMES;
+  CHECK(g_smp.voices[0].loop == 1);
+  CHECK(g_smp.voices[0].wrap_at == loop_end << 32);
+  const float g = g_smp.voices[0].gl;
+  le_sampler_render(&g_smp, l, r, N);
+  CHECK(le_sampler_active(&g_smp) == 1);
+  int ok = 1;
+  for (int32_t i = 0; i < N; ++i) {
+    const int64_t at = i < loop_end ? i : loop_start + (i - loop_end) % (loop_end - loop_start);
+    ok &= l[i] == g_smp_f[at] * g;
+  }
+  CHECK(ok);
+  le_sampler_note_off(&g_smp, 1);
+  le_sampler_render(&g_smp, l, r, N);
+  CHECK(le_sampler_active(&g_smp) == 0);
+  CHECK(le_sampler_fading(&g_smp) == 0);
+  CHECK(opr_peak(l + N / 2, N / 2) == 0.0f);
+  /* without a loop the note ends with its sample, its last ms fading */
+  smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+  CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+  le_sampler_render(&g_smp, l, r, N);
+  CHECK(le_sampler_active(&g_smp) == 0);
+  CHECK(opr_peak(l + SMP_FRAMES, N - SMP_FRAMES) == 0.0f);
+  CHECK(fabsf(l[SMP_FRAMES - 3]) < 0.07f);
+}
+
+/* The voice count: NumVoices 1 (two voices) keeps two notes, the oldest
+ * stolen; Spread starts two voices a note. */
+static void test_sampler_voices(void) {
+  printf("test_sampler_voices\n");
+  enum { N = 480 };
+  static float l[N], r[N];
+  smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+  smp_set(&g_smp, LE_SMP_VOICES, 1.0f);
+  for (int32_t k = 0; k < 4; ++k) {
+    CHECK(le_sampler_note_on(&g_smp, (uint32_t)(k + 1), 60 + k, 100, 0) == 0);
+    le_sampler_render(&g_smp, l, r, N);
+  }
+  CHECK(le_sampler_active(&g_smp) == 2);
+  CHECK(g_smp.stolen == 2);
+  smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+  smp_set(&g_smp, LE_SMP_SPREAD, 50.0f);
+  CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+  le_sampler_render(&g_smp, l, r, N);
+  CHECK(le_sampler_active(&g_smp) == 2);
+  CHECK(opr_peak(l, N) > 0.0f && opr_peak(r, N) > 0.0f);
+  CHECK(memcmp(l, r, sizeof(l)) != 0);
+}
+
+/* Every parameter at both ends, on a low and a high note: finite. */
+static void test_sampler_extremes(void) {
+  printf("test_sampler_extremes\n");
+  enum { N = 2400 };
+  static float l[N], r[N];
+  static const int32_t notes[2] = {0, 127};
+  for (int32_t p = 0; p < LE_SAMPLER_PARAMS; ++p) {
+    for (int m = 0; m < 2; ++m) {
+      for (int k = 0; k < 2; ++k) {
+        smp_reference(&g_smp, k, (double)OPR_SR, 2);
+        smp_set(&g_smp, LE_SMP_FILTER_ON, 1.0f);
+        smp_set(&g_smp, LE_SMP_FILTER_ENV_ON, 1.0f);
+        smp_set(&g_smp, LE_SMP_PITCH_ENV_ON, 1.0f);
+        smp_set(&g_smp, LE_SMP_LFO_ON, 1.0f);
+        smp_set(&g_smp, LE_SMP_LOOP_ON, 1.0f);
+        smp_set(&g_smp, p, m ? 1e9f : -1e9f);
+        CHECK(le_sampler_note_on(&g_smp, 1, notes[k], 127, 0) == 0);
+        le_sampler_render(&g_smp, l, r, N);
+        int finite = 1;
+        for (int32_t i = 0; i < N; ++i) finite &= isfinite(l[i]) && isfinite(r[i]);
+        if (!finite) printf("  param %d %s note %d: not finite\n", p, m ? "max" : "min", notes[k]);
+        CHECK(finite);
+      }
+    }
+  }
+}
+
+/* An engine slot plays what the module plays offline, in any block size;
+ * the engine's sample calls check their slot. */
+static void test_engine_sampler_slot_matches_offline(void) {
+  printf("test_engine_sampler_slot_matches_offline\n");
+  enum { N = 9600 };
+  static float ref_l[N], ref_r[N], l[N], r[N];
+  smp_fixture();
+  float z[LE_SAMPLER_ZONE_SETTINGS];
+  smp_zone(z, SMP_FRAMES, 60);
+  le_sampler_free_samples(&g_smp);
+  CHECK(le_sampler_init(&g_smp, INS_SR) == 0);
+  le_sampler_set_voice_limit(&g_smp, 32);
+  CHECK(le_sampler_begin_samples(&g_smp) == 0);
+  CHECK(le_sampler_add_sample(&g_smp, z, g_smp_i, NULL, SMP_FRAMES, 2, 44100.0) == 0);
+  CHECK(le_sampler_commit_samples(&g_smp) == 0);
+  CHECK(le_sampler_note_on(&g_smp, ins_origin(1), 57, 100, 0) == 0);
+  le_sampler_render(&g_smp, ref_l, ref_r, N);
+  CHECK(opr_peak(ref_l, N) > 0.01f);
+  static const int32_t blocks[] = {48, 64, 1, 127, 512};
+  for (int b = 0; b < 5; ++b) {
+    le_engine* e = ins_engine(INS_SR);
+    drift_run(e, 640, 64, 0, NULL, NULL);
+    CHECK(le_engine_begin_instrument_samples(e, 0) == LE_OK);
+    CHECK(le_engine_add_instrument_sample(e, 0, z, g_smp_i, NULL, SMP_FRAMES, 2, 44100.0) == LE_OK);
+    CHECK(le_engine_commit_instrument_samples(e, 0) == LE_OK);
+    CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_SAMPLER, NULL) == LE_OK);
+    CHECK(le_engine_instrument_note_on(e, 0, 1, 57, 100) == LE_OK);
+    drift_run(e, N, blocks[b], 0, l, r);
+    CHECK(memcmp(ref_l, l, sizeof(l)) == 0);
+    CHECK(memcmp(ref_r, r, sizeof(r)) == 0);
+    le_snapshot snap;
+    le_engine_get_snapshot(e, &snap);
+    CHECK(snap.instrument_device[0] == LE_INST_DEVICE_SAMPLER);
+    CHECK(le_engine_begin_instrument_samples(e, LE_MAX_INSTRUMENTS) == LE_ERR_INVALID);
+    CHECK(le_engine_add_instrument_sample(e, -1, z, g_smp_i, NULL, SMP_FRAMES, 1, 44100.0) ==
+          LE_ERR_INVALID);
+    CHECK(le_engine_add_instrument_sample(e, 0, z, g_smp_i, NULL, SMP_FRAMES, 1, 44100.0) ==
+          LE_ERR_INVALID);
+    CHECK(le_engine_commit_instrument_samples(e, 0) == LE_ERR_INVALID);
+    CHECK(le_engine_commit_instrument_samples(NULL, 0) == LE_ERR_INVALID);
+    /* a set committed and never taken is freed with the engine */
+    CHECK(le_engine_begin_instrument_samples(e, 1) == LE_OK);
+    CHECK(le_engine_add_instrument_sample(e, 1, z, NULL, g_smp_f, SMP_FRAMES, 1, 44100.0) == LE_OK);
+    CHECK(le_engine_commit_instrument_samples(e, 1) == LE_OK);
+    CHECK(le_engine_begin_instrument_samples(e, 2) == LE_OK);
+    le_engine_destroy(e);
+  }
+  le_sampler_free_samples(&g_smp);
+}
+
+static void run_sampler_tests(void) {
+  test_sampler_handover();
+  test_sampler_no_samples();
+  test_sampler_rates();
+  test_sampler_linear_and_int16();
+  test_sampler_loop_and_release();
+  test_sampler_voices();
+  test_sampler_extremes();
+  test_engine_sampler_slot_matches_offline();
+}

@@ -699,7 +699,8 @@ int main(int argc, char** argv) {
   printf("## idle device slots (one render per period, no voice sounding; informational)\n\n");
   print_tail_header();
   static const char* dev_names[LE_INST_DEVICE_COUNT] = {"Drift", "Operator", "Meld", "Analog",
-                                                        "Electric", "Tension", "Collision", "Wavetable"};
+                                                        "Electric", "Tension", "Collision", "Wavetable",
+                                                        "Sampler"};
   for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
     for (int played = 0; played < 2; ++played) {
       char label[64];

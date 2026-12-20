@@ -5392,6 +5392,7 @@ LE_EXPORT int32_t le_engine_instrument_sustain(le_engine* engine, int32_t slot,
 #define LE_INST_DEVICE_TENSION 6
 #define LE_INST_DEVICE_COLLISION 7
 #define LE_INST_DEVICE_WAVETABLE 8
+#define LE_INST_DEVICE_SAMPLER 9
 
 typedef enum le_drift_param {
   LE_DRIFT_OSC1_TYPE = 0,      /* 0..6: Sine, Triangle, Shark Tooth, Saturated,
@@ -6242,6 +6243,145 @@ typedef enum le_wavetable_param {
  * `target` (0..51, the order Live's presets list them in). */
 #define LE_WT_MOD_INDEX(target, source) (LE_WT_MOD + (target) * LE_WT_MOD_SOURCES + (source))
 
+/* The sample player (SEG-109): Simpler's Classic and One-Shot modes, also
+ * playing Sampler's zones, unwarped. Its samples (zones) are set apart
+ * (le_engine_begin_instrument_samples). Values are in the units Live's
+ * presets store: times in ms, levels linear, the volume in dB, frequencies
+ * in Hz, switches 0/1 and choices as their stored index. */
+
+/* An envelope's fields, from LE_SMP_PITCH_ENV, LE_SMP_FILTER_ENV or
+ * LE_SMP_AMP_ENV. The levels are -1..1 for the pitch envelope, 0..1 for the
+ * filter's and 0.000316..1 for the amp's. */
+enum {
+  LE_SMP_ENV_ATTACK_TIME = 0, /* ms, 0.1..20000 */
+  LE_SMP_ENV_ATTACK_LEVEL,
+  LE_SMP_ENV_ATTACK_SLOPE,    /* -1..1 */
+  LE_SMP_ENV_DECAY_TIME,      /* ms, 1..60000 */
+  LE_SMP_ENV_DECAY_LEVEL,
+  LE_SMP_ENV_DECAY_SLOPE,     /* -1..1 */
+  LE_SMP_ENV_SUSTAIN_LEVEL,
+  LE_SMP_ENV_RELEASE_TIME,    /* ms, 1..60000 */
+  LE_SMP_ENV_RELEASE_LEVEL,
+  LE_SMP_ENV_RELEASE_SLOPE,   /* -1..1 */
+  LE_SMP_ENV_LOOP_MODE,       /* 0 None, 1 Loop, 2 Beat, 3 Sync, 4 Trigger */
+  LE_SMP_ENV_LOOP_TIME,       /* ms, 0.2..20000 */
+  LE_SMP_ENV_REPEAT_TIME,     /* 0..14 */
+  LE_SMP_ENV_TIME_VEL,        /* %, -100..100 */
+  LE_SMP_ENV_FIELDS
+};
+
+typedef enum le_sampler_param {
+  LE_SMP_START = 0,          /* 0..1 of the zone */
+  LE_SMP_LENGTH,             /* 0..1 */
+  LE_SMP_LOOP_ON,            /* 0/1 */
+  LE_SMP_LOOP_LENGTH,        /* 0..1 */
+  LE_SMP_LOOP_FADE,          /* 0..1 */
+  LE_SMP_REVERSE,            /* 0/1 */
+  LE_SMP_SNAP,               /* 0/1 */
+  LE_SMP_INTERPOLATION,      /* 0 none, 1 linear, 2 cubic, 3 */
+  LE_SMP_CONST_POWER_FADE,   /* 0/1: the loop's crossfade */
+  LE_SMP_TRANSPOSE,          /* semitones, -48..48 */
+  LE_SMP_FINE,               /* cents, -50..50 */
+  LE_SMP_PITCH_LFO,          /* 0..1 */
+  LE_SMP_PITCH_ENV_ON,       /* 0/1 */
+  LE_SMP_PITCH_ENV,          /* LE_SMP_ENV_FIELDS fields */
+  LE_SMP_PITCH_ENV_AMOUNT = LE_SMP_PITCH_ENV + LE_SMP_ENV_FIELDS, /* semitones, -48..48 */
+  LE_SMP_FILTER_ON,          /* 0/1 */
+  LE_SMP_FILTER_TYPE,        /* 0 Lowpass, 1 Highpass, 2 Bandpass, 3 Notch, 4 Morph */
+  LE_SMP_FILTER_CIRCUIT_LPHP, /* 0 Clean, 1 OSR, 2 MS2, 3 SMP, 4 PRD */
+  LE_SMP_FILTER_CIRCUIT_BPNOMO, /* 0 Clean, 1 OSR */
+  LE_SMP_FILTER_SLOPE,       /* 0: 12 dB, 1: 24 dB */
+  LE_SMP_FILTER_FREQ,        /* Hz, 30..22000 */
+  LE_SMP_FILTER_RES,         /* 0..1.25 */
+  LE_SMP_FILTER_MORPH,       /* 0..1 */
+  LE_SMP_FILTER_DRIVE,       /* dB, 0..24 */
+  LE_SMP_FILTER_ENV_ON,      /* 0/1 */
+  LE_SMP_FILTER_ENV,         /* LE_SMP_ENV_FIELDS fields */
+  LE_SMP_FILTER_ENV_AMOUNT = LE_SMP_FILTER_ENV + LE_SMP_ENV_FIELDS, /* semitones, -72..72 */
+  LE_SMP_FILTER_KEY,         /* 0..1 */
+  LE_SMP_FILTER_VEL,         /* 0..1 */
+  LE_SMP_FILTER_LFO,         /* semitones, 0..24 */
+  LE_SMP_VOLUME,             /* dB, -36..36 */
+  LE_SMP_VOLUME_VEL,         /* 0..1 */
+  LE_SMP_VOLUME_KEY,         /* -1..1 */
+  LE_SMP_VOLUME_LFO,         /* 0..1 */
+  LE_SMP_PAN,                /* -1..1 */
+  LE_SMP_PAN_KEY,            /* -1..1 */
+  LE_SMP_PAN_RANDOM,         /* 0..1 */
+  LE_SMP_PAN_LFO,            /* 0..1 */
+  LE_SMP_AMP_ENV,            /* LE_SMP_ENV_FIELDS fields */
+  LE_SMP_ONE_SHOT_FADE_IN = LE_SMP_AMP_ENV + LE_SMP_ENV_FIELDS, /* ms, 0..2000 */
+  LE_SMP_ONE_SHOT_SUSTAIN_MODE, /* 0 Trigger, 1 Gate */
+  LE_SMP_ONE_SHOT_FADE_OUT,  /* ms, 0..2000 */
+  LE_SMP_LFO_ON,             /* 0/1 */
+  LE_SMP_LFO_TYPE,           /* 0 Sine, 1 Square, 2 Triangle, 3 Saw Up, 4 Saw Down, 5 S&H */
+  LE_SMP_LFO_RATE,           /* Hz, 0.01..30 */
+  LE_SMP_LFO_RATE_TYPE,      /* 0 Hz, 1 tempo */
+  LE_SMP_LFO_BEAT_RATE,      /* 0..21 */
+  LE_SMP_LFO_STEREO_MODE,    /* 0 Phase, 1 Spin */
+  LE_SMP_LFO_SPIN,           /* 0..0.5 */
+  LE_SMP_LFO_PHASE,          /* degrees, 0..360 */
+  LE_SMP_LFO_OFFSET,         /* degrees, 0..360 */
+  LE_SMP_LFO_RATE_KEY,       /* 0..1 */
+  LE_SMP_LFO_SMOOTH,         /* 0..1 */
+  LE_SMP_LFO_ATTACK,         /* ms, 0.1..20000 */
+  LE_SMP_LFO_RETRIGGER,      /* 0/1 */
+  LE_SMP_LFO_WIDTH,          /* 0..1 */
+  LE_SMP_VOICES,             /* 0..13 */
+  LE_SMP_RETRIGGER,          /* 0/1 */
+  LE_SMP_RESOLUTION,         /* 0..7: the modulation's step */
+  LE_SMP_SPREAD,             /* %, 0..100 */
+  LE_SMP_ZONE_SHIFT,         /* semitones, -48..48 */
+  LE_SMP_GLIDE_MODE,         /* 0 Off, 1 Glide, 2 Portamento */
+  LE_SMP_GLIDE_TIME,         /* ms, 0.1..10000 */
+  LE_SMP_BEND_RANGE,         /* semitones, 0..48 */
+  LE_SMP_ENV_TIME,           /* %, -100..100 */
+  LE_SMP_ENV_TIME_KEY,       /* %, -100..100 */
+  LE_SMP_ENV_TIME_ATTACK,    /* 0/1 */
+  LE_SMP_PLAYBACK_MODE,      /* 0 Classic, 1 One-Shot, 2 Slicing (plays as Classic) */
+  LE_SAMPLER_PARAMS
+} le_sampler_param;
+
+/* A zone's settings (le_engine_add_instrument_sample), in this order. Keys
+ * and velocities are MIDI numbers, positions are sample frames. */
+typedef enum le_sampler_zone_setting {
+  LE_SMP_ZONE_KEY_MIN = 0,
+  LE_SMP_ZONE_KEY_MAX,
+  LE_SMP_ZONE_KEY_FADE_MIN,
+  LE_SMP_ZONE_KEY_FADE_MAX,
+  LE_SMP_ZONE_VEL_MIN,
+  LE_SMP_ZONE_VEL_MAX,
+  LE_SMP_ZONE_VEL_FADE_MIN,
+  LE_SMP_ZONE_VEL_FADE_MAX,
+  LE_SMP_ZONE_SEL_MIN,
+  LE_SMP_ZONE_SEL_MAX,
+  LE_SMP_ZONE_SEL_FADE_MIN,
+  LE_SMP_ZONE_SEL_FADE_MAX,
+  LE_SMP_ZONE_ROOT_KEY,
+  LE_SMP_ZONE_DETUNE,        /* cents */
+  LE_SMP_ZONE_TUNE_SCALE,    /* %, 100: a semitone a key */
+  LE_SMP_ZONE_PAN,           /* -1..1 */
+  LE_SMP_ZONE_VOLUME,        /* linear */
+  LE_SMP_ZONE_START,
+  LE_SMP_ZONE_END,           /* the last frame played */
+  LE_SMP_ZONE_SUSTAIN_START,
+  LE_SMP_ZONE_SUSTAIN_END,
+  LE_SMP_ZONE_SUSTAIN_MODE,  /* 0 off, 1 forward, 2 back and forth */
+  LE_SMP_ZONE_SUSTAIN_FADE,  /* frames */
+  LE_SMP_ZONE_SUSTAIN_DETUNE, /* cents */
+  LE_SMP_ZONE_RELEASE_START,
+  LE_SMP_ZONE_RELEASE_END,
+  LE_SMP_ZONE_RELEASE_MODE,
+  LE_SMP_ZONE_RELEASE_FADE,
+  LE_SMP_ZONE_RELEASE_DETUNE,
+  LE_SAMPLER_ZONE_SETTINGS
+} le_sampler_zone_setting;
+
+/* The most zones one sample set holds. */
+#define LE_SAMPLER_ZONES_MAX 128
+/* The most frames one zone's sample holds (about 50 minutes at 44.1 kHz). */
+#define LE_SAMPLER_FRAMES_MAX (1 << 27)
+
 /* The most parameters any device takes. */
 #define LE_INST_DEVICE_MAX_PARAMS LE_MELD_PARAMS
 
@@ -6254,10 +6394,11 @@ LE_EXPORT int32_t le_inst_device_defaults(int32_t device, float* out,
                                           int32_t count);
 
 /* Gives `slot` device `device` (LE_INST_DEVICE_DRIFT, _OPERATOR, _MELD,
- * _ANALOG, _ELECTRIC, _TENSION, _COLLISION or _WAVETABLE) with `values` (the
- * device's parameter count of them, in its le_<device>_param order:
+ * _ANALOG, _ELECTRIC, _TENSION, _COLLISION, _WAVETABLE or _SAMPLER) with `values`
+ * (the device's parameter count of them, in its le_<device>_param order:
  * LE_DRIFT_PARAMS, LE_OPERATOR_PARAMS, LE_MELD_PARAMS, LE_ANALOG_PARAMS,
- * LE_ELECTRIC_PARAMS, LE_TENSION_PARAMS, LE_COLLISION_PARAMS or LE_WT_PARAMS; NULL: the
+ * LE_ELECTRIC_PARAMS, LE_TENSION_PARAMS, LE_COLLISION_PARAMS, LE_WT_PARAMS or
+ * LE_SAMPLER_PARAMS; NULL: the
  * device's defaults; each clamped to its range). Ends a patch or device the slot
  * played (its voices fade). Returns LE_OK, LE_ERR_INVALID (a bad slot,
  * device or NaN value), LE_ERR_CAPACITY (the note-on ring is full: nothing
@@ -6295,6 +6436,31 @@ LE_EXPORT int32_t le_engine_set_instrument_device_params(le_engine* engine,
 LE_EXPORT int32_t le_engine_set_instrument_wavetable(le_engine* engine, int32_t slot,
                                                      int32_t osc, const float* samples,
                                                      int32_t frames);
+
+/* The sample player's samples for slot `slot`, handed over in three calls,
+ * all off the audio thread and from one thread at a time:
+ * le_engine_begin_instrument_samples starts a new set (dropping a set begun
+ * and not committed), le_engine_add_instrument_sample copies one zone into
+ * it, and le_engine_commit_instrument_samples hands it to the audio thread,
+ * which takes it at the slot's next block (the voices of the set it played
+ * fade). A committed set with no zones plays silence, as does a slot that
+ * was never given one. The slot keeps its set until another is committed,
+ * whatever device it plays meanwhile; a set the audio thread let go is
+ * freed by the next of these calls on this slot (or le_engine_destroy).
+ *
+ * `zone` holds the LE_SAMPLER_ZONE_SETTINGS settings in le_sampler_zone_setting
+ * order. The sample is `frames` frames of `channels` (1 or 2) interleaved
+ * channels at `sample_rate` Hz, as 16-bit integers (`int16`) or floats
+ * (`float32`): exactly one of the two. 16-bit samples stay 16-bit.
+ * Each returns LE_OK, or LE_ERR_INVALID (a bad slot or argument, a NaN
+ * setting, no set begun, or a set that already holds LE_SAMPLER_ZONES_MAX
+ * zones) or LE_ERR_CAPACITY (out of memory: the zone is not added). */
+LE_EXPORT int32_t le_engine_begin_instrument_samples(le_engine* engine, int32_t slot);
+LE_EXPORT int32_t le_engine_add_instrument_sample(le_engine* engine, int32_t slot,
+                                                  const float* zone, const int16_t* int16,
+                                                  const float* float32, int32_t frames,
+                                                  int32_t channels, double sample_rate);
+LE_EXPORT int32_t le_engine_commit_instrument_samples(le_engine* engine, int32_t slot);
 
 /* ---- Instrument MIDI routes (#1197 Part 2c) ---------------------------------
  * Which MIDI each instrument plays, from the ports of the shared input sink
