@@ -457,7 +457,9 @@ static float synced_hz(int32_t idx, float bpm) {
                                     0.75,   1.0,      1.25,  4.0 / 3, 1.5,  2.0,      3.0, 4.0,
                                     6.0,    8.0,      12.0,  16.0,    24.0, 32.0};
   idx = idx < 0 ? 0 : idx > 21 ? 21 : idx;
-  return (float)((double)bpm / (60.0 * kBeats[idx]));
+  /* beats per second, in float, over the beats a cycle lasts; the phase
+   * stays the voice's own and does not follow the song's position */
+  return (float)((double)(bpm / 60.0f) / kBeats[idx]);
 }
 
 /* ---- the LFOs and the modulation connections ----
@@ -579,8 +581,8 @@ static void lfo_start(le_sampler* d, int32_t base, le_smp_lfo* l, int32_t key, d
   const double offset = (double)vf(d, base + LFO_OFFSET) / 360.0;
   const double phase =
       vi(d, base + LFO_STEREO_MODE) == 0 ? (double)vf(d, base + LFO_PHASE) / 360.0 : 0.0;
-  /* TODO: a free-running LFO's phase follows the device's clock at the
-   * unscaled rate. */
+  /* a free-running LFO keeps the phase it would have reached had it run
+   * since the device started, at its unscaled rate */
   const double origin = vi(d, base + LFO_RETRIGGER) ? 0.0 : free_phase;
   l->phase[0] = fmod(origin + offset, 1.0) * 512.0;
   l->phase[1] = fmod(origin + offset + phase, 1.0) * 512.0;
