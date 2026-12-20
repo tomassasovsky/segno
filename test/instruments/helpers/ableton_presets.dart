@@ -211,13 +211,19 @@ List<FixturePreset> penLibrary({int morePlucks = 0}) => [
     'Operator',
     'StringStudio',
     'InstrumentVector',
-    'InstrumentImpulse',
   ])
     FixturePreset(
       '${abletonDeviceName(device)} One',
       device: device,
       folder: '',
     ),
+  // A rack, under a device this build does not play.
+  const FixturePreset(
+    'Kit One',
+    device: 'InstrumentGroupDevice',
+    folder: '',
+    rack: true,
+  ),
 ];
 
 /// A sound of [device] for its editor's screens: every switch on, every

@@ -49,6 +49,7 @@ final Map<String, Set<String>> _devices = {
       'Globals/ModulationResolution',
       'Globals/EnvScale/EnvTimeIncludeAttack',
     },
+  'InstrumentImpulse': {},
   'InstrumentMeld': {
     'MeldVoice_EngineA_Oscillator_UseScale',
     'MeldVoice_EngineB_Oscillator_UseScale',
@@ -58,12 +59,16 @@ final Map<String, Set<String>> _devices = {
   },
 };
 
-/// [tab]'s rows, and those of its matrix on every page.
+/// [tab]'s rows, those of its matrix on every page, and those of every
+/// slot.
 List<EditorRow> _rowsOf(EditorTab tab) => [
   ...tab.rows,
   if (tab.matrix case final matrix?)
     for (final page in matrix.pages)
       for (final source in matrix.sources) ...matrix.rowsOf(page, source),
+  if (tab.slots case final slots?)
+    for (var slot = 0; slot < slots.keys.length; slot++)
+      ...slots.rowsOf(slot),
 ];
 
 void main() {

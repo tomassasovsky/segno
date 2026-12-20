@@ -267,6 +267,10 @@ enum EditorTabPanel {
   /// Operator's drawn wave: its harmonics as bars, over the row of the
   /// oscillator shown.
   drawnWave,
+
+  /// A device's sample slots ([EditorTab.slots]): a button for each slot,
+  /// and the rows of the one picked.
+  slots,
 }
 
 /// One tab: its name key ([AppLocalizations.deviceEditorTab]) and its rows.
@@ -278,17 +282,29 @@ class EditorTab {
     this.panel = EditorTabPanel.rows,
     this.bars = const [],
     this.matrix,
-  });
+  }) : slots = null;
 
   /// A modulation tab's matrix.
   const new modulation(EditorMatrix this.matrix)
     : name = 'modulation',
       rows = const [],
       panel = EditorTabPanel.modulation,
-      bars = const [];
+      bars = const [],
+      slots = null;
+
+  /// A tab of sample slots, one shown at a time.
+  const new slots(EditorSlots this.slots)
+    : name = 'slots',
+      rows = const [],
+      panel = EditorTabPanel.slots,
+      bars = const [],
+      matrix = null;
 
   /// The matrix a modulation tab shows; null for another tab.
   final EditorMatrix? matrix;
+
+  /// The slots a slots tab shows; null for another tab.
+  final EditorSlots? slots;
 
   /// The name key.
   final String name;
@@ -377,6 +393,27 @@ class EditorMatrix {
   ];
 }
 
+/// A device's sample slots as a slots tab shows them: a button for each,
+/// and below them the rows of the one picked. Every slot has the same
+/// settings, each named for its slot.
+class EditorSlots {
+  /// Creates an [EditorSlots].
+  new({required this.keys, required this.rowsOf});
+
+  /// The key that plays each slot, one for each slot.
+  final List<int> keys;
+
+  /// The rows of slot `slot` (0 to one less than the slots).
+  final List<EditorRow> Function(int slot) rowsOf;
+
+  /// Every control of [rowsOf].
+  late final Map<String, EditorControl> controls = {
+    for (var slot = 0; slot < keys.length; slot++)
+      for (final row in rowsOf(slot))
+        for (final control in row.shown(all: true)) control.parameter: control,
+  };
+}
+
 /// Where the device editor puts each of one device's settings.
 class DeviceEditorLayout {
   /// Creates a [DeviceEditorLayout].
@@ -392,6 +429,7 @@ class DeviceEditorLayout {
         for (final control in row.shown(all: true)) control.parameter: control,
       for (final bar in tab.bars) bar.parameter: bar,
       ...?tab.matrix?.controls,
+      ...?tab.slots?.controls,
     },
   };
 

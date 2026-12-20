@@ -326,6 +326,7 @@ void main() {
       'simpler',
       ['sample', 'volume', 'filter', 'pitch', 'lfo', 'voice'],
     ),
+    ('InstrumentImpulse', 'impulse', ['slots', 'global']),
   ]) {
     for (final tab in tabs) {
       testWidgets('7 $name editor, $tab', (tester) async {
@@ -434,6 +435,7 @@ void main() {
       'meld_modulation_none',
       ['editor_tab_modulation', 'editor_mod_page_engineB'],
     ),
+    ('InstrumentImpulse', 'impulse_slot_8', ['editor_slot_7']),
   ]) {
     testWidgets('9 $shot', (tester) async {
       await tester.runAsync(() async {
