@@ -1155,9 +1155,18 @@ static void test_engine_drift_budget_unison_counts_what_it_faded(void) {
 /* The sample player plays only the samples it is given: a slot's sampler
  * gets a second of a 220 Hz sine over every key. Other devices need none. */
 static void ins_device_samples(le_engine* e, int32_t slot, int32_t id) {
-  if (id != LE_INST_DEVICE_SAMPLER) return;
+  if (id != LE_INST_DEVICE_SAMPLER && id != LE_INST_DEVICE_IMPULSE) return;
   static float wave[INS_SR];
   for (int32_t i = 0; i < INS_SR; ++i) wave[i] = 0.5f * sinf(6.2831853f * 220.0f * (float)i / INS_SR);
+  if (id == LE_INST_DEVICE_IMPULSE) {
+    /* the drum sampler's first pad, played by key 60 */
+    const double pad[LE_IMPULSE_ZONE_SETTINGS] = {0.0, 0.0, (double)(INS_SR - 1)};
+    CHECK(le_engine_begin_impulse_samples(e, slot) == LE_OK);
+    CHECK(le_engine_add_impulse_sample(e, slot, pad, NULL, wave, INS_SR, 1, INS_SR, NULL, 0) ==
+          LE_OK);
+    CHECK(le_engine_commit_impulse_samples(e, slot) == LE_OK);
+    return;
+  }
   float z[LE_SAMPLER_ZONE_SETTINGS] = {0};
   z[LE_SMP_ZONE_KEY_MAX] = z[LE_SMP_ZONE_KEY_FADE_MAX] = 127.0f;
   z[LE_SMP_ZONE_VEL_MIN] = z[LE_SMP_ZONE_VEL_FADE_MIN] = 1.0f;
@@ -1171,6 +1180,9 @@ static void ins_device_samples(le_engine* e, int32_t slot, int32_t id) {
   CHECK(le_engine_add_instrument_sample(e, slot, z, NULL, wave, INS_SR, 1, INS_SR) == LE_OK);
   CHECK(le_engine_commit_instrument_samples(e, slot) == LE_OK);
 }
+
+/* A key every device plays: the drum sampler plays only its pads' keys. */
+static int32_t ins_device_key(int32_t id) { return id == LE_INST_DEVICE_IMPULSE ? 60 : 57; }
 
 /* Every device under the budget, the review's case: with the limit filled
  * by pad voices, the device's new note sounds and the oldest pad voices
@@ -1334,7 +1346,7 @@ static void test_engine_drift_refusals(void) {
   CHECK(le_engine_set_instrument_device(e, LE_MAX_INSTRUMENTS, LE_INST_DEVICE_DRIFT, NULL) ==
         LE_ERR_INVALID);
   CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_NONE, NULL) == LE_ERR_INVALID);
-  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_SAMPLER + 1, NULL) == LE_ERR_INVALID);
+  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_IMPULSE + 1, NULL) == LE_ERR_INVALID);
   float values[LE_DRIFT_PARAMS];
   for (int p = 0; p < LE_DRIFT_PARAMS; ++p) values[p] = le_drift_default(p);
   values[LE_DRIFT_GLIDE] = NAN;
@@ -1461,7 +1473,7 @@ static void test_engine_devices_configure_reinitialises_used(void) {
     CHECK(le_engine_set_voice_limit(e, 8) == LE_OK); /* every instance's */
     CHECK(le_engine_set_instrument_device(e, 2, dv->id, NULL) == LE_OK);
     ins_device_samples(e, 2, dv->id);
-    CHECK(le_engine_instrument_note_on(e, 2, 1, 57, 100) == LE_OK);
+    CHECK(le_engine_instrument_note_on(e, 2, 1, ins_device_key(dv->id), 100) == LE_OK);
     CHECK(le_engine_instrument_sustain(e, 2, 2, 1) == LE_OK);
     drift_run(e, N, 64, 2, l, r);
     CHECK(drift_peak(l, N) > 0.0f);
@@ -1494,7 +1506,7 @@ static void test_engine_devices_configure_reinitialises_used(void) {
     /* the slot plays again after it */
     CHECK(le_engine_set_instrument_device(e, 2, dv->id, NULL) == LE_OK);
     ins_device_samples(e, 2, dv->id);
-    CHECK(le_engine_instrument_note_on(e, 2, 1, 57, 100) == LE_OK);
+    CHECK(le_engine_instrument_note_on(e, 2, 1, ins_device_key(dv->id), 100) == LE_OK);
     drift_run(e, N, 64, 2, l, r);
     CHECK(drift_peak(l, N) > 0.0f);
     /* a rate change re-initialises every instance at the new rate */

@@ -5393,6 +5393,7 @@ LE_EXPORT int32_t le_engine_instrument_sustain(le_engine* engine, int32_t slot,
 #define LE_INST_DEVICE_COLLISION 7
 #define LE_INST_DEVICE_WAVETABLE 8
 #define LE_INST_DEVICE_SAMPLER 9
+#define LE_INST_DEVICE_IMPULSE 10
 
 typedef enum le_drift_param {
   LE_DRIFT_OSC1_TYPE = 0,      /* 0..6: Sine, Triangle, Shark Tooth, Saturated,
@@ -6382,6 +6383,65 @@ typedef enum le_sampler_zone_setting {
 /* The most frames one zone's sample holds (about 50 minutes at 44.1 kHz). */
 #define LE_SAMPLER_FRAMES_MAX (1 << 27)
 
+/* The drum sampler (SEG-109): Impulse's eight sample pads. The device's
+ * four settings come first, then each pad's LE_IMP_PAD_FIELDS settings, pad
+ * after pad (LE_IMP_PAD_INDEX). Its samples are set apart
+ * (le_engine_begin_impulse_samples). Values are in the units Live's presets
+ * store: dB, semitones, ms, Hz, -1..1 and 0..1 amounts, switches 0/1. */
+typedef enum le_impulse_param {
+  LE_IMP_GLOBAL_VOLUME = 0, /* dB, -36..36 */
+  LE_IMP_GLOBAL_TIME,       /* -1..1: decays x 2^time, added to every stretch */
+  LE_IMP_GLOBAL_PITCH,      /* semitones, -48..48 */
+  LE_IMP_LINK_7_8,          /* 0/1: pads 7 and 8 choke each other */
+  LE_IMP_PADS_BASE,
+  LE_IMPULSE_PARAMS = LE_IMP_PADS_BASE + 8 * 25
+} le_impulse_param;
+
+/* A pad's settings, from LE_IMP_PAD_INDEX(pad, 0). */
+enum {
+  LE_IMP_START = 0,     /* ms, 0..100 */
+  LE_IMP_SOFT,          /* 0/1: a 20 ms fade-in */
+  LE_IMP_TUNE,          /* semitones, -48..48 */
+  LE_IMP_TUNE_VEL,      /* 0..1 */
+  LE_IMP_TUNE_RANDOM,   /* 0..1 */
+  LE_IMP_STRETCH_MODE,  /* 0 Mode A (slices), 1 Mode B (grains) */
+  LE_IMP_STRETCH,       /* -1..1 */
+  LE_IMP_STRETCH_VEL,   /* -1..1 */
+  LE_IMP_SAT_ON,        /* 0/1 */
+  LE_IMP_DRIVE,         /* dB, 0..36 */
+  LE_IMP_FILTER_ON,     /* 0/1 */
+  LE_IMP_FILTER_TYPE,   /* 0 LP 12, 1 LP 24, 2 BP 6, 3 BP 12, 4 HP 12, 5 HP 24, 6 Notch */
+  LE_IMP_FILTER_FREQ,   /* Hz, 30..18500 */
+  LE_IMP_FILTER_RES,    /* 0.3..10 */
+  LE_IMP_FILTER_VEL,    /* 0..1 */
+  LE_IMP_FILTER_RANDOM, /* 0..1 */
+  LE_IMP_DECAY_MODE,    /* 0 Trigger, 1 Gate */
+  LE_IMP_DECAY,         /* ms, 5..10000 */
+  LE_IMP_PAN,           /* -1..1 */
+  LE_IMP_PAN_VEL,       /* 0..1 */
+  LE_IMP_PAN_RANDOM,    /* 0..1 */
+  LE_IMP_VOLUME,        /* dB, -36..36 */
+  LE_IMP_VOLUME_VEL,    /* 0..1 */
+  LE_IMP_SOLO,          /* 0/1 */
+  LE_IMP_MUTE,          /* 0/1 */
+  LE_IMP_PAD_FIELDS
+};
+
+/* Setting `field` of pad `pad` (0..7). */
+#define LE_IMP_PAD_INDEX(pad, field) (LE_IMP_PADS_BASE + (pad) * LE_IMP_PAD_FIELDS + (field))
+
+/* A pad sample's settings (le_engine_add_impulse_sample), in this order:
+ * the pad (0..7), and the frames it plays from and to. */
+typedef enum le_impulse_zone_setting {
+  LE_IMP_ZONE_PAD = 0,
+  LE_IMP_ZONE_START,
+  LE_IMP_ZONE_END,
+  LE_IMPULSE_ZONE_SETTINGS
+} le_impulse_zone_setting;
+
+/* The most markers one pad sample takes. */
+#define LE_IMPULSE_MARKERS_MAX (1 << 20)
+
 /* The most parameters any device takes. */
 #define LE_INST_DEVICE_MAX_PARAMS LE_MELD_PARAMS
 
@@ -6394,11 +6454,12 @@ LE_EXPORT int32_t le_inst_device_defaults(int32_t device, float* out,
                                           int32_t count);
 
 /* Gives `slot` device `device` (LE_INST_DEVICE_DRIFT, _OPERATOR, _MELD,
- * _ANALOG, _ELECTRIC, _TENSION, _COLLISION, _WAVETABLE or _SAMPLER) with `values`
+ * _ANALOG, _ELECTRIC, _TENSION, _COLLISION, _WAVETABLE, _SAMPLER or _IMPULSE) with
+ * `values`
  * (the device's parameter count of them, in its le_<device>_param order:
  * LE_DRIFT_PARAMS, LE_OPERATOR_PARAMS, LE_MELD_PARAMS, LE_ANALOG_PARAMS,
  * LE_ELECTRIC_PARAMS, LE_TENSION_PARAMS, LE_COLLISION_PARAMS, LE_WT_PARAMS or
- * LE_SAMPLER_PARAMS; NULL: the
+ * LE_SAMPLER_PARAMS or LE_IMPULSE_PARAMS; NULL: the
  * device's defaults; each clamped to its range). Ends a patch or device the slot
  * played (its voices fade). Returns LE_OK, LE_ERR_INVALID (a bad slot,
  * device or NaN value), LE_ERR_CAPACITY (the note-on ring is full: nothing
@@ -6461,6 +6522,26 @@ LE_EXPORT int32_t le_engine_add_instrument_sample(le_engine* engine, int32_t slo
                                                   const float* float32, int32_t frames,
                                                   int32_t channels, double sample_rate);
 LE_EXPORT int32_t le_engine_commit_instrument_samples(le_engine* engine, int32_t slot);
+
+/* The drum sampler's samples for slot `slot`, handed over as the sample
+ * player's are (le_engine_begin_instrument_samples): begin, one add for
+ * each pad that has a sample, commit. A pad given no sample is silent.
+ * `zone` holds the LE_IMPULSE_ZONE_SETTINGS settings in
+ * le_impulse_zone_setting order; a pad given two samples plays the last.
+ * `markers` are `marker_count` frames (at most LE_IMPULSE_MARKERS_MAX, in
+ * order, none negative) where the sample's slices start, the last one its
+ * end, as Mode A plays them; none (0, and NULL) plays slices of 22.5 ms.
+ * Each returns LE_OK, LE_ERR_INVALID (a bad slot or argument, a NaN
+ * setting, no set begun) or LE_ERR_CAPACITY (out of memory: the sample is
+ * not added). */
+LE_EXPORT int32_t le_engine_begin_impulse_samples(le_engine* engine, int32_t slot);
+LE_EXPORT int32_t le_engine_add_impulse_sample(le_engine* engine, int32_t slot,
+                                               const double* zone, const int16_t* int16,
+                                               const float* float32, int32_t frames,
+                                               int32_t channels, int32_t sample_rate,
+                                               const int32_t* markers,
+                                               int32_t marker_count);
+LE_EXPORT int32_t le_engine_commit_impulse_samples(le_engine* engine, int32_t slot);
 
 /* ---- Instrument MIDI routes (#1197 Part 2c) ---------------------------------
  * Which MIDI each instrument plays, from the ports of the shared input sink

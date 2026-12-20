@@ -11,6 +11,7 @@
 #include "electric_voice.h"
 #include "meld_voice.h"
 #include "operator_voice.h"
+#include "impulse_voice.h"
 #include "sampler_voice.h"
 #include "tension_voice.h"
 #include "wavetable_voice.h"
@@ -91,6 +92,7 @@ LE_DEVICE_FUNCTIONS(le_tension, le_tension)
 LE_DEVICE_FUNCTIONS(le_collision, le_collision)
 LE_DEVICE_FUNCTIONS(le_wavetable, le_wavetable)
 LE_DEVICE_FUNCTIONS(le_sampler, le_sampler)
+LE_DEVICE_FUNCTIONS(le_impulse, le_impulse)
 
 const le_inst_device le_inst_devices[LE_INST_DEVICE_COUNT] = {
     LE_DEVICE_ENTRY(LE_INST_DEVICE_DRIFT, le_drift, le_drift, LE_DRIFT_PARAMS),
@@ -103,6 +105,7 @@ const le_inst_device le_inst_devices[LE_INST_DEVICE_COUNT] = {
     LE_DEVICE_ENTRY(LE_INST_DEVICE_COLLISION, le_collision, le_collision, LE_COLLISION_PARAMS),
     LE_DEVICE_ENTRY(LE_INST_DEVICE_WAVETABLE, le_wavetable, le_wavetable, LE_WT_PARAMS),
     LE_DEVICE_ENTRY(LE_INST_DEVICE_SAMPLER, le_sampler, le_sampler, LE_SAMPLER_PARAMS),
+    LE_DEVICE_ENTRY(LE_INST_DEVICE_IMPULSE, le_impulse, le_impulse, LE_IMPULSE_PARAMS),
 };
 
 _Static_assert((int)LE_DRIFT_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
@@ -113,9 +116,10 @@ _Static_assert((int)LE_DRIFT_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
                    (int)LE_TENSION_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
                    (int)LE_COLLISION_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
                    (int)LE_WT_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
-                   (int)LE_SAMPLER_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS,
+                   (int)LE_SAMPLER_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
+                   (int)LE_IMPULSE_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS,
                "LE_INST_DEVICE_MAX_PARAMS holds every device's parameters");
-_Static_assert(LE_INST_DEVICE_SAMPLER - LE_INST_DEVICE_DRIFT + 1 == LE_INST_DEVICE_COUNT,
+_Static_assert(LE_INST_DEVICE_IMPULSE - LE_INST_DEVICE_DRIFT + 1 == LE_INST_DEVICE_COUNT,
                "one table entry per device");
 
 const le_inst_device* le_inst_device_find(int32_t id) {
