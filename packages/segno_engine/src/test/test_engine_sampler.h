@@ -994,11 +994,32 @@ static void test_sampler_release_loop(void) {
   le_sampler_free_samples(d);
 }
 
+/* Time: the velocity's connection stretches the envelopes as the note
+ * starts, EnvTime kept within +-100 % (each note on a key of its own, so
+ * none retriggers another). */
+static void test_sampler_time(void) {
+  printf("test_sampler_time\n");
+  le_sampler* d = &g_smp;
+  smp_reference(d, 0, (double)OPR_SR, 1);
+  CHECK(le_sampler_note_on(d, 1, 60, 127, 0) == 0);
+  CHECK(smp_voice_of(1)->amp.fglob == 1.0f);
+  smp_set(d, LE_SMP_MOD_VEL + LE_SMP_MOD_AMOUNT_A, 100.0f);
+  smp_set(d, LE_SMP_MOD_VEL + LE_SMP_MOD_TARGET_A, (float)LE_SMP_TARGET_TIME);
+  CHECK(le_sampler_note_on(d, 2, 62, 127, 0) == 0);
+  const float e = (2.0f * 63.0f / 127.0f) * 100.0f * 0.01f;
+  CHECK(fabsf(smp_voice_of(2)->amp.fglob - le_exp2_linear(e * 3.0f)) < 1e-4f);
+  smp_set(d, LE_SMP_ENV_TIME, 50.0f);
+  CHECK(le_sampler_note_on(d, 3, 64, 127, 0) == 0);
+  CHECK(smp_voice_of(3)->amp.fglob == le_exp2_linear(3.0f));
+  le_sampler_free_samples(d);
+}
+
 static void run_sampler_tests(void) {
   test_sampler_handover();
   test_sampler_back_and_forth();
   test_sampler_zone_region();
   test_sampler_release_loop();
+  test_sampler_time();
   test_sampler_no_samples();
   test_sampler_rates();
   test_sampler_linear_and_int16();

@@ -349,13 +349,12 @@ final Map<String, AbletonDeviceTable> abletonDevices = Map.unmodifiable({
 });
 
 /// What a sample player's connections may drive that this build does not
-/// play yet, by the index the connection stores ([samplerModTargets]).
-/// The older filters' Q is not here: only those filters read it, and a
-/// preset that plays them does not play.
-final Set<int> _samplerUnplayedTargets = {
-  for (final target in const ['sampleSelector', 'time'])
-    samplerModTargets.indexOf(target),
-};
+/// play yet, by the index the connection stores ([samplerModTargets]):
+/// the sample selector, and Time from a source that moves during a note
+/// (Time is taken as the note starts). The older filters' Q is not here:
+/// only those filters read it, and a preset that plays them does not play.
+final int _samplerSelector = samplerModTargets.indexOf('sampleSelector');
+final int _samplerTime = samplerModTargets.indexOf('time');
 
 /// Every connection's target setting in a sample player's preset.
 final List<String> _samplerConnections = [
@@ -373,8 +372,9 @@ final Map<String, String> _samplerSourceSwitches = {
 };
 
 /// Whether [preset] uses a part of the sample player this build does not
-/// play: a connection with an amount, from a source that is on, to one of
-/// [_samplerUnplayedTargets], or a zone's loop detuned.
+/// play: a connection with an amount, from a source that is on, to the
+/// sample selector, or to Time from an LFO or the auxiliary envelope; or a
+/// zone's loop detuned.
 bool _samplerUnplayed(AbletonPreset preset) {
   for (final part in preset.sampleParts) {
     for (final loop in const ['SustainLoop', 'ReleaseLoop']) {
@@ -386,13 +386,14 @@ bool _samplerUnplayed(AbletonPreset preset) {
   double? number(String name) => double.tryParse(raw(name) ?? '');
   for (final name in _samplerConnections) {
     final target = number(name)?.round();
-    if (!_samplerUnplayedTargets.contains(target)) continue;
+    if (target != _samplerSelector && target != _samplerTime) continue;
     if (number('${name.substring(0, name.length - 10)}Amount') == 0) continue;
     final source = _samplerSourceSwitches.entries
         .where((entry) => name.startsWith('${entry.key}/'))
         .map((entry) => entry.value)
         .firstOrNull;
     if (source != null && raw(source) != 'true') continue;
+    if (target == _samplerTime && source == null) continue;
     return true;
   }
   return false;

@@ -216,13 +216,19 @@ void main() {
     );
     const key = 'KeyDst/ModConnections.0';
     const lfo = 'AuxLfos.0/Slot/Value/SimplerAuxLfo/ModDst/ModConnections.1';
+    final selector = '${samplerModTargets.indexOf('sampleSelector')}';
     final time = '${samplerModTargets.indexOf('time')}';
     final volume = '${samplerModTargets.indexOf('volume')}';
     expect(refused(const {}), isFalse);
     // a connection to an unplayed target, with an amount
-    expect(refused({'$key/Connection': time}), isTrue);
-    expect(refused({'$key/Connection': time, '$key/Amount': '0'}), isFalse);
+    expect(refused({'$key/Connection': selector}), isTrue);
+    expect(
+      refused({'$key/Connection': selector, '$key/Amount': '0'}),
+      isFalse,
+    );
     expect(refused({'$key/Connection': volume}), isFalse);
+    // Time from the key plays, taken as the note starts
+    expect(refused({'$key/Connection': time}), isFalse);
     // the zone's region and loops
     for (final target in [
       'sampleOffset',

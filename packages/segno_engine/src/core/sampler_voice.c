@@ -386,10 +386,13 @@ static le_env_par env_par_at(const le_sampler* d, int32_t base) {
   return e;
 }
 
-/* EnvTime and its key scaling: 2^((EnvTime% + 2 (key - 70) KeyScale% / -127) 3).
+static float mod_mono(const le_sampler* d, const le_smp_voice* v, int32_t target, float value);
+
+/* EnvTime, moved by the connections to Time as the note starts, and its
+ * key scaling: 2^((EnvTime% + 2 (key - 70) KeyScale% / -127) 3).
  * TODO: EnvTimeIncludeAttack off should leave the attack unscaled. */
-static float env_fglob(const le_sampler* d, int32_t key) {
-  const float e = vf(d, LE_SMP_ENV_TIME) * 0.01f;
+static float env_fglob(const le_sampler* d, const le_smp_voice* v, int32_t key) {
+  const float e = mod_mono(d, v, LE_SMP_TARGET_TIME, vf(d, LE_SMP_ENV_TIME)) * 0.01f;
   const float k = vf(d, LE_SMP_ENV_TIME_KEY) * 0.01f;
   const float t = ((float)key + -70.0f) * k;
   return le_exp2_linear(fmaf(t + t, -0.007874016f, e) * 3.0f);
@@ -702,6 +705,7 @@ static const mod_rule kModRules[LE_SMP_MOD_TARGETS] = {
     [LE_SMP_TARGET_FILTER_ENV_AMOUNT] = {1, 1.0f, -72.0f, 72.0f, 1, 0},
     [LE_SMP_TARGET_VOLUME] = {1, 1.0f, NO_RANGE, 1, 0},
     [LE_SMP_TARGET_PAN] = {0, 1.0f, -1.0f, 1.0f, 2, 0},
+    [LE_SMP_TARGET_TIME] = {0, 100.0f, -100.0f, 100.0f, 0, 0},
     [LE_SMP_TARGET_LFO1_RATE] = {1, 1.0f, 0.0f, 1.0f, 1, 0},
     [LE_SMP_TARGET_LFO1_VOLUME] = {1, 1.0f, 0.0f, 1.0f, 1, 0},
     [LE_SMP_TARGET_LFO1_PAN] = {1, 1.0f, 0.0f, 1.0f, 1, 0},
@@ -1532,7 +1536,7 @@ static void start_voice(le_sampler* d, le_smp_voice* v, const le_smp_zone* z, ui
   const int32_t step = mod_step(d);
   v->tick = step;
   const float ms = rate_ms(d);
-  const float fglob = env_fglob(d, note);
+  const float fglob = env_fglob(d, v, note);
   /* the auxiliary envelope, the LFOs and the event envelopes pass on their
    * first values now */
   {
