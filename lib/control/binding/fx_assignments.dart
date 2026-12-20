@@ -55,7 +55,7 @@ bool fxMidiKeyNamesEffect(
 ///
 /// Counts every stored assignment that names one of those effects or one of
 /// their parameters: each MIDI control, each console pedal binding's press
-/// and hold in both the global and the session set, and each external pedal
+/// and hold, and each external pedal
 /// activation, parameter and expression mapping, under every type a jack
 /// stores. A console binding cannot keep a hold without a press, so when its
 /// press goes, its hold goes too and is counted whatever it targets.
@@ -77,14 +77,12 @@ int fxAssignmentsTo(
       add(midiKeyTarget(midi.key));
     }
   }
-  for (final set in [control.globalBindings, control.sessionBindings]) {
-    for (final binding in set.bindings) {
-      final pressGoes = names(binding.decodeTarget());
-      if (pressGoes) {
-        count += binding.hasHold ? 2 : 1;
-      } else {
-        add(binding.decodeHoldTarget());
-      }
+  for (final binding in control.globalBindings.bindings) {
+    final pressGoes = names(binding.decodeTarget());
+    if (pressGoes) {
+      count += binding.hasHold ? 2 : 1;
+    } else {
+      add(binding.decodeHoldTarget());
     }
   }
   for (final jack in control.pedalSetup.external.jacks.values) {

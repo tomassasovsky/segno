@@ -441,8 +441,9 @@ class SessionRepository {
 
   final AudioEngine _engine;
 
-  /// What the console's controls and its sessions share: the pedal bindings
-  /// in force, a loaded session's own, and the session commands.
+  /// What the console's controls and its sessions share: the signal that a
+  /// session loaded, the release of held momentaries, and the session
+  /// commands.
   final SessionControls controls = SessionControls();
 
   /// Directory durability for this repository. Saves and recovery run through
@@ -1515,12 +1516,6 @@ class SessionRepository {
   /// [settings] carries the repository-owned musical choices, including
   /// settings for empty tracks and edits made while the engine is stopped.
   ///
-  /// [pedalBindings] is this session's pedal remap as its opaque encoded
-  /// string, handed in by the bloc layer the same way [chains] are (`''` for
-  /// no session remap). It is a separate parameter rather than a
-  /// [SessionChains] field because a remap is control-surface configuration,
-  /// not an effect chain — the two travel together only by coincidence of
-  /// both being opaque strings.
   /// [name] is the session's display name, written into the manifest; `null`
   /// leaves the manifest without one (the catalog then shows the directory
   /// name).
@@ -1531,7 +1526,6 @@ class SessionRepository {
     String directory, {
     required SessionSettings settings,
     SessionChains chains = const SessionChains(),
-    String pedalBindings = '',
     String? name,
     bool Function()? captureStillValid,
   }) async {
@@ -1555,7 +1549,6 @@ class SessionRepository {
         captured,
         chains,
         savedSettings,
-        pedalBindings,
         name,
       );
     } finally {
@@ -1568,7 +1561,6 @@ class SessionRepository {
     _Capture captured,
     SessionChains chains,
     SessionSettings savedSettings,
-    String pedalBindings,
     String? name,
   ) async {
     final target = Directory(directory);
@@ -1592,7 +1584,6 @@ class SessionRepository {
         captured,
         chains,
         savedSettings,
-        pedalBindings,
         name,
       );
       if (rewrite) _carryForeignFiles(from: target, to: dest);
@@ -1655,7 +1646,6 @@ class SessionRepository {
     _Capture captured,
     SessionChains chains,
     SessionSettings settings,
-    String pedalBindings,
     String? name,
   ) async {
     final written = <String>{};
@@ -1687,13 +1677,7 @@ class SessionRepository {
       }
     }
 
-    final session = _sessionFrom(
-      captured,
-      chains,
-      settings,
-      pedalBindings,
-      name,
-    );
+    final session = _sessionFrom(captured, chains, settings, name);
     await File('$path/${Session.manifestName}').writeAsString(
       const JsonEncoder.withIndent('  ').convert(session.toJson()),
       flush: true,
@@ -1982,18 +1966,17 @@ class SessionRepository {
   /// A fingerprint of everything [save] would write for the live rig, with
   /// no audio exported and no file touched (plan D7).
   ///
-  /// It is the manifest [save] would build from [settings], [chains] and
-  /// [pedalBindings], except that each lane's layer list is replaced by its
+  /// It is the manifest [save] would build from [settings] and [chains],
+  /// except that each lane's layer list is replaced by its
   /// track's content revision ([AudioEngine.trackAudioRev]), which changes
   /// on every write to that track's audio. Two equal fingerprints mean a
   /// save would write the same session; any edit to audio, effects, the
-  /// mix, routing, settings or the pedal remap changes it. Only ever
+  /// mix, routing or settings changes it. Only ever
   /// compared with another fingerprint from this method, never with a
   /// manifest.
   String fingerprint({
     required SessionSettings settings,
     SessionChains chains = const SessionChains(),
-    String pedalBindings = '',
   }) {
     final snapshot = _engine.snapshot();
     final tracks = <SessionTrack>[];
@@ -2048,20 +2031,18 @@ class SessionRepository {
       ),
       chains,
       SessionSettings._detached(settings),
-      pedalBindings,
       null,
     );
     return jsonEncode(session.toJson());
   }
 
-  /// The manifest [save] would build from [settings], [chains] and
-  /// [pedalBindings], without its tracks, audio or name, and with no file
-  /// touched: the settings half of the live rig, for `New session` to start
-  /// from (plan D9, through [Session.forNewLoop]).
+  /// The manifest [save] would build from [settings] and [chains], without
+  /// its tracks, audio or name, and with no file touched: the settings half
+  /// of the live rig, for `New session` to start from (plan D9, through
+  /// [Session.forNewLoop]).
   Session liveSession({
     required SessionSettings settings,
     SessionChains chains = const SessionChains(),
-    String pedalBindings = '',
   }) => _sessionFrom(
     _Capture(
       snapshot: _engine.snapshot(),
@@ -2071,7 +2052,6 @@ class SessionRepository {
     ),
     chains,
     SessionSettings._detached(settings),
-    pedalBindings,
     null,
   );
 
@@ -2556,7 +2536,6 @@ class SessionRepository {
     _Capture captured,
     SessionChains chains,
     SessionSettings settings,
-    String pedalBindings,
     String? name,
   ) {
     final snapshot = captured.snapshot;
@@ -2639,7 +2618,6 @@ class SessionRepository {
 
       // Control-surface configuration (schema v6), opaque here like the
       // chains — handed straight through from the bloc layer.
-      pedalBindings: pedalBindings,
       backing: settings.backing,
       clickPan: settings.clickPan,
       instruments: settings.instruments,
