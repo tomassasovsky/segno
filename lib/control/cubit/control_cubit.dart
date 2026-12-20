@@ -515,7 +515,12 @@ class ControlCubit({
   final _externalOn = <PedalCtrlInput, bool>{};
   Future<void> _pedalSetupWrites = Future<void>.value();
   final _externalGestures = <PedalCtrlInput, _HoldGesture>{};
-  final _externalTokens = <PedalCtrlInput, Object>{};
+
+  /// Each holder's current write. This map and the Controls write path's
+  /// other state below are keyed by the holder key, the key a holder's holds
+  /// go under in [_activationHolders] and [_parameterHolders]: for a jack
+  /// switch, its [_externalTrigger].
+  final _externalTokens = <Object, Object>{};
   final _externalActions = <PedalCtrlInput, Object>{};
   final _activationHolders =
       <FxBindingTarget, Map<Object, ({bool value, int order})>>{};
@@ -524,20 +529,18 @@ class ControlCubit({
   final _activationBase = <FxBindingTarget, bool>{};
   var _activationOrder = 0;
   Future<void> _externalTail = Future<void>.value();
-  final _externalNumericReleases =
-      <PedalCtrlInput, Map<ControlValueTarget, double>>{};
-  final _externalPowerReleases = <PedalCtrlInput, Map<FxBindingTarget, bool>>{};
+  final _externalNumericReleases = <Object, Map<ControlValueTarget, double>>{};
+  final _externalPowerReleases = <Object, Map<FxBindingTarget, bool>>{};
   Object? _externalReleaseEligibility;
 
   /// The shared value targets (Mixer and owned values) whose Held this
-  /// input's gesture applied and whose Released is still owed. A Released
+  /// holder's gesture applied and whose Released is still owed. A Released
   /// writes only these: a refused Held voids its whole gesture, and an
   /// ordinary edit after an accepted Held supersedes the owed Released.
-  final _externalHeldTargets = <PedalCtrlInput, Set<ControlValueTarget>>{};
-  final _externalMixReleased =
-      <PedalCtrlInput, Map<ControlValueTarget, double>>{};
-  final _externalHeldSetups = <PedalCtrlInput, ExternalSwitchSetup>{};
-  final _externalQueues = <PedalCtrlInput, Future<void>>{};
+  final _externalHeldTargets = <Object, Set<ControlValueTarget>>{};
+  final _externalMixReleased = <Object, Map<ControlValueTarget, double>>{};
+  final _externalHeldControls = <Object, ExternalControls>{};
+  final _externalQueues = <Object, Future<void>>{};
   final _expressionRaw = <PedalCtrlJack, int>{};
   PedalCtrlJack? _externalCalibrating;
   int? _externalSession;
@@ -563,7 +566,7 @@ class ControlCubit({
     final old = _externalCalibrating;
     _externalCalibrating = jack;
     for (final input in PedalCtrlInput.values) {
-      if (input.jack == old || input.jack == jack) _retireExternal(input);
+      if (input.jack == old || input.jack == jack) _retireSwitch(input);
     }
   }
 
@@ -582,29 +585,38 @@ class ControlCubit({
     );
   }
 
-  void _retireExternal(PedalCtrlInput input, {bool sessionChanged = false}) {
+  /// Retires a jack switch: what the jack alone keeps (its gesture, its
+  /// action and its expression reading), then its Controls.
+  void _retireSwitch(PedalCtrlInput input, {bool sessionChanged = false}) {
     _letGoHeld(input);
     if (!sessionChanged && !_externalRetiring.add(input)) return;
-    final trigger = _externalTrigger(input);
-    final pending =
-        _externalQueues.containsKey(input) ||
-        _activationHolders.values.any(
-          (holders) => holders.containsKey(trigger),
-        ) ||
-        _parameterHolders.values.any((holders) => holders.containsKey(trigger));
     _externalGestures.remove(input)?.cancel();
-    _externalTokens.remove(input);
     _externalActions.remove(input);
-    final heldSetup = _externalHeldSetups.remove(input);
-    if (!sessionChanged && (pending || heldSetup != null)) {
+    _expressionRaw.remove(input.jack);
+    if (sessionChanged) _externalRetiring.remove(input);
+    _retireExternal(_externalTrigger(input), sessionChanged: sessionChanged);
+  }
+
+  /// Retires the Controls [holder] wrote: what it holds is let go and its
+  /// owed Released values are written, so nothing stays latched by it. A
+  /// session change forgets them instead, as the new session has none.
+  void _retireExternal(Object holder, {bool sessionChanged = false}) {
+    final pending =
+        _externalQueues.containsKey(holder) ||
+        _activationHolders.values.any(
+          (holders) => holders.containsKey(holder),
+        ) ||
+        _parameterHolders.values.any((holders) => holders.containsKey(holder));
+    _externalTokens.remove(holder);
+    final heldControls = _externalHeldControls.remove(holder);
+    if (!sessionChanged && (pending || heldControls != null)) {
       // Resolve claims when this queued retirement executes: an already
       // admitted recipe may still be waiting for its exact acknowledgment.
       _queueExternalWrite(
-        input,
+        holder,
         const {},
         {
-          for (final row
-              in heldSetup?.controls.parameters ?? <ExternalParameter>[])
+          for (final row in heldControls?.parameters ?? <ExternalParameter>[])
             if (row.condition == ExternalValueCondition.heldReleased)
               row.target: row.inactive,
         },
@@ -615,26 +627,23 @@ class ControlCubit({
         retiring: true,
       );
     }
-    _expressionRaw.remove(input.jack);
     if (sessionChanged) {
-      _externalRetiring.remove(input);
-      _externalNumericReleases.remove(input);
-      _externalMixReleased.remove(input);
-      _externalPowerReleases.remove(input);
-      _externalHeldTargets.remove(input);
-      final trigger = _externalTrigger(input);
+      _externalNumericReleases.remove(holder);
+      _externalMixReleased.remove(holder);
+      _externalPowerReleases.remove(holder);
+      _externalHeldTargets.remove(holder);
       for (final holders in _activationHolders.values) {
-        holders.remove(trigger);
+        holders.remove(holder);
       }
       for (final holders in _parameterHolders.values) {
-        holders.remove(trigger);
+        holders.remove(holder);
       }
     }
   }
 
   void _retireAllExternal({bool sessionChanged = false}) {
     for (final input in PedalCtrlInput.values) {
-      _retireExternal(input, sessionChanged: sessionChanged);
+      _retireSwitch(input, sessionChanged: sessionChanged);
     }
   }
 
@@ -648,7 +657,7 @@ class ControlCubit({
     if (event case ControllerSourceUnavailable(:final trigger)) {
       final input = _externalInput(trigger);
       if (input != null) {
-        _retireExternal(input);
+        _retireSwitch(input);
         _externalContacts.remove(input);
       }
       return;
@@ -660,6 +669,7 @@ class ControlCubit({
     final input = _externalInput(raw.trigger);
     if (input == null) return;
     _externalRetiring.remove(input);
+    final holder = _externalTrigger(input);
     if (raw.kind == ControllerSourceKind.consoleExpression) {
       final before = _expressionRaw[input.jack];
       _expressionRaw[input.jack] = raw.value;
@@ -680,9 +690,9 @@ class ControlCubit({
       };
       final token = Object();
       final feedbackEvent = _newExternalFeedbackBatch(session);
-      _externalTokens[input] = token;
+      _externalTokens[holder] = token;
       _queueExternalWrite(
-        input,
+        holder,
         const {},
         {
           for (final entry in values.entries)
@@ -703,7 +713,7 @@ class ControlCubit({
     if (_takeLocked() ||
         state.pedalSetupUnavailable ||
         _externalCalibrating == input.jack) {
-      _retireExternal(input);
+      _retireSwitch(input);
       return;
     }
     final setup = state.pedalSetup.external.switchFor(input);
@@ -718,12 +728,12 @@ class ControlCubit({
       return;
     }
     if (closed) {
-      _externalTokens.putIfAbsent(input, Object.new);
-      _externalHeldSetups[input] = setup;
+      _externalTokens.putIfAbsent(holder, Object.new);
+      _externalHeldControls[holder] = setup.controls;
       final feedbackEvent = _newExternalFeedbackBatch(session);
       _queueExternalControls(
-        input,
-        setup,
+        holder,
+        setup.controls,
         held: true,
         feedbackEvent: feedbackEvent,
       );
@@ -771,9 +781,9 @@ class ControlCubit({
       _externalGestures[input]?.release();
       // After the gesture: its release may have run the press.
       _letGoHeld(input);
-      final held = _externalHeldSetups.remove(input);
+      final held = _externalHeldControls.remove(holder);
       if (held != null) {
-        _queueExternalControls(input, held, held: false, restoring: true);
+        _queueExternalControls(holder, held, held: false, restoring: true);
       }
     }
   }
@@ -793,8 +803,9 @@ class ControlCubit({
       return;
     }
     final token = Object();
+    final holder = _externalTrigger(input);
     _externalActions[input] = token;
-    _externalTokens.putIfAbsent(input, Object.new);
+    _externalTokens.putIfAbsent(holder, Object.new);
     final channels = action == null
         ? const <int>[]
         : List<int>.unmodifiable(_channelsForAction(action));
@@ -813,8 +824,8 @@ class ControlCubit({
       if (action != null) event.addAction(action, channels);
       if (!toggle && on == null) return;
       _queueExternalControls(
-        input,
-        setup,
+        holder,
+        setup.controls,
         on: on ?? false,
         toggleLogical: on == null,
         actionAccepted: action != null,
@@ -837,9 +848,11 @@ class ControlCubit({
     }
   }
 
+  /// Queues the writes [controls] make for [holder]: the Held and Released
+  /// rows when [held] is set, the On/Off rows when [on] is.
   void _queueExternalControls(
-    PedalCtrlInput input,
-    ExternalSwitchSetup setup, {
+    Object holder,
+    ExternalControls controls, {
     bool? on,
     bool? held,
     bool restoring = false,
@@ -852,7 +865,7 @@ class ControlCubit({
     final activations = <FxBindingTarget, bool>{};
     final parameters = <ControlValueTarget, double>{};
     final values = <ControlValueTarget, double>{};
-    for (final row in setup.controls.activations) {
+    for (final row in controls.activations) {
       final value = switch (row.condition) {
         ExternalCondition.on => on,
         ExternalCondition.off => on == null ? null : !on,
@@ -861,7 +874,7 @@ class ControlCubit({
       };
       if (value != null) activations[row.target] = value;
     }
-    for (final row in setup.controls.parameters) {
+    for (final row in controls.parameters) {
       final value = row.condition == ExternalValueCondition.onOff ? on : held;
       if (value != null) {
         values[row.target] = value ? row.active : row.inactive;
@@ -871,9 +884,9 @@ class ControlCubit({
         );
       }
     }
-    final token = _externalTokens[input] ?? Object();
+    final token = _externalTokens[holder] ?? Object();
     _queueExternalWrite(
-      input,
+      holder,
       activations,
       parameters,
       token: token,
@@ -882,12 +895,12 @@ class ControlCubit({
       restoring: restoring,
       requestedReleased: {
         if (held == true)
-          for (final row in setup.controls.parameters)
+          for (final row in controls.parameters)
             if (_isSharedValue(row.target))
               if (row.condition == ExternalValueCondition.heldReleased)
                 row.target: row.inactive,
       },
-      logicalSetup: on == null ? null : setup,
+      logicalControls: on == null ? null : controls,
       logicalOn: on,
       toggleLogical: toggleLogical,
       actionAccepted: actionAccepted,
@@ -900,8 +913,11 @@ class ControlCubit({
   bool _externalIsOn(PedalCtrlInput input) =>
       _externalOn[input] ?? state.pedalSetup.external.logicalOn[input] ?? false;
 
+  /// Queues [holder]'s writes behind every earlier Controls write. For a
+  /// jack switch it also keeps the switch's stored on/off
+  /// ([logicalControls]), and calibrating the jack cancels the write.
   void _queueExternalWrite(
-    PedalCtrlInput input,
+    Object holder,
     Map<FxBindingTarget, bool> requested,
     Map<ControlValueTarget, double> requestedParameters, {
     required Object token,
@@ -910,7 +926,7 @@ class ControlCubit({
     bool restoring = false,
     bool retiring = false,
     Map<ControlValueTarget, double> requestedReleased = const {},
-    ExternalSwitchSetup? logicalSetup,
+    ExternalControls? logicalControls,
     bool? logicalOn,
     bool toggleLogical = false,
     bool actionAccepted = false,
@@ -920,10 +936,11 @@ class ControlCubit({
     final feedbackPowers = <FxBindingTarget, bool>{};
     final feedbackValues = <ControlValueTarget, double>{};
     feedbackEvent?.beginWrite();
+    final input = holder is MappingTrigger ? _externalInput(holder) : null;
     final origins = _controlOrigins({
       ...requestedParameters.keys,
       for (final entry in _parameterHolders.entries)
-        if (entry.value.containsKey(_externalTrigger(input))) entry.key,
+        if (entry.value.containsKey(holder)) entry.key,
     });
     final before = _externalTail;
     late final Future<void> next;
@@ -935,16 +952,15 @@ class ControlCubit({
               isClosed ||
               _looper.sessionRevision != session ||
               (!restoring &&
-                  (!identical(_externalTokens[input], token) ||
-                      _externalCalibrating == input.jack));
+                  (!identical(_externalTokens[holder], token) ||
+                      (input != null && _externalCalibrating == input.jack)));
           if (cancelled()) return;
-          final trigger = _externalTrigger(input);
           final activations = Map<FxBindingTarget, bool>.of(requested);
           final parameters = Map<ControlValueTarget, double>.of(
             requestedParameters,
           );
-          final logical = logicalSetup;
-          final nextOn = logical == null
+          final logical = logicalControls;
+          final nextOn = logical == null || input == null
               ? null
               : toggleLogical
               ? !_externalIsOn(input)
@@ -955,14 +971,14 @@ class ControlCubit({
               : Map<ControlValueTarget, double>.of(reported);
           final landed = <Object>{};
           if (logical != null && nextOn != null) {
-            for (final row in logical.controls.activations) {
+            for (final row in logical.activations) {
               if (!row.condition.readsContact) {
                 activations[row.target] = row.condition == ExternalCondition.on
                     ? nextOn
                     : !nextOn;
               }
             }
-            for (final row in logical.controls.parameters) {
+            for (final row in logical.parameters) {
               if (row.condition == ExternalValueCondition.onOff) {
                 final value = nextOn ? row.active : row.inactive;
                 parameters[row.target] = _bindingToChain(row.target, value);
@@ -982,24 +998,25 @@ class ControlCubit({
           var applied = actionAccepted;
           if (held == false) {
             // A gesture's Released writes a shared value only when its Held
-            // applied it. Retirement's own cleanup of what this trigger
+            // applied it. Retirement's own cleanup of what this holder
             // holds is added below and is never filtered.
             parameters.removeWhere(
               (target, _) =>
                   _isSharedValue(target) &&
-                  !(_externalHeldTargets[input]?.contains(target) ?? false),
+                  !(_externalHeldTargets[holder]?.contains(target) ?? false),
             );
             for (final entry
-                in (_externalNumericReleases[input] ?? {}).entries) {
+                in (_externalNumericReleases[holder] ?? {}).entries) {
               parameters.putIfAbsent(entry.key, () => entry.value);
             }
-            for (final entry in (_externalPowerReleases[input] ?? {}).entries) {
+            for (final entry
+                in (_externalPowerReleases[holder] ?? {}).entries) {
               activations.putIfAbsent(entry.key, () => entry.value);
             }
           }
           if (retiring) {
             for (final entry in _activationHolders.entries) {
-              if (entry.value.containsKey(trigger)) {
+              if (entry.value.containsKey(holder)) {
                 activations[entry.key] = false;
               }
             }
@@ -1007,21 +1024,21 @@ class ControlCubit({
             // tied to it stays with it.
             for (final target
                 in _parameterHolders.keys.whereType<FxParamTarget>().toList()) {
-              if (!_parameterHolders[target]!.containsKey(trigger) ||
+              if (!_parameterHolders[target]!.containsKey(holder) ||
                   parameters.containsKey(target) ||
-                  _survivingParameter(target, excluding: trigger) != null) {
+                  _survivingParameter(target, excluding: holder) != null) {
                 continue;
               }
               final tied = _looper.fxTiedTarget(target);
               if (tied != null && !parameters.containsKey(tied)) {
-                _parameterHolders[tied]?.remove(trigger);
+                _parameterHolders[tied]?.remove(holder);
               }
             }
             for (final entry in _parameterHolders.entries) {
-              if (!entry.value.containsKey(trigger)) continue;
+              if (!entry.value.containsKey(holder)) continue;
               final survivor = _survivingParameter(
                 entry.key,
-                excluding: trigger,
+                excluding: holder,
               );
               if (survivor != null && !parameters.containsKey(entry.key)) {
                 final now = _readControlValue(entry.key);
@@ -1030,13 +1047,13 @@ class ControlCubit({
                     : _bindingToChain(entry.key, now);
               } else if (survivor == null &&
                   !parameters.containsKey(entry.key)) {
-                entry.value.remove(trigger);
+                entry.value.remove(holder);
               }
             }
           }
           if (held == false) {
-            (_externalNumericReleases[input] ??= {}).addAll(parameters);
-            (_externalPowerReleases[input] ??= {}).addAll(activations);
+            (_externalNumericReleases[holder] ??= {}).addAll(parameters);
+            (_externalPowerReleases[holder] ??= {}).addAll(activations);
           }
           final literalActivations = Map<FxBindingTarget, bool>.of(activations);
           final literalParameters = Map<ControlValueTarget, double>.of(
@@ -1047,12 +1064,12 @@ class ControlCubit({
             for (final entry in literalActivations.entries) {
               activations[entry.key] =
                   (!retiring && entry.value) ||
-                  (_survivingActivation(entry.key, excluding: trigger) ??
+                  (_survivingActivation(entry.key, excluding: holder) ??
                       entry.value);
             }
             for (final entry in literalParameters.entries) {
               parameters[entry.key] =
-                  _survivingParameter(entry.key, excluding: trigger) ??
+                  _survivingParameter(entry.key, excluding: holder) ??
                   entry.value;
             }
           }
@@ -1083,7 +1100,7 @@ class ControlCubit({
           // cancelled (retired) while the write was in flight.
           void heldApplied(ControlValueTarget target) {
             if (held != true || !_originCurrent(target, origins)) return;
-            (_externalHeldTargets[input] ??= {}).add(target);
+            (_externalHeldTargets[holder] ??= {}).add(target);
             // The authored Released outranks an older ordinary value.
             _retireMixBaseline(target);
           }
@@ -1091,22 +1108,22 @@ class ControlCubit({
           void recordParameter(ControlValueTarget target) {
             if (!_originCurrent(target, origins)) return;
             if (held == false) {
-              _externalMixReleased[input]?.remove(target);
-              _parameterHolders[target]?.remove(trigger);
-              _externalNumericReleases[input]?.remove(target);
-              _externalHeldTargets[input]?.remove(target);
+              _externalMixReleased[holder]?.remove(target);
+              _parameterHolders[target]?.remove(holder);
+              _externalNumericReleases[holder]?.remove(target);
+              _externalHeldTargets[holder]?.remove(target);
             } else {
               if (_isSharedValue(target)) {
                 _retireMixBaseline(target);
-                _externalMixReleased[input]?.remove(target);
+                _externalMixReleased[holder]?.remove(target);
                 if (requestedReleased[target] case final low?) {
-                  (_externalMixReleased[input] ??= {})[target] = low;
+                  (_externalMixReleased[holder] ??= {})[target] = low;
                 }
               }
               // Only accepted work supersedes an older same-target cleanup.
               // Later queued releases register when their FIFO work executes.
-              _externalNumericReleases[input]?.remove(target);
-              (_parameterHolders[target] ??= {})[trigger] = (
+              _externalNumericReleases[holder]?.remove(target);
+              (_parameterHolders[target] ??= {})[holder] = (
                 value: parameters[target]!,
                 order: ++_activationOrder,
               );
@@ -1124,12 +1141,12 @@ class ControlCubit({
               if (!admitted.contains(target.address)) continue;
               if (held != false ||
                   (!retiring && literalActivations[target] == true)) {
-                _externalPowerReleases[input]?.remove(target);
+                _externalPowerReleases[holder]?.remove(target);
                 final prior = priorValues[target];
                 if (prior != null) {
                   _activationBase.putIfAbsent(target, () => prior);
                 }
-                (_activationHolders[target] ??= {})[trigger] = (
+                (_activationHolders[target] ??= {})[holder] = (
                   value: activations[target]!,
                   order: ++_activationOrder,
                 );
@@ -1183,10 +1200,10 @@ class ControlCubit({
                 if (!accepted.contains(target.address)) continue;
                 final holders = _activationHolders[target] ??= {};
                 if (retiring || literalActivations[target] != true) {
-                  holders.remove(trigger);
+                  holders.remove(holder);
                 }
                 if (holders.isEmpty) _activationBase.remove(target);
-                _externalPowerReleases[input]?.remove(target);
+                _externalPowerReleases[holder]?.remove(target);
               }
             }
             _syncMidiDurableFx();
@@ -1197,7 +1214,7 @@ class ControlCubit({
               for (final target in fx.keys)
                 if (accepted.contains(target.address)) target,
             ]);
-            if (nextOn != null) _externalOn[input] = nextOn;
+            if (nextOn != null && input != null) _externalOn[input] = nextOn;
             for (final address in accepted) {
               if (cancelled()) return;
               await saveFxOwner(
@@ -1220,7 +1237,7 @@ class ControlCubit({
                   target: ?requestedReleased[target],
               if (held == false)
                 for (final target in mixValues.keys)
-                  target: ?_survivingMidiReleased(target, excluding: trigger),
+                  target: ?_survivingMidiReleased(target, excluding: holder),
             };
             var outcome = await _mixSettings.setControllerValues(
               mixValues,
@@ -1250,7 +1267,7 @@ class ControlCubit({
               final released = held == true
                   ? requestedReleased[target]
                   : held == false
-                  ? _survivingMidiReleased(target, excluding: trigger)
+                  ? _survivingMidiReleased(target, excluding: holder)
                   : null;
               final accepted = await _owned.writeController(
                 target,
@@ -1294,7 +1311,7 @@ class ControlCubit({
                   entry.key: entry.value,
             });
           }
-          if (applied && nextOn != null && !cancelled()) {
+          if (applied && nextOn != null && input != null && !cancelled()) {
             _externalOn[input] = nextOn;
             try {
               await _enqueuePedalSetup(
@@ -1315,17 +1332,17 @@ class ControlCubit({
           _pushProjected();
         })
         .catchError((Object error, StackTrace trace) {
-          if (logicalSetup != null && !_closing && !isClosed) {
+          if (logicalControls != null && !_closing && !isClosed) {
             emit(state.copyWith(pedalSetupRuntimeUnsaved: true));
           }
           addError(error, trace);
         })
         .whenComplete(() {
-          if (identical(_externalQueues[input], next)) {
-            final _ = _externalQueues.remove(input);
+          if (identical(_externalQueues[holder], next)) {
+            final _ = _externalQueues.remove(holder);
           }
         });
-    _externalQueues[input] = next;
+    _externalQueues[holder] = next;
     _externalTail = next.whenComplete(() {
       feedbackEvent?.finishWrite(
         powers: feedbackPowers,
@@ -1352,13 +1369,19 @@ class ControlCubit({
     if (eligibility == _externalReleaseEligibility) return;
     _externalReleaseEligibility = eligibility;
     if (!_looper.mixSettingsSettled || !_looper.fxRecipesSettled) return;
-    for (final input in PedalCtrlInput.values) {
-      if (_externalQueues.containsKey(input)) continue;
-      final parameters = _externalNumericReleases[input] ?? {};
-      final powers = _externalPowerReleases[input] ?? {};
+    // The jack switches go first, in their own order.
+    final holders = {
+      for (final input in PedalCtrlInput.values) _externalTrigger(input),
+      ..._externalNumericReleases.keys,
+      ..._externalPowerReleases.keys,
+    };
+    for (final holder in holders) {
+      if (_externalQueues.containsKey(holder)) continue;
+      final parameters = _externalNumericReleases[holder] ?? {};
+      final powers = _externalPowerReleases[holder] ?? {};
       if (parameters.isEmpty && powers.isEmpty) continue;
       _queueExternalWrite(
-        input,
+        holder,
         Map.of(powers),
         Map.of(parameters),
         token: Object(),

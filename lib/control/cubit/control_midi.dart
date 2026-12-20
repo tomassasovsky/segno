@@ -1083,8 +1083,8 @@ extension MidiControlEditing on ControlCubit {
         order = entry.value.order;
       }
     }
-    if (winner is MappingTrigger) {
-      return _externalMixReleased[_externalInput(winner)]?[target];
+    if (_externalMixReleased[winner] case final released?) {
+      return released[target];
     }
     return _midiReleasedValues[winner];
   }
@@ -1172,10 +1172,14 @@ extension MidiControlEditing on ControlCubit {
       }
     }
     _parameterHolders.remove(target);
-    for (final input in PedalCtrlInput.values) {
-      _externalHeldTargets[input]?.remove(target);
-      _externalMixReleased[input]?.remove(target);
-      _externalNumericReleases[input]?.remove(target);
+    for (final held in _externalHeldTargets.values) {
+      held.remove(target);
+    }
+    for (final released in _externalMixReleased.values) {
+      released.remove(target);
+    }
+    for (final released in _externalNumericReleases.values) {
+      released.remove(target);
     }
   }
 
@@ -1200,14 +1204,14 @@ extension MidiControlEditing on ControlCubit {
       }
     }
     targets.forEach(_parameterHolders.remove);
-    for (final input in PedalCtrlInput.values) {
-      _externalHeldTargets[input]?.removeAll(targets);
-      _externalMixReleased[input]?.removeWhere(
-        (target, _) => targets.contains(target),
-      );
-      _externalNumericReleases[input]?.removeWhere(
-        (target, _) => targets.contains(target),
-      );
+    for (final held in _externalHeldTargets.values) {
+      held.removeAll(targets);
+    }
+    for (final released in _externalMixReleased.values) {
+      released.removeWhere((target, _) => targets.contains(target));
+    }
+    for (final released in _externalNumericReleases.values) {
+      released.removeWhere((target, _) => targets.contains(target));
     }
     // Only the sources mapping an invalidated target lose their baseline.
     for (final jack in PedalCtrlJack.values) {
