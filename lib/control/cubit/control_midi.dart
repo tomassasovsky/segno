@@ -1083,8 +1083,8 @@ extension MidiControlEditing on ControlCubit {
         order = entry.value.order;
       }
     }
-    if (winner is MappingTrigger) {
-      return _externalMixReleased[winner]?[target];
+    if (_externalMixReleased[winner] case final released?) {
+      return released[target];
     }
     return _midiReleasedValues[winner];
   }
