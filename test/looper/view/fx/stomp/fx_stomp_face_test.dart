@@ -6,6 +6,7 @@ import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/fx_art.dart';
+import 'package:segno/looper/model/fx_editor_controls.dart';
 import 'package:segno/looper/view/fx/stomp/fx_stomp_face.dart';
 import 'package:segno/looper/view/fx/stomp/fx_stomp_spec.dart';
 
@@ -142,8 +143,9 @@ void main() {
           final where = '${module.name} in ${preset.family}/${preset.name}';
           expect(face.spec, kFxStompSpecs[module.name], reason: where);
           final room = face.spec.face.maxKnobs;
-          // A real control, never one the pedal does not have.
-          final controls = fxEntryControls(entry);
+          // A real control, never one the pedal does not have, and one knob
+          // for a time set by note or by time.
+          final controls = fxPedalControls(entry);
           final count = controls.keys.length;
           expect(face.knobs.length, count.clamp(0, room), reason: where);
           expect(

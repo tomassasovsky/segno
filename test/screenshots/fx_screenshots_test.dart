@@ -783,6 +783,51 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  // The Rhythmic Rack's three on the beat, each set by time (SEG-218).
+  testWidgets('The rack editor, speeds by time', (tester) async {
+    final preset = factoryPresets().firstWhere(
+      (p) => p.family == 'Rhythmic Rack',
+    );
+    final entries = fxFactoryRack(
+      preset,
+      placement: FxPlacement.post,
+      into: FxRack(
+        id: 'R1',
+        name: preset.name,
+        art: kFxFamilySlugs['Rhythmic Rack'],
+      ),
+    );
+    BuiltInEffect entry(TrackEffectType type, double to) {
+      final fx = entries.firstWhere((e) => e.type == type);
+      final time = fxNoteTimes(type).single;
+      return fx.copyWith(
+        slotId: type.name,
+        enabled: true,
+        params: [...fx.params]
+          ..[time.choice] = 1
+          ..[time.time] = type.params[time.time].settingFor(to),
+      );
+    }
+
+    await pump(
+      tester,
+      destination: const FxDestination.recordedTrack(0),
+      state: _chainRig([
+        entry(TrackEffectType.lpf, .25),
+        entry(TrackEffectType.pumper, 2),
+        entry(TrackEffectType.slicer, 200),
+      ]),
+    );
+    await tester.tap(find.byKey(const Key('fx_card_R1')));
+    await tester.pumpAndSettle();
+    await settleArtwork(tester);
+
+    await expectLater(
+      find.byType(FxRackEditor),
+      matchesGoldenFile('goldens/fx_rack_speeds.png'),
+    );
+  }, skip: !rendersScreenshots);
+
   // The Harmonizer's column, scrolled to its first voice (SEG-85).
   testWidgets("The rack editor, a Harmonizer's voice", (tester) async {
     final preset = factoryPresets().firstWhere(

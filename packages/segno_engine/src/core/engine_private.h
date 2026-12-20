@@ -642,10 +642,14 @@ typedef struct le_fx_lx_beat {
   double next;
   double jump;    /* how far the beat left its line at the last frame */
   float line_qpf; /* the tempo the block's line is drawn at */
+  int32_t source; /* LE_LX_SONG or LE_LX_OWN, 0 for none yet */
+  double cycles;  /* LE_LX_OWN: the cycles it was at, */
+  double speed;   /* and those it moved a frame */
 } le_fx_lx_beat;
 
 /* A slot's Pumper or Slicer runtime (fx_pumper_process, fx_slicer_process):
- * the kind's state, where it is, the settings it last saw and (the Pumper)
+ * the kind's state, where it is, the settings it last saw (the Pumper's
+ * rate, depth and its ducks a second by time, 0 by note) and (the Pumper)
  * the time signature its Bar is for. Zeroed when a kind lands on the slot,
  * so the kind sets itself up on its first frame. */
 typedef struct le_fx_rhythm {
@@ -712,7 +716,7 @@ typedef struct le_fx_state {
   float lfo[LE_FX_MAX][2];
   /* A clock LFO's last frame, or its own frame count for a state nobody
    * clocks (its phase then counts from its reset, as it always did), and the
-   * rate it last ran at (le_clock_lfo, #1620). */
+   * rate it last ran at (le_clock_cycles, #1620). */
   uint32_t lfo_frame[LE_FX_MAX];
   double lfo_rate[LE_FX_MAX];
   float* delay[LE_FX_MAX][2];
