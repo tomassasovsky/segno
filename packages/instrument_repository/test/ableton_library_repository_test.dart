@@ -64,8 +64,8 @@ void main() {
     );
     writePreset(
       usb,
-      'Instruments/Impulse/Kit/Glide.adv',
-      devicePreset('InstrumentImpulse', const {'Volume': '0.5'}),
+      'Instruments/Unknown/Kit/Glide.adv',
+      devicePreset('InstrumentUnknown', const {'Volume': '0.5'}),
     );
     writePreset(usb, 'Racks/Layer.adg', rackPreset());
   });
@@ -142,8 +142,8 @@ void main() {
       'UltraAnalog',
       'Drift',
       'Operator',
-      'InstrumentImpulse',
       'InstrumentGroupDevice',
+      'InstrumentUnknown',
     ]);
     expect(library.devices.map((d) => d.playable), [
       true,
@@ -173,7 +173,7 @@ void main() {
     expect(vintage.unplayable, PresetUnplayable.partNotSupported);
     // A device this build does not have, and every rack: not supported yet.
     final glide = library
-        .byDevice('InstrumentImpulse')!
+        .byDevice('InstrumentUnknown')!
         .folders
         .single
         .presets

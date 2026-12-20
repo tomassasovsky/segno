@@ -155,6 +155,11 @@ class InstrumentRepository {
   /// being read; null when none were.
   final _zonesSent = List<List<SampleZone>?>.filled(kMaxInstruments, null);
 
+  /// The pad samples each slot's drum sampler was handed, or asked for and
+  /// still being read; null when none were. The engine keeps them apart
+  /// from the sample player's zones.
+  final _padsSent = List<List<SampleZone>?>.filled(kMaxInstruments, null);
+
   /// Samples read, by place, most recently used last.
   final _sampleCache = <String, LiveSample>{};
 
@@ -573,6 +578,7 @@ class InstrumentRepository {
         tables.fillRange(0, tables.length, '');
       }
       _zonesSent.fillRange(0, kMaxInstruments, null);
+      _padsSent.fillRange(0, kMaxInstruments, null);
       _publishedRoutes = null;
       _attached.clear();
       _limitSent = false;
@@ -762,7 +768,10 @@ class InstrumentRepository {
       _sendTables(slot, want.saved?.wavetables ?? const []);
     }
     if (want.device == InstrumentDevice.sampler) {
-      _sendZones(slot, want.saved);
+      _sendZones(slot, want.saved, _zonesSent);
+    }
+    if (want.device == InstrumentDevice.impulse) {
+      _sendZones(slot, want.saved, _padsSent);
     }
     final sent = _sent[slot];
     final playing =
@@ -870,42 +879,69 @@ class InstrumentRepository {
   /// How many wavetables are kept read: each is at most 1 MiB.
   static const _tableCacheSize = 16;
 
-  /// Hands [slot]'s sample player the zones [sound] plays, each sample once
-  /// read; a zone whose sample this console does not hold is left out.
-  void _sendZones(int slot, AbletonSound? sound) {
+  /// Hands [slot]'s sample player ([_zonesSent]) or drum sampler
+  /// ([_padsSent]) the zones [sound] plays, each sample once read; a zone
+  /// whose sample this console does not hold is left out.
+  void _sendZones(
+    int slot,
+    AbletonSound? sound,
+    List<List<SampleZone>?> sentTo,
+  ) {
     final zones = sound?.zones ?? const <SampleZone>[];
-    final sent = _zonesSent[slot];
+    final sent = sentTo[slot];
     if (sent != null && _listEquals(sent, zones)) return;
-    _zonesSent[slot] = zones;
-    unawaited(_sendZonesOf(slot, sound, zones));
+    sentTo[slot] = zones;
+    unawaited(_sendZonesOf(slot, sound, zones, sentTo));
   }
 
   Future<void> _sendZonesOf(
     int slot,
     AbletonSound? sound,
     List<SampleZone> zones,
+    List<List<SampleZone>?> sentTo,
   ) async {
     final table = abletonDevices[sound?.device];
-    final out = <InstrumentSampleZone>[];
+    final read = <(List<double>, LiveSample)>[];
     for (final zone in zones) {
       final settings = table?.zoneValues(zone);
       final sample = settings == null ? null : await _sample(zone.place);
       if (settings == null || sample == null) continue;
-      out.add(
-        InstrumentSampleZone(
-          settings: settings,
-          int16: sample.int16,
-          float32: sample.float32,
-          channels: sample.channels,
-          sampleRate: sample.sampleRate,
-          markers: sample.markers,
-        ),
-      );
+      read.add((settings, sample));
     }
     // Other zones were asked for meanwhile, or the engine started over.
-    if (_disposed || !identical(_zonesSent[slot], zones)) return;
-    final result = _engine.setInstrumentSamples(slot: slot, zones: out);
-    if (!result.isOk) _zonesSent[slot] = null;
+    if (_disposed || !identical(sentTo[slot], zones)) return;
+    final result = identical(sentTo, _padsSent)
+        ? _engine.setImpulseSamples(
+            slot: slot,
+            samples: [
+              for (final (settings, sample) in read)
+                ImpulseSample(
+                  pad: settings[0].toInt(),
+                  start: settings[1],
+                  end: settings[2],
+                  int16: sample.int16,
+                  float32: sample.float32,
+                  channels: sample.channels,
+                  sampleRate: sample.sampleRate.round(),
+                  markers: sample.markers,
+                ),
+            ],
+          )
+        : _engine.setInstrumentSamples(
+            slot: slot,
+            zones: [
+              for (final (settings, sample) in read)
+                InstrumentSampleZone(
+                  settings: settings,
+                  int16: sample.int16,
+                  float32: sample.float32,
+                  channels: sample.channels,
+                  sampleRate: sample.sampleRate,
+                  markers: sample.markers,
+                ),
+            ],
+          );
+    if (!result.isOk) sentTo[slot] = null;
   }
 
   Future<LiveSample?> _sample(String place) async {

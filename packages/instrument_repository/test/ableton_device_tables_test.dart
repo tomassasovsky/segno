@@ -88,6 +88,17 @@ const Map<String, (InstrumentDevice, Map<String, int>)> _devices = {
       'ModulationConnections/Voice_Global_Glide/ModulationAmounts.12': 775,
     },
   ),
+  'InstrumentImpulse': (
+    InstrumentDevice.impulse,
+    {
+      'GlobalVolume': 0,
+      'LinkVoices7and8': 3,
+      'StartStart.0': 4,
+      'FilterType.0': 15,
+      'StartStart.1': 29,
+      'VolumeMute.7': 203,
+    },
+  ),
 };
 
 /// The engine's ranges by its device's name, one entry per parameter: the
@@ -197,6 +208,23 @@ void main() {
       expect(table.soundOf(_preset(device, stored)), isNull);
     });
   }
+
+  test("an Impulse preset's slot samples are its zones, and a slot whose "
+      'sample settings are not numbers does not play', () {
+    final table = abletonDevices['InstrumentImpulse']!;
+    final stored = {
+      ...deviceStored('InstrumentImpulse'),
+      'TabSample.2/Value/SampleRef/FileRef/RelativePath': 'Samples/Kick.wav',
+      'TabAlpha.2': '10',
+      'TabOmega.2': '2000.5',
+    };
+    final sound = table.soundOf(_preset('InstrumentImpulse', stored))!;
+    final zone = sound.zones.single;
+    expect(zone.place, 'Samples/Kick.wav');
+    expect(table.zoneValues(zone), [2, 10, 2000.5]);
+    stored['TabOmega.2'] = 'end';
+    expect(table.soundOf(_preset('InstrumentImpulse', stored)), isNull);
+  });
 
   test("a preset that uses Operator's older filters does not play", () {
     final table = abletonDevices['Operator']!;

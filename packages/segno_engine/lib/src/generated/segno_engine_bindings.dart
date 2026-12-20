@@ -191,6 +191,33 @@ external int le_digest_update(
   ffi.Int32 Function(
     ffi.Pointer<le_engine>,
     ffi.Int32,
+    ffi.Pointer<ffi.Double>,
+    ffi.Pointer<ffi.Int16>,
+    ffi.Pointer<ffi.Float>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Pointer<ffi.Int32>,
+    ffi.Int32,
+  )
+>()
+external int le_engine_add_impulse_sample(
+  ffi.Pointer<le_engine> engine,
+  int slot,
+  ffi.Pointer<ffi.Double> zone,
+  ffi.Pointer<ffi.Int16> int16,
+  ffi.Pointer<ffi.Float> float32,
+  int frames,
+  int channels,
+  int sample_rate,
+  ffi.Pointer<ffi.Int32> markers,
+  int marker_count,
+);
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
     ffi.Pointer<ffi.Float>,
     ffi.Pointer<ffi.Int16>,
     ffi.Pointer<ffi.Float>,
@@ -349,6 +376,23 @@ external int le_engine_backing_state(
 /// le_backing_transport_op; a no-op with nothing loaded.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
 external int le_engine_backing_transport(ffi.Pointer<le_engine> engine, int op);
+
+/// The drum sampler's samples for slot `slot`, handed over as the sample
+/// player's are (le_engine_begin_instrument_samples): begin, one add for
+/// each pad that has a sample, commit. A pad given no sample is silent.
+/// `zone` holds the LE_IMPULSE_ZONE_SETTINGS settings in
+/// le_impulse_zone_setting order; a pad given two samples plays the last.
+/// `markers` are `marker_count` frames (at most LE_SAMPLER_MARKERS_MAX, in
+/// order, none negative) where the sample's slices start, the last one its
+/// end, as Mode A plays them; none (0, and NULL) plays slices of 22.5 ms.
+/// Each returns LE_OK, LE_ERR_INVALID (a bad slot or argument, a NaN
+/// setting, no set begun) or LE_ERR_CAPACITY (out of memory: the sample is
+/// not added).
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
+external int le_engine_begin_impulse_samples(
+  ffi.Pointer<le_engine> engine,
+  int slot,
+);
 
 /// The sample player's samples for slot `slot`, handed over in three calls,
 /// all off the audio thread and from one thread at a time:
@@ -511,6 +555,12 @@ external int le_engine_clear_undoable(
 /// active capture and pending overdub layers still require their own checks.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>)>()
 external int le_engine_commands_settled(ffi.Pointer<le_engine> engine);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
+external int le_engine_commit_impulse_samples(
+  ffi.Pointer<le_engine> engine,
+  int slot,
+);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
 external int le_engine_commit_instrument_samples(
@@ -2114,11 +2164,12 @@ external int le_engine_set_instrument(
 );
 
 /// Gives `slot` device `device` (LE_INST_DEVICE_DRIFT, _OPERATOR, _MELD,
-/// _ANALOG, _ELECTRIC, _TENSION, _COLLISION, _WAVETABLE or _SAMPLER) with `values`
+/// _ANALOG, _ELECTRIC, _TENSION, _COLLISION, _WAVETABLE, _SAMPLER or _IMPULSE) with
+/// `values`
 /// (the device's parameter count of them, in its le_<device>_param order:
 /// LE_DRIFT_PARAMS, LE_OPERATOR_PARAMS, LE_MELD_PARAMS, LE_ANALOG_PARAMS,
 /// LE_ELECTRIC_PARAMS, LE_TENSION_PARAMS, LE_COLLISION_PARAMS, LE_WT_PARAMS or
-/// LE_SAMPLER_PARAMS; NULL: the
+/// LE_SAMPLER_PARAMS or LE_IMPULSE_PARAMS; NULL: the
 /// device's defaults; each clamped to its range). Ends a patch or device the slot
 /// played (its voices fade). Returns LE_OK, LE_ERR_INVALID (a bad slot,
 /// device or NaN value), LE_ERR_CAPACITY (the note-on ring is full: nothing
@@ -4483,6 +4534,58 @@ const int LE_FX_WAKE_BUCKET_NS = 2000;
 
 const int LE_FX_WORKERS_MAX = 3;
 
+const int LE_IMP_DECAY = 17;
+
+const int LE_IMP_DECAY_MODE = 16;
+
+const int LE_IMP_DRIVE = 9;
+
+const int LE_IMP_FILTER_FREQ = 12;
+
+const int LE_IMP_FILTER_ON = 10;
+
+const int LE_IMP_FILTER_RANDOM = 15;
+
+const int LE_IMP_FILTER_RES = 13;
+
+const int LE_IMP_FILTER_TYPE = 11;
+
+const int LE_IMP_FILTER_VEL = 14;
+
+const int LE_IMP_MUTE = 24;
+
+const int LE_IMP_PAD_FIELDS = 25;
+
+const int LE_IMP_PAN = 18;
+
+const int LE_IMP_PAN_RANDOM = 20;
+
+const int LE_IMP_PAN_VEL = 19;
+
+const int LE_IMP_SAT_ON = 8;
+
+const int LE_IMP_SOFT = 1;
+
+const int LE_IMP_SOLO = 23;
+
+const int LE_IMP_START = 0;
+
+const int LE_IMP_STRETCH = 6;
+
+const int LE_IMP_STRETCH_MODE = 5;
+
+const int LE_IMP_STRETCH_VEL = 7;
+
+const int LE_IMP_TUNE = 2;
+
+const int LE_IMP_TUNE_RANDOM = 4;
+
+const int LE_IMP_TUNE_VEL = 3;
+
+const int LE_IMP_VOLUME = 21;
+
+const int LE_IMP_VOLUME_VEL = 22;
+
 const int LE_INSTRUMENT_SOURCE_BASE = 32;
 
 const int LE_INST_CHORD_NOTES = 8;
@@ -4494,6 +4597,8 @@ const int LE_INST_DEVICE_COLLISION = 7;
 const int LE_INST_DEVICE_DRIFT = 1;
 
 const int LE_INST_DEVICE_ELECTRIC = 5;
+
+const int LE_INST_DEVICE_IMPULSE = 10;
 
 const int LE_INST_DEVICE_MAX_PARAMS = 1082;
 
@@ -6973,6 +7078,62 @@ final class le_fx_workers_telemetry extends ffi.Struct {
 
   @ffi.Array.multi([3])
   external ffi.Array<le_fx_worker_snapshot> worker;
+}
+
+/// The drum sampler (SEG-109): Impulse's eight sample pads. The device's
+/// four settings come first, then each pad's LE_IMP_PAD_FIELDS settings, pad
+/// after pad (LE_IMP_PAD_INDEX). Its samples are set apart
+/// (le_engine_begin_impulse_samples). Values are in the units Live's presets
+/// store: dB, semitones, ms, Hz, -1..1 and 0..1 amounts, switches 0/1.
+enum le_impulse_param {
+  /// dB, -36..36
+  LE_IMP_GLOBAL_VOLUME(0),
+
+  /// -1..1: decays x 2^time, added to every stretch
+  LE_IMP_GLOBAL_TIME(1),
+
+  /// semitones, -48..48
+  LE_IMP_GLOBAL_PITCH(2),
+
+  /// 0/1: pads 7 and 8 choke each other
+  LE_IMP_LINK_7_8(3),
+  LE_IMP_PADS_BASE(4),
+  LE_IMPULSE_PARAMS(204);
+
+  final int value;
+  const le_impulse_param(this.value);
+
+  static le_impulse_param fromValue(int value) => switch (value) {
+    0 => LE_IMP_GLOBAL_VOLUME,
+    1 => LE_IMP_GLOBAL_TIME,
+    2 => LE_IMP_GLOBAL_PITCH,
+    3 => LE_IMP_LINK_7_8,
+    4 => LE_IMP_PADS_BASE,
+    204 => LE_IMPULSE_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_impulse_param: $value'),
+  };
+}
+
+/// A pad sample's settings (le_engine_add_impulse_sample), in this order:
+/// the pad (0..7), and the frames it plays from and to.
+enum le_impulse_zone_setting {
+  LE_IMP_ZONE_PAD(0),
+  LE_IMP_ZONE_START(1),
+  LE_IMP_ZONE_END(2),
+  LE_IMPULSE_ZONE_SETTINGS(3);
+
+  final int value;
+  const le_impulse_zone_setting(this.value);
+
+  static le_impulse_zone_setting fromValue(int value) => switch (value) {
+    0 => LE_IMP_ZONE_PAD,
+    1 => LE_IMP_ZONE_START,
+    2 => LE_IMP_ZONE_END,
+    3 => LE_IMPULSE_ZONE_SETTINGS,
+    _ => throw ArgumentError(
+      'Unknown value for le_impulse_zone_setting: $value',
+    ),
+  };
 }
 
 final class le_inst_remap extends ffi.Struct {

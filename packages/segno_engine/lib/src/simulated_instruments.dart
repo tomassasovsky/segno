@@ -277,6 +277,31 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     return EngineResult.ok;
   }
 
+  /// The pad samples each slot's drum sampler was last handed.
+  final List<List<ImpulseSample>> _impulseSamples = List.generate(
+    kMaxInstruments,
+    (_) => const [],
+  );
+
+  /// The pad samples [slot]'s drum sampler was last handed.
+  List<ImpulseSample> simulatedImpulseSamples(int slot) =>
+      _impulseSamples[slot];
+
+  @override
+  EngineResult setImpulseSamples({
+    required int slot,
+    required List<ImpulseSample> samples,
+  }) {
+    instrumentCalls.add('setImpulseSamples');
+    if (!_validSlot(slot) ||
+        samples.length > kImpulsePads ||
+        samples.any((s) => !s.isValid)) {
+      return EngineResult.invalid;
+    }
+    _impulseSamples[slot] = List.unmodifiable(samples);
+    return EngineResult.ok;
+  }
+
   @override
   EngineResult setInstrumentDeviceParams({
     required int slot,

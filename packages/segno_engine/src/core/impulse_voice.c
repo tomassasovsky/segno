@@ -205,7 +205,7 @@ int32_t le_impulse_add_sample(le_impulse* d, const double* zone, const int16_t* 
   if (d == NULL || d->building == NULL || zone == NULL || (int16 == NULL) == (float32 == NULL) ||
       frames < 1 || frames > LE_SAMPLER_FRAMES_MAX || channels < 1 || channels > 2 ||
       sample_rate < 1 || sample_rate > 10000000 || marker_count < 0 ||
-      marker_count > LE_IMPULSE_MARKERS_MAX || (marker_count > 0 && markers == NULL)) {
+      marker_count > LE_SAMPLER_MARKERS_MAX || (marker_count > 0 && markers == NULL)) {
     return -1;
   }
   for (int32_t i = 0; i < LE_IMPULSE_ZONE_SETTINGS; ++i) {

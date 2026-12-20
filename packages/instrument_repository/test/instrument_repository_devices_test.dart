@@ -221,7 +221,7 @@ void main() {
   test('Listen refuses a device sound this build cannot play', () async {
     repository.apply(copyOf(const PatchSound(id: 'pad', params: [1, 2, 3])));
     const unknown = AbletonSound(
-      device: 'InstrumentImpulse',
+      device: 'InstrumentUnknown',
       presetName: 'Glass',
       values: {'Volume': 0.5},
     );
@@ -273,7 +273,7 @@ void main() {
   test('a device this build lacks, or values it cannot take, leave the '
       'instrument unavailable and its slot silent', () async {
     const unknown = AbletonSound(
-      device: 'InstrumentImpulse',
+      device: 'InstrumentUnknown',
       presetName: 'Glass',
       values: {'Volume': 0.5},
     );
@@ -290,7 +290,7 @@ void main() {
       expect(engine.simulatedDevice(2), isNull);
       expect(repository.workingCopy.byId('a')!.sound, sound);
     }
-    expect(repository.parametersOfDevice('InstrumentImpulse'), isEmpty);
+    expect(repository.parametersOfDevice('InstrumentUnknown'), isEmpty);
   });
 
   test("a Wavetable preset hands its oscillators' tables to the engine; "
@@ -595,6 +595,82 @@ void main() {
       engine.resetSimulatedInstruments();
       await settle(ticks);
       expect(engine.instrumentCalls, contains('setInstrumentSamples'));
+    });
+  });
+
+  group('a drum sampler', () {
+    final impulse = abletonDevices['InstrumentImpulse']!;
+    final values = {
+      for (final range in impulse.parameters) range.name: range.min,
+    };
+
+    SampleZone pad(String place, int slot) => SampleZone(
+      place: place,
+      values: {'Slot': slot.toDouble(), 'Start': 5, 'End': 900.5},
+    );
+
+    AbletonSound kit(List<SampleZone> zones) => AbletonSound(
+      device: 'InstrumentImpulse',
+      presetName: 'Kit',
+      values: values,
+      zones: zones,
+    );
+
+    test("hands the engine each slot's sample this console holds, apart "
+        "from the sample player's zones", () async {
+      final ticks = StreamController<EngineSnapshot>();
+      final player = InstrumentRepository(
+        engine: engine,
+        snapshots: ticks.stream,
+        midiCaptures: OpenMidiCaptures(),
+        samples: (place) async => place == 'Samples/Kick.wav'
+            ? LiveSample(
+                channels: 2,
+                sampleRate: 44100,
+                int16: Int16List(8),
+                markers: const [0, 2, 4],
+              )
+            : null,
+      );
+      addTearDown(() async {
+        await player.dispose();
+        await ticks.close();
+      });
+      Future<void> settle() async {
+        ticks.add(engine.snapshot());
+        for (var i = 0; i < 6; i++) {
+          await Future<void>.delayed(Duration.zero);
+        }
+      }
+
+      final sound = kit([
+        pad('Samples/Kick.wav', 3),
+        pad('Samples/Lost.wav', 4),
+      ]);
+      expect(player.plays(sound), isTrue);
+      expect(player.apply(copyOf(sound)), EngineResult.ok);
+      await settle();
+      expect(engine.simulatedDevice(2), InstrumentDevice.impulse);
+      expect(engine.simulatedDeviceValues(2), impulse.engineValues(sound));
+      final sent = engine.simulatedImpulseSamples(2).single;
+      expect(sent.pad, 3);
+      expect(sent.start, 5);
+      expect(sent.end, 900.5);
+      expect(sent.channels, 2);
+      expect(sent.sampleRate, 44100);
+      expect(sent.int16, hasLength(8));
+      expect(sent.markers, [0, 2, 4]);
+      expect(engine.simulatedSampleZones(2), isEmpty);
+      // The same samples again are not sent again.
+      engine.instrumentCalls.clear();
+      player.apply(copyOf(sound.withValues({...sound.values})));
+      await settle();
+      expect(engine.instrumentCalls, isNot(contains('setImpulseSamples')));
+      // An engine that starts over is handed them again.
+      engine.resetSimulatedInstruments();
+      await settle();
+      expect(engine.instrumentCalls, contains('setImpulseSamples'));
+      expect(engine.simulatedImpulseSamples(2), hasLength(1));
     });
   });
 

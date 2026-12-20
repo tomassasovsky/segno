@@ -33,6 +33,7 @@ final class AbletonDeviceTable {
     this.zoneParameters = const [],
     this.playedAs = const {},
     this.zonePlayedAs = const {},
+    this.samplesOf = _sampleParts,
   });
 
   /// The table of a device whose [schema] lists exactly what the engine
@@ -48,7 +49,10 @@ final class AbletonDeviceTable {
     List<ParameterSpec> zoneParameters = const [],
     Map<String, double> playedAs = const {},
     Map<String, double> zonePlayedAs = const {},
+    List<Map<String, StoredValue>> Function(AbletonPreset) samplesOf =
+        _sampleParts,
   }) => AbletonDeviceTable(
+    samplesOf: samplesOf,
     playedAs: playedAs,
     zonePlayedAs: zonePlayedAs,
     engine: engine,
@@ -106,6 +110,10 @@ final class AbletonDeviceTable {
   /// Zone settings the device plays at one value whatever the zone stores
   /// (Simpler's zone loops, which its own loop settings replace).
   final Map<String, double> zonePlayedAs;
+
+  /// The samples [AbletonPreset] stores in the form of zones: its sample
+  /// parts, or Impulse's slots ([impulseSamples]).
+  final List<Map<String, StoredValue>> Function(AbletonPreset) samplesOf;
 
   /// What a preset may ask for that this build does not play, by the stored
   /// text that asks for it: such a preset does not play, rather than sound
@@ -200,7 +208,7 @@ final class AbletonDeviceTable {
     }
     final zones = <SampleZone>[];
     if (zoneParameters.isNotEmpty) {
-      for (final part in preset.sampleParts) {
+      for (final part in samplesOf(preset)) {
         final zone = _zoneOf(part);
         if (zone == null) return null;
         zones.add(zone);
@@ -234,6 +242,9 @@ final class AbletonDeviceTable {
     return SampleZone(place: place, values: Map.unmodifiable(values));
   }
 }
+
+List<Map<String, StoredValue>> _sampleParts(AbletonPreset preset) =>
+    preset.sampleParts;
 
 /// The devices this build plays from presets, by their element name.
 final Map<String, AbletonDeviceTable> abletonDevices = Map.unmodifiable({
@@ -303,6 +314,12 @@ final Map<String, AbletonDeviceTable> abletonDevices = Map.unmodifiable({
         'Globals/LegacyMode': 'true',
       },
     ),
+  impulseDevice: AbletonDeviceTable.ofSchema(
+    engine: InstrumentDevice.impulse,
+    schema: ImpulseSchema(),
+    zoneParameters: impulseZoneParameters,
+    samplesOf: impulseSamples,
+  ),
 });
 
 /// What a sample player's parts a preset never opened play as: off, with

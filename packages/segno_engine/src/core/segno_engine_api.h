@@ -6441,9 +6441,6 @@ typedef enum le_impulse_zone_setting {
   LE_IMPULSE_ZONE_SETTINGS
 } le_impulse_zone_setting;
 
-/* The most markers one pad sample takes. */
-#define LE_IMPULSE_MARKERS_MAX (1 << 20)
-
 /* The most parameters any device takes. */
 #define LE_INST_DEVICE_MAX_PARAMS LE_MELD_PARAMS
 
@@ -6536,7 +6533,7 @@ LE_EXPORT int32_t le_engine_commit_instrument_samples(le_engine* engine, int32_t
  * each pad that has a sample, commit. A pad given no sample is silent.
  * `zone` holds the LE_IMPULSE_ZONE_SETTINGS settings in
  * le_impulse_zone_setting order; a pad given two samples plays the last.
- * `markers` are `marker_count` frames (at most LE_IMPULSE_MARKERS_MAX, in
+ * `markers` are `marker_count` frames (at most LE_SAMPLER_MARKERS_MAX, in
  * order, none negative) where the sample's slices start, the last one its
  * end, as Mode A plays them; none (0, and NULL) plays slices of 22.5 ms.
  * Each returns LE_OK, LE_ERR_INVALID (a bad slot or argument, a NaN

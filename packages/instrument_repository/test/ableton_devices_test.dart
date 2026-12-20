@@ -268,7 +268,7 @@ void main() {
     );
     addTearDown(repository.dispose);
     expect(repository.parametersOfDevice('Drift'), driftEditable);
-    expect(repository.parametersOfDevice('InstrumentImpulse'), isEmpty);
+    expect(repository.parametersOfDevice('InstrumentUnknown'), isEmpty);
   });
 
   test("a parameter's default is the engine's for it, the fixed one's "

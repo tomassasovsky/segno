@@ -3144,6 +3144,75 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  EngineResult setImpulseSamples({
+    required int slot,
+    required List<ImpulseSample> samples,
+  }) {
+    _checkAlive();
+    if (samples.length > kImpulsePads || samples.any((s) => !s.isValid)) {
+      return EngineResult.invalid;
+    }
+    final begun = EngineResult.fromCode(
+      le_engine_begin_impulse_samples(_engine, slot),
+    );
+    if (begun != EngineResult.ok) return begun;
+    for (final sample in samples) {
+      final added = _addImpulseSample(slot, sample);
+      if (added != EngineResult.ok) return added;
+    }
+    return EngineResult.fromCode(
+      le_engine_commit_impulse_samples(_engine, slot),
+    );
+  }
+
+  EngineResult _addImpulseSample(int slot, ImpulseSample sample) {
+    final int16 = sample.int16;
+    final float32 = sample.float32;
+    final markerCount = sample.markers.length;
+    final settings = le_impulse_zone_setting.LE_IMPULSE_ZONE_SETTINGS.value;
+    final zone = calloc<Double>(settings);
+    final markers = markerCount == 0 ? nullptr : calloc<Int32>(markerCount);
+    Pointer<Int16> intData = nullptr;
+    Pointer<Float> floatData = nullptr;
+    try {
+      zone.asTypedList(settings).setAll(0, [
+        sample.pad.toDouble(),
+        sample.start,
+        sample.end,
+      ]);
+      if (markerCount > 0) {
+        markers.asTypedList(markerCount).setAll(0, sample.markers);
+      }
+      if (int16 != null) {
+        intData = calloc<Int16>(int16.length);
+        intData.asTypedList(int16.length).setAll(0, int16);
+      } else {
+        floatData = calloc<Float>(float32!.length);
+        floatData.asTypedList(float32.length).setAll(0, float32);
+      }
+      return EngineResult.fromCode(
+        le_engine_add_impulse_sample(
+          _engine,
+          slot,
+          zone,
+          intData,
+          floatData,
+          sample.frames,
+          sample.channels,
+          sample.sampleRate,
+          markers,
+          markerCount,
+        ),
+      );
+    } finally {
+      calloc.free(zone);
+      if (markers != nullptr) calloc.free(markers);
+      if (intData != nullptr) calloc.free(intData);
+      if (floatData != nullptr) calloc.free(floatData);
+    }
+  }
+
+  @override
   EngineResult setVoiceLimit(int limit) {
     _checkAlive();
     return EngineResult.fromCode(le_engine_set_voice_limit(_engine, limit));

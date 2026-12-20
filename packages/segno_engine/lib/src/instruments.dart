@@ -85,28 +85,106 @@ final class InstrumentSampleZone {
   /// right count, one sample of whole frames, 1 or 2 channels, a rate, and
   /// markers in order within the sample.
   bool get isValid {
-    final length = int16?.length ?? float32?.length ?? 0;
-    return (channels == 1 || channels == 2) &&
-        settings.length == kSamplerZoneSettings &&
+    return settings.length == kSamplerZoneSettings &&
         settings.every((v) => v.isFinite) &&
-        (int16 == null) != (float32 == null) &&
-        length > 0 &&
-        length % channels == 0 &&
-        length ~/ channels <= kSamplerFramesMax &&
         sampleRate > 0 &&
         sampleRate < 1e7 &&
-        _markersValid();
+        _sampleValid(int16, float32, channels, markers);
   }
+}
 
-  bool _markersValid() {
-    if (markers.length > kSamplerMarkersMax) return false;
-    var last = 0;
-    for (final m in markers) {
-      if (m < last || m > frames) return false;
-      last = m;
-    }
-    return true;
+/// Whether the engine takes a sample: one of [int16] and [float32], of
+/// whole frames of [channels] (1 or 2) channels, at most
+/// [kSamplerFramesMax] of them, and at most [kSamplerMarkersMax] [markers]
+/// in ascending order within 0..frames.
+bool _sampleValid(
+  Int16List? int16,
+  Float32List? float32,
+  int channels,
+  List<int> markers,
+) {
+  final length = int16?.length ?? float32?.length ?? 0;
+  if (!(channels == 1 || channels == 2) ||
+      (int16 == null) == (float32 == null) ||
+      length == 0 ||
+      length % channels != 0 ||
+      length ~/ channels > kSamplerFramesMax ||
+      markers.length > kSamplerMarkersMax) {
+    return false;
   }
+  final frames = length ~/ channels;
+  var last = 0;
+  for (final m in markers) {
+    if (m < last || m > frames) return false;
+    last = m;
+  }
+  return true;
+}
+
+/// The pads the drum sampler has, mirroring the eight the native
+/// `le_impulse_param` order holds.
+const int kImpulsePads = 8;
+
+/// The settings each drum sampler pad takes, in the native
+/// `le_impulse_param` order from `LE_IMP_PAD_INDEX(pad, 0)`.
+const int kImpulsePadFields = LE_IMP_PAD_FIELDS;
+
+/// One pad's sample for the drum sampler: the sample, interleaved, in
+/// exactly one of [int16] and [float32], the frames it plays from [start]
+/// to [end], and its transient [markers], where its slices start.
+@immutable
+final class ImpulseSample {
+  /// The sample of pad [pad] (0..7), of [channels] (1 or 2) channels at
+  /// [sampleRate].
+  const new({
+    required this.pad,
+    required this.start,
+    required this.end,
+    required this.channels,
+    required this.sampleRate,
+    this.int16,
+    this.float32,
+    this.markers = const [],
+  });
+
+  /// The pad, 0..7.
+  final int pad;
+
+  /// The frame it plays from.
+  final double start;
+
+  /// The frame it plays to.
+  final double end;
+
+  /// The sample as 16-bit integers, interleaved.
+  final Int16List? int16;
+
+  /// The sample as floats in -1..1, interleaved.
+  final Float32List? float32;
+
+  /// The sample's channels, 1 or 2.
+  final int channels;
+
+  /// The sample's rate in Hz.
+  final int sampleRate;
+
+  /// The frames where the sample's slices start, ascending within
+  /// 0..[frames], the last its end; none plays slices of 22.5 ms.
+  final List<int> markers;
+
+  /// The sample's frames.
+  int get frames => (int16?.length ?? float32?.length ?? 0) ~/ channels;
+
+  /// Whether the engine takes it: a pad in 0..7, finite frames to play, a
+  /// rate, and a sample and markers the sample player would take.
+  bool get isValid =>
+      pad >= 0 &&
+      pad < kImpulsePads &&
+      start.isFinite &&
+      end.isFinite &&
+      sampleRate > 0 &&
+      sampleRate < 10000000 &&
+      _sampleValid(int16, float32, channels, markers);
 }
 
 /// The notes one chord note-on carries, mirroring the native
@@ -155,7 +233,11 @@ enum InstrumentDevice {
   /// The sample player, for Simpler and Sampler presets
   /// (`le_sampler_param`). It plays the zones
   /// `InstrumentHost.setInstrumentSamples` gives its slot.
-  sampler(LE_INST_DEVICE_SAMPLER);
+  sampler(LE_INST_DEVICE_SAMPLER),
+
+  /// The drum sampler, for Impulse presets (`le_impulse_param`). It plays
+  /// the pad samples `InstrumentHost.setImpulseSamples` gives its slot.
+  impulse(LE_INST_DEVICE_IMPULSE);
 
   new(this.id);
 
@@ -173,6 +255,7 @@ enum InstrumentDevice {
     collision => le_collision_param.LE_COLLISION_PARAMS.value,
     wavetable => le_wavetable_param.LE_WT_PARAMS.value,
     sampler => le_sampler_param.LE_SAMPLER_PARAMS.value,
+    impulse => le_impulse_param.LE_IMPULSE_PARAMS.value,
   };
 }
 
