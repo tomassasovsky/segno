@@ -11,6 +11,7 @@
 
 #include <math.h>
 #include <pthread.h>
+#include <stddef.h> /* offsetof */
 #include <string.h>
 
 #include "fft.h"

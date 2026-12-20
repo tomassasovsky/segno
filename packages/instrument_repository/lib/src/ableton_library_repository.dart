@@ -25,13 +25,15 @@ typedef KeptWavetables = Future<LiveWavetables> Function();
 /// one the library is read with).
 KeptWavetables internalWavetablesFolder(
   Future<String> Function() internalRoot,
-) => () async => LiveWavetables(Directory('${await internalRoot()}/Wavetables'));
+) =>
+    () async => LiveWavetables(Directory('${await internalRoot()}/Wavetables'));
 
 /// Reads the wavetables [kept] holds, for `InstrumentRepository`'s
 /// `wavetables`.
 Future<Float32List?> Function(String name) internalWavetables(
   KeptWavetables kept,
-) => (name) async => await (await kept()).read(name);
+) =>
+    (name) async => await (await kept()).read(name);
 
 /// A read of one drive that gives way to its eject: `stopRequested`
 /// completes when the eject (or the drive going) asks the read to stop, and

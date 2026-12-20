@@ -103,4 +103,43 @@ void main() {
     expect(await tables.read('Missing'), isNull);
     expect(Directory('${into.path}/Wavetables').listSync(), hasLength(1));
   });
+
+  test('reads an extensible header by its sub-format', () {
+    final plain = _wave(3, 1, 32, Uint8List(liveWavetableFrame * 4));
+    // The same file with a 40-byte `fmt ` chunk naming float as sub-format.
+    final out = ByteData(plain.length + 24);
+    out.buffer.asUint8List()
+      ..setAll(0, plain.sublist(0, 36))
+      ..setAll(60, plain.sublist(36));
+    out
+      ..setUint32(4, out.lengthInBytes - 8, Endian.little)
+      ..setUint32(16, 40, Endian.little)
+      ..setUint16(20, 0xFFFE, Endian.little)
+      ..setUint16(44, 3, Endian.little);
+    expect(
+      LiveWavetables.decode(out.buffer.asUint8List()),
+      hasLength(liveWavetableFrame),
+    );
+  });
+
+  test('a folder or file it cannot reach keeps and reads nothing', () async {
+    final into = Directory.systemTemp.createTempSync('wt-into-');
+    addTearDown(() {
+      Process.runSync('chmod', ['-R', 'u+rwx', into.path]);
+      into.deleteSync(recursive: true);
+    });
+    final tables = LiveWavetables(Directory('${into.path}/Wavetables'));
+    expect(await tables.read('Chip'), isNull);
+    expect(
+      await tables.keep(File('${into.path}/Vector_Sprite_Retro Chip.wav')),
+      isFalse,
+    );
+    final folder = Directory('${into.path}/Wavetables')..createSync();
+    final locked = File('${folder.path}/Vector_Sprite_Retro Chip.wav')
+      ..writeAsBytesSync(
+        _wave(1, 1, 16, _pcm16(List.filled(liveWavetableFrame, 100))),
+      );
+    Process.runSync('chmod', ['000', locked.path]);
+    expect(await tables.read('Chip'), isNull);
+  });
 }

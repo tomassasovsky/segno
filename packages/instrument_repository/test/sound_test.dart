@@ -44,10 +44,7 @@ void main() {
     final json = wavetable.toJson();
     expect((json['ableton'] as Map)['wavetables'], ['Glass', '']);
     expect(Instrument.fromJson(json), wavetable);
-    expect(sound.withValue('Voice_Global_Volume', 1).wavetables, [
-      'Glass',
-      '',
-    ]);
+    expect(sound.withValue('Voice_Global_Volume', 1).wavetables, ['Glass', '']);
   });
 
   test('an edit changes one value and keeps the preset', () {

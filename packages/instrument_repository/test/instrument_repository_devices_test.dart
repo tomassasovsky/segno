@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ableton_preset/ableton_preset.dart';
@@ -332,6 +333,76 @@ void main() {
     tables.apply(copyOf(sound.withValues({...sound.values})));
     await Future<void>.delayed(Duration.zero);
     expect(asked, isEmpty);
+  });
+
+  test(
+    'wavetables read once are kept, the oldest let go past 16; one that '
+    'fails to read or is not whole frames plays the built-in table',
+    () async {
+      final asked = <String>[];
+      final ticks = StreamController<EngineSnapshot>();
+      final tables = InstrumentRepository(
+        engine: engine,
+        snapshots: ticks.stream,
+        midiCaptures: OpenMidiCaptures(),
+        wavetables: (name) async {
+          asked.add(name);
+          if (name == 'Broken') throw const FileSystemException('unreadable');
+          if (name == 'Odd') return Float32List(kWavetableFrame + 1);
+          return Float32List(kWavetableFrame);
+        },
+      );
+      addTearDown(() async {
+        await tables.dispose();
+        await ticks.close();
+      });
+      Future<void> play(String one, String two) async {
+        final sound = abletonDevices['InstrumentVector']!.soundOf(
+          AbletonPresetReader.decode(
+            devicePreset('InstrumentVector', {
+              ...deviceStored('InstrumentVector'),
+              'SpriteName1': one,
+              'SpriteName2': two,
+            }),
+            name: 'Pad',
+          ),
+        )!;
+        tables.apply(copyOf(sound));
+        ticks.add(engine.snapshot());
+        for (var i = 0; i < 4; i++) {
+          await Future<void>.delayed(Duration.zero);
+        }
+      }
+
+      await play('Broken', 'Odd');
+      expect(engine.simulatedWavetableFrames(2, 0), 0);
+      expect(engine.simulatedWavetableFrames(2, 1), 0);
+      for (var i = 0; i < 9; i++) {
+        await play('T${2 * i}', 'T${2 * i + 1}');
+      }
+      expect(engine.simulatedWavetableFrames(2, 0), 1);
+      asked.clear();
+      // T17 is kept; T0 was let go when the 17th table was read.
+      await play('T17', 'T0');
+      expect(asked, ['T0']);
+    },
+  );
+
+  test('with no wavetables given, a Wavetable preset plays the built-in '
+      'tables', () async {
+    final sound = abletonDevices['InstrumentVector']!.soundOf(
+      AbletonPresetReader.decode(
+        devicePreset('InstrumentVector', {
+          ...deviceStored('InstrumentVector'),
+          'SpriteName1': 'Glass',
+        }),
+        name: 'Pad',
+      ),
+    )!;
+    expect(repository.apply(copyOf(sound)), EngineResult.ok);
+    await pump();
+    expect(engine.simulatedDevice(2), InstrumentDevice.wavetable);
+    expect(engine.simulatedWavetableFrames(2, 0), 0);
   });
 
   test('drafts are refused where they do not belong', () async {

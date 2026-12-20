@@ -244,6 +244,23 @@ void main() {
     expect([for (final entry in entries) entry.name], ['A', 'B']);
   });
 
+  test("keeps the wavetables it finds, and lists only the presets", () async {
+    write('Instruments/Drift/Bass/Deep.adv', drift());
+    write('Wavetables/Vector_Sprite_Retro Chip.wav', const [1, 2, 3]);
+    write('Samples/Kick.wav', const [1, 2, 3]);
+    final kept = Directory.systemTemp.createTempSync('preset_library_kept_');
+    addTearDown(() => kept.deleteSync(recursive: true));
+    final library = await PresetLibrary.scan(
+      root,
+      wavetablesInto: LiveWavetables(kept),
+    );
+    expect([for (final entry in library.entries) entry.name], ['Deep']);
+    expect(
+      [for (final file in kept.listSync()) p.basename(file.path)],
+      ['Vector_Sprite_Retro Chip.wav'],
+    );
+  });
+
   test('lists nothing for a folder that does not exist', () async {
     final library = await PresetLibrary.scan(
       Directory(p.join(root.path, 'none')),
