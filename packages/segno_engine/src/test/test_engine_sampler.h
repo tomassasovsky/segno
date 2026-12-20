@@ -708,6 +708,11 @@ static void test_sampler_oscillator(void) {
   const float fl = floorf(x);
   le_sampler_render(&g_smp, l, r, 1);
   CHECK(l[0] == smp_linear((int64_t)fl, x - fl) * g);
+  /* a sample at a higher rate moves at most 1024 frames per unit */
+  smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+  smp_set(&g_smp, LE_SMP_OSC_ON, 1.0f);
+  CHECK(le_sampler_note_on(&g_smp, 2, 61, 100, 0) == 0);
+  CHECK(smp_voice_of(2)->fm_k == 1024.0f);
   /* AM/RM: the level times 1 - (wave + 1) x envelope x volume */
   smp_reference(&g_smp, 0, (double)OPR_SR / 2.0, 1);
   smp_set(&g_smp, LE_SMP_INTERPOLATION, 1.0f);

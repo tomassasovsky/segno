@@ -1450,9 +1450,9 @@ static void start_voice(le_sampler* d, le_smp_voice* v, const le_smp_zone* z, ui
     const float g = 1.0f - (1.0f - vel / 127.0f) * vf(d, LE_SMP_OSC_VOLUME_VEL);
     v->osc_vel = vf(d, LE_SMP_OSC_VOLUME_VEL) == 0.0f ? 1.0f : g * g;
     /* one unit of frequency modulation: ten cycles of middle C, in the
-     * sample's frames */
+     * sample's frames, at most 1024 frames */
     const float c4 = 1.0f / (le_exp2_cubic((0.0f + 60.0f + -69.0f) / 12.0f) * 440.0f);
-    v->fm_k = fmaxf(0.0f, (c4 * (float)z->rate) * 10.0f);
+    v->fm_k = fminf(fmaxf(0.0f, (c4 * (float)z->rate) * 10.0f), 1024.0f);
     osc_aim(d, v, 1);
   }
   if (vi(d, LE_SMP_SHAPER_ON)) shaper_aim(d, v, 1);
