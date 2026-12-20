@@ -165,7 +165,6 @@ void main() {
       () => sessions.fingerprint(
         settings: any(named: 'settings'),
         chains: any(named: 'chains'),
-        pedalBindings: any(named: 'pedalBindings'),
       ),
     ).thenReturn('fp');
     when(() => sessions.releaseSessionId(any())).thenAnswer((_) async {});
@@ -268,37 +267,6 @@ void main() {
     await performance.disarm();
   });
 
-  test('a session captures the pedal bindings in force, and a loaded '
-      "session's own come back to the control", () async {
-    final binding = PedalBinding(
-      key: const PedalBindingKey(button: PedalButton.track1, bank: 0),
-      target: const FxChainTarget(FxAddress(stage: FxStage.track))
-          .canonicalString(),
-    );
-    await runtime.control.setGlobalBindings(
-      PedalBindingSet([binding]),
-      promote: true,
-    );
-    final inForce = runtime.control.state.bindings.encode();
-    expect(sessions.controls.bindingsInForce, inForce);
-
-    await runtime.start();
-    final captured = verify(
-      () => sessions.fingerprint(
-        settings: any(named: 'settings'),
-        chains: any(named: 'chains'),
-        pedalBindings: captureAny(named: 'pedalBindings'),
-      ),
-    ).captured;
-    expect(captured.last, inForce);
-
-    final remap = PedalBindingSet([
-      binding.copyWith(behavior: BindingBehavior.momentary),
-    ]);
-    sessions.controls.loadBindings(remap.encode());
-    expect(runtime.control.state.sessionBindings, remap);
-  });
-
   test('a control assigned Save session or New session reaches the session '
       'cubit: Save saves, New session starts a new session (#1910)', () async {
     await runtime.start();
@@ -374,7 +342,6 @@ void main() {
       () => sessions.fingerprint(
         settings: any(named: 'settings'),
         chains: any(named: 'chains'),
-        pedalBindings: any(named: 'pedalBindings'),
       ),
     ).thenReturn('edited');
     when(() => sessions.nextAutomaticName(any()))
@@ -385,7 +352,6 @@ void main() {
         any(),
         chains: any(named: 'chains'),
         settings: any(named: 'settings'),
-        pedalBindings: any(named: 'pedalBindings'),
         name: any(named: 'name'),
         captureStillValid: any(named: 'captureStillValid'),
       ),
@@ -423,7 +389,6 @@ void main() {
         any(),
         chains: any(named: 'chains'),
         settings: any(named: 'settings'),
-        pedalBindings: any(named: 'pedalBindings'),
         name: 'New session 1',
         captureStillValid: any(named: 'captureStillValid'),
       ),
@@ -468,7 +433,6 @@ void main() {
           any(),
           chains: any(named: 'chains'),
           settings: any(named: 'settings'),
-          pedalBindings: any(named: 'pedalBindings'),
           name: any(named: 'name'),
           captureStillValid: any(named: 'captureStillValid'),
         ),
@@ -482,47 +446,18 @@ void main() {
       );
     }
 
-    test('a bindings change reaches what a save captures', () async {
+    test('a load and the release of a held momentary reach the control '
+        'before the session reports it loaded, and the console keeps its '
+        'pedal map (SEG-197)', () async {
       await runtime.start();
-      stubSave();
-      final first = PedalBinding(key: key, target: allTracks.canonicalString());
-      await runtime.control.setGlobalBindings(
-        PedalBindingSet([first]),
-        promote: true,
-      );
-      final changed = PedalBindingSet([
-        first.copyWith(behavior: BindingBehavior.momentary),
-      ]);
-      await runtime.control.setGlobalBindings(changed, promote: true);
-
-      await runtime.session.save();
-
-      final captured = verify(
-        () => sessions.save(
-          any(),
-          chains: any(named: 'chains'),
-          settings: any(named: 'settings'),
-          pedalBindings: captureAny(named: 'pedalBindings'),
-          name: any(named: 'name'),
-          captureStillValid: any(named: 'captureStillValid'),
+      final console = PedalBindingSet([
+        PedalBinding(
+          key: key,
+          target: allTracks.canonicalString(),
+          behavior: BindingBehavior.momentary,
         ),
-      ).captured;
-      expect(captured.single, changed.encode());
-    });
-
-    test("a load's bindings and the release of a held momentary reach the "
-        'control before the session reports it loaded', () async {
-      await runtime.start();
-      await runtime.control.setGlobalBindings(
-        PedalBindingSet([
-          PedalBinding(
-            key: key,
-            target: allTracks.canonicalString(),
-            behavior: BindingBehavior.momentary,
-          ),
-        ]),
-        promote: true,
-      );
+      ]);
+      await runtime.control.setGlobalBindings(console);
       runtime.control.setMode(InteractionMode.fx);
       // A momentary turns its target on while held, so it starts off.
       repository.setAllTracksChainEnabled(enabled: false);
@@ -531,19 +466,15 @@ void main() {
       expect(runtime.control.state.heldMomentary, {key});
       expect(repository.bindingEnabled(allTracks), isTrue);
 
-      final remap = PedalBindingSet([
-        PedalBinding(key: key, target: allTracks.canonicalString()),
-      ]);
       when(() => sessions.open(any(), liveSettings: any(named: 'liveSettings')))
           .thenAnswer(
             _opened(
               (_) async => (
-                session: Session(
+                session: const Session(
                   sampleRate: 48000,
                   channels: 1,
                   baseLengthFrames: 0,
-                  tracks: const [],
-                  pedalBindings: remap.encode(),
+                  tracks: [],
                 ),
                 heardStems: const <(int, int), List<Float32List>>{},
                 laneStems: <(int, int), List<Float32List>>{},
@@ -570,9 +501,11 @@ void main() {
               'loaded ${loaded()}',
             );
           },
-          loadedBindings: (_) {
-            final applied = runtime.control.state.sessionBindings == remap;
-            events.add('bindings: applied $applied, loaded ${loaded()}');
+          loaded: () {
+            final held = runtime.control.state.heldMomentary.isEmpty
+                ? 'none'
+                : 'some';
+            events.add('session loaded: held $held, loaded ${loaded()}');
           },
         ),
       );
@@ -581,10 +514,10 @@ void main() {
 
       expect(events, [
         'release: restored true on the outgoing rig, loaded no',
-        'bindings: applied true, loaded no',
+        'session loaded: held none, loaded no',
       ]);
       expect(runtime.session.state.outcome, SessionOutcome.loaded);
-      expect(runtime.control.state.sessionBindings, remap);
+      expect(runtime.control.state.bindings, console);
     });
 
     test('the four session commands reach the session cubit', () async {
@@ -617,7 +550,6 @@ void main() {
       await runtime.start();
       stubSave();
       final controls = sessions.controls;
-      final before = runtime.control.state.sessionBindings;
       await runtime.control.close();
       await runtime.session.close();
       clearInteractions(sessions);
@@ -625,11 +557,7 @@ void main() {
       // A closed cubit that still followed would throw on emit, or start
       // the command's first step.
       controls
-        ..loadBindings(
-          PedalBindingSet([
-            PedalBinding(key: key, target: allTracks.canonicalString()),
-          ]).encode(),
-        )
+        ..sessionLoaded()
         ..releaseHeld()
         ..command(const RefreshSessionsCommand())
         ..command(const SaveSessionCommand())
@@ -637,7 +565,6 @@ void main() {
         ..command(const OpenSessionCommand('b'));
       await pumpEventQueue();
 
-      expect(runtime.control.state.sessionBindings, before);
       verifyNever(sessions.listSessions);
       verifyNever(() => sessions.nextAutomaticName(any()));
       verifyNever(sessions.stopAudition);
@@ -766,7 +693,6 @@ void main() {
           any(),
           chains: any(named: 'chains'),
           settings: any(named: 'settings'),
-          pedalBindings: any(named: 'pedalBindings'),
           name: any(named: 'name'),
           captureStillValid: any(named: 'captureStillValid'),
         ),

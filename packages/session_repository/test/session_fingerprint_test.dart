@@ -25,12 +25,7 @@ void main() {
     String fingerprint({
       SessionSettings settings = const SessionSettings(),
       SessionChains chains = const SessionChains(),
-      String pedalBindings = '',
-    }) => repository.fingerprint(
-      settings: settings,
-      chains: chains,
-      pedalBindings: pedalBindings,
-    );
+    }) => repository.fingerprint(settings: settings, chains: chains);
 
     test('is the same for an unchanged rig and exports no audio', () {
       final before = fingerprint();
@@ -72,7 +67,7 @@ void main() {
       expect(fingerprint(), isNot(before));
     });
 
-    test('changes with a setting, an effect chain or the pedal remap', () {
+    test('changes with a setting or an effect chain', () {
       final before = fingerprint();
       expect(
         fingerprint(
@@ -88,7 +83,6 @@ void main() {
         ),
         isNot(before),
       );
-      expect(fingerprint(pedalBindings: 'remap'), isNot(before));
     });
   });
 
@@ -111,7 +105,6 @@ void main() {
         chains: const SessionChains(
           trackChains: [SessionTrackChain(channel: 0, encoded: '[]')],
         ),
-        pedalBindings: 'remap',
       );
 
       expect(live.tracks, isEmpty);
@@ -120,7 +113,6 @@ void main() {
       expect(live.defaultFadeDurationMs, 1000);
       expect(live.countInBars, 2);
       expect(live.trackChains.single.channel, 0);
-      expect(live.pedalBindings, 'remap');
       expect(engine.exportedLayers, 0);
     });
   });

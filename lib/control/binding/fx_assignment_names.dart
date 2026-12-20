@@ -21,12 +21,12 @@ import 'package:segno/l10n/l10n.dart';
 /// their racks; an effect absent from it counts as a card of its own. A card
 /// that nothing acts on is absent.
 ///
-/// Only what acts: the console bindings in force (a loaded session's remap
-/// replaces the globals), each resolved against the selected track when its
-/// scope follows it; each jack's switches or expression under the type
-/// plugged in; and the MIDI mappings that are switched on, while MIDI control
-/// is. [fxAssignmentsTo] counts more, every stored assignment, because it
-/// counts what removing the effects takes away.
+/// Only what acts: the console's bindings, each resolved against the
+/// selected track when its scope follows it; each jack's switches or
+/// expression under the type plugged in; and the MIDI mappings that are
+/// switched on, while MIDI control is. [fxAssignmentsTo] counts more, every
+/// stored assignment, because it counts what removing the effects takes
+/// away.
 Map<String, List<String>> fxAssignmentNames(
   AppLocalizations l10n,
   ControlState control,

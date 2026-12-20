@@ -575,34 +575,6 @@ void main() {
       }
     });
 
-    test('replacing a session remap is weighed as one change: the globals '
-        'it replaced are never weighed on their own', () async {
-      final rig = _Rig();
-      try {
-        await rig.control.load();
-        await putSpare(rig);
-        await rig.control.setGlobalBindings(bound(spare));
-        // A session remap in force: the globals, and the spare they reach,
-        // are not.
-        rig.control.applySessionBindings(
-          bound(const FxChainTarget(FxAddress(stage: FxStage.track))),
-        );
-        expect(rig.looper.fxCostNs, 0);
-        await rig.fill();
-
-        await rig.control.setGlobalBindings(
-          PedalBindingSet.empty,
-          promote: true,
-        );
-
-        expect(rig.control.state.sessionBindings, PedalBindingSet.empty);
-        expect(rig.control.state.globalBindings, PedalBindingSet.empty);
-        expect(rig.looper.state.fxHeld, isEmpty);
-      } finally {
-        await rig.close();
-      }
-    });
-
     test('an off effect a pedal reaches is charged, so its press is never '
         'refused', () async {
       final rig = _Rig();
