@@ -2616,8 +2616,6 @@ class SessionRepository {
           ? snapshot.primaryTrack
           : settings.primaryTrack,
 
-      // Control-surface configuration (schema v6), opaque here like the
-      // chains — handed straight through from the bloc layer.
       backing: settings.backing,
       clickPan: settings.clickPan,
       instruments: settings.instruments,
