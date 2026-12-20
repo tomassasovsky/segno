@@ -155,6 +155,8 @@ typedef struct le_wavetable {
 
 float le_wavetable_default(int32_t param);
 float le_wavetable_clamp(int32_t param, float value);
+/* Resets everything but the wavetables, which stay across inits: the first
+ * init needs `d` zeroed (as le_rt_alloc gives it). */
 int32_t le_wavetable_init(le_wavetable* d, int32_t sample_rate);
 void le_wavetable_set_values(le_wavetable* d, const float* values);
 /* Builds oscillator `osc`'s wavetable from `frames` frames of 1024 samples
