@@ -705,7 +705,13 @@ final List<EditorRow> _auxEnvRows = [
 /// oscillator (pitch), LFO 2, LFO 3 and its auxiliary envelope (LFO), and
 /// the modulation connections of its sources.
 final DeviceEditorLayout samplerEditorLayout = DeviceEditorLayout([
-  _sample,
+  EditorTab('sample', [
+    ..._sample.rows,
+    // Which zones a note plays, by the selector range each zone keeps.
+    EditorRow('selector', [
+      editorSlider('Player/SampleSelector', 'selector', 0, EditorUnit.count),
+    ]),
+  ]),
   _volume,
   EditorTab('filter', [..._filterTab.rows, _shaperRow]),
   EditorTab('pitch', [..._pitch.rows, ..._oscRows]),

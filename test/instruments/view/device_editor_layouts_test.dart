@@ -9,12 +9,14 @@ import 'package:segno/l10n/gen/app_localizations_es.dart';
 
 import '../helpers/instruments_rig.dart';
 
-/// Sampler's parts, which Simpler's editor does not show: LFO 2 and LFO 3,
+/// Sampler's parts, which Simpler's editor does not show: the sample
+/// selector, LFO 2 and LFO 3,
 /// the oscillator, the shaper, the auxiliary envelope and every modulation
 /// connection.
 final Set<String> _samplerParts = {
   for (final spec in SamplerSchema(samplerDevices.first).parameters)
-    if (spec.name.contains('ModConnections.') ||
+    if (spec.name == 'Player/SampleSelector' ||
+        spec.name.contains('ModConnections.') ||
         [
           'AuxLfos.',
           'Player/SubOsc/',
