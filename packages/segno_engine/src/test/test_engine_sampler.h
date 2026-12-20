@@ -414,6 +414,37 @@ static void test_sampler_steal_waits(void) {
  * unchanged; letting it go moves
  * the voice back to the note still held. Glide slides a new voice from
  * the last note's key. */
+/* A One-Shot voice stolen for a waiting note fades over 1 ms; the waiting
+ * note starts on the sample after the fade's last, in the next block when
+ * the fade ends on a block's last sample. */
+static void test_sampler_oneshot_steal_start(void) {
+  printf("test_sampler_oneshot_steal_start\n");
+  const int32_t ms = OPR_SR / 1000;
+  static float l[256], r[256];
+  for (int32_t split = 0; split < 2; ++split) {
+    smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+    smp_set(&g_smp, LE_SMP_VOICES, 0.0f);
+    smp_set(&g_smp, LE_SMP_PLAYBACK_MODE, 1.0f);
+    CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+    le_sampler_render(&g_smp, l, r, 64);
+    CHECK(le_sampler_note_on(&g_smp, 2, 60, 100, 0) == 0);
+    CHECK(g_smp.queue_n == 1);
+    if (split) {
+      le_sampler_render(&g_smp, l, r, ms);
+      CHECK(g_smp.queue_n == 1 && le_sampler_fading(&g_smp) == 0);
+      le_sampler_render(&g_smp, l, r, 1);
+    } else {
+      le_sampler_render(&g_smp, l, r, ms + 1);
+    }
+    CHECK(g_smp.queue_n == 0);
+    const le_smp_voice* v = NULL;
+    for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+      if (g_smp.voices[i].state != 0) v = &g_smp.voices[i];
+    }
+    CHECK(v != NULL && v->origin == 2 && v->rd.pos == (int64_t)1 << 32);
+  }
+}
+
 static void test_sampler_portamento(void) {
   printf("test_sampler_portamento\n");
   enum { N = 64 };
@@ -1257,6 +1288,7 @@ static void run_sampler_tests(void) {
   test_sampler_voices();
   test_sampler_snap();
   test_sampler_steal_waits();
+  test_sampler_oneshot_steal_start();
   test_sampler_portamento();
   test_sampler_extremes();
   test_sampler_legacy_filter_level();

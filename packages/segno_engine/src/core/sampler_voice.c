@@ -2318,7 +2318,8 @@ static int voice_advance(le_sampler* d, le_smp_voice* v) {
   return 0;
 }
 
-/* Returns the sample the voice ended at, or -1. */
+/* Returns the sample its slot is free from (`frames` when that is the
+ * next block's first), or -1 while it plays on. */
 static int32_t render_voice(le_sampler* d, le_smp_voice* v, double* left, double* right,
                             int32_t frames) {
   const le_smp_zone* z = v->zone;
@@ -2426,8 +2427,9 @@ static int32_t render_voice(le_sampler* d, le_smp_voice* v, double* left, double
           o->v = 1.0;
           o->inc = 0.0;
         } else {
+          /* the fade's last sample: the slot is free from the next */
           v->state = VOICE_FREE;
-          return i;
+          return i + 1;
         }
       }
     } else {
@@ -2436,7 +2438,7 @@ static int32_t render_voice(le_sampler* d, le_smp_voice* v, double* left, double
     }
     if (voice_advance(d, v)) {
       v->state = VOICE_FREE;
-      return i + 1 < frames ? i + 1 : -1;
+      return i + 1;
     }
     /* after the tick's sample: the rate and the cutoff it set, from the
      * next sample */
@@ -2477,6 +2479,10 @@ void le_sampler_render(le_sampler* d, float* left, float* right, int32_t frames)
     memset(accl, 0, sizeof(double) * (size_t)n);
     memset(accr, 0, sizeof(double) * (size_t)n);
     for (int32_t i = 0; i < n; ++i) glide_tick(&d->gkey);
+    /* a slot freed after the last block's last sample takes a waiting
+     * note at this block's first */
+    if (d->freed_at_end && d->queue_n > 0) dequeue(d, 0);
+    d->freed_at_end = 0;
     /* a voice that ends frees its slot for a waiting note, which starts
      * at that sample */
     for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) d->voices[i].drawn = 0;
@@ -2489,7 +2495,8 @@ void le_sampler_render(le_sampler* d, float* left, float* right, int32_t frames)
         const int32_t from = v->from;
         v->from = 0;
         const int32_t e = render_voice(d, v, accl + from, accr + from, n - from);
-        if (e >= 0 && d->queue_n > 0) {
+        if (e == n - from) d->freed_at_end = 1;
+        if (e >= 0 && from + e < n && d->queue_n > 0) {
           dequeue(d, from + e);
           again = 1;
         }
