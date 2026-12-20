@@ -147,8 +147,9 @@ typedef struct le_wavetable {
   le_wt_voice voices[LE_WT_VOICE_SLOTS];
   /* the wavetables: two sets an oscillator, the live one and the one the
    * setter builds (le_wavetable_prepare_table) */
-  int32_t live[2];
-  _Atomic uint32_t handover[2]; /* the set built and not taken, | 2; 0 none */
+  int32_t live[2]; /* the audio thread's copy of handover's live bit */
+  /* bit 0: the live set; bit 1: the other set is built and not taken */
+  _Atomic uint32_t handover[2];
   le_wt_table tables[2][2];
 } le_wavetable;
 

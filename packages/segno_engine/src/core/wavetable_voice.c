@@ -238,18 +238,20 @@ int32_t le_wavetable_prepare_table(le_wavetable* d, int32_t osc, const float* sa
     return -1;
   }
   tables_ensure();
-  /* the set the audio thread is not reading; a set built and not taken yet
-   * is taken back and built again */
+  /* handover holds the live set (bit 0) and whether the other set is built
+   * and not taken (bit 1). Taking a pending set back leaves the live bit as
+   * it is; if the audio thread takes it first, the reload sees the new live
+   * set. Only this setter raises bit 1, so the set it builds into is never
+   * the one the audio thread reads. */
   uint32_t h = atomic_load_explicit(&d->handover[osc], memory_order_acquire);
-  while (h != 0u && !atomic_compare_exchange_weak_explicit(&d->handover[osc], &h, 0u,
-                                                           memory_order_acq_rel,
-                                                           memory_order_acquire)) {
+  while (!atomic_compare_exchange_weak_explicit(&d->handover[osc], &h, h & 1u,
+                                                memory_order_acq_rel, memory_order_acquire)) {
   }
-  const int32_t set = h != 0u ? (int32_t)(h & 1u) : 1 - d->live[osc];
-  le_wt_table* t = &d->tables[osc][set];
+  const uint32_t live = h & 1u;
+  le_wt_table* t = &d->tables[osc][1u - live];
   for (int32_t f = 0; f < frames; ++f) spectrum_of(samples + (size_t)f * LE_WT_FRAME, t->spec[f]);
   t->frames = frames;
-  atomic_store_explicit(&d->handover[osc], (uint32_t)set | 2u, memory_order_release);
+  atomic_store_explicit(&d->handover[osc], live | 2u, memory_order_release);
   return 0;
 }
 
@@ -257,10 +259,11 @@ int32_t le_wavetable_prepare_table(le_wavetable* d, int32_t osc, const float* sa
 static void take_tables(le_wavetable* d) {
   for (int32_t o = 0; o < 2; ++o) {
     uint32_t h = atomic_load_explicit(&d->handover[o], memory_order_acquire);
-    if (h != 0u && atomic_compare_exchange_strong_explicit(&d->handover[o], &h, 0u,
-                                                           memory_order_acq_rel,
-                                                           memory_order_acquire)) {
-      d->live[o] = (int32_t)(h & 1u);
+    const uint32_t next = 1u - (h & 1u);
+    if ((h & 2u) != 0u && atomic_compare_exchange_strong_explicit(&d->handover[o], &h, next,
+                                                                  memory_order_acq_rel,
+                                                                  memory_order_acquire)) {
+      d->live[o] = (int32_t)next;
       for (int32_t i = 0; i < LE_WT_VOICE_SLOTS; ++i) {
         for (int32_t u = 0; u < LE_WT_UNISON_MAX; ++u) d->voices[i].osc[o].u[u].built = 0;
       }

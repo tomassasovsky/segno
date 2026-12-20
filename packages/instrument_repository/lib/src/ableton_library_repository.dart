@@ -17,18 +17,21 @@ typedef PresetScan = Future<PresetLibrary> Function(
   LiveWavetables? wavetablesInto,
 });
 
-/// Where Internal keeps Live's wavetables, under its presets: those found
-/// on a drive are copied there, and Wavetable reads them from there.
-String _wavetablesFolder(String internalRoot) => '$internalRoot/Wavetables';
+/// Where Live's wavetables are kept: those found on a drive are copied
+/// there, and Wavetable reads them from there.
+typedef KeptWavetables = Future<LiveWavetables> Function();
 
-/// Reads the wavetables Internal keeps under [internalRoot] (the one the
-/// library is read with), for `InstrumentRepository`'s `wavetables`.
-Future<Float32List?> Function(String name) internalWavetables(
+/// The wavetables Internal keeps, under its presets ([internalRoot], the
+/// one the library is read with).
+KeptWavetables internalWavetablesFolder(
   Future<String> Function() internalRoot,
-) => (name) async {
-  final root = await internalRoot();
-  return await LiveWavetables(Directory(_wavetablesFolder(root))).read(name);
-};
+) => () async => LiveWavetables(Directory('${await internalRoot()}/Wavetables'));
+
+/// Reads the wavetables [kept] holds, for `InstrumentRepository`'s
+/// `wavetables`.
+Future<Float32List?> Function(String name) internalWavetables(
+  KeptWavetables kept,
+) => (name) async => await (await kept()).read(name);
 
 /// A read of one drive that gives way to its eject: `stopRequested`
 /// completes when the eject (or the drive going) asks the read to stop, and
@@ -65,6 +68,7 @@ class AbletonLibraryRepository {
     required Stream<List<DrivePresets>> drives,
     required this._beginDriveRead,
     this._log,
+    this._wavetables,
   }) {
     _drives = drives.listen(_onDrives);
     unawaited(_read(const _Internal()));
@@ -74,6 +78,7 @@ class AbletonLibraryRepository {
   final Future<String> Function() _internalRoot;
   final BeginPresetDriveRead _beginDriveRead;
   final void Function(String message)? _log;
+  final KeptWavetables? _wavetables;
   late final StreamSubscription<List<DrivePresets>> _drives;
   final _libraries = StreamController<AbletonLibrary>.broadcast();
 
@@ -101,13 +106,11 @@ class AbletonLibraryRepository {
     for (final drive in _mounted.values) _read(drive),
   ]);
 
-  /// Where a drive's wavetables are copied; null, so the drive is still
-  /// listed, when Internal cannot be found.
-  Future<LiveWavetables?> _wavetables() async {
+  /// Where a drive's wavetables are copied; null when none are kept, or
+  /// when Internal cannot be found (the drive is still listed).
+  Future<LiveWavetables?> _keptWavetables() async {
     try {
-      return LiveWavetables(
-        Directory(_wavetablesFolder(await _internalRoot())),
-      );
+      return await _wavetables?.call();
     } on FileSystemException {
       return null;
     }
@@ -164,7 +167,7 @@ class AbletonLibraryRepository {
         stopped: () => stopAsked || !current(),
         stopRequested: hold?.stopRequested,
         filesRead: hold?.release,
-        wavetablesInto: place is DrivePresets ? await _wavetables() : null,
+        wavetablesInto: place is DrivePresets ? await _keptWavetables() : null,
       );
       if (!current()) return;
       final entries = <AbletonPresetEntry>[];

@@ -10,9 +10,11 @@ export 'src/ableton_library_repository.dart'
     show
         AbletonLibraryRepository,
         BeginPresetDriveRead,
+        KeptWavetables,
         PresetDriveRead,
         PresetScan,
-        internalWavetables;
+        internalWavetables,
+        internalWavetablesFolder;
 export 'src/instrument_repository.dart';
 export 'src/models/ableton_library.dart';
 export 'src/models/ableton_parameter.dart';

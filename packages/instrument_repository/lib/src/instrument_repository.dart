@@ -14,10 +14,6 @@ import 'package:instrument_repository/src/route_compiler.dart';
 import 'package:segno_engine/segno_engine.dart' hide EngineResult;
 import 'package:segno_engine/segno_engine.dart' as le show EngineResult;
 
-/// What one engine slot was last given: a patch index and its three
-/// parameters, a device, the saved sound its values come from and its
-/// values in the engine's order (a draft's, or the saved ones), or neither
-/// (silent).
 /// Reads one of Live's wavetables by the name Live gives it (`Basic
 /// Shapes`): whole frames of `kWavetableFrame` samples, or null when this
 /// console does not hold it.
@@ -25,6 +21,10 @@ typedef WavetableReader = Future<Float32List?> Function(String name);
 
 Future<Float32List?> _noWavetables(String name) async => null;
 
+/// What one engine slot was last given: a patch index and its three
+/// parameters, a device, the saved sound its values come from and its
+/// values in the engine's order (a draft's, or the saved ones), or neither
+/// (silent).
 typedef _SlotImage = ({
   int? patch,
   InstrumentDevice? device,

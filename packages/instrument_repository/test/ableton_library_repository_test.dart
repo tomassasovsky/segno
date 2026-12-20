@@ -90,6 +90,9 @@ void main() {
     repository = AbletonLibraryRepository(
       scan: scan,
       internalRoot: internalRoot ?? () async => internal.path,
+      wavetables: internalWavetablesFolder(
+        internalRoot ?? () async => internal.path,
+      ),
       drives: drives.stream,
       beginDriveRead: (generation) {
         final hold = _Hold();
@@ -205,7 +208,9 @@ void main() {
     usb
       ..deleteSync(recursive: true)
       ..createSync();
-    final read = internalWavetables(() async => internal.path);
+    final read = internalWavetables(
+      internalWavetablesFolder(() async => internal.path),
+    );
     expect(await read('Glass'), frames);
     expect(await read('Other'), isNull);
   });

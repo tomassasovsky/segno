@@ -34,7 +34,8 @@ final class LiveWavetables {
   static final RegExp _file = RegExp(r'^Vector_Sprite_[^ ]+ (.+)\.wav$');
 
   /// Copies [file], one of Live's wavetables ([nameOf]), into [folder]
-  /// unless a file of its name and size is already there. Returns whether
+  /// unless a copy of its name and size, no older than it, is already
+  /// there. Returns whether
   /// the folder holds it afterwards.
   Future<bool> keep(File file) async {
     final name = p.basename(file.path);
@@ -42,7 +43,10 @@ final class LiveWavetables {
     try {
       final target = File(p.join(folder.path, name));
       final length = await file.length();
-      if (target.existsSync() && target.lengthSync() == length) {
+      // Kept already when the copy has its size and is not older.
+      if (target.existsSync() &&
+          target.lengthSync() == length &&
+          !target.lastModifiedSync().isBefore(file.lastModifiedSync())) {
         return true;
       }
       if (length > _maxFileBytes) return false;
@@ -71,11 +75,13 @@ final class LiveWavetables {
     }
     for (final file in files.whereType<File>()) {
       if (nameOf(p.basename(file.path)) != name) continue;
+      // Another category may hold a readable one of the same name.
       try {
-        if (await file.length() > _maxFileBytes) return null;
-        return decode(await file.readAsBytes());
+        if (await file.length() > _maxFileBytes) continue;
+        final frames = decode(await file.readAsBytes());
+        if (frames != null) return frames;
       } on FileSystemException {
-        return null;
+        continue;
       }
     }
     return null;
