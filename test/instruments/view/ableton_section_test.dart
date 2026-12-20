@@ -183,6 +183,7 @@ void main() {
               stopRequested,
               filesRead,
               wavetablesInto,
+              samplesInto,
             }) async {
               scans++;
               return await fixtureScan(const [], const [])(

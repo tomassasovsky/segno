@@ -138,12 +138,10 @@ void main() {
     /// Every parameter stored, a quarter up its range, but the parts a
     /// preset may never open.
     Map<String, String> stored() => {
-      for (final range in simpler.parameters)
-        if (!samplerSlots.any((slot) => range.name.startsWith('$slot/')))
-          range.name: settleIn(
-            range,
-            range.min + (range.max - range.min) * 0.25,
-          ).toString(),
+      for (final MapEntry(:key, :value) in deviceStored(
+        'OriginalSimpler',
+      ).entries)
+        if (!samplerSlots.any((slot) => key.startsWith('$slot/'))) key: value,
     };
 
     Map<String, StoredValue> zone({int root = 48}) => {
@@ -211,31 +209,36 @@ void main() {
       expect(
         simpler.soundOf(
           sampler(stored(), [
-            zone()..['SampleWarpProperties/IsWarped'] = const StoredValue('true'),
+            zone()
+              ..['SampleWarpProperties/IsWarped'] = const StoredValue('true'),
           ]),
         ),
         isNull,
       );
       expect(
-        simpler.soundOf(sampler({...stored(), 'Globals/PlaybackMode': '2'}, [])),
+        simpler.soundOf(
+          sampler({...stored(), 'Globals/PlaybackMode': '2'}, []),
+        ),
         isNull,
       );
       // Another device keeps no zones.
       expect(
-        drift.soundOf(
-          AbletonPreset(
-            device: 'Drift',
-            kind: PresetKind.device,
-            name: 'x',
-            folderPath: const [],
-            values: {
-              for (final e in driftStored().entries)
-                e.key: StoredValue(e.value),
-            },
-            unread: const [],
-            sampleParts: [zone()],
-          ),
-        )!.zones,
+        drift
+            .soundOf(
+              AbletonPreset(
+                device: 'Drift',
+                kind: PresetKind.device,
+                name: 'x',
+                folderPath: const [],
+                values: {
+                  for (final e in driftStored().entries)
+                    e.key: StoredValue(e.value),
+                },
+                unread: const [],
+                sampleParts: [zone()],
+              ),
+            )!
+            .zones,
         isEmpty,
       );
     });

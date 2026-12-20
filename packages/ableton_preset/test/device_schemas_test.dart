@@ -21,6 +21,7 @@ void main() {
     TensionSchema(),
     CollisionSchema(),
     WavetableSchema(),
+    SamplerSchema('OriginalSimpler'),
   ];
 
   test('each device lists its own parameters once', () {
@@ -34,6 +35,7 @@ void main() {
         'StringStudio': 107,
         'Collision': 139,
         'InstrumentVector': 776,
+        'OriginalSimpler': 107,
       },
     );
     for (final schema in schemas) {
@@ -43,6 +45,19 @@ void main() {
         reason: schema.device,
       );
     }
+  });
+
+  test("Simpler and Sampler share one schema, and a zone's settings are "
+      'all numbers', () {
+    expect(
+      SamplerSchema('MultiSampler').parameters.map((p) => p.name),
+      SamplerSchema('OriginalSimpler').parameters.map((p) => p.name),
+    );
+    expect(samplerZoneParameters, hasLength(29));
+    expect(
+      samplerZoneParameters.map((p) => p.name),
+      containsAll(['RootKey', 'SustainLoop/Mode', 'ReleaseLoop/Crossfade']),
+    );
   });
 
   test("Operator reads an operator's nested values in their units", () {

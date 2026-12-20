@@ -933,7 +933,7 @@ class InstrumentRepository {
 
   /// How many bytes of samples are kept read; the engine holds its own copy
   /// of the ones it plays.
-  static const _sampleCacheBytes = 64 << 20;
+  static const int _sampleCacheBytes = 64 << 20;
 }
 
 bool _listEquals<T>(List<T> a, List<T>? b) {

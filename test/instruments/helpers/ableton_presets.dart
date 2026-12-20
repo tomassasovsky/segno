@@ -127,7 +127,14 @@ PresetScan fixtureScan(
   List<FixturePreset> presets, {
   Map<String, Completer<void>> held = const {},
 }) =>
-    (root, {required stopped, stopRequested, filesRead, wavetablesInto}) async {
+    (
+      root, {
+      required stopped,
+      stopRequested,
+      filesRead,
+      wavetablesInto,
+      samplesInto,
+    }) async {
       await held[root.path]?.future;
       filesRead?.call();
       return PresetLibrary([

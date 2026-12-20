@@ -2,6 +2,9 @@
 // a Live preset, with invented values, gzipped here. No Ableton preset or
 // data is copied into them (SEG-109's boundary).
 
+// The fixtures' markup is split across adjacent strings at tag boundaries.
+// ignore_for_file: missing_whitespace_between_adjacent_strings
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';

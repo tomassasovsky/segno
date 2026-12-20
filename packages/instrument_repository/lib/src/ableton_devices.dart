@@ -31,6 +31,8 @@ final class AbletonDeviceTable {
     this.tableNames = const [],
     this.absent = const {},
     this.zoneParameters = const [],
+    this.playedAs = const {},
+    this.zonePlayedAs = const {},
   });
 
   /// The table of a device whose [schema] lists exactly what the engine
@@ -44,7 +46,11 @@ final class AbletonDeviceTable {
     List<String> tableNames = const [],
     Map<String, double> absent = const {},
     List<ParameterSpec> zoneParameters = const [],
+    Map<String, double> playedAs = const {},
+    Map<String, double> zonePlayedAs = const {},
   }) => AbletonDeviceTable(
+    playedAs: playedAs,
+    zonePlayedAs: zonePlayedAs,
     engine: engine,
     schema: schema,
     tableNames: tableNames,
@@ -92,6 +98,15 @@ final class AbletonDeviceTable {
   /// device that plays no samples.
   final List<AbletonRange> zoneParameters;
 
+  /// Parameters the device plays at one value whatever the sound stores:
+  /// the parts of the shared sample player the other device does not use
+  /// (Sampler's sample loop, which Simpler drives).
+  final Map<String, double> playedAs;
+
+  /// Zone settings the device plays at one value whatever the zone stores
+  /// (Simpler's zone loops, which its own loop settings replace).
+  final Map<String, double> zonePlayedAs;
+
   /// What a preset may ask for that this build does not play, by the stored
   /// text that asks for it: such a preset does not play, rather than sound
   /// wrong.
@@ -119,7 +134,7 @@ final class AbletonDeviceTable {
       }
       if (!value.isFinite) return null;
       held++;
-      values.add(settleIn(range, value));
+      values.add(settleIn(range, playedAs[range.name] ?? value));
     }
     return held == sound.values.length ? values : null;
   }
@@ -132,7 +147,7 @@ final class AbletonDeviceTable {
     for (final range in zoneParameters) {
       final value = zone.values[range.name];
       if (value == null || !value.isFinite) return null;
-      values.add(settleIn(range, value));
+      values.add(settleIn(range, zonePlayedAs[range.name] ?? value));
     }
     return values;
   }
@@ -268,6 +283,20 @@ final Map<String, AbletonDeviceTable> abletonDevices = Map.unmodifiable({
       schema: SamplerSchema(device),
       absent: _samplerAbsent,
       zoneParameters: samplerZoneParameters,
+      // Simpler plays its own loop over the whole sample; Sampler plays
+      // each zone's loops, the whole sample from its start.
+      zonePlayedAs: device == 'OriginalSimpler'
+          ? const {'SustainLoop/Mode': 0, 'ReleaseLoop/Mode': 3}
+          : const {},
+      playedAs: device == 'OriginalSimpler'
+          ? const {}
+          : const {
+              'Player/LoopModulators/SampleStart': 0,
+              'Player/LoopModulators/SampleLength': 1,
+              'Player/LoopModulators/LoopOn': 0,
+              'Player/LoopModulators/LoopLength': 1,
+              'Player/LoopModulators/LoopFade': 0,
+            },
       // Slicing, and Live's older filters.
       unplayed: const {
         'Globals/PlaybackMode': '2',

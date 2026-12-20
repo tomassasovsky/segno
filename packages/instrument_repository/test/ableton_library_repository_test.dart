@@ -93,9 +93,7 @@ void main() {
       wavetables: internalWavetablesFolder(
         internalRoot ?? () async => internal.path,
       ),
-      samples: internalSamplesFolder(
-        internalRoot ?? () async => internal.path,
-      ),
+      samples: internalSamplesFolder(internalRoot ?? () async => internal.path),
       drives: drives.stream,
       beginDriveRead: (generation) {
         final hold = _Hold();
