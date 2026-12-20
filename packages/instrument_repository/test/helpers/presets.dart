@@ -4,6 +4,7 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:instrument_repository/src/ableton_devices.dart';
@@ -123,3 +124,25 @@ List<int> _gzipped(String body) => gzip.encode(
     'Creator="Segno test">$body</Ableton>',
   ),
 );
+
+/// A wavetable file's bytes: [samples] as 16-bit mono PCM.
+List<int> wavetableFile(Float32List samples) {
+  final data = ByteData(44 + samples.length * 2)
+    ..setUint32(4, 36 + samples.length * 2, Endian.little)
+    ..setUint32(16, 16, Endian.little)
+    ..setUint16(20, 1, Endian.little)
+    ..setUint16(22, 1, Endian.little)
+    ..setUint32(24, 44100, Endian.little)
+    ..setUint32(28, 88200, Endian.little)
+    ..setUint16(32, 2, Endian.little)
+    ..setUint16(34, 16, Endian.little)
+    ..setUint32(40, samples.length * 2, Endian.little);
+  final bytes = data.buffer.asUint8List()
+    ..setAll(0, 'RIFF'.codeUnits)
+    ..setAll(8, 'WAVEfmt '.codeUnits)
+    ..setAll(36, 'data'.codeUnits);
+  for (var i = 0; i < samples.length; i++) {
+    data.setInt16(44 + i * 2, (samples[i] * 32768).round(), Endian.little);
+  }
+  return bytes;
+}

@@ -40,6 +40,7 @@ final class DrivePresets extends PresetPlace {
 /// The name Live shows for the device whose element in a preset is [device]
 /// (`UltraAnalog` is Analog); the element's own name when it has no other.
 String abletonDeviceName(String device) => switch (device) {
+  'InstrumentImpulse' => 'Impulse',
   'InstrumentMeld' => 'Meld',
   'InstrumentVector' => 'Wavetable',
   'LoungeLizard' => 'Electric',

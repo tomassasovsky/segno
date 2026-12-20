@@ -40,6 +40,7 @@
 #include "rt_alloc.h" /* le_rt_alloc(_prefaulted) / le_rt_prefault / le_rt_free */
 #include "segno_engine_api.h"
 #include "instrument_devices.h"
+#include "wavetable_voice.h" /* le_wavetable_prepare_table */
 #include "synth_voice.h"
 
 enum {
@@ -412,6 +413,18 @@ LE_EXPORT int32_t le_engine_set_instrument_device_params(le_engine* engine,
   }
   publish_device_params(engine, slot, device, engine->inst_device_request[slot], v, n);
   return LE_OK;
+}
+
+LE_EXPORT int32_t le_engine_set_instrument_wavetable(le_engine* engine, int32_t slot,
+                                                     int32_t osc, const float* samples,
+                                                     int32_t frames) {
+  if (engine == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS || osc < 0 || osc > 1 ||
+      frames < 0 || frames > LE_WT_FRAMES_MAX || (frames > 0 && samples == NULL)) {
+    return LE_ERR_INVALID;
+  }
+  const le_inst_device* dv = le_inst_device_find(LE_INST_DEVICE_WAVETABLE);
+  le_wavetable* w = (le_wavetable*)dev_at(engine, (int)(dv - le_inst_devices), slot);
+  return le_wavetable_prepare_table(w, osc, samples, frames) == 0 ? LE_OK : LE_ERR_INVALID;
 }
 
 LE_EXPORT int32_t le_engine_set_instrument_param(le_engine* engine, int32_t slot,

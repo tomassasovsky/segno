@@ -8,24 +8,27 @@ import 'package:segno/instruments/cubit/device_editor_cubit.dart';
 import 'package:segno/instruments/view/device_editor_layout.dart';
 import 'package:segno/instruments/view/device_editor_panel.dart';
 import 'package:segno/instruments/view/instrument_panel_widgets.dart';
-import 'package:segno/instruments/view/meld_editor_layout.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/theme/theme.dart';
 
-/// Meld's modulation (pen 54 `Meld editor · Modulation`): for one engine,
+/// A modulation matrix (pen 54 `Meld editor · Modulation`): for one page,
 /// every amount in use by its source, or all the targets of one source. A
 /// source's name opens it, which is also how an amount is added.
-class MeldModulationPanel extends StatefulWidget {
-  /// Creates a [MeldModulationPanel].
+class ModulationPanel extends StatefulWidget {
+  /// Creates a [ModulationPanel].
   const new({
     required this.layout,
+    required this.matrix,
     required this.state,
     required this.rows,
     super.key,
   });
 
-  /// Meld's layout.
+  /// The device's layout.
   final DeviceEditorLayout layout;
+
+  /// The matrix shown.
+  final EditorMatrix matrix;
 
   /// What the sound plays.
   final DeviceEditorState state;
@@ -34,11 +37,11 @@ class MeldModulationPanel extends StatefulWidget {
   final int rows;
 
   @override
-  State<MeldModulationPanel> createState() => _MeldModulationPanelState();
+  State<ModulationPanel> createState() => _ModulationPanelState();
 }
 
-class _MeldModulationPanelState extends State<MeldModulationPanel> {
-  String _engine = 'A';
+class _ModulationPanelState extends State<ModulationPanel> {
+  late String _page = widget.matrix.pages.first;
 
   /// The source whose targets show; null for every amount in use.
   String? _source;
@@ -50,22 +53,22 @@ class _MeldModulationPanelState extends State<MeldModulationPanel> {
   double _amount(String parameter) => widget.state.values[parameter] ?? 0;
 
   Set<String> get _inUse => {
-    for (final row in meldModulationWhere(_engine, (p) => _amount(p) != 0))
+    for (final row in widget.matrix.where(_page, (p) => _amount(p) != 0))
       for (final control in row.controls) control.parameter,
   };
 
-  void _show({required String engine, required String? source}) {
+  void _show({required String page, required String? source}) {
     // A slider dragged on the view being left would never be let go.
     context.read<DeviceEditorCubit>().dropMove();
     setState(() {
-      _engine = engine;
+      _page = page;
       _source = source;
       _opened = _inUse;
     });
   }
 
   int _countOf(String source) => [
-    for (final row in meldModulationRows(_engine, source))
+    for (final row in widget.matrix.rowsOf(_page, source))
       for (final control in row.controls)
         if (_amount(control.parameter) != 0) control,
   ].length;
@@ -73,7 +76,7 @@ class _MeldModulationPanelState extends State<MeldModulationPanel> {
   /// The sources in use first, each with how many amounts it gives.
   Future<void> _chooseSource() async {
     final l10n = context.l10n;
-    final counts = {for (final s in meldModulationSources) s: _countOf(s)};
+    final counts = {for (final s in widget.matrix.sources) s: _countOf(s)};
     final chosen = await showPedalChoicePicker<String?>(
       context,
       title: l10n.deviceEditorModTitle,
@@ -94,7 +97,7 @@ class _MeldModulationPanelState extends State<MeldModulationPanel> {
                   ),
                 ),
             for (final MapEntry(key: source, value: count) in counts.entries)
-              if (count == 0 && !meldMpeSources.contains(source))
+              if (count == 0 && !widget.matrix.unoffered.contains(source))
                 PedalChoice(
                   value: source,
                   id: source,
@@ -105,7 +108,7 @@ class _MeldModulationPanelState extends State<MeldModulationPanel> {
       ],
     );
     if (chosen != null && mounted) {
-      _show(engine: _engine, source: chosen.value);
+      _show(page: _page, source: chosen.value);
     }
   }
 
@@ -114,11 +117,11 @@ class _MeldModulationPanelState extends State<MeldModulationPanel> {
     final l10n = context.l10n;
     final source = _source;
     final rows = source == null
-        ? meldModulationWhere(
-            _engine,
+        ? widget.matrix.where(
+            _page,
             (p) => _amount(p) != 0 || _opened.contains(p),
           )
-        : meldModulationRows(_engine, source);
+        : widget.matrix.rowsOf(_page, source);
     return Stack(
       children: [
         Positioned(
@@ -135,7 +138,7 @@ class _MeldModulationPanelState extends State<MeldModulationPanel> {
                     ? PanelButtonTone.selected
                     : PanelButtonTone.plain,
                 label: l10n.deviceEditorModInUse(_inUse.length),
-                onTap: () => _show(engine: _engine, source: null),
+                onTap: () => _show(page: _page, source: null),
               ),
               PanelButton(
                 key: const Key('editor_mod_source'),
@@ -153,17 +156,18 @@ class _MeldModulationPanelState extends State<MeldModulationPanel> {
                 trailingIcon: LucideIcons.chevronRight,
                 onTap: () => unawaited(_chooseSource()),
               ),
-              for (final engine in const ['A', 'B'])
-                PanelButton(
-                  key: Key('editor_mod_engine_$engine'),
-                  padding: 22,
-                  selected: engine == _engine,
-                  tone: engine == _engine
-                      ? PanelButtonTone.selected
-                      : PanelButtonTone.plain,
-                  label: l10n.deviceEditorRow('engine$engine'),
-                  onTap: () => _show(engine: engine, source: _source),
-                ),
+              if (widget.matrix.pages.length > 1)
+                for (final page in widget.matrix.pages)
+                  PanelButton(
+                    key: Key('editor_mod_page_$page'),
+                    padding: 22,
+                    selected: page == _page,
+                    tone: page == _page
+                        ? PanelButtonTone.selected
+                        : PanelButtonTone.plain,
+                    label: l10n.deviceEditorRow(page),
+                    onTap: () => _show(page: page, source: _source),
+                  ),
             ],
           ),
         ),
@@ -171,7 +175,7 @@ class _MeldModulationPanelState extends State<MeldModulationPanel> {
           left: 0,
           top: EditorRows.panelTop,
           child: PanelBox(
-            key: ValueKey((_engine, _source)),
+            key: ValueKey((_page, _source)),
             width: EditorRows.width,
             height: EditorRows.heightOf(widget.rows),
             child: rows.isEmpty
@@ -189,7 +193,7 @@ class _MeldModulationPanelState extends State<MeldModulationPanel> {
                       state: widget.state,
                       onRow: source != null
                           ? null
-                          : (row) => _show(engine: _engine, source: row.label),
+                          : (row) => _show(page: _page, source: row.label),
                     ),
                   ),
           ),

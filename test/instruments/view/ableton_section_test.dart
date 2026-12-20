@@ -86,8 +86,7 @@ void main() {
       'Ableton presets · Choose a device',
     );
     expect(find.text('54 presets'), findsOneWidget);
-    expect(find.text('This device is not supported yet'), findsOneWidget);
-    // Each device by the name Live shows.
+    // Each device by the name Live shows (Impulse, last, further down).
     for (final name in ['Analog', 'Electric', 'Meld', 'Tension', 'Wavetable']) {
       expect(find.text(name), findsOneWidget, reason: name);
     }
@@ -96,11 +95,20 @@ void main() {
     expect(enabled(tester, 'instruments_dialog_confirm'), isFalse);
 
     // An unsupported device still opens, so its presets can be browsed.
-    await tester.ensureVisible(
-      find.byKey(const Key('ableton_device_InstrumentVector')),
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('ableton_device_InstrumentImpulse')),
+      200,
+      scrollable: find
+          .ancestor(
+            of: find.byKey(const Key('ableton_device_Drift')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
     );
     await tester.pump();
-    await tapKey(tester, 'ableton_device_InstrumentVector');
+    expect(find.text('Impulse'), findsOneWidget);
+    expect(find.text('This device is not supported yet'), findsOneWidget);
+    await tapKey(tester, 'ableton_device_InstrumentImpulse');
     expect(find.text('Other presets'), findsOneWidget);
     await tapKey(tester, 'ableton_crumb_0');
 
@@ -168,10 +176,20 @@ void main() {
     var scans = 0;
     await tester.runAsync(() async {
       library = AbletonLibraryRepository(
-        scan: (root, {required stopped, stopRequested, filesRead}) async {
-          scans++;
-          return await fixtureScan(const [], const [])(root, stopped: stopped);
-        },
+        scan:
+            (
+              root, {
+              required stopped,
+              stopRequested,
+              filesRead,
+              wavetablesInto,
+            }) async {
+              scans++;
+              return await fixtureScan(const [], const [])(
+                root,
+                stopped: stopped,
+              );
+            },
         internalRoot: () async => internalPresetsRoot,
         drives: const Stream.empty(),
         beginDriveRead: (_) => null,

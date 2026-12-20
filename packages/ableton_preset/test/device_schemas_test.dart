@@ -20,6 +20,7 @@ void main() {
     ElectricSchema(),
     TensionSchema(),
     CollisionSchema(),
+    WavetableSchema(),
   ];
 
   test('each device lists its own parameters once', () {
@@ -32,6 +33,7 @@ void main() {
         'LoungeLizard': 33,
         'StringStudio': 107,
         'Collision': 139,
+        'InstrumentVector': 776,
       },
     );
     for (final schema in schemas) {

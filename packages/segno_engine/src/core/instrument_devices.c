@@ -12,6 +12,7 @@
 #include "meld_voice.h"
 #include "operator_voice.h"
 #include "tension_voice.h"
+#include "wavetable_voice.h"
 #include "segno_engine_api.h"
 
 /* The table's functions for device type T with prefix P: each casts the
@@ -87,6 +88,7 @@ LE_DEVICE_FUNCTIONS(le_analog, le_analog)
 LE_DEVICE_FUNCTIONS(le_electric, le_electric)
 LE_DEVICE_FUNCTIONS(le_tension, le_tension)
 LE_DEVICE_FUNCTIONS(le_collision, le_collision)
+LE_DEVICE_FUNCTIONS(le_wavetable, le_wavetable)
 
 const le_inst_device le_inst_devices[LE_INST_DEVICE_COUNT] = {
     LE_DEVICE_ENTRY(LE_INST_DEVICE_DRIFT, le_drift, le_drift, LE_DRIFT_PARAMS),
@@ -97,6 +99,7 @@ const le_inst_device le_inst_devices[LE_INST_DEVICE_COUNT] = {
     LE_DEVICE_ENTRY(LE_INST_DEVICE_ELECTRIC, le_electric, le_electric, LE_ELECTRIC_PARAMS),
     LE_DEVICE_ENTRY(LE_INST_DEVICE_TENSION, le_tension, le_tension, LE_TENSION_PARAMS),
     LE_DEVICE_ENTRY(LE_INST_DEVICE_COLLISION, le_collision, le_collision, LE_COLLISION_PARAMS),
+    LE_DEVICE_ENTRY(LE_INST_DEVICE_WAVETABLE, le_wavetable, le_wavetable, LE_WT_PARAMS),
 };
 
 _Static_assert((int)LE_DRIFT_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
@@ -105,9 +108,10 @@ _Static_assert((int)LE_DRIFT_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
                    (int)LE_ANALOG_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
                    (int)LE_ELECTRIC_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
                    (int)LE_TENSION_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
-                   (int)LE_COLLISION_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS,
+                   (int)LE_COLLISION_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS &&
+                   (int)LE_WT_PARAMS <= (int)LE_INST_DEVICE_MAX_PARAMS,
                "LE_INST_DEVICE_MAX_PARAMS holds every device's parameters");
-_Static_assert(LE_INST_DEVICE_COLLISION - LE_INST_DEVICE_DRIFT + 1 == LE_INST_DEVICE_COUNT,
+_Static_assert(LE_INST_DEVICE_WAVETABLE - LE_INST_DEVICE_DRIFT + 1 == LE_INST_DEVICE_COUNT,
                "one table entry per device");
 
 const le_inst_device* le_inst_device_find(int32_t id) {
@@ -127,5 +131,9 @@ size_t le_inst_device_prefault(const le_inst_device* dv) {
   /* Meld's Noise Loop buffers (`loops`, most of each le_meld) are left out:
    * a slot's are filled, and so faulted in, only when one of its
    * oscillators first plays Noise Loop. */
-  return dv->id == LE_INST_DEVICE_MELD ? offsetof(le_meld, loops) : dv->size;
+  if (dv->id == LE_INST_DEVICE_MELD) return offsetof(le_meld, loops);
+  /* Wavetable's tables are written only when the app hands one over
+   * (le_engine_set_instrument_wavetable). */
+  if (dv->id == LE_INST_DEVICE_WAVETABLE) return offsetof(le_wavetable, tables);
+  return dv->size;
 }

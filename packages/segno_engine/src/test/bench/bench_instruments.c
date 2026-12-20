@@ -195,7 +195,9 @@ static stats run_drift(const bench_opts* o, int32_t mode, int32_t voices,
  * runs from the state a note leaves. Informational. */
 static stats run_idle_device(const bench_opts* o, int i, int played, double seconds) {
   const le_inst_device* dv = &le_inst_devices[i];
-  void* d = malloc(dv->size);
+  /* zeroed, as the engine's own slots are: a device may keep state across
+   * inits (Wavetable keeps its tables) */
+  void* d = calloc(1, dv->size);
   float* v = (float*)malloc(sizeof(float) * (size_t)dv->params);
   dv->init(d, o->rate);
   for (int32_t p = 0; p < dv->params; ++p) v[p] = dv->def(p);
@@ -697,7 +699,7 @@ int main(int argc, char** argv) {
   printf("## idle device slots (one render per period, no voice sounding; informational)\n\n");
   print_tail_header();
   static const char* dev_names[LE_INST_DEVICE_COUNT] = {"Drift", "Operator", "Meld", "Analog",
-                                                        "Electric", "Tension", "Collision"};
+                                                        "Electric", "Tension", "Collision", "Wavetable"};
   for (int i = 0; i < LE_INST_DEVICE_COUNT; ++i) {
     for (int played = 0; played < 2; ++played) {
       char label[64];

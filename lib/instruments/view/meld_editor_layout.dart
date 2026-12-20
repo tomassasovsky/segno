@@ -358,11 +358,6 @@ const meldModulationSources = [
   'spread',
 ];
 
-/// The sources that move only for MPE controllers, which Segno does not
-/// read: an amount a preset has from them can be changed, and no new one is
-/// offered.
-const meldMpeSources = {'noteBend', 'slide'};
-
 /// The targets of one source, as the modulation tab shows them.
 const _modulationRows = [
   (
@@ -435,33 +430,6 @@ List<EditorRow> meldModulationRows(String engine, String source) {
       ]),
   ];
 }
-
-/// The amounts of [engine] that [shows] picks by their setting, the rows of
-/// each source named for it; a source with more than five goes on in rows
-/// with no name.
-List<EditorRow> meldModulationWhere(
-  String engine,
-  bool Function(String parameter) shows,
-) => [
-  for (final source in meldModulationSources)
-    if ([
-          for (final row in meldModulationRows(engine, source))
-            for (final control in row.controls)
-              if (shows(control.parameter)) control,
-        ]
-        case final used)
-      for (var from = 0; from < used.length; from += 5)
-        EditorRow(from == 0 ? source : '', [
-          for (final (column, control) in used.skip(from).take(5).indexed)
-            editorSlider(
-              control.parameter,
-              control.label,
-              column,
-              control.unit,
-              fromMiddle: true,
-            ),
-        ]),
-];
 
 /// Meld's editor. The settings that follow a scale are stored without
 /// effect (Segno sends no scale), and not shown.
@@ -546,9 +514,14 @@ final DeviceEditorLayout meldEditorLayout = DeviceEditorLayout([
       editorSlider('Volume', 'volume', 2, EditorUnit.decibels),
     ]),
   ]),
-  EditorTab('modulation', [
-    for (final e in _engines)
-      for (final source in meldModulationSources)
-        ...meldModulationRows(e, source),
-  ], panel: EditorTabPanel.modulation),
+  EditorTab.modulation(
+    EditorMatrix(
+      sources: meldModulationSources,
+      pages: [for (final e in _engines) 'engine$e'],
+      // They move only for MPE controllers, which Segno does not read.
+      unoffered: {'noteBend', 'slide'},
+      rowsOf: (page, source) =>
+          meldModulationRows(page.substring('engine'.length), source),
+    ),
+  ),
 ]);

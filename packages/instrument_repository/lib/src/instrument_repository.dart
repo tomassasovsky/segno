@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:audio_values/audio_values.dart';
 import 'package:instrument_repository/src/ableton_devices.dart';
@@ -12,6 +13,13 @@ import 'package:instrument_repository/src/note_dispatcher.dart';
 import 'package:instrument_repository/src/route_compiler.dart';
 import 'package:segno_engine/segno_engine.dart' hide EngineResult;
 import 'package:segno_engine/segno_engine.dart' as le show EngineResult;
+
+/// Reads one of Live's wavetables by the name Live gives it (`Basic
+/// Shapes`): whole frames of `kWavetableFrame` samples, or null when this
+/// console does not hold it.
+typedef WavetableReader = Future<Float32List?> Function(String name);
+
+Future<Float32List?> _noWavetables(String name) async => null;
 
 /// What one engine slot was last given: a patch index and its three
 /// parameters, a device, the saved sound its values come from and its
@@ -66,8 +74,10 @@ class InstrumentRepository {
     required AudioEngine engine,
     required Stream<EngineSnapshot> snapshots,
     required OpenMidiCaptures midiCaptures,
+    WavetableReader wavetables = _noWavetables,
     int defaultVoiceLimit = 32,
   }) : _engine = engine,
+       _readWavetable = wavetables,
        _captures = midiCaptures,
        _defaultLimit = defaultVoiceLimit {
     _state = InstrumentsState(voiceLimit: defaultVoiceLimit);
@@ -89,6 +99,7 @@ class InstrumentRepository {
   static const int minimumVoiceLimit = 8;
 
   final AudioEngine _engine;
+  final WavetableReader _readWavetable;
   final OpenMidiCaptures _captures;
   final int _defaultLimit;
   late final StreamSubscription<EngineSnapshot> _subscription;
@@ -122,6 +133,18 @@ class InstrumentRepository {
   /// new synth epoch so every port is attached again.
   final _attached = <String, int>{};
   final _sent = List<_SlotImage?>.filled(kMaxInstruments, null);
+
+  /// The wavetable each slot's oscillators were handed, by name ('' the
+  /// built-in one), or asked for and still being read.
+  final _tablesSent = List<List<String>>.generate(
+    kMaxInstruments,
+    (_) => ['', ''],
+  );
+
+  var _disposed = false;
+
+  /// Wavetables read, by name, most recently used last.
+  final _tableCache = <String, Float32List>{};
   List<InstrumentRoute>? _publishedRoutes;
   int _epoch = 0;
 
@@ -450,6 +473,7 @@ class InstrumentRepository {
   /// Stops observing snapshots and captures, and detaches every port this
   /// attached.
   Future<void> dispose() async {
+    _disposed = true;
     await _captureChanges.cancel();
     _ports.values.forEach(_engine.detachMidiInput);
     _ports.clear();
@@ -528,6 +552,9 @@ class InstrumentRepository {
       // previews end with it.
       _epoch = instruments.synthEpoch;
       _sent.fillRange(0, kMaxInstruments, null);
+      for (final tables in _tablesSent) {
+        tables.fillRange(0, tables.length, '');
+      }
       _publishedRoutes = null;
       _attached.clear();
       _limitSent = false;
@@ -713,6 +740,9 @@ class InstrumentRepository {
   /// (every parameter with it): another patch or device, or another saved
   /// device sound, whatever its preset's name.
   void _sendSlot(int slot, _SlotImage want) {
+    if (want.device == InstrumentDevice.wavetable) {
+      _sendTables(slot, want.saved?.wavetables ?? const []);
+    }
     final sent = _sent[slot];
     final playing =
         sent != null && sent.patch == want.patch && sent.device == want.device;
@@ -767,6 +797,57 @@ class InstrumentRepository {
     }
     if (all) _sent[slot] = want;
   }
+
+  /// Hands [slot]'s two oscillators the wavetables [names] give, each once
+  /// read; a name this console does not hold plays the built-in table.
+  void _sendTables(int slot, List<String> names) {
+    for (var osc = 0; osc < 2; osc++) {
+      final name = osc < names.length ? names[osc] : '';
+      if (_tablesSent[slot][osc] == name) continue;
+      _tablesSent[slot][osc] = name;
+      unawaited(_sendTable(slot, osc, name));
+    }
+  }
+
+  Future<void> _sendTable(int slot, int osc, String name) async {
+    final frames = name.isEmpty ? null : await _readTable(name);
+    // Another table was asked for meanwhile, or the engine started over.
+    if (_disposed || _tablesSent[slot][osc] != name) return;
+    final result = _engine.setInstrumentWavetable(
+      slot: slot,
+      oscillator: osc,
+      samples: frames ?? Float32List(0),
+    );
+    if (!result.isOk) _tablesSent[slot][osc] = '';
+  }
+
+  Future<Float32List?> _readTable(String name) async {
+    if (_tableCache.remove(name) case final frames?) {
+      return _tableCache[name] = frames;
+    }
+    Float32List? frames;
+    try {
+      frames = await _readWavetable(name);
+    } on Object {
+      frames = null;
+    }
+    if (frames != null &&
+        (frames.isEmpty ||
+            frames.length % kWavetableFrame != 0 ||
+            frames.length > kWavetableFrame * kWavetableFramesMax)) {
+      frames = null;
+    }
+    // One this console does not hold yet may be copied in later.
+    if (frames == null) return null;
+    _tableCache[name] = frames;
+    while (_tableCache.length > _tableCacheSize) {
+      _tableCache.remove(_tableCache.keys.first);
+    }
+    return frames;
+  }
+
+  /// How many wavetables are kept read: each is at most 1 MiB.
+  static const _tableCacheSize = 16;
 }
 
 bool _listEquals<T>(List<T> a, List<T>? b) {

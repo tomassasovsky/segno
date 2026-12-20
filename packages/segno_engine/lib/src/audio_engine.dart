@@ -1954,6 +1954,18 @@ abstract interface class InstrumentHost {
     required List<double> values,
   });
 
+  /// Hands Wavetable oscillator [oscillator] (0 or 1) of [slot] its
+  /// wavetable: [samples] holds whole frames of [kWavetableFrame] samples,
+  /// at most [kWavetableFramesMax] of them; none goes back to the built-in
+  /// table. The slot keeps it until another is handed over, whatever device
+  /// it plays meanwhile. Built on the calling thread. [EngineResult.invalid]
+  /// for another oscillator or slot, or samples that are not whole frames.
+  EngineResult setInstrumentWavetable({
+    required int slot,
+    required int oscillator,
+    required Float32List samples,
+  });
+
   /// Limits the sounding voices of all instruments together to [limit]
   /// (`1..kMaxVoiceLimit`); lowering it fades the excess. 32 after configure.
   EngineResult setVoiceLimit(int limit);

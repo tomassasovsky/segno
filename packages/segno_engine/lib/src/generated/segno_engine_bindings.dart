@@ -2053,10 +2053,10 @@ external int le_engine_set_instrument(
 );
 
 /// Gives `slot` device `device` (LE_INST_DEVICE_DRIFT, _OPERATOR, _MELD,
-/// _ANALOG, _ELECTRIC, _TENSION or _COLLISION) with `values` (the device's
-/// parameter count of them, in its le_<device>_param order:
+/// _ANALOG, _ELECTRIC, _TENSION, _COLLISION or _WAVETABLE) with `values` (the
+/// device's parameter count of them, in its le_<device>_param order:
 /// LE_DRIFT_PARAMS, LE_OPERATOR_PARAMS, LE_MELD_PARAMS, LE_ANALOG_PARAMS,
-/// LE_ELECTRIC_PARAMS, LE_TENSION_PARAMS or LE_COLLISION_PARAMS; NULL: the
+/// LE_ELECTRIC_PARAMS, LE_TENSION_PARAMS, LE_COLLISION_PARAMS or LE_WT_PARAMS; NULL: the
 /// device's defaults; each clamped to its range). Ends a patch or device the slot
 /// played (its voices fade). Returns LE_OK, LE_ERR_INVALID (a bad slot,
 /// device or NaN value), LE_ERR_CAPACITY (the note-on ring is full: nothing
@@ -2131,6 +2131,30 @@ external int le_engine_set_instrument_param(
 external int le_engine_set_instrument_routes(
   ffi.Pointer<le_engine> engine,
   ffi.Pointer<le_inst_routes> routes,
+);
+
+/// Hands Wavetable oscillator `osc` (0, 1) of slot `slot` its wavetable:
+/// `frames` frames of 1024 samples, frame after frame (at most 256; 0 frames
+/// goes back to the built-in table: a sine, a triangle, a saw and a square).
+/// Built into spectra on the calling thread, off the audio thread, and taken
+/// up at the slot's next block; the slot keeps it until another is handed
+/// over, whatever device it plays meanwhile. Returns LE_OK or LE_ERR_INVALID
+/// (a bad slot, oscillator or frame count, or NULL samples for frames).
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Pointer<ffi.Float>,
+    ffi.Int32,
+  )
+>()
+external int le_engine_set_instrument_wavetable(
+  ffi.Pointer<le_engine> engine,
+  int slot,
+  int osc,
+  ffi.Pointer<ffi.Float> samples,
+  int frames,
 );
 
 /// Internal structural count command. Valid count is 1..LE_MAX_LANES.
@@ -4419,6 +4443,8 @@ const int LE_INST_DEVICE_OPERATOR = 2;
 
 const int LE_INST_DEVICE_TENSION = 6;
 
+const int LE_INST_DEVICE_WAVETABLE = 8;
+
 const int LE_INST_EVENT_CAPACITY = 256;
 
 const int LE_INST_MAX_REMAPS = 32;
@@ -4700,6 +4726,104 @@ const int LE_SYNTH_KEY_CHARS = 16;
 const int LE_SYNTH_PATCHES = 19;
 
 const int LE_VIZ_POINTS = 512;
+
+const int LE_WAVETABLE_FRAME = 1024;
+
+const int LE_WAVETABLE_FRAMES_MAX = 256;
+
+const int LE_WT_AMP_FIELDS = 8;
+
+const int LE_WT_AMP_LOOP_MODE = 7;
+
+const int LE_WT_AMP_SUSTAIN = 6;
+
+const int LE_WT_ENV_ATTACK = 0;
+
+const int LE_WT_ENV_ATTACK_SLOPE = 3;
+
+const int LE_WT_ENV_DECAY = 1;
+
+const int LE_WT_ENV_DECAY_SLOPE = 4;
+
+const int LE_WT_ENV_FIELDS = 11;
+
+const int LE_WT_ENV_FINAL = 9;
+
+const int LE_WT_ENV_INITIAL = 6;
+
+const int LE_WT_ENV_LOOP_MODE = 10;
+
+const int LE_WT_ENV_PEAK = 7;
+
+const int LE_WT_ENV_RELEASE = 2;
+
+const int LE_WT_ENV_RELEASE_SLOPE = 5;
+
+const int LE_WT_ENV_SUSTAIN = 8;
+
+const int LE_WT_FILTER_CIRCUIT_BPNOMO = 3;
+
+const int LE_WT_FILTER_CIRCUIT_LPHP = 2;
+
+const int LE_WT_FILTER_DRIVE = 7;
+
+const int LE_WT_FILTER_FIELDS = 9;
+
+const int LE_WT_FILTER_FREQUENCY = 5;
+
+const int LE_WT_FILTER_MORPH = 8;
+
+const int LE_WT_FILTER_ON = 0;
+
+const int LE_WT_FILTER_RESONANCE = 6;
+
+const int LE_WT_FILTER_SLOPE = 4;
+
+const int LE_WT_FILTER_TYPE = 1;
+
+const int LE_WT_LFO_AMOUNT = 2;
+
+const int LE_WT_LFO_ATTACK = 8;
+
+const int LE_WT_LFO_FIELDS = 9;
+
+const int LE_WT_LFO_PHASE_OFFSET = 4;
+
+const int LE_WT_LFO_RATE = 6;
+
+const int LE_WT_LFO_RETRIGGER = 0;
+
+const int LE_WT_LFO_SHAPING = 3;
+
+const int LE_WT_LFO_SYNC = 5;
+
+const int LE_WT_LFO_SYNCED_RATE = 7;
+
+const int LE_WT_LFO_TYPE = 1;
+
+const int LE_WT_MOD_SOURCES = 13;
+
+const int LE_WT_MOD_TARGETS = 52;
+
+const int LE_WT_OSC_DETUNE = 2;
+
+const int LE_WT_OSC_EFFECT1 = 5;
+
+const int LE_WT_OSC_EFFECT2 = 6;
+
+const int LE_WT_OSC_EFFECT_MODE = 4;
+
+const int LE_WT_OSC_FIELDS = 9;
+
+const int LE_WT_OSC_GAIN = 8;
+
+const int LE_WT_OSC_ON = 0;
+
+const int LE_WT_OSC_PAN = 7;
+
+const int LE_WT_OSC_POSITION = 3;
+
+const int LE_WT_OSC_TRANSPOSE = 1;
 
 const int LE_XRUN_KINDS = 4;
 
@@ -9615,6 +9739,104 @@ enum le_track_state {
     3 => LE_TRACK_PLAYING,
     4 => LE_TRACK_STOPPED,
     _ => throw ArgumentError('Unknown value for le_track_state: $value'),
+  };
+}
+
+enum le_wavetable_param {
+  LE_WT_OSC1(0),
+  LE_WT_OSC2(9),
+
+  /// 0/1
+  LE_WT_SUB_ON(18),
+
+  /// 0..1
+  LE_WT_SUB_TONE(19),
+
+  /// 0..1
+  LE_WT_SUB_GAIN(20),
+
+  /// octaves down, 0..2
+  LE_WT_SUB_TRANSPOSE(21),
+  LE_WT_FILTER1(22),
+  LE_WT_FILTER2(31),
+  LE_WT_AMP_ENV(40),
+  LE_WT_ENV2(48),
+  LE_WT_ENV3(59),
+  LE_WT_LFO1(70),
+  LE_WT_LFO2(79),
+
+  /// -1..1
+  LE_WT_TIME_SCALE(88),
+
+  /// 0..2: the matrix's depth
+  LE_WT_MOD_AMOUNT_ALL(89),
+
+  /// 0 None, 1 Classic, 2 Shimmer, 3 Noise, 4 Phase Sync, 5 Position Spread, 6 Random Note
+  LE_WT_UNISON_MODE(90),
+
+  /// 2..8
+  LE_WT_UNISON_VOICES(91),
+
+  /// 0..1
+  LE_WT_UNISON_AMOUNT(92),
+
+  /// semitones, -48..48
+  LE_WT_TRANSPOSE(93),
+
+  /// 0 Serial, 1 Parallel, 2 Split
+  LE_WT_FILTER_ROUTING(94),
+
+  /// seconds, 0..20
+  LE_WT_GLIDE(95),
+
+  /// 0..1
+  LE_WT_VOLUME(96),
+
+  /// 0 Mono, 1 Poly
+  LE_WT_MONO_POLY(97),
+
+  /// 0..6: 2, 3, 4, 5, 6, 7, 8
+  LE_WT_POLY_VOICES(98),
+
+  /// 0/1
+  LE_WT_HIGH_QUALITY(99),
+
+  /// the matrix: LE_WT_MOD_INDEX
+  LE_WT_MOD(100),
+  LE_WT_PARAMS(776);
+
+  final int value;
+  const le_wavetable_param(this.value);
+
+  static le_wavetable_param fromValue(int value) => switch (value) {
+    0 => LE_WT_OSC1,
+    9 => LE_WT_OSC2,
+    18 => LE_WT_SUB_ON,
+    19 => LE_WT_SUB_TONE,
+    20 => LE_WT_SUB_GAIN,
+    21 => LE_WT_SUB_TRANSPOSE,
+    22 => LE_WT_FILTER1,
+    31 => LE_WT_FILTER2,
+    40 => LE_WT_AMP_ENV,
+    48 => LE_WT_ENV2,
+    59 => LE_WT_ENV3,
+    70 => LE_WT_LFO1,
+    79 => LE_WT_LFO2,
+    88 => LE_WT_TIME_SCALE,
+    89 => LE_WT_MOD_AMOUNT_ALL,
+    90 => LE_WT_UNISON_MODE,
+    91 => LE_WT_UNISON_VOICES,
+    92 => LE_WT_UNISON_AMOUNT,
+    93 => LE_WT_TRANSPOSE,
+    94 => LE_WT_FILTER_ROUTING,
+    95 => LE_WT_GLIDE,
+    96 => LE_WT_VOLUME,
+    97 => LE_WT_MONO_POLY,
+    98 => LE_WT_POLY_VOICES,
+    99 => LE_WT_HIGH_QUALITY,
+    100 => LE_WT_MOD,
+    776 => LE_WT_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_wavetable_param: $value'),
   };
 }
 
