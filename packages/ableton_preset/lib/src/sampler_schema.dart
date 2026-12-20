@@ -13,6 +13,74 @@ const samplerLfo = 'Lfo/Slot/Value/SimplerLfo';
 /// Where the pitch envelope's parameters sit in a sample player's preset.
 const samplerPitchEnvelope = 'Pitch/Envelope/Slot/Value/SimplerPitchEnvelope';
 
+/// Where Sampler's LFO 2 and LFO 3 keep their settings.
+const List<String> samplerAuxLfos = [
+  'AuxLfos.0/Slot/Value/SimplerAuxLfo',
+  'AuxLfos.1/Slot/Value/SimplerAuxLfo',
+];
+
+/// Where Sampler's oscillator keeps its settings.
+const samplerOsc = 'Player/SubOsc/Slot/Value/SimplerSubOsc';
+
+/// Where Sampler's shaper keeps its settings.
+const samplerShaper = 'Shaper/Slot/Value/SimplerShaper';
+
+/// Where Sampler's auxiliary envelope keeps its settings.
+const samplerAuxEnvelope = 'AuxEnv/Slot/Value/SimplerAuxEnvelope';
+
+/// The modulation sources whose only settings are their two connections:
+/// the key, the velocity, the release velocity, and the controllers
+/// (pressure, pitch bend, mod wheel, CC 4, CC 74 and the note's own pitch
+/// bend).
+const List<String> samplerModSources = [
+  'KeyDst',
+  'VelDst',
+  'RelVelDst',
+  'MidiCtrl.0',
+  'MidiCtrl.1',
+  'MidiCtrl.2',
+  'MidiCtrl.3',
+  'MidiCtrl.4',
+  'MidiCtrl.5',
+];
+
+/// What a sample player's modulation connection drives, by the index its
+/// `Connection` stores; the first drives nothing.
+const List<String> samplerModTargets = [
+  'off',
+  'sampleSelector',
+  'sampleOffset',
+  'loopStart',
+  'loopLength',
+  'releaseLoop',
+  'pitch',
+  'pitchSample',
+  'pitchOsc',
+  'pitchEnvelopeAmount',
+  'oscVolume',
+  'shaperAmount',
+  'filterFrequency',
+  'filterQ',
+  'filterResonance',
+  'filterMorph',
+  'filterDrive',
+  'filterEnvelopeAmount',
+  'volume',
+  'pan',
+  'time',
+  'lfo1Rate',
+  'lfo1Volume',
+  'lfo1Pan',
+  'lfo1Filter',
+  'lfo1Pitch',
+  'lfo2Rate',
+  'lfo2AmountA',
+  'lfo2AmountB',
+  'lfo3Rate',
+  'lfo3AmountA',
+  'lfo3AmountB',
+];
+
 /// The groups a sample player's preset holds only while that part of the
 /// device has been opened once: a preset without one stores no values for
 /// it, and plays it as off.
@@ -20,6 +88,10 @@ const List<String> samplerSlots = [
   samplerFilter,
   samplerLfo,
   samplerPitchEnvelope,
+  ...samplerAuxLfos,
+  samplerOsc,
+  samplerShaper,
+  samplerAuxEnvelope,
 ];
 
 /// Where a sample zone names the sample it plays: its place in Live's Core
@@ -27,8 +99,9 @@ const List<String> samplerSlots = [
 const samplerZonePlace = 'SampleRef/FileRef/RelativePath';
 
 /// Every setting of one sample zone a sample player plays, typed, in the
-/// order Segno's device takes them. A zone also names its sample
-/// ([samplerZonePlace]), which is text, not a setting.
+/// order Segno's device takes them: numbers, and one switch (`Link`). A
+/// zone also names its sample ([samplerZonePlace]), which is text, not a
+/// setting.
 final List<ParameterSpec> samplerZoneParameters = List.unmodifiable(
   <ParameterSpec>[
     for (final range in ['KeyRange', 'VelocityRange', 'SelectorRange']) ...[
@@ -41,7 +114,8 @@ final List<ParameterSpec> samplerZoneParameters = List.unmodifiable(
     const NumberSpec('Detune', -50, 50),
     const NumberSpec('TuneScale', 0, 100),
     const NumberSpec('Panorama', -1, 1),
-    const NumberSpec('Volume', 0, 1),
+    // a linear gain up to +24 dB, the most a sample's volume takes
+    const NumberSpec('Volume', 0, 15.848932),
     const IntegerSpec('SampleStart', 0, 0x7fffffff),
     const IntegerSpec('SampleEnd', 0, 0x7fffffff),
     for (final loop in ['SustainLoop', 'ReleaseLoop']) ...[
@@ -51,6 +125,8 @@ final List<ParameterSpec> samplerZoneParameters = List.unmodifiable(
       IntegerSpec('$loop/Crossfade', 0, 0x7fffffff),
       NumberSpec('$loop/Detune', -50, 50),
     ],
+    // with a sustain loop, the zone starts at the loop's start
+    const SwitchSpec('Link'),
   ],
 );
 
@@ -102,6 +178,9 @@ final class SamplerSchema extends DeviceSchema {
       const NumberSpec('$samplerFilter/ModByPitch', 0, 1),
       const NumberSpec('$samplerFilter/ModByVelocity', 0, 1),
       const NumberSpec('$samplerFilter/ModByLfo', 0, 24),
+      // the type in the older filters' numbering, which the newer filters
+      // keep for their level
+      const IndexSpec('$samplerFilter/LegacyType', 7),
       // Volume and pan.
       const NumberSpec('VolumeAndPan/Volume', -36, 36),
       const NumberSpec('VolumeAndPan/VolumeVelScale', 0, 1),
@@ -117,19 +196,15 @@ final class SamplerSchema extends DeviceSchema {
       const NumberSpec('VolumeAndPan/OneShotEnvelope/FadeOutTime', 0, 2000),
       // The LFO.
       const SwitchSpec('Lfo/IsOn'),
-      const IndexSpec('$samplerLfo/Type', 6),
-      const NumberSpec('$samplerLfo/Frequency', 0.009999999776, 30),
-      const IndexSpec('$samplerLfo/RateType', 2),
-      const IndexSpec('$samplerLfo/BeatRate', 22),
-      const IndexSpec('$samplerLfo/StereoMode', 2),
-      const NumberSpec('$samplerLfo/Spin', 0, 0.5),
-      const NumberSpec('$samplerLfo/Phase', 0, 360),
-      const NumberSpec('$samplerLfo/Offset', 0, 360),
-      const NumberSpec('$samplerLfo/FrequencyKeyScale', 0, 1),
-      const NumberSpec('$samplerLfo/Smooth', 0, 1),
-      const NumberSpec('$samplerLfo/Attack', 0.1000000015, 20000),
-      const SwitchSpec('$samplerLfo/Retrigger'),
-      const NumberSpec('$samplerLfo/Width', 0, 1),
+      ..._lfo(samplerLfo),
+      // Sampler's LFO 2 and LFO 3, each with its two connections.
+      for (final (index, lfo) in samplerAuxLfos.indexed) ...[
+        SwitchSpec('AuxLfos.$index/IsOn'),
+        ..._lfo(lfo),
+        ..._connections('$lfo/ModDst'),
+      ],
+      // The connections of the key, the velocities and the controllers.
+      for (final source in samplerModSources) ..._connections(source),
       // The device's own settings.
       const IntegerSpec('Globals/NumVoices', 0, 13),
       const SwitchSpec('Globals/RetriggerMode'),
@@ -145,8 +220,64 @@ final class SamplerSchema extends DeviceSchema {
       // Classic and One-Shot; Slicing (2) does not play yet, so a preset
       // that slices is not read.
       const IndexSpec('Globals/PlaybackMode', 2),
+      // Sampler's oscillator, which modulates the sample's reading (FM) or
+      // its level (AM/RM).
+      const SwitchSpec('Player/SubOsc/IsOn'),
+      const IndexSpec('$samplerOsc/Mode', 2),
+      const IndexSpec('$samplerOsc/Type', 21),
+      const NumberSpec('$samplerOsc/Volume', 0.0003162277571, 1),
+      const NumberSpec('$samplerOsc/VolumeVelScale', 0, 1),
+      const SwitchSpec('$samplerOsc/IsFixedFreq'),
+      const IntegerSpec('$samplerOsc/TuneCoarse', -2, 48),
+      const NumberSpec('$samplerOsc/TuneFine', 0, 1000),
+      const NumberSpec('$samplerOsc/FreqFixed', 10, 1000),
+      const IndexSpec('$samplerOsc/FreqFixedMul', 5),
+      ..._envelope('$samplerOsc/Envelope', level: 0.0003162277571),
+      // Sampler's shaper.
+      const SwitchSpec('Shaper/IsOn'),
+      const IndexSpec('$samplerShaper/Type', 4),
+      const NumberSpec('$samplerShaper/Amount', 0, 100),
+      const SwitchSpec('$samplerShaper/Structure'),
+      // Sampler's auxiliary envelope and its two connections.
+      const SwitchSpec('AuxEnv/IsOn'),
+      ..._envelope(samplerAuxEnvelope, level: 0),
+      ..._connections('$samplerAuxEnvelope/ModDst'),
+      // Simpler's (true): Start, Length and Loop above set the region over
+      // the whole zone. Sampler's (false): each zone plays its own region
+      // and loops, which its connections move.
+      const SwitchSpec('Player/LoopModulators/IsModulated'),
+      // the selector each zone's selector range is matched against
+      const NumberSpec('Player/SampleSelector', 0, 127),
+      // the curve of the zones' crossfades: linear (0) or sine (1)
+      const IndexSpec('Player/MultiSampleMap/LayerCrossfade', 2),
     ],
   );
+
+  /// An LFO's thirteen settings, under [lfo].
+  static List<ParameterSpec> _lfo(String lfo) => [
+    IndexSpec('$lfo/Type', 6),
+    NumberSpec('$lfo/Frequency', 0.009999999776, 30),
+    IndexSpec('$lfo/RateType', 2),
+    IndexSpec('$lfo/BeatRate', 22),
+    IndexSpec('$lfo/StereoMode', 2),
+    NumberSpec('$lfo/Spin', 0, 0.5),
+    NumberSpec('$lfo/Phase', 0, 360),
+    NumberSpec('$lfo/Offset', 0, 360),
+    NumberSpec('$lfo/FrequencyKeyScale', 0, 1),
+    NumberSpec('$lfo/Smooth', 0, 1),
+    NumberSpec('$lfo/Attack', 0.1000000015, 20000),
+    SwitchSpec('$lfo/Retrigger'),
+    NumberSpec('$lfo/Width', 0, 1),
+  ];
+
+  /// A modulation source's two connections under [source]: each an amount
+  /// in percent and the target it drives ([samplerModTargets]).
+  static List<ParameterSpec> _connections(String source) => [
+    for (final slot in ['ModConnections.0', 'ModConnections.1']) ...[
+      NumberSpec('$source/$slot/Amount', -100, 100),
+      IndexSpec('$source/$slot/Connection', samplerModTargets.length),
+    ],
+  ];
 
   /// An envelope's fourteen settings; its levels' floor is [level].
   static List<ParameterSpec> _envelope(String env, {required double level}) => [

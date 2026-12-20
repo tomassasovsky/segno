@@ -142,10 +142,15 @@ void main() {
         'OriginalSimpler',
       ).entries)
         if (!samplerSlots.any((slot) => key.startsWith('$slot/'))) key: value,
+      // kept as stored, so not among the editable parameters
+      'Player/LoopModulators/IsModulated': 'false',
     };
 
     Map<String, StoredValue> zone({int root = 48}) => {
       for (final name in zoneNames) name: const StoredValue('1'),
+      // a detuned loop does not play
+      'SustainLoop/Detune': const StoredValue('0'),
+      'ReleaseLoop/Detune': const StoredValue('0'),
       'RootKey': StoredValue('$root'),
       samplerZonePlace: const StoredValue('Samples/Keys/A.wav'),
       'SampleWarpProperties/IsWarped': const StoredValue('false'),
@@ -179,11 +184,50 @@ void main() {
       expect(abletonDevices['MultiSampler']!.engine, InstrumentDevice.sampler);
     });
 
+    test("Sampler's older filter types play as Simpler's that sound alike", () {
+      final names = [for (final r in simpler.parameters) r.name];
+      final at = names.indexOf('$samplerFilter/LegacyType');
+      final multi = abletonDevices['MultiSampler']!;
+      final sound = simpler.soundOf(sampler(stored(), [zone()]))!;
+      for (final (option, played) in [(0, 0), (2, 1), (4, 5), (5, 0)]) {
+        final typed = sound.withValue(
+          '$samplerFilter/LegacyType',
+          option.toDouble(),
+        );
+        expect(multi.engineValues(typed)![at], played);
+        expect(simpler.engineValues(typed)![at], option);
+      }
+    });
+
+    test("reads a zone's Link as a switch, and keeps the region's kind", () {
+      for (final (raw, read) in [('true', 1.0), ('false', 0.0)]) {
+        final sound = simpler.soundOf(
+          sampler(stored(), [zone()..['Link'] = StoredValue(raw)]),
+        )!;
+        expect(sound.zones.single.values['Link'], read);
+      }
+      expect(
+        simpler.soundOf(
+          sampler(stored(), [zone()..['Link'] = const StoredValue('on')]),
+        ),
+        isNull,
+      );
+      expect(simpler.fixed, {'Player/LoopModulators/IsModulated'});
+    });
+
     test("sends a zone's settings in the engine's order and ranges", () {
       final sound = simpler.soundOf(sampler(stored(), [zone(root: 200)]))!;
       final sent = simpler.zoneValues(sound.zones.single)!;
       expect(sent, hasLength(zoneNames.length));
       expect(sent[zoneNames.indexOf('RootKey')], 127);
+      // a zone louder than its sample keeps its gain (+9.6 dB here)
+      final loud = {...sound.zones.single.values, 'Volume': 3.0288};
+      expect(
+        simpler.zoneValues(
+          SampleZone(place: 'Samples/a.wav', values: loud),
+        )![zoneNames.indexOf('Volume')],
+        3.0288,
+      );
       expect(
         simpler.zoneValues(
           const SampleZone(place: 'Samples/a.wav', values: {'RootKey': 1}),

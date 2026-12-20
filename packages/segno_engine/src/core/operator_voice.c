@@ -654,6 +654,7 @@ static float g_user_default_store[LE_OPERATOR_WAVE_FLOATS];
 static le_operator_wave g_user_default;
 
 static void shaper_tables_build(void);
+static float shaper_read(int32_t type, float x);
 
 static void tables_build(void) {
   shaper_tables_build();
@@ -696,6 +697,18 @@ static void tables_build(void) {
 }
 
 static void tables_ensure(void) { (void)pthread_once(&g_tables_once, tables_build); }
+
+void le_operator_tables_ensure(void) { tables_ensure(); }
+
+const float* le_operator_wave_table(int32_t wave) {
+  tables_ensure();
+  wave = wave < 0 ? 0 : wave > 21 ? 21 : wave;
+  return g_waves[wave].level[0];
+}
+
+float le_operator_shaper_curve(int32_t type, float x) {
+  return shaper_read(type < 1 ? 1 : type > 4 ? 4 : type, x);
+}
 
 static const le_operator_wave* op_wave(const le_operator* d, int32_t op) {
   const int32_t w = opi(d, op, LE_OPERATOR_OP_WAVE);
@@ -2464,7 +2477,7 @@ static void voice_filter_tick(le_operator* d, le_operator_voice* v) {
     if (!v->f_started || v->f_key != key) {
       v->f_started = 1;
       v->f_key = key;
-      le_circuit_init(&v->f_circ, (double)d->sample_rate, type, circuit, slope);
+      le_circuit_init(&v->f_circ, (double)d->sample_rate, type, circuit, slope, 0.5f);
       le_circuit_set(&v->f_circ, ft.fc, ft.r, ft.drive, 0.0f);
       if (type == 4) le_circuit_set_morph(&v->f_circ, morph, 0.0f);
       le_circuit_reset(&v->f_circ);

@@ -36,8 +36,8 @@ void main() {
         'StringStudio': 107,
         'Collision': 139,
         'InstrumentVector': 776,
-        'OriginalSimpler': 107,
         'InstrumentImpulse': 204,
+        'OriginalSimpler': 230,
       },
     );
     for (final schema in schemas) {
@@ -50,16 +50,19 @@ void main() {
   });
 
   test("Simpler and Sampler share one schema, and a zone's settings are "
-      'all numbers', () {
+      'numbers and one switch', () {
     expect(
       SamplerSchema('MultiSampler').parameters.map((p) => p.name),
       SamplerSchema('OriginalSimpler').parameters.map((p) => p.name),
     );
-    expect(samplerZoneParameters, hasLength(29));
+    expect(samplerZoneParameters, hasLength(30));
     expect(
       samplerZoneParameters.map((p) => p.name),
       containsAll(['RootKey', 'SustainLoop/Mode', 'ReleaseLoop/Crossfade']),
     );
+    expect(samplerZoneParameters.whereType<SwitchSpec>().map((p) => p.name), [
+      'Link',
+    ]);
   });
 
   test("Operator reads an operator's nested values in their units", () {

@@ -6271,6 +6271,74 @@ enum {
   LE_SMP_ENV_FIELDS
 };
 
+/* What a modulation connection drives (Sampler): its target. */
+typedef enum le_sampler_mod_target {
+  LE_SMP_TARGET_OFF = 0,
+  LE_SMP_TARGET_SAMPLE_SELECTOR,
+  LE_SMP_TARGET_SAMPLE_OFFSET,
+  LE_SMP_TARGET_LOOP_START,
+  LE_SMP_TARGET_LOOP_LENGTH,
+  LE_SMP_TARGET_RELEASE_LOOP,
+  LE_SMP_TARGET_PITCH,
+  LE_SMP_TARGET_PITCH_SAMPLE,
+  LE_SMP_TARGET_PITCH_OSC,
+  LE_SMP_TARGET_PITCH_ENV_AMOUNT,
+  LE_SMP_TARGET_OSC_VOLUME,
+  LE_SMP_TARGET_SHAPER_AMOUNT,
+  LE_SMP_TARGET_FILTER_FREQ,
+  LE_SMP_TARGET_FILTER_Q, /* the older filters' Q, which the newer filters do not read */
+  LE_SMP_TARGET_FILTER_RES,
+  LE_SMP_TARGET_FILTER_MORPH,
+  LE_SMP_TARGET_FILTER_DRIVE,
+  LE_SMP_TARGET_FILTER_ENV_AMOUNT,
+  LE_SMP_TARGET_VOLUME,
+  LE_SMP_TARGET_PAN,
+  LE_SMP_TARGET_TIME,
+  LE_SMP_TARGET_LFO1_RATE,
+  LE_SMP_TARGET_LFO1_VOLUME,
+  LE_SMP_TARGET_LFO1_PAN,
+  LE_SMP_TARGET_LFO1_FILTER,
+  LE_SMP_TARGET_LFO1_PITCH,
+  LE_SMP_TARGET_LFO2_RATE,
+  LE_SMP_TARGET_LFO2_AMOUNT_A,
+  LE_SMP_TARGET_LFO2_AMOUNT_B,
+  LE_SMP_TARGET_LFO3_RATE,
+  LE_SMP_TARGET_LFO3_AMOUNT_A,
+  LE_SMP_TARGET_LFO3_AMOUNT_B,
+  LE_SMP_MOD_TARGETS
+} le_sampler_mod_target;
+
+/* A modulation source's two connections, A and B: each an amount and the
+ * target it drives. */
+enum {
+  LE_SMP_MOD_AMOUNT_A = 0, /* %, -100..100 */
+  LE_SMP_MOD_TARGET_A,     /* le_sampler_mod_target */
+  LE_SMP_MOD_AMOUNT_B,
+  LE_SMP_MOD_TARGET_B,
+  LE_SMP_MOD_FIELDS
+};
+
+/* LFO 2 and LFO 3 (Sampler): the settings of LE_SMP_LFO_TYPE..LE_SMP_LFO_WIDTH
+ * in the same order, then the LFO's two connections. */
+enum {
+  LE_SMP_AUX_LFO_ON = 0,  /* 0/1 */
+  LE_SMP_AUX_LFO_TYPE,    /* as LE_SMP_LFO_TYPE, and so on to WIDTH */
+  LE_SMP_AUX_LFO_RATE,
+  LE_SMP_AUX_LFO_RATE_TYPE,
+  LE_SMP_AUX_LFO_BEAT_RATE,
+  LE_SMP_AUX_LFO_STEREO_MODE,
+  LE_SMP_AUX_LFO_SPIN,
+  LE_SMP_AUX_LFO_PHASE,
+  LE_SMP_AUX_LFO_OFFSET,
+  LE_SMP_AUX_LFO_RATE_KEY,
+  LE_SMP_AUX_LFO_SMOOTH,
+  LE_SMP_AUX_LFO_ATTACK,
+  LE_SMP_AUX_LFO_RETRIGGER,
+  LE_SMP_AUX_LFO_WIDTH,
+  LE_SMP_AUX_LFO_MOD, /* LE_SMP_MOD_FIELDS fields */
+  LE_SMP_AUX_LFO_FIELDS = LE_SMP_AUX_LFO_MOD + LE_SMP_MOD_FIELDS
+};
+
 typedef enum le_sampler_param {
   LE_SMP_START = 0,          /* 0..1 of the zone */
   LE_SMP_LENGTH,             /* 0..1 */
@@ -6302,6 +6370,8 @@ typedef enum le_sampler_param {
   LE_SMP_FILTER_KEY,         /* 0..1 */
   LE_SMP_FILTER_VEL,         /* 0..1 */
   LE_SMP_FILTER_LFO,         /* semitones, 0..24 */
+  LE_SMP_FILTER_LEGACY_TYPE, /* 0..6: the type in the older filters' numbering; with the filter
+                              * on, 1, 3 and 5 play 6 dB quieter */
   LE_SMP_VOLUME,             /* dB, -36..36 */
   LE_SMP_VOLUME_VEL,         /* 0..1 */
   LE_SMP_VOLUME_KEY,         /* -1..1 */
@@ -6315,7 +6385,7 @@ typedef enum le_sampler_param {
   LE_SMP_ONE_SHOT_SUSTAIN_MODE, /* 0 Trigger, 1 Gate */
   LE_SMP_ONE_SHOT_FADE_OUT,  /* ms, 0..2000 */
   LE_SMP_LFO_ON,             /* 0/1 */
-  LE_SMP_LFO_TYPE,           /* 0 Sine, 1 Square, 2 Triangle, 3 Saw Up, 4 Saw Down, 5 S&H */
+  LE_SMP_LFO_TYPE,           /* 0 Sine, 1 Square, 2 Triangle, 3 Saw Down, 4 Saw Up, 5 S&H */
   LE_SMP_LFO_RATE,           /* Hz, 0.01..30 */
   LE_SMP_LFO_RATE_TYPE,      /* 0 Hz, 1 tempo */
   LE_SMP_LFO_BEAT_RATE,      /* 0..21 */
@@ -6328,7 +6398,15 @@ typedef enum le_sampler_param {
   LE_SMP_LFO_ATTACK,         /* ms, 0.1..20000 */
   LE_SMP_LFO_RETRIGGER,      /* 0/1 */
   LE_SMP_LFO_WIDTH,          /* 0..1 */
-  LE_SMP_VOICES,             /* 0..13 */
+  LE_SMP_AUX_LFO,            /* LFO 2 and LFO 3, LE_SMP_AUX_LFO_FIELDS each */
+  /* the connections of the key, the velocity, the release velocity and six
+   * controllers (pressure, pitch bend, mod wheel, CC 4, CC 74, the note's
+   * own pitch bend), LE_SMP_MOD_FIELDS each */
+  LE_SMP_MOD_KEY = LE_SMP_AUX_LFO + 2 * LE_SMP_AUX_LFO_FIELDS,
+  LE_SMP_MOD_VEL = LE_SMP_MOD_KEY + LE_SMP_MOD_FIELDS,
+  LE_SMP_MOD_REL_VEL = LE_SMP_MOD_VEL + LE_SMP_MOD_FIELDS,
+  LE_SMP_MOD_CTRL = LE_SMP_MOD_REL_VEL + LE_SMP_MOD_FIELDS,
+  LE_SMP_VOICES = LE_SMP_MOD_CTRL + 6 * LE_SMP_MOD_FIELDS, /* 0..13 */
   LE_SMP_RETRIGGER,          /* 0/1 */
   LE_SMP_RESOLUTION,         /* 0..7: the modulation's step */
   LE_SMP_SPREAD,             /* %, 0..100 */
@@ -6340,6 +6418,39 @@ typedef enum le_sampler_param {
   LE_SMP_ENV_TIME_KEY,       /* %, -100..100 */
   LE_SMP_ENV_TIME_ATTACK,    /* 0/1 */
   LE_SMP_PLAYBACK_MODE,      /* 0 Classic, 1 One-Shot, 2 Slicing (plays as Classic) */
+  /* Sampler's oscillator: frequency modulation of the sample's reading, or
+   * amplitude and ring modulation of its level */
+  LE_SMP_OSC_ON,             /* 0/1 */
+  LE_SMP_OSC_MODE,           /* 0 FM, 1 AM/RM */
+  LE_SMP_OSC_TYPE,           /* 0..20: Operator's waves in their order */
+  LE_SMP_OSC_VOLUME,         /* 0.000316..1 */
+  LE_SMP_OSC_VOLUME_VEL,     /* 0..1 */
+  LE_SMP_OSC_FIXED,          /* 0/1: a fixed frequency */
+  LE_SMP_OSC_COARSE,         /* -2..48: the ratio; 0, -1 and -2 are 1/2, 1/4 and 1/8 */
+  LE_SMP_OSC_FINE,           /* 0..1000: thousandths of the ratio */
+  LE_SMP_OSC_FREQ,           /* Hz, 10..1000, fixed */
+  LE_SMP_OSC_FREQ_MUL,       /* 0..4: x0.001, x0.01, x0.1, x1, x10 */
+  LE_SMP_OSC_ENV,            /* LE_SMP_ENV_FIELDS fields, levels 0.000316..1 */
+  /* Sampler's shaper */
+  LE_SMP_SHAPER_ON = LE_SMP_OSC_ENV + LE_SMP_ENV_FIELDS, /* 0/1 */
+  LE_SMP_SHAPER_TYPE,        /* 0 Soft, 1 Hard, 2 Sine, 3 4 Bit */
+  LE_SMP_SHAPER_AMOUNT,      /* %, 0..100 */
+  LE_SMP_SHAPER_STRUCTURE,   /* 0: before the filter, 1: after it */
+  /* Sampler's auxiliary envelope, a modulation source */
+  LE_SMP_AUX_ENV_ON,         /* 0/1 */
+  LE_SMP_AUX_ENV,            /* LE_SMP_ENV_FIELDS fields, levels 0..1 */
+  LE_SMP_MOD_AUX_ENV = LE_SMP_AUX_ENV + LE_SMP_ENV_FIELDS, /* LE_SMP_MOD_FIELDS fields */
+  /* 0/1. 1 (Simpler's): LE_SMP_START..LE_SMP_LOOP_FADE set the region and
+   * the loop over the whole zone. 0 (Sampler's): each zone plays its own
+   * region and loops, which the sample offset, loop start, loop length and
+   * release loop targets move */
+  LE_SMP_LOOP_MODULATED = LE_SMP_MOD_AUX_ENV + LE_SMP_MOD_FIELDS,
+  /* 0..127, the selector a note's zones are chosen by (each zone's
+   * selector range), before the sample selector target moves it */
+  LE_SMP_SAMPLE_SELECTOR,
+  /* 0 linear, 1 sine: the curve of the zones' key, velocity and selector
+   * crossfades */
+  LE_SMP_LAYER_CROSSFADE,
   LE_SAMPLER_PARAMS
 } le_sampler_param;
 
@@ -6372,9 +6483,10 @@ typedef enum le_sampler_zone_setting {
   LE_SMP_ZONE_SUSTAIN_DETUNE, /* cents */
   LE_SMP_ZONE_RELEASE_START,
   LE_SMP_ZONE_RELEASE_END,
-  LE_SMP_ZONE_RELEASE_MODE,
+  LE_SMP_ZONE_RELEASE_MODE,  /* 0 leaves the sustain loop, 1 forward, 2 back and forth, 3 keeps it */
   LE_SMP_ZONE_RELEASE_FADE,
   LE_SMP_ZONE_RELEASE_DETUNE,
+  LE_SMP_ZONE_LINK,          /* 0/1: with a sustain loop, the zone starts at the loop's start */
   LE_SAMPLER_ZONE_SETTINGS
 } le_sampler_zone_setting;
 

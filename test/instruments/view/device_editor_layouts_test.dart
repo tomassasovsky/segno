@@ -1,11 +1,30 @@
+import 'package:ableton_preset/ableton_preset.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:segno/instruments/view/device_editor_layout.dart';
 import 'package:segno/instruments/view/device_editor_layouts.dart';
+import 'package:segno/instruments/view/simpler_editor_layout.dart';
 import 'package:segno/l10n/gen/app_localizations_en.dart';
 import 'package:segno/l10n/gen/app_localizations_es.dart';
 
 import '../helpers/instruments_rig.dart';
+
+/// Sampler's parts, which Simpler's editor does not show: the sample
+/// selector, LFO 2 and LFO 3,
+/// the oscillator, the shaper, the auxiliary envelope and every modulation
+/// connection.
+final Set<String> _samplerParts = {
+  for (final spec in SamplerSchema(samplerDevices.first).parameters)
+    if (spec.name == 'Player/SampleSelector' ||
+        spec.name.contains('ModConnections.') ||
+        [
+          'AuxLfos.',
+          'Player/SubOsc/',
+          'Shaper/',
+          'AuxEnv/',
+        ].any(spec.name.startsWith))
+      spec.name,
+};
 
 /// The devices with an editor, and the settings each keeps as stored and does
 /// not show.
@@ -48,6 +67,12 @@ final Map<String, Set<String>> _devices = {
       'Player/InterpolationMode',
       'Globals/ModulationResolution',
       'Globals/EnvScale/EnvTimeIncludeAttack',
+      // The older filters' type, which sets the filter's level; a preset's
+      // own, not a control.
+      'Filter/Slot/Value/SimplerFilter/LegacyType',
+      // The curve of the zones' crossfades; a preset's own, not a control.
+      'Player/MultiSampleMap/LayerCrossfade',
+      if (device == 'OriginalSimpler') ..._samplerParts,
     },
   'InstrumentImpulse': {},
   'InstrumentMeld': {
@@ -72,6 +97,24 @@ List<EditorRow> _rowsOf(EditorTab tab) => [
 ];
 
 void main() {
+  test("Sampler's modulation in use shows each connection's target before "
+      'its amount', () {
+    final matrix = samplerEditorLayout.tabs.last.matrix!;
+    final rows = matrix.where('', (p) => p == 'KeyDst/ModConnections.1/Amount');
+    expect(rows.single.label, 'key');
+    expect(
+      [for (final c in rows.single.controls) (c.parameter, c.kind, c.column)],
+      [
+        ('KeyDst/ModConnections.1/Connection', EditorControlKind.picker, 0),
+        ('KeyDst/ModConnections.1/Amount', EditorControlKind.slider, 1),
+      ],
+    );
+    expect(
+      rows.single.controls.first.options(AppLocalizationsEn()),
+      hasLength(32),
+    );
+  });
+
   late InstrumentsRig rig;
 
   setUp(() async {
@@ -276,6 +319,8 @@ void main() {
     expect(editorReadout(EditorUnit.percentPoints, 40), '40%');
     expect(editorReadout(EditorUnit.signedPercentPoints, 40), '+40%');
     expect(editorReadout(EditorUnit.harmonic, 0), '0.5');
+    expect(editorReadout(EditorUnit.harmonic, -1), '0.25');
+    expect(editorReadout(EditorUnit.harmonic, -2), '0.125');
     expect(editorReadout(EditorUnit.harmonic, 3), '3');
   });
 }

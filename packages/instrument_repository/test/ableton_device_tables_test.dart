@@ -235,6 +235,87 @@ void main() {
     expect(table.needsUnplayed(_preset('Operator', stored)), isTrue);
     expect(table.soundOf(_preset('Operator', stored)), isNull);
   });
+
+  test('a Sampler preset plays its connections', () {
+    final table = abletonDevices['MultiSampler']!;
+    bool refused(Map<String, String> changes) => table.needsUnplayed(
+      _preset('MultiSampler', {...deviceStored('MultiSampler'), ...changes}),
+    );
+    const key = 'KeyDst/ModConnections.0';
+    const lfo = 'AuxLfos.0/Slot/Value/SimplerAuxLfo/ModDst/ModConnections.1';
+    final selector = '${samplerModTargets.indexOf('sampleSelector')}';
+    final time = '${samplerModTargets.indexOf('time')}';
+    final volume = '${samplerModTargets.indexOf('volume')}';
+    expect(refused(const {}), isFalse);
+    expect(refused({'$key/Connection': volume}), isFalse);
+    // the selector and Time from the key play
+    expect(refused({'$key/Connection': selector}), isFalse);
+    expect(refused({'$key/Connection': time}), isFalse);
+    // the zone's region and loops
+    for (final target in [
+      'sampleOffset',
+      'loopStart',
+      'loopLength',
+      'releaseLoop',
+    ]) {
+      expect(
+        refused({'$key/Connection': '${samplerModTargets.indexOf(target)}'}),
+        isFalse,
+      );
+    }
+    // the older filters' Q, which the newer filters do not read
+    expect(
+      refused({'$key/Connection': '${samplerModTargets.indexOf('filterQ')}'}),
+      isFalse,
+    );
+    // Time follows an LFO during the note
+    expect(
+      refused({'$lfo/Connection': time, 'AuxLfos.0/IsOn': 'true'}),
+      isFalse,
+    );
+    // the selector from an LFO and from the auxiliary envelope
+    expect(
+      refused({'$lfo/Connection': selector, 'AuxLfos.0/IsOn': 'true'}),
+      isFalse,
+    );
+    expect(
+      refused({
+        'AuxEnv/Slot/Value/SimplerAuxEnvelope/ModDst/ModConnections.0/Connection':
+            selector,
+        'AuxEnv/IsOn': 'true',
+      }),
+      isFalse,
+    );
+    // every wave of the oscillator plays
+    expect(refused({'$samplerOsc/Type': '20'}), isFalse);
+    // a zone whose loop is detuned
+    bool zoneRefused(
+      Map<String, String> part, {
+      String device = 'MultiSampler',
+    }) => abletonDevices[device]!.needsUnplayed(
+      AbletonPreset(
+        device: device,
+        kind: PresetKind.device,
+        name: 'Zones',
+        folderPath: const [],
+        values: {
+          for (final e in deviceStored(device).entries)
+            e.key: StoredValue(e.value),
+        },
+        unread: const [],
+        sampleParts: [
+          {for (final e in part.entries) e.key: StoredValue(e.value)},
+        ],
+      ),
+    );
+    // the zones play their loops' detune, Simpler's loop too
+    expect(zoneRefused({'SustainLoop/Detune': '3'}), isFalse);
+    expect(zoneRefused({'ReleaseLoop/Detune': '-2'}), isFalse);
+    expect(
+      zoneRefused({'SustainLoop/Detune': '3'}, device: 'OriginalSimpler'),
+      isFalse,
+    );
+  });
 }
 
 /// [schema]'s parameter names.

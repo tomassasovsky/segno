@@ -327,6 +327,7 @@ void main() {
       ['sample', 'volume', 'filter', 'pitch', 'lfo', 'voice'],
     ),
     ('InstrumentImpulse', 'impulse', ['slots', 'global']),
+    ('MultiSampler', 'sampler', ['filter', 'pitch', 'lfo', 'modulation']),
   ]) {
     for (final tab in tabs) {
       testWidgets('7 $name editor, $tab', (tester) async {
@@ -372,6 +373,7 @@ void main() {
       'simpler',
       ['sample', 'volume', 'filter', 'pitch', 'lfo', 'voice'],
     ),
+    ('MultiSampler', 'sampler', ['pitch', 'lfo']),
   ]) {
     for (final (tab, end) in [
       for (final tab in tabs) ...[(tab, false), (tab, true)],
@@ -436,6 +438,16 @@ void main() {
       ['editor_tab_modulation', 'editor_mod_page_engineB'],
     ),
     ('InstrumentImpulse', 'impulse_slot_8', ['editor_slot_7']),
+    (
+      'MultiSampler',
+      'sampler_modulation_source',
+      ['editor_tab_modulation', 'editor_row_lfo2'],
+    ),
+    (
+      'MultiSampler',
+      'sampler_modulation_sources',
+      ['editor_tab_modulation', 'editor_mod_source'],
+    ),
   ]) {
     testWidgets('9 $shot', (tester) async {
       await tester.runAsync(() async {

@@ -293,6 +293,24 @@ AbletonSound editorSound(String device, List<AbletonParameter> parameters) {
       values[wavetableAmount(source, target)] = amount;
     }
   }
+  if (device == 'MultiSampler') {
+    values.addAll({
+      for (final name in values.keys)
+        if (name.contains('/ModConnections.')) name: 0,
+    });
+    // source, connection, target (its stored index), amount
+    for (final (source, i, target, amount) in const [
+      ('AuxLfos.0/Slot/Value/SimplerAuxLfo/ModDst', 0, 12, 40.0),
+      ('AuxLfos.0/Slot/Value/SimplerAuxLfo/ModDst', 1, 19, -25.0),
+      ('AuxEnv/Slot/Value/SimplerAuxEnvelope/ModDst', 0, 10, 65.0),
+      ('VelDst', 0, 18, 50.0),
+      ('KeyDst', 1, 19, -30.0),
+      ('MidiCtrl.2', 0, 27, 80.0),
+    ]) {
+      values['$source/ModConnections.$i/Connection'] = target.toDouble();
+      values['$source/ModConnections.$i/Amount'] = amount;
+    }
+  }
   return AbletonSound(
     device: device,
     presetName: 'Night Garden',

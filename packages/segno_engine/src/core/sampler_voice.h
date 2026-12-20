@@ -125,20 +125,40 @@ typedef struct le_smp_voice {
   /* pitch: the glided key (glide.key), and the rate the readers step at */
   le_smp_glide glide;
   double ratio;
+  /* a loop's own detune, which multiplies the rate while the loop plays;
+   * left at the release, it holds until the reader passes detune_end */
+  double loop_detune;
+  int64_t detune_end;
+  int32_t detune_held;
   int64_t inc;
-  int32_t reverse;
-  /* the readers: the main one, and the one a loop's crossfade fades out */
+  int32_t reverse;   /* the main reader's direction now: 1 backward */
+  int32_t backward;  /* the sample's own direction: 1 played backward */
+  /* the readers: the main one, and the one a loop's crossfade fades out,
+   * with its own direction (a back-and-forth loop turns the main one) */
   le_smp_reader rd, tail;
+  int32_t tail_reverse;
   int32_t xfade_left;
+  int64_t xfade_end; /* where the reader fading in reaches full level */
   float xfade_ga, xfade_gb, xfade_ka, xfade_kb; /* the two readers' gains and steps */
-  /* the region: the sustain loop (32.32 frames: where it wraps, by how
-   * much, its crossfade), or where the sample stops and its fade */
+  /* the region: the loop playing (32.32 frames: where the pass ends, the
+   * loop's length, its crossfade), or where the sample stops and its fade */
   int32_t loop;
-  int64_t wrap_at, wrap_by, wrap_len;
+  int64_t wrap_at, wrap_by;
+  /* a back-and-forth loop; leave_turning: released, it leaves the loop at
+   * its next turn forward */
+  int32_t bounce, leave_turning;
   double loop_fade; /* frames */
+  /* the sustain loop (frames), and whether the release loop plays now */
+  double sl_start, sl_end, sl_fade;
+  int32_t sl_mode, in_release;
   int64_t stop_at, end_at;
   int32_t stop_fade; /* 1: at stop_at the envelope's steal fade starts, the voice ends at end_at */
   int32_t release_leaves; /* 1: the release leaves the loop and plays to the end */
+  /* the release loop (frames, its end the region's), and its mode: 1
+   * forward, 2 back and forth (0 none), which takes over from the sustain
+   * loop at its next wrap or turn after the release (release_next) */
+  double rl_start, rl_end, rl_fade;
+  int32_t rl_mode, release_next;
   /* the zone's gains (its volume, its pan, the 16-bit scale) and its key
    * and velocity crossfade */
   float zl, zr, zone_xf;
@@ -148,11 +168,29 @@ typedef struct le_smp_voice {
   float fenv_out, penv_out;
   le_smp_oneshot one;
   le_smp_lfo lfo;
+  /* LFO 2 and LFO 3, and the amounts their connections A and B pass on
+   * (the targets that modulate them), per channel, as of the last step */
+  le_smp_lfo aux[2];
+  float aux_amount[2][2][2];
   /* the filter: Clean's coefficients and their ramps, per channel */
   float f_g[2], f_k[2], f_k2[2], f_w[2][3];
   float f_dg[2], f_dk[2], f_dk2[2], f_dw[2][3];
   int32_t f_key, f_started;
   le_smp_filter flt[2];
+  /* the auxiliary envelope, a modulation source */
+  le_env aux_env;
+  float aux_env_out;
+  /* the oscillator: its envelope, its phase and step per channel, its
+   * volume's modulation (ramped), the velocity's gain, and the frames one
+   * unit of frequency modulation moves the reader by */
+  le_env osc_env;
+  float osc_ph[2], osc_inc[2];
+  float osc_vm[2], osc_dvm[2];
+  float osc_vel, fm_k;
+  /* the shaper: its dry, wet and drive levels per channel and their ramps,
+   * and the filter's last output when the shaper follows the filter */
+  float sh[3][2], sh_d[3][2];
+  float sh_z[2];
   /* the output gains, ramped */
   float gl, gr, dgl, dgr;
   /* render bookkeeping: drawn this block, and the sample it starts at */
@@ -178,7 +216,8 @@ typedef struct le_sampler {
   uint32_t rng;
   uint64_t serial;
   uint64_t* start_clock;
-  double lfo_free; /* the free-running LFO's phase, cycles */
+  double lfo_free;    /* the free-running LFO's phase, cycles */
+  double aux_free[2]; /* LFO 2's and LFO 3's */
   double clock;    /* samples rendered */
   le_smp_glide gkey; /* the key a Glide starts from: the last note's, gliding */
   le_smp_voice voices[LE_SMP_VOICE_SLOTS];

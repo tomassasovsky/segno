@@ -83,7 +83,8 @@ enum EditorUnit {
   /// -100..100 as a signed percentage.
   signedPercentPoints,
 
-  /// A whole ratio to the note's frequency, where 0 is half.
+  /// A whole ratio to the note's frequency, where 0 is half, -1 a quarter
+  /// and -2 an eighth.
   harmonic,
 
   /// A plain whole number (octaves).
@@ -370,27 +371,49 @@ class EditorMatrix {
 
   /// The amounts on page that [shows] picks by their setting, the rows of
   /// each source named for it; a source with more than five goes on in rows
-  /// with no name.
+  /// with no name. An amount whose target is chosen (a picker just before
+  /// it in [rowsOf], as Sampler's connections have) shows after its picker.
   List<EditorRow> where(String page, bool Function(String parameter) shows) => [
     for (final source in sources)
-      if ([
-            for (final row in rowsOf(page, source))
-              for (final control in row.controls)
-                if (shows(control.parameter)) control,
-          ]
-          case final used)
+      if (_used(rowsOf(page, source), shows) case final used)
         for (var from = 0; from < used.length; from += 5)
           EditorRow(from == 0 ? source : '', [
             for (final (column, control) in used.skip(from).take(5).indexed)
-              editorSlider(
-                control.parameter,
-                control.label,
-                column,
-                control.unit,
-                fromMiddle: true,
-              ),
+              if (control.kind == EditorControlKind.picker)
+                editorPicker(
+                  control.parameter,
+                  control.label,
+                  column,
+                  options: control.options,
+                )
+              else
+                editorSlider(
+                  control.parameter,
+                  control.label,
+                  column,
+                  control.unit,
+                  fromMiddle: true,
+                ),
           ]),
   ];
+
+  /// The amounts of [rows] that [shows] picks, each after its target's
+  /// picker when it has one.
+  static List<EditorControl> _used(
+    List<EditorRow> rows,
+    bool Function(String parameter) shows,
+  ) {
+    final controls = [for (final row in rows) ...row.controls];
+    return [
+      for (final (i, control) in controls.indexed)
+        if (control.kind == EditorControlKind.slider &&
+            shows(control.parameter)) ...[
+          if (i > 0 && controls[i - 1].kind == EditorControlKind.picker)
+            controls[i - 1],
+          control,
+        ],
+    ];
+  }
 }
 
 /// A device's sample slots as a slots tab shows them: a button for each,
@@ -659,7 +682,14 @@ String editorReadout(EditorUnit unit, double value) => switch (unit) {
   EditorUnit.decibelValue => '${_signed1(value)} dB',
   EditorUnit.percentPoints => '${value.round()}%',
   EditorUnit.signedPercentPoints => _signed(value.round(), '%'),
-  EditorUnit.harmonic => value < 0.5 ? '0.5' : '${value.round()}',
+  EditorUnit.harmonic =>
+    value < -1.5
+        ? '0.125'
+        : value < -0.5
+        ? '0.25'
+        : value < 0.5
+        ? '0.5'
+        : '${value.round()}',
   EditorUnit.amount =>
     value.abs() < 0.005
         ? '0.00'
