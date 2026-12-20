@@ -1124,8 +1124,9 @@ static void test_sampler_zone_shift(void) {
 /* A loop's own detune: the rate it plays at inside the loop (an octave
  * here), from the first pass, or from the start when the zone starts in
  * it; a release that leaves the loop keeps it until the reader passes
- * where the loop would have wrapped. */
-static const le_smp_voice* smp_detuned_loop_note(float link) {
+ * where the loop would have wrapped. Simpler's loop takes the zone's
+ * sustain loop detune as well. */
+static const le_smp_voice* smp_detuned_loop_note(float link, int simpler) {
   le_sampler* d = &g_smp;
   le_sampler_free_samples(d);
   CHECK(le_sampler_init(d, OPR_SR) == 0);
@@ -1141,7 +1142,9 @@ static const le_smp_voice* smp_detuned_loop_note(float link) {
   CHECK(le_sampler_begin_samples(d) == 0);
   CHECK(le_sampler_add_sample(d, z, NULL, g_smp_f, SMP_FRAMES, 1, (double)OPR_SR, NULL, 0) == 0);
   CHECK(le_sampler_commit_samples(d) == 0);
-  smp_set(d, LE_SMP_LOOP_MODULATED, 0.0f);
+  smp_set(d, LE_SMP_LOOP_MODULATED, simpler ? 1.0f : 0.0f);
+  smp_set(d, LE_SMP_LOOP_ON, simpler ? 1.0f : 0.0f);
+  smp_set(d, LE_SMP_LOOP_LENGTH, 0.5f);
   smp_set(d, LE_SMP_INTERPOLATION, 0.0f);
   CHECK(le_sampler_note_on(d, 1, 60, 127, 0) == 0);
   return smp_voice_of(1);
@@ -1153,7 +1156,7 @@ static void test_sampler_loop_detune(void) {
   le_sampler* d = &g_smp;
   smp_fixture();
   const int64_t one = (int64_t)1 << 32;
-  const le_smp_voice* v = smp_detuned_loop_note(0.0f);
+  const le_smp_voice* v = smp_detuned_loop_note(0.0f, 0);
   CHECK(v->inc == one);
   le_sampler_render(d, l, r, 200);
   CHECK(v->rd.pos >> 32 == 100 && v->inc == 2 * one);
@@ -1162,8 +1165,14 @@ static void test_sampler_loop_detune(void) {
   CHECK(v->rd.pos >> 32 == 198 && v->inc == 2 * one && !v->loop);
   le_sampler_render(d, l, r, 1);
   CHECK(v->rd.pos >> 32 == 200 && v->inc == one);
-  v = smp_detuned_loop_note(1.0f);
+  v = smp_detuned_loop_note(1.0f, 0);
   CHECK(v->rd.pos >> 32 == 100 && v->inc == 2 * one);
+  /* Simpler's own loop, over the zone's last half, plays the zone's
+   * sustain loop detune too */
+  v = smp_detuned_loop_note(0.0f, 1);
+  CHECK(v->inc == one);
+  le_sampler_render(d, l, r, 400);
+  CHECK(v->loop && v->inc == 2 * one);
   le_sampler_free_samples(d);
 }
 

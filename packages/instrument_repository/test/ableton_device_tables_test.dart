@@ -286,20 +286,12 @@ void main() {
         ],
       ),
     );
-    // Sampler's zones play their loops' detune; Simpler's loop does not
+    // the zones play their loops' detune, Simpler's loop too
     expect(zoneRefused({'SustainLoop/Detune': '3'}), isFalse);
     expect(zoneRefused({'ReleaseLoop/Detune': '-2'}), isFalse);
     expect(
-      zoneRefused({'SustainLoop/Detune': '0'}, device: 'OriginalSimpler'),
-      isFalse,
-    );
-    expect(
-      zoneRefused({'SustainLoop/Detune': 'x'}, device: 'OriginalSimpler'),
-      isFalse,
-    );
-    expect(
       zoneRefused({'SustainLoop/Detune': '3'}, device: 'OriginalSimpler'),
-      isTrue,
+      isFalse,
     );
   });
 }

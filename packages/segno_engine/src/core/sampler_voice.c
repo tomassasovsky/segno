@@ -1191,7 +1191,7 @@ static void voice_region(const le_sampler* d, le_smp_voice* v) {
   v->sl_mode = g.sl_mode;
   if (g.sl_mode && g.sl_end - g.sl_start >= 1.0 && g.sl_fade >= 0.0) {
     loop_set(v, g.sl_start, g.sl_end, g.sl_fade, g.sl_mode);
-    if (!vi(d, LE_SMP_LOOP_MODULATED) && start >= g.sl_start - 1.0 && start <= g.sl_end + 1.0) {
+    if (start >= g.sl_start - 1.0 && start <= g.sl_end + 1.0) {
       set_detune(v, detune_ratio(z->z[LE_SMP_ZONE_SUSTAIN_DETUNE]));
     }
   }
@@ -2255,8 +2255,7 @@ static void loop_wrap(const le_sampler* d, le_smp_voice* v) {
     return;
   }
   loop_enter(d, v, v->sl_start, v->sl_end, v->sl_fade, v->sl_mode, 1,
-             vi(d, LE_SMP_LOOP_MODULATED) ? 1.0
-                                          : detune_ratio(v->zone->z[LE_SMP_ZONE_SUSTAIN_DETUNE]));
+             detune_ratio(v->zone->z[LE_SMP_ZONE_SUSTAIN_DETUNE]));
   if (v->leave_turning && v->reverse == v->backward) {
     set_detune(v, 1.0);
     v->loop = 0;
