@@ -135,19 +135,25 @@ typedef struct le_smp_voice {
   int32_t xfade_left;
   int64_t xfade_end; /* where the reader fading in reaches full level */
   float xfade_ga, xfade_gb, xfade_ka, xfade_kb; /* the two readers' gains and steps */
-  /* the region: the sustain loop (32.32 frames: where it wraps, by how
-   * much, its crossfade), or where the sample stops and its fade */
+  /* the region: the loop playing (32.32 frames: where the pass ends, the
+   * loop's length, its crossfade), or where the sample stops and its fade */
   int32_t loop;
-  int64_t wrap_at, wrap_by, wrap_len;
-  /* a back-and-forth loop: where each leg turns, and where the reader
-   * goes on after the turn; leave_turning: released, it leaves the loop at
+  int64_t wrap_at, wrap_by;
+  /* a back-and-forth loop; leave_turning: released, it leaves the loop at
    * its next turn forward */
   int32_t bounce, leave_turning;
-  int64_t turn_fwd, turn_back, from_top, from_bottom;
   double loop_fade; /* frames */
+  /* the sustain loop (frames), and whether the release loop plays now */
+  double sl_start, sl_end, sl_fade;
+  int32_t sl_mode, in_release;
   int64_t stop_at, end_at;
   int32_t stop_fade; /* 1: at stop_at the envelope's steal fade starts, the voice ends at end_at */
   int32_t release_leaves; /* 1: the release leaves the loop and plays to the end */
+  /* the release loop (frames, its end the region's), and its mode: 1
+   * forward, 2 back and forth (0 none), which takes over from the sustain
+   * loop at its next wrap or turn after the release (release_next) */
+  double rl_start, rl_end, rl_fade;
+  int32_t rl_mode, release_next;
   /* the zone's gains (its volume, its pan, the 16-bit scale) and its key
    * and velocity crossfade */
   float zl, zr, zone_xf;

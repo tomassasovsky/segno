@@ -881,7 +881,8 @@ static void voice_rate(const le_sampler* d, le_smp_voice* v) {
   const float r = le_exp2_linear(s / 12.0f);
   double ratio = ((double)r * z->rate) / (double)d->sample_rate;
   if (ratio > 1024.0) ratio = 1024.0;
-  /* TODO: a loop's own detune (the zone's SustainLoop Detune) is not applied */
+  /* TODO: a loop's own detune (the zone's loops' Detune) is not applied; a
+   * preset that detunes a loop does not play */
   const int changed = ratio != v->ratio;
   v->ratio = ratio;
   v->inc = (int64_t)((v->reverse ? -ratio : ratio) * FRAC_ONE);
@@ -1120,8 +1121,27 @@ static void zone_region(const le_sampler* d, const le_smp_voice* v, smp_region* 
   r->rl_mode = (int32_t)q[LE_SMP_ZONE_RELEASE_MODE];
 }
 
+/* The loop from frame `ls` to frame `le` (its last) with crossfade `xf`,
+ * forward (mode 1) or back and forth (2). A forward pass runs to le - xf
+ * and goes on at ls - xf, the frames before the loop fading in as those
+ * after it fade out; a reverse pass runs from le to ls. Back and forth,
+ * the forward leg turns at le - xf and goes back from le, the backward leg
+ * turns before ls and goes forward from ls - xf, each turn crossfading
+ * over the fade (loop_enter). The pass in the reader's direction ends at
+ * wrap_at. */
+static void loop_set(le_smp_voice* v, double ls, double le, double xf, int32_t mode) {
+  const double period = le - ls + 1.0;
+  xf = fmin(xf, period);
+  v->loop = 1;
+  v->loop_fade = xf;
+  v->wrap_at = fixed(v->reverse ? ls - 1.0 : le - xf + 1.0);
+  v->wrap_by = fixed(period);
+  v->bounce = mode == 2;
+}
+
 /* The note's start, its end (1 ms early with no loop, so its last ms fades
- * out) and its sustain loop, from Simpler's region or the zone's own. */
+ * out) and its sustain and release loops, from Simpler's region or the
+ * zone's own. */
 static void voice_region(const le_sampler* d, le_smp_voice* v) {
   const le_smp_zone* z = v->zone;
   const double last = (double)(z->frames - 1);
@@ -1129,9 +1149,15 @@ static void voice_region(const le_sampler* d, le_smp_voice* v) {
   if (vi(d, LE_SMP_LOOP_MODULATED)) simpler_region(d, v, &g);
   else zone_region(d, v, &g);
   const int rev = vi(d, LE_SMP_REVERSE);
-  /* the release leaves the loop (mode 0) or keeps it (3). TODO: the
-   * release loop (modes 1 and 2) is not played */
+  /* the release leaves the loop (mode 0), keeps it (3), or hands over to
+   * the release loop (1 and 2), which a sample played backward never
+   * takes */
   v->release_leaves = g.rl_mode == 0;
+  v->rl_mode = rev || g.rl_mode == 3 ? 0 : g.rl_mode;
+  v->rl_start = g.rl_start;
+  v->rl_end = g.end;
+  v->rl_fade = g.rl_fade;
+  v->release_next = 0;
   double start = g.start, end = g.end;
   if (rev) {
     const double t = start;
@@ -1149,26 +1175,13 @@ static void voice_region(const le_sampler* d, le_smp_voice* v) {
   v->rd.gain = 1.0f;
   v->stop_fade = 0;
   v->loop = 0;
-  /* the loop's end is its last frame: a forward pass runs to end - fade
-   * and goes on at start - fade, the frames before the loop fading in as
-   * those after it fade out; a reverse pass runs from end to start */
-  const double sl_start = g.sl_start, sl_end = g.sl_end;
-  const double period = sl_end - sl_start + 1.0;
-  if (g.sl_mode && period >= 2.0 && g.sl_fade >= 0.0) {
-    v->loop = 1;
-    const double xf = fmin(g.sl_fade, period);
-    v->loop_fade = xf;
-    v->wrap_at = fixed(rev ? sl_start - 1.0 : sl_end - xf + 1.0);
-    v->wrap_by = fixed(period);
-    v->wrap_len = fixed(period - 1.0);
-    /* back and forth: the forward leg turns at end - fade and goes back
-     * from the end, the backward leg turns before the start and goes
-     * forward from start - fade, each turn crossfading over the fade */
-    v->bounce = g.sl_mode == 2;
-    v->turn_fwd = fixed(sl_end - xf + 1.0);
-    v->turn_back = fixed(sl_start - 1.0);
-    v->from_top = fixed(sl_end);
-    v->from_bottom = fixed(sl_start - xf);
+  v->in_release = 0;
+  v->sl_start = g.sl_start;
+  v->sl_end = g.sl_end;
+  v->sl_fade = g.sl_fade;
+  v->sl_mode = g.sl_mode;
+  if (g.sl_mode && g.sl_end - g.sl_start >= 1.0 && g.sl_fade >= 0.0) {
+    loop_set(v, g.sl_start, g.sl_end, g.sl_fade, g.sl_mode);
   }
   /* where the sample stops: past its end, the envelope's steal fade
    * starting 1 ms (at the note's rate) before it with no loop */
@@ -1621,6 +1634,7 @@ static void held_drop(le_sampler* d, uint32_t origin) {
 static void release_voice(le_sampler* d, le_smp_voice* v) {
   v->state = VOICE_RELEASED;
   const float ms = rate_ms(d);
+  v->release_next = v->loop && v->rl_mode != 0;
   if (v->loop && v->release_leaves) {
     if (v->bounce && v->reverse != v->backward) {
       /* a back-and-forth loop going against the sample finishes its leg,
@@ -2098,6 +2112,80 @@ static void xfade_step(const le_sampler* d, le_smp_voice* v) {
   if (--v->xfade_left == 0) v->xfade_ga = 1.0f;
 }
 
+/* The pass through loop [ls, le] (crossfade xf, mode 1 forward or 2 back
+ * and forth) that follows the one just ended, the reader having run
+ * `over` past that pass's end. Inside the loop (`in`, or within a frame of
+ * it) the reader goes on in the sample's direction, or turns when the loop
+ * goes back and forth: forward at ls less the ended pass's fade, backward
+ * from le, the overshoot carried, crossfading over that fade. Outside, it
+ * plays on toward le - xf when that lies ahead (or either way, back and
+ * forth) with no crossfade, or else goes on at ls less the fade. */
+static void loop_enter(const le_sampler* d, le_smp_voice* v, double ls, double le, double xf,
+                       int32_t mode, int in) {
+  const double prev = v->loop_fade;
+  xf = fmin(xf, le - ls + 1.0);
+  int64_t over = v->reverse ? v->wrap_at - v->rd.pos : v->rd.pos - v->wrap_at;
+  const double pos = (double)v->rd.pos / FRAC_ONE;
+  const int was = v->reverse;
+  int64_t at;
+  if (in || (pos >= ls - 1.0 && pos <= le + 1.0)) {
+    const int back = mode == 2 ? !was : v->backward;
+    const double from = back ? le : ls - prev;
+    const int64_t len = fixed(fabs((back ? ls : le - xf) - from));
+    over = len > 0 ? over % len : 0;
+    at = back ? fixed(from) - over : fixed(from) + over;
+    v->reverse = back;
+  } else {
+    const double target = le - xf;
+    const int back = pos > target;
+    if (!back || mode == 2) {
+      if (back != was) v->inc = -v->inc;
+      v->reverse = back;
+      loop_set(v, ls, le, xf, mode);
+      v->wrap_at = fixed(back ? target - 1.0 : target + 1.0);
+      return;
+    }
+    v->reverse = 0;
+    at = fixed(ls - prev);
+  }
+  if (v->reverse != was) v->inc = -v->inc;
+  v->tail.pos = v->rd.pos;
+  v->tail_reverse = was;
+  loop_set(v, ls, le, xf, mode);
+  v->rd.pos = at;
+  xfade_start(d, v, prev);
+}
+
+/* The reader has reached the end of a pass through the loop. Sampler's
+ * zone takes its loops as its connections set them now. Released, a
+ * release loop of its own (modes 1 and 2) takes over from the sustain
+ * loop; a back-and-forth sustain loop that the release leaves is left at
+ * its turn toward the sample's direction. */
+static void loop_wrap(const le_sampler* d, le_smp_voice* v) {
+  if (!vi(d, LE_SMP_LOOP_MODULATED)) {
+    smp_region g;
+    zone_region(d, v, &g);
+    v->sl_start = g.sl_start;
+    v->sl_end = g.sl_end;
+    v->sl_fade = g.sl_fade;
+    v->rl_start = g.rl_start;
+    v->rl_end = g.end;
+    v->rl_fade = g.rl_fade;
+  }
+  if (v->release_next || v->in_release) {
+    loop_enter(d, v, v->rl_start, v->rl_end, v->rl_fade, v->rl_mode, v->in_release);
+    v->release_next = 0;
+    v->in_release = 1;
+    return;
+  }
+  loop_enter(d, v, v->sl_start, v->sl_end, v->sl_fade, v->sl_mode, 1);
+  if (v->leave_turning && v->reverse == v->backward) {
+    v->loop = 0;
+    v->stop_at = v->end_at;
+    v->stop_fade = 0;
+  }
+}
+
 /* The readers one sample on: the loop wraps (and starts its crossfade),
  * the overshoot carried; 1 ms before the sample's end the envelope's
  * steal fade starts, and at the end the voice ends. Returns 1 when it has
@@ -2108,35 +2196,8 @@ static int voice_advance(le_sampler* d, le_smp_voice* v) {
     v->tail.pos += v->tail_reverse == v->reverse ? v->inc : -v->inc;
     xfade_step(d, v);
   }
-  if (v->loop && v->bounce) {
-    if (v->reverse ? v->rd.pos <= v->wrap_at : v->rd.pos >= v->wrap_at) {
-      /* the overshoot, turned with the reader */
-      int64_t over = v->reverse ? v->wrap_at - v->rd.pos : v->rd.pos - v->wrap_at;
-      if (v->wrap_len > 0) over %= v->wrap_len;
-      v->tail.pos = v->rd.pos;
-      v->tail_reverse = v->reverse;
-      v->reverse = !v->reverse;
-      v->inc = -v->inc;
-      v->rd.pos = v->reverse ? v->from_top - over : v->from_bottom + over;
-      v->wrap_at = v->reverse ? v->turn_back : v->turn_fwd;
-      xfade_start(d, v, v->loop_fade);
-      if (v->leave_turning && v->reverse == v->backward) {
-        v->loop = 0;
-        v->stop_at = v->end_at;
-        v->stop_fade = 0;
-      }
-    }
-  } else if (v->loop) {
-    const int wrap = v->reverse ? v->rd.pos <= v->wrap_at : v->rd.pos >= v->wrap_at;
-    if (wrap) {
-      int64_t over = v->rd.pos - v->wrap_at;
-      if (v->wrap_len > 0) over %= v->wrap_len;
-      v->tail.pos = v->rd.pos;
-      v->rd.pos = v->reverse ? v->wrap_at + v->wrap_by + over
-                             : v->wrap_at - v->wrap_by + over;
-      v->tail_reverse = v->reverse;
-      xfade_start(d, v, v->loop_fade);
-    }
+  if (v->loop && (v->reverse ? v->rd.pos <= v->wrap_at : v->rd.pos >= v->wrap_at)) {
+    loop_wrap(d, v);
   }
   const int past = v->backward ? v->rd.pos <= v->stop_at : v->rd.pos >= v->stop_at;
   if (past) {

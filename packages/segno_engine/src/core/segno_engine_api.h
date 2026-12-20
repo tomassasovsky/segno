@@ -6476,7 +6476,7 @@ typedef enum le_sampler_zone_setting {
   LE_SMP_ZONE_SUSTAIN_DETUNE, /* cents */
   LE_SMP_ZONE_RELEASE_START,
   LE_SMP_ZONE_RELEASE_END,
-  LE_SMP_ZONE_RELEASE_MODE,
+  LE_SMP_ZONE_RELEASE_MODE,  /* 0 leaves the sustain loop, 1 forward, 2 back and forth, 3 keeps it */
   LE_SMP_ZONE_RELEASE_FADE,
   LE_SMP_ZONE_RELEASE_DETUNE,
   LE_SMP_ZONE_LINK,          /* 0/1: with a sustain loop, the zone starts at the loop's start */

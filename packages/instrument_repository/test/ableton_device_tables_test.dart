@@ -216,16 +216,25 @@ void main() {
     );
     const key = 'KeyDst/ModConnections.0';
     const lfo = 'AuxLfos.0/Slot/Value/SimplerAuxLfo/ModDst/ModConnections.1';
-    final loopLength = '${samplerModTargets.indexOf('loopLength')}';
+    final time = '${samplerModTargets.indexOf('time')}';
     final volume = '${samplerModTargets.indexOf('volume')}';
     expect(refused(const {}), isFalse);
     // a connection to an unplayed target, with an amount
-    expect(refused({'$key/Connection': loopLength}), isTrue);
-    expect(
-      refused({'$key/Connection': loopLength, '$key/Amount': '0'}),
-      isFalse,
-    );
+    expect(refused({'$key/Connection': time}), isTrue);
+    expect(refused({'$key/Connection': time, '$key/Amount': '0'}), isFalse);
     expect(refused({'$key/Connection': volume}), isFalse);
+    // the zone's region and loops
+    for (final target in [
+      'sampleOffset',
+      'loopStart',
+      'loopLength',
+      'releaseLoop',
+    ]) {
+      expect(
+        refused({'$key/Connection': '${samplerModTargets.indexOf(target)}'}),
+        isFalse,
+      );
+    }
     // the older filters' Q, which the newer filters do not read
     expect(
       refused({'$key/Connection': '${samplerModTargets.indexOf('filterQ')}'}),
@@ -233,12 +242,36 @@ void main() {
     );
     // from an LFO only while it is on
     expect(
-      refused({'$lfo/Connection': '2', 'AuxLfos.0/IsOn': 'false'}),
+      refused({'$lfo/Connection': time, 'AuxLfos.0/IsOn': 'false'}),
       isFalse,
     );
-    expect(refused({'$lfo/Connection': '2', 'AuxLfos.0/IsOn': 'true'}), isTrue);
+    expect(
+      refused({'$lfo/Connection': time, 'AuxLfos.0/IsOn': 'true'}),
+      isTrue,
+    );
     // every wave of the oscillator plays
     expect(refused({'$samplerOsc/Type': '20'}), isFalse);
+    // a zone whose loop is detuned
+    bool zoneRefused(Map<String, String> part) => table.needsUnplayed(
+      AbletonPreset(
+        device: 'MultiSampler',
+        kind: PresetKind.device,
+        name: 'Zones',
+        folderPath: const [],
+        values: {
+          for (final e in deviceStored('MultiSampler').entries)
+            e.key: StoredValue(e.value),
+        },
+        unread: const [],
+        sampleParts: [
+          {for (final e in part.entries) e.key: StoredValue(e.value)},
+        ],
+      ),
+    );
+    expect(zoneRefused({'SustainLoop/Detune': '0'}), isFalse);
+    expect(zoneRefused({'ReleaseLoop/Detune': 'x'}), isFalse);
+    expect(zoneRefused({'SustainLoop/Detune': '3'}), isTrue);
+    expect(zoneRefused({'ReleaseLoop/Detune': '-2'}), isTrue);
   });
 }
 

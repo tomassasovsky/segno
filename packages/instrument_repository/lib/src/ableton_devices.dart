@@ -353,14 +353,7 @@ final Map<String, AbletonDeviceTable> abletonDevices = Map.unmodifiable({
 /// The older filters' Q is not here: only those filters read it, and a
 /// preset that plays them does not play.
 final Set<int> _samplerUnplayedTargets = {
-  for (final target in const [
-    'sampleSelector',
-    'sampleOffset',
-    'loopStart',
-    'loopLength',
-    'releaseLoop',
-    'time',
-  ])
+  for (final target in const ['sampleSelector', 'time'])
     samplerModTargets.indexOf(target),
 };
 
@@ -381,8 +374,14 @@ final Map<String, String> _samplerSourceSwitches = {
 
 /// Whether [preset] uses a part of the sample player this build does not
 /// play: a connection with an amount, from a source that is on, to one of
-/// [_samplerUnplayedTargets].
+/// [_samplerUnplayedTargets], or a zone's loop detuned.
 bool _samplerUnplayed(AbletonPreset preset) {
+  for (final part in preset.sampleParts) {
+    for (final loop in const ['SustainLoop', 'ReleaseLoop']) {
+      final detune = double.tryParse(part['$loop/Detune']?.raw ?? '');
+      if (detune != null && detune != 0) return true;
+    }
+  }
   String? raw(String name) => preset.values[name]?.raw;
   double? number(String name) => double.tryParse(raw(name) ?? '');
   for (final name in _samplerConnections) {

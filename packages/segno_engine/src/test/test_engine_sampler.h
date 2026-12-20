@@ -913,10 +913,92 @@ static void test_sampler_zone_region(void) {
   le_sampler_free_samples(&g_smp);
 }
 
+/* The release loop: released, the sustain loop hands over at its next wrap,
+ * from outside the release loop playing on to it, from inside going on at
+ * its start (less the sustain loop's fade), or back from its end when it
+ * goes back and forth. */
+static const le_smp_voice* smp_release_loop_note(float rl_start, float rl_mode, float sl_fade) {
+  le_sampler* d = &g_smp;
+  le_sampler_free_samples(d);
+  CHECK(le_sampler_init(d, OPR_SR) == 0);
+  float z[LE_SAMPLER_ZONE_SETTINGS];
+  smp_zone(z, SMP_FRAMES, 60);
+  z[LE_SMP_ZONE_END] = 399.0f;
+  z[LE_SMP_ZONE_SUSTAIN_START] = 100.0f;
+  z[LE_SMP_ZONE_SUSTAIN_END] = 199.0f;
+  z[LE_SMP_ZONE_SUSTAIN_MODE] = 1.0f;
+  z[LE_SMP_ZONE_SUSTAIN_FADE] = sl_fade;
+  z[LE_SMP_ZONE_RELEASE_START] = rl_start;
+  z[LE_SMP_ZONE_RELEASE_MODE] = rl_mode;
+  CHECK(le_sampler_begin_samples(d) == 0);
+  CHECK(le_sampler_add_sample(d, z, NULL, g_smp_f, SMP_FRAMES, 1, (double)OPR_SR, NULL, 0) == 0);
+  CHECK(le_sampler_commit_samples(d) == 0);
+  smp_set(d, LE_SMP_LOOP_MODULATED, 0.0f);
+  smp_set(d, LE_SMP_INTERPOLATION, 0.0f);
+  CHECK(le_sampler_note_on(d, 1, 60, 127, 0) == 0);
+  return smp_voice_of(1);
+}
+
+static void test_sampler_release_loop(void) {
+  printf("test_sampler_release_loop\n");
+  static float l[400], r[400];
+  le_sampler* d = &g_smp;
+  smp_fixture();
+  /* from outside: plays on to the release loop's end, then loops it */
+  const le_smp_voice* v = smp_release_loop_note(300.0f, 1.0f, 0.0f);
+  le_sampler_render(d, l, r, 250);
+  CHECK(v->rd.pos >> 32 == 150);
+  le_sampler_note_off(d, 1);
+  CHECK(v->release_next);
+  le_sampler_render(d, l, r, 50);
+  CHECK(v->rd.pos >> 32 == 200 && !v->release_next && v->wrap_at == (int64_t)400 << 32);
+  le_sampler_render(d, l, r, 200);
+  CHECK(v->rd.pos >> 32 == 300 && v->loop);
+  /* from inside: on at its start, then around it */
+  v = smp_release_loop_note(150.0f, 1.0f, 0.0f);
+  le_sampler_render(d, l, r, 250);
+  le_sampler_note_off(d, 1);
+  le_sampler_render(d, l, r, 50);
+  CHECK(v->rd.pos >> 32 == 150 && !v->reverse);
+  le_sampler_render(d, l, r, 250);
+  CHECK(v->rd.pos >> 32 == 150);
+  /* back and forth: back from its end, forward again at its start */
+  v = smp_release_loop_note(150.0f, 2.0f, 0.0f);
+  le_sampler_render(d, l, r, 250);
+  le_sampler_note_off(d, 1);
+  le_sampler_render(d, l, r, 50);
+  CHECK(v->rd.pos >> 32 == 399 && v->reverse);
+  le_sampler_render(d, l, r, 250);
+  CHECK(v->rd.pos >> 32 == 150 && !v->reverse);
+  /* the sustain loop's fade: on at the start less that fade, crossfading */
+  v = smp_release_loop_note(150.0f, 1.0f, 10.0f);
+  le_sampler_note_off(d, 1);
+  le_sampler_render(d, l, r, 190);
+  CHECK(v->rd.pos >> 32 == 140 && v->xfade_left > 0 && v->tail.pos >> 32 == 190);
+  /* the loop a connection moves: the next pass takes it */
+  v = smp_release_loop_note(0.0f, 3.0f, 0.0f);
+  CHECK(v->wrap_at == (int64_t)200 << 32);
+  smp_set(d, LE_SMP_MOD_CTRL + 2 * LE_SMP_MOD_FIELDS + LE_SMP_MOD_AMOUNT_A, 100.0f);
+  smp_set(d, LE_SMP_MOD_CTRL + 2 * LE_SMP_MOD_FIELDS + LE_SMP_MOD_TARGET_A,
+          (float)LE_SMP_TARGET_LOOP_START);
+  le_sampler_expression(d, LE_SYNTH_MOD, 1.0f);
+  le_sampler_render(d, l, r, 200);
+  CHECK(v->rd.pos >> 32 == 300 && v->wrap_at == (int64_t)400 << 32);
+  le_sampler_expression(d, LE_SYNTH_MOD, 0.0f);
+  /* a sample played backward keeps its sustain loop */
+  v = smp_release_loop_note(150.0f, 1.0f, 0.0f);
+  smp_set(d, LE_SMP_REVERSE, 1.0f);
+  CHECK(le_sampler_note_on(d, 2, 60, 127, 0) == 0);
+  le_sampler_note_off(d, 2);
+  CHECK(!smp_voice_of(2)->release_next && smp_voice_of(2)->loop);
+  le_sampler_free_samples(d);
+}
+
 static void run_sampler_tests(void) {
   test_sampler_handover();
   test_sampler_back_and_forth();
   test_sampler_zone_region();
+  test_sampler_release_loop();
   test_sampler_no_samples();
   test_sampler_rates();
   test_sampler_linear_and_int16();
