@@ -349,6 +349,7 @@ static int uses_set(const le_sampler* d, const le_smp_set* s) {
 
 static void steal_voice(le_sampler* d, le_smp_voice* v);
 static void osc_aim(const le_sampler* d, le_smp_voice* v, int now);
+static void voice_tick(le_sampler* d, le_smp_voice* v);
 static void shaper_aim(const le_sampler* d, le_smp_voice* v, int now);
 
 /* The audio thread's half: a set no voice reads any more goes back to the
@@ -1549,7 +1550,7 @@ static void sources_start(le_sampler* d, le_smp_voice* v) {
 
 static void start_voice(le_sampler* d, le_smp_voice* v, const le_smp_zone* z, uint32_t origin,
                         int32_t note, float vel, uint64_t serial, int32_t side, float pan_rnd,
-                        int glide, float glide_from, float zone_xf, int32_t at) {
+                        int glide, float glide_from, float zone_xf, int32_t at, int join) {
   memset(v, 0, sizeof(*v));
   v->loop_detune = 1.0;
   zone_gains(z, &v->zl, &v->zr);
@@ -1572,8 +1573,10 @@ static void start_voice(le_sampler* d, le_smp_voice* v, const le_smp_zone* z, ui
   } else {
     glide_set(&v->glide, (float)note);
   }
+  /* the modulation ticks fall on the device's grid of steps: the first
+   * at the next point of it */
   const int32_t step = mod_step(d);
-  v->tick = step;
+  v->tick = step - (int32_t)(((int64_t)d->clock + at) % step);
   const float ms = rate_ms(d);
   const float fglob = env_fglob(d, v, note);
   /* the auxiliary envelope, the LFOs and the event envelopes pass on their
@@ -1631,6 +1634,13 @@ static void start_voice(le_sampler* d, le_smp_voice* v, const le_smp_zone* z, ui
   }
   if (vi(d, LE_SMP_FILTER_ON)) voice_filter_tick(d, v);
   voice_gains(d, v, &v->gl, &v->gr);
+  if (join) {
+    /* it joins the running ticks on the tick's own sample, before that
+     * tick: it takes it now */
+    voice_tick(d, v);
+    voice_rate(d, v);
+    if (vi(d, LE_SMP_FILTER_ON)) voice_filter_tick(d, v);
+  }
 }
 
 /* The notes held, in order: the last pressed is the top. The key a Glide
@@ -1767,7 +1777,7 @@ static int32_t zone_key(const le_sampler* d, int32_t note) {
 /* Starts a note's voices, one per zone it plays (two with Spread), at
  * sample `at` of the block being rendered. */
 static void start_note(le_sampler* d, uint32_t origin, int32_t note, int32_t velocity, int glide,
-                       float from, int32_t at) {
+                       float from, int32_t at, int join) {
   const le_smp_set* set = d->live;
   if (set == NULL) return;
   const int32_t sel = zone_key(d, note);
@@ -1783,7 +1793,7 @@ static void start_note(le_sampler* d, uint32_t origin, int32_t note, int32_t vel
       if (v == NULL) break;
       start_voice(d, v, z, origin, note, (float)velocity, serial,
                   sides == 1 ? SIDE_BOTH : s == 0 ? SIDE_LEFT : SIDE_RIGHT, pan_rnd, glide, from,
-                  zone_fade(d, z, note, velocity, chooser), at);
+                  zone_fade(d, z, note, velocity, chooser), at, join);
     }
   }
 }
@@ -1804,12 +1814,25 @@ static void enqueue(le_sampler* d, uint32_t origin, int32_t note, int32_t veloci
 
 /* The waiting notes start, in order, while there are voices for them, at
  * sample `at` of the block. One let go while it waited is let go at once. */
+/* Whether a voice that is not being stolen plays: the modulation ticks
+ * run. */
+static int ticking(const le_sampler* d) {
+  for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+    const int32_t st = d->voices[i].state;
+    if (st != VOICE_FREE && st != VOICE_FADING) return 1;
+  }
+  return 0;
+}
+
 static void dequeue(le_sampler* d, int32_t at) {
   while (d->queue_n > 0 && voice_count(d) - notes_in(d, 0) >= 1) {
     const le_smp_queued q = d->queue[0];
     memmove(d->queue, d->queue + 1, sizeof(le_smp_queued) * (size_t)(d->queue_n - 1));
     d->queue_n--;
-    start_note(d, q.origin, q.note, q.velocity, q.glide, q.from, at);
+    /* a note that waited starts as its voice's last fade ends. On a tick's
+     * sample, with other notes playing, that tick is still to come */
+    const int join = ((int64_t)d->clock + at) % mod_step(d) == 0 && ticking(d);
+    start_note(d, q.origin, q.note, q.velocity, q.glide, q.from, at, join);
     if (!q.released) continue;
     for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
       le_smp_voice* v = &d->voices[i];
@@ -1903,7 +1926,7 @@ int32_t le_sampler_note_on(le_sampler* d, uint32_t origin, int32_t note, int32_t
       }
     }
     if (wait) enqueue(d, origin, note, velocity, glide, from);
-    else start_note(d, origin, note, velocity, glide, from, 0);
+    else start_note(d, origin, note, velocity, glide, from, 0, 0);
   }
   held_push(d, origin, note);
   return 0;

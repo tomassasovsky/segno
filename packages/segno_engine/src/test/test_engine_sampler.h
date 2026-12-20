@@ -445,6 +445,43 @@ static void test_sampler_oneshot_steal_start(void) {
   }
 }
 
+/* The modulation ticks fall on the device's grid of steps: a note that
+ * starts between two points takes its first tick at the next. A note that
+ * waited starts on a point of the grid while another note plays: it joins
+ * the running ticks there and takes that tick at once, its LFO a step on. */
+static void test_sampler_tick_grid(void) {
+  printf("test_sampler_tick_grid\n");
+  static float l[256], r[256];
+  smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+  le_sampler_render(&g_smp, l, r, 5);
+  CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+  CHECK(g_smp.voices[0].tick == 11);
+  for (int32_t other = 0; other < 2; ++other) {
+    smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+    smp_set(&g_smp, LE_SMP_VOICES, 7.0f);
+    smp_set(&g_smp, LE_SMP_RETRIGGER, 1.0f);
+    smp_set(&g_smp, LE_SMP_LFO_ON, 1.0f);
+    smp_set(&g_smp, LE_SMP_LFO_RETRIGGER, 1.0f);
+    smp_set(&g_smp, LE_SMP_LFO_RATE, 5.0f);
+    CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+    if (other) CHECK(le_sampler_note_on(&g_smp, 2, 64, 100, 0) == 0);
+    le_sampler_render(&g_smp, l, r, 64);
+    CHECK(le_sampler_note_on(&g_smp, 3, 60, 100, 0) == 0);
+    CHECK(g_smp.queue_n == 1);
+    le_sampler_render(&g_smp, l, r, OPR_SR / 1000 + 1);
+    CHECK(g_smp.queue_n == 0);
+    const le_smp_voice* v = NULL;
+    for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+      if (g_smp.voices[i].state != 0 && g_smp.voices[i].origin == 3) v = &g_smp.voices[i];
+    }
+    CHECK(v != NULL);
+    const double step = v->lfo.inc[0];
+    const double ph = v->lfo.phase[0];
+    if (other) CHECK(fabs(ph - step) < 1e-9);
+    else CHECK(ph < 1e-9 || ph > 512.0 - 1e-9);
+  }
+}
+
 static void test_sampler_portamento(void) {
   printf("test_sampler_portamento\n");
   enum { N = 64 };
@@ -1289,6 +1326,7 @@ static void run_sampler_tests(void) {
   test_sampler_snap();
   test_sampler_steal_waits();
   test_sampler_oneshot_steal_start();
+  test_sampler_tick_grid();
   test_sampler_portamento();
   test_sampler_extremes();
   test_sampler_legacy_filter_level();
