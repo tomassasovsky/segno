@@ -146,6 +146,9 @@ void main() {
 
     Map<String, StoredValue> zone({int root = 48}) => {
       for (final name in zoneNames) name: const StoredValue('1'),
+      // a detuned loop does not play
+      'SustainLoop/Detune': const StoredValue('0'),
+      'ReleaseLoop/Detune': const StoredValue('0'),
       'RootKey': StoredValue('$root'),
       samplerZonePlace: const StoredValue('Samples/Keys/A.wav'),
       'SampleWarpProperties/IsWarped': const StoredValue('false'),
