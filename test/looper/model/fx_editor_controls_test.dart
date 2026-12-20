@@ -83,16 +83,20 @@ void main() {
         }
         final effect = BuiltInEffect(type: type);
         final all = fxEntryControls(effect).keys;
-        expect(
-          fxEditorControls(effect).keys,
-          type == TrackEffectType.modeDelay
-              ? [
-                  for (final key in all)
-                    if (key != 'delay_time_mode' && key != 'delay_ms') key,
-                ]
-              : all,
-          reason: type.name,
-        );
+        expect(fxEditorControls(effect).keys, [
+          for (final key in all)
+            if (!const {
+              'delay_time_mode',
+              'delay_ms',
+              'lfo_time_mode',
+              'lfo_hz',
+              'pumper_time_mode',
+              'pumper_hz',
+              'slicer_time_mode',
+              'slicer_ms',
+            }.contains(key))
+              key,
+        ], reason: type.name);
       }
     });
   });

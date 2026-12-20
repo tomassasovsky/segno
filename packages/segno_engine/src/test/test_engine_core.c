@@ -23380,7 +23380,7 @@ static void test_fx_param_descriptors_match_kernels(void) {
 
   /* Counts: each kind's parameters; none for NONE and PLUGIN. */
   const int32_t counts[] = {0, 2, 2, 3, 2, 5, 3, 3, 0, 16, 5, 3,
-                            4, 2, 3, 1, 3, 2, 4, 3, 4, 2, 2, 3, 2, 2, 3, 11, 4,
+                            4, 2, 3, 1, 3, 2, 4, 3, 6, 2, 2, 3, 2, 4, 5, 11, 4,
                             6, 4, 7, 6, 2, 2, 31};
   for (int32_t t = 0; t < LE_FX_WIDTHS; ++t) CHECK(le_fx_param_count(t) == counts[t]);
   CHECK(le_fx_param_count(LE_FX_WIDTHS) == LE_ERR_INVALID);

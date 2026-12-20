@@ -274,6 +274,7 @@ class _NoteTimeControl extends StatelessWidget {
         time.settingOfNote(
           effect,
           bpm: context.read<LooperBloc>().state.loopBpm ?? tempo.bpm,
+          tsNum: tempo.tsNum,
           tsDen: tempo.tsDen,
         ),
       );

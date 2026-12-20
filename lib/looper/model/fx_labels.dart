@@ -68,6 +68,11 @@ extension FxLabels on AppLocalizations {
     if (p.key case 'voice_1_delay_ms' || 'voice_2_delay_ms') {
       return fxValueMs(value.round());
     }
+    // A rate set by time goes down to a twentieth of a hertz.
+    if (p.key case 'lfo_hz' || 'pumper_hz') {
+      final hundredths = (value * 100).round() / 100;
+      if (hundredths < 10) return fxValueHzFiner(hundredths);
+    }
     return switch (p.unit) {
       FxParamUnit.percent => fxValuePercent(value.round()),
       FxParamUnit.ms =>
@@ -133,7 +138,12 @@ extension FxLabels on AppLocalizations {
     ('lfo_rate', final i) => _lfoRates[i],
     ('delay_time', final i) => _delayTimes[i],
     (
-      'delay_time_mode' || 'voice_1_delay_mode' || 'voice_2_delay_mode',
+      'delay_time_mode' ||
+          'voice_1_delay_mode' ||
+          'voice_2_delay_mode' ||
+          'lfo_time_mode' ||
+          'pumper_time_mode' ||
+          'slicer_time_mode',
       final i,
     ) =>
       i == 0 ? fxTimeByNote : fxTimeByTime,
