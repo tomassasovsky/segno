@@ -1074,6 +1074,48 @@ static void test_sampler_selector(void) {
   le_sampler_free_samples(d);
 }
 
+/* Zone Shift moves the key zones are chosen by; their key crossfades keep
+ * the note's own key, and a key outside a zone's range takes it whole. */
+static void test_sampler_zone_shift(void) {
+  printf("test_sampler_zone_shift\n");
+  le_sampler* d = &g_smp;
+  smp_fixture();
+  float lo[LE_SAMPLER_ZONE_SETTINGS], hi[LE_SAMPLER_ZONE_SETTINGS];
+  smp_zone(lo, SMP_FRAMES, 48);
+  smp_zone(hi, SMP_FRAMES, 60);
+  lo[LE_SMP_ZONE_KEY_MIN] = 48.0f;
+  lo[LE_SMP_ZONE_KEY_FADE_MIN] = 48.0f;
+  lo[LE_SMP_ZONE_KEY_MAX] = 59.0f;
+  lo[LE_SMP_ZONE_KEY_FADE_MAX] = 59.0f;
+  hi[LE_SMP_ZONE_KEY_MIN] = 48.0f;
+  hi[LE_SMP_ZONE_KEY_FADE_MIN] = 60.0f;
+  hi[LE_SMP_ZONE_KEY_MAX] = 71.0f;
+  hi[LE_SMP_ZONE_KEY_FADE_MAX] = 71.0f;
+  le_sampler_free_samples(d);
+  CHECK(le_sampler_init(d, OPR_SR) == 0);
+  CHECK(le_sampler_begin_samples(d) == 0);
+  CHECK(le_sampler_add_sample(d, lo, NULL, g_smp_f, SMP_FRAMES, 1, 48000.0, NULL, 0) == 0);
+  CHECK(le_sampler_add_sample(d, hi, NULL, g_smp_f, SMP_FRAMES, 1, 48000.0, NULL, 0) == 0);
+  CHECK(le_sampler_commit_samples(d) == 0);
+  smp_set(d, LE_SMP_ZONE_SHIFT, 12.0f);
+  /* 36 chooses as 48: both zones, the upper one whole although 48 is in
+   * its fade, since 36 is below its range */
+  CHECK(le_sampler_note_on(d, 1, 36, 100, 0) == 0);
+  int32_t n = 0;
+  for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+    const le_smp_voice* v = &d->voices[i];
+    if (v->state == 0 || v->origin != 1) continue;
+    CHECK(v->zone_xf == 1.0f);
+    ++n;
+  }
+  CHECK(n == 2);
+  /* 48 chooses as 60: the upper zone alone, at 48's place in its fade */
+  CHECK(le_sampler_note_on(d, 2, 48, 100, 0) == 0);
+  CHECK(smp_voice_of(2)->zone->z[LE_SMP_ZONE_ROOT_KEY] == 60.0f);
+  CHECK(fabsf(smp_voice_of(2)->zone_xf - 1.0f / 13.0f) < 1e-6f);
+  le_sampler_free_samples(d);
+}
+
 /* A loop's own detune: the rate it plays at inside the loop (an octave
  * here), from the first pass, or from the start when the zone starts in
  * it; a release that leaves the loop keeps it until the reader passes
@@ -1127,6 +1169,7 @@ static void run_sampler_tests(void) {
   test_sampler_release_loop();
   test_sampler_time();
   test_sampler_selector();
+  test_sampler_zone_shift();
   test_sampler_loop_detune();
   test_sampler_no_samples();
   test_sampler_rates();

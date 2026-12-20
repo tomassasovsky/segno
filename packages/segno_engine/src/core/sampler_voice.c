@@ -1427,10 +1427,15 @@ static void zone_gains(const le_smp_zone* z, float* l, float* r) {
 }
 
 /* One range's crossfade: rising across lo .. fade_lo, falling across
- * fade_hi .. hi. */
+ * fade_hi .. hi, and 1 outside the range (Zone Shift can choose a zone for
+ * a key outside its own range). */
 static float range_fade(float x, float lo, float hi, float fade_lo, float fade_hi) {
-  if (x < fade_lo && fade_lo > lo) return ((x - lo) + 1.0f) / ((fade_lo - lo) + 1.0f);
-  if (x > fade_hi && hi > fade_hi) return ((hi - x) + 1.0f) / ((hi - fade_hi) + 1.0f);
+  if (x >= lo && x <= fade_lo && fade_lo - lo > 0.0f) {
+    return ((x - lo) + 1.0f) / ((fade_lo - lo) + 1.0f);
+  }
+  if (x >= fade_hi && x <= hi && hi - fade_hi > 0.0f) {
+    return ((hi - x) + 1.0f) / ((hi - fade_hi) + 1.0f);
+  }
   return 1.0f;
 }
 
@@ -1721,8 +1726,8 @@ static int32_t note_selector(const le_sampler* d, int32_t note, int32_t velocity
   return (int32_t)roundf(s);
 }
 
-/* The key zones are chosen by. TODO: Zone Shift moves that key, not the
- * pitch */
+/* The key zones are chosen by: Zone Shift moves it. The pitch and the
+ * zones' key crossfades keep the note's own key. */
 static int32_t zone_key(const le_sampler* d, int32_t note) {
   const int32_t sel = note + (int32_t)vf(d, LE_SMP_ZONE_SHIFT);
   return sel < 0 ? 0 : sel > 127 ? 127 : sel;
@@ -1747,7 +1752,7 @@ static void start_note(le_sampler* d, uint32_t origin, int32_t note, int32_t vel
       if (v == NULL) break;
       start_voice(d, v, z, origin, note, (float)velocity, serial,
                   sides == 1 ? SIDE_BOTH : s == 0 ? SIDE_LEFT : SIDE_RIGHT, pan_rnd, glide, from,
-                  zone_fade(z, sel, velocity, chooser), at);
+                  zone_fade(z, note, velocity, chooser), at);
     }
   }
 }
