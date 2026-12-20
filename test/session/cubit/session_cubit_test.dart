@@ -2110,7 +2110,7 @@ void main() {
             mixPersistence: mixPersistence,
             controls: _controls(
               loaded: onLoaded,
-              release: () => events.add('release'),
+              release: () async => events.add('release'),
             ),
           );
 
@@ -2583,7 +2583,7 @@ void main() {
               },
           controls: _controls(
             loaded: onLoaded,
-            release: () => events.add('release'),
+            release: () async => events.add('release'),
           ),
         );
 
@@ -3723,7 +3723,7 @@ void main() {
           mixPersistence: mixPersistence,
           controls: _controls(
             loaded: () => order.add('sessionLoaded'),
-            release: () => order.add('releaseHeldBindings'),
+            release: () async => order.add('releaseHeldBindings'),
           ),
         );
         addTearDown(cubit.close);
@@ -3864,9 +3864,12 @@ Future<OpenedSession> Function(Invocation) _opened(
 
 /// Session controls following a load with [loaded] and a release with
 /// [release], as the control cubit does.
-SessionControls _controls({void Function()? loaded, void Function()? release}) {
+SessionControls _controls({
+  void Function()? loaded,
+  Future<void> Function()? release,
+}) {
   return SessionControls()
-    ..follow(loaded: loaded ?? () {}, release: release ?? () {});
+    ..follow(loaded: loaded ?? () {}, release: release ?? () async {});
 }
 
 /// The error lines [log] holds.

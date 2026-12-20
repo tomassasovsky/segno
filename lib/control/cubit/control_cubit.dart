@@ -427,7 +427,7 @@ class ControlCubit({
     _refreshRig();
     _unfollowSessions = _sessions.follow(
       loaded: _onSessionLoaded,
-      release: releaseAllMomentary,
+      release: _releaseForSession,
     );
   }
 
@@ -674,13 +674,21 @@ class ControlCubit({
     }
   }
 
-  void _onConsoleEvent(ControllerSourceEvent event) {
-    if (_closing || isClosed) return;
+  /// Forgets every holder when the session changed since a control last
+  /// wrote, then records the session in force: a jack's or a built-in
+  /// pedal's hold belongs to the rig it was made on.
+  void _followExternalSession() {
     final session = _looper.sessionRevision;
     if (_externalSession != null && _externalSession != session) {
       _retireAllExternal(sessionChanged: true);
     }
     _externalSession = session;
+  }
+
+  void _onConsoleEvent(ControllerSourceEvent event) {
+    if (_closing || isClosed) return;
+    _followExternalSession();
+    final session = _looper.sessionRevision;
     if (event case ControllerSourceUnavailable(:final trigger)) {
       final input = _externalInput(trigger);
       if (input != null) {
@@ -993,7 +1001,10 @@ class ControlCubit({
               (_closing && !restoring) ||
               isClosed ||
               _looper.sessionRevision != session ||
+              // A built-in pedal's On/Off press is ordinary intent: a mode
+              // change or a saved setup after it does not drop it.
               (!restoring &&
+                  !ordinary &&
                   (!identical(_externalTokens[holder], token) ||
                       (input != null && _externalCalibrating == input.jack)));
           if (cancelled()) return;
@@ -1272,8 +1283,14 @@ class ControlCubit({
               if (cancelled()) return;
               // An empty chain switched off is not saved, as the Effects
               // page's own switch does not save it: every boot would restore
-              // a bypass on the effects added there later (#1711).
-              if (_looper.chainEntriesAt(address)?.isEmpty ?? true) continue;
+              // a bypass on the effects added there later (#1711). Switched
+              // on, it is saved, so a stored bypass does not come back.
+              final entries = _looper.chainEntriesAt(address);
+              if (entries == null ||
+                  (entries.isEmpty &&
+                      !(_looper.chainEnabledAt(address) ?? false))) {
+                continue;
+              }
               await saveFxOwner(
                 settings: _settings,
                 projection: _fxPersistence,
@@ -2989,6 +3006,7 @@ class ControlCubit({
     final key = _fxKey(button, state.activeBank);
     final controls = state.pedalSetup.fxControls[key];
     if (!_fxListResolves(controls)) return;
+    _followExternalSession();
     _fxPressed[button] = key;
     _externalTokens.putIfAbsent(key, Object.new);
     _externalHeldControls[key] = controls!;
@@ -4561,6 +4579,14 @@ class ControlCubit({
   /// ([_onLinkStatus]). A physical release goes through [_releaseFxPedal]
   /// instead, which lets go of just that one.
   void releaseAllMomentary() => _retireFxPedals();
+
+  /// Lets go of what the built-in pedals hold before a session transition,
+  /// and finishes when those writes have run, so the outgoing session's
+  /// chains are captured, and the incoming one's applied, without them.
+  Future<void> _releaseForSession() {
+    releaseAllMomentary();
+    return _externalTail;
+  }
 
   /// Notifies a refused FX-mode stomp once (§3 of the foot surfaces plan): a
   /// list that names nothing the rig has, or a write the rig refused.

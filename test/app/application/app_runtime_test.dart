@@ -495,7 +495,7 @@ void main() {
       // control's own follower, inside the session cubit's send.
       addTearDown(
         sessions.controls.follow(
-          release: () {
+          release: () async {
             events.add('release: loaded ${loaded()}');
             // The let-go goes through the Controls write path's queue, which
             // runs it in the next microtask: still on the outgoing rig.
@@ -565,9 +565,9 @@ void main() {
 
       // A closed cubit that still followed would throw on emit, or start
       // the command's first step.
+      controls.sessionLoaded();
+      await controls.releaseHeld();
       controls
-        ..sessionLoaded()
-        ..releaseHeld()
         ..command(const RefreshSessionsCommand())
         ..command(const SaveSessionCommand())
         ..command(const NewSessionCommand())

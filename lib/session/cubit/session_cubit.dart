@@ -602,7 +602,7 @@ class SessionCubit({
         }
         // A held momentary belongs to the outgoing rig, not to the chains
         // the new session keeps.
-        _controls.releaseHeld();
+        await _controls.releaseHeld();
         final revision = _looper.sessionRevision;
         final generation = _looper.mixGeneration;
         final device = _looper.state.status.deviceName;
@@ -790,7 +790,7 @@ class SessionCubit({
         // old session's values onto the chains the new one just installed,
         // bringing a freshly loaded session up bypassed.
         try {
-          _controls.releaseHeld();
+          await _controls.releaseHeld();
         } on Object {
           final rollback = await _mixSettings.rollbackExclusive(
             device: device,

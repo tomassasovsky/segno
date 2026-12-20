@@ -5808,6 +5808,61 @@ void main() {
         );
       });
 
+      test('a session release finishes once what a pedal holds is let go, '
+          'so the outgoing session is captured without it', () async {
+        chainEnabled[3] = false;
+        await give(
+          PedalButton.track1,
+          list([chain3], condition: ExternalCondition.held),
+        );
+        await press(PedalButton.track1);
+        expect(chainEnabled[3], isTrue);
+
+        await sessions.releaseHeld();
+        expect(chainEnabled[3], isFalse);
+      });
+
+      test('a session change forgets what a pedal holds, with no jack in '
+          'use', () async {
+        chainEnabled[3] = false;
+        await give(
+          PedalButton.track1,
+          list([chain3], condition: ExternalCondition.held),
+        );
+        await press(PedalButton.track1);
+        expect(chainEnabled[3], isTrue);
+
+        when(() => looper.sessionRevision).thenReturn(1);
+        setEngine(_emptyTracks());
+        await pumpEventQueue();
+        chainEnabled.remove(3);
+
+        // The new session's chain is not the one the foot held.
+        await release(PedalButton.track1);
+        expect(chainEnabled.containsKey(3), isFalse);
+      });
+
+      test(
+        'a press survives a mode change made before its write runs',
+        () async {
+          cubit
+            ..activateFootFxPedal(PedalButton.track1)
+            ..setMode(InteractionMode.record);
+          await pumpEventQueue();
+          expect(chainEnabled[0], isFalse);
+        },
+      );
+
+      test('a press that switches an empty chain on saves it, so a stored '
+          'bypass does not come back (#1711)', () async {
+        chainEnabled[0] = false;
+        expect(await settings.loadTrackFxChain(0), isNull);
+
+        await stomp(PedalButton.track1);
+        expect(chainEnabled[0], isTrue);
+        expect(await settings.loadTrackFxChain(0), isNotNull);
+      });
+
       test('a save over budget throws and stores nothing', () async {
         final before = cubit.state.pedalSetup;
         final stored = await settings.loadPedalSetup();
