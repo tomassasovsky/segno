@@ -65,6 +65,7 @@ add_library(segno_engine SHARED
   core/drift_voice.c         # the Drift device (drift_voice.h, SEG-109)
   core/operator_voice.c      # the Operator device (operator_voice.h, SEG-109)
   core/ableton_filters.c     # the filter circuits Operator and Wavetable share
+  core/ableton_env.c         # the envelope and Clean filter Operator and the sampler share
   core/meld_voice.c          # the Meld device (meld_voice.h, SEG-109)
   core/meld_osc.c            # Meld's oscillators
   core/meld_filter.c         # Meld's filters
@@ -200,7 +201,7 @@ endif()
 # default). test/engine_build.sh passes the same flag to the scripts' builds.
 if(NOT MSVC)
   set_source_files_properties(core/drift_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
-  set_source_files_properties(core/operator_voice.c core/ableton_filters.c
+  set_source_files_properties(core/operator_voice.c core/ableton_filters.c core/ableton_env.c
     PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/meld_voice.c core/meld_osc.c core/meld_filter.c core/meld_mix.c
     PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")

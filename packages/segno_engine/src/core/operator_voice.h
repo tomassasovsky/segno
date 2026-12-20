@@ -32,6 +32,7 @@
 #include <stdatomic.h>
 #include <stdint.h>
 
+#include "ableton_env.h"     /* le_env */
 #include "ableton_filters.h" /* le_circuit */
 #include "segno_engine_api.h" /* le_operator_param, LE_OPERATOR_PARAMS */
 
@@ -66,26 +67,8 @@ typedef struct le_operator_wave {
   int32_t white;   /* Noise White: stepped one table sample per sample */
 } le_operator_wave;
 
-/* One envelope: the shared ADSR engine. The linear and one-pole segments
- * run as y <- a + b y each sample (the operators', the LFO's); the curved
- * one (the pitch and filter envelopes) reads a shape table. */
-typedef struct le_operator_env {
-  int32_t state;   /* 0 attack, 1 decay, 2 loop return, 3 sustain, 4 release,
-                    * 5 fast fade, 6 off */
-  int32_t timer;   /* samples until the state ends, -1: none */
-  int32_t since;   /* steps since the state began */
-  int32_t fresh;   /* an event envelope's state set at this tick's sample, before it */
-  int32_t curved;  /* the curved generator */
-  int32_t early;   /* a carrier's: its release ends at -60 dB of its scale */
-  float scale;     /* every level is multiplied by it */
-  float y, a, b;   /* linear and one-pole */
-  uint32_t cphase; /* curved: 30-bit position in the shape */
-  int32_t cinc, cshape;
-  double cbase, cslope, cscale;
-  double repeat;   /* Beat and Sync: samples to the next retrigger, < 0 none */
-  float fvel, fglob, fmod; /* the time factors: velocity, EnvTime and key, the Time route */
-  float res;       /* samples a step: 1, or the modulation tick for an event envelope */
-} le_operator_env;
+/* One envelope: the ADSR engine Operator shares (ableton_env.h). */
+typedef le_env le_operator_env;
 
 /* One operator in a voice: the synthesis kernel's state for it. */
 typedef struct le_operator_osc {
