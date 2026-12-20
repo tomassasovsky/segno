@@ -17,6 +17,7 @@ import 'package:segno/app/application/app_runtime.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
+import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
@@ -450,20 +451,23 @@ void main() {
         'before the session reports it loaded, and the console keeps its '
         'pedal map (SEG-197)', () async {
       await runtime.start();
-      final console = PedalBindingSet([
-        PedalBinding(
-          key: key,
-          target: allTracks.canonicalString(),
-          behavior: BindingBehavior.momentary,
-        ),
-      ]);
-      await runtime.control.setGlobalBindings(console);
+      final console = ExternalControls(
+        activations: const [
+          ExternalActivation(
+            target: allTracks,
+            condition: ExternalCondition.held,
+          ),
+        ],
+      );
+      await runtime.control.setPedalSetup(
+        runtime.control.state.pedalSetup.withFxControls(key, console),
+      );
       runtime.control.setMode(InteractionMode.fx);
-      // A momentary turns its target on while held, so it starts off.
+      // A Held control turns its target on while held, so it starts off.
       repository.setAllTracksChainEnabled(enabled: false);
       link.press(PedalButton.track1, down: true);
       await pumpEventQueue();
-      expect(runtime.control.state.heldMomentary, {key});
+      expect(runtime.control.state.fxSwitches[PedalButton.track1]?.lit, isTrue);
       expect(repository.bindingEnabled(allTracks), isTrue);
 
       when(() => sessions.open(any(), liveSettings: any(named: 'liveSettings')))
@@ -492,19 +496,23 @@ void main() {
       addTearDown(
         sessions.controls.follow(
           release: () {
-            final restored = repository.bindingEnabled(allTracks) == false;
-            final rig = repository.sessionRevision == outgoing
-                ? 'outgoing'
-                : 'new';
-            events.add(
-              'release: restored $restored on the $rig rig, '
-              'loaded ${loaded()}',
-            );
+            events.add('release: loaded ${loaded()}');
+            // The let-go goes through the Controls write path's queue, which
+            // runs it in the next microtask: still on the outgoing rig.
+            scheduleMicrotask(() {
+              final restored = repository.bindingEnabled(allTracks) == false;
+              final rig = repository.sessionRevision == outgoing
+                  ? 'outgoing'
+                  : 'new';
+              events.add('restored $restored on the $rig rig');
+            });
           },
           loaded: () {
-            final held = runtime.control.state.heldMomentary.isEmpty
-                ? 'none'
-                : 'some';
+            final held =
+                runtime.control.state.fxSwitches[PedalButton.track1]?.lit ??
+                    false
+                ? 'some'
+                : 'none';
             events.add('session loaded: held $held, loaded ${loaded()}');
           },
         ),
@@ -513,11 +521,12 @@ void main() {
       await runtime.session.open('Incoming');
 
       expect(events, [
-        'release: restored true on the outgoing rig, loaded no',
+        'release: loaded no',
+        'restored true on the outgoing rig',
         'session loaded: held none, loaded no',
       ]);
       expect(runtime.session.state.outcome, SessionOutcome.loaded);
-      expect(runtime.control.state.bindings, console);
+      expect(runtime.control.state.pedalSetup.fxControls[key], console);
     });
 
     test('the four session commands reach the session cubit', () async {

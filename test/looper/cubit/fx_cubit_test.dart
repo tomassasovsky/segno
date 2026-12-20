@@ -399,9 +399,11 @@ void main() {
       addTearDown(owner.close);
 
       expect(realLooper.allTrackChains(), isEmpty);
+      // Every track the engine has resolves its Track-stage chain, empty
+      // until edited (SEG-197).
       expect(
         realLooper.chainEntriesAt(const FxAddress(stage: FxStage.track)),
-        isNull,
+        isEmpty,
       );
       final result = await owner.appendChoice(
         const FxDestination.recordedTrack(0),

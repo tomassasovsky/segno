@@ -13,7 +13,9 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
+import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/view/pedal_setup/external_control_target_list.dart';
 import 'package:segno/control/view/pedal_setup/pedal_setup_page.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
@@ -181,7 +183,7 @@ void main() {
               BlocProvider.value(value: pedalCubit),
               BlocProvider.value(value: tracks),
             ],
-            child: const PedalSetupPage(),
+            child: const ControlOwnersScope(child: PedalSetupPage()),
           ),
         ),
       ),
@@ -237,6 +239,73 @@ void main() {
     await pump(tester);
     await tapCap(tester, 'stop');
     await shot(tester, 'stop');
+  }, skip: !rendersScreenshots);
+
+  testWidgets('a track pedal whose FX mode list fills more than one page '
+      '(SEG-197)', (tester) async {
+    final store = FakeKeyValueStore();
+    store.values['pedal.setup'] = PedalSetup.fresh
+        .withFxControls(
+          const PedalBindingKey(button: PedalButton.track1, bank: 0),
+          ExternalControls(
+            activations: [
+              for (var channel = 0; channel < 8; channel++)
+                ExternalActivation(
+                  target: FxChainTarget(
+                    FxAddress(stage: FxStage.track, index: channel),
+                  ),
+                ),
+              const ExternalActivation(
+                target: FxChainTarget(FxAddress(stage: FxStage.allTracks)),
+              ),
+              const ExternalActivation(
+                target: FxChainTarget(FxAddress(stage: FxStage.output)),
+                condition: ExternalCondition.held,
+              ),
+            ],
+          ),
+        )
+        .encode();
+    await pump(tester, heldStore: store);
+    await shot(tester, 'track_controls_more');
+  }, skip: !rendersScreenshots);
+
+  testWidgets('STOP with no FX mode controls yet (SEG-197)', (tester) async {
+    await pump(tester);
+    await tapCap(tester, 'stop');
+    await shot(tester, 'stop_empty_controls');
+  }, skip: !rendersScreenshots);
+
+  testWidgets('a control that does not fit, refused at Add (SEG-197)', (
+    tester,
+  ) async {
+    const drive = FxSlotTarget(
+      address: FxAddress(stage: FxStage.track),
+      slotId: 'drive-1',
+    );
+    when(() => looper.allTrackChains())
+        .thenReturn(const {0: FxChainEnvelope()});
+    when(() => looper.trackEffects(0)).thenReturn([
+      BuiltInEffect(
+        type: TrackEffectType.drive,
+        slotId: 'drive-1',
+        module: 'Overdrive',
+      ),
+    ]);
+    registerFallbackValue(<FxControlReach>[]);
+    when(() => looper.fxReachFits(any())).thenReturn(false);
+    await pump(tester);
+    await tapCap(tester, 'stop');
+    for (final key in [
+      'external_add_control',
+      'expression_kind_recordedTrack',
+      'expression_destination_track:0',
+      'external_pick_${externalControlKey(drive)}',
+    ]) {
+      await tester.tap(find.byKey(Key(key)));
+      await tester.pumpAndSettle();
+    }
+    await shot(tester, 'over_budget');
   }, skip: !rendersScreenshots);
 
   testWidgets('MODE, its two modes and its note', (tester) async {

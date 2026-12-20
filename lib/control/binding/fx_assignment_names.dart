@@ -1,6 +1,5 @@
 import 'package:looper_repository/looper_repository.dart';
 import 'package:pedal_repository/pedal_repository.dart';
-import 'package:segno/control/binding/binding_scope.dart';
 import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/binding/fx_assignments.dart';
@@ -12,8 +11,8 @@ import 'package:segno/l10n/l10n.dart';
 /// What the controls acting on each card of the chain at [address] are
 /// called, by the card's `fxGroupId` (a single effect's slot id, or a rack's
 /// id), named as the assignment screens name them (#1757, #1760): the console
-/// switches first (`Track 3`, or `Track 3 · Hold` when only its hold acts),
-/// then the CTRL jacks (`CTRL 1`, `CTRL 2 · Button 2`), then the MIDI controls
+/// pedals first (`Track 3`, `Track 7` for track 3 in bank B), then the CTRL
+/// jacks (`CTRL 1`, `CTRL 2 · Button 2`), then the MIDI controls
 /// (`CC 20 · Ch 1`). Each control once per card, however many of its
 /// switches, parameters and gestures act there; a dual pedal's two buttons
 /// are two controls. A rack's card gathers what is bound to the rack itself
@@ -21,8 +20,8 @@ import 'package:segno/l10n/l10n.dart';
 /// their racks; an effect absent from it counts as a card of its own. A card
 /// that nothing acts on is absent.
 ///
-/// Only what acts: the console's bindings, each resolved against the
-/// selected track when its scope follows it; each jack's switches or
+/// Only what acts: the built-in pedals' FX mode controls in both banks; each
+/// jack's switches or
 /// expression under the type plugged in; and the MIDI mappings that are
 /// switched on, while MIDI control is. [fxAssignmentsTo] counts more, every
 /// stored assignment, because it counts what removing the effects takes
@@ -39,8 +38,7 @@ Map<String, List<String>> fxAssignmentNames(
         slot: rack.id,
   };
   // Per card, each control by its identity: two MIDI mappings can
-  // share a name (one CC on two devices) and are still two controls, and a
-  // console switch's press and hold are one.
+  // share a name (one CC on two devices) and are still two controls.
   final named = <String, Map<Object, String>>{};
   void add(Object? target, Object control, String name) {
     final slot = fxSlotNamed(target, address);
@@ -50,24 +48,20 @@ Map<String, List<String>> fxAssignmentNames(
     }
   }
 
-  for (final binding in control.bindings.bindings) {
-    final key = binding.key;
+  // In pedal order, each track pedal in bank A before bank B.
+  final pedals = control.pedalSetup.fxControls.entries.toList()
+    ..sort(
+      (a, b) => a.key.button.index != b.key.button.index
+          ? a.key.button.index.compareTo(b.key.button.index)
+          : (a.key.bank ?? 0).compareTo(b.key.bank ?? 0),
+    );
+  for (final MapEntry(:key, value: controls) in pedals) {
     final name = pedalSwitchLabel(l10n, key.button, key.bank ?? 0);
-    if (binding.decodeTarget() case final press?) {
-      add(
-        resolveBindingTarget(press, binding.scope, control.cursor),
-        key,
-        name,
-      );
+    for (final row in controls.activations) {
+      add(row.target, key, name);
     }
-    if (binding.decodeHoldTarget() case final hold?) {
-      // Named for its hold only when the press does not act on the same
-      // card: the press, added first, keeps the switch's plain name.
-      add(
-        resolveBindingTarget(hold, binding.holdScope, control.cursor),
-        key,
-        l10n.fxAssignedControlPart(name, l10n.pedalSetupHold),
-      );
+    for (final row in controls.parameters) {
+      add(row.target, key, name);
     }
   }
   for (final jack in PedalCtrlJack.values) {

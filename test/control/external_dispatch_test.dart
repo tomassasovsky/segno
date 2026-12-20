@@ -1296,18 +1296,23 @@ void main() {
   }
 
   check(
-    'built-in captured-prior restore becomes fresh shared intent',
+    "a built-in pedal's Held row is one holder beside MIDI's, as a jack's "
+        'is (SEG-197)',
     ExternalJackSetup.empty,
     (r) {
       unawaited(
-        r.cubit.setGlobalBindings(
-          PedalBindingSet([
-            PedalBinding(
-              key: const PedalBindingKey(button: PedalButton.track1, bank: 0),
-              target: _chain.canonicalString(),
-              behavior: BindingBehavior.momentary,
+        r.cubit.setPedalSetup(
+          r.cubit.state.pedalSetup.withFxControls(
+            const PedalBindingKey(button: PedalButton.track1, bank: 0),
+            ExternalControls(
+              activations: const [
+                ExternalActivation(
+                  target: _chain,
+                  condition: ExternalCondition.held,
+                ),
+              ],
             ),
-          ]),
+          ),
         ),
       );
       r
@@ -1323,8 +1328,12 @@ void main() {
         ..link.press(PedalButton.track1, down: false)
         ..clock.flushMicrotasks()
         ..settle();
-      expect(looper.trackChainEnabled(0), isFalse);
-      r.midiValue(0);
+      // MIDI still holds it on.
+      expect(looper.trackChainEnabled(0), isTrue);
+      r
+        ..midiValue(0)
+        ..clock.flushMicrotasks()
+        ..settle();
       expect(looper.trackChainEnabled(0), isFalse);
     },
   );

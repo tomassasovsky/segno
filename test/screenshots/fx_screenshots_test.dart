@@ -236,38 +236,34 @@ const _library = FxCatalogue(
 
 class _MockControlCubit extends MockCubit<ControlState> implements ControlCubit;
 
-/// The console's second track switch on the reverb, and CTRL 1 on it too:
-/// the Recorded track card names both (#1757).
+/// The console's second track pedal on the reverb in FX mode, and CTRL 1 on
+/// it too: the Recorded track card names both (#1757).
 final _assigned = ControlState(
-  globalBindings: PedalBindingSet([
-    PedalBinding(
-      key: const PedalBindingKey(button: PedalButton.track2, bank: 0),
-      target: const FxSlotTarget(
+  pedalSetup:
+      PedalSetup(
+        external: ExternalPedalSetup(
+          jacks: {
+            PedalCtrlJack.ctrl1: ExternalJackSetup(
+              single: ExternalSwitchSetup(controls: _reverbControls),
+            ),
+          },
+        ),
+      ).withFxControls(
+        const PedalBindingKey(button: PedalButton.track2, bank: 0),
+        _reverbControls,
+      ),
+);
+
+/// Switching the recorded track's reverb on and off.
+final _reverbControls = ExternalControls(
+  activations: const [
+    ExternalActivation(
+      target: FxSlotTarget(
         address: FxAddress(stage: FxStage.track),
         slotId: 't3',
-      ).canonicalString(),
+      ),
     ),
-  ]),
-  pedalSetup: PedalSetup(
-    external: ExternalPedalSetup(
-      jacks: {
-        PedalCtrlJack.ctrl1: ExternalJackSetup(
-          single: ExternalSwitchSetup(
-            controls: ExternalControls(
-              activations: const [
-                ExternalActivation(
-                  target: FxSlotTarget(
-                    address: FxAddress(stage: FxStage.track),
-                    slotId: 't3',
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      },
-    ),
-  ),
+  ],
 );
 
 /// CTRL 1 switching the Funk Wah rack: its card names it (#1760).

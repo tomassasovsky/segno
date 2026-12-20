@@ -11,7 +11,7 @@ library;
 
 import 'package:looper_repository/looper_repository.dart';
 import 'package:pedal_repository/pedal_repository.dart';
-import 'package:segno/control/binding/pedal_binding.dart';
+import 'package:segno/control/binding/pedal_binding_key.dart';
 import 'package:segno/control/binding/pedal_led_map.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/control/invariants.dart';
@@ -113,11 +113,11 @@ int clearHoldProgress(Duration elapsed, Duration threshold) {
 
 /// The pedal-track LED for [channel] under the current mode.
 ///
-/// [boundChains] carries the resolved `enabled` of every track button that
-/// carries an FX binding, keyed by channel — absent means unbound, and a
-/// present null means the binding no longer resolves. Handed in rather than
-/// read here, because a binding meets the live rig in `FxBindingResolver` and
-/// this function stays pure.
+/// [boundChains] carries, by channel, how the FX mode controls of the track
+/// pedal behind each channel read (SEG-197): lit or dark. A channel absent
+/// from it reads dark. Handed in rather than read here,
+/// because a control meets the live rig in `FxBindingResolver` and this
+/// function stays pure.
 ///
 /// Mute mode: green = armed AND audible (a muted or excluded track reads
 /// off; while parked, the parked-resume members show what Rec/Play brings
@@ -126,7 +126,7 @@ int clearHoldProgress(Duration elapsed, Duration threshold) {
 /// and any capturing track read red, except a Song or Band section waiting
 /// to start ([queuedSongTrack]), which reads green for a waiting Play and
 /// red for a waiting Record (its pill fills) even on the cursor. FX mode:
-/// blue = the track's Track-stage chain is engaged. Custom mode: blue = the
+/// blue = the pedal's controls read on. Custom mode: blue = the
 /// assigned function is active, based on its current target/contact state.
 ///
 /// The FX-mode reading costs ZERO new wire bytes (R8): the same `trackLeds`
@@ -139,7 +139,7 @@ PedalTrackLed projectTrackLed(
   LooperState looper,
   ControlState overlay,
   int channel, {
-  Map<int, bool?> boundChains = const {},
+  Map<int, bool> boundChains = const {},
   Map<int, bool> customFunctions = const {},
 }) {
   final track = channel >= 0 && channel < looper.tracks.length
@@ -212,21 +212,12 @@ PedalTrackLed projectTrackLed(
           ? PedalTrackLed.blue
           : PedalTrackLed.off;
     case InteractionMode.fx:
-      // A BOUND switch reports its own target, not this channel's track chain.
-      // The two are different flags — a binding can name a chain on any stage
-      // or a single slot inside one — so a switch bound to an input's reverb
-      // used to light from track N's chain and stay lit when you stomped it
-      // off. Present-but-null is a stale binding: R25 says it lights nothing,
-      // which the old reading could not honour either.
-      if (boundChains.containsKey(channel)) {
-        return (boundChains[channel] ?? false)
-            ? PedalTrackLed.blue
-            : PedalTrackLed.off;
-      }
-      // A channel the engine does not expose reads dark — there is no chain
-      // behind it to stomp.
-      if (track == null) return PedalTrackLed.off;
-      return track.chainEnabled ? PedalTrackLed.blue : PedalTrackLed.off;
+      // A pedal reports what its controls drive, not this channel's track
+      // chain: a control can name a chain on any stage or a single slot
+      // inside one (#631). A pedal with no controls reads dark.
+      return boundChains[channel] ?? false
+          ? PedalTrackLed.blue
+          : PedalTrackLed.off;
   }
 }
 
@@ -239,7 +230,7 @@ PedalStateFrame projectFrame(
   bool clearFadeActive = false,
   bool performanceArmed = false,
   double masterGain = 1.0,
-  Map<int, bool?> boundChains = const {},
+  Map<int, bool> boundChains = const {},
   Map<PedalButton, FxSwitchReading> boundSwitches = const {},
   Map<int, bool> customFunctions = const {},
   Map<PedalButton, bool> physicalCustomStates = const {},
@@ -495,7 +486,7 @@ List<PedalLedState?> projectPedalLights(
     _ when mode == InteractionMode.custom =>
       (physicalCustomStates[button] ?? false) ? PedalLedState.lit : null,
     // FX mode (#1229): Rec/Play, Stop, Undo and Clear light only for what
-    // their binding drives, as their face does; unbound they are inert and
+    // their controls drive, as their face does; with none they are inert and
     // dark, as pen 10/03 draws them.
     PedalButton.recPlay ||
     PedalButton.stop ||

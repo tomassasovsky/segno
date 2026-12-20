@@ -38,7 +38,6 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
-| SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, merged; Part 2, the CTRL jacks on the map and the External pedals page removed, in review; Parts 3-5 to follow | in-review | needs-merge | `feat/one-pedals-screen-p2` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
 | SEG-62 | A finished export to a FAT stick is on the device: copies and the export end with a volume sync | in-review | needs-hardware | `claude/usb-export-durable-1797` |
@@ -66,6 +65,30 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). The main settings of Tension, Collision, Analog, Operator and Meld (#2097). A More settings button shows the rest of a tab, in Tension (#2100), Collision and Analog (#2105). `feat/operator-drawn-wave`: Operator's drawn waves, Meld's modulation, and every other setting of both; next, Live's other instruments and the effects | build | needs-merge | none |
 
 ---
+
+## December 2026 The built-in pedals' FX mode controls are on the Pedals page (SEG-197, Part 5)
+
+The last part of the one Pedals screen. In FX mode each assignable pedal (Rec/Play,
+Stop, Undo, Clear and the four track pedals in each bank) runs its own list of
+controls, edited under its Press and Hold as a CTRL jack's switch is
+(`PedalSetup.fxControls`). Effects > Pedal assignments, its route, the session
+pedal map and the old binding set are gone.
+
+- **A console that has never saved a setup** gives each track pedal its own
+  track's chain, in both banks; the other pedals start empty. A saved setup
+  is kept. Old Effects > Pedal assignments are not carried over.
+- **A press** moves every On/Off control to the other side of what the list
+  reads now, from its first control the rig has (O5), so a change made by
+  touch is not undone by the next press. Held and Released rows act while the
+  pedal is down or up, and share their holders with MIDI and the jacks.
+- **Reach.** Saving a list, and adding a control at Add, are refused when the
+  effects they can turn on do not fit; the draft is kept. A session change
+  retires every holder, built-in pedals included.
+- **The FX face** names a list's first control, says "+N more" for the rest,
+  and lights from what the list reads (O6). An empty list is dimmed.
+- **Track chains** resolve for every track the engine has, empty until edited,
+  so the default lists work on a new console. An empty chain switched off by a
+  list is not saved, as the Effects page's own switch does not save it (#1711).
 
 ## December 2026 Undo brings a take back at its own ratio to the song (SEG-211)
 

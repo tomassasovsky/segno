@@ -2,6 +2,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
+import 'package:segno/control/binding/control_rig.dart';
+import 'package:segno/control/binding/expression_catalogue.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -14,10 +16,10 @@ import 'package:segno/looper/view/performance_pedal.dart';
 import 'package:segno/theme/theme.dart';
 
 /// The accepted ten-pedal FX face (pen 10/03 `noDGu`, #1229): every
-/// bindable switch names what its FX binding drives, with a Toggle or Hold
-/// line, and lights exactly as its LED does. An unbound track switch toggles
-/// its own track's chain; unbound Rec/Play, Stop, Undo and Clear do nothing
-/// here and are drawn dimmed.
+/// assignable pedal names the first thing its Controls list drives, with
+/// "+N more" when there are others (O6, SEG-197), a Toggle or Hold line, and
+/// lights exactly as its LED does. A pedal whose list is empty does nothing
+/// here and is drawn dimmed.
 class FootFxView extends StatelessWidget {
   /// Creates the performance surface within the real Tracks hierarchy.
   const new({super.key});
@@ -28,12 +30,10 @@ class FootFxView extends StatelessWidget {
     final controlState = context.watch<ControlCubit>().state;
     // An Equatable projection, so meter and playhead ticks do not redraw the
     // ten pedals (the stage's #638 budget).
+    // The bloc's state is selected for its chains, which the rig reads.
     final pedals = context.select<LooperBloc, FootFxProjection>(
-      (bloc) => projectFootFx(
-        controlState,
-        bloc.state,
-        chainAt: controlState.rig.chainEntriesAt,
-      ),
+      (bloc) =>
+          projectFootFx(controlState, chainAt: controlState.rig.chainEntriesAt),
     );
     final l10n = context.l10n;
     final surface = context.surface;
@@ -94,18 +94,16 @@ class _FootFxPedal extends StatelessWidget {
   Widget build(BuildContext context) {
     final control = context.read<ControlCubit>();
     final trackNames = context.watch<TracksCubit>().state.names;
+    final rig = context.select<ControlCubit, ControlRig>(
+      (cubit) => cubit.state.rig,
+    );
     final bank = context.select<ControlCubit, int>(
       (cubit) => cubit.state.activeBank,
     );
     final l10n = context.l10n;
     final button = pedal.button;
-    final binding = pedal.binding;
-    final target = pedal.target;
+    final target = pedal.control;
 
-    String slotName() => l10n.footFxSlot(
-      bank == 0 ? 'A' : 'B',
-      button.index - PedalButton.track1.index + 1,
-    );
     final String title;
     var detail = '';
     var hint = '';
@@ -120,39 +118,56 @@ class _FootFxPedal extends StatelessWidget {
           PedalButton.recPlay => l10n.actionRecordPlay,
           PedalButton.stop => l10n.actionStop,
           PedalButton.undo => l10n.actionUndo,
-          _ => l10n.actionOperationClear,
+          PedalButton.clear => l10n.actionOperationClear,
+          _ => l10n.footFxSlot(
+            bank == 0 ? 'A' : 'B',
+            button.index - PedalButton.track1.index + 1,
+          ),
         };
-      case FootFxRole.trackChain:
-        final channel = pedal.channel!;
-        title = _chainName(l10n, pedal.effects) ?? slotName();
-        detail = l10n.footFxToggle;
-        hint = l10n.trackName(trackNames, channel);
-      case FootFxRole.binding:
-        if (pedal.stale || target == null) {
-          title = l10n.footFxTargetMissing;
-        } else {
-          final entries = pedal.targetEntries;
-          title =
-              _targetName(l10n, target, entries) ??
-              // A chain of several racks reads as the pedal's own slot.
-              (entries != null &&
-                      entries.isNotEmpty &&
-                      PedalBindingKey.trackButtons.contains(button)
-                  ? slotName()
-                  : bindingTargetLabel(l10n, trackNames, target));
-        }
-        detail = binding!.behavior == BindingBehavior.momentary
-            ? l10n.footFxHold
-            : l10n.footFxToggle;
-        final holdTarget = binding.decodeHoldTarget();
-        hint = holdTarget != null
-            ? l10n.footFxHoldAction(
-                _targetName(l10n, holdTarget, pedal.holdEntries) ??
-                    bindingTargetLabel(l10n, trackNames, holdTarget),
-              )
-            : target == null || pedal.stale
+      case FootFxRole.controls:
+        final entries = pedal.entries;
+        title = pedal.stale
+            ? l10n.footFxTargetMissing
+            : switch (target) {
+                FxBindingTarget() =>
+                  _targetName(l10n, target, entries) ??
+                      // On a track pedal, a chain that is empty or spans
+                      // several racks reads as the pedal's own slot, as
+                      // the default list on a new console does.
+                      (entries != null &&
+                              PedalBindingKey.trackButtons.contains(button)
+                          ? l10n.footFxSlot(
+                              bank == 0 ? 'A' : 'B',
+                              button.index - PedalButton.track1.index + 1,
+                            )
+                          : bindingTargetLabel(l10n, trackNames, target)),
+                ControlValueTarget() => expressionRowName(
+                  l10n,
+                  trackNames,
+                  rig,
+                  target,
+                ),
+                _ => '',
+              };
+        detail = pedal.momentary ? l10n.footFxHold : l10n.footFxToggle;
+        hint = pedal.more > 0
+            ? l10n.externalFeedbackMoreTargets(pedal.more)
+            : pedal.stale
             ? ''
-            : fxStageLabel(l10n, trackNames, target.address);
+            : switch (target) {
+                FxBindingTarget(:final address) => fxStageLabel(
+                  l10n,
+                  trackNames,
+                  address,
+                ),
+                ControlValueTarget() => expressionTargetName(
+                  l10n,
+                  trackNames,
+                  rig,
+                  target,
+                ).destination,
+                _ => '',
+              };
     }
 
     // The Pending Hold cue (#1229) on a pedal whose hold is armed.
@@ -179,14 +194,11 @@ class _FootFxPedal extends StatelessWidget {
       },
       title: title,
       detail: detail,
-      // The held contact's Toggle/Hold line brightens while a momentary is
+      // The held contact's Toggle/Hold line brightens while a Hold list is
       // down (pen `ri60q`).
-      detailHighlighted:
-          binding != null &&
-          binding.behavior == BindingBehavior.momentary &&
-          pedal.lit,
+      detailHighlighted: pedal.momentary && pedal.lit,
       hint: hint,
-      // A stale binding stays pressable: its stomp is refused with a notice,
+      // A stale list stays pressable: its stomp is refused with a notice,
       // on screen and by foot alike (§3 rule 2). Only a switch with nothing
       // behind it is dimmed.
       enabled: pedal.available,
@@ -195,7 +207,7 @@ class _FootFxPedal extends StatelessWidget {
       onReleased: control.footFxReleased,
       onCancelled: control.footFxCancelled,
       onActivate: () => control.activateFootFxPedal(button),
-      onHold: (binding?.hasHold ?? false) || button == PedalButton.bank
+      onHold: button == PedalButton.bank
           ? () => control.activateFootFxPedal(button, hold: true)
           : null,
     );

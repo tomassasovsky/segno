@@ -30,6 +30,9 @@ import '../helpers/test_log.dart';
 /// Input 1's chain from #1711: Reverb + Delay (its second pedal switched off
 /// on its own) and Soft Chords.
 const _input = FxAddress(stage: FxStage.input);
+
+/// Track pedal 1 in bank A.
+const _track1 = PedalBindingKey(button: PedalButton.track1, bank: 0);
 const _reverb = FxRack(id: 'rack-reverb', name: 'Reverb + Delay');
 const _chords = FxRack(id: 'rack-chords', name: 'Soft Chords');
 const _reverbRack = FxRackTarget(address: _input, rackId: 'rack-reverb');
@@ -201,7 +204,20 @@ class _Rig {
     await _settle();
   }
 
-  /// Stomps a console switch.
+  /// Saves a setup where each built-in pedal in [targets] switches its
+  /// target in FX mode.
+  Future<void> assign(Map<PedalBindingKey, FxBindingTarget> targets) {
+    var setup = control.state.pedalSetup;
+    for (final MapEntry(:key, value: target) in targets.entries) {
+      setup = setup.withFxControls(
+        key,
+        ExternalControls(activations: [ExternalActivation(target: target)]),
+      );
+    }
+    return control.setPedalSetup(setup);
+  }
+
+  /// Stomps a console pedal.
   Future<void> stomp(PedalButton button) async {
     link.press(button, down: true);
     await _pump(const Duration(milliseconds: 50));
@@ -305,20 +321,13 @@ void main() {
     }
   });
 
-  test('a console switch bound to a rack switches it, lights with it and '
+  test('a console pedal assigned to a rack switches it, lights with it and '
       'saves it', () async {
     final rig = _Rig();
     try {
       await rig.twoRacks();
       await rig.control.load();
-      await rig.control.setGlobalBindings(
-        PedalBindingSet([
-          PedalBinding(
-            key: const PedalBindingKey(button: PedalButton.track1, bank: 0),
-            target: _chordsRack.canonicalString(),
-          ),
-        ]),
-      );
+      await rig.assign({_track1: _chordsRack});
       rig.control.setMode(InteractionMode.fx);
       await rig._settle();
       expect(rig.lit(PedalButton.track1), isTrue);
@@ -345,21 +354,10 @@ void main() {
     try {
       await rig.twoRacks();
       await rig.control.load();
-      await rig.control.setGlobalBindings(
-        PedalBindingSet([
-          PedalBinding(
-            key: const PedalBindingKey(button: PedalButton.track1, bank: 0),
-            target: const FxSlotTarget(
-              address: _input,
-              slotId: 'chords',
-            ).canonicalString(),
-          ),
-          PedalBinding(
-            key: const PedalBindingKey(button: PedalButton.track2, bank: 0),
-            target: _chordsRack.canonicalString(),
-          ),
-        ]),
-      );
+      await rig.assign({
+        _track1: const FxSlotTarget(address: _input, slotId: 'chords'),
+        const PedalBindingKey(button: PedalButton.track2, bank: 0): _chordsRack,
+      });
       rig.control.setMode(InteractionMode.fx);
       await rig._settle();
       expect(rig.lit(PedalButton.track1), isTrue);
@@ -398,15 +396,9 @@ void main() {
     final rig = _Rig();
     try {
       await rig.control.load();
-      await rig.control.setGlobalBindings(
-        PedalBindingSet([
-          PedalBinding(
-            key: const PedalBindingKey(button: PedalButton.track1, bank: 0),
-            target: const FxChainTarget(FxAddress(stage: FxStage.allTracks))
-                .canonicalString(),
-          ),
-        ]),
-      );
+      await rig.assign({
+        _track1: const FxChainTarget(FxAddress(stage: FxStage.allTracks)),
+      });
       rig.control.setMode(InteractionMode.fx);
       await rig._settle();
 
@@ -420,20 +412,13 @@ void main() {
   });
 
   test(
-    'a binding whose rack was removed is missing and switches nothing',
+    'a pedal whose rack was removed is missing and switches nothing',
     () async {
       final rig = _Rig();
       try {
         await rig.twoRacks();
         await rig.control.load();
-        await rig.control.setGlobalBindings(
-          PedalBindingSet([
-            PedalBinding(
-              key: const PedalBindingKey(button: PedalButton.track1, bank: 0),
-              target: _reverbRack.canonicalString(),
-            ),
-          ]),
-        );
+        await rig.assign({_track1: _reverbRack});
         rig.control.setMode(InteractionMode.fx);
         rig.looper.setMonitorEffects(
           input: 0,
@@ -480,13 +465,6 @@ void main() {
       expect(await rig.looper.settleFxRecipes(), EngineResult.ok);
     }
 
-    PedalBindingSet bound(FxBindingTarget target) => PedalBindingSet([
-      PedalBinding(
-        key: const PedalBindingKey(button: PedalButton.track1, bank: 0),
-        target: target.canonicalString(),
-      ),
-    ]);
-
     test('the A/B pair one switch alternates charges its larger side, and '
         'its presses are never refused', () async {
       final rig = _Rig(
@@ -523,14 +501,16 @@ void main() {
           expect(rig.looper.fxRoomNs, greaterThanOrEqualTo(0));
         }
 
-        // A console switch on rack A as well could turn both on: refused,
+        // A console pedal on rack A as well could turn both on: refused,
         // with nothing saved.
+        final stored = await rig.settings.loadPedalSetup();
+        final before = rig.control.state.pedalSetup;
         await expectLater(
-          rig.control.setGlobalBindings(bound(_reverbRack)),
+          rig.assign({_track1: _reverbRack}),
           throwsA(isA<FxReachOverBudget>()),
         );
-        expect(rig.control.state.globalBindings, PedalBindingSet.empty);
-        expect(await rig.settings.loadPedalBindings(), isNull);
+        expect(rig.control.state.pedalSetup, before);
+        expect(await rig.settings.loadPedalSetup(), stored);
       } finally {
         await rig.close();
       }
@@ -564,12 +544,13 @@ void main() {
           FxEditStatus.overBudget,
         );
         expect(rig.looper.trackEffects(1).single.enabled, isFalse);
-        // Binding it now would not fit either: refused at bind time.
+        // Assigning it now would not fit either: refused at save time.
+        final before = rig.control.state.pedalSetup;
         await expectLater(
-          rig.control.setGlobalBindings(bound(spare)),
+          rig.assign({_track1: spare}),
           throwsA(isA<FxReachOverBudget>()),
         );
-        expect(rig.control.state.globalBindings, PedalBindingSet.empty);
+        expect(rig.control.state.pedalSetup, before);
       } finally {
         await rig.close();
       }
@@ -581,7 +562,7 @@ void main() {
       try {
         await rig.control.load();
         await putSpare(rig);
-        await rig.control.setGlobalBindings(bound(spare));
+        await rig.assign({_track1: spare});
         expect(rig.looper.fxCostNs, rig.overdriveNs);
         await rig.fill();
         rig.control.setMode(InteractionMode.fx);

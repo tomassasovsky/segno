@@ -34,9 +34,10 @@ Map<PedalButton, PedalLedState?> _lights(
   Map<PedalButton, bool> tunerStates = const {},
   Map<PedalButton, bool> sessionStates = const {},
   Map<PedalButton, FxSwitchReading> boundSwitches = const {},
+  Map<int, bool> boundChains = const {},
   Set<PedalButton> pressed = const {},
 }) {
-  final frame = projectFrame(looper, overlay);
+  final frame = projectFrame(looper, overlay, boundChains: boundChains);
   final lights = projectPedalLights(
     looper,
     overlay,
@@ -277,16 +278,21 @@ void main() {
   group('FX mode', () {
     const overlay = ControlState(mode: InteractionMode.fx);
 
-    test('an engaged chain reads engaged, blue', () {
+    test('a track pedal whose controls read on reads engaged, blue', () {
       final looper = _looper(const [
         Track(state: TrackState.playing, lengthFrames: 48000),
       ]);
+      const on = {0: true};
       expect(
-        _lights(looper, overlay)[PedalButton.track1],
+        _lights(looper, overlay, boundChains: on)[PedalButton.track1],
         PedalLedState.engaged,
       );
       expect(
-        projectFrame(looper, overlay).colorFor(PedalButton.track1),
+        projectFrame(
+          looper,
+          overlay,
+          boundChains: on,
+        ).colorFor(PedalButton.track1),
         ledBlue,
       );
       expect(projectFrame(looper, overlay).colorFor(PedalButton.mode), ledBlue);

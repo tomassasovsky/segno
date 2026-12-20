@@ -1033,6 +1033,9 @@ class _Harness {
       tunerSettings: TunerSettings(settings: settings),
     );
     cubit = PedalCubit(pedal: pedalRepo); // LED frames round-trip the codec
+    // A new console: the default setup, each track pedal on its own track's
+    // chain in FX mode (SEG-197).
+    unawaited(control.load());
     settle(fa);
   }
 

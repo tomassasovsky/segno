@@ -12,7 +12,8 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_art.dart';
 
-/// One thing the pedal on a CTRL jack drives.
+/// One thing a pedal drives: a CTRL jack's, or a built-in pedal's in FX
+/// mode.
 sealed class PedalControl {
   const new();
 
@@ -24,15 +25,17 @@ sealed class PedalControl {
         for (final mapping in jack.expression.mappings) PedalSweep(mapping),
       ];
     }
-    final controls = jack.switchAt(button)?.controls;
-    return [
-      if (controls != null) ...[
-        for (final activation in controls.activations)
-          PedalActivation(activation),
-        for (final parameter in controls.parameters) PedalParameter(parameter),
-      ],
-    ];
+    return ofControls(
+      jack.switchAt(button)?.controls ?? ExternalControls.empty,
+    );
   }
+
+  /// The effects and then the parameters of a switch's [controls], each in
+  /// the order added.
+  static List<PedalControl> ofControls(ExternalControls controls) => [
+    for (final activation in controls.activations) PedalActivation(activation),
+    for (final parameter in controls.parameters) PedalParameter(parameter),
+  ];
 
   /// What is driven. No two controls of one switch or pedal share a target.
   Object get target;
@@ -41,19 +44,10 @@ sealed class PedalControl {
   /// target, on its switch [button] or its expression pedal.
   ExternalJackSetup writtenTo(ExternalJackSetup jack, {required int button}) =>
       switch (this) {
-        PedalActivation(:final activation) => _withControls(
-          jack,
-          button,
-          (controls) => controls.withActivation(activation),
-        ),
-        PedalParameter(:final parameter) => _withControls(
-          jack,
-          button,
-          (controls) => controls.withParameter(parameter),
-        ),
         PedalSweep(:final mapping) => jack.copyWith(
           expression: jack.expression.withMapping(mapping),
         ),
+        _ => _withControls(jack, button, appliedTo),
       };
 
   /// A copy of [jack] without this control.
@@ -61,19 +55,30 @@ sealed class PedalControl {
     ExternalJackSetup jack, {
     required int button,
   }) => switch (this) {
-    PedalActivation(:final activation) => _withControls(
-      jack,
-      button,
-      (controls) => controls.withoutActivation(activation.target),
-    ),
-    PedalParameter(:final parameter) => _withControls(
-      jack,
-      button,
-      (controls) => controls.withoutParameter(parameter.target),
-    ),
     PedalSweep(:final mapping) => jack.copyWith(
       expression: jack.expression.withoutMapping(mapping.target),
     ),
+    _ => _withControls(jack, button, takenFrom),
+  };
+
+  /// A copy of a switch's [controls] with this control in place of the one
+  /// on the same target. A sweep is not a switch's control, and changes
+  /// nothing.
+  ExternalControls appliedTo(ExternalControls controls) => switch (this) {
+    PedalActivation(:final activation) => controls.withActivation(activation),
+    PedalParameter(:final parameter) => controls.withParameter(parameter),
+    PedalSweep() => controls,
+  };
+
+  /// A copy of a switch's [controls] without this control.
+  ExternalControls takenFrom(ExternalControls controls) => switch (this) {
+    PedalActivation(:final activation) => controls.withoutActivation(
+      activation.target,
+    ),
+    PedalParameter(:final parameter) => controls.withoutParameter(
+      parameter.target,
+    ),
+    PedalSweep() => controls,
   };
 
   static ExternalJackSetup _withControls(

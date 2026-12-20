@@ -59,10 +59,10 @@ class ControlContext {
   /// The projected LED frame (what the hardware pedal renders).
   final PedalStateFrame frame;
 
-  /// The resolved `enabled` of every track switch that carries an FX binding,
-  /// by channel. Absent means unbound; a present null means the binding no
-  /// longer resolves. See `projectTrackLed`.
-  final Map<int, bool?> boundChains;
+  /// How each track pedal's FX mode controls read, by channel. The FX LED
+  /// rule makes no claim about a channel absent from it. See
+  /// `projectTrackLed`.
+  final Map<int, bool> boundChains;
 
   /// Function-state facts for Custom's physical track switches, by LED slot.
   final Map<int, bool> customFunctions;
@@ -381,25 +381,22 @@ final List<ControlInvariant> controlInvariants = [
     }
     return null;
   }),
-  // FX mode's LED rule: every track LED reads the Track-stage chain flag and
-  // nothing else — blue engaged, dark bypassed (R8: the meaning changes per
-  // mode, the wire does not). A channel the engine does not expose reads dark.
-  // Named for the unbound case, which is still most of them: a switch with no
-  // binding stomps its own channel's Track-stage chain, so its LED mirrors
-  // that flag. A BOUND switch drives something else entirely — a chain on any
-  // stage, or one slot inside one — and mirroring the track chain there was
-  // the bug this rule was enforcing rather than catching (#631).
+  // FX mode's LED rule: every track LED reads what its pedal's controls drive
+  // — blue on, dark off (R8: the meaning changes per mode, the wire does
+  // not). A context with no reading for a channel makes no claim about it:
+  // only the cubit knows how a pedal's list reads. A pedal
+  // whose controls drive something else — a chain on any stage, or one slot
+  // inside one — must not mirror the track chain: that was the bug this rule
+  // was enforcing rather than catching (#631).
   ControlInvariant('fx-led-mirrors-what-the-switch-drives', (c) {
     if (c.overlay.mode != InteractionMode.fx) return null;
     for (var ch = 0; ch < c.frame.trackLeds.length; ch++) {
-      final bound = c.boundChains.containsKey(ch);
-      final on = bound
-          ? c.boundChains[ch] ?? false
-          : _trackAt(c.looper, ch)?.chainEnabled ?? false;
+      final on = c.boundChains[ch];
+      if (on == null) continue;
       final want = on ? PedalTrackLed.blue : PedalTrackLed.off;
       if (c.frame.trackLeds[ch] != want) {
-        return 'FX LED $ch is ${c.frame.trackLeds[ch]} but the '
-            '${bound ? 'bound target' : 'track chain'} reads $on';
+        return 'FX LED $ch is ${c.frame.trackLeds[ch]} but the pedal reads '
+            '$on';
       }
     }
     return null;

@@ -9,7 +9,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
-import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
 import 'package:segno/audio_setup/cubit/outputs_cubit.dart';
@@ -876,17 +875,6 @@ class _FxViewState extends State<FxView> {
         onStage: _stage,
         children: [
           Positioned(
-            right: 0,
-            top: 32,
-            child: LoopOutlinedButton(
-              key: const Key('fx_pedal_assignments'),
-              width: 251,
-              radius: 8,
-              label: l10n.fxPedalAssignments,
-              onTap: () => unawaited(openFxPedalAssignments()),
-            ),
-          ),
-          Positioned(
             left: 0,
             top: 116,
             child: _SoundTypeRow(kind: destination.kind),
@@ -1432,13 +1420,14 @@ class _DestinationChain extends StatelessWidget {
           );
     final chainEnabled = watchFxChainEnabled(context, address);
     // Rebuilt when what acts on the effects changes, not on every control
-    // frame: a jack's setup without its live switch states, and the selected
-    // track only for the bindings that follow it.
+    // frame: the pedals' FX mode controls, a jack's setup without its live
+    // switch states, and the selected track for the MIDI mappings that follow
+    // it.
     context.select<ControlCubit, Object>((c) {
       final state = c.state;
       final external = state.pedalSetup.external;
       return (
-        state.bindings,
+        state.pedalSetup.fxControls,
         external.forJack(PedalCtrlJack.ctrl1),
         external.forJack(PedalCtrlJack.ctrl2),
         state.midiMappings,

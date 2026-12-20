@@ -23,8 +23,13 @@ class PedalControlsGrid extends StatelessWidget {
     required this.onAdd,
     required this.onOpen,
     required this.onPage,
+    this.fxMode = false,
     super.key,
   });
+
+  /// Whether the controls run in FX mode only, as a built-in pedal's do:
+  /// the heading says so (SEG-197).
+  final bool fxMode;
 
   /// The controls, in the order they show.
   final List<PedalControl> controls;
@@ -90,7 +95,12 @@ class PedalControlsGrid extends StatelessWidget {
             height: _headingHeight,
             child: Row(
               children: [
-                Expanded(child: _ControlsHeading(count: controls.length)),
+                Expanded(
+                  child: _ControlsHeading(
+                    count: controls.length,
+                    fxMode: fxMode,
+                  ),
+                ),
                 LoopOutlinedButton(
                   key: const Key('external_add_control'),
                   width: 190,
@@ -157,14 +167,18 @@ class PedalControlsGrid extends StatelessWidget {
 
 /// `Controls · 3`, the count in the primary colour.
 class _ControlsHeading extends StatelessWidget {
-  const new({required this.count});
+  const new({required this.count, required this.fxMode});
 
   final int count;
+  final bool fxMode;
 
   @override
   Widget build(BuildContext context) {
     final surface = context.surface;
-    final text = context.l10n.pedalControlsHeading(count);
+    final l10n = context.l10n;
+    final text = fxMode
+        ? l10n.pedalControlsHeadingFx(count)
+        : l10n.pedalControlsHeading(count);
     final at = count == 0 ? text.length : text.lastIndexOf('$count');
     return AppText.rich(
       key: const Key('pedal_controls_heading'),

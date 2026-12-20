@@ -14,6 +14,7 @@ import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
 import 'package:segno/audio_setup/cubit/outputs_cubit.dart';
+import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
@@ -26,7 +27,6 @@ import 'package:segno/looper/view/fx/fx_chain_power.dart';
 import 'package:segno/looper/view/fx/fx_chain_strip.dart';
 import 'package:segno/looper/view/fx/fx_effect_editor.dart';
 import 'package:segno/looper/view/fx/fx_page.dart';
-import 'package:segno/looper/view/fx/fx_pedal_assignments_page.dart';
 import 'package:segno/looper/view/fx/fx_rack_editor.dart';
 import 'package:segno/looper/view/fx/stomp/fx_stomp_face.dart';
 import 'package:segno/looper/view/fx/stomp/fx_stomp_pedal.dart';
@@ -83,6 +83,19 @@ BuiltInEffect _module(
 
 /// A rig whose track 0 carries a rack of three pedals followed by one
 /// standalone effect, both Post, plus a Pre standalone ahead of them.
+/// The console with each built-in pedal in [targets] switching its target
+/// in FX mode.
+ControlState _fxAssigned(Map<PedalBindingKey, FxBindingTarget> targets) {
+  var setup = const PedalSetup();
+  for (final MapEntry(:key, value: target) in targets.entries) {
+    setup = setup.withFxControls(
+      key,
+      ExternalControls(activations: [ExternalActivation(target: target)]),
+    );
+  }
+  return ControlState(pedalSetup: setup);
+}
+
 final _rackRig = LooperState(
   tracks: [
     Track(
@@ -712,22 +725,6 @@ void main() {
           ).captured.last
           as List<TrackEffect>;
 
-  testWidgets('Pedal assignments opens the pedal assignments page', (
-    tester,
-  ) async {
-    await pump(tester, destination: const FxDestination.recordedTrack(0));
-    await tapKey(tester, 'fx_pedal_assignments');
-
-    final page = find.byType(FxPedalAssignmentsPage);
-    expect(page, findsOneWidget);
-    expect(
-      ModalRoute.of(tester.element(page))!.settings.name,
-      segnoFxPedalAssignmentsRouteName,
-    );
-    expect(find.text(l10nOf(tester).fxPedalAssignmentsCrumb), findsOneWidget);
-    expect(find.byKey(const Key('fx_pedal_assignments_body')), findsOneWidget);
-  });
-
   group('the Sound type row', () {
     testWidgets('live input explains Mixer mute without changing Hear live', (
       tester,
@@ -909,17 +906,15 @@ void main() {
       await pump(
         tester,
         destination: const FxDestination.recordedTrack(0),
-        controlState: ControlState(
-          globalBindings: PedalBindingSet([
-            PedalBinding(
-              key: const PedalBindingKey(button: PedalButton.track2, bank: 0),
-              target: const FxSlotTarget(
-                address: FxAddress(stage: FxStage.track),
-                slotId: 't3',
-              ).canonicalString(),
-            ),
-          ]),
-        ),
+        controlState: _fxAssigned({
+          const PedalBindingKey(
+            button: PedalButton.track2,
+            bank: 0,
+          ): const FxSlotTarget(
+            address: FxAddress(stage: FxStage.track),
+            slotId: 't3',
+          ),
+        }),
       );
 
       final card = find.byKey(const Key('fx_card_t3'));
@@ -939,24 +934,22 @@ void main() {
       );
     });
 
-    testWidgets('a rack card names the switch bound to the rack (#1760)', (
+    testWidgets('a rack card names the pedal assigned to the rack (#1760)', (
       tester,
     ) async {
       await pump(
         tester,
         destination: const FxDestination.recordedTrack(0),
         state: _rackRig,
-        controlState: ControlState(
-          globalBindings: PedalBindingSet([
-            PedalBinding(
-              key: const PedalBindingKey(button: PedalButton.track4, bank: 0),
-              target: const FxRackTarget(
-                address: FxAddress(stage: FxStage.track),
-                rackId: 'R1',
-              ).canonicalString(),
-            ),
-          ]),
-        ),
+        controlState: _fxAssigned({
+          const PedalBindingKey(
+            button: PedalButton.track4,
+            bank: 0,
+          ): const FxRackTarget(
+            address: FxAddress(stage: FxStage.track),
+            rackId: 'R1',
+          ),
+        }),
       );
 
       final l10n = l10nOf(tester);
@@ -2677,17 +2670,16 @@ void main() {
       status: _rig.status,
       outputBusCount: 2,
     );
-    final bound = ControlState(
-      globalBindings: PedalBindingSet([
-        PedalBinding(
-          key: const PedalBindingKey(button: PedalButton.track1, bank: 0),
-          target: const FxSlotTarget(
-            address: FxAddress(stage: FxStage.track),
-            slotId: 'old-1',
-          ).canonicalString(),
-        ),
-      ]),
-    );
+    final boundTargets = <PedalBindingKey, FxBindingTarget>{
+      const PedalBindingKey(
+        button: PedalButton.track1,
+        bank: 0,
+      ): const FxSlotTarget(
+        address: FxAddress(stage: FxStage.track),
+        slotId: 'old-1',
+      ),
+    };
+    final bound = _fxAssigned(boundTargets);
 
     Future<void> chooseTheSameRack(WidgetTester tester) async {
       await tapKey(tester, 'fx_add_effects');
@@ -2695,43 +2687,44 @@ void main() {
       await tapKey(tester, 'fx_preset_ed53e7b8');
     }
 
-    testWidgets('a switch bound to the rack itself is asked about in the same '
-        'question, and removed with the pedals (#1711)', (tester) async {
-      await pump(
-        tester,
-        destination: const FxDestination.recordedTrack(0),
-        state: withRack,
-        controlState: ControlState(
-          globalBindings: PedalBindingSet([
-            ...bound.globalBindings.bindings,
-            PedalBinding(
-              key: const PedalBindingKey(button: PedalButton.track2, bank: 0),
-              target: const FxRackTarget(
-                address: FxAddress(stage: FxStage.track),
-                rackId: 'old-rack',
-              ).canonicalString(),
+    testWidgets(
+      'a pedal assigned to the rack itself is asked about in the same '
+      'question, and removed with the pedals (#1711)',
+      (tester) async {
+        await pump(
+          tester,
+          destination: const FxDestination.recordedTrack(0),
+          state: withRack,
+          controlState: _fxAssigned({
+            ...boundTargets,
+            const PedalBindingKey(
+              button: PedalButton.track2,
+              bank: 0,
+            ): const FxRackTarget(
+              address: FxAddress(stage: FxStage.track),
+              rackId: 'old-rack',
             ),
-          ]),
-        ),
-      );
-      await chooseTheSameRack(tester);
+          }),
+        );
+        await chooseTheSameRack(tester);
 
-      final l10n = l10nOf(tester);
-      // One question, counting the rack's binding with its pedal's.
-      expect(find.text(l10n.fxReAddRackBody(2)), findsOneWidget);
-      await tapKey(tester, 'console_confirm_confirm');
+        final l10n = l10nOf(tester);
+        // One question, counting the rack's assignment with its pedal's.
+        expect(find.text(l10n.fxReAddRackBody(2)), findsOneWidget);
+        await tapKey(tester, 'console_confirm_confirm');
 
-      final racks = verify(
-        () => control.removeFxAssignments(
-          const FxAddress(stage: FxStage.track),
-          {'old-0', 'old-1', 'old-2'},
-          rackIds: captureAny(named: 'rackIds'),
-        ),
-      ).captured;
-      expect(racks, [
-        {'old-rack'},
-      ]);
-    });
+        final racks = verify(
+          () => control.removeFxAssignments(
+            const FxAddress(stage: FxStage.track),
+            {'old-0', 'old-1', 'old-2'},
+            rackIds: captureAny(named: 'rackIds'),
+          ),
+        ).captured;
+        expect(racks, [
+          {'old-rack'},
+        ]);
+      },
+    );
 
     testWidgets('asks first when assignments point at it, and says how many', (
       tester,

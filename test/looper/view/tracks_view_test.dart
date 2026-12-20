@@ -27,6 +27,7 @@ import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/common/console_surface.dart';
+import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/instruments/cubit/computer_keys_cubit.dart';
@@ -84,6 +85,9 @@ class _MockTempoCubit extends MockCubit<TempoState> implements TempoCubit;
 
 /// The rebuild probe for the `rebuild scope` group: a widget `TracksView.build`
 /// creates unconditionally, in console and desktop layouts alike.
+/// An input chain the rig does not have.
+const _gone = FxChainTarget(FxAddress(stage: FxStage.input, index: 9));
+
 final Finder _chromeProbe = find.byKey(
   const Key('tracks_settings_secondaryTap'),
 );
@@ -2012,14 +2016,15 @@ void main() {
 
   testWidgets('a refused FX stomp says why, once (#1229)', (tester) async {
     seed(const LooperState(tracks: [Track(), Track(channel: 1)]));
-    await control.setGlobalBindings(
-      PedalBindingSet([
-        PedalBinding(
-          key: const PedalBindingKey(button: PedalButton.undo),
-          target: const FxChainTarget(FxAddress(stage: FxStage.input, index: 9))
-              .canonicalString(),
+    await tester.runAsync(
+      () => control.setPedalSetup(
+        control.state.pedalSetup.withFxControls(
+          const PedalBindingKey(button: PedalButton.undo),
+          ExternalControls(
+            activations: const [ExternalActivation(target: _gone)],
+          ),
         ),
-      ]),
+      ),
     );
     control.setMode(InteractionMode.fx);
     await pump(tester);
@@ -2034,21 +2039,8 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
   });
 
-  testWidgets('the number keys toggle FX chains in FX mode', (tester) async {
-    control.setMode(InteractionMode.fx);
-    seed(const LooperState(tracks: [Track(), Track(channel: 1)]));
-    await pump(tester);
-
-    await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
-    await tester.pump();
-
-    verify(() => bloc.add(const LooperTrackChainToggled(1))).called(1);
-    verifyNever(() => bloc.add(const LooperMuteToggled(1)));
-    expect(control.state.cursor, 1); // the digit still selects
-  });
-
-  testWidgets('a number key runs its track switch binding in FX mode, bank '
-      'B on 5 to 8 (#1229 review L2)', (tester) async {
+  testWidgets('a number key does what its track pedal does in FX mode, '
+      'bank B on 5 to 8 (#1229 review L2, SEG-197)', (tester) async {
     seed(
       const LooperState(
         tracks: [
@@ -2061,16 +2053,23 @@ void main() {
         ],
       ),
     );
-    // Track switch 2 on bank B is bound to an input that is gone: running
-    // it is refused with the face's notice, which is how the test sees it.
-    await control.setGlobalBindings(
-      PedalBindingSet([
-        PedalBinding(
-          key: const PedalBindingKey(button: PedalButton.track2, bank: 1),
-          target: const FxChainTarget(FxAddress(stage: FxStage.input, index: 9))
-              .canonicalString(),
-        ),
-      ]),
+    // Track pedal 2 on bank B controls an input that is gone: running it is
+    // refused with the face's notice, which is how the test sees it. On bank
+    // A it controls nothing.
+    await tester.runAsync(
+      () => control.setPedalSetup(
+        control.state.pedalSetup
+            .withFxControls(
+              const PedalBindingKey(button: PedalButton.track2, bank: 1),
+              ExternalControls(
+                activations: const [ExternalActivation(target: _gone)],
+              ),
+            )
+            .withFxControls(
+              const PedalBindingKey(button: PedalButton.track2, bank: 0),
+              ExternalControls.empty,
+            ),
+      ),
     );
     control.setMode(InteractionMode.fx);
     await pump(tester);
@@ -2078,13 +2077,16 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.digit6);
     await tester.pumpAndSettle();
     expect(control.state.footFxFailure, 1);
-    verifyNever(() => bloc.add(const LooperTrackChainToggled(5)));
     expect(control.state.cursor, 5);
-    // Switch 2 on bank A is unbound: its key toggles the track's own chain.
+    // Pedal 2 on bank A controls nothing, so its key only selects.
     await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
     await tester.pump();
-    verify(() => bloc.add(const LooperTrackChainToggled(1))).called(1);
     expect(control.state.footFxFailure, 1);
+    expect(control.state.cursor, 1);
+    // The key never toggles a chain on its own: only the pedal's controls
+    // act.
+    verifyNever(() => bloc.add(any(that: isA<LooperTrackChainToggled>())));
+    verifyNever(() => bloc.add(const LooperMuteToggled(1)));
     notices.clear(AppNoticeId.footFxFailure);
     await tester.pump(const Duration(seconds: 10));
   });
@@ -2137,44 +2139,6 @@ void main() {
     await cycle();
     expect(control.state.mode, InteractionMode.record);
     expect(announcements, contains(l10n.a11yModeRecord));
-  });
-
-  testWidgets('an FX-chain key toggle announces the chain state', (
-    tester,
-  ) async {
-    final announcements = <String>[];
-    tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler(
-      SystemChannels.accessibility,
-      (message) async {
-        final data = message! as Map<dynamic, dynamic>;
-        if (data['type'] == 'announce') {
-          announcements.add(
-            (data['data'] as Map<dynamic, dynamic>)['message'] as String,
-          );
-        }
-        return null;
-      },
-    );
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler(
-        SystemChannels.accessibility,
-        null,
-      ),
-    );
-
-    control.setMode(InteractionMode.fx);
-    seed(const LooperState(tracks: [Track(), Track(channel: 1)]));
-    await pump(tester);
-
-    await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
-    await tester.pump();
-
-    final l10n = await AppLocalizations.delegate.load(const Locale('en'));
-    expect(announcements, contains(l10n.a11yTrackFxChainOff));
-    // Pinned literally: these keys once collided with the FX editor's own
-    // chain-power strings, and the getter silently resolved to those.
-    expect(l10n.a11yTrackFxChainOff, 'Track FX chain off');
-    expect(l10n.a11yTrackFxChainOn, 'Track FX chain on');
   });
 
   group('a track column is a live view of the bloc', () {

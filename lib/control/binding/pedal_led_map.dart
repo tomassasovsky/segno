@@ -1,6 +1,6 @@
 import 'package:equatable/equatable.dart';
 import 'package:pedal_repository/pedal_repository.dart';
-import 'package:segno/control/binding/pedal_binding.dart';
+import 'package:segno/control/binding/pedal_binding_key.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
 /// The pedals a mode colours as one unit. The four track switches are one

@@ -13,7 +13,6 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/track_mute.dart';
-import 'package:segno/control/binding/binding_scope.dart';
 import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/control_rig.dart';
 import 'package:segno/control/binding/control_rig_reader.dart';
@@ -28,8 +27,7 @@ import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:segno/control/binding/midi_edit.dart';
 import 'package:segno/control/binding/midi_learn.dart';
 import 'package:segno/control/binding/owned_value_control.dart';
-import 'package:segno/control/binding/pedal_binding.dart';
-import 'package:segno/control/binding/pedal_binding_set.dart';
+import 'package:segno/control/binding/pedal_binding_key.dart';
 import 'package:segno/control/binding/pedal_button_legend.dart';
 import 'package:segno/control/binding/pedal_setup.dart';
 import 'package:segno/control/control_projection.dart';
@@ -375,10 +373,9 @@ class ControlCubit({
   ///
   /// [_sessions] carries the session commands a control can be assigned
   /// (#1229, #1910) and the Sessions face's Open and re-list to the
-  /// session layer, and brings back a loaded session's pedal bindings and
-  /// the release of held momentaries; this cubit keeps the bindings in force
-  /// set there for a session save. The session's own notices say how it
-  /// went, and the catalogue comes back through [setSessionCatalogue].
+  /// session layer, and brings back the news of a session load and the
+  /// release of held momentaries. The session's own notices say how it went,
+  /// and the catalogue comes back through [setSessionCatalogue].
   this : super(const ControlState()) {
     _fxPersistence.onOrdinaryWrite = _onOrdinaryFxWrite;
     _mixSettings.onOrdinaryValues = _onOrdinaryMixValues;
@@ -519,7 +516,8 @@ class ControlCubit({
   /// Each holder's current write. This map and the Controls write path's
   /// other state below are keyed by the holder key, the key a holder's holds
   /// go under in [_activationHolders] and [_parameterHolders]: for a jack
-  /// switch, its [_externalTrigger].
+  /// switch, its [_externalTrigger]; for a built-in pedal in FX mode, its
+  /// [PedalBindingKey].
   final _externalTokens = <Object, Object>{};
   final _externalActions = <PedalCtrlInput, Object>{};
   final _activationHolders =
@@ -641,9 +639,38 @@ class ControlCubit({
     }
   }
 
+  /// Retires both jacks' switches and every built-in pedal's FX mode
+  /// controls.
   void _retireAllExternal({bool sessionChanged = false}) {
     for (final input in PedalCtrlInput.values) {
       _retireSwitch(input, sessionChanged: sessionChanged);
+    }
+    _retireFxPedals(sessionChanged: sessionChanged);
+  }
+
+  /// The keys of the eight built-in pedals that run Controls in FX mode,
+  /// each track pedal in both banks.
+  static final List<PedalBindingKey> _fxPedalKeys = [
+    for (final button in PedalButton.values)
+      if (!PedalBindingKey.unbindable.contains(button))
+        if (PedalBindingKey.isBankKeyed(button))
+          for (var bank = 0; bank < ControlState.bankCount; bank++)
+            PedalBindingKey(button: button, bank: bank)
+        else
+          PedalBindingKey(button: button),
+  ];
+
+  /// The key each built-in pedal that is down in FX mode was pressed under,
+  /// so its release reaches that key whatever bank shows by then.
+  final _fxPressed = <PedalButton, PedalBindingKey>{};
+
+  /// Lets go of what every built-in pedal's Held rows hold, as a jack switch
+  /// is retired: leaving FX mode, a session change, a saved setup and a lost
+  /// pedal link leave nothing on for a foot that is no longer there.
+  void _retireFxPedals({bool sessionChanged = false}) {
+    _fxPressed.clear();
+    for (final key in _fxPedalKeys) {
+      _retireExternal(key, sessionChanged: sessionChanged);
     }
   }
 
@@ -849,7 +876,10 @@ class ControlCubit({
   }
 
   /// Queues the writes [controls] make for [holder]: the Held and Released
-  /// rows when [held] is set, the On/Off rows when [on] is.
+  /// rows when [held] is set, the On/Off rows when [on] is. [toggleLogical]
+  /// moves the On/Off rows to the other side of the switch's on/off state
+  /// instead. A built-in pedal says nothing in the top bar, as before
+  /// (SEG-197); [onRefused] hears that its write was refused.
   void _queueExternalControls(
     Object holder,
     ExternalControls controls, {
@@ -859,9 +889,12 @@ class ControlCubit({
     bool toggleLogical = false,
     bool actionAccepted = false,
     _ExternalFeedbackBatch? feedbackEvent,
+    void Function()? onRefused,
   }) {
     final session = _looper.sessionRevision;
-    final event = feedbackEvent ?? _newExternalFeedbackBatch(session);
+    final event =
+        feedbackEvent ??
+        (holder is PedalBindingKey ? null : _newExternalFeedbackBatch(session));
     final activations = <FxBindingTarget, bool>{};
     final parameters = <ControlValueTarget, double>{};
     final values = <ControlValueTarget, double>{};
@@ -906,8 +939,9 @@ class ControlCubit({
       actionAccepted: actionAccepted,
       reported: values,
       feedbackEvent: event,
+      onRefused: onRefused,
     );
-    if (feedbackEvent == null) event.finish();
+    if (feedbackEvent == null) event?.finish();
   }
 
   bool _externalIsOn(PedalCtrlInput input) =>
@@ -916,6 +950,11 @@ class ControlCubit({
   /// Queues [holder]'s writes behind every earlier Controls write. For a
   /// jack switch it also keeps the switch's stored on/off
   /// ([logicalControls]), and calibrating the jack cancels the write.
+  ///
+  /// A built-in pedal's list has no stored on/off (O5): a toggle reads the
+  /// rig when the write runs ([_fxListOn]), and its On/Off writes are the
+  /// player's own setting, recorded as an ordinary write, so retiring the
+  /// pedal lets go of its Held rows only.
   void _queueExternalWrite(
     Object holder,
     Map<FxBindingTarget, bool> requested,
@@ -932,11 +971,14 @@ class ControlCubit({
     bool actionAccepted = false,
     Map<ControlValueTarget, double>? reported,
     _ExternalFeedbackBatch? feedbackEvent,
+    void Function()? onRefused,
   }) {
     final feedbackPowers = <FxBindingTarget, bool>{};
     final feedbackValues = <ControlValueTarget, double>{};
     feedbackEvent?.beginWrite();
     final input = holder is MappingTrigger ? _externalInput(holder) : null;
+    // A built-in pedal's On/Off writes are ordinary ones.
+    final ordinary = holder is PedalBindingKey && held == null;
     final origins = _controlOrigins({
       ...requestedParameters.keys,
       for (final entry in _parameterHolders.entries)
@@ -960,11 +1002,13 @@ class ControlCubit({
             requestedParameters,
           );
           final logical = logicalControls;
-          final nextOn = logical == null || input == null
+          final nextOn = logical == null
               ? null
-              : toggleLogical
+              : !toggleLogical
+              ? logicalOn
+              : input != null
               ? !_externalIsOn(input)
-              : logicalOn;
+              : !(_fxListOn(logical) ?? false);
           // What the foot set, normalized as its editor shows it (SEG-116).
           final shown = reported == null
               ? null
@@ -1123,10 +1167,14 @@ class ControlCubit({
               // Only accepted work supersedes an older same-target cleanup.
               // Later queued releases register when their FIFO work executes.
               _externalNumericReleases[holder]?.remove(target);
-              (_parameterHolders[target] ??= {})[holder] = (
-                value: parameters[target]!,
-                order: ++_activationOrder,
-              );
+              if (ordinary) {
+                _fxPersistence.ordinaryWrite(target, parameters[target]!);
+              } else {
+                (_parameterHolders[target] ??= {})[holder] = (
+                  value: parameters[target]!,
+                  order: ++_activationOrder,
+                );
+              }
             }
             _syncMidiDurableFx();
           }
@@ -1139,7 +1187,12 @@ class ControlCubit({
             }
             for (final target in activations.keys) {
               if (!admitted.contains(target.address)) continue;
-              if (held != false ||
+              if (ordinary) {
+                _fxPersistence.ordinaryWrite(
+                  target,
+                  activations[target]! ? 1 : 0,
+                );
+              } else if (held != false ||
                   (!retiring && literalActivations[target] == true)) {
                 _externalPowerReleases[holder]?.remove(target);
                 final prior = priorValues[target];
@@ -1217,6 +1270,10 @@ class ControlCubit({
             if (nextOn != null && input != null) _externalOn[input] = nextOn;
             for (final address in accepted) {
               if (cancelled()) return;
+              // An empty chain switched off is not saved, as the Effects
+              // page's own switch does not save it: every boot would restore
+              // a bypass on the effects added there later (#1711).
+              if (_looper.chainEntriesAt(address)?.isEmpty ?? true) continue;
               await saveFxOwner(
                 settings: _settings,
                 projection: _fxPersistence,
@@ -1296,6 +1353,11 @@ class ControlCubit({
             }
             if (cancelled()) return;
           }
+          if (!applied &&
+              !retiring &&
+              (activations.isNotEmpty || parameters.isNotEmpty)) {
+            onRefused?.call();
+          }
           if (shown != null && !retiring) {
             // Only what landed, and a value only as it was written: a
             // Released that another holder outranks says nothing.
@@ -1332,7 +1394,10 @@ class ControlCubit({
           _pushProjected();
         })
         .catchError((Object error, StackTrace trace) {
-          if (logicalControls != null && !_closing && !isClosed) {
+          if (logicalControls != null &&
+              input != null &&
+              !_closing &&
+              !isClosed) {
             emit(state.copyWith(pedalSetupRuntimeUnsaved: true));
           }
           addError(error, trace);
@@ -1498,17 +1563,6 @@ class ControlCubit({
   final _customActiveKeys = <PedalButton, PedalBindingKey>{};
   final _customDispatchTokens = <PedalButton, Object>{};
   int _customActionSession = -1;
-  final _displayBoundTargets =
-      <
-        PedalButton,
-        ({
-          PedalBinding binding,
-          FxBindingTarget target,
-          BindingBehavior behavior,
-          BindingScope scope,
-          int cursor,
-        })
-      >{};
 
   // Undo: tap = undo, long-press = redo. The target channel is LATCHED at
   // press time (captured by the callbacks) — an on-screen click mid-hold must
@@ -1559,24 +1613,6 @@ class ControlCubit({
   // hold.
   final _stopGesture = _HoldGesture();
 
-  // The remap (part 6b) lives in ControlState — it is stored user intent, and
-  // the surfaces that render it rebuild on emit. What stays here is only the
-  // mid-gesture restore VALUES: the enabled state each held press captured,
-  // which no surface renders and which must not survive a hot restart.
-  //
-  // Keyed by [PedalBindingKey] rather than by target, so two bindings on one
-  // target each restore what THEY captured (last writer wins, per
-  // [PedalBinding]'s doc). A button can only be held once, so the key is
-  // unique for the lifetime of a press. Kept in lockstep with
-  // `state.heldMomentary`, which is the same key set.
-  final _heldRestore =
-      <
-        PedalBindingKey,
-        ({FxBindingTarget target, bool prior, int session, Object holder})
-      >{};
-  final _bindingDecisions = <Object, Future<void>>{};
-  final _pendingRestore = <PedalBindingKey>{};
-  Future<void>? _restoreWait;
   bool _closing = false;
 
   // Whether the Clear footswitch is currently held down. Lights the Clear
@@ -1636,8 +1672,8 @@ class ControlCubit({
       if (t.hasContent && t.isRunning) t.channel,
   };
 
-  /// Restores the pedal setup, the global bindings and the undo long-press
-  /// threshold, and enters Record: the console always starts there.
+  /// Restores the pedal setup and the undo long-press threshold, and enters
+  /// Record: the console always starts there.
   ///
   /// An install whose retired boot default was Mute is marked once in
   /// [ControlState.retiredBootMode], so the change is not silent.
@@ -1646,8 +1682,6 @@ class ControlCubit({
   Future<void> _restore() async {
     var fxStopNoticeShown = await _settings.loadFxStopChangeNoticeShown();
     _longPress = Duration(milliseconds: await _settings.loadPedalLongPressMs());
-    final encodedBindings = await _settings.loadPedalBindings();
-    final storedBindings = PedalBindingSet.decode(encodedBindings ?? '');
     // Mute was the only mode a stored default ever booted into besides
     // Record: anything else was coerced to Record already, so only a Mute
     // install has a behaviour change to be told about.
@@ -1658,14 +1692,11 @@ class ControlCubit({
     var setup = state.pedalSetup;
     var setupUnavailable = false;
     final encodedSetup = await _settings.loadPedalSetup();
-    // An install with no stored pedal setup, bindings or boot default has
-    // never been set up, so it never had the old FX-mode Stop: nothing to
-    // tell it (#1229 review L1).
+    // An install with no stored pedal setup or boot default has never been
+    // set up, so it never had the old FX-mode Stop: nothing to tell it
+    // (#1229 review L1).
     _fxStopNoticeStored = fxStopNoticeShown;
-    if (!fxStopNoticeShown &&
-        encodedSetup == null &&
-        encodedBindings == null &&
-        retired == null) {
+    if (!fxStopNoticeShown && encodedSetup == null && retired == null) {
       fxStopNoticeShown = true;
     }
     _fxStopNoticeShown = fxStopNoticeShown;
@@ -1703,7 +1734,6 @@ class ControlCubit({
         pedalSetup: setup,
         pedalSetupUnavailable: setupUnavailable,
         pedalSetupPersistenceUncertain: setupUncertain,
-        globalBindings: storedBindings,
       ),
     );
     await _loadMidiConfiguration();
@@ -1864,7 +1894,8 @@ class ControlCubit({
     }
     // A change to what the switches reach is admitted and committed as one
     // step of the reach queue (#1723); a press's logical state is not one.
-    if (!setup.external.sameConfigurationAs(state.pedalSetup.external)) {
+    if (!setup.external.sameConfigurationAs(state.pedalSetup.external) ||
+        !_sameFxControls(setup, state.pedalSetup)) {
       return await _serializeReach(() async {
         if (isClosed) return;
         _admitReach(state.copyWith(pedalSetup: setup));
@@ -1873,6 +1904,23 @@ class ControlCubit({
     }
     await _commitPedalSetup(setup);
   }
+
+  /// Throws [FxReachOverBudget], and changes nothing, when what [draft]'s
+  /// controls could switch on would not fit the effects budget (#1723): the
+  /// check Save makes, for the Pedals page to make as a control is added or
+  /// changed, so the refusal names the control that caused it (SEG-197).
+  /// Save checks again, as the rig may have changed since.
+  void checkPedalSetupReach(PedalSetup draft) {
+    if (isClosed) return;
+    _admitReach(state.copyWith(pedalSetup: draft));
+  }
+
+  static bool _sameFxControls(PedalSetup a, PedalSetup b) =>
+      identical(a.fxControls, b.fxControls) ||
+      (a.fxControls.length == b.fxControls.length &&
+          a.fxControls.entries.every(
+            (entry) => b.fxControls[entry.key] == entry.value,
+          ));
 
   /// Saves [setup] and makes it live.
   Future<void> _commitPedalSetup(PedalSetup setup) async {
@@ -1949,9 +1997,10 @@ class ControlCubit({
     if (next == state.mode) return;
     _surfaceVisit = Object();
     if (state.mode == InteractionMode.tuner) _leaveTuner();
-    // Leaving the mode the bindings live in strands any held momentary — the
-    // release will arrive with the foot in a mode that no longer dispatches
-    // it, or not at all. Restore first (B1), before the emit re-projects.
+    // Leaving the mode a pedal's FX controls run in strands what its Held
+    // rows hold — the release will arrive with the foot in a mode that no
+    // longer dispatches it, or not at all. Let go first (B1), before the emit
+    // re-projects.
     _invalidateGestures();
     switch (next) {
       case InteractionMode.record:
@@ -2487,7 +2536,7 @@ class ControlCubit({
           _muteTrackPressed(channel);
         }
       case InteractionMode.fx:
-        toggleTrackChain(channel);
+      // FX mode's track pedals run their Controls lists ([_pressFxPedal]).
       case InteractionMode.mixer:
       case InteractionMode.fade:
       case InteractionMode.reverse:
@@ -2648,12 +2697,11 @@ class ControlCubit({
   // FX mode (Track-stage chains)
   // ---------------------------------------------------------------------------
 
-  /// Toggles track [channel]'s Track-stage chain (FX mode's track-button
-  /// action, shared with the keyboard's digit keys).
+  /// Toggles track [channel]'s Track-stage chain: what a track pedal's
+  /// default FX mode control does.
   ///
-  /// Per-CHAIN, not per-effect: a stomp is a whole-chain bypass (R15,
-  /// "disabled == dry through the bus"); per-effect bits and remapped
-  /// bindings are a later part.
+  /// Per-CHAIN, not per-effect: a whole-chain bypass (R15, "disabled == dry
+  /// through the bus").
   void toggleTrackChain(int channel) {
     if (channel < 0 || channel >= _channelCount) return;
     _setTrackChain(channel, enabled: !_looper.trackChainEnabled(channel));
@@ -2885,9 +2933,9 @@ class ControlCubit({
   void footFxReleased(PedalButton button, Object contact) =>
       footMixerReleased(button, contact);
 
-  /// Cancels an abandoned FX contact without its short action. A held
-  /// momentary is still restored: a contact that leaves can never strand a
-  /// target on (B1).
+  /// Cancels an abandoned FX contact. What its Held rows hold is still let
+  /// go: a contact that leaves can never strand a target on (B1). The
+  /// cancel flips nothing.
   void footFxCancelled(PedalButton button, Object contact) {
     if (isClosed ||
         _inputRetired ||
@@ -2897,12 +2945,14 @@ class ControlCubit({
     _systemGesture(button)?.cancel();
     _bindingGestures[button]?.cancel();
     _pressedButtons.remove(button);
-    _releaseBinding(button);
+    _releaseFxPedal(button);
     _pushProjected();
   }
 
   /// Accessible semantic activation: a whole press-and-release of [button]
-  /// on the FX face, or its Hold when [hold] is set.
+  /// on the FX face. [hold] is BANK's Hold. A pedal's On/Off controls move
+  /// to their other side; its Held and Released rows do nothing, as there is
+  /// no contact to hold them.
   void activateFootFxPedal(PedalButton button, {bool hold = false}) {
     if (state.mode != InteractionMode.fx || isClosed || _takeLocked()) return;
     if (button == PedalButton.mode) {
@@ -2917,20 +2967,95 @@ class ControlCubit({
       }
       return;
     }
-    final binding = state.bindings.lookup(button, bank: state.activeBank);
-    if (binding == null) {
-      if (!hold && PedalBindingKey.trackButtons.contains(button)) {
-        toggleTrackChain(state.bankBaseChannel + _trackIndex(button));
-      }
-      return;
+    if (hold || state.pedalSetupUnavailable) return;
+    final key = _fxKey(button, state.activeBank);
+    final controls = state.pedalSetup.fxControls[key];
+    if (!_fxListResolves(controls)) return;
+    _flipFxPedal(key, controls!);
+  }
+
+  /// A built-in pedal's key in [bank].
+  static PedalBindingKey _fxKey(PedalButton button, int bank) =>
+      PedalBindingKey(
+        button: button,
+        bank: PedalBindingKey.isBankKeyed(button) ? bank : null,
+      );
+
+  /// A built-in pedal goes down in FX mode: its Held rows apply and its
+  /// On/Off rows move to their other side (SEG-197). An empty list does
+  /// nothing; a list the rig has none of says so.
+  void _pressFxPedal(PedalButton button) {
+    if (state.pedalSetupUnavailable) return;
+    final key = _fxKey(button, state.activeBank);
+    final controls = state.pedalSetup.fxControls[key];
+    if (!_fxListResolves(controls)) return;
+    _fxPressed[button] = key;
+    _externalTokens.putIfAbsent(key, Object.new);
+    _externalHeldControls[key] = controls!;
+    _queueExternalControls(key, controls, held: true);
+    _flipFxPedal(key, controls);
+    _pushProjected();
+  }
+
+  /// Moves every On/Off control of [controls] to the other side of the
+  /// list's reading, which is taken when the write runs.
+  void _flipFxPedal(PedalBindingKey key, ExternalControls controls) {
+    if (_fxListOn(controls) == null) return;
+    _externalTokens.putIfAbsent(key, Object.new);
+    _queueExternalControls(
+      key,
+      controls,
+      on: false,
+      toggleLogical: true,
+      onRefused: () => _reportFxRefusal(FootFxRefusal.failed),
+    );
+  }
+
+  /// A built-in pedal comes up: its Released rows apply and what its Held
+  /// rows hold is let go, on the key the press went to.
+  void _releaseFxPedal(PedalButton button) {
+    final key = _fxPressed.remove(button);
+    if (key == null) return;
+    final held = _externalHeldControls.remove(key);
+    if (held != null) {
+      _queueExternalControls(key, held, held: false, restoring: true);
     }
-    if (hold && !binding.hasHold) return;
-    final behavior = hold ? binding.holdBehavior : binding.behavior;
-    // A semantic activation has no contact to hold a momentary down, so it
-    // acts as press-and-release: a momentary is a no-op, as it would be for
-    // a foot that lifts at once.
-    if (behavior == BindingBehavior.momentary) return;
-    _pressBinding(binding, hold: hold);
+  }
+
+  /// Whether the rig has anything [controls] name. A list that names
+  /// nothing the rig has is refused with a notice; an empty one does
+  /// nothing.
+  bool _fxListResolves(ExternalControls? controls) {
+    if (controls == null || controls.isEmpty) return false;
+    final resolves =
+        controls.activations.any((row) => _live.bindingResolves(row.target)) ||
+        controls.parameters.any((row) => _controlValueResolves(row.target));
+    if (!resolves) _reportFxRefusal(FootFxRefusal.unavailable);
+    return resolves;
+  }
+
+  /// Whether a built-in pedal's [controls] read on (O5): whether the first
+  /// On/Off control the rig has, in the order the list shows (effects, then
+  /// values), is at its On side. An effect is at its On side when its state
+  /// matches the row's condition, a value when it is nearer the row's On
+  /// value than its Off value. Null when the list has no On/Off control the
+  /// rig has. [lit] reads an effect as its LED shows it, for the face.
+  bool? _fxListOn(ExternalControls controls, {bool lit = false}) {
+    for (final row in controls.activations) {
+      if (row.condition.readsContact) continue;
+      final enabled = lit
+          ? _looper.bindingLit(row.target)
+          : _looper.bindingEnabled(row.target);
+      if (enabled == null) continue;
+      return enabled == (row.condition == ExternalCondition.on);
+    }
+    for (final row in controls.parameters) {
+      if (row.condition != ExternalValueCondition.onOff) continue;
+      final now = _readControlValue(row.target);
+      if (now == null) continue;
+      return (now - row.active).abs() < (now - row.inactive).abs();
+    }
+    return null;
   }
 
   /// Admits a screen contact on the Reverse surface into the shared ledger.
@@ -3330,9 +3455,9 @@ class ControlCubit({
         }
         _customActiveKeys.remove(button);
         _letGoButton(button);
-        // Unconditional: a momentary is keyed to the button, so this finds
-        // the held one (if any) whatever else that button's release did.
-        _releaseBinding(button);
+        // Unconditional: the key the press went to is remembered by button,
+        // so this finds it whatever bank shows now.
+        _releaseFxPedal(button);
         _pushProjected();
       case EncoderDelta():
       case EncoderPressed():
@@ -3360,7 +3485,6 @@ class ControlCubit({
 
   void _onPress(PedalButton button, Object owner) {
     if (_takeLocked()) return;
-    if (_pendingRestore.any((key) => key.button == button)) return;
     if (_pressedButtons.containsKey(button)) return;
     _pressedButtons[button] = owner;
     _customDispatchTokens.remove(button);
@@ -3408,34 +3532,23 @@ class ControlCubit({
       }
       return;
     }
-    final fx = state.mode == InteractionMode.fx;
-    // A remap overrides its button's contextual DEFAULT, and only in FX mode —
-    // the other two modes are transport surfaces a binding must never shadow.
-    // MODE and Bank can never appear here: the binding model refuses to hold
-    // one (B12), so their handling below is unreachable from a binding.
-    if (fx) {
+    // In FX mode the eight assignable pedals run their Controls lists and
+    // nothing else (SEG-197). MODE and BANK keep their fixed jobs.
+    if (state.mode == InteractionMode.fx) {
       // MODE is the FX face's Exit (pen 10/03), back to the mode FX was
       // entered from, on contact and with no hold (#1229).
       if (button == PedalButton.mode) {
         setMode(_fxReturn);
         return;
       }
-      final binding = state.bindings.lookup(button, bank: state.activeBank);
-      if (binding != null) {
-        if (binding.hasHold) {
-          _armBoundHold(binding);
-        } else {
-          _pressBinding(binding);
-        }
+      if (button != PedalButton.bank) {
+        _pressFxPedal(button);
         return;
       }
     }
     switch (button) {
       case PedalButton.undo:
-        // INERT in FX mode until the #219 toggle-undo contract exists: an
-        // undo that silently means "the last overdub" while the foot is in a
-        // chain-editing mode is the surprise this matrix exists to prevent.
-        if (!fx) _armUndo();
+        _armUndo();
       case PedalButton.recPlay:
         if (state.mode == InteractionMode.record && !_takeLocked()) {
           _recAdvance(state.cursor);
@@ -3444,23 +3557,17 @@ class ControlCubit({
         }
         _armRecordHold();
       case PedalButton.stop:
-        // INERT in FX mode when unbound, as pen 10/03 draws it (#1229); the
-        // other modes act on the press, as they always have.
-        if (!fx) {
-          if (state.mode == InteractionMode.record) {
-            _recStop(state.cursor);
-          } else {
-            _parkAllAccepted();
-          }
+        if (state.mode == InteractionMode.record) {
+          _recStop(state.cursor);
+        } else {
+          _parkAllAccepted();
         }
       case PedalButton.mode:
         _armMode();
       case PedalButton.bank:
         _armBank();
       case PedalButton.clear:
-        // INERT in FX mode, LED included (A2): clear is the one irreversible
-        // stomp on the plate, and a stray one must never erase the set.
-        if (!fx) _onClear();
+        _onClear();
       case PedalButton.track1:
       case PedalButton.track2:
       case PedalButton.track3:
@@ -3942,28 +4049,6 @@ class ControlCubit({
     }
   }
 
-  /// Arms a bound switch's press/hold pair.
-  ///
-  /// Both halves are built at press time and act on the binding the foot
-  /// committed to, so an assignment edited mid-gesture cannot retarget it —
-  /// the same latching every system gesture uses. The generation is what
-  /// makes a configuration change retire this one rather than letting it
-  /// land somewhere else.
-  void _armBoundHold(PedalBinding binding) {
-    _armGesture(
-      _bindingGestures.putIfAbsent(binding.key.button, _HoldGesture.new),
-      cue: binding.key.button,
-      onHold: () {
-        if (state.mode == InteractionMode.fx) {
-          _pressBinding(binding, hold: true);
-        }
-      },
-      onTap: () {
-        if (state.mode == InteractionMode.fx) _pressBinding(binding);
-      },
-    );
-  }
-
   /// Arms [gesture]. [cue] is the pedal a face draws the Pending Hold cue
   /// on while the hold is pending; null for a control no surface draws (the
   /// CTRL jacks). A hold whose action [clears] (asked again on every fill
@@ -4338,38 +4423,13 @@ class ControlCubit({
   }
 
   // ---------------------------------------------------------------------------
-  // Pedal remap (part 6b): bindings, momentary hold, release-all
+  // Assignments to effects, and the effects budget
   // ---------------------------------------------------------------------------
-
-  // The remap is READ off `state` (`state.bindings` / `.globalBindings` /
-  // `.stompFor`) — the cubit exposes only the writers
-  // below. No pass-through getters: a cubit's public surface is its commands,
-  // and the state object is already the read surface every widget watches.
-
-  /// Replaces the console's remap, the only one, and persists it (the
-  /// assignment screen's edit path).
-  ///
-  /// Releases every held momentary FIRST: the binding the foot is holding may
-  /// not survive the edit, and a target left enabled with no binding to
-  /// release it is exactly the wedge (B1) the release-all rule exists to
-  /// prevent.
-  ///
-  /// Throws [FxReachOverBudget], saving nothing, when the effects [next]
-  /// could switch on would not fit the effects budget (#1723).
-  Future<void> setGlobalBindings(PedalBindingSet next) =>
-      _serializeReach(() async {
-        if (isClosed || next == state.globalBindings) return;
-        _admitReach(state.copyWith(globalBindings: next));
-        _invalidateGestures();
-        emit(state.copyWith(globalBindings: next));
-        await _settings.savePedalBindings(next.encode());
-      });
 
   /// Removes every MIDI and pedal assignment to the effects [slotIds] and the
   /// racks [rackIds] of the chain at [address] (the ones `fxAssignmentsTo`
-  /// counts) and saves each
-  /// store that changed: the console's pedal bindings, the external pedal
-  /// setup and the MIDI mappings.
+  /// counts) and saves each store that changed: the pedal setup (the
+  /// built-in pedals' FX mode controls and the jacks) and the MIDI mappings.
   ///
   /// What re-adding a rack promises when the player confirms it: the old
   /// rack's effects are gone, so their assignments go with them. Each store
@@ -4396,14 +4456,13 @@ class ControlCubit({
     }
 
     await attempt(
-      () => setGlobalBindings(state.globalBindings.withoutTargets(names)),
-    );
-    await attempt(
       () => _enqueuePedalSetup(
         () => _withLiveLogicalIntent(
-          state.pedalSetup.copyWith(
-            external: state.pedalSetup.external.withoutTargets(names),
-          ),
+          state.pedalSetup
+              .copyWith(
+                external: state.pedalSetup.external.withoutTargets(names),
+              )
+              .withoutFxTargets(names),
         ),
       ),
     );
@@ -4417,8 +4476,8 @@ class ControlCubit({
   }
 
   /// The last save that can change what the controls reach (#1723), still
-  /// running: the console bindings, the external switches' setup or the MIDI
-  /// mappings, whichever page saves them. Null when none is.
+  /// running: the pedal setup or the MIDI mappings, whichever page saves
+  /// them. Null when none is.
   Future<void>? _reachTail;
 
   /// Runs [step] after the save in [_reachTail], at once when there is none,
@@ -4460,9 +4519,9 @@ class ControlCubit({
     unawaited(_settings.saveFxStopChangeNoticeShown());
   }
 
-  /// What a session load ends: the gestures in flight, every held
-  /// momentary, and the last Custom actions. Called from the session load
-  /// seam ([SessionControls.sessionLoaded]); the pedal map stays the
+  /// What a session load ends: the gestures in flight, what the built-in
+  /// pedals hold, and the last Custom actions. Called from the session load
+  /// seam ([SessionControls.sessionLoaded]); the pedal setup stays the
   /// console's (SEG-197).
   void _onSessionLoaded() {
     // Forgotten first: the projection the invalidation pushes reads them.
@@ -4489,220 +4548,22 @@ class ControlCubit({
     _customDispatchTokens.clear();
     _clearHeld = false;
     _clearPressToken = null;
-    _displayBoundTargets.clear();
     releaseAllMomentary();
     _pushProjected();
   }
 
-  /// Restores every held momentary to the state its press captured — the ONE
-  /// enforcement point (B1).
+  /// Lets go of what every built-in pedal's Held rows hold in FX mode — the
+  /// ONE enforcement point (B1) for a release that never arrives.
   ///
   /// Every path that can strand a press without its release funnels here:
-  /// mode exit ([setMode]), a binding-set change ([setGlobalBindings], the
-  /// assignment screen's live edits), a session load ([_onSessionLoaded]),
-  /// and pedal disconnect ([_onLinkStatus]). A physical
-  /// release goes through [_releaseBinding] instead, which restores just that
-  /// one — but both write the captured state, so no target can be left
-  /// enabled by a press whose release never arrived.
-  void releaseAllMomentary() {
-    if (_heldRestore.isEmpty) return;
-    for (final key in _heldRestore.keys.toList()) {
-      _pendingRestore.add(key);
-      _tryRestoreBinding(key);
-    }
-  }
-
-  void _tryRestoreBinding(PedalBindingKey key) {
-    final held = _heldRestore[key];
-    if (held == null) return;
-    if (_bindingDecisions.containsKey(held.holder)) {
-      _pendingRestore.add(key);
-      return;
-    }
-    // A loaded session can reuse the same chain address. Never replay the old
-    // session's saved power into it merely because the string still resolves.
-    if (held.session != _looper.sessionRevision) {
-      _finishBindingRestore(key);
-      return;
-    }
-    final current = _looper.bindingEnabled(held.target);
-    if (current == null) {
-      // The stable target was removed. There is no effect to restore, and an
-      // obligation to it must not block a later binding on this button.
-      _finishBindingRestore(key);
-      return;
-    }
-    // Built-in B1 restores captured prior even after another writer. The
-    // accepted restore becomes fresh ordinary intent for MIDI cleanup.
-    final restored = held.prior;
-    if (current != restored &&
-        !_looper.setBindingEnabled(held.target, enabled: restored)) {
-      _pendingRestore.add(key);
-      _waitForRestoreReadiness();
-      return;
-    }
-    _confirmBindingDecision(key, held.holder, restoring: true);
-  }
-
-  void _confirmBindingDecision(
-    PedalBindingKey key,
-    Object holder, {
-    required bool restoring,
-  }) {
-    if (_closing || isClosed) return;
-    final held = _heldRestore[key];
-    if (held == null || held.holder != holder) return;
-    final pending = _fxPersistence.beginPending();
-    final decision = () async {
-      try {
-        final result = await _looper.settleFxRecipes(
-          waitForCallback: true,
-          cancelled: () =>
-              _closing || isClosed || held.session != _looper.sessionRevision,
-        );
-        if (_closing || isClosed) return;
-        if (_heldRestore[key]?.holder != holder) return;
-        if (held.session != _looper.sessionRevision || !result.isOk) {
-          if (!restoring || held.session != _looper.sessionRevision) {
-            _finishBindingRestore(key);
-          } else {
-            _pendingRestore.add(key);
-          }
-        } else if (restoring) {
-          _onOrdinaryFxWrite(held.target, held.prior ? 1 : 0);
-          _finishBindingRestore(key);
-        } else {
-          (_activationHolders[held.target] ??= {})[holder] = (
-            value: true,
-            order: ++_activationOrder,
-          );
-          _syncMidiDurableFx();
-        }
-      } on Object catch (error, stackTrace) {
-        if (!_closing && !isClosed) addError(error, stackTrace);
-      } finally {
-        unawaited(_bindingDecisions.remove(holder));
-        _fxPersistence.finishPending(pending);
-      }
-      if (!restoring && _pendingRestore.contains(key)) {
-        _tryRestoreBinding(key);
-      }
-    }();
-    _bindingDecisions[holder] = decision;
-    unawaited(decision);
-  }
-
-  void _waitForRestoreReadiness() {
-    if (_restoreWait != null || _closing) return;
-    final session = _looper.sessionRevision;
-    _restoreWait = _retryRestoresAfterFx(session);
-  }
-
-  Future<void> _retryRestoresAfterFx(int session) async {
-    try {
-      await _looper.settleFxRecipes(
-        waitForCallback: true,
-        cancelled: () =>
-            _closing || isClosed || _looper.sessionRevision != session,
-      );
-      if (_closing || isClosed) return;
-      // One readiness wait, one retry. A second refusal remains observable in
-      // pendingRestore and waits for another repository change; it never spins.
-      _pendingRestore.toList().forEach(_tryRestoreBinding);
-    } on Object catch (error, stackTrace) {
-      addError(error, stackTrace);
-    } finally {
-      _restoreWait = null;
-    }
-  }
-
-  void _finishBindingRestore(PedalBindingKey key) {
-    _pendingRestore.remove(key);
-    final held = _heldRestore.remove(key);
-    if (held != null) {
-      _activationHolders[held.target]?.remove(held.holder);
-      _syncMidiDurableFx();
-    }
-    emit(state.copyWith(heldMomentary: {...state.heldMomentary}..remove(key)));
-  }
-
-  /// Runs [binding] instead of its button's contextual FX-mode default.
-  ///
-  /// A stale binding — one whose target string no longer parses, or names a
-  /// chain/slot the rig no longer has — is a NO-OP (R25). It writes nothing
-  /// and lights nothing; the assignment screen is where the user learns it is
-  /// broken, not a mid-song stomp that silently bypasses the wrong thing.
-  bool _pressBinding(PedalBinding binding, {bool hold = false}) {
-    if (_takeLocked()) return false;
-    final target = _scoped(
-      hold ? binding.decodeHoldTarget() : binding.decodeTarget(),
-      hold ? binding.holdScope : binding.scope,
-    );
-    final prior = target == null ? null : _looper.bindingEnabled(target);
-    if (target == null || prior == null) {
-      _trace('binding on ${binding.key.button.name} is stale — no-op');
-      _reportFxRefusal(FootFxRefusal.unavailable);
-      return false;
-    }
-    switch (hold ? binding.holdBehavior : binding.behavior) {
-      case BindingBehavior.toggle:
-        _trace('binding toggle ${binding.key.button.name} -> ${!prior}');
-        if (!_looper.setBindingEnabled(target, enabled: !prior)) {
-          _reportFxRefusal(FootFxRefusal.failed);
-          return false;
-        }
-        _fxPersistence.ordinaryTarget(target, enabled: !prior);
-        // A toggle is the player's new setting, so the chain it changed is
-        // saved and a reload keeps it — a rack's switch (#1711) as much as a
-        // chain's or an effect's. A momentary returns to what is saved. An
-        // empty chain switched off is not saved, as the Effects page's own
-        // switch does not save it: every boot would restore a bypass on the
-        // effects added there later.
-        if (!prior ||
-            (_looper.chainEntriesAt(target.address)?.isNotEmpty ?? false)) {
-          _fxPersistence.scheduleSave(
-            target.address,
-            _settings,
-            debounce: Duration.zero,
-          );
-        }
-      case BindingBehavior.momentary:
-        if (_heldRestore.containsKey(binding.key)) return false;
-        _trace('binding momentary ${binding.key.button.name} (was $prior)');
-        // Capture on the FIRST press only. A repeated press with no release
-        // between them — a dropped NoteOff, or the on-screen plate re-emitting
-        // a down — would otherwise re-capture the state THIS binding just
-        // enabled, and the eventual release would restore `true` and strand
-        // the target on: the stuck momentary (B1) with no foot on the switch.
-        if (!prior && !_looper.setBindingEnabled(target, enabled: true)) {
-          _reportFxRefusal(FootFxRefusal.failed);
-          return false;
-        }
-        final holder = Object();
-        _heldRestore[binding.key] = (
-          holder: holder,
-          target: target,
-          prior: prior,
-          session: _looper.sessionRevision,
-        );
-        _confirmBindingDecision(binding.key, holder, restoring: false);
-        emit(
-          state.copyWith(heldMomentary: {...state.heldMomentary, binding.key}),
-        );
-    }
-    _displayBoundTargets[binding.key.button] = (
-      binding: binding,
-      target: target,
-      behavior: hold ? binding.holdBehavior : binding.behavior,
-      scope: hold ? binding.holdScope : binding.scope,
-      cursor: state.cursor,
-    );
-    _pushProjected();
-    return true;
-  }
+  /// a mode change ([setMode]), a saved setup, a session load
+  /// ([_onSessionLoaded]) or transition, and pedal disconnect
+  /// ([_onLinkStatus]). A physical release goes through [_releaseFxPedal]
+  /// instead, which lets go of just that one.
+  void releaseAllMomentary() => _retireFxPedals();
 
   /// Notifies a refused FX-mode stomp once (§3 of the foot surfaces plan): a
-  /// binding the rig can no longer resolve, or a write the rig refused.
+  /// list that names nothing the rig has, or a write the rig refused.
   void _reportFxRefusal(FootFxRefusal refusal) {
     if (isClosed || state.mode != InteractionMode.fx) return;
     emit(
@@ -4711,24 +4572,6 @@ class ControlCubit({
         footFxRefusal: refusal,
       ),
     );
-  }
-
-  FxBindingTarget? _scoped(FxBindingTarget? target, BindingScope scope) =>
-      target == null ? null : resolveBindingTarget(target, scope, state.cursor);
-
-  /// Restores the momentary [button] is holding, if any.
-  ///
-  /// Matched by BUTTON rather than by the live bank's key: the performer can
-  /// stomp Bank while a track momentary is down, and the release must still
-  /// find the binding that was actually pressed. A button holds at most one
-  /// momentary at a time, so the match is unambiguous.
-  void _releaseBinding(PedalButton button) {
-    for (final key in _heldRestore.keys.toList()) {
-      if (key.button != button) continue;
-      _pendingRestore.add(key);
-      _tryRestoreBinding(key);
-      return;
-    }
   }
 
   // ---------------------------------------------------------------------------
@@ -4740,52 +4583,39 @@ class ControlCubit({
     if (event is ControllerConsoleEvent) _onConsoleEvent(event.input);
   }
 
-  /// What each BOUND switch's own target currently reads, keyed by button.
+  /// How each built-in pedal's FX mode controls read in the bank in force,
+  /// keyed by button: what its LED and its place on the FX face show.
   ///
-  /// Only in FX mode, because that is the only mode a binding overrides — the
-  /// other modes are transport surfaces a remap must never shadow, and their
-  /// LEDs mean something else entirely. Every bindable switch is read, not
-  /// only the track switches: Rec/Play, Stop, Undo and Clear can carry a
-  /// binding too, and the FX face draws them active with it (#1229).
-  ///
-  /// `stale` is a binding that no longer resolves (R25): it writes nothing
-  /// and lights nothing, and stays in the map so neither the LED nor the face
-  /// falls back to what the switch would do unbound.
+  /// Only in FX mode, the only mode the lists run in. A pedal with no
+  /// controls is absent: it does nothing there.
   Map<PedalButton, FxSwitchReading> _boundSwitches() {
     if (state.mode != InteractionMode.fx) return const {};
-    final bound = <PedalButton, FxSwitchReading>{};
-    for (final button in PedalButton.values) {
-      if (PedalBindingKey.unbindable.contains(button)) continue;
-      final binding = state.bindings.lookup(button, bank: state.activeBank);
-      if (binding == null) continue;
-      bound[button] = _boundReading(button, binding);
-    }
-    return bound;
+    return {
+      for (final key in _fxPedalKeys)
+        if (key.bank == null || key.bank == state.activeBank)
+          key.button: ?_fxReading(key),
+    };
   }
 
-  FxSwitchReading _boundReading(PedalButton button, PedalBinding binding) {
-    final held =
-        _pressedButtons.containsKey(button) &&
-        _heldRestore.containsKey(binding.key);
-    final display = _displayBoundTargets[button];
-    final FxBindingTarget? target;
-    final BindingBehavior behavior;
-    if (display != null &&
-        display.binding == binding &&
-        (display.scope != BindingScope.selected ||
-            display.cursor == state.cursor ||
-            _pressedButtons.containsKey(button))) {
-      target = display.target;
-      behavior = display.behavior;
-    } else {
-      target = _scoped(binding.decodeTarget(), binding.scope);
-      behavior = binding.behavior;
-    }
-    final enabled = target == null ? null : _looper.bindingLit(target);
-    if (enabled == null) return (lit: false, stale: true);
+  /// How [key]'s list reads (O5): lit at its On side, or, for a list with
+  /// only Held and Released rows, while the pedal is down under [key].
+  /// Stale when the rig does not have its first control, the one the face
+  /// names. Null for a pedal with no controls.
+  FxSwitchReading? _fxReading(PedalBindingKey key) {
+    final controls = state.pedalSetup.fxControls[key];
+    if (controls == null || controls.isEmpty) return null;
+    final first = controls.activations.isNotEmpty
+        ? _live.bindingResolves(controls.activations.first.target)
+        : _controlValueResolves(controls.parameters.first.target);
+    final on = _fxListOn(controls, lit: true);
+    final hasOnOff =
+        controls.activations.any((row) => !row.condition.readsContact) ||
+        controls.parameters.any(
+          (row) => row.condition == ExternalValueCondition.onOff,
+        );
     return (
-      lit: behavior == BindingBehavior.momentary ? held : enabled,
-      stale: false,
+      lit: hasOnOff ? on ?? false : _fxPressed[key.button] == key,
+      stale: !first,
     );
   }
 
@@ -4796,16 +4626,22 @@ class ControlCubit({
       a.length == b.length &&
       a.entries.every((entry) => b[entry.key] == entry.value);
 
-  /// The track LEDs' share of [switches]: a bound track switch, by the
-  /// channel its LED shows. A present null is a stale binding, which reads
-  /// dark rather than falling back to the track chain.
-  Map<int, bool?> _boundChains(Map<PedalButton, FxSwitchReading> switches) => {
-    for (final MapEntry(key: button, value: reading) in switches.entries)
-      if (PedalBindingKey.trackButtons.contains(button))
-        state.bankBaseChannel + _trackIndex(button): reading.stale
-            ? null
-            : reading.lit,
-  };
+  /// The track LEDs in FX mode, by channel, in both banks: lit as the
+  /// pedal's list reads, dark for an empty list.
+  Map<int, bool> _boundChains() {
+    if (state.mode != InteractionMode.fx) return const {};
+    return {
+      for (var channel = 0; channel < _channelCount; channel++)
+        channel:
+            _fxReading(
+              _fxKey(
+                kTrackSwitches[channel % ControlState.tracksPerBank],
+                channel ~/ ControlState.tracksPerBank,
+              ),
+            )?.lit ??
+            false,
+    };
+  }
 
   int _trackIndex(PedalButton button) => switch (button) {
     PedalButton.track1 => 0,
@@ -4849,7 +4685,6 @@ class ControlCubit({
     _checkMidiSessionAndCleanup();
     _reduce(looperState, wasParked: wasParked);
     _syncTuner();
-    _pendingRestore.toList().forEach(_tryRestoreBinding);
     // Most LooperStates are a beat, a take's length or the tuner moving on:
     // the rig is read again only when what it is read from changed.
     final rigInputs = _RigInputs(looperState);
@@ -4964,7 +4799,7 @@ class ControlCubit({
       clearFadeActive: _clearHeld,
       performanceArmed: _performanceArmed,
       masterGain: _masterGain,
-      boundChains: _boundChains(switches),
+      boundChains: _boundChains(),
       boundSwitches: switches,
       customFunctions: customFunctions,
       physicalCustomStates: physicalCustom,
@@ -5158,7 +4993,7 @@ class ControlCubit({
   void emit(ControlState state) {
     final external = state.pedalSetup.external;
     final reachChanged =
-        !identical(state.globalBindings, this.state.globalBindings) ||
+        !_sameFxControls(state.pedalSetup, this.state.pedalSetup) ||
         !identical(state.midiMappings, this.state.midiMappings) ||
         // A press's logical state is in the setup too, and reaches nothing.
         !identical(external, this.state.pedalSetup.external) &&
@@ -5232,10 +5067,6 @@ class ControlCubit({
     await _externalTail;
     await _ownedOrdinarySub.cancel();
     await _tunerSub.cancel();
-    await Future.wait(_bindingDecisions.values.toList());
-    await _restoreWait;
-    _heldRestore.clear();
-    _pendingRestore.clear();
     _fxPersistence.onOrdinaryWrite = null;
     _mixSettings.onOrdinaryValues = null;
     _mixSettings.onInvalidatedValues = null;

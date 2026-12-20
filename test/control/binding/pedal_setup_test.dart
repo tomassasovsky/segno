@@ -1,7 +1,13 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/binding/control_action.dart';
-import 'package:segno/control/binding/pedal_binding.dart';
+import 'package:segno/control/binding/control_value_target.dart';
+import 'package:segno/control/binding/external_controls.dart';
+import 'package:segno/control/binding/fx_binding_target.dart';
+import 'package:segno/control/binding/pedal_binding_key.dart';
 import 'package:segno/control/binding/pedal_led_map.dart';
 import 'package:segno/control/binding/pedal_setup.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
@@ -72,7 +78,11 @@ void main() {
       final fresh = PedalSetup.fresh;
       expect(fresh.custom, PedalSetup.defaultCustom);
       expect(fresh.hasDefaultCustom, isTrue);
-      expect(fresh.copyWith(custom: const {}), const PedalSetup());
+      expect(fresh.fxControls, PedalSetup.defaultFxControls);
+      expect(
+        fresh.copyWith(custom: const {}, fxControls: const {}),
+        const PedalSetup(),
+      );
       expect(PedalSetup.decode(fresh.encode()), fresh);
     });
 
@@ -386,6 +396,151 @@ void main() {
           reason: blob,
         );
       }
+    });
+  });
+
+  group('the FX mode lists (SEG-197)', () {
+    const reverb = FxChainTarget(FxAddress(stage: FxStage.output));
+    const stop = PedalBindingKey(button: PedalButton.stop);
+    const trackB2 = PedalBindingKey(button: PedalButton.track2, bank: 1);
+    final controls = ExternalControls(
+      activations: const [ExternalActivation(target: reverb)],
+    );
+
+    test('a new console gives each track pedal its own track chain, in both '
+        'banks, and the four action pedals nothing', () {
+      final fx = PedalSetup.fresh.fxControls;
+      expect(fx.length, 8);
+      for (var bank = 0; bank < 2; bank++) {
+        for (var n = 0; n < 4; n++) {
+          final button = PedalButton.values[PedalButton.track1.index + n];
+          expect(
+            PedalSetup.fresh.fxControlsFor(button, bank: bank),
+            ExternalControls(
+              activations: [
+                ExternalActivation(
+                  target: FxChainTarget(
+                    FxAddress(stage: FxStage.track, index: bank * 4 + n),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+      }
+      expect(
+        PedalSetup.fresh.fxControlsFor(PedalButton.stop, bank: 0).isEmpty,
+        isTrue,
+      );
+    });
+
+    test('a stored setup with no fx key reads as the default', () {
+      expect(
+        PedalSetup.decode('{"modePress":"fx"}').fxControls,
+        PedalSetup.defaultFxControls,
+      );
+    });
+
+    test('an empty list stays empty through a save', () {
+      final cleared = PedalSetup.fresh.withFxControls(
+        const PedalBindingKey(button: PedalButton.track1, bank: 0),
+        ExternalControls(),
+      );
+      final decoded = PedalSetup.decode(cleared.encode());
+      expect(
+        decoded.fxControlsFor(PedalButton.track1, bank: 0).isEmpty,
+        isTrue,
+      );
+      expect(decoded.fxControls.length, 7);
+      expect(
+        PedalSetup.decode(const PedalSetup().encode()).fxControls,
+        isEmpty,
+      );
+    });
+
+    test('round-trips with equal bytes', () {
+      final setup = PedalSetup.fresh
+          .withFxControls(stop, controls)
+          .withFxControls(
+            trackB2,
+            ExternalControls(
+              activations: const [
+                ExternalActivation(
+                  target: reverb,
+                  condition: ExternalCondition.held,
+                ),
+              ],
+              parameters: [
+                ExternalParameter(
+                  target: const FxParamTarget(
+                    address: FxAddress(stage: FxStage.output),
+                    slotId: 'r',
+                    param: 1,
+                  ),
+                  active: .8,
+                  inactive: .2,
+                ),
+              ],
+            ),
+          );
+      final decoded = PedalSetup.decode(setup.encode());
+      expect(decoded, setup);
+      expect(decoded.encode(), setup.encode());
+      expect(decoded.fxControlsFor(PedalButton.stop, bank: 1), controls);
+    });
+
+    test('MODE and BANK hold no list', () {
+      final setup = const PedalSetup()
+          .withFxControls(
+            const PedalBindingKey(button: PedalButton.mode),
+            controls,
+          )
+          .withFxControls(
+            const PedalBindingKey(button: PedalButton.bank),
+            controls,
+          );
+      expect(setup.fxControls, isEmpty);
+    });
+
+    test('a malformed list rejects the whole setup', () {
+      final entry =
+          (jsonDecode(
+                const PedalSetup().withFxControls(stop, controls).encode(),
+              ) as Map<String, dynamic>)['fx']
+              as List<dynamic>;
+      final valid = entry.single as Map<String, dynamic>;
+      for (final fx in [
+        <String, dynamic>{},
+        42,
+        [1],
+        [
+          {...valid, 'button': 'mode'},
+        ],
+        [
+          {...valid, 'button': 'bank'},
+        ],
+        [
+          {...valid, 'bank': 'A'},
+        ],
+        [
+          {'button': 'stop'},
+        ],
+        [valid, valid],
+      ]) {
+        final blob = jsonEncode({'fx': fx});
+        expect(
+          () => PedalSetup.decode(blob),
+          throwsFormatException,
+          reason: blob,
+        );
+      }
+    });
+
+    test('Clear and Use default change the Custom map and leave the FX '
+        'lists alone', () {
+      final setup = PedalSetup.fresh.withFxControls(stop, controls);
+      expect(setup.clearedCustom().fxControls, setup.fxControls);
+      expect(setup.withDefaultCustom().fxControls, setup.fxControls);
     });
   });
 }

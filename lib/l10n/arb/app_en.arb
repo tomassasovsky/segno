@@ -1719,7 +1719,6 @@
             }
         }
     },
-    "pedalAssignNoTargets": "No FX chains to assign yet. Add an effect first.",
     "pedalAssignChainTarget": "{stage} chain",
     "@pedalAssignChainTarget": {
         "description": "Names a whole-chain target in the picker, e.g. \"Track 3 chain\".",
@@ -2184,69 +2183,6 @@
     "networkChangePassword": "Change password",
     "@networkChangePassword": {
         "description": "Opens the join sheet to give a saved network a new key."
-    },
-    "controlTransportGroup": "TRANSPORT SWITCHES",
-    "@controlTransportGroup": {
-        "description": "Group caption over the four transport footswitch cards. Upper case, as every group caption on the console is."
-    },
-    "controlTrackGroup": "TRACK SWITCHES",
-    "@controlTrackGroup": {
-        "description": "Group caption over the four track footswitch rows."
-    },
-    "controlAssignGroup": "ASSIGN {name} · BANK {bank}",
-    "@controlAssignGroup": {
-        "description": "Group caption over the target list, naming the switch being assigned and the bank it applies to.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            },
-            "bank": {
-                "type": "String"
-            }
-        }
-    },
-    "controlAssignGroupPlain": "ASSIGN {name}",
-    "@controlAssignGroupPlain": {
-        "description": "Group caption over the target list for a switch that holds one binding whatever the bank.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "controlUnassigned": "unassigned",
-    "@controlUnassigned": {
-        "description": "What a footswitch card or row says when nothing is bound to it. Lower case — a readout, not a sentence."
-    },
-    "controlTargetMissing": "Missing target",
-    "@controlTargetMissing": {
-        "description": "What a switch or mapping says when the chain or effect it pointed at is gone."
-    },
-    "controlShowEffects": "Show individual effects",
-    "@controlShowEffects": {
-        "description": "Footer of the assign list: reveals the individual effect slots under each chain."
-    },
-    "controlHideEffects": "Hide individual effects",
-    "@controlHideEffects": {
-        "description": "Footer of the assign list once the individual effect slots are showing."
-    },
-    "controlEffectIn": "in {chain}",
-    "@controlEffectIn": {
-        "description": "Trailing readout on an individual effect row, naming the chain it sits in.",
-        "placeholders": {
-            "chain": {
-                "type": "String"
-            }
-        }
-    },
-    "controlBankLabel": "{bank}",
-    "@controlBankLabel": {
-        "description": "The A/B bank selector's captions.",
-        "placeholders": {
-            "bank": {
-                "type": "String"
-            }
-        }
     },
     "controlModeSwitchGroup": "MODE SWITCH",
     "@controlModeSwitchGroup": {
@@ -5099,18 +5035,6 @@
     "@fxTitle": {
         "description": "Title of the Effects page."
     },
-    "fxPedalAssignments": "Pedal assignments",
-    "@fxPedalAssignments": {
-        "description": "Opens the pedal assignment surface from the Effects page."
-    },
-    "fxPedalAssignmentsTitle": "Pedals",
-    "@fxPedalAssignmentsTitle": {
-        "description": "Title of the FX page's pedal assignments page, where each footswitch is pointed at an effect chain for FX mode (pen 04 / 02 Pedal banks)."
-    },
-    "fxPedalAssignmentsCrumb": "EFFECTS / PEDAL ASSIGNMENTS",
-    "@fxPedalAssignmentsCrumb": {
-        "description": "Breadcrumb of the FX page's pedal assignments page."
-    },
     "fxKindLiveInputs": "Live inputs",
     "@fxKindLiveInputs": {
         "description": "Sound type: the live hardware inputs."
@@ -6642,6 +6566,19 @@
                 "type": "int"
             }
         }
+    },
+    "pedalControlsHeadingFx": "{count, plural, =0{Controls · FX mode} other{Controls · FX mode · {count}}}",
+    "@pedalControlsHeadingFx": {
+        "description": "Heading over the controls a built-in pedal drives in FX mode, and how many there are.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "pedalControlsEmptyFx": "Choose what this pedal controls in FX mode.",
+    "@pedalControlsEmptyFx": {
+        "description": "Shown when a built-in pedal drives no effects or parameters in FX mode."
     },
     "pedalControlsMore": "{count} more",
     "@pedalControlsMore": {

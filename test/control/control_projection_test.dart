@@ -191,35 +191,47 @@ void main() {
       expect(projectTrackLed(looper, overlay, 0), PedalTrackLed.off);
     });
 
-    test(
-      'FX mode: blue when the Track chain is engaged, dark when bypassed',
-      () {
-        final looper = _stateWith(
-          _tracksWith(const [
-            Track(state: TrackState.playing, lengthFrames: 48000),
-            Track(
-              channel: 1,
-              state: TrackState.playing,
-              lengthFrames: 48000,
-              chainEnabled: false,
-            ),
-          ]),
-        );
-        const overlay = ControlState(mode: InteractionMode.fx, cursor: 1);
-        expect(projectTrackLed(looper, overlay, 0), PedalTrackLed.blue);
-        expect(projectTrackLed(looper, overlay, 1), PedalTrackLed.off);
-        // Neither the cursor nor mute/record state leaks into the FX reading:
-        // channel 1 is the cursor and still reads dark.
-        expect(projectTrackLed(looper, overlay, 2), PedalTrackLed.blue);
-      },
-    );
+    test('FX mode: a track pedal lights as its controls read, not as its '
+        "channel's chain does (SEG-197)", () {
+      final looper = _stateWith(
+        _tracksWith(const [
+          Track(state: TrackState.playing, lengthFrames: 48000),
+          Track(
+            channel: 1,
+            state: TrackState.playing,
+            lengthFrames: 48000,
+            chainEnabled: false,
+          ),
+        ]),
+      );
+      const overlay = ControlState(mode: InteractionMode.fx, cursor: 1);
+      const read = {0: false, 1: true};
+      // Channel 0's chain is on and channel 1's is off: the lists decide.
+      expect(
+        projectTrackLed(looper, overlay, 0, boundChains: read),
+        PedalTrackLed.off,
+      );
+      expect(
+        projectTrackLed(looper, overlay, 1, boundChains: read),
+        PedalTrackLed.blue,
+      );
+      // Neither the cursor nor mute/record state leaks into the FX reading,
+      // and a pedal with no controls reads dark.
+      expect(
+        projectTrackLed(looper, overlay, 2, boundChains: read),
+        PedalTrackLed.off,
+      );
+    });
 
-    test('FX mode: an EMPTY track with an engaged chain still reads blue', () {
-      // The LED reports the flag the stomp toggles, so every stomp gives
-      // feedback — a lit LED promises "in circuit", not "has effects".
+    test('FX mode: an EMPTY track whose pedal reads on reads blue', () {
+      // The LED reports what the pedal's controls read, so every stomp gives
+      // feedback: a lit LED promises "in circuit", not "has effects".
       final looper = _stateWith(_tracksWith(const []), masterLengthFrames: 0);
       const overlay = ControlState(mode: InteractionMode.fx);
-      expect(projectTrackLed(looper, overlay, 0), PedalTrackLed.blue);
+      expect(
+        projectTrackLed(looper, overlay, 0, boundChains: const {0: true}),
+        PedalTrackLed.blue,
+      );
     });
 
     test('FX mode: a channel the engine does not expose reads dark', () {
