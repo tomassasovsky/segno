@@ -19,5 +19,6 @@ export 'src/meld_schema.dart';
 export 'src/operator_schema.dart';
 export 'src/preset_library.dart';
 export 'src/preset_reader.dart';
+export 'src/sampler_schema.dart';
 export 'src/tension_schema.dart';
 export 'src/wavetable_schema.dart';
