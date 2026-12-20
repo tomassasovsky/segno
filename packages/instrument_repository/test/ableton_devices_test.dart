@@ -142,6 +142,8 @@ void main() {
         'OriginalSimpler',
       ).entries)
         if (!samplerSlots.any((slot) => key.startsWith('$slot/'))) key: value,
+      // kept as stored, so not among the editable parameters
+      'Player/LoopModulators/IsModulated': 'false',
     };
 
     Map<String, StoredValue> zone({int root = 48}) => {
@@ -221,8 +223,9 @@ void main() {
       // a zone louder than its sample keeps its gain (+9.6 dB here)
       final loud = {...sound.zones.single.values, 'Volume': 3.0288};
       expect(
-        simpler.zoneValues(SampleZone(place: 'Samples/a.wav', values: loud))![
-            zoneNames.indexOf('Volume')],
+        simpler.zoneValues(
+          SampleZone(place: 'Samples/a.wav', values: loud),
+        )![zoneNames.indexOf('Volume')],
         3.0288,
       );
       expect(
