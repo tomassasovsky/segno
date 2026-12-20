@@ -3281,5 +3281,20 @@
     "deviceEditorSyncDotted": "{note} P",
     "deviceEditorSyncTriplet": "{note} T",
     "storagePurposePresetScan": "buscando presets",
-    "storageUsbReading": "{label} · {purpose}"
+    "storageUsbReading": "{label} · {purpose}",
+    "actionModeSpeed": "Velocidad",
+    "footSpeedAllRecorded": "Todas las pistas grabadas",
+    "footSpeedPitch": "Tono",
+    "footSpeedLoopDuration": "Duración del loop",
+    "footSpeedNoRecordedAudio": "No hay audio grabado",
+    "footSpeedHalf": "Velocidad ½×",
+    "footSpeedNormal": "Velocidad 1×",
+    "footSpeedDouble": "Velocidad 2×",
+    "footSpeedFourfold": "Velocidad 4×",
+    "footSpeedEightfold": "Velocidad 8×",
+    "footSpeedFailure": "La velocidad no cambió. Cambia cuando ninguna pista graba, está armada ni cuenta.",
+    "footSpeedRefusedEmpty": "Ninguna pista tiene grabación: no hay velocidad que cambiar.",
+    "stageLoopSpeed": "Velocidad del loop",
+    "speedRecordRefused": "No se puede grabar mientras el loop suena a otra velocidad",
+    "footSpeedBank": "Banco"
 }

@@ -38,6 +38,7 @@ import 'package:segno/control/foot_length_actions.dart';
 import 'package:segno/control/foot_mixer_actions.dart';
 import 'package:segno/control/foot_peel_actions.dart';
 import 'package:segno/control/foot_reverse_actions.dart';
+import 'package:segno/control/foot_speed_actions.dart';
 import 'package:segno/control/foot_tuner_actions.dart';
 import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/model/foot_fade.dart';
@@ -47,6 +48,7 @@ import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/control/model/foot_peel.dart';
 import 'package:segno/control/model/foot_reverse.dart';
 import 'package:segno/control/model/foot_sessions.dart';
+import 'package:segno/control/model/foot_speed.dart';
 import 'package:segno/control/model/foot_tuner.dart';
 import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/application/fade_settings.dart';
@@ -67,6 +69,7 @@ part 'control_foot_mixer.dart';
 part 'control_foot_peel.dart';
 part 'control_foot_reverse.dart';
 part 'control_foot_sessions.dart';
+part 'control_foot_speed.dart';
 part 'control_foot_tuner.dart';
 part 'control_midi.dart';
 part 'control_state.dart';
@@ -1466,6 +1469,9 @@ class ControlCubit({
   final FootReverseActions _footReverseActions = FootReverseActions(
     repository: looper,
   );
+  final FootSpeedActions _footSpeedActions = FootSpeedActions(
+    repository: looper,
+  );
   final FootPeelActions _footPeelActions = FootPeelActions(repository: looper);
 
   late final FootTunerActions _footTunerActions = FootTunerActions(
@@ -1814,6 +1820,7 @@ class ControlCubit({
     InteractionMode.mixer ||
     InteractionMode.fade ||
     InteractionMode.reverse ||
+    InteractionMode.speed ||
     InteractionMode.peel ||
     InteractionMode.tuner => InteractionMode.record,
     InteractionMode.multiply ||
@@ -1981,6 +1988,7 @@ class ControlCubit({
           ),
         );
       case InteractionMode.reverse:
+      case InteractionMode.speed:
       case InteractionMode.peel:
       case InteractionMode.multiply:
       case InteractionMode.divide:
@@ -2129,6 +2137,7 @@ class ControlCubit({
       case InteractionMode.mixer:
       case InteractionMode.fade:
       case InteractionMode.reverse:
+      case InteractionMode.speed:
       case InteractionMode.peel:
       case InteractionMode.tuner:
       // Multiply and Divide keep Record / Play on the pedal too (pen 16),
@@ -2349,6 +2358,7 @@ class ControlCubit({
       case InteractionMode.mixer:
       case InteractionMode.fade:
       case InteractionMode.reverse:
+      case InteractionMode.speed:
       case InteractionMode.peel:
       case InteractionMode.tuner:
       case InteractionMode.multiply:
@@ -2491,6 +2501,7 @@ class ControlCubit({
       case InteractionMode.mixer:
       case InteractionMode.fade:
       case InteractionMode.reverse:
+      case InteractionMode.speed:
       case InteractionMode.multiply:
       case InteractionMode.divide:
       case InteractionMode.peel:
@@ -2974,6 +2985,27 @@ class ControlCubit({
     }
   }
 
+  /// Admits a screen contact on the Speed surface into the shared ledger.
+  void footSpeedPressed(PedalButton button, Object contact) {
+    if (state.mode != InteractionMode.speed || isClosed) return;
+    _handleEvent(ButtonPressed(button), contact: contact);
+  }
+
+  /// Only the admitted screen contact may complete its Speed contact.
+  void footSpeedReleased(PedalButton button, Object contact) =>
+      footMixerReleased(button, contact);
+
+  /// Cancels an abandoned Speed contact.
+  void footSpeedCancelled(PedalButton button, Object contact) =>
+      footMixerCancelled(button, contact);
+
+  /// Accessible semantic activation uses the same Speed role as contacts.
+  void activateFootSpeedPedal(PedalButton button) {
+    final role = FootSpeedProjection.pedalRoles[button]!;
+    if (role.press != FootSpeedAction.exit && !_speedEditable) return;
+    _dispatchSpeedAction(role);
+  }
+
   /// Admits a screen contact on the Custom face into the shared ledger.
   void footCustomPressed(PedalButton button, Object contact) {
     if (state.mode != InteractionMode.custom || isClosed) return;
@@ -3378,6 +3410,10 @@ class ControlCubit({
     }
     if (state.mode == InteractionMode.reverse) {
       _onReversePress(button);
+      return;
+    }
+    if (state.mode == InteractionMode.speed) {
+      _onSpeedPress(button);
       return;
     }
     if (state.mode == InteractionMode.peel) {
@@ -3898,6 +3934,12 @@ class ControlCubit({
         if (_takeLocked()) return false;
         _sessions.command(const SaveSessionCommand());
         return true;
+      case ControlCommand.speedHalf:
+      case ControlCommand.speedNormal:
+      case ControlCommand.speedDouble:
+      case ControlCommand.speedFourfold:
+      case ControlCommand.speedEightfold:
+        return _runAssignedSpeed(command.speedFactor!);
     }
   }
 
@@ -4099,6 +4141,7 @@ class ControlCubit({
     InteractionMode.mixer,
     InteractionMode.fade,
     InteractionMode.reverse,
+    InteractionMode.speed,
     InteractionMode.fx,
     InteractionMode.custom,
     InteractionMode.sessions,

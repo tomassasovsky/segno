@@ -48,7 +48,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-80 | Song and Band: one section at a time | in-review | needs-merge | `claude/song-one-section-1323` |
 | SEG-50 | Replay audio-history changes in performance stems | build | needs-merge | `claude/stem-history-replay-1143` |
 | SEG-53 | Appliance USB storage service | build | needs-merge | `claude/usb-storage-1177-*` |
-| SEG-56 | Pitch and time DSP core | build | needs-merge | `claude/pitch-time-1179-*` |
+| SEG-56 | Pitch and time DSP core: Part 6a foot Speed face in review; next 6b Transpose face, Part 5 session save | build | needs-merge | `feat/foot-speed-face-p6a` |
 | SEG-57 | Instruments: every part of the build is on master, Part 8's pedal and MIDI targets included. Left, on the hardware: the Pi 5 bench gate from Part 1, Part 7b's appliance check, and Part 8's assignments on the pedals | build | needs-hardware | none |
 | SEG-58, SEG-47 | Recording to USB and long recordings: Parts 1-5 and 11 on master; durability and bounded recovery (Part 8's finalize and recovery, fixes #1078) in build | build | needs-merge | `claude/recording-durability-1198-p*` |
 | SEG-60 | Backing player | plan | needs-merge | `claude/backing-1200-*` |
@@ -84,6 +84,34 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   chain from before it. A take recorded during a test keeps what was heard.
 - The status line says why a test is silent: effects off, Hear live off or on
   Auto, muted in the Mixer, or the track stopped.
+
+---
+
+## December 2026 Speed from the footswitches (SEG-56, Part 6a)
+
+The pitch and time core could change a loop's speed, but only the app's
+settings reached it. Part 6a gives it a foot face, following the design's
+"15 Performance · Speed" screens.
+
+- **The Speed face.** A new `InteractionMode.speed`, opened from a Custom
+  pedal, CTRL or MIDI (`mode:speed`). Track pedals 1 to 4 set ½×, 2×, 4× and
+  8×; Undo sets 1×; Mode exits and keeps the speed; Rec/Play and Stop keep
+  their jobs; Clear and Bank do nothing. The overview names the factor, its
+  pitch in semitones and the loop's duration, over a five-step scale.
+- **On an empty rig** the factor pedals are disabled and the overview says
+  there is no recorded audio. A speed change the engine refuses is reported
+  once as a notice.
+- **Assignable actions.** `speed:half`, `speed:normal`, `speed:double`,
+  `speed:fourfold` and `speed:eightfold` work from any Custom pedal, CTRL
+  input or MIDI message, in the All tracks group.
+- **The LEDs** light the pedal of the current factor. The face maps to the
+  wire's custom mode, so the firmware is unchanged.
+- **The stage footer** shows "Loop speed 2×" before the loop mode while the
+  loop plays at another speed.
+- **Recording at another speed is still refused** by the engine. The refusal
+  now shows a notice saying why. The owner's decision to allow tape-style
+  recording at any speed (#1179, 2026-11-03, Q2a) needs a native change and is
+  still to be built.
 
 ---
 

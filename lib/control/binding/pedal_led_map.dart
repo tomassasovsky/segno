@@ -285,6 +285,8 @@ class PedalLedMap extends Equatable {
       InteractionMode.mixer => track(PedalLedState.selected, ledWhite),
       InteractionMode.fade => track(PedalLedState.fading, ledBlue),
       InteractionMode.reverse => track(PedalLedState.reversed, ledBlue),
+      // The pedal of the factor in force.
+      InteractionMode.speed => track(PedalLedState.selected, ledWhite),
       InteractionMode.peel => track(PedalLedState.peelable, ledBlue),
       InteractionMode.tuner => track(PedalLedState.tuned, ledWhite),
       // The switch under the open session.
@@ -322,6 +324,17 @@ class PedalLedMap extends Equatable {
         PedalLedGroup.clear: clearPressed,
         PedalLedGroup.mode: modeLed,
         PedalLedGroup.bank: bank,
+      },
+      // Speed (pen 15/01): Undo is Normal speed and lights while the loop
+      // plays at it; Clear and Bank are inert and light only while held.
+      InteractionMode.speed => {
+        PedalLedGroup.tracks: tracks,
+        PedalLedGroup.recPlay: pressed,
+        PedalLedGroup.stop: pressed,
+        PedalLedGroup.undo: {PedalLedState.selected: ledWhite, ...pressed},
+        PedalLedGroup.clear: clearPressed,
+        PedalLedGroup.mode: modeLed,
+        PedalLedGroup.bank: pressed,
       },
       // The Mixer pages its own channels: Bank lights only while held.
       InteractionMode.mixer => {

@@ -38,6 +38,9 @@ enum TrackNoticeKind {
   /// An overdub on a reversed track.
   overdubRefused,
 
+  /// A record or punch-in while the loop plays at another Speed.
+  speedRecordRefused,
+
   /// A take recorded its input's Post effects into itself (#1713).
   fxTakePrinted,
 
@@ -81,6 +84,9 @@ class LooperNoticesCubit extends Cubit<LooperNotice?> {
       ),
       repository.overdubRefusals.listen(
         (channel) => onTrack(TrackNoticeKind.overdubRefused, channel),
+      ),
+      repository.speedRecordRefusals.listen(
+        (channel) => onTrack(TrackNoticeKind.speedRecordRefused, channel),
       ),
       repository.fxTakePrinted.listen(
         (channel) => onTrack(TrackNoticeKind.fxTakePrinted, channel),

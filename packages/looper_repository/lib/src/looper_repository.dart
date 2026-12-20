@@ -574,6 +574,7 @@ class LooperRepository {
   bool _retrySuperseded = false;
   final _recordRefusals = StreamController<int>.broadcast();
   final _overdubRefusals = StreamController<int>.broadcast();
+  final _speedRecordRefusals = StreamController<int>.broadcast();
   final _fxTakePrinted = StreamController<int>.broadcast();
   final _lengthHistoryRefusals = StreamController<int>.broadcast();
   final _lengthHistoryRefusalCounts = <int, int>{};
@@ -3948,12 +3949,20 @@ class LooperRepository {
   /// take (D3).
   ///
   /// A punch-in the engine refuses because the track plays reversed
-  /// ([EngineResult.reversed]) is also reported on [overdubRefusals].
+  /// ([EngineResult.reversed]) is also reported on [overdubRefusals], and a
+  /// record or punch-in refused while Speed is not 1x
+  /// ([EngineResult.transformed]) on [speedRecordRefusals].
   EngineResult record({int channel = 0}) {
     final result = _record(channel);
     if (result == EngineResult.reversed && !_overdubRefusals.isClosed) {
       _refusalNotices++;
       _overdubRefusals.add(channel);
+    }
+    if (result == EngineResult.transformed &&
+        state.speed != SpeedFactor.normal &&
+        !_speedRecordRefusals.isClosed) {
+      _refusalNotices++;
+      _speedRecordRefusals.add(channel);
     }
     return result;
   }
@@ -10359,6 +10368,10 @@ class LooperRepository {
   /// unavailable while a track plays reversed, from any surface.
   Stream<int> get overdubRefusals => _overdubRefusals.stream;
 
+  /// Record presses (the channel) refused while the loop plays at another
+  /// Speed (#1179): capture is unavailable until it is back at 1x.
+  Stream<int> get speedRecordRefusals => _speedRecordRefusals.stream;
+
   /// Fresh takes (the channel) that record their input chain's Post entries
   /// into the take, since there was no room to run them live beside the rest
   /// of the rig (#1713): the take sounds as heard, but those effects stop
@@ -11124,6 +11137,7 @@ class LooperRepository {
     await _recordingInputRequired.close();
     await _recordRefusals.close();
     await _overdubRefusals.close();
+    await _speedRecordRefusals.close();
     await _fxTakePrinted.close();
     await _lengthHistoryRefusals.close();
     await _mixSettingsFailures.close();

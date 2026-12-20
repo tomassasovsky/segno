@@ -10840,5 +10840,65 @@
                 "type": "String"
             }
         }
+    },
+    "actionModeSpeed": "Speed",
+    "@actionModeSpeed": {
+        "description": "The Speed mode: every recorded track plays at a set factor of its recorded speed, pitch following."
+    },
+    "footSpeedAllRecorded": "All recorded tracks",
+    "@footSpeedAllRecorded": {
+        "description": "Heading of the Speed face: the factor applies to every recorded track."
+    },
+    "footSpeedPitch": "Pitch",
+    "@footSpeedPitch": {
+        "description": "Label before the pitch change the speed factor brings."
+    },
+    "footSpeedLoopDuration": "Loop duration",
+    "@footSpeedLoopDuration": {
+        "description": "Label before how long the loop lasts at the factor, against its recorded length."
+    },
+    "footSpeedNoRecordedAudio": "No recorded audio",
+    "@footSpeedNoRecordedAudio": {
+        "description": "The Speed face with no recorded track."
+    },
+    "footSpeedHalf": "Half speed",
+    "@footSpeedHalf": {
+        "description": "Pedal caption and action: play at half speed."
+    },
+    "footSpeedNormal": "Normal speed",
+    "@footSpeedNormal": {
+        "description": "Pedal caption and action: play at the recorded speed."
+    },
+    "footSpeedDouble": "Double speed",
+    "@footSpeedDouble": {
+        "description": "Pedal caption and action: play at twice the speed."
+    },
+    "footSpeedFourfold": "4 times speed",
+    "@footSpeedFourfold": {
+        "description": "Pedal caption and action: play at four times the speed."
+    },
+    "footSpeedEightfold": "8 times speed",
+    "@footSpeedEightfold": {
+        "description": "Pedal caption and action: play at eight times the speed."
+    },
+    "footSpeedFailure": "The speed did not change. It changes once no track records, is armed or counts in.",
+    "@footSpeedFailure": {
+        "description": "A refused Speed change."
+    },
+    "footSpeedRefusedEmpty": "No track has a recording: there is no speed to change.",
+    "@footSpeedRefusedEmpty": {
+        "description": "An assigned Speed change with no recorded track."
+    },
+    "stageLoopSpeed": "Loop speed",
+    "@stageLoopSpeed": {
+        "description": "The stage's marker while the loop plays at another speed."
+    },
+    "speedRecordRefused": "Recording is unavailable while the loop plays at another speed",
+    "@speedRecordRefused": {
+        "description": "A record or punch-in refused while Speed is not 1x."
+    },
+    "footSpeedBank": "Bank",
+    "@footSpeedBank": {
+        "description": "The Bank switch on the Speed face, inert there: Speed acts on the whole loop."
     }
 }

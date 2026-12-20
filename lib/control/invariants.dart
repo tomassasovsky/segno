@@ -177,6 +177,7 @@ final List<ControlInvariant> controlInvariants = [
       InteractionMode.mixer ||
       InteractionMode.fade ||
       InteractionMode.reverse ||
+      InteractionMode.speed ||
       InteractionMode.peel ||
       InteractionMode.tuner => PedalMode.custom,
       InteractionMode.multiply ||

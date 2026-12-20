@@ -13,12 +13,12 @@
 /// The catalogue lists what the rig can actually DO. An entry whose operation
 /// is not wired would be a control that reads as assigned and stomps as
 /// nothing, which is worse than an absent one — so the performance operations
-/// not wired to a control yet (Speed, Transpose and Bounce) are absent here,
-/// and the part that wires each one adds its entries with it. Reverse, Fade,
-/// Multiply and Divide are in: see [TrackOperation]. [ControlActionGroup]
-/// carries the accepted headings, including the ones no entry sits under yet,
-/// so a later part adds actions rather than re-deciding the shape of the
-/// picker.
+/// not wired to a control yet (Transpose and Bounce) are absent here, and the
+/// part that wires each one adds its entries with it. Reverse, Fade, Multiply
+/// and Divide are in (see [TrackOperation]), and Speed is in as
+/// [ControlCommand]s. [ControlActionGroup] carries the accepted headings,
+/// including the ones no entry sits under yet, so a later part adds actions
+/// rather than re-deciding the shape of the picker.
 ///
 /// ## Identity
 ///
@@ -32,6 +32,7 @@ library;
 import 'package:equatable/equatable.dart';
 import 'package:instrument_repository/instrument_repository.dart'
     show maxMappingNotes;
+import 'package:looper_repository/looper_repository.dart' show SpeedFactor;
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
@@ -263,7 +264,22 @@ enum ControlCommand {
 
   /// Save the live rig to the open session, or under the next automatic
   /// name when none is open (#1910).
-  saveSession('session:save');
+  saveSession('session:save'),
+
+  /// Play every recorded track at half speed, an octave down (#1179).
+  speedHalf('speed:half'),
+
+  /// Play every recorded track at its recorded speed.
+  speedNormal('speed:normal'),
+
+  /// Play every recorded track at double speed, an octave up.
+  speedDouble('speed:double'),
+
+  /// Play every recorded track at four times the speed.
+  speedFourfold('speed:fourfold'),
+
+  /// Play every recorded track at eight times the speed.
+  speedEightfold('speed:eightfold');
 
   new(this.key);
 
@@ -272,6 +288,16 @@ enum ControlCommand {
   /// prefix the bank with `command:` and a vocabulary shared across three
   /// surfaces has to match it exactly.
   final String key;
+
+  /// The factor a Speed command sets, or `null` for every other command.
+  SpeedFactor? get speedFactor => switch (this) {
+    ControlCommand.speedHalf => SpeedFactor.half,
+    ControlCommand.speedNormal => SpeedFactor.normal,
+    ControlCommand.speedDouble => SpeedFactor.twice,
+    ControlCommand.speedFourfold => SpeedFactor.fourfold,
+    ControlCommand.speedEightfold => SpeedFactor.eightfold,
+    _ => null,
+  };
 
   /// Parses a [key] back to a command, or `null`.
   static ControlCommand? fromKey(String key) {
@@ -398,6 +424,7 @@ final class ModeAction extends ControlAction {
     InteractionMode.mixer => 'mixer',
     InteractionMode.fade => 'fade',
     InteractionMode.reverse => 'reverse',
+    InteractionMode.speed => 'speed',
     InteractionMode.peel => 'peel',
     InteractionMode.tuner => 'tuner',
     InteractionMode.multiply => 'multiply',
@@ -433,6 +460,8 @@ final class CommandAction extends ControlAction {
     ControlCommand.trackFxOn => ControlActionGroup.fx,
     ControlCommand.newLoop ||
     ControlCommand.saveSession => ControlActionGroup.sessions,
+    // Speed applies to every recorded track at once.
+    _ when command.speedFactor != null => ControlActionGroup.allTracks,
     _ => ControlActionGroup.transport,
   };
 
