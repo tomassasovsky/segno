@@ -83,6 +83,8 @@ static wt_def filter_field(int32_t i, int32_t f) {
 }
 
 static wt_def env_field(int32_t e, int32_t f) {
+  if (e == 0 && f == LE_WT_AMP_SUSTAIN) return (wt_def){0, 1, 0.5011875629f, 0};
+  if (e == 0 && f == LE_WT_AMP_LOOP_MODE) return (wt_def){0, 2, 0, 1};
   switch (f) {
     case LE_WT_ENV_ATTACK: return (wt_def){0, 20, 0.001000000164f, 0};
     case LE_WT_ENV_DECAY:
@@ -92,7 +94,7 @@ static wt_def env_field(int32_t e, int32_t f) {
     case LE_WT_ENV_RELEASE_SLOPE: return (wt_def){-1, 1, 0.5f, 0};
     case LE_WT_ENV_INITIAL: return (wt_def){0, 1, 0, 0};
     case LE_WT_ENV_PEAK: return (wt_def){0, 1, 1, 0};
-    case LE_WT_ENV_SUSTAIN: return (wt_def){0, 1, e == 0 ? 0.5011875629f : 0.5f, 0};
+    case LE_WT_ENV_SUSTAIN: return (wt_def){0, 1, 0.5f, 0};
     case LE_WT_ENV_FINAL: return (wt_def){0, 1, 0, 0};
     default: return (wt_def){0, 2, 0, 1};
   }
@@ -392,7 +394,7 @@ static float env_time(float seconds, float sum, int attack) {
 }
 
 static env_def env_settings(const le_wavetable* d, const le_wt_voice* v, int32_t e) {
-  const int32_t base = LE_WT_AMP_ENV + e * LE_WT_ENV_FIELDS;
+  const int32_t base = e == 0 ? LE_WT_AMP_ENV : e == 1 ? LE_WT_ENV2 : LE_WT_ENV3;
   const int32_t t = e == 0 ? T_AMP : e == 1 ? T_ENV2 : T_ENV3;
   const le_wt_mod* m = &v->mod;
   env_def p;
@@ -404,7 +406,7 @@ static env_def env_settings(const le_wavetable* d, const le_wt_voice* v, int32_t
   if (e == 0) {
     p.initial = 0.0f;
     p.peak = 1.0f;
-    p.sustain = clamp01(vf(d, base + LE_WT_ENV_SUSTAIN) + m->add[T_AMP + 3]);
+    p.sustain = clamp01(vf(d, base + LE_WT_AMP_SUSTAIN) + m->add[T_AMP + 3]);
     p.final = 0.0f;
   } else {
     p.initial = clamp01(vf(d, base + LE_WT_ENV_INITIAL) + m->add[t + 3]);
@@ -412,7 +414,7 @@ static env_def env_settings(const le_wavetable* d, const le_wt_voice* v, int32_t
     p.sustain = clamp01(vf(d, base + LE_WT_ENV_SUSTAIN) + m->add[t + 5]);
     p.final = clamp01(vf(d, base + LE_WT_ENV_FINAL) + m->add[t + 6]);
   }
-  p.loop = vi(d, base + LE_WT_ENV_LOOP_MODE);
+  p.loop = vi(d, base + (e == 0 ? LE_WT_AMP_LOOP_MODE : LE_WT_ENV_LOOP_MODE));
   return p;
 }
 

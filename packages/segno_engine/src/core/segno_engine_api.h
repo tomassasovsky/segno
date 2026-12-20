@@ -6130,6 +6130,7 @@ typedef enum le_collision_param {
  * Values are in the units Live's presets store. */
 #define LE_WT_OSC_FIELDS 9
 #define LE_WT_FILTER_FIELDS 9
+#define LE_WT_AMP_FIELDS 8
 #define LE_WT_ENV_FIELDS 11
 #define LE_WT_LFO_FIELDS 9
 #define LE_WT_MOD_SOURCES 13
@@ -6161,8 +6162,10 @@ enum {
   LE_WT_FILTER_MORPH         /* 0..1 */
 };
 
-/* An envelope's fields, from LE_WT_AMP_ENV, LE_WT_ENV2 or LE_WT_ENV3. The
- * Amp envelope uses Sustain and Loop Mode of these alone. */
+/* An envelope's fields, from LE_WT_ENV2 or LE_WT_ENV3. The Amp envelope,
+ * from LE_WT_AMP_ENV, has the first six, then its sustain and loop mode
+ * (LE_WT_AMP_SUSTAIN, LE_WT_AMP_LOOP_MODE): it rises from 0 to 1 and falls
+ * to 0. */
 enum {
   LE_WT_ENV_ATTACK = 0,   /* seconds, 0..20 */
   LE_WT_ENV_DECAY,        /* seconds, 0.0015..20 */
@@ -6170,11 +6173,13 @@ enum {
   LE_WT_ENV_ATTACK_SLOPE, /* -1..1 */
   LE_WT_ENV_DECAY_SLOPE,  /* -1..1 */
   LE_WT_ENV_RELEASE_SLOPE, /* -1..1 */
-  LE_WT_ENV_INITIAL,      /* 0..1 (Env 2 and 3) */
-  LE_WT_ENV_PEAK,         /* 0..1 (Env 2 and 3) */
+  LE_WT_ENV_INITIAL,      /* 0..1 */
+  LE_WT_ENV_PEAK,         /* 0..1 */
   LE_WT_ENV_SUSTAIN,      /* 0..1 */
-  LE_WT_ENV_FINAL,        /* 0..1 (Env 2 and 3) */
-  LE_WT_ENV_LOOP_MODE     /* 0 None, 1 Trigger, 2 Loop */
+  LE_WT_ENV_FINAL,        /* 0..1 */
+  LE_WT_ENV_LOOP_MODE,    /* 0 None, 1 Trigger, 2 Loop */
+  LE_WT_AMP_SUSTAIN = LE_WT_ENV_INITIAL,       /* 0..1 */
+  LE_WT_AMP_LOOP_MODE = LE_WT_ENV_INITIAL + 1  /* 0 None, 1 Trigger, 2 Loop */
 };
 
 /* An LFO's fields, from LE_WT_LFO1 or LE_WT_LFO2. */
@@ -6200,7 +6205,7 @@ typedef enum le_wavetable_param {
   LE_WT_FILTER1,
   LE_WT_FILTER2 = LE_WT_FILTER1 + LE_WT_FILTER_FIELDS,
   LE_WT_AMP_ENV = LE_WT_FILTER2 + LE_WT_FILTER_FIELDS,
-  LE_WT_ENV2 = LE_WT_AMP_ENV + LE_WT_ENV_FIELDS,
+  LE_WT_ENV2 = LE_WT_AMP_ENV + LE_WT_AMP_FIELDS,
   LE_WT_ENV3 = LE_WT_ENV2 + LE_WT_ENV_FIELDS,
   LE_WT_LFO1 = LE_WT_ENV3 + LE_WT_ENV_FIELDS,
   LE_WT_LFO2 = LE_WT_LFO1 + LE_WT_LFO_FIELDS,

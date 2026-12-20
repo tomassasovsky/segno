@@ -4727,6 +4727,12 @@ const int LE_SYNTH_PATCHES = 19;
 
 const int LE_VIZ_POINTS = 512;
 
+const int LE_WT_AMP_FIELDS = 8;
+
+const int LE_WT_AMP_LOOP_MODE = 7;
+
+const int LE_WT_AMP_SUSTAIN = 6;
+
 const int LE_WT_ENV_ATTACK = 0;
 
 const int LE_WT_ENV_ATTACK_SLOPE = 3;
@@ -9750,50 +9756,50 @@ enum le_wavetable_param {
   LE_WT_FILTER1(22),
   LE_WT_FILTER2(31),
   LE_WT_AMP_ENV(40),
-  LE_WT_ENV2(51),
-  LE_WT_ENV3(62),
-  LE_WT_LFO1(73),
-  LE_WT_LFO2(82),
+  LE_WT_ENV2(48),
+  LE_WT_ENV3(59),
+  LE_WT_LFO1(70),
+  LE_WT_LFO2(79),
 
   /// -1..1
-  LE_WT_TIME_SCALE(91),
+  LE_WT_TIME_SCALE(88),
 
   /// 0..2: the matrix's depth
-  LE_WT_MOD_AMOUNT_ALL(92),
+  LE_WT_MOD_AMOUNT_ALL(89),
 
   /// 0 None, 1 Classic, 2 Shimmer, 3 Noise, 4 Phase Sync, 5 Position Spread, 6 Random Note
-  LE_WT_UNISON_MODE(93),
+  LE_WT_UNISON_MODE(90),
 
   /// 2..8
-  LE_WT_UNISON_VOICES(94),
+  LE_WT_UNISON_VOICES(91),
 
   /// 0..1
-  LE_WT_UNISON_AMOUNT(95),
+  LE_WT_UNISON_AMOUNT(92),
 
   /// semitones, -48..48
-  LE_WT_TRANSPOSE(96),
+  LE_WT_TRANSPOSE(93),
 
   /// 0 Serial, 1 Parallel, 2 Split
-  LE_WT_FILTER_ROUTING(97),
+  LE_WT_FILTER_ROUTING(94),
 
   /// seconds, 0..20
-  LE_WT_GLIDE(98),
+  LE_WT_GLIDE(95),
 
   /// 0..1
-  LE_WT_VOLUME(99),
+  LE_WT_VOLUME(96),
 
   /// 0 Mono, 1 Poly
-  LE_WT_MONO_POLY(100),
+  LE_WT_MONO_POLY(97),
 
   /// 0..6: 2, 3, 4, 5, 6, 7, 8
-  LE_WT_POLY_VOICES(101),
+  LE_WT_POLY_VOICES(98),
 
   /// 0/1
-  LE_WT_HIGH_QUALITY(102),
+  LE_WT_HIGH_QUALITY(99),
 
   /// the matrix: LE_WT_MOD_INDEX
-  LE_WT_MOD(103),
-  LE_WT_PARAMS(779);
+  LE_WT_MOD(100),
+  LE_WT_PARAMS(776);
 
   final int value;
   const le_wavetable_param(this.value);
@@ -9808,24 +9814,24 @@ enum le_wavetable_param {
     22 => LE_WT_FILTER1,
     31 => LE_WT_FILTER2,
     40 => LE_WT_AMP_ENV,
-    51 => LE_WT_ENV2,
-    62 => LE_WT_ENV3,
-    73 => LE_WT_LFO1,
-    82 => LE_WT_LFO2,
-    91 => LE_WT_TIME_SCALE,
-    92 => LE_WT_MOD_AMOUNT_ALL,
-    93 => LE_WT_UNISON_MODE,
-    94 => LE_WT_UNISON_VOICES,
-    95 => LE_WT_UNISON_AMOUNT,
-    96 => LE_WT_TRANSPOSE,
-    97 => LE_WT_FILTER_ROUTING,
-    98 => LE_WT_GLIDE,
-    99 => LE_WT_VOLUME,
-    100 => LE_WT_MONO_POLY,
-    101 => LE_WT_POLY_VOICES,
-    102 => LE_WT_HIGH_QUALITY,
-    103 => LE_WT_MOD,
-    779 => LE_WT_PARAMS,
+    48 => LE_WT_ENV2,
+    59 => LE_WT_ENV3,
+    70 => LE_WT_LFO1,
+    79 => LE_WT_LFO2,
+    88 => LE_WT_TIME_SCALE,
+    89 => LE_WT_MOD_AMOUNT_ALL,
+    90 => LE_WT_UNISON_MODE,
+    91 => LE_WT_UNISON_VOICES,
+    92 => LE_WT_UNISON_AMOUNT,
+    93 => LE_WT_TRANSPOSE,
+    94 => LE_WT_FILTER_ROUTING,
+    95 => LE_WT_GLIDE,
+    96 => LE_WT_VOLUME,
+    97 => LE_WT_MONO_POLY,
+    98 => LE_WT_POLY_VOICES,
+    99 => LE_WT_HIGH_QUALITY,
+    100 => LE_WT_MOD,
+    776 => LE_WT_PARAMS,
     _ => throw ArgumentError('Unknown value for le_wavetable_param: $value'),
   };
 }
