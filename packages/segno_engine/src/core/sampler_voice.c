@@ -19,11 +19,12 @@
 #include <string.h>
 
 #include "le_math.h"
+#include "operator_voice.h" /* the oscillator's waves and the shaper's curves */
 #include "synth_voice.h" /* LE_SYNTH_BEND, LE_SYNTH_MOD, LE_SYNTH_PRESSURE */
 
 _Static_assert(LE_SMP_PITCH_ENV == 13 && LE_SMP_FILTER_ON == 28 && LE_SMP_FILTER_ENV == 38 &&
                    LE_SMP_VOLUME == 57 && LE_SMP_AMP_ENV == 65 && LE_SMP_LFO_ON == 82 &&
-                   LE_SMP_VOICES == 168 && LE_SAMPLER_PARAMS == 180 &&
+                   LE_SMP_VOICES == 168 && LE_SMP_OSC_ON == 180 && LE_SAMPLER_PARAMS == 227 &&
                    LE_SAMPLER_ZONE_SETTINGS == 29,
                "the sample player's parameters keep the presets' order");
 
@@ -71,6 +72,9 @@ static smp_def mod_def(int32_t f) {
 }
 
 static smp_def param_def(int32_t p) {
+  if (p >= LE_SMP_OSC_ENV && p < LE_SMP_SHAPER_ON) return env_def(p - LE_SMP_OSC_ENV, 2);
+  if (p >= LE_SMP_AUX_ENV && p < LE_SMP_MOD_AUX_ENV) return env_def(p - LE_SMP_AUX_ENV, 1);
+  if (p >= LE_SMP_MOD_AUX_ENV && p < LE_SAMPLER_PARAMS) return mod_def(p - LE_SMP_MOD_AUX_ENV);
   if (p >= LE_SMP_AUX_LFO && p < LE_SMP_MOD_KEY) {
     const int32_t f = (p - LE_SMP_AUX_LFO) % LE_SMP_AUX_LFO_FIELDS;
     if (f == LE_SMP_AUX_LFO_ON) return (smp_def){0.0f, 0.0f, 1.0f, 1};
@@ -148,6 +152,21 @@ static smp_def param_def(int32_t p) {
     case LE_SMP_ENV_TIME_KEY: return (smp_def){0.0f, -100.0f, 100.0f, 0};
     case LE_SMP_ENV_TIME_ATTACK: return (smp_def){1.0f, 0.0f, 1.0f, 1};
     case LE_SMP_PLAYBACK_MODE: return (smp_def){0.0f, 0.0f, 2.0f, 1};
+    case LE_SMP_OSC_ON: return (smp_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_SMP_OSC_MODE: return (smp_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_SMP_OSC_TYPE: return (smp_def){0.0f, 0.0f, 20.0f, 1};
+    case LE_SMP_OSC_VOLUME: return (smp_def){1.0f, 0.0003162277571f, 1.0f, 0};
+    case LE_SMP_OSC_VOLUME_VEL: return (smp_def){0.0f, 0.0f, 1.0f, 0};
+    case LE_SMP_OSC_FIXED: return (smp_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_SMP_OSC_COARSE: return (smp_def){1.0f, -2.0f, 48.0f, 1};
+    case LE_SMP_OSC_FINE: return (smp_def){0.0f, 0.0f, 1000.0f, 0};
+    case LE_SMP_OSC_FREQ: return (smp_def){100.0f, 10.0f, 1000.0f, 0};
+    case LE_SMP_OSC_FREQ_MUL: return (smp_def){3.0f, 0.0f, 4.0f, 1};
+    case LE_SMP_SHAPER_ON: return (smp_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_SMP_SHAPER_TYPE: return (smp_def){0.0f, 0.0f, 3.0f, 1};
+    case LE_SMP_SHAPER_AMOUNT: return (smp_def){0.0f, 0.0f, 100.0f, 0};
+    case LE_SMP_SHAPER_STRUCTURE: return (smp_def){0.0f, 0.0f, 1.0f, 1};
+    case LE_SMP_AUX_ENV_ON: return (smp_def){0.0f, 0.0f, 1.0f, 1};
     default: return (smp_def){0.0f, 0.0f, 0.0f, 0};
   }
 }
@@ -324,6 +343,8 @@ static int uses_set(const le_sampler* d, const le_smp_set* s) {
 }
 
 static void steal_voice(le_sampler* d, le_smp_voice* v);
+static void osc_aim(const le_sampler* d, le_smp_voice* v, int now);
+static void shaper_aim(const le_sampler* d, le_smp_voice* v, int now);
 
 /* The audio thread's half: a set no voice reads any more goes back to the
  * setter; a committed set is taken once the one before it has gone, and
@@ -595,19 +616,22 @@ enum {
   SRC_VEL,
   SRC_REL_VEL,
   SRC_CTRL, /* pressure, pitch bend, mod wheel, CC 4, CC 74, the note's bend */
-  SOURCES = SRC_CTRL + 6
+  SRC_AUX_ENV = SRC_CTRL + 6,
+  SOURCES
 };
 
 /* Where a source's connections sit. */
 static int32_t src_mod(int32_t s) {
+  if (s == SRC_AUX_ENV) return LE_SMP_MOD_AUX_ENV;
   return s <= SRC_LFO3 ? aux_base(s) + LE_SMP_AUX_LFO_MOD
                        : LE_SMP_MOD_KEY + (s - SRC_KEY) * LE_SMP_MOD_FIELDS;
 }
 
 /* A source whose values run -1..1 (the LFOs, the key, the velocities, the
- * pitch bends); the others run 0..1. */
+ * pitch bends); the others (the auxiliary envelope, the pressure, the mod
+ * wheel, CC 4 and CC 74) run 0..1. */
 static int src_bipolar(int32_t s) {
-  return s != SRC_CTRL + 0 && s != SRC_CTRL + 2 && s != SRC_CTRL + 3 && s != SRC_CTRL + 4;
+  return s != SRC_AUX_ENV && s != SRC_CTRL + 0 && s != SRC_CTRL + 2 && s != SRC_CTRL + 3 && s != SRC_CTRL + 4;
 }
 
 /* A source's value now, per channel; 0 when it has none (an LFO that is
@@ -630,6 +654,10 @@ static int src_value(const le_sampler* d, const le_smp_voice* v, int32_t s, floa
       k = k + k;
       break;
     case SRC_REL_VEL: return 0;
+    case SRC_AUX_ENV:
+      if (!vi(d, LE_SMP_AUX_ENV_ON)) return 0;
+      k = v->aux_env_out;
+      break;
     case SRC_CTRL + 0: k = d->pressure; break;
     case SRC_CTRL + 1: k = d->bend; break;
     case SRC_CTRL + 2: k = d->mod_wheel; break;
@@ -659,7 +687,9 @@ static const mod_rule kModRules[LE_SMP_MOD_TARGETS] = {
     [LE_SMP_TARGET_RELEASE_LOOP] = {0, 1.0f, 0.0f, 1.0f, 1, 0},
     [LE_SMP_TARGET_PITCH] = {0, 24.0f, NO_RANGE, 0, 0},
     [LE_SMP_TARGET_PITCH_SAMPLE] = {0, 24.0f, NO_RANGE, 0, 0},
+    [LE_SMP_TARGET_PITCH_OSC] = {0, 24.0f, NO_RANGE, 0, 0},
     [LE_SMP_TARGET_PITCH_ENV_AMOUNT] = {1, 1.0f, -48.0f, 48.0f, 1, 0},
+    [LE_SMP_TARGET_OSC_VOLUME] = {1, 1.0f, NO_RANGE, 1, 0},
     [LE_SMP_TARGET_SHAPER_AMOUNT] = {1, 1.0f, 0.0f, 100.0f, 1, 0},
     [LE_SMP_TARGET_FILTER_FREQ] = {0, 72.0f, NO_RANGE, 0, 0},
     [LE_SMP_TARGET_FILTER_Q] = {0, 4.85f, 0.3f, 10.0f, 0, 0},
@@ -798,6 +828,33 @@ static void xfade_rate(const le_sampler* d, le_smp_voice* v) {
   }
 }
 
+/* The oscillator's steps through its table (LE_OPERATOR_TABLE samples a
+ * cycle), per channel. Its pitch follows the key, the transpose and the
+ * modulation the sample's pitch takes, all but the connections to the
+ * sample's pitch alone (`m`): `coarse` times the key's frequency, 0, -1
+ * and -2 being 1/2, 1/4 and 1/8, raised by `fine` thousandths of that;
+ * or a fixed frequency, which the modulation moves. The connections to the
+ * oscillator's pitch (`fm`) multiply the step by 2^(v / 24). */
+static void osc_rate(const le_sampler* d, le_smp_voice* v, float tr, float m) {
+  float fm[2];
+  mod_target(d, v, LE_SMP_TARGET_PITCH_OSC, 0.0f, fm);
+  for (int c = 0; c < 2; ++c) fm[c] = le_exp2_linear(fm[c] / 24.0f);
+  const float k = (float)LE_OPERATOR_TABLE / (float)d->sample_rate;
+  if (vi(d, LE_SMP_OSC_FIXED)) {
+    static const float kMul[5] = {0.001f, 0.01f, 0.1f, 1.0f, 10.0f};
+    const float hz = (k * vf(d, LE_SMP_OSC_FREQ)) * kMul[vi(d, LE_SMP_OSC_FREQ_MUL)];
+    const float e = le_exp2_linear(m / 12.0f);
+    for (int c = 0; c < 2; ++c) v->osc_inc[c] = (hz * fm[c]) * e;
+    return;
+  }
+  const float p = (v->glide.key + tr) + m;
+  const float r = le_exp2_cubic((p + -69.0f) / 12.0f);
+  const int32_t coarse = vi(d, LE_SMP_OSC_COARSE);
+  const float c0 = coarse == 0 ? 0.5f : coarse == -1 ? 0.25f : coarse == -2 ? 0.125f : (float)coarse;
+  const float ratio = fmaf(c0, vf(d, LE_SMP_OSC_FINE) * 0.001f, c0);
+  for (int c = 0; c < 2; ++c) v->osc_inc[c] = fm[c] * (ratio * (k * (r * 440.0f)));
+}
+
 static void voice_rate(const le_sampler* d, le_smp_voice* v) {
   const le_smp_zone* z = v->zone;
   const float k = v->glide.key - (float)(int32_t)z->z[LE_SMP_ZONE_ROOT_KEY];
@@ -813,7 +870,9 @@ static void voice_rate(const le_sampler* d, le_smp_voice* v) {
   float m = fmaf(env, env_amount, v->spread + lfo);
   /* the connections' pitch: the sample's and the oscillator's, and the
    * sample's alone */
-  m = m + mod_mono(d, v, LE_SMP_TARGET_PITCH, 0.0f) + mod_mono(d, v, LE_SMP_TARGET_PITCH_SAMPLE, 0.0f);
+  m = m + mod_mono(d, v, LE_SMP_TARGET_PITCH, 0.0f);
+  if (vi(d, LE_SMP_OSC_ON)) osc_rate(d, v, tr, fmaf(d->bend, vf(d, LE_SMP_BEND_RANGE), m));
+  m = m + mod_mono(d, v, LE_SMP_TARGET_PITCH_SAMPLE, 0.0f);
   m = fmaf(d->bend, vf(d, LE_SMP_BEND_RANGE), m);
   const float s = fmaf(z->z[LE_SMP_ZONE_TUNE_SCALE] * 0.01f, a, tr + m);
   const float r = le_exp2_linear(s / 12.0f);
@@ -1016,12 +1075,19 @@ static float sample_at(const le_smp_zone* z, int32_t c, int64_t i) {
 
 /* One channel at the reader's position: the nearest sample, the linear or
  * the 4-point cubic. 16-bit samples are read as integers: the zone's gain
- * carries their scale. */
-static float read_channel(const le_smp_zone* z, int32_t c, int64_t pos, int32_t mode) {
-  const int64_t i = pos >> 32;
+ * carries their scale. The oscillator's frequency modulation moves the
+ * position by `fm` frames, the whole frames and the fraction apart. */
+static float read_channel(const le_smp_zone* z, int32_t c, int64_t pos, int32_t mode, float fm) {
+  int64_t i = pos >> 32;
   const uint32_t frac = (uint32_t)pos;
   float y;
-  const float f = (float)((double)frac * 2.3283063671497593e-10);
+  float f = (float)((double)frac * 2.3283063671497593e-10);
+  if (fm != 0.0f) {
+    const float x = fm + f;
+    const float w = floorf(x);
+    f = x - w;
+    i += (int64_t)w;
+  }
   if (mode == 0) {
     y = sample_at(z, c, i);
   } else {
@@ -1335,7 +1401,18 @@ static void start_voice(le_sampler* d, le_smp_voice* v, const le_smp_zone* z, ui
   v->tick = step;
   const float ms = rate_ms(d);
   const float fglob = env_fglob(d, note);
-  /* the LFO and the event envelopes pass on their first values now */
+  /* the auxiliary envelope, the LFOs and the event envelopes pass on their
+   * first values now */
+  {
+    const le_env_par p = env_par_at(d, LE_SMP_AUX_ENV);
+    env_prepare(&v->aux_env, &p, fglob, vel, (float)step);
+    v->aux_env.curved = 1;
+    if (vi(d, LE_SMP_AUX_ENV_ON)) {
+      le_env_note_on(&v->aux_env, &p, ms, d->clock, d->bpm, d->sample_rate);
+      v->aux_env_out = v->aux_env.y;
+      le_env_curve_tick(&v->aux_env);
+    }
+  }
   lfos_step(d, v, 1);
   {
     const le_env_par p = env_par_at(d, LE_SMP_PITCH_ENV);
@@ -1364,6 +1441,21 @@ static void start_voice(le_sampler* d, le_smp_voice* v, const le_smp_zone* z, ui
     v->amp.early = 1;
     if (!one_shot(d)) le_env_note_on(&v->amp, &p, ms, d->clock, d->bpm, d->sample_rate);
   }
+  if (vi(d, LE_SMP_OSC_ON)) {
+    const le_env_par p = env_par_at(d, LE_SMP_OSC_ENV);
+    env_prepare(&v->osc_env, &p, fglob, vel, 1.0f);
+    v->osc_env.curved = 1;
+    le_env_note_on(&v->osc_env, &p, ms, d->clock, d->bpm, d->sample_rate);
+    /* the velocity's gain: (1 - (1 - vel / 127) scale)^2 */
+    const float g = 1.0f - (1.0f - vel / 127.0f) * vf(d, LE_SMP_OSC_VOLUME_VEL);
+    v->osc_vel = vf(d, LE_SMP_OSC_VOLUME_VEL) == 0.0f ? 1.0f : g * g;
+    /* one unit of frequency modulation: ten cycles of middle C, in the
+     * sample's frames */
+    const float c4 = 1.0f / (le_exp2_cubic((0.0f + 60.0f + -69.0f) / 12.0f) * 440.0f);
+    v->fm_k = fmaxf(0.0f, (c4 * (float)z->rate) * 10.0f);
+    osc_aim(d, v, 1);
+  }
+  if (vi(d, LE_SMP_SHAPER_ON)) shaper_aim(d, v, 1);
   voice_rate(d, v);
   voice_region(d, v);
   if (one_shot(d)) {
@@ -1431,6 +1523,15 @@ static void release_voice(le_sampler* d, le_smp_voice* v) {
     const le_env_par p = env_par_at(d, LE_SMP_PITCH_ENV);
     le_env_note_off(&v->penv, &p, ms);
     v->penv.fresh = v->tick == 1;
+  }
+  if (vi(d, LE_SMP_AUX_ENV_ON) && v->aux_env.state != LE_ENV_OFF) {
+    const le_env_par p = env_par_at(d, LE_SMP_AUX_ENV);
+    le_env_note_off(&v->aux_env, &p, ms);
+    v->aux_env.fresh = v->tick == 1;
+  }
+  if (vi(d, LE_SMP_OSC_ON) && v->osc_env.state != LE_ENV_OFF) {
+    const le_env_par p = env_par_at(d, LE_SMP_OSC_ENV);
+    le_env_note_off(&v->osc_env, &p, ms);
   }
   if (vi(d, LE_SMP_FILTER_ON) && vi(d, LE_SMP_FILTER_ENV_ON) && v->fenv.state != LE_ENV_OFF) {
     const le_env_par p = env_par_at(d, LE_SMP_FILTER_ENV);
@@ -1753,12 +1854,73 @@ void le_sampler_set_tempo(le_sampler* d, float bpm) {
   if (d != NULL && bpm > 0.0f && bpm == bpm) d->bpm = bpm;
 }
 
+/* ---- the oscillator and the shaper ---- */
+
+/* The oscillator's volume per channel: its setting, the velocity's gain and
+ * the connections to it (`vm`). The connections move it in a ramp over each
+ * modulation step; `now` sets it at once. */
+static void osc_aim(const le_sampler* d, le_smp_voice* v, int now) {
+  float t[2];
+  mod_target(d, v, LE_SMP_TARGET_OSC_VOLUME, 1.0f, t);
+  const float n = (float)mod_step(d);
+  for (int c = 0; c < 2; ++c) {
+    if (now) {
+      v->osc_vm[c] = t[c];
+      v->osc_dvm[c] = 0.0f;
+    } else {
+      v->osc_dvm[c] = (t[c] - v->osc_vm[c]) / n;
+    }
+  }
+}
+
+/* One sample of the oscillator's wave on channel c's phase. */
+static float osc_read(const float* t, le_smp_voice* v, int c) {
+  const float p = v->osc_ph[c] + v->osc_inc[c];
+  const int32_t i = (LE_OPERATOR_TABLE - 1) & (int32_t)p;
+  const float f = p - truncf(p);
+  v->osc_ph[c] = f + (float)i;
+  return fmaf(f, t[i + 1] - t[i], t[i]);
+}
+
+/* The shaper's dry, wet and drive levels from its amount A (%), with the
+ * connections to it: 1 - A/100, A/100 and 1 + 4 A/100. They move in a ramp
+ * over each modulation step; `now` sets them at once. */
+static void shaper_aim(const le_sampler* d, le_smp_voice* v, int now) {
+  float a[2];
+  mod_target(d, v, LE_SMP_TARGET_SHAPER_AMOUNT, vf(d, LE_SMP_SHAPER_AMOUNT), a);
+  const float n = (float)mod_step(d);
+  for (int c = 0; c < 2; ++c) {
+    const float u = a[c] * 0.01f;
+    const float t[3] = {1.0f - u, u, u * 4.0f + 1.0f};
+    for (int k = 0; k < 3; ++k) {
+      if (now) {
+        v->sh[k][c] = t[k];
+        v->sh_d[k][c] = 0.0f;
+      } else {
+        v->sh_d[k][c] = (t[k] - v->sh[k][c]) / n;
+      }
+    }
+  }
+}
+
+/* The shaper on channel c's sample: its levels step first, then the dry
+ * signal plus the wet curve read at the driven signal. */
+static float shaper(int32_t type, le_smp_voice* v, int c, float x) {
+  for (int k = 0; k < 3; ++k) v->sh[k][c] = v->sh[k][c] + v->sh_d[k][c];
+  const float y = le_operator_shaper_curve(type + 1, x * v->sh[2][c]);
+  return fmaf(x, v->sh[0][c], y * v->sh[1][c]);
+}
+
 /* ---- rendering ---- */
 
 /* A modulation step: the LFO and the event envelopes move, then the rate,
  * the filter's coefficients and the gains, ramped over the step. */
 static void voice_tick(le_sampler* d, le_smp_voice* v) {
   const float ms = rate_ms(d);
+  if (vi(d, LE_SMP_AUX_ENV_ON) && v->aux_env.state != LE_ENV_OFF) {
+    const le_env_par p = env_par_at(d, LE_SMP_AUX_ENV);
+    v->aux_env_out = le_env_event(&v->aux_env, &p, ms, d->bpm, d->sample_rate);
+  }
   lfos_step(d, v, 0);
   if (vi(d, LE_SMP_PITCH_ENV_ON) && v->penv.state != LE_ENV_OFF) {
     const le_env_par p = env_par_at(d, LE_SMP_PITCH_ENV);
@@ -1776,6 +1938,8 @@ static void voice_tick(le_sampler* d, le_smp_voice* v) {
   const float n = (float)mod_step(d);
   v->dgl = (gl - v->gl) / n;
   v->dgr = (gr - v->gr) / n;
+  if (vi(d, LE_SMP_OSC_ON)) osc_aim(d, v, 0);
+  if (vi(d, LE_SMP_SHAPER_ON)) shaper_aim(d, v, 0);
 }
 
 /* A loop's wrap starts the crossfade over `fade` source frames: the reader
@@ -1850,6 +2014,14 @@ static int32_t render_voice(le_sampler* d, le_smp_voice* v, double* left, double
   const int oneshot = one_shot(d);
   const float ms = rate_ms(d);
   const le_env_par ap = env_par_at(d, LE_SMP_AMP_ENV);
+  const int osc_on = vi(d, LE_SMP_OSC_ON);
+  const int am = vi(d, LE_SMP_OSC_MODE) == 1;
+  const le_env_par op = env_par_at(d, LE_SMP_OSC_ENV);
+  const float* wave = osc_on ? le_operator_wave_table(vi(d, LE_SMP_OSC_TYPE)) : NULL;
+  const float osc_vol = vf(d, LE_SMP_OSC_VOLUME);
+  const int shaper_on = vi(d, LE_SMP_SHAPER_ON);
+  const int32_t shaper_type = vi(d, LE_SMP_SHAPER_TYPE);
+  const int shaper_after = shaper_on && filter_on && vi(d, LE_SMP_SHAPER_STRUCTURE) == 1;
   for (int32_t i = 0; i < frames; ++i) {
     if (--v->tick <= 0) {
       v->tick = mod_step(d);
@@ -1867,21 +2039,56 @@ static int32_t render_voice(le_sampler* d, le_smp_voice* v, double* left, double
       }
       env = v->amp.y;
     }
+    /* the oscillator: the frames its frequency modulation moves the
+     * readers by, or the gains its amplitude modulation sets */
+    float fmk = 0.0f, gzl = v->zl, gzr = v->zr;
+    if (osc_on) {
+      le_env* oe = &v->osc_env;
+      le_env_due(oe, &op, ms, d->bpm, d->sample_rate);
+      const float e = oe->y;
+      if (!am) {
+        const float w = osc_read(wave, v, 0);
+        fmk = ((w * e) * ((osc_vol * v->osc_vel) * v->osc_vm[0])) * v->fm_k;
+      } else {
+        const float wl = osc_read(wave, v, 0), wr = osc_read(wave, v, 1);
+        const float vl = (v->osc_vm[0] * osc_vol) * v->osc_vel;
+        const float vr = (v->osc_vm[1] * osc_vol) * v->osc_vel;
+        gzl = fmaf(vl * -(wl + 1.0f), e, 1.0f) * v->zl;
+        gzr = fmaf(vr * -(wr + 1.0f), e, 1.0f) * v->zr;
+      }
+      v->osc_vm[0] = v->osc_vm[0] + v->osc_dvm[0];
+      v->osc_vm[1] = v->osc_vm[1] + v->osc_dvm[1];
+      if (oe->state != LE_ENV_OFF) le_env_curve_tick(oe);
+      le_env_step(oe);
+    }
     /* the sample */
-    float xl = read_channel(z, 0, v->rd.pos, mode);
-    float xr = stereo ? read_channel(z, 1, v->rd.pos, mode) : xl;
+    float xl = read_channel(z, 0, v->rd.pos, mode, fmk);
+    float xr = stereo ? read_channel(z, 1, v->rd.pos, mode, fmk) : xl;
     if (v->xfade_left > 0) {
-      const float tl = read_channel(z, 0, v->tail.pos, mode);
-      const float tr = stereo ? read_channel(z, 1, v->tail.pos, mode) : tl;
+      const float tl = read_channel(z, 0, v->tail.pos, mode, fmk);
+      const float tr = stereo ? read_channel(z, 1, v->tail.pos, mode, fmk) : tl;
       xl = xl * v->xfade_ga + tl * v->xfade_gb;
       xr = xr * v->xfade_ga + tr * v->xfade_gb;
     }
-    xl = xl * v->zl;
-    xr = xr * v->zr;
+    xl = xl * gzl;
+    xr = xr * gzr;
+    if (shaper_on && !shaper_after) {
+      xl = shaper(shaper_type, v, 0, xl);
+      xr = shaper(shaper_type, v, 1, xr);
+    }
     if (filter_on) {
-      const int same = !stereo && v->zl == v->zr;
+      /* a mono sample both channels hear alike is filtered once */
+      const int same = !stereo && v->zl == v->zr && !osc_on && !shaper_on;
       xl = voice_filter(d, v, 0, xl);
       xr = same ? xl : voice_filter(d, v, 1, xr);
+    }
+    if (shaper_after) {
+      /* the shaper takes the filter's output a sample late */
+      const float fl = xl, fr = xr;
+      xl = shaper(shaper_type, v, 0, v->sh_z[0]);
+      xr = shaper(shaper_type, v, 1, v->sh_z[1]);
+      v->sh_z[0] = fl;
+      v->sh_z[1] = fr;
     }
     xl = xl * env;
     xr = xr * env;

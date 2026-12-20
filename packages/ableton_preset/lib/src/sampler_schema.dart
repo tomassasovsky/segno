@@ -19,6 +19,15 @@ const List<String> samplerAuxLfos = [
   'AuxLfos.1/Slot/Value/SimplerAuxLfo',
 ];
 
+/// Where Sampler's oscillator keeps its settings.
+const samplerOsc = 'Player/SubOsc/Slot/Value/SimplerSubOsc';
+
+/// Where Sampler's shaper keeps its settings.
+const samplerShaper = 'Shaper/Slot/Value/SimplerShaper';
+
+/// Where Sampler's auxiliary envelope keeps its settings.
+const samplerAuxEnvelope = 'AuxEnv/Slot/Value/SimplerAuxEnvelope';
+
 /// The modulation sources whose only settings are their two connections:
 /// the key, the velocity, the release velocity, and the controllers
 /// (pressure, pitch bend, mod wheel, CC 4, CC 74 and the note's own pitch
@@ -80,6 +89,9 @@ const List<String> samplerSlots = [
   samplerLfo,
   samplerPitchEnvelope,
   ...samplerAuxLfos,
+  samplerOsc,
+  samplerShaper,
+  samplerAuxEnvelope,
 ];
 
 /// Where a sample zone names the sample it plays: its place in Live's Core
@@ -205,6 +217,28 @@ final class SamplerSchema extends DeviceSchema {
       // Classic and One-Shot; Slicing (2) does not play yet, so a preset
       // that slices is not read.
       const IndexSpec('Globals/PlaybackMode', 2),
+      // Sampler's oscillator, which modulates the sample's reading (FM) or
+      // its level (AM/RM).
+      const SwitchSpec('Player/SubOsc/IsOn'),
+      const IndexSpec('$samplerOsc/Mode', 2),
+      const IndexSpec('$samplerOsc/Type', 21),
+      const NumberSpec('$samplerOsc/Volume', 0.0003162277571, 1),
+      const NumberSpec('$samplerOsc/VolumeVelScale', 0, 1),
+      const SwitchSpec('$samplerOsc/IsFixedFreq'),
+      const IntegerSpec('$samplerOsc/TuneCoarse', -2, 48),
+      const NumberSpec('$samplerOsc/TuneFine', 0, 1000),
+      const NumberSpec('$samplerOsc/FreqFixed', 10, 1000),
+      const IndexSpec('$samplerOsc/FreqFixedMul', 5),
+      ..._envelope('$samplerOsc/Envelope', level: 0.0003162277571),
+      // Sampler's shaper.
+      const SwitchSpec('Shaper/IsOn'),
+      const IndexSpec('$samplerShaper/Type', 4),
+      const NumberSpec('$samplerShaper/Amount', 0, 100),
+      const SwitchSpec('$samplerShaper/Structure'),
+      // Sampler's auxiliary envelope and its two connections.
+      const SwitchSpec('AuxEnv/IsOn'),
+      ..._envelope(samplerAuxEnvelope, level: 0),
+      ..._connections('$samplerAuxEnvelope/ModDst'),
     ],
   );
 

@@ -207,6 +207,39 @@ void main() {
     expect(table.needsUnplayed(_preset('Operator', stored)), isTrue);
     expect(table.soundOf(_preset('Operator', stored)), isNull);
   });
+
+  test('a Sampler preset that uses a part this build does not play yet does '
+      'not play', () {
+    final table = abletonDevices['MultiSampler']!;
+    bool refused(Map<String, String> changes) => table.needsUnplayed(
+      _preset('MultiSampler', {...deviceStored('MultiSampler'), ...changes}),
+    );
+    const key = 'KeyDst/ModConnections.0';
+    const lfo = 'AuxLfos.0/Slot/Value/SimplerAuxLfo/ModDst/ModConnections.1';
+    final loopLength = '${samplerModTargets.indexOf('loopLength')}';
+    final volume = '${samplerModTargets.indexOf('volume')}';
+    expect(refused(const {}), isFalse);
+    // a connection to an unplayed target, with an amount
+    expect(refused({'$key/Connection': loopLength}), isTrue);
+    expect(
+      refused({'$key/Connection': loopLength, '$key/Amount': '0'}),
+      isFalse,
+    );
+    expect(refused({'$key/Connection': volume}), isFalse);
+    // from an LFO only while it is on
+    expect(
+      refused({'$lfo/Connection': '2', 'AuxLfos.0/IsOn': 'false'}),
+      isFalse,
+    );
+    expect(refused({'$lfo/Connection': '2', 'AuxLfos.0/IsOn': 'true'}), isTrue);
+    // the oscillator's noise waves, while it is on
+    expect(refused({'$samplerOsc/Type': '19'}), isTrue);
+    expect(
+      refused({'$samplerOsc/Type': '20', 'Player/SubOsc/IsOn': 'false'}),
+      isFalse,
+    );
+    expect(refused({'$samplerOsc/Type': '18'}), isFalse);
+  });
 }
 
 /// [schema]'s parameter names.

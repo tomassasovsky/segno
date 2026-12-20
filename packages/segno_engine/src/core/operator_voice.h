@@ -279,6 +279,13 @@ void le_operator_render(le_operator* d, float* left, float* right,
 
 /* Sounding voices (held, released or sustained, not fading), and voices
  * still fading. */
+/* The tables Sampler's oscillator and shaper play: built-in wave `wave`
+ * (0..21) as its full table (LE_OPERATOR_TABLE samples and a guard, peak
+ * normalised), and shaper curve `type` (1 Soft, 2 Hard, 3 Sine, 4 4-Bit)
+ * read at x. The first call builds the tables, once a process. */
+const float* le_operator_wave_table(int32_t wave);
+float le_operator_shaper_curve(int32_t type, float x);
+
 int32_t le_operator_active(const le_operator* d);
 int32_t le_operator_fading(const le_operator* d);
 

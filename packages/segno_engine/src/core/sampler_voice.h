@@ -158,6 +158,20 @@ typedef struct le_smp_voice {
   float f_dg[2], f_dk[2], f_dk2[2], f_dw[2][3];
   int32_t f_key, f_started;
   le_smp_filter flt[2];
+  /* the auxiliary envelope, a modulation source */
+  le_env aux_env;
+  float aux_env_out;
+  /* the oscillator: its envelope, its phase and step per channel, its
+   * volume's modulation (ramped), the velocity's gain, and the frames one
+   * unit of frequency modulation moves the reader by */
+  le_env osc_env;
+  float osc_ph[2], osc_inc[2];
+  float osc_vm[2], osc_dvm[2];
+  float osc_vel, fm_k;
+  /* the shaper: its dry, wet and drive levels per channel and their ramps,
+   * and the filter's last output when the shaper follows the filter */
+  float sh[3][2], sh_d[3][2];
+  float sh_z[2];
   /* the output gains, ramped */
   float gl, gr, dgl, dgr;
   /* render bookkeeping: drawn this block, and the sample it starts at */

@@ -8620,7 +8620,61 @@ enum le_sampler_param {
 
   /// 0 Classic, 1 One-Shot, 2 Slicing (plays as Classic)
   LE_SMP_PLAYBACK_MODE(179),
-  LE_SAMPLER_PARAMS(180);
+
+  /// 0/1
+  LE_SMP_OSC_ON(180),
+
+  /// 0 FM, 1 AM/RM
+  LE_SMP_OSC_MODE(181),
+
+  /// 0..20: Operator's waves in their order
+  LE_SMP_OSC_TYPE(182),
+
+  /// 0.000316..1
+  LE_SMP_OSC_VOLUME(183),
+
+  /// 0..1
+  LE_SMP_OSC_VOLUME_VEL(184),
+
+  /// 0/1: a fixed frequency
+  LE_SMP_OSC_FIXED(185),
+
+  /// -2..48: the ratio; 0, -1 and -2 are 1/2, 1/4 and 1/8
+  LE_SMP_OSC_COARSE(186),
+
+  /// 0..1000: thousandths of the ratio
+  LE_SMP_OSC_FINE(187),
+
+  /// Hz, 10..1000, fixed
+  LE_SMP_OSC_FREQ(188),
+
+  /// 0..4: x0.001, x0.01, x0.1, x1, x10
+  LE_SMP_OSC_FREQ_MUL(189),
+
+  /// LE_SMP_ENV_FIELDS fields, levels 0.000316..1
+  LE_SMP_OSC_ENV(190),
+
+  /// 0/1
+  LE_SMP_SHAPER_ON(204),
+
+  /// 0 Soft, 1 Hard, 2 Sine, 3 4 Bit
+  LE_SMP_SHAPER_TYPE(205),
+
+  /// %, 0..100
+  LE_SMP_SHAPER_AMOUNT(206),
+
+  /// 0: before the filter, 1: after it
+  LE_SMP_SHAPER_STRUCTURE(207),
+
+  /// 0/1
+  LE_SMP_AUX_ENV_ON(208),
+
+  /// LE_SMP_ENV_FIELDS fields, levels 0..1
+  LE_SMP_AUX_ENV(209),
+
+  /// LE_SMP_MOD_FIELDS fields
+  LE_SMP_MOD_AUX_ENV(223),
+  LE_SAMPLER_PARAMS(227);
 
   final int value;
   const le_sampler_param(this.value);
@@ -8700,7 +8754,25 @@ enum le_sampler_param {
     177 => LE_SMP_ENV_TIME_KEY,
     178 => LE_SMP_ENV_TIME_ATTACK,
     179 => LE_SMP_PLAYBACK_MODE,
-    180 => LE_SAMPLER_PARAMS,
+    180 => LE_SMP_OSC_ON,
+    181 => LE_SMP_OSC_MODE,
+    182 => LE_SMP_OSC_TYPE,
+    183 => LE_SMP_OSC_VOLUME,
+    184 => LE_SMP_OSC_VOLUME_VEL,
+    185 => LE_SMP_OSC_FIXED,
+    186 => LE_SMP_OSC_COARSE,
+    187 => LE_SMP_OSC_FINE,
+    188 => LE_SMP_OSC_FREQ,
+    189 => LE_SMP_OSC_FREQ_MUL,
+    190 => LE_SMP_OSC_ENV,
+    204 => LE_SMP_SHAPER_ON,
+    205 => LE_SMP_SHAPER_TYPE,
+    206 => LE_SMP_SHAPER_AMOUNT,
+    207 => LE_SMP_SHAPER_STRUCTURE,
+    208 => LE_SMP_AUX_ENV_ON,
+    209 => LE_SMP_AUX_ENV,
+    223 => LE_SMP_MOD_AUX_ENV,
+    227 => LE_SAMPLER_PARAMS,
     _ => throw ArgumentError('Unknown value for le_sampler_param: $value'),
   };
 }

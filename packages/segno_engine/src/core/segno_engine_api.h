@@ -6417,7 +6417,29 @@ typedef enum le_sampler_param {
   LE_SMP_ENV_TIME_KEY,       /* %, -100..100 */
   LE_SMP_ENV_TIME_ATTACK,    /* 0/1 */
   LE_SMP_PLAYBACK_MODE,      /* 0 Classic, 1 One-Shot, 2 Slicing (plays as Classic) */
-  LE_SAMPLER_PARAMS
+  /* Sampler's oscillator: frequency modulation of the sample's reading, or
+   * amplitude and ring modulation of its level */
+  LE_SMP_OSC_ON,             /* 0/1 */
+  LE_SMP_OSC_MODE,           /* 0 FM, 1 AM/RM */
+  LE_SMP_OSC_TYPE,           /* 0..20: Operator's waves in their order */
+  LE_SMP_OSC_VOLUME,         /* 0.000316..1 */
+  LE_SMP_OSC_VOLUME_VEL,     /* 0..1 */
+  LE_SMP_OSC_FIXED,          /* 0/1: a fixed frequency */
+  LE_SMP_OSC_COARSE,         /* -2..48: the ratio; 0, -1 and -2 are 1/2, 1/4 and 1/8 */
+  LE_SMP_OSC_FINE,           /* 0..1000: thousandths of the ratio */
+  LE_SMP_OSC_FREQ,           /* Hz, 10..1000, fixed */
+  LE_SMP_OSC_FREQ_MUL,       /* 0..4: x0.001, x0.01, x0.1, x1, x10 */
+  LE_SMP_OSC_ENV,            /* LE_SMP_ENV_FIELDS fields, levels 0.000316..1 */
+  /* Sampler's shaper */
+  LE_SMP_SHAPER_ON = LE_SMP_OSC_ENV + LE_SMP_ENV_FIELDS, /* 0/1 */
+  LE_SMP_SHAPER_TYPE,        /* 0 Soft, 1 Hard, 2 Sine, 3 4 Bit */
+  LE_SMP_SHAPER_AMOUNT,      /* %, 0..100 */
+  LE_SMP_SHAPER_STRUCTURE,   /* 0: before the filter, 1: after it */
+  /* Sampler's auxiliary envelope, a modulation source */
+  LE_SMP_AUX_ENV_ON,         /* 0/1 */
+  LE_SMP_AUX_ENV,            /* LE_SMP_ENV_FIELDS fields, levels 0..1 */
+  LE_SMP_MOD_AUX_ENV = LE_SMP_AUX_ENV + LE_SMP_ENV_FIELDS, /* LE_SMP_MOD_FIELDS fields */
+  LE_SAMPLER_PARAMS = LE_SMP_MOD_AUX_ENV + LE_SMP_MOD_FIELDS
 } le_sampler_param;
 
 /* A zone's settings (le_engine_add_instrument_sample), in this order. Keys

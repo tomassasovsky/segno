@@ -28,6 +28,7 @@ final class AbletonDeviceTable {
     this.fixed = const {},
     this.sparse = const {},
     this.unplayed = const {},
+    this.refuses,
     this.tableNames = const [],
     this.absent = const {},
     this.zoneParameters = const [],
@@ -43,6 +44,7 @@ final class AbletonDeviceTable {
     required DeviceSchema schema,
     Pattern? sparse,
     Map<String, String> unplayed = const {},
+    bool Function(AbletonPreset preset)? refuses,
     List<String> tableNames = const [],
     Map<String, double> absent = const {},
     List<ParameterSpec> zoneParameters = const [],
@@ -63,6 +65,7 @@ final class AbletonDeviceTable {
           if (spec.name.contains(sparse)) spec.name,
     },
     unplayed: unplayed,
+    refuses: refuses,
   );
 
   /// The engine device a slot plays.
@@ -112,11 +115,17 @@ final class AbletonDeviceTable {
   /// wrong.
   final Map<String, String> unplayed;
 
+  /// What else a preset may ask for that this build does not play, when no
+  /// one stored text tells it: true for such a preset.
+  final bool Function(AbletonPreset preset)? refuses;
+
   /// Whether [preset] asks for a part of the device this build does not
-  /// play ([unplayed]).
-  bool needsUnplayed(AbletonPreset preset) => unplayed.entries.any(
-    (part) => preset.values[part.key]?.raw == part.value,
-  );
+  /// play ([unplayed], [refuses]).
+  bool needsUnplayed(AbletonPreset preset) =>
+      unplayed.entries.any(
+        (part) => preset.values[part.key]?.raw == part.value,
+      ) ||
+      (refuses?.call(preset) ?? false);
 
   /// [sound]'s values in the engine's order, each kept in its range, or
   /// null when they are not exactly this device's parameters (one missing
@@ -302,8 +311,63 @@ final Map<String, AbletonDeviceTable> abletonDevices = Map.unmodifiable({
         'Globals/PlaybackMode': '2',
         'Globals/LegacyMode': 'true',
       },
+      refuses: _samplerUnplayed,
     ),
 });
+
+/// What a sample player's connections may drive that this build does not
+/// play yet, by the index the connection stores ([samplerModTargets]).
+final Set<int> _samplerUnplayedTargets = {
+  for (final target in const [
+    'sampleSelector',
+    'sampleOffset',
+    'loopStart',
+    'loopLength',
+    'releaseLoop',
+    'filterQ',
+    'time',
+  ])
+    samplerModTargets.indexOf(target),
+};
+
+/// Every connection's target setting in a sample player's preset.
+final List<String> _samplerConnections = [
+  for (final spec in SamplerSchema(samplerDevices.last).parameters)
+    if (spec.name.endsWith('/Connection')) spec.name,
+];
+
+/// The switch that turns each source of a sample player's connections on,
+/// by where its connections sit; the key, the velocities and the
+/// controllers are always on.
+final Map<String, String> _samplerSourceSwitches = {
+  for (final (index, lfo) in samplerAuxLfos.indexed)
+    '$lfo/ModDst': 'AuxLfos.$index/IsOn',
+  '$samplerAuxEnvelope/ModDst': 'AuxEnv/IsOn',
+};
+
+/// Whether [preset] uses a part of the sample player this build does not
+/// play: a connection with an amount, from a source that is on, to one of
+/// [_samplerUnplayedTargets], or the oscillator on one of its noise waves.
+bool _samplerUnplayed(AbletonPreset preset) {
+  String? raw(String name) => preset.values[name]?.raw;
+  double? number(String name) => double.tryParse(raw(name) ?? '');
+  if (raw('Player/SubOsc/IsOn') == 'true' &&
+      (number('$samplerOsc/Type') ?? 0) >= 19) {
+    return true;
+  }
+  for (final name in _samplerConnections) {
+    final target = number(name)?.round();
+    if (!_samplerUnplayedTargets.contains(target)) continue;
+    if (number('${name.substring(0, name.length - 10)}Amount') == 0) continue;
+    final source = _samplerSourceSwitches.entries
+        .where((entry) => name.startsWith('${entry.key}/'))
+        .map((entry) => entry.value)
+        .firstOrNull;
+    if (source != null && raw(source) != 'true') continue;
+    return true;
+  }
+  return false;
+}
 
 /// What a sample player's parts a preset never opened play as: off, with
 /// the settings the device starts them at.
@@ -337,6 +401,10 @@ const Map<String, double> _slotDefaults = {
   'Frequency': 1,
   'Smooth': 0.5,
   'Attack': 0.1,
+  'Volume': 1,
+  'TuneCoarse': 1,
+  'FreqFixed': 100,
+  'FreqFixedMul': 3,
 };
 
 /// The range [spec] gives its parameter.

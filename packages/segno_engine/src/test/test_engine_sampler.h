@@ -6,6 +6,9 @@
 
 #include "sampler_voice.h"
 
+/* the sine: Operator's first wave */
+#define LE_OPR_WAVE_FOR_TEST 0
+
 static le_sampler g_smp;
 
 enum { SMP_FRAMES = 4000 };
@@ -651,6 +654,136 @@ static void test_sampler_connections(void) {
   CHECK(fabsf(g_smp.voices[0].gl - kl) < 1e-6f && fabsf(g_smp.voices[0].gr - kr) < 1e-6f);
 }
 
+/* The linear reading of the fixture at frame i and fraction f. */
+static float smp_linear(int64_t i, float f) {
+  return fmaf(g_smp_f[i], 1.0f - f, g_smp_f[i + 1] * f);
+}
+
+/* The oscillator's wave one step on from the note's start. */
+static float smp_osc_first(const le_smp_voice* v, int c) {
+  const float* t = le_operator_wave_table(LE_OPR_WAVE_FOR_TEST);
+  const float p = v->osc_inc[c];
+  const int32_t i = (int32_t)p;
+  const float f = p - (float)i;
+  return fmaf(f, t[i + 1] - t[i], t[i]);
+}
+
+static void test_sampler_oscillator(void) {
+  printf("test_sampler_oscillator\n");
+  enum { N = 64 };
+  static float l[N], r[N];
+  const float k = 4096.0f / (float)OPR_SR;
+  /* its frequency: the key's at ratio 1, half of it at 0, or fixed */
+  smp_reference(&g_smp, 0, (double)OPR_SR / 2.0, 1);
+  smp_set(&g_smp, LE_SMP_INTERPOLATION, 1.0f);
+  smp_set(&g_smp, LE_SMP_OSC_ON, 1.0f);
+  smp_set(&g_smp, LE_SMP_OSC_TYPE, (float)LE_OPR_WAVE_FOR_TEST);
+  CHECK(le_sampler_note_on(&g_smp, 1, 69, 100, 0) == 0);
+  CHECK(fabsf(g_smp.voices[0].osc_inc[0] - 440.0f * k) < 1e-4f);
+  smp_set(&g_smp, LE_SMP_OSC_COARSE, 0.0f);
+  smp_set(&g_smp, LE_SMP_OSC_FINE, 500.0f);
+  CHECK(le_sampler_note_on(&g_smp, 2, 57, 100, 0) == 0);
+  CHECK(fabsf(smp_voice_of(2)->osc_inc[0] - 165.0f * k) < 1e-3f);
+  smp_set(&g_smp, LE_SMP_OSC_FIXED, 1.0f);
+  smp_set(&g_smp, LE_SMP_OSC_FREQ, 250.0f);
+  smp_set(&g_smp, LE_SMP_OSC_FREQ_MUL, 4.0f);
+  CHECK(le_sampler_note_on(&g_smp, 3, 40, 100, 0) == 0);
+  CHECK(fabsf(smp_voice_of(3)->osc_inc[0] - 2500.0f * k) < 1e-3f);
+  /* FM: the wave times its envelope and volume moves the reader by that
+   * many units of ten middle-C cycles in the sample's frames */
+  smp_reference(&g_smp, 0, (double)OPR_SR / 2.0, 1);
+  smp_set(&g_smp, LE_SMP_INTERPOLATION, 1.0f);
+  smp_set(&g_smp, LE_SMP_OSC_ON, 1.0f);
+  smp_set(&g_smp, LE_SMP_OSC_TYPE, (float)LE_OPR_WAVE_FOR_TEST);
+  smp_set(&g_smp, LE_SMP_OSC_COARSE, 48.0f);
+  smp_set(&g_smp, LE_SMP_OSC_ENV + LE_SMP_ENV_ATTACK_LEVEL, 1.0f);
+  CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+  const le_smp_voice* v = &g_smp.voices[0];
+  const float g = v->gl;
+  CHECK(fabsf(v->fm_k - 10.0f * (float)OPR_SR / 2.0f / 261.62558f) < 0.01f);
+  const float w = smp_osc_first(v, 0);
+  const float e = v->osc_env.y;
+  CHECK(w > 0.1f && e == 1.0f);
+  const float x = ((w * e) * ((1.0f * v->osc_vel) * v->osc_vm[0])) * v->fm_k;
+  const float fl = floorf(x);
+  le_sampler_render(&g_smp, l, r, 1);
+  CHECK(l[0] == smp_linear((int64_t)fl, x - fl) * g);
+  /* AM/RM: the level times 1 - (wave + 1) x envelope x volume */
+  smp_reference(&g_smp, 0, (double)OPR_SR / 2.0, 1);
+  smp_set(&g_smp, LE_SMP_INTERPOLATION, 1.0f);
+  smp_set(&g_smp, LE_SMP_OSC_ON, 1.0f);
+  smp_set(&g_smp, LE_SMP_OSC_MODE, 1.0f);
+  smp_set(&g_smp, LE_SMP_OSC_VOLUME, 0.5f);
+  smp_set(&g_smp, LE_SMP_OSC_TYPE, (float)LE_OPR_WAVE_FOR_TEST);
+  smp_set(&g_smp, LE_SMP_OSC_COARSE, 48.0f);
+  smp_set(&g_smp, LE_SMP_OSC_ENV + LE_SMP_ENV_ATTACK_LEVEL, 1.0f);
+  CHECK(le_sampler_note_on(&g_smp, 2, 60, 100, 0) == 0);
+  v = &g_smp.voices[0];
+  const float wa = smp_osc_first(v, 0);
+  const float ga = fmaf((1.0f * 0.5f) * 1.0f * -(wa + 1.0f), v->osc_env.y, 1.0f) * v->zl;
+  const float g2 = v->gl;
+  le_sampler_render(&g_smp, l, r, 1);
+  CHECK(l[0] == (g_smp_f[0] * ga) * g2);
+}
+
+/* The shaper: before the filter, or after it a sample late; its amount
+ * sets the dry and wet levels and the drive. */
+static void test_sampler_shaper(void) {
+  printf("test_sampler_shaper\n");
+  enum { N = 64 };
+  static float l[N], r[N], lf[N], rf[N];
+  smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+  smp_set(&g_smp, LE_SMP_SHAPER_ON, 1.0f);
+  smp_set(&g_smp, LE_SMP_SHAPER_AMOUNT, 50.0f);
+  CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+  const float g = g_smp.voices[0].gl;
+  le_sampler_render(&g_smp, l, r, 4);
+  for (int32_t i = 0; i < 4; ++i) {
+    const float x = g_smp_f[i];
+    const float y = fmaf(x, 0.5f, le_operator_shaper_curve(1, x * 3.0f) * 0.5f);
+    CHECK(l[i] == y * g);
+  }
+  /* after the filter: the shaper reads the filter's output a sample late */
+  for (int k = 0; k < 2; ++k) {
+    smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+    smp_set(&g_smp, LE_SMP_FILTER_ON, 1.0f);
+    smp_set(&g_smp, LE_SMP_FILTER_FREQ, 3000.0f);
+    smp_set(&g_smp, LE_SMP_SHAPER_ON, (float)k);
+    smp_set(&g_smp, LE_SMP_SHAPER_TYPE, 2.0f);
+    smp_set(&g_smp, LE_SMP_SHAPER_AMOUNT, 100.0f);
+    smp_set(&g_smp, LE_SMP_SHAPER_STRUCTURE, 1.0f);
+    CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+    le_sampler_render(&g_smp, k ? l : lf, k ? r : rf, 8);
+  }
+  CHECK(l[0] == le_operator_shaper_curve(3, 0.0f) * g);
+  for (int32_t i = 0; i < 7; ++i) {
+    CHECK(fabsf(l[i + 1] - le_operator_shaper_curve(3, (lf[i] / g) * 5.0f) * g) < 1e-6f);
+  }
+}
+
+/* The auxiliary envelope as a source: 0..1, from its attack level. */
+static void test_sampler_aux_envelope(void) {
+  printf("test_sampler_aux_envelope\n");
+  smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+  CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+  const float g0 = g_smp.voices[0].gl;
+  smp_set(&g_smp, LE_SMP_AUX_ENV_ON, 1.0f);
+  smp_set(&g_smp, LE_SMP_AUX_ENV + LE_SMP_ENV_ATTACK_TIME, 1000.0f);
+  smp_set(&g_smp, LE_SMP_MOD_AUX_ENV + LE_SMP_MOD_AMOUNT_A, 50.0f);
+  smp_set(&g_smp, LE_SMP_MOD_AUX_ENV + LE_SMP_MOD_TARGET_A, (float)LE_SMP_TARGET_VOLUME);
+  CHECK(le_sampler_note_on(&g_smp, 2, 61, 100, 0) == 0);
+  CHECK(smp_voice_of(2)->aux_env_out == 0.0f);
+  CHECK(fabsf(smp_voice_of(2)->gl - g0 * 0.5f) < 1e-6f);
+  smp_set(&g_smp, LE_SMP_AUX_ENV + LE_SMP_ENV_ATTACK_LEVEL, 1.0f);
+  CHECK(le_sampler_note_on(&g_smp, 3, 62, 100, 0) == 0);
+  CHECK(smp_voice_of(3)->aux_env_out == 1.0f);
+  CHECK(fabsf(smp_voice_of(3)->gl - g0) < 1e-6f);
+  /* off, it passes nothing: the volume stays whole */
+  smp_set(&g_smp, LE_SMP_AUX_ENV_ON, 0.0f);
+  CHECK(le_sampler_note_on(&g_smp, 4, 63, 100, 0) == 0);
+  CHECK(fabsf(smp_voice_of(4)->gl - g0) < 1e-6f);
+}
+
 static void run_sampler_tests(void) {
   test_sampler_handover();
   test_sampler_no_samples();
@@ -665,5 +798,8 @@ static void run_sampler_tests(void) {
   test_sampler_legacy_filter_level();
   test_sampler_crossfade_rate();
   test_sampler_connections();
+  test_sampler_oscillator();
+  test_sampler_shaper();
+  test_sampler_aux_envelope();
   test_engine_sampler_slot_matches_offline();
 }
