@@ -1,3 +1,4 @@
+import 'package:ableton_preset/ableton_preset.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:segno/instruments/view/device_editor_layout.dart';
@@ -6,6 +7,15 @@ import 'package:segno/l10n/gen/app_localizations_en.dart';
 import 'package:segno/l10n/gen/app_localizations_es.dart';
 
 import '../helpers/instruments_rig.dart';
+
+/// A sample player's LFO 2 and LFO 3 and its modulation sources'
+/// connections.
+final Set<String> _modulation = {
+  for (final spec in SamplerSchema(samplerDevices.first).parameters)
+    if (spec.name.startsWith('AuxLfos.') ||
+        samplerModSources.any((source) => spec.name.startsWith('$source/')))
+      spec.name,
+};
 
 /// The devices with an editor, and the settings each keeps as stored and does
 /// not show.
@@ -51,6 +61,9 @@ final Map<String, Set<String>> _devices = {
       // The older filters' type, which sets the filter's level; a preset's
       // own, not a control.
       'Filter/Slot/Value/SimplerFilter/LegacyType',
+      // LFO 2, LFO 3 and the modulation connections, played and not yet
+      // shown.
+      ..._modulation,
     },
   'InstrumentMeld': {
     'MeldVoice_EngineA_Oscillator_UseScale',

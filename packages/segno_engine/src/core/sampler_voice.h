@@ -149,6 +149,10 @@ typedef struct le_smp_voice {
   float fenv_out, penv_out;
   le_smp_oneshot one;
   le_smp_lfo lfo;
+  /* LFO 2 and LFO 3, and the amounts their connections A and B pass on
+   * (the targets that modulate them), per channel, as of the last step */
+  le_smp_lfo aux[2];
+  float aux_amount[2][2][2];
   /* the filter: Clean's coefficients and their ramps, per channel */
   float f_g[2], f_k[2], f_k2[2], f_w[2][3];
   float f_dg[2], f_dk[2], f_dk2[2], f_dw[2][3];
@@ -179,7 +183,8 @@ typedef struct le_sampler {
   uint32_t rng;
   uint64_t serial;
   uint64_t* start_clock;
-  double lfo_free; /* the free-running LFO's phase, cycles */
+  double lfo_free;    /* the free-running LFO's phase, cycles */
+  double aux_free[2]; /* LFO 2's and LFO 3's */
   double clock;    /* samples rendered */
   le_smp_glide gkey; /* the key a Glide starts from: the last note's, gliding */
   le_smp_voice voices[LE_SMP_VOICE_SLOTS];

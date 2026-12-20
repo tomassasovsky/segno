@@ -589,6 +589,68 @@ static void test_sampler_crossfade_rate(void) {
   CHECK(v->xfade_ga == 1.0f);
 }
 
+/* Sampler's modulation connections: LFO 2 on the volume, read as 0..1
+ * and multiplied in; the velocity pulling the volume down with a negative
+ * amount; a second connection of the same source to the same target
+ * dropped; LFO 3 scaling LFO 2's connection; the key added to the pan. */
+static const le_smp_voice* smp_voice_of(uint32_t origin) {
+  for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+    if (g_smp.voices[i].state != 0 && g_smp.voices[i].origin == origin) return &g_smp.voices[i];
+  }
+  return &g_smp.voices[0];
+}
+
+static void test_sampler_connections(void) {
+  printf("test_sampler_connections\n");
+  const int32_t lfo2 = LE_SMP_AUX_LFO, lfo3 = LE_SMP_AUX_LFO + LE_SMP_AUX_LFO_FIELDS;
+  smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+  CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+  const float g0 = g_smp.voices[0].gl;
+  /* a square read at 270 degrees from the note starts at -1: 0 as 0..1 */
+  smp_set(&g_smp, lfo2 + LE_SMP_AUX_LFO_ON, 1.0f);
+  smp_set(&g_smp, lfo2 + LE_SMP_AUX_LFO_TYPE, 1.0f);
+  smp_set(&g_smp, lfo2 + LE_SMP_AUX_LFO_OFFSET, 270.0f);
+  smp_set(&g_smp, lfo2 + LE_SMP_AUX_LFO_RETRIGGER, 1.0f);
+  smp_set(&g_smp, lfo2 + LE_SMP_AUX_LFO_MOD + LE_SMP_MOD_AMOUNT_A, 50.0f);
+  smp_set(&g_smp, lfo2 + LE_SMP_AUX_LFO_MOD + LE_SMP_MOD_TARGET_A, (float)LE_SMP_TARGET_VOLUME);
+  CHECK(le_sampler_note_on(&g_smp, 2, 61, 100, 0) == 0);
+  CHECK(smp_voice_of(2)->aux[0].out[0] == -1.0f);
+  CHECK(fabsf(smp_voice_of(2)->gl - g0 * 0.5f) < 1e-6f);
+  /* LFO 3 at -1 on LFO 2's amount A, fully: LFO 2's connection passes 0 */
+  smp_set(&g_smp, lfo3 + LE_SMP_AUX_LFO_ON, 1.0f);
+  smp_set(&g_smp, lfo3 + LE_SMP_AUX_LFO_TYPE, 1.0f);
+  smp_set(&g_smp, lfo3 + LE_SMP_AUX_LFO_OFFSET, 270.0f);
+  smp_set(&g_smp, lfo3 + LE_SMP_AUX_LFO_RETRIGGER, 1.0f);
+  smp_set(&g_smp, lfo3 + LE_SMP_AUX_LFO_MOD + LE_SMP_MOD_AMOUNT_A, 100.0f);
+  smp_set(&g_smp, lfo3 + LE_SMP_AUX_LFO_MOD + LE_SMP_MOD_TARGET_A,
+          (float)LE_SMP_TARGET_LFO2_AMOUNT_A);
+  CHECK(le_sampler_note_on(&g_smp, 3, 62, 100, 0) == 0);
+  CHECK(smp_voice_of(3)->aux_amount[0][0][0] == 0.0f);
+  CHECK(fabsf(smp_voice_of(3)->gl - g0 * 0.75f) < 1e-6f);
+  /* the velocity, -40 %: the volume times 0.6 + (1 - u) * 0.4, u its 0..1
+   * reading; its connection B to the same target is dropped */
+  smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+  smp_set(&g_smp, LE_SMP_MOD_VEL + LE_SMP_MOD_AMOUNT_A, -40.0f);
+  smp_set(&g_smp, LE_SMP_MOD_VEL + LE_SMP_MOD_TARGET_A, (float)LE_SMP_TARGET_VOLUME);
+  smp_set(&g_smp, LE_SMP_MOD_VEL + LE_SMP_MOD_AMOUNT_B, 100.0f);
+  smp_set(&g_smp, LE_SMP_MOD_VEL + LE_SMP_MOD_TARGET_B, (float)LE_SMP_TARGET_VOLUME);
+  CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+  const float u = ((100.0f - 64.0f) / 127.0f * 2.0f + 1.0f) * 0.5f;
+  CHECK(fabsf(g_smp.voices[0].gl - g0 * (0.6f + (1.0f - u) * 0.4f)) < 1e-6f);
+  /* the key, 50 %, added to the pan as it comes (-1..1): as if Pan were set
+   * to that */
+  smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+  smp_set(&g_smp, LE_SMP_MOD_KEY + LE_SMP_MOD_AMOUNT_A, 50.0f);
+  smp_set(&g_smp, LE_SMP_MOD_KEY + LE_SMP_MOD_TARGET_A, (float)LE_SMP_TARGET_PAN);
+  CHECK(le_sampler_note_on(&g_smp, 1, 40, 100, 0) == 0);
+  const float kl = g_smp.voices[0].gl, kr = g_smp.voices[0].gr;
+  smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+  smp_set(&g_smp, LE_SMP_PAN, (40.0f - 64.0f) / 127.0f * 2.0f * 0.5f);
+  CHECK(le_sampler_note_on(&g_smp, 1, 40, 100, 0) == 0);
+  CHECK(kl != kr);
+  CHECK(fabsf(g_smp.voices[0].gl - kl) < 1e-6f && fabsf(g_smp.voices[0].gr - kr) < 1e-6f);
+}
+
 static void run_sampler_tests(void) {
   test_sampler_handover();
   test_sampler_no_samples();
@@ -602,5 +664,6 @@ static void run_sampler_tests(void) {
   test_sampler_extremes();
   test_sampler_legacy_filter_level();
   test_sampler_crossfade_rate();
+  test_sampler_connections();
   test_engine_sampler_slot_matches_offline();
 }

@@ -4785,6 +4785,38 @@ const int LE_SAMPLER_MARKERS_MAX = 1048576;
 
 const int LE_SAMPLER_ZONES_MAX = 128;
 
+const int LE_SMP_AUX_LFO_ATTACK = 11;
+
+const int LE_SMP_AUX_LFO_BEAT_RATE = 4;
+
+const int LE_SMP_AUX_LFO_FIELDS = 18;
+
+const int LE_SMP_AUX_LFO_MOD = 14;
+
+const int LE_SMP_AUX_LFO_OFFSET = 8;
+
+const int LE_SMP_AUX_LFO_ON = 0;
+
+const int LE_SMP_AUX_LFO_PHASE = 7;
+
+const int LE_SMP_AUX_LFO_RATE = 2;
+
+const int LE_SMP_AUX_LFO_RATE_KEY = 9;
+
+const int LE_SMP_AUX_LFO_RATE_TYPE = 3;
+
+const int LE_SMP_AUX_LFO_RETRIGGER = 12;
+
+const int LE_SMP_AUX_LFO_SMOOTH = 10;
+
+const int LE_SMP_AUX_LFO_SPIN = 6;
+
+const int LE_SMP_AUX_LFO_STEREO_MODE = 5;
+
+const int LE_SMP_AUX_LFO_TYPE = 1;
+
+const int LE_SMP_AUX_LFO_WIDTH = 13;
+
 const int LE_SMP_ENV_ATTACK_LEVEL = 1;
 
 const int LE_SMP_ENV_ATTACK_SLOPE = 2;
@@ -4814,6 +4846,16 @@ const int LE_SMP_ENV_REPEAT_TIME = 12;
 const int LE_SMP_ENV_SUSTAIN_LEVEL = 6;
 
 const int LE_SMP_ENV_TIME_VEL = 13;
+
+const int LE_SMP_MOD_AMOUNT_A = 0;
+
+const int LE_SMP_MOD_AMOUNT_B = 2;
+
+const int LE_SMP_MOD_FIELDS = 4;
+
+const int LE_SMP_MOD_TARGET_A = 1;
+
+const int LE_SMP_MOD_TARGET_B = 3;
 
 const int LE_SYNTH_FAMILIES = 7;
 
@@ -8532,42 +8574,53 @@ enum le_sampler_param {
   /// 0..1
   LE_SMP_LFO_WIDTH(95),
 
+  /// LFO 2 and LFO 3, LE_SMP_AUX_LFO_FIELDS each
+  LE_SMP_AUX_LFO(96),
+
+  /// the connections of the key, the velocity, the release velocity and six
+  /// controllers (pressure, pitch bend, mod wheel, CC 4, CC 74, the note's
+  /// own pitch bend), LE_SMP_MOD_FIELDS each
+  LE_SMP_MOD_KEY(132),
+  LE_SMP_MOD_VEL(136),
+  LE_SMP_MOD_REL_VEL(140),
+  LE_SMP_MOD_CTRL(144),
+
   /// 0..13
-  LE_SMP_VOICES(96),
+  LE_SMP_VOICES(168),
 
   /// 0/1
-  LE_SMP_RETRIGGER(97),
+  LE_SMP_RETRIGGER(169),
 
   /// 0..7: the modulation's step
-  LE_SMP_RESOLUTION(98),
+  LE_SMP_RESOLUTION(170),
 
   /// %, 0..100
-  LE_SMP_SPREAD(99),
+  LE_SMP_SPREAD(171),
 
   /// semitones, -48..48
-  LE_SMP_ZONE_SHIFT(100),
+  LE_SMP_ZONE_SHIFT(172),
 
   /// 0 Off, 1 Glide, 2 Portamento
-  LE_SMP_GLIDE_MODE(101),
+  LE_SMP_GLIDE_MODE(173),
 
   /// ms, 0.1..10000
-  LE_SMP_GLIDE_TIME(102),
+  LE_SMP_GLIDE_TIME(174),
 
   /// semitones, 0..48
-  LE_SMP_BEND_RANGE(103),
+  LE_SMP_BEND_RANGE(175),
 
   /// %, -100..100
-  LE_SMP_ENV_TIME(104),
+  LE_SMP_ENV_TIME(176),
 
   /// %, -100..100
-  LE_SMP_ENV_TIME_KEY(105),
+  LE_SMP_ENV_TIME_KEY(177),
 
   /// 0/1
-  LE_SMP_ENV_TIME_ATTACK(106),
+  LE_SMP_ENV_TIME_ATTACK(178),
 
   /// 0 Classic, 1 One-Shot, 2 Slicing (plays as Classic)
-  LE_SMP_PLAYBACK_MODE(107),
-  LE_SAMPLER_PARAMS(108);
+  LE_SMP_PLAYBACK_MODE(179),
+  LE_SAMPLER_PARAMS(180);
 
   final int value;
   const le_sampler_param(this.value);
@@ -8630,19 +8683,24 @@ enum le_sampler_param {
     93 => LE_SMP_LFO_ATTACK,
     94 => LE_SMP_LFO_RETRIGGER,
     95 => LE_SMP_LFO_WIDTH,
-    96 => LE_SMP_VOICES,
-    97 => LE_SMP_RETRIGGER,
-    98 => LE_SMP_RESOLUTION,
-    99 => LE_SMP_SPREAD,
-    100 => LE_SMP_ZONE_SHIFT,
-    101 => LE_SMP_GLIDE_MODE,
-    102 => LE_SMP_GLIDE_TIME,
-    103 => LE_SMP_BEND_RANGE,
-    104 => LE_SMP_ENV_TIME,
-    105 => LE_SMP_ENV_TIME_KEY,
-    106 => LE_SMP_ENV_TIME_ATTACK,
-    107 => LE_SMP_PLAYBACK_MODE,
-    108 => LE_SAMPLER_PARAMS,
+    96 => LE_SMP_AUX_LFO,
+    132 => LE_SMP_MOD_KEY,
+    136 => LE_SMP_MOD_VEL,
+    140 => LE_SMP_MOD_REL_VEL,
+    144 => LE_SMP_MOD_CTRL,
+    168 => LE_SMP_VOICES,
+    169 => LE_SMP_RETRIGGER,
+    170 => LE_SMP_RESOLUTION,
+    171 => LE_SMP_SPREAD,
+    172 => LE_SMP_ZONE_SHIFT,
+    173 => LE_SMP_GLIDE_MODE,
+    174 => LE_SMP_GLIDE_TIME,
+    175 => LE_SMP_BEND_RANGE,
+    176 => LE_SMP_ENV_TIME,
+    177 => LE_SMP_ENV_TIME_KEY,
+    178 => LE_SMP_ENV_TIME_ATTACK,
+    179 => LE_SMP_PLAYBACK_MODE,
+    180 => LE_SAMPLER_PARAMS,
     _ => throw ArgumentError('Unknown value for le_sampler_param: $value'),
   };
 }
