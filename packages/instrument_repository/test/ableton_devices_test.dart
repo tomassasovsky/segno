@@ -179,6 +179,21 @@ void main() {
       expect(abletonDevices['MultiSampler']!.engine, InstrumentDevice.sampler);
     });
 
+    test("Sampler's older filter types play as Simpler's that sound alike", () {
+      final names = [for (final r in simpler.parameters) r.name];
+      final at = names.indexOf('$samplerFilter/LegacyType');
+      final multi = abletonDevices['MultiSampler']!;
+      final sound = simpler.soundOf(sampler(stored(), [zone()]))!;
+      for (final (option, played) in [(0, 0), (2, 1), (4, 5), (5, 0)]) {
+        final typed = sound.withValue(
+          '$samplerFilter/LegacyType',
+          option.toDouble(),
+        );
+        expect(multi.engineValues(typed)![at], played);
+        expect(simpler.engineValues(typed)![at], option);
+      }
+    });
+
     test("sends a zone's settings in the engine's order and ranges", () {
       final sound = simpler.soundOf(sampler(stored(), [zone(root: 200)]))!;
       final sent = simpler.zoneValues(sound.zones.single)!;

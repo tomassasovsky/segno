@@ -33,6 +33,7 @@ final class AbletonDeviceTable {
     this.absent = const {},
     this.zoneParameters = const [],
     this.playedAs = const {},
+    this.optionsPlayedAs = const {},
     this.zonePlayedAs = const {},
   });
 
@@ -49,9 +50,11 @@ final class AbletonDeviceTable {
     Map<String, double> absent = const {},
     List<ParameterSpec> zoneParameters = const [],
     Map<String, double> playedAs = const {},
+    Map<String, List<int>> optionsPlayedAs = const {},
     Map<String, double> zonePlayedAs = const {},
   }) => AbletonDeviceTable(
     playedAs: playedAs,
+    optionsPlayedAs: optionsPlayedAs,
     zonePlayedAs: zonePlayedAs,
     engine: engine,
     schema: schema,
@@ -106,6 +109,10 @@ final class AbletonDeviceTable {
   /// (Sampler's sample loop, which Simpler drives).
   final Map<String, double> playedAs;
 
+  /// Options the device numbers its own way: for each such parameter, the
+  /// engine's option for each stored one, by its index.
+  final Map<String, List<int>> optionsPlayedAs;
+
   /// Zone settings the device plays at one value whatever the zone stores
   /// (Simpler's zone loops, which its own loop settings replace).
   final Map<String, double> zonePlayedAs;
@@ -143,7 +150,17 @@ final class AbletonDeviceTable {
       }
       if (!value.isFinite) return null;
       held++;
-      values.add(settleIn(range, playedAs[range.name] ?? value));
+      final played = playedAs[range.name] ?? value;
+      final options = optionsPlayedAs[range.name];
+      values.add(
+        settleIn(
+          range,
+          options == null
+              ? played
+              : options[played.round().clamp(0, options.length - 1)]
+                    .toDouble(),
+        ),
+      );
     }
     return held == sound.values.length ? values : null;
   }
@@ -305,6 +322,14 @@ final Map<String, AbletonDeviceTable> abletonDevices = Map.unmodifiable({
               'Player/LoopModulators/LoopOn': 0,
               'Player/LoopModulators/LoopLength': 1,
               'Player/LoopModulators/LoopFade': 0,
+            },
+      // Sampler numbers the older filter types its own way: its options 2,
+      // 3 and 4 are Simpler's 1, 3 and 5, which play 6 dB quieter; its
+      // others are types Simpler does not have, played at full level.
+      optionsPlayedAs: device == 'OriginalSimpler'
+          ? const {}
+          : const {
+              '$samplerFilter/LegacyType': [0, 0, 1, 3, 5, 0, 0],
             },
       // Slicing, and Live's older filters.
       unplayed: const {
