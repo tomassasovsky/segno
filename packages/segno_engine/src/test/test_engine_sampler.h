@@ -603,6 +603,25 @@ static const le_smp_voice* smp_voice_of(uint32_t origin) {
   return &g_smp.voices[0];
 }
 
+/* An LFO's stereo phase sets its right channel when the LFO retriggers; a
+ * free-running LFO runs the same on both channels. */
+static void test_sampler_lfo_stereo_phase(void) {
+  printf("test_sampler_lfo_stereo_phase\n");
+  const int32_t lfo2 = LE_SMP_AUX_LFO;
+  smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+  smp_set(&g_smp, lfo2 + LE_SMP_AUX_LFO_ON, 1.0f);
+  smp_set(&g_smp, lfo2 + LE_SMP_AUX_LFO_TYPE, 1.0f);
+  smp_set(&g_smp, lfo2 + LE_SMP_AUX_LFO_OFFSET, 270.0f);
+  smp_set(&g_smp, lfo2 + LE_SMP_AUX_LFO_PHASE, 180.0f);
+  smp_set(&g_smp, lfo2 + LE_SMP_AUX_LFO_RETRIGGER, 1.0f);
+  CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+  CHECK(smp_voice_of(1)->aux[0].out[0] == -1.0f);
+  CHECK(smp_voice_of(1)->aux[0].out[1] == 1.0f);
+  smp_set(&g_smp, lfo2 + LE_SMP_AUX_LFO_RETRIGGER, 0.0f);
+  CHECK(le_sampler_note_on(&g_smp, 2, 62, 100, 0) == 0);
+  CHECK(smp_voice_of(2)->aux[0].out[0] == smp_voice_of(2)->aux[0].out[1]);
+}
+
 static void test_sampler_connections(void) {
   printf("test_sampler_connections\n");
   const int32_t lfo2 = LE_SMP_AUX_LFO, lfo3 = LE_SMP_AUX_LFO + LE_SMP_AUX_LFO_FIELDS;
@@ -1222,6 +1241,7 @@ static void run_sampler_tests(void) {
   test_sampler_legacy_filter_level();
   test_sampler_crossfade_rate();
   test_sampler_connections();
+  test_sampler_lfo_stereo_phase();
   test_sampler_oscillator();
   test_sampler_shaper();
   test_sampler_aux_envelope();

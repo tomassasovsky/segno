@@ -585,11 +585,14 @@ static void lfo_start(le_sampler* d, int32_t base, le_smp_lfo* l, int32_t key, d
   memset(l, 0, sizeof(*l));
   lfo_smoother(d, base, l);
   const double offset = (double)vf(d, base + LFO_OFFSET) / 360.0;
-  const double phase =
-      vi(d, base + LFO_STEREO_MODE) == 0 ? (double)vf(d, base + LFO_PHASE) / 360.0 : 0.0;
   /* a free-running LFO keeps the phase it would have reached had it run
-   * since the device started, at its unscaled rate */
-  const double origin = vi(d, base + LFO_RETRIGGER) ? 0.0 : free_phase;
+   * since the device started, at its unscaled rate, the same on both
+   * channels: only a retrigger sets the right channel's stereo phase */
+  const int retrigger = vi(d, base + LFO_RETRIGGER);
+  const double phase = retrigger && vi(d, base + LFO_STEREO_MODE) == 0
+                           ? (double)vf(d, base + LFO_PHASE) / 360.0
+                           : 0.0;
+  const double origin = retrigger ? 0.0 : free_phase;
   l->phase[0] = fmod(origin + offset, 1.0) * 512.0;
   l->phase[1] = fmod(origin + offset + phase, 1.0) * 512.0;
   l->held[0] = lcg_bipolar(&d->rng);
