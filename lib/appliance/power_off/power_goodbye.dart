@@ -114,7 +114,12 @@ class PowerGoodbye extends StatelessWidget {
       child: ColoredBox(
         key: const Key('power_goodbye'),
         color: SystemPalette.ground,
-        child: Center(child: content),
+        // Drawn over the app, outside its routes: the Material gives the
+        // faces the theme's text style in place of the app's error style.
+        child: Material(
+          type: MaterialType.transparency,
+          child: AppTextDefaults(child: Center(child: content)),
+        ),
       ),
     );
   }

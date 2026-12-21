@@ -40,6 +40,7 @@ import 'package:segno/appliance/power_off/cubit/power_inputs_cubit.dart';
 import 'package:segno/appliance/power_off/power_goodbye.dart';
 import 'package:segno/appliance/power_off/power_host.dart';
 import 'package:segno/appliance/software_brightness.dart';
+import 'package:segno/appliance/startup/startup_cover.dart';
 import 'package:segno/appliance/wifi_reconnect_hold_host.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
@@ -1485,6 +1486,10 @@ class _AppViewState extends State<_AppView> {
                   children: [
                     dimmed,
                     const OffscreenPassWarmup(),
+                    // The console's startup screen, over the stage until it
+                    // is ready; a desktop build starts straight on it.
+                    if (context.read<ApplianceHost>().isConsole)
+                      const StartupCover(),
                     PowerGoodbye(
                       state: power,
                       stagedUpdate: context.select<UpdateCubit, String?>(

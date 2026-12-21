@@ -9,10 +9,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:operation_guards/operation_guards.dart';
+import 'package:pedal_repository/pedal_repository.dart';
+import 'package:segno/appliance/startup/startup_cover.dart';
 import 'package:segno/audio_setup/cubit/audio_setup_cubit.dart';
 import 'package:segno/audio_setup/view/apply_audio_sheet.dart';
 import 'package:segno/audio_setup/view/console/cable_test_dialog.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/settings/touch_calibration/cubit/touch_calibration_cubit.dart';
 import 'package:segno/settings/touch_calibration/view/touch_calibration_page.dart';
 import 'package:segno/theme/theme.dart';
@@ -20,6 +23,8 @@ import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
 import '../helpers/helpers.dart';
 import '../settings/touch_calibration/fake_touch_calibration_client.dart';
+
+class _MockPedal extends MockCubit<PedalState> implements PedalCubit;
 
 class _MockAudio extends MockCubit<AudioSetupState> implements AudioSetupCubit;
 
@@ -267,6 +272,68 @@ void main() {
       await frames(24);
       states.add(ready.copyWith(measurePhase: MeasurePhase.noReturn));
       await frames(24);
+    }, skip: !rendersScreenshots);
+  });
+
+  group('startup', () {
+    Future<StreamController<PedalState>> pumpStartup(
+      WidgetTester tester,
+    ) async {
+      final pedal = _MockPedal();
+      final audio = _MockAudio();
+      final pedalStates = StreamController<PedalState>();
+      addTearDown(pedalStates.close);
+      whenListen(pedal, pedalStates.stream, initialState: const PedalState());
+      whenListen(
+        audio,
+        const Stream<AudioSetupState>.empty(),
+        initialState: const AudioSetupState(
+          engineStatus: EngineStatus(deviceName: 'Scarlett 18i20'),
+        ),
+      );
+      await pumpScreen(
+        tester,
+        MultiBlocProvider(
+          providers: [
+            BlocProvider<PedalCubit>.value(value: pedal),
+            BlocProvider<AudioSetupCubit>.value(value: audio),
+          ],
+          child: const Stack(
+            fit: StackFit.expand,
+            children: [
+              ColoredBox(color: Color(0xFF16161B)),
+              StartupCover(),
+            ],
+          ),
+        ),
+      );
+      return pedalStates;
+    }
+
+    testWidgets('SysStartup: waiting on the pedals', (tester) async {
+      await pumpStartup(tester);
+      await tester.pump(const Duration(milliseconds: 300));
+      await shot(tester, 'system_startup');
+    }, skip: !rendersScreenshots);
+
+    testWidgets('the pedals answering and the cover fading, frame by frame', (
+      tester,
+    ) async {
+      final pedalStates = await pumpStartup(tester);
+      var frame = 0;
+      Future<void> frames(int count) async {
+        for (var i = 0; i < count; i++) {
+          await tester.pump(const Duration(microseconds: 16667));
+          await shot(
+            tester,
+            'anim/startup/frame_${(frame++).toString().padLeft(4, '0')}',
+          );
+        }
+      }
+
+      await frames(30);
+      pedalStates.add(const PedalState(status: PedalLinkStatus.connected));
+      await frames(45);
     }, skip: !rendersScreenshots);
   });
 }

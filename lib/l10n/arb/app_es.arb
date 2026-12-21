@@ -1761,6 +1761,8 @@
     "powerSavingSession": "Guardando {session}",
     "powerSavingThenOff": "Después se apaga.",
     "powerSavingThenRestart": "Después se reinicia.",
+    "startupInterface": "Interfaz de audio",
+    "startupPedals": "Pedales",
     "powerStepStopPlayback": "Deteniendo la reproducción",
     "powerStepStopPlaybackDone": "Reproducción detenida",
     "powerStepSaveSettings": "Guardando los ajustes",

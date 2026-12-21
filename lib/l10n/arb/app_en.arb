@@ -3298,6 +3298,14 @@
     "@powerSavingThenRestart": {
         "description": "Under the save's steps before a restart."
     },
+    "startupInterface": "Audio interface",
+    "@startupInterface": {
+        "description": "Startup screen: the audio step, when the interface has no name."
+    },
+    "startupPedals": "Pedals",
+    "@startupPedals": {
+        "description": "Startup screen: the step that waits for the pedal board."
+    },
     "powerStepStopPlayback": "Stopping playback",
     "@powerStepStopPlayback": {
         "description": "Saving step while it runs or is still ahead: the transport stops."
