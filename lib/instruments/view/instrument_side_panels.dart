@@ -18,7 +18,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/live_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/fx_destination.dart';
-import 'package:segno/looper/view/audio_routing/input_setup_tab.dart'
+import 'package:segno/looper/view/audio_routing/audio_routing_widgets.dart'
     show routingPlacementLabel;
 import 'package:segno/looper/view/live_value.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';

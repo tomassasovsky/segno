@@ -1,34 +1,57 @@
 import 'package:controller_repository/controller_repository.dart';
+import 'package:segno/common/note_name.dart';
 import 'package:segno/l10n/l10n.dart';
 
-/// How a MIDI control is NAMED, in one place: the mapping row, the editor's
-/// heading and the power button's accessible name all say the same words.
+/// How a MIDI control is named where several sources share one line (an
+/// effect's assignments, an instrument's controls).
 ///
 /// Numbers are the ones a controller's manual prints: a CC, Note or Program
 /// from 0, a channel from 1.
 String midiSourceName(AppLocalizations l10n, MidiSource source) {
-  final control = switch (source.protocol) {
-    MidiProtocol.standard => switch (source.kind) {
-      ControllerSourceKind.midiCc => l10n.midiSourceCc(source.number),
-      ControllerSourceKind.midiNote => l10n.midiSourceNote(source.number),
-      ControllerSourceKind.midiProgram => l10n.midiSourceProgram(source.number),
-      ControllerSourceKind.consoleSwitch ||
-      ControllerSourceKind.consoleExpression => throw StateError(
-        'Console CTRL is not a MIDI source',
-      ),
-    },
-    MidiProtocol.cc14 => l10n.midiSourceCc14(source.number, source.number + 32),
-    MidiProtocol.nrpn => l10n.midiSourceNrpn(source.parameter ?? 0),
-    MidiProtocol.bankProgram => l10n.midiSourceBankProgram(
-      source.bank ?? 0,
-      source.number,
-    ),
-    MidiProtocol.relative => l10n.midiSourceRelative(source.number),
-  };
+  final control = _control(l10n, source);
   final channel = source.channel;
   return channel == null
       ? l10n.midiSourceOnOmni(control)
       : l10n.midiSourceOnChannel(control, channel + 1);
+}
+
+/// The control alone, without its channel.
+String _control(
+  AppLocalizations l10n,
+  MidiSource source,
+) => switch (source.protocol) {
+  MidiProtocol.standard => switch (source.kind) {
+    ControllerSourceKind.midiCc => l10n.midiSourceCc(source.number),
+    ControllerSourceKind.midiNote => l10n.midiSourceNote(source.number),
+    ControllerSourceKind.midiProgram => l10n.midiSourceProgram(source.number),
+    ControllerSourceKind.consoleSwitch ||
+    ControllerSourceKind.consoleExpression => throw StateError(
+      'Console CTRL is not a MIDI source',
+    ),
+  },
+  MidiProtocol.cc14 => l10n.midiSourceCc14(source.number, source.number + 32),
+  MidiProtocol.nrpn => l10n.midiSourceNrpn(source.parameter ?? 0),
+  MidiProtocol.bankProgram => l10n.midiSourceBankProgram(
+    source.bank ?? 0,
+    source.number,
+  ),
+  MidiProtocol.relative => l10n.midiSourceRelative(source.number),
+};
+
+/// How the MIDI page names a control: its rows and its editor say
+/// "CC 21, ch 1" and name a note by its pitch ("Note C1"), as the SetupMidi
+/// board writes them. Lists that join several sources with commas keep
+/// [midiSourceName].
+String midiSourceLabel(AppLocalizations l10n, MidiSource source) {
+  final control =
+      source.protocol == MidiProtocol.standard &&
+          source.kind == ControllerSourceKind.midiNote
+      ? l10n.setupMidiSourceNote(noteName(source.number))
+      : _control(l10n, source);
+  final channel = source.channel;
+  return channel == null
+      ? l10n.setupMidiSourceOnOmni(control)
+      : l10n.setupMidiSourceOnChannel(control, channel + 1);
 }
 
 /// What Learn received: the value out of the largest the format carries, or

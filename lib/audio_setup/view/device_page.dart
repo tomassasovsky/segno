@@ -115,12 +115,31 @@ class _DevicePageState extends State<DevicePage> {
                 ? const _ApplyBar(key: Key('device_apply_row'))
                 : const SizedBox.shrink(),
           ),
-          // Scrolls only on a screen shorter than the console's.
-          body: SingleChildScrollView(child: _Workspace(buffer: _buffer)),
+          // Scrolls only on a screen shorter than the console's. A window
+          // narrower than the console's draws the console's grid scaled
+          // down.
+          body: LayoutBuilder(
+            builder: (context, constraints) =>
+                constraints.maxWidth >= _bodyWidth
+                ? SingleChildScrollView(child: _Workspace(buffer: _buffer))
+                : SingleChildScrollView(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.topCenter,
+                      child: SizedBox(
+                        width: _bodyWidth,
+                        child: _Workspace(buffer: _buffer),
+                      ),
+                    ),
+                  ),
+          ),
         ),
       ),
     );
   }
+
+  /// The body's width on the console: 1920 less the inset.
+  static const double _bodyWidth = 1920 - 2 * 24;
 
   /// Whether the device opened at a buffer other than the one asked for.
   static bool _bufferRefused(AudioSetupState state) =>
@@ -730,7 +749,7 @@ class _SignalBlock extends StatelessWidget {
           key: const Key('io_input_setup'),
           label: l10n.routingTabInputSetup,
           sub: l10n.setupIoInputSetupSub,
-          onTap: () => unawaited(openAudioRouting()),
+          onTap: () => unawaited(openInputSetup()),
         ),
         SetupLinkRow(
           key: const Key('audio_routing_row'),
@@ -743,7 +762,7 @@ class _SignalBlock extends StatelessWidget {
           label: l10n.routingTabOutputSetup,
           sub: l10n.setupIoOutputSetupSub,
           last: true,
-          onTap: () => unawaited(openAudioRouting()),
+          onTap: () => unawaited(openOutputSetup()),
         ),
       ],
     );

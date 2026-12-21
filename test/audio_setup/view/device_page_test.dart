@@ -571,7 +571,14 @@ void main() {
       // The sheet lists what changes: only the buffer was touched.
       expect(find.text(l10n.deviceBufferSize), findsWidgets);
       expect(find.text(l10n.audioApplySamples(256)), findsOneWidget);
-      expect(find.text(l10n.audioApplyLoopRow), findsNothing);
+      // The page's own Longest loop block sits under the sheet.
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('device_confirm_dialog')),
+          matching: find.text(l10n.audioApplyLoopRow),
+        ),
+        findsNothing,
+      );
       expect(focused(const Key('device_confirm_cancel')), isTrue);
       verifyNever(() => repository.applyAudioConfig(any()));
 

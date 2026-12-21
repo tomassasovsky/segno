@@ -332,7 +332,7 @@ class LibraryBackupList extends StatelessWidget {
             ),
             if (free != null)
               AppText(
-                l10n.storageFreeGigabytes(_decimalGigabytes(free)),
+                l10n.storageFreeGigabytes(free / 1000000000),
                 key: const Key('library_backups_free'),
                 style: const TextStyle(
                   color: StagePalette.muted,
@@ -595,7 +595,3 @@ class LibraryBackupNotice extends StatelessWidget {
     ],
   );
 }
-
-/// Bytes as decimal gigabytes, the figure printed on a drive's own label.
-/// Handed to l10n as a number, so the separator is the locale's.
-double _decimalGigabytes(int bytes) => bytes / 1000000000;

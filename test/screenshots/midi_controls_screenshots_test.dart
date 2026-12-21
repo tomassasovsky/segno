@@ -735,10 +735,10 @@ void main() {
     ) async {
       await pump(tester, seeded: true);
       store.refuse = true;
-      await tap(tester, 'midi_control_enabled');
+      await tap(tester, 'midi_listen_off');
       expect(control.state.midiRemotePaused, isTrue);
-      expect(find.byKey(const Key('midi_retry_off')), findsOneWidget);
-      expect(find.byKey(const Key('midi_resume_on')), findsOneWidget);
+      expect(find.byKey(const Key('midi_listen_notice')), findsOneWidget);
+      expect(find.byKey(const Key('midi_storage_notice')), findsOneWidget);
       await shot(tester, 'paused');
     });
     testWidgets('damaged configuration remains recoverable', (tester) async {

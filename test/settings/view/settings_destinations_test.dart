@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/audio_setup/view/device_page.dart';
-import 'package:segno/l10n/l10n.dart';
 import 'package:segno/settings/settings.dart';
 import 'package:segno/wifi/cubit/wifi_cubit.dart';
 
@@ -31,9 +30,6 @@ void main() {
   Finder back() => find.byKey(const Key('setup_leading')).evaluate().isNotEmpty
       ? find.byKey(const Key('setup_leading'))
       : find.byKey(const Key('loop_settings_back'));
-
-  AppLocalizations l10n(WidgetTester tester) =>
-      AppLocalizations.of(tester.element(find.byType(Scaffold).first));
 
   final opens = <String, (Future<void> Function(), Type)>{
     'Device': (openDeviceSettings, DevicePage),
@@ -91,18 +87,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ControllerFirmwarePage), findsNothing);
       expect(find.byType(UpdatesSettingsPage), findsNothing);
-    });
-
-    testWidgets('the crumb names the page under SETTINGS', (tester) async {
-      await pump(tester);
-      unawaited(openDisplaySettings());
-      await tester.pumpAndSettle();
-      final strings = l10n(tester);
-      expect(
-        find.text(strings.settingsCrumb(strings.settingsDisplaysTitle)),
-        findsOneWidget,
-      );
-      expect(find.text(strings.settingsDisplaysTitle), findsOneWidget);
     });
   });
 

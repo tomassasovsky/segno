@@ -107,7 +107,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(DisplaysSettingsPage), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('loop_settings_back')));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(DisplaysSettingsPage),
+          matching: find.byKey(const Key('setup_leading')),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.byType(SetupHomePage), findsOneWidget);
     });

@@ -65,6 +65,15 @@ abstract final class SetupPalette {
   /// A home tile's edge.
   static const Color tileEdge = Color(0xFF222228);
 
+  /// The page under an open sheet: the ground at 62 %.
+  static const Color scrim = Color(0x9E050506);
+
+  /// A sheet's ground.
+  static const Color sheet = Color(0xFF121216);
+
+  /// A sheet's edge.
+  static const Color sheetEdge = Color(0xFF2A2A32);
+
   /// Green: connected, playing, a level.
   static const Color green = Color(0xFF4CDA4A);
 
@@ -103,4 +112,16 @@ abstract final class SetupPalette {
 
   /// The storage bar's system and updates (the off knob's grey).
   static const Color storageSystem = knobOff;
+
+  /// A Setup sheet's drop shadow.
+  static const Color sheetShadow = Color(0xB3000000);
+
+  /// The input meter's good-level band.
+  static const Color meterBand = Color(0x294CDA4A);
+
+  /// The input meter's good-level band edges.
+  static const Color meterBandEdge = Color(0x804CDA4A);
+
+  /// A pedal cap's ground under its label, in the pedal board drawing.
+  static const Color capGround = Color(0xFF0B0B0E);
 }

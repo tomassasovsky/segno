@@ -10,8 +10,6 @@ import 'package:segno/control/view/control_value_readout.dart'
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/view/audio_routing/audio_routing_widgets.dart';
-import 'package:segno/looper/view/audio_routing/input_setup_tab.dart'
-    show routingPlacementLabel;
 import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/looper/view/signal_graph/signal_style.dart';

@@ -317,7 +317,11 @@ class _LeadingButton extends StatelessWidget {
 /// One focus stop on a Setup page: the encoder lands here and Enter or
 /// Space activates it. It draws nothing of its own; the [SetupBlock] around
 /// it shows the focus.
-class SetupFocusable extends StatelessWidget {
+///
+/// A finger on it dims its content to 40 % at once, as an iOS button does,
+/// and the content eases back over [pressRelease] when the finger lifts or
+/// slides away. No ink ripple.
+class SetupFocusable extends StatefulWidget {
   /// Creates a [SetupFocusable].
   const new({
     required this.child,
@@ -339,14 +343,46 @@ class SetupFocusable extends StatelessWidget {
   /// Whether this stop takes focus when its page opens.
   final bool autofocus;
 
+  /// The content's opacity while a finger is on it.
+  static const double pressedOpacity = 0.4;
+
+  /// How long the content takes to come back when the finger lifts.
+  static const Duration pressRelease = Duration(milliseconds: 150);
+
+  @override
+  State<SetupFocusable> createState() => _SetupFocusableState();
+}
+
+class _SetupFocusableState extends State<SetupFocusable>
+    with SingleTickerProviderStateMixin {
+  /// 1 while pressed, easing to 0 after.
+  late final AnimationController _press = AnimationController(
+    vsync: this,
+    duration: SetupFocusable.pressRelease,
+  );
+
+  late final Animation<double> _opacity = _press.drive(
+    Tween<double>(begin: 1, end: SetupFocusable.pressedOpacity),
+  );
+
+  void _down() => _press.value = 1;
+
+  void _up() => _press.animateBack(0, curve: Curves.easeOut);
+
+  @override
+  void dispose() {
+    _press.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final activate = onActivate;
+    final activate = widget.onActivate;
     return Focus(
-      focusNode: focusNode,
+      focusNode: widget.focusNode,
       canRequestFocus: activate != null,
       skipTraversal: activate == null,
-      autofocus: autofocus,
+      autofocus: widget.autofocus,
       onKeyEvent: (_, event) {
         if (activate == null || event is! KeyDownEvent) {
           return KeyEventResult.ignored;
@@ -361,8 +397,11 @@ class SetupFocusable extends StatelessWidget {
       },
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
+        onTapDown: activate == null ? null : (_) => _down(),
+        onTapUp: activate == null ? null : (_) => _up(),
+        onTapCancel: activate == null ? null : _up,
         onTap: activate,
-        child: child,
+        child: FadeTransition(opacity: _opacity, child: widget.child),
       ),
     );
   }
@@ -593,16 +632,21 @@ class SetupOption extends StatelessWidget {
                         picture,
                         const SizedBox(height: 6),
                       ],
-                      Text(
-                        label,
-                        maxLines: 1,
-                        softWrap: false,
-                        overflow: TextOverflow.visible,
-                        style: TextStyle(
-                          fontSize: size,
-                          fontWeight: FontWeight.w700,
-                          color: SetupPalette.ink,
-                          height: 1.2,
+                      // A label longer than the card (a longer language)
+                      // shrinks to fit rather than run past the edge.
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          softWrap: false,
+                          style: TextStyle(
+                            fontSize: size,
+                            fontWeight: FontWeight.w700,
+                            color: SetupPalette.ink,
+                            height: 1.2,
+                          ),
                         ),
                       ),
                       if (sub != null) ...[
@@ -748,6 +792,7 @@ class SetupButton extends StatelessWidget {
     required this.onTap,
     this.primary = false,
     this.focusNode,
+    this.autofocus = false,
     super.key,
   });
 
@@ -763,6 +808,9 @@ class SetupButton extends StatelessWidget {
   /// The white button, for the page's main action.
   final bool primary;
 
+  /// Whether the encoder starts on it when its page or sheet opens.
+  final bool autofocus;
+
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
@@ -771,6 +819,7 @@ class SetupButton extends StatelessWidget {
     excludeSemantics: true,
     child: SetupFocusable(
       focusNode: focusNode,
+      autofocus: autofocus,
       onActivate: onTap,
       child: Opacity(
         opacity: onTap == null ? 0.4 : 1,
@@ -1083,7 +1132,17 @@ class SetupLinkRow extends StatelessWidget {
               ),
               if (value != null) ...[
                 const SizedBox(width: 14),
-                Text(value, style: SetupText.rowValue),
+                // A long value (an instrument's note action) ends in an
+                // ellipsis rather than pushing the label out.
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 360),
+                  child: Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: SetupText.rowValue,
+                  ),
+                ),
               ],
               if (trailing case final trailing?) ...[
                 const SizedBox(width: 14),
@@ -1343,6 +1402,8 @@ class SetupSlider extends StatelessWidget {
     this.high,
     this.step = 0.05,
     this.semanticLabel,
+    this.labelOf,
+    this.onDoubleTap,
     super.key,
   });
 
@@ -1370,16 +1431,39 @@ class SetupSlider extends StatelessWidget {
   /// What a screen reader calls it.
   final String? semanticLabel;
 
+  /// The words for any position; with it a screen reader can step the
+  /// slider up and down and hear the value it would reach.
+  final String Function(double value)? labelOf;
+
+  /// Puts it back where it starts, on a double tap (a pan to the centre, a
+  /// trim to zero); null for a slider with no such place.
+  final VoidCallback? onDoubleTap;
+
   @override
   Widget build(BuildContext context) {
     final onChanged = this.onChanged;
     void set(double to) => onChanged?.call(to.clamp(0, 1));
     final low = this.low;
     final high = this.high;
+    final stepped = onChanged == null ? null : labelOf;
+    void step(double by) {
+      set(value + by);
+      onChangeEnd?.call((value + by).clamp(0, 1));
+    }
+
     return Semantics(
+      container: true,
       slider: true,
       label: semanticLabel,
       value: label,
+      increasedValue: stepped == null
+          ? null
+          : stepped((value + this.step).clamp(0, 1)),
+      decreasedValue: stepped == null
+          ? null
+          : stepped((value - this.step).clamp(0, 1)),
+      onIncrease: stepped == null ? null : () => step(this.step),
+      onDecrease: stepped == null ? null : () => step(-this.step),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1394,29 +1478,31 @@ class SetupSlider extends StatelessWidget {
                       return KeyEventResult.ignored;
                     }
                     if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-                      set(value - step);
-                      onChangeEnd?.call((value - step).clamp(0, 1));
+                      step(-this.step);
                       return KeyEventResult.handled;
                     }
                     if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-                      set(value + step);
-                      onChangeEnd?.call((value + step).clamp(0, 1));
+                      step(this.step);
                       return KeyEventResult.handled;
                     }
                     return KeyEventResult.ignored;
                   },
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final width = constraints.maxWidth;
-                      double at(Offset local) => local.dx / width;
+                  // Measured at the gesture, not in a LayoutBuilder, so a
+                  // block can size itself to the slider's intrinsic height.
+                  child: Builder(
+                    builder: (context) {
+                      double at(Offset local) => local.dx / context.size!.width;
                       return GestureDetector(
                         behavior: HitTestBehavior.opaque,
+                        onDoubleTap: onChanged == null ? null : onDoubleTap,
                         onTapUp: (details) {
                           set(at(details.localPosition));
                           onChangeEnd?.call(
                             at(details.localPosition).clamp(0, 1),
                           );
                         },
+                        onHorizontalDragStart: (details) =>
+                            set(at(details.localPosition)),
                         onHorizontalDragUpdate: (details) =>
                             set(at(details.localPosition)),
                         onHorizontalDragEnd: (_) =>
@@ -1430,16 +1516,19 @@ class SetupSlider extends StatelessWidget {
               const SizedBox(width: 16),
               ConstrainedBox(
                 constraints: const BoxConstraints(minWidth: 70),
-                child: Text(
-                  label,
-                  textAlign: TextAlign.right,
-                  maxLines: 1,
-                  style: const TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w700,
-                    color: SetupPalette.ink,
-                    height: 1.2,
-                    fontFeatures: [FontFeature.tabularFigures()],
+                // The slider's value already says it.
+                child: ExcludeSemantics(
+                  child: Text(
+                    label,
+                    textAlign: TextAlign.right,
+                    maxLines: 1,
+                    style: const TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w700,
+                      color: SetupPalette.ink,
+                      height: 1.2,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
                   ),
                 ),
               ),
@@ -1471,38 +1560,38 @@ class SetupSliderTrack extends StatelessWidget {
   final double value;
 
   @override
-  Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(12),
-    child: SizedBox(
-      height: 56,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final at = constraints.maxWidth * value.clamp(0, 1);
-          return Stack(
-            children: [
-              const Positioned.fill(
-                child: ColoredBox(color: SetupPalette.track),
-              ),
-              Positioned(
-                left: 0,
-                top: 0,
-                bottom: 0,
-                width: at,
-                child: const ColoredBox(color: SetupPalette.trackFill),
-              ),
-              Positioned(
-                left: at - 2,
-                top: 0,
-                bottom: 0,
-                width: 4,
-                child: const ColoredBox(color: SetupPalette.ink),
-              ),
-            ],
-          );
-        },
-      ),
-    ),
+  Widget build(BuildContext context) => SizedBox(
+    height: 56,
+    child: CustomPaint(painter: _SliderTrackPainter(value: value)),
   );
+}
+
+class _SliderTrackPainter extends CustomPainter {
+  const new({required this.value});
+
+  final double value;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final at = size.width * value.clamp(0, 1);
+    canvas
+      ..clipRRect(
+        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(12)),
+      )
+      ..drawRect(Offset.zero & size, Paint()..color = SetupPalette.track)
+      ..drawRect(
+        Rect.fromLTWH(0, 0, at, size.height),
+        Paint()..color = SetupPalette.trackFill,
+      )
+      ..drawRect(
+        Rect.fromLTWH(at - 2, 0, 4, size.height),
+        Paint()..color = SetupPalette.ink,
+      );
+  }
+
+  @override
+  bool shouldRepaint(_SliderTrackPainter oldDelegate) =>
+      oldDelegate.value != value;
 }
 
 /// A Setup switch: 96 by 52, white with a dark knob on the right when on,
@@ -1605,5 +1694,201 @@ class SetupStatus extends StatelessWidget {
         ),
       ),
     ],
+  );
+}
+
+/// Opens a Setup sheet over the page: the page under the band dims, and the
+/// sheet [builder] draws (a [SetupSheet]) fades and grows in over 160 ms and
+/// out over 120 ms, ease-out; with reduced motion it only fades. A tap on
+/// the dimmed page or Escape closes it with null.
+Future<T?> showSetupSheet<T>(
+  BuildContext context, {
+  required WidgetBuilder builder,
+}) => Navigator.of(context).push<T>(
+  PageRouteBuilder<T>(
+    opaque: false,
+    transitionDuration: SetupMorphButton.duration,
+    reverseTransitionDuration: const Duration(milliseconds: 120),
+    pageBuilder: (context, _, _) => _SetupSheetOverlay(builder: builder),
+    transitionsBuilder: (context, animation, _, child) {
+      final eased = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOut,
+        reverseCurve: Curves.easeOut,
+      );
+      return FadeTransition(opacity: eased, child: child);
+    },
+  ),
+);
+
+/// The dimmed page under the band, and the sheet over it, a little below the
+/// middle of the screen as the boards place it.
+class _SetupSheetOverlay extends StatelessWidget {
+  const new({required this.builder});
+
+  final WidgetBuilder builder;
+
+  @override
+  Widget build(BuildContext context) {
+    final animation = ModalRoute.of(context)?.animation;
+    final still = MediaQuery.disableAnimationsOf(context) || animation == null;
+    final sheet = builder(context);
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () =>
+            Navigator.of(context).maybePop(),
+      },
+      child: Stack(
+        children: [
+          Positioned.fill(
+            top: SetupFrame.bandHeight,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => Navigator.of(context).maybePop(),
+              child: const ColoredBox(color: SetupPalette.scrim),
+            ),
+          ),
+          Padding(
+            // The boards centre a sheet at y 556 of 1080, 16 below the
+            // middle.
+            padding: const EdgeInsets.only(top: 32),
+            child: Center(
+              child: still
+                  ? sheet
+                  : ScaleTransition(
+                      scale: Tween<double>(begin: 0.96, end: 1).animate(
+                        CurvedAnimation(
+                          parent: animation,
+                          curve: Curves.easeOut,
+                          reverseCurve: Curves.easeOut,
+                        ),
+                      ),
+                      child: sheet,
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A Setup sheet: [width] wide, radius 24 on the sheet ground with its edge
+/// and shadow, inset 44 by 52; the 44 px title, then [children] and the
+/// [actions] 28 apart. The first action sits at the start and the rest at
+/// the end, as the boards put Cancel and the answer.
+///
+/// It keeps one size while it is open: give it the content of its largest
+/// state.
+class SetupSheet extends StatelessWidget {
+  /// Creates a [SetupSheet].
+  const new({
+    required this.title,
+    required this.actions,
+    this.children = const [],
+    this.width = 1100,
+    super.key,
+  });
+
+  /// The question or the task.
+  final String title;
+
+  /// What sits between the title and the actions.
+  final List<Widget> children;
+
+  /// The buttons, the dismissive one first.
+  final List<Widget> actions;
+
+  /// The sheet's width.
+  final double width;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    type: MaterialType.transparency,
+    child: DefaultTextStyle.merge(
+      style: const TextStyle(
+        fontFamily: SurfaceTheme.displayFont,
+        color: SetupPalette.ink,
+      ),
+      child: Container(
+        width: width,
+        padding: const EdgeInsets.symmetric(horizontal: 52, vertical: 44),
+        decoration: BoxDecoration(
+          color: SetupPalette.sheet,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: SetupPalette.sheetEdge, width: 2),
+          boxShadow: const [
+            BoxShadow(
+              color: SetupPalette.sheetShadow,
+              offset: Offset(0, 30),
+              blurRadius: 80,
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                fontSize: 44,
+                fontWeight: FontWeight.w700,
+                color: SetupPalette.ink,
+                height: 1.1,
+              ),
+            ),
+            // The board's empty sub line under the title.
+            const SizedBox(height: 8),
+            for (final child in children) ...[
+              const SizedBox(height: 28),
+              child,
+            ],
+            const SizedBox(height: 28),
+            Row(
+              children: [
+                for (final (i, action) in actions.indexed) ...[
+                  if (i == 1)
+                    const Spacer()
+                  else if (i > 1)
+                    const SizedBox(width: 14),
+                  action,
+                ],
+              ],
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// A small tag beside a row's controls: 18 px capitals on a dark plate.
+class SetupChip extends StatelessWidget {
+  /// Creates a [SetupChip].
+  const new({required this.label, super.key});
+
+  /// The tag's words.
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+    decoration: BoxDecoration(
+      color: SetupPalette.optionChosen,
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Text(
+      label,
+      maxLines: 1,
+      softWrap: false,
+      style: const TextStyle(
+        fontSize: 18,
+        fontWeight: FontWeight.w800,
+        letterSpacing: 1,
+        color: SetupPalette.ink,
+        height: 1.2,
+      ),
+    ),
   );
 }

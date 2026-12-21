@@ -169,21 +169,28 @@ class _TempoEntrySheetState extends State<_TempoEntrySheet> {
               textKey: const Key('tempo_entry_field'),
               fontSize: _fieldSize,
             ),
-            if (_rejected) ...[
-              SizedBox(height: spacing.sm),
-              AppText(
-                l10n.loopTempoEntryOutOfRange(
-                  min.toStringAsFixed(2),
-                  max.toStringAsFixed(2),
-                ),
-                key: const Key('tempo_entry_error'),
-                style: TextStyle(
-                  color: surface.warning,
-                  fontSize: 24,
-                  height: 1.2,
-                ),
-              ),
-            ],
+            // The line's room is kept while it is empty, so the sheet keeps
+            // one size when a tempo out of range is refused.
+            SizedBox(height: spacing.sm),
+            SizedBox(
+              // One 24 px line.
+              height: 29,
+              child: _rejected
+                  ? AppText(
+                      l10n.loopTempoEntryOutOfRange(
+                        min.toStringAsFixed(2),
+                        max.toStringAsFixed(2),
+                      ),
+                      key: const Key('tempo_entry_error'),
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: surface.warning,
+                        fontSize: 24,
+                        height: 1.2,
+                      ),
+                    )
+                  : null,
+            ),
             SizedBox(height: spacing.lg),
             OnScreenKeyboard(
               layout: OnScreenKeyboardLayout.numeric,

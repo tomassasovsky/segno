@@ -194,8 +194,9 @@ TextStyle _text(
   height: height,
 );
 
-/// The name and what it shows of each view.
-({String name, String sub}) _wordsOf(
+/// The name and what it shows of each view, also the Displays page's
+/// Readout views line.
+({String name, String sub}) readoutViewWords(
   AppLocalizations l10n,
   ReadoutViewChoice view,
 ) => switch (view) {
@@ -280,7 +281,7 @@ class _ViewRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final words = _wordsOf(l10n, view);
+    final words = readoutViewWords(l10n, view);
     final fixed = view == ReadoutViewChoice.selectedTrack;
     return Container(
       // The board's rows are 84 high over their 2-pixel rule.
@@ -489,7 +490,7 @@ class _StartsOnBlock extends StatelessWidget {
                     children: [
                       Expanded(
                         child: AppText(
-                          _wordsOf(l10n, view).name,
+                          readoutViewWords(l10n, view).name,
                           style: _text(24),
                         ),
                       ),
