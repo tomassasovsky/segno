@@ -20,7 +20,7 @@ class FootSpeedActions {
   /// force is accepted and changes nothing. Shared by the Speed surface and
   /// the assigned Speed actions.
   Future<EngineResult> set(SpeedFactor factor) {
-    if (!project().recorded) return Future.value(EngineResult.invalid);
+    if (!project().recorded) return Future.syncValue(EngineResult.invalid);
     return repository.setSpeed(factor);
   }
 }

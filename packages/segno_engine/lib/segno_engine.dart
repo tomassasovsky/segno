@@ -92,6 +92,7 @@ export 'src/instruments.dart'
         InstrumentDevice,
         InstrumentRemap,
         InstrumentRoute,
+        InstrumentSampleZone,
         InstrumentsSnapshot,
         MidiCaptureHandle,
         MidiInputSnapshot,
@@ -104,6 +105,10 @@ export 'src/instruments.dart'
         kMaxRemapNotes,
         kMaxSources,
         kMaxVoiceLimit,
+        kSamplerFramesMax,
+        kSamplerMarkersMax,
+        kSamplerZoneSettings,
+        kSamplerZonesMax,
         kWavetableFrame,
         kWavetableFramesMax;
 export 'src/interface_inputs.dart'
