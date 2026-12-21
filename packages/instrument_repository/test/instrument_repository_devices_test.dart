@@ -510,6 +510,10 @@ void main() {
       await settle(ticks);
       expect(asked, isEmpty);
       expect(engine.simulatedSampleZones(2), hasLength(1));
+      // A slot that plays another device lets its samples go.
+      player.apply(copyOf(driftSound()));
+      await settle(ticks);
+      expect(engine.simulatedSampleZones(2), isEmpty);
     });
 
     test("Sampler plays each zone's own loop, over the whole sample", () async {
