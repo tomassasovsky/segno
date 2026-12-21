@@ -3014,28 +3014,31 @@ void main() {
         },
       );
 
-      test('an unbound Stop is INERT in FX mode, tap and hold alike (pen '
-          '10/03, #1229)', () async {
+      test('Stop keeps its job in FX mode: it stops the loops and changes '
+          'no chain (FxPedals)', () async {
         trackChains[1] = [BuiltInEffect(type: TrackEffectType.drive)];
+        setEngine(
+          _tracksWith(const [
+            Track(state: TrackState.playing, lengthFrames: 48000),
+          ]),
+        );
 
         await stomp(PedalButton.stop);
-        await hold(PedalButton.stop);
 
-        verifyNever(
-          () => looper.setTrackChainEnabled(
-            channel: any(named: 'channel'),
-            enabled: any(named: 'enabled'),
-          ),
-        );
+        verify(() => looper.stopTrack()).called(1);
         expect(chainEnabled, isEmpty);
-        expect(transport.lastFrame?.isLit(PedalButton.stop), isFalse);
+        expect(cubit.state.mode, InteractionMode.fx);
       });
 
-      test('stop() in FX mode changes no chain (#1229)', () async {
-        trackChains[1] = [BuiltInEffect(type: TrackEffectType.drive)];
+      test('stop() in FX mode stops the loops too', () async {
+        setEngine(
+          _tracksWith(const [
+            Track(state: TrackState.playing, lengthFrames: 48000),
+          ]),
+        );
         cubit.stop();
         await pumpEventQueue();
-        expect(chainEnabled, isEmpty);
+        verify(() => looper.stopTrack()).called(1);
       });
 
       test('Track FX off and Track FX on run from any assigned control, '
@@ -3103,28 +3106,20 @@ void main() {
         expect(cubit.state.mode, InteractionMode.fx); // no home-and-reset
       });
 
-      test('Rec/Play is INERT (reserved, A4)', () async {
-        setEngine(
-          _tracksWith(const [
-            Track(state: TrackState.stopped, lengthFrames: 48000),
-          ]),
-        );
+      test('Rec/Play keeps its job in FX mode: it records the selected '
+          'track (FxPedals)', () async {
         await stomp(PedalButton.recPlay);
-        verifyNever(() => looper.record(channel: any(named: 'channel')));
-        verifyNever(() => looper.record());
-        verifyNever(() => looper.play(channel: any(named: 'channel')));
-        verifyNever(() => looper.play());
+        verify(() => looper.record()).called(1);
+        expect(cubit.state.mode, InteractionMode.fx);
       });
 
       test(
-        'Undo is INERT until the #219 contract — tap AND long-press',
+        'Undo keeps its job in FX mode: a tap undoes, a hold redoes',
         () async {
           await stomp(PedalButton.undo);
-          await hold(PedalButton.undo); // past the redo threshold too
-          verifyNever(() => looper.undo(channel: any(named: 'channel')));
-          verifyNever(() => looper.undo());
-          verifyNever(() => looper.redo(channel: any(named: 'channel')));
-          verifyNever(() => looper.redo());
+          verify(() => looper.undo()).called(1);
+          await hold(PedalButton.undo);
+          verify(() => looper.redo()).called(1);
         },
       );
 

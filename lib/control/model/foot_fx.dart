@@ -33,7 +33,11 @@ enum FootFxRole {
   /// Back to the mode FX was entered from.
   exit,
 
-  /// Does nothing in FX mode: an unbound Rec/Play, Stop, Undo or Clear.
+  /// Rec/Play, Stop or Undo: does its own looper job, as in Record
+  /// (`FxPedals`: they keep their jobs in FX mode).
+  looper,
+
+  /// Does nothing in FX mode: an unbound Clear.
   inert,
 }
 
@@ -186,6 +190,9 @@ FootFxPedal _project(
       lit: reading?.lit ?? false,
       stale: reading?.stale ?? decoded == null,
     );
+  }
+  if (PedalBindingKey.keepsItsJob.contains(button)) {
+    return FootFxPedal(button: button, role: FootFxRole.looper);
   }
   if (!PedalBindingKey.trackButtons.contains(button)) {
     return FootFxPedal(

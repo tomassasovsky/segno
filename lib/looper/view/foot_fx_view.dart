@@ -115,7 +115,7 @@ class _FootFxPedal extends StatelessWidget {
       case FootFxRole.bank:
         title = l10n.footFadeBank(bank == 0 ? 'A' : 'B');
         detail = l10n.footReverseSwitchBank;
-      case FootFxRole.inert:
+      case FootFxRole.looper || FootFxRole.inert:
         title = switch (button) {
           PedalButton.recPlay => l10n.actionRecordPlay,
           PedalButton.stop => l10n.actionStop,
@@ -195,7 +195,10 @@ class _FootFxPedal extends StatelessWidget {
       onReleased: control.footFxReleased,
       onCancelled: control.footFxCancelled,
       onActivate: () => control.activateFootFxPedal(button),
-      onHold: (binding?.hasHold ?? false) || button == PedalButton.bank
+      onHold:
+          (binding?.hasHold ?? false) ||
+              button == PedalButton.bank ||
+              button == PedalButton.undo
           ? () => control.activateFootFxPedal(button, hold: true)
           : null,
     );

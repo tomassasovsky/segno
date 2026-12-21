@@ -2124,12 +2124,8 @@ class ControlCubit({
   // Rec/Play
   // ---------------------------------------------------------------------------
 
-  /// The Rec/Play action under the current mode.
-  ///
-  /// INERT in FX mode (A4): the "act on the focused track" reading was
-  /// rejected — focus has no on-pedal indicator, so an invisible target would
-  /// be mis-stomped. The switch is reserved for a later part rather than given
-  /// a guessable meaning.
+  /// The Rec/Play action under the current mode. FX mode keeps Record's
+  /// (FxPedals: Rec/Play, Stop, Undo and Mode keep their jobs).
   void recPlay() {
     if (_takeLocked()) return;
     switch (state.mode) {
@@ -2145,14 +2141,15 @@ class ControlCubit({
       case InteractionMode.multiply:
       case InteractionMode.divide:
       case InteractionMode.sessions:
+      // FX keeps Rec/Play's job too (FxPedals: "Rec/Play, Stop, Undo and
+      // Mode keep their jobs in FX mode").
+      case InteractionMode.fx:
         _recAdvance(state.cursor);
       case InteractionMode.mute:
         _muteRecPlay();
-      case InteractionMode.fx:
       case InteractionMode.custom:
-        // Inert. In FX the switch is reserved (A4); in custom it runs
-        // whatever the setup assigned, dispatched at the press rather than
-        // here, so this path must not also act.
+        // Inert: custom runs whatever the setup assigned, dispatched at the
+        // press rather than here, so this path must not also act.
         break;
     }
   }
@@ -2364,12 +2361,11 @@ class ControlCubit({
       case InteractionMode.multiply:
       case InteractionMode.divide:
       case InteractionMode.sessions:
-        parkAll();
+      // FX keeps Stop's job (FxPedals).
       case InteractionMode.fx:
+        parkAll();
       case InteractionMode.custom:
-        // Inert here: an FX-mode Stop does only what it is bound to (pen
-        // 10/03; the former panic is the Track FX off command, #1229), and
-        // a Custom switch runs its assignment at the press.
+        // Inert here: a Custom switch runs its assignment at the press.
         break;
     }
   }
@@ -2928,6 +2924,25 @@ class ControlCubit({
       }
       return;
     }
+    // Rec/Play, Stop and Undo keep their jobs (FxPedals); Undo's Hold is
+    // Redo, as on the pedal.
+    switch (button) {
+      case PedalButton.recPlay:
+        if (!hold) recPlay();
+        return;
+      case PedalButton.stop:
+        if (!hold) stop();
+        return;
+      case PedalButton.undo:
+        if (hold) {
+          _looper.redo(channel: state.cursor);
+        } else {
+          undo(state.cursor);
+        }
+        return;
+      case _:
+        break;
+    }
     final binding = state.bindings.lookup(button, bank: state.activeBank);
     if (binding == null) {
       if (!hold && PedalBindingKey.trackButtons.contains(button)) {
@@ -3475,26 +3490,22 @@ class ControlCubit({
     }
     switch (button) {
       case PedalButton.undo:
-        // INERT in FX mode until the #219 toggle-undo contract exists: an
-        // undo that silently means "the last overdub" while the foot is in a
-        // chain-editing mode is the surprise this matrix exists to prevent.
-        if (!fx) _armUndo();
+        // Undo keeps its job in FX mode too (FxPedals).
+        _armUndo();
       case PedalButton.recPlay:
-        if (state.mode == InteractionMode.record && !_takeLocked()) {
+        // FX keeps Record's Rec/Play (FxPedals).
+        if ((state.mode == InteractionMode.record || fx) && !_takeLocked()) {
           _recAdvance(state.cursor);
         } else if (state.mode == InteractionMode.mute && !_takeLocked()) {
           _muteRecPlay();
         }
         _armRecordHold();
       case PedalButton.stop:
-        // INERT in FX mode when unbound, as pen 10/03 draws it (#1229); the
-        // other modes act on the press, as they always have.
-        if (!fx) {
-          if (state.mode == InteractionMode.record) {
-            _recStop(state.cursor);
-          } else {
-            _parkAllAccepted();
-          }
+        // Acts on the press in every mode, FX included (FxPedals).
+        if (state.mode == InteractionMode.record) {
+          _recStop(state.cursor);
+        } else {
+          _parkAllAccepted();
         }
       case PedalButton.mode:
         _armMode();
@@ -4309,7 +4320,6 @@ class ControlCubit({
   /// selected channel when the threshold fires.
   void _armRecordHold() {
     if (state.pedalSetupUnavailable ||
-        state.mode == InteractionMode.fx ||
         state.pedalSetup.recordHold == RecordHold.none) {
       return;
     }

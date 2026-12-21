@@ -247,7 +247,7 @@ void main() {
   });
 
   testWidgets('a bound Clear acts; Rec/Play, Stop and Undo keep their jobs '
-      'and admit no FX contact', (tester) async {
+      'and take their press', (tester) async {
     given(
       ControlState(
         mode: InteractionMode.fx,
@@ -265,14 +265,15 @@ void main() {
     await tester.pump();
     verify(() => control.footFxPressed(PedalButton.clear, any())).called(1);
     for (final (button, word) in [
+      (PedalButton.recPlay, null),
       (PedalButton.stop, null),
       (PedalButton.undo, 'Undo'),
     ]) {
       if (word != null) expect(within(button, word), findsOneWidget);
-      expect(pedalSemantics(tester, button).properties.enabled, isFalse);
-      await tester.tap(pedal(button), warnIfMissed: false);
+      expect(pedalSemantics(tester, button).properties.enabled, isTrue);
+      await tester.tap(pedal(button));
       await tester.pump();
-      verifyNever(() => control.footFxPressed(button, any()));
+      verify(() => control.footFxPressed(button, any())).called(1);
     }
   });
 
@@ -404,8 +405,14 @@ void main() {
     );
     expect(pedals[PedalButton.clear].role, FootFxRole.binding);
     expect(pedals[PedalButton.clear].lit, isTrue);
-    expect(pedals[PedalButton.stop].role, FootFxRole.inert);
-    expect(pedals[PedalButton.stop].available, isFalse);
+    for (final button in [
+      PedalButton.recPlay,
+      PedalButton.stop,
+      PedalButton.undo,
+    ]) {
+      expect(pedals[button].role, FootFxRole.looper);
+      expect(pedals[button].available, isTrue);
+    }
     expect(pedals[PedalButton.mode].role, FootFxRole.exit);
     // A track the engine does not expose has nothing behind its switch.
     expect(pedals[PedalButton.track1].available, isFalse);
