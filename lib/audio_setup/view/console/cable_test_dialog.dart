@@ -98,30 +98,26 @@ class CableTestDialog extends StatelessWidget {
             onPressed: cubit.cancelMeasure,
           ),
           const Spacer(),
-          // Start test, Measuring… and Retry are one button that turns
-          // into the next.
-          SystemButtonSwap(
-            child: running
-                ? SystemButton(
-                    key: const Key('cable_test_measuring'),
-                    label: l10n.measuringEllipsis,
-                    primary: true,
-                    onPressed: null,
-                  )
-                : SystemButton(
-                    key: Key(
-                      state.measurePhase == MeasurePhase.noReturn
-                          ? 'cable_test_retry'
-                          : 'cable_test_start',
-                    ),
-                    label: state.measurePhase == MeasurePhase.noReturn
-                        ? l10n.audioCableRetry
-                        : l10n.audioCableStart,
-                    primary: true,
-                    onPressed: () => cubit.startCableTest(
-                      state.measureOutput,
-                      state.measureInput,
-                    ),
+          // Start test, Measuring… and Retry are one button that changes.
+          SystemMorphButton(
+            key: const Key('cable_test_primary'),
+            labelKey: Key(
+              running
+                  ? 'cable_test_measuring'
+                  : state.measurePhase == MeasurePhase.noReturn
+                  ? 'cable_test_retry'
+                  : 'cable_test_start',
+            ),
+            label: running
+                ? l10n.measuringEllipsis
+                : state.measurePhase == MeasurePhase.noReturn
+                ? l10n.audioCableRetry
+                : l10n.audioCableStart,
+            onPressed: running
+                ? null
+                : () => cubit.startCableTest(
+                    state.measureOutput,
+                    state.measureInput,
                   ),
           ),
         ],

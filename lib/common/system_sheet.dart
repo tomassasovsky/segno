@@ -302,37 +302,121 @@ class SystemButton extends StatelessWidget {
   }
 }
 
-/// A [SystemButton] that turns into the next one when [child]'s key
-/// changes: the old fades out as the new fades in, and the width eases
-/// between them, in 160 ms. With reduced motion it only fades.
-class SystemButtonSwap extends StatelessWidget {
-  /// Creates a [SystemButtonSwap].
-  const new({required this.child, super.key});
+/// A primary [SystemButton] that changes in place: one button whose
+/// [label] and enabled state change (Start test, Measuring…, Retry).
+///
+/// Its fill and text colour ease, and its width eases from the old label's
+/// to the new one's with its right edge fixed, in 160 ms ease-out. The old
+/// label fades out over the first half and the new one fades in over the
+/// second, sliding 4 px up into place, both centred, so the two never draw
+/// over each other. With reduced motion the labels cross-fade and the width
+/// changes at once.
+class SystemMorphButton extends StatelessWidget {
+  /// Creates a [SystemMorphButton].
+  const new({
+    required this.label,
+    required this.onPressed,
+    this.labelKey,
+    super.key,
+  });
 
-  /// The button; give each state its own key.
-  final Widget child;
+  /// The caption, and the announced label.
+  final String label;
+
+  /// Tap action; null dims the button and disables it.
+  final VoidCallback? onPressed;
+
+  /// A key for the current label, so a test can tell the states apart.
+  final Key? labelKey;
+
+  /// The dim fill: the ink at the disabled buttons' 45 % over a sheet.
+  static final Color dimFill = Color.lerp(
+    SystemPalette.sheet,
+    StagePalette.ink,
+    0.45,
+  )!;
 
   @override
   Widget build(BuildContext context) {
     final reduced = MediaQuery.disableAnimationsOf(context);
-    final swap = AnimatedSwitcher(
-      duration: kSystemSheetOpen,
-      switchInCurve: Curves.easeOut,
-      switchOutCurve: Curves.easeOut,
-      layoutBuilder: (current, previous) => Stack(
-        alignment: Alignment.centerRight,
-        children: [...previous, ?current],
+    final enabled = onPressed != null;
+    final style = DefaultTextStyle.of(context).style.merge(
+      TextStyle(
+        color: enabled ? SystemPalette.ground : SystemPalette.sheet,
+        fontSize: 24,
+        height: 1.2,
+        fontWeight: FontWeight.w800,
       ),
-      child: child,
     );
-    // AnimatedSize with no duration throws in layout; reduced motion keeps
-    // the fade and jumps the width.
-    if (reduced) return swap;
-    return AnimatedSize(
+    final painter = TextPainter(
+      text: TextSpan(text: label, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final width = painter.width.ceilToDouble();
+    painter.dispose();
+
+    final labels = AnimatedSwitcher(
       duration: kSystemSheetOpen,
-      curve: Curves.easeOut,
-      alignment: Alignment.centerRight,
-      child: swap,
+      switchInCurve: reduced
+          ? Curves.linear
+          : const Interval(0.5, 1, curve: Curves.easeOut),
+      switchOutCurve: reduced
+          ? Curves.linear
+          : const Interval(0.5, 1, curve: Curves.easeOut),
+      // Every label at its own width, centred on the easing box.
+      layoutBuilder: (current, previous) => Stack(
+        alignment: Alignment.center,
+        children: [
+          for (final child in [...previous, ?current])
+            OverflowBox(maxWidth: double.infinity, child: child),
+        ],
+      ),
+      transitionBuilder: (child, animation) => FadeTransition(
+        opacity: animation,
+        child: reduced
+            ? child
+            : AnimatedBuilder(
+                animation: animation,
+                child: child,
+                builder: (context, child) => Transform.translate(
+                  offset: Offset(0, 4 * (1 - animation.value)),
+                  child: child,
+                ),
+              ),
+      ),
+      child: AppText(label, key: labelKey ?? ValueKey(label), maxLines: 1),
+    );
+    return FocusableTapTarget(
+      onTap: onPressed,
+      semanticLabel: label,
+      borderRadius: 14,
+      child: AnimatedContainer(
+        duration: kSystemSheetOpen,
+        curve: Curves.easeOut,
+        height: 64,
+        padding: const EdgeInsets.symmetric(horizontal: 28),
+        decoration: BoxDecoration(
+          color: enabled ? StagePalette.ink : dimFill,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: AnimatedDefaultTextStyle(
+          duration: kSystemSheetOpen,
+          curve: Curves.easeOut,
+          // On the ambient style, which carries the font: this widget
+          // replaces it rather than merging onto it.
+          style: style,
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(end: width),
+            duration: reduced ? Duration.zero : kSystemSheetOpen,
+            curve: Curves.easeOut,
+            builder: (context, value, child) =>
+                SizedBox(width: value, child: child),
+            child: labels,
+          ),
+        ),
+      ),
     );
   }
 }

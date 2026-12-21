@@ -833,7 +833,7 @@ void main() {
           Key('cable_test_input_3'),
           Key('cable_test_input_4'),
           Key('cable_test_cancel'),
-          Key('cable_test_start'),
+          Key('cable_test_primary'),
         ]) {
           FocusManager.instance.primaryFocus!.nextFocus();
           await tester.pump();
