@@ -626,16 +626,21 @@ class SetupOption extends StatelessWidget {
                         picture,
                         const SizedBox(height: 6),
                       ],
-                      Text(
-                        label,
-                        maxLines: 1,
-                        softWrap: false,
-                        overflow: TextOverflow.visible,
-                        style: TextStyle(
-                          fontSize: size,
-                          fontWeight: FontWeight.w700,
-                          color: SetupPalette.ink,
-                          height: 1.2,
+                      // A label longer than the card (a longer language)
+                      // shrinks to fit rather than run past the edge.
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          softWrap: false,
+                          style: TextStyle(
+                            fontSize: size,
+                            fontWeight: FontWeight.w700,
+                            color: SetupPalette.ink,
+                            height: 1.2,
+                          ),
                         ),
                       ),
                       if (sub != null) ...[

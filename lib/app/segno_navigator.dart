@@ -165,24 +165,13 @@ Future<void> openMidiControls() => _pushOnce(
       (_) => const MidiControlsPage(),
 );
 
-/// The Loop settings tab the player last had open, where the next visit
-/// opens when no tab is asked for. Kept for the run, not saved.
-LoopSettingsTab _loopSettingsTab = LoopSettingsTab.mode;
-
-/// Pushes the Loop settings route (four tabs, #1659) onto the root
-/// navigator, opened on [initial] or else the tab last open; guarded against
-/// stacking duplicates like [openSegnoSettings].
-Future<void> openLoopSettings({
-  LoopSettingsTab? initial,
-  VoidCallback? onStage,
-}) => _pushOnce(segnoLoopSettingsRouteName, () {
-  final tab = _loopSettingsTab = initial ?? _loopSettingsTab;
-  return (_) => LoopSettingsPage(
-    initial: tab,
-    onTab: (tab) => _loopSettingsTab = tab,
-    onStage: onStage,
-  );
-});
+/// Pushes Setup > Loop onto the root navigator with the encoder on
+/// [initial]; guarded against stacking duplicates like [openSegnoSettings].
+Future<void> openLoopSettings({LoopSettingsTab? initial}) => _pushOnce(
+  segnoLoopSettingsRouteName,
+  () =>
+      (_) => LoopSettingsPage(initial: initial ?? LoopSettingsTab.mode),
+);
 
 /// Pushes the Device settings page: the audio interface, its rate, buffer and
 /// latency, and what recording keeps in memory.
@@ -271,13 +260,9 @@ Future<void> showUpdateSettings() async {
 ///
 /// The guard is module-level and only released when a route pops, so a
 /// widget test that leaves a route open wedges it for every later test in the
-/// file: the open call then returns early and the page never appears. The
-/// remembered Loop settings tab goes back to Loop mode for the same reason.
+/// file: the open call then returns early and the page never appears.
 @visibleForTesting
-void resetSegnoNavigatorForTest() {
-  _openRoutes.clear();
-  _loopSettingsTab = LoopSettingsTab.mode;
-}
+void resetSegnoNavigatorForTest() => _openRoutes.clear();
 
 /// Whether the Updates page is on screen (skip the update message).
 bool get isSegnoUpdatesSettingsOpen =>

@@ -11813,5 +11813,188 @@
     "setupPedalsExternalTitle": "External pedals",
     "@setupPedalsExternalTitle": {
         "description": "Setup > Pedals: the block with the two CTRL jacks."
+    },
+    "setupLoopModeTitle": "Loop mode",
+    "@setupLoopModeTitle": {
+        "description": "Setup > Loop: the block that picks the looper mode"
+    },
+    "setupLoopModeMulti": "Every track the same length",
+    "@setupLoopModeMulti": {
+        "description": "Setup > Loop: the Multi mode card's line"
+    },
+    "setupLoopModeSync": "Different lengths, in time",
+    "@setupLoopModeSync": {
+        "description": "Setup > Loop: the Sync mode card's line"
+    },
+    "setupLoopModeSong": "One section at a time",
+    "@setupLoopModeSong": {
+        "description": "Setup > Loop: the Song mode card's line"
+    },
+    "setupLoopModeBand": "Rhythm under changing sections",
+    "@setupLoopModeBand": {
+        "description": "Setup > Loop: the Band mode card's line"
+    },
+    "setupLoopModeFree": "Each track loops on its own",
+    "@setupLoopModeFree": {
+        "description": "Setup > Loop: the Free mode card's line"
+    },
+    "setupLoopTempoHelp": "Set by the first loop until you change it.",
+    "@setupLoopTempoHelp": {
+        "description": "Setup > Loop: the help under the Tempo block's title"
+    },
+    "setupLoopSignature": "{signature} time",
+    "@setupLoopSignature": {
+        "description": "Setup > Loop: the time signature button, e.g. 4/4 time",
+        "placeholders": {
+            "signature": {
+                "type": "String"
+            }
+        }
+    },
+    "setupLoopClickTitle": "Hear the click",
+    "@setupLoopClickTitle": {
+        "description": "Setup > Loop: the block that says when the click sounds"
+    },
+    "setupLoopClickFirst": "First loop",
+    "@setupLoopClickFirst": {
+        "description": "Setup > Loop: the click sounds while the first loop records"
+    },
+    "setupLoopClickAlways": "Always",
+    "@setupLoopClickAlways": {
+        "description": "Setup > Loop: the click sounds while playing and recording"
+    },
+    "setupLoopTakesTitle": "New takes start",
+    "@setupLoopTakesTitle": {
+        "description": "Setup > Loop: the block that says when a record or overdub press starts the take"
+    },
+    "setupLoopTakesAtOnce": "At once",
+    "@setupLoopTakesAtOnce": {
+        "description": "Setup > Loop: a new take starts at once"
+    },
+    "setupLoopTakesNextBar": "Next bar",
+    "@setupLoopTakesNextBar": {
+        "description": "Setup > Loop: a new take starts on the next bar"
+    },
+    "setupLoopTakesLoopEnd": "Loop end",
+    "@setupLoopTakesLoopEnd": {
+        "description": "Setup > Loop: a new take starts at the loop's end"
+    },
+    "setupLoopTakesNoteTitle": "Or on the next note",
+    "@setupLoopTakesNoteTitle": {
+        "description": "Setup > Loop: the block with the shorter steps a new take can wait for"
+    },
+    "setupLoopStartsTitle": "Recording starts on",
+    "@setupLoopStartsTitle": {
+        "description": "Setup > Loop: the block that says what starts the first recording"
+    },
+    "setupLoopStartsPedal": "Pedal press",
+    "@setupLoopStartsPedal": {
+        "description": "Setup > Loop: recording starts on the pedal press"
+    },
+    "setupLoopStartsSound": "First sound",
+    "@setupLoopStartsSound": {
+        "description": "Setup > Loop: recording waits for the first sound"
+    },
+    "setupLoopSecondTitle": "Second Rec/Play press",
+    "@setupLoopSecondTitle": {
+        "description": "Setup > Loop: the block that says what the second press during a recording does"
+    },
+    "setupLoopSecondPlays": "Plays",
+    "@setupLoopSecondPlays": {
+        "description": "Setup > Loop: the second press plays the loop"
+    },
+    "setupLoopSecondOverdubs": "Overdubs",
+    "@setupLoopSecondOverdubs": {
+        "description": "Setup > Loop: the second press overdubs"
+    },
+    "setupLoopLengthTitle": "First loop length",
+    "@setupLoopLengthTitle": {
+        "description": "Setup > Loop: the block that sets how long the first loop records"
+    },
+    "setupLoopLengthSet": "Set",
+    "@setupLoopLengthSet": {
+        "description": "Setup > Loop: the first loop has a set length in bars"
+    },
+    "setupLoopLengthHelpSet": "{bars, plural, =1{Set: recording stops by itself after 1 bar.} other{Set: recording stops by itself after {bars} bars.}}",
+    "@setupLoopLengthHelpSet": {
+        "description": "Setup > Loop: the help under First loop length when it is set",
+        "placeholders": {
+            "bars": {
+                "type": "int"
+            }
+        }
+    },
+    "setupLoopLengthHelpAuto": "Auto: press Rec/Play again to end the first loop.",
+    "@setupLoopLengthHelpAuto": {
+        "description": "Setup > Loop: the help under First loop length when it is Auto"
+    },
+    "setupLoopPlaysTitle": "Loops play",
+    "@setupLoopPlaysTitle": {
+        "description": "Setup > Loop: the block that says whether a loop repeats"
+    },
+    "setupLoopPlaysAgain": "Again and again",
+    "@setupLoopPlaysAgain": {
+        "description": "Setup > Loop: a loop repeats until stopped"
+    },
+    "setupLoopLayersTitle": "Older layers when overdubbing",
+    "@setupLoopLayersTitle": {
+        "description": "Setup > Loop: the block with the overdub decay slider"
+    },
+    "setupLoopLayersKeep": "Keep",
+    "@setupLoopLayersKeep": {
+        "description": "Setup > Loop: the decay slider's left end"
+    },
+    "setupLoopLayersReplace": "Replace",
+    "@setupLoopLayersReplace": {
+        "description": "Setup > Loop: the decay slider's right end"
+    },
+    "setupLoopTempoMoveTitle": "Move the tempo",
+    "@setupLoopTempoMoveTitle": {
+        "description": "Setup > Loop: the block with the tempo slider"
+    },
+    "setupLoopTempoToolsTitle": "Bars and tempo",
+    "@setupLoopTempoToolsTitle": {
+        "description": "Setup > Loop: the block with halve, double and Clear tempo"
+    },
+    "setupLoopTempoToolsHelp": "÷2 and ×2 read the loop as half or twice its bars.",
+    "@setupLoopTempoToolsHelp": {
+        "description": "Setup > Loop: the help under Bars and tempo"
+    },
+    "setupLoopFollowTitle": "When the tempo changes",
+    "@setupLoopFollowTitle": {
+        "description": "Setup > Loop: the block that says whether loops follow a tempo change"
+    },
+    "setupLoopFollowOn": "Loops follow it",
+    "@setupLoopFollowOn": {
+        "description": "Setup > Loop: loops follow the session tempo"
+    },
+    "setupLoopFollowOff": "Loops keep their speed",
+    "@setupLoopFollowOff": {
+        "description": "Setup > Loop: loops keep their recorded speed"
+    },
+    "setupLoopTracksTitle": "Each track",
+    "@setupLoopTracksTitle": {
+        "description": "Setup > Loop: the block that opens one track's own settings"
+    },
+    "setupLoopTracksHelp": "A track can keep its own length, start, playback and pitch.",
+    "@setupLoopTracksHelp": {
+        "description": "Setup > Loop: the help under Each track"
+    },
+    "setupLoopTrackDefaults": "Uses the defaults",
+    "@setupLoopTrackDefaults": {
+        "description": "Setup > Loop: a track with no settings of its own"
+    },
+    "setupLoopTrackOwn": "{count, plural, =1{1 own setting} other{{count} own settings}}",
+    "@setupLoopTrackOwn": {
+        "description": "Setup > Loop: how many settings a track has of its own",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "setupLoopCountInSound": "Recording starts on First sound. A count-in switches it to Pedal press.",
+    "@setupLoopCountInSound": {
+        "description": "Setup > Loop: the help under Count-in while recording starts on sound"
     }
 }

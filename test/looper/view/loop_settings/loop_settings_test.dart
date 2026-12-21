@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/services.dart';
@@ -19,6 +18,7 @@ import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/notices/notices.dart';
+import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -71,7 +71,6 @@ void main() {
   late PitchMode confirmedPitch;
   late Map<int, PitchMode> confirmedTrackPitch;
   late bool followRecovery;
-  late int followRequests;
   late RecordTiming confirmedTiming;
   late GridDivision rememberedDivision;
   late Map<int, RecordTiming> confirmedTrackTiming;
@@ -82,7 +81,10 @@ void main() {
   late bool recordStartRecovery;
   late bool recordStartSettled;
 
-  setUpAll(() {
+  setUpAll(() async {
+    // The Setup blocks fit their help and controls in the console's type;
+    // the test font's square glyphs would wrap every line.
+    await loadScreenshotFonts();
     registerFallbackValue(const LooperRecordPressed(0));
     registerFallbackValue(LooperMode.multi);
     registerFallbackValue(RecordTiming.immediately);
@@ -122,7 +124,6 @@ void main() {
     confirmedPitch = PitchMode.unchanged;
     confirmedTrackPitch = {};
     followRecovery = false;
-    followRequests = 0;
     confirmedTiming = RecordTiming.immediately;
     rememberedDivision = GridDivision.off;
     confirmedTrackTiming = {};
@@ -196,7 +197,6 @@ void main() {
         trackOverrides: any(named: 'trackOverrides'),
       ),
     ).thenAnswer((call) {
-      followRequests++;
       confirmedFollow = call.namedArguments[#defaultFollow] as bool;
       confirmedTrackFollow = Map.of(
         call.namedArguments[#trackOverrides] as Map<int, bool>,
@@ -678,6 +678,7 @@ void main() {
             localizationsDelegates: appLocalizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
             theme: ThemeData(
+              fontFamily: SurfaceTheme.displayFont,
               extensions: [
                 SurfaceTheme.dark,
                 SpacingTheme.standard,
@@ -700,14 +701,16 @@ void main() {
     await tester.pump();
   }
 
+  /// Taps [finder] after scrolling it onto the screen: the page's blocks
+  /// past the board are a scroll down.
+  Future<void> tapIn(WidgetTester tester, Finder finder) async {
+    await tester.ensureVisible(finder.first);
+    await tester.pump();
+    await tester.tap(finder);
+  }
+
   AppLocalizations l10nOf(WidgetTester tester) =>
       AppLocalizations.of(tester.element(find.byType(LoopSettingsPage)));
-
-  // The decay readout showing [text]: Follow tempo's Off is on the same tab.
-  Finder decayReadout(String text) => find.descendant(
-    of: find.byKey(const Key('loop_decay_readout')),
-    matching: find.text(text),
-  );
 
   testWidgets('refused length tap explains failure and keeps saved choice', (
     tester,
@@ -723,19 +726,21 @@ void main() {
     await pump(tester, initial: LoopSettingsTab.recording);
     clearInteractions(repository);
 
-    await tester.tap(find.byKey(const Key('loop_length_bars')));
+    await tapIn(tester, find.byKey(const Key('loop_length_bars')));
     await tester.pumpAndSettle();
 
     expect(said.titles, contains(l10nOf(tester).loopSettingsRefused));
-    expect(find.byKey(const Key('loop_stepper_value')), findsOneWidget);
-    expect(find.text('4'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('loop_stepper_value'))).data,
+      l10nOf(tester).stageBarsFigure(4),
+    );
     expect(
       find.text(l10nOf(tester).loopLengthNotApplied('Auto')),
       findsOneWidget,
     );
     expect(
       tester
-          .widget<LoopChoiceButton>(find.byKey(const Key('loop_length_auto')))
+          .widget<SetupOption>(find.byKey(const Key('loop_length_auto')))
           .selected,
       isTrue,
     );
@@ -744,6 +749,8 @@ void main() {
     // Only the settle before admission: a refused admission awaits no
     // receipt.
     verify(() => repository.settleLengthSettings()).called(1);
+    // The refusal's message goes by itself.
+    await tester.pump(const Duration(seconds: 7));
   });
 
   testWidgets('capacity refusal explains how to raise the loop limit', (
@@ -760,7 +767,7 @@ void main() {
     await pump(tester, initial: LoopSettingsTab.recording);
     clearInteractions(repository);
 
-    await tester.tap(find.byKey(const Key('loop_length_bars')));
+    await tapIn(tester, find.byKey(const Key('loop_length_bars')));
     await tester.pumpAndSettle();
 
     expect(
@@ -772,6 +779,8 @@ void main() {
       findsNothing,
     );
     expect(options.state.defaultLengthBars, 0);
+    // The refusal's message goes by itself.
+    await tester.pump(const Duration(seconds: 7));
   });
 
   for (final remount in [false, true]) {
@@ -789,7 +798,7 @@ void main() {
             transport: TransportState(looperMode: LooperMode.song),
           ),
         );
-        await tester.tap(find.byKey(const Key('loop_scope_track_0')));
+        await tapIn(tester, find.byKey(const Key('loop_scope_track_0')));
         await tester.pumpAndSettle();
         expect(
           find.byKey(const Key('loop_length_use_default')),
@@ -803,14 +812,14 @@ void main() {
           observedReceipt = true;
           return receipt.future;
         });
-        await tester.tap(find.byKey(const Key('loop_length_use_default')));
+        await tapIn(tester, find.byKey(const Key('loop_length_use_default')));
         await tester.pumpAndSettle();
         expect(observedReceipt, isTrue);
         expect(options.state.trackLengthPresetOverrides, {0: 6});
         if (remount) {
           pageIdentity.value = UniqueKey();
           await tester.pumpAndSettle();
-          await tester.tap(find.byKey(const Key('loop_scope_track_0')));
+          await tapIn(tester, find.byKey(const Key('loop_scope_track_0')));
           await tester.pumpAndSettle();
         }
         receipt.complete(EngineResult.invalid);
@@ -839,6 +848,8 @@ void main() {
     expect(said.titles, contains(l10nOf(tester).loopSettingsRefused));
     expect(bloc.state.transport.looperMode, LooperMode.song);
     expect(tester.takeException(), isNull);
+    // The refusal's message goes by itself.
+    await tester.pump(const Duration(seconds: 7));
   });
 
   testWidgets('slider double tap only resets; single tap and drag commit', (
@@ -1000,480 +1011,6 @@ void main() {
     expect(previews.every((value) => value <= max), isTrue);
   });
 
-  group('the page inset (#1590 SET-1, SET-2)', () {
-    double titleLeft(WidgetTester tester) =>
-        tester.getTopLeft(find.byKey(const Key('loop_settings_title'))).dx;
-
-    testWidgets('the tabs end at the content box in the title row', (
-      tester,
-    ) async {
-      await pump(tester);
-      final title = tester.getRect(
-        find.byKey(const Key('loop_settings_title')),
-      );
-      final first = tester.getRect(
-        find.byKey(const Key('loop_settings_tab_mode')),
-      );
-      final last = tester.getRect(
-        find.byKey(const Key('loop_settings_tab_playback')),
-      );
-      expect(title.left, 32);
-      expect(last.right, 1920 - 32);
-      expect(first.center.dy, title.center.dy);
-      expect(title.right, lessThan(first.left));
-    });
-
-    testWidgets('the mode cards fill the content box under the title', (
-      tester,
-    ) async {
-      await pump(tester);
-      final first = tester.getRect(
-        find.byKey(Key('loop_mode_${LooperMode.values.first.name}')),
-      );
-      final last = tester.getRect(
-        find.byKey(Key('loop_mode_${LooperMode.values.last.name}')),
-      );
-      expect(first.left, titleLeft(tester));
-      expect(last.right, 1920 - 32);
-    });
-
-    testWidgets('Recording starts under the title', (tester) async {
-      await pump(tester, initial: LoopSettingsTab.recording);
-      final l10n = AppLocalizations.of(
-        tester.element(find.byKey(const Key('loop_settings_title'))),
-      );
-      expect(
-        tester.getTopLeft(find.text(l10n.loopRecordingStart)).dx,
-        titleLeft(tester),
-      );
-    });
-
-    testWidgets('Tempo starts under the title', (tester) async {
-      await pump(tester, initial: LoopSettingsTab.tempo);
-      expect(
-        tester.getTopLeft(find.byKey(const Key('loop_tempo_readout'))).dx,
-        titleLeft(tester),
-      );
-    });
-  });
-
-  group('one layout for the four tabs (#1672)', () {
-    // Where each tab's first element sits: 30 under the tab row.
-    const contentTop = 96 + 124.0;
-
-    testWidgets('every tab starts its content under the tabs', (tester) async {
-      await pump(tester);
-      expect(
-        tester.getTopLeft(find.byKey(const Key('loop_mode_multi'))).dy,
-        contentTop,
-      );
-      await tester.tap(find.byKey(const Key('loop_settings_tab_tempo')));
-      await tester.pumpAndSettle();
-      expect(
-        tester.getTopLeft(find.byKey(const Key('loop_tempo_entry'))).dy,
-        contentTop,
-      );
-      await tester.tap(find.byKey(const Key('loop_settings_tab_recording')));
-      await tester.pumpAndSettle();
-      final l10n = AppLocalizations.of(
-        tester.element(find.byKey(const Key('loop_settings_title'))),
-      );
-      expect(
-        tester.getTopLeft(find.text(l10n.loopRecordingStart)).dy,
-        contentTop,
-      );
-      await tester.tap(find.byKey(const Key('loop_settings_tab_playback')));
-      await tester.pumpAndSettle();
-      expect(
-        tester.getTopLeft(find.byKey(const Key('loop_scope_defaults'))).dy,
-        contentTop,
-      );
-    });
-
-    testWidgets('the exact-tempo keypad is drawn at full size', (tester) async {
-      await pump(tester, initial: LoopSettingsTab.tempo);
-      await tester.tap(find.byKey(const Key('loop_tempo_entry')));
-      await tester.pumpAndSettle();
-      final sheet = find.byKey(const Key('tempo_entry_sheet'));
-      final key = find
-          .ancestor(
-            of: find.descendant(of: sheet, matching: find.text('1')),
-            matching: find.byType(SizedBox),
-          )
-          .first;
-      expect(tester.getSize(key).height, 80);
-      expect(
-        tester.getSize(find.byKey(const Key('tempo_entry_cancel'))).height,
-        64,
-      );
-    });
-
-    testWidgets('Recording and Playback draw their choices one size', (
-      tester,
-    ) async {
-      await pump(tester, initial: LoopSettingsTab.recording);
-      final recording = [
-        for (final key in [
-          'loop_recording_pedal',
-          'loop_recording_play',
-          'loop_length_auto',
-          'loop_timing_immediately',
-        ])
-          tester.getSize(find.byKey(Key(key))).height,
-      ];
-      await tester.tap(find.byKey(const Key('loop_settings_tab_playback')));
-      await tester.pumpAndSettle();
-      final playback = tester
-          .getSize(find.byKey(const Key('loop_playback_loop')))
-          .height;
-      expect(recording, everyElement(playback));
-    });
-  });
-
-  group('tabs (#1659)', () {
-    LoopChoiceButton tab(WidgetTester tester, String name) => tester
-        .widget<LoopChoiceButton>(find.byKey(Key('loop_settings_tab_$name')));
-
-    testWidgets('four tabs replace the hub and switch the page', (
-      tester,
-    ) async {
-      await pump(tester);
-      final l10n = l10nOf(tester);
-      expect(find.byKey(const Key('loop_settings_page_mode')), findsOneWidget);
-      expect(find.text(l10n.loopSettingsTitle), findsOneWidget);
-      expect(find.text(l10n.loopSettingsCrumb), findsOneWidget);
-      for (final (name, label) in [
-        ('mode', l10n.loopTabMode),
-        ('tempo', l10n.loopTabTempo),
-        ('recording', l10n.loopTabRecording),
-        ('playback', l10n.loopTabPlayback),
-      ]) {
-        expect(tab(tester, name).label, label);
-        await tester.tap(find.byKey(Key('loop_settings_tab_$name')));
-        await tester.pumpAndSettle();
-        expect(find.byKey(Key('loop_settings_page_$name')), findsOneWidget);
-        for (final other in LoopSettingsTab.values) {
-          expect(tab(tester, other.name).selected, other.name == name);
-        }
-      }
-    });
-
-    testWidgets('Enter on a focused tab switches and keeps the focus there', (
-      tester,
-    ) async {
-      await pump(tester);
-      final recording = find.byKey(const Key('loop_settings_tab_recording'));
-      Focus.of(
-        tester.element(
-          find.descendant(of: recording, matching: find.byType(InkWell)).first,
-        ),
-      ).requestFocus();
-      await tester.pump();
-      final focused = FocusManager.instance.primaryFocus;
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const Key('loop_settings_page_recording')),
-        findsOneWidget,
-      );
-      expect(FocusManager.instance.primaryFocus, same(focused));
-      expect(focused!.hasPrimaryFocus, isTrue);
-    });
-
-    testWidgets('opens on the tab it is asked for', (tester) async {
-      await pump(tester, initial: LoopSettingsTab.playback);
-      expect(
-        find.byKey(const Key('loop_settings_page_playback')),
-        findsOneWidget,
-      );
-      expect(tab(tester, 'playback').selected, isTrue);
-    });
-
-    testWidgets('Back leaves the route from any tab', (tester) async {
-      await pump(tester, initial: LoopSettingsTab.recording);
-      segnoNavigatorKey.currentState!.push(
-        MaterialPageRoute<void>(
-          builder: (_) =>
-              const LoopSettingsPage(initial: LoopSettingsTab.tempo),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('loop_settings_page_tempo')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('loop_settings_back')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('loop_settings_page_tempo')), findsNothing);
-      expect(
-        find.byKey(const Key('loop_settings_page_recording')),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('the next visit opens on the tab last open', (tester) async {
-      await pump(tester);
-      unawaited(openLoopSettings());
-      await tester.pumpAndSettle();
-      // The pumped page is under the pushed one; only the top one is hit.
-      expect(find.byKey(const Key('loop_settings_page_mode')), findsWidgets);
-      await tester.tap(
-        find.byKey(const Key('loop_settings_tab_recording')).last,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('loop_settings_back')).last);
-      await tester.pumpAndSettle();
-
-      unawaited(openLoopSettings());
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const Key('loop_settings_page_recording')),
-        findsOneWidget,
-      );
-      await tester.tap(find.byKey(const Key('loop_settings_back')).last);
-      await tester.pumpAndSettle();
-
-      // A tab asked for by name wins, and becomes the last one open.
-      unawaited(openLoopSettings(initial: LoopSettingsTab.tempo));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('loop_settings_page_tempo')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('loop_settings_back')).last);
-      await tester.pumpAndSettle();
-      unawaited(openLoopSettings());
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('loop_settings_page_tempo')), findsOneWidget);
-    });
-
-    testWidgets('a tab switch drops an unfinished edit without committing it', (
-      tester,
-    ) async {
-      await pump(tester, initial: LoopSettingsTab.playback);
-      final slider = find.byKey(const Key('loop_decay_slider'));
-      Focus.of(
-        tester.element(
-          find
-              .descendant(of: slider, matching: find.byType(GestureDetector))
-              .first,
-        ),
-      ).requestFocus();
-      await tester.pump();
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pump();
-      expect(find.text(l10nOf(tester).loopDecayPercent(1)), findsOneWidget);
-
-      await tester.tap(find.byKey(const Key('loop_settings_tab_recording')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('loop_settings_tab_playback')));
-      await tester.pumpAndSettle();
-      expect(playback.state.overdubDecay, 0);
-      expect(decayReadout(l10nOf(tester).loopDecayOff), findsOneWidget);
-    });
-  });
-
-  group('one track selection for the visit (#1659)', () {
-    bool scoped(WidgetTester tester, String key) => tester
-        .widget<LoopChoiceButton>(find.byKey(Key('loop_scope_$key')))
-        .selected;
-
-    testWidgets('opens at Defaults on both scoped tabs', (tester) async {
-      await pump(tester, initial: LoopSettingsTab.recording);
-      expect(scoped(tester, 'defaults'), isTrue);
-      await tester.tap(find.byKey(const Key('loop_settings_tab_playback')));
-      await tester.pumpAndSettle();
-      expect(scoped(tester, 'defaults'), isTrue);
-    });
-
-    testWidgets('a track picked on Recording is the one Playback shows, '
-        'and back', (tester) async {
-      await pump(
-        tester,
-        initial: LoopSettingsTab.recording,
-        state: const LooperState(
-          tracks: [
-            Track(),
-            Track(channel: 1, oneShotOverride: true),
-            Track(channel: 2, lengthPresetOverride: 6),
-          ],
-          transport: TransportState(looperMode: LooperMode.song),
-        ),
-      );
-      await tester.tap(find.byKey(const Key('loop_scope_track_1')));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byKey(const Key('loop_settings_tab_playback')));
-      await tester.pumpAndSettle();
-      expect(scoped(tester, 'track_1'), isTrue);
-      expect(scoped(tester, 'defaults'), isFalse);
-      // The second track's own Once, not the default Loop.
-      expect(
-        tester
-            .widget<LoopChoiceButton>(
-              find.byKey(const Key('loop_playback_once')),
-            )
-            .selected,
-        isTrue,
-      );
-
-      await tester.tap(find.byKey(const Key('loop_scope_track_2')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('loop_settings_tab_mode')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('loop_settings_tab_recording')));
-      await tester.pumpAndSettle();
-      expect(scoped(tester, 'track_2'), isTrue);
-      expect(find.byKey(const Key('loop_length_use_default')), findsOneWidget);
-      expect(find.text('6'), findsOneWidget);
-    });
-
-    testWidgets('a new visit starts at Defaults again', (tester) async {
-      await pump(tester);
-      unawaited(openLoopSettings(initial: LoopSettingsTab.playback));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('loop_scope_track_1')));
-      await tester.pumpAndSettle();
-      expect(scoped(tester, 'track_1'), isTrue);
-      await tester.tap(find.byKey(const Key('loop_settings_back')).last);
-      await tester.pumpAndSettle();
-
-      unawaited(openLoopSettings());
-      await tester.pumpAndSettle();
-      expect(scoped(tester, 'defaults'), isTrue);
-    });
-  });
-
-  group('locks (#1659)', () {
-    const recording = LooperState(
-      tracks: [
-        Track(state: TrackState.recording, lengthFrames: 10),
-        Track(channel: 1),
-      ],
-      transport: TransportState(looperMode: LooperMode.song),
-    );
-
-    List<LoopChoiceButton> choices(WidgetTester tester, List<String> keys) => [
-      for (final key in keys)
-        tester.widget<LoopChoiceButton>(find.byKey(Key(key))),
-    ];
-
-    testWidgets('a take recording locks everything on Recording', (
-      tester,
-    ) async {
-      await pump(tester, state: recording, initial: LoopSettingsTab.recording);
-      expect(find.byKey(const Key('loop_lock_banner')), findsOneWidget);
-      for (final button in choices(tester, [
-        'loop_recording_pedal',
-        'loop_recording_sound',
-        'loop_recording_play',
-        'loop_recording_overdub',
-        'loop_length_auto',
-        'loop_length_bars',
-        for (final timing in RecordTiming.values) 'loop_timing_${timing.name}',
-      ])) {
-        expect(button.enabled, isFalse, reason: button.label);
-      }
-      // The selector still browses the tracks.
-      expect(
-        tester
-            .widget<LoopChoiceButton>(
-              find.byKey(const Key('loop_scope_track_1')),
-            )
-            .enabled,
-        isTrue,
-      );
-      clearInteractions(repository);
-      await tester.tap(find.byKey(const Key('loop_recording_overdub')));
-      await tester.pumpAndSettle();
-      expect(options.state.recDub, isFalse);
-    });
-
-    testWidgets('the locked Recording layout ends inside the frame', (
-      tester,
-    ) async {
-      await pump(tester, state: recording, initial: LoopSettingsTab.recording);
-      final note = tester.getRect(find.byKey(const Key('loop_timing_note')));
-      expect(note.bottom, lessThanOrEqualTo(1080));
-      expect(
-        tester.getRect(find.byKey(const Key('loop_lock_banner'))).bottom,
-        lessThan(
-          tester.getRect(find.text(l10nOf(tester).loopRecordingStart)).top,
-        ),
-      );
-    });
-
-    testWidgets('nothing on Playback locks while a take records', (
-      tester,
-    ) async {
-      await pump(tester, state: recording, initial: LoopSettingsTab.playback);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('loop_lock_banner')), findsNothing);
-      for (final button in choices(tester, [
-        'loop_playback_loop',
-        'loop_playback_once',
-        'loop_audio_follow_off',
-        'loop_audio_follow_on',
-      ])) {
-        expect(button.enabled, isTrue, reason: button.label);
-      }
-      await tester.tap(find.byKey(const Key('loop_playback_once')));
-      await tester.pumpAndSettle();
-      expect(playback.state.defaultOneShot, isTrue);
-    });
-  });
-
-  group('merged pages (#1659)', () {
-    testWidgets('Recording: start and second press side by side over the '
-        'selector, then length and timing', (tester) async {
-      await pump(tester, initial: LoopSettingsTab.recording);
-      Rect at(Finder finder) => tester.getRect(finder);
-      final pedal = at(find.byKey(const Key('loop_recording_pedal')));
-      final play = at(find.byKey(const Key('loop_recording_play')));
-      final selector = at(find.byKey(const Key('loop_scope_defaults')));
-      final length = at(find.byKey(const Key('loop_length_auto')));
-      final timing = at(find.byKey(const Key('loop_timing_immediately')));
-      expect(pedal.top, play.top);
-      expect(pedal.left, 32);
-      expect(
-        at(find.byKey(const Key('loop_recording_overdub'))).right,
-        moreOrLessEquals(1920 - 32),
-      );
-      expect(
-        at(find.byKey(const Key('loop_recording_note'))).bottom,
-        lessThan(selector.top),
-      );
-      expect(selector.bottom, lessThan(length.top));
-      expect(
-        at(find.byKey(const Key('loop_length_note'))).bottom,
-        lessThan(timing.top),
-      );
-      expect(
-        at(find.byKey(const Key('loop_timing_sixteenth'))).right,
-        moreOrLessEquals(1920 - 32),
-      );
-    });
-
-    testWidgets('Playback: Follow tempo and Pitch side by side under decay', (
-      tester,
-    ) async {
-      await pump(tester, initial: LoopSettingsTab.playback);
-      await tester.pumpAndSettle();
-      Rect at(Finder finder) => tester.getRect(finder);
-      final follow = at(find.byKey(const Key('loop_audio_follow_off')));
-      final pitch = at(find.byKey(const Key('loop_audio_pitch_unchanged')));
-      expect(follow.top, pitch.top);
-      expect(follow.left, 32);
-      expect(
-        at(find.byKey(const Key('loop_audio_pitch_follows'))).right,
-        moreOrLessEquals(1920 - 32),
-      );
-      expect(
-        at(find.byKey(const Key('loop_decay_note'))).bottom,
-        lessThan(follow.top),
-      );
-      expect(
-        at(find.byKey(const Key('loop_audio_pitch_note'))).bottom,
-        lessThanOrEqualTo(1080),
-      );
-    });
-  });
-
   group('Loop mode', () {
     // Track 1 and Track 2 hold four bars and Track 3 three, at 120 bpm.
     const lengths = LooperState(
@@ -1518,15 +1055,15 @@ void main() {
     }
 
     String label(WidgetTester tester, String key) =>
-        tester.widget<LoopOutlinedButton>(find.byKey(Key(key))).label!;
+        tester.widget<SetupMorphButton>(find.byKey(Key(key))).label;
 
     testWidgets('an open mode switches at once and says so; the current one '
         'is marked', (tester) async {
       await pump(tester);
       final l10n = l10nOf(tester);
       expect(find.byKey(const Key('loop_mode_song')), findsOneWidget);
-      expect(find.text(l10n.loopModeMultiDesc), findsOneWidget);
-      await tester.tap(find.byKey(const Key('loop_mode_free')));
+      expect(find.text(l10n.setupLoopModeMulti), findsOneWidget);
+      await tapIn(tester, find.byKey(const Key('loop_mode_free')));
       await tester.pumpAndSettle();
       // The page writes the mode through the Record length owner.
       expect(confirmedMode, LooperMode.free);
@@ -1538,8 +1075,8 @@ void main() {
       expect(find.text(l10n.loopModeSwitched('Free')), findsOneWidget);
     });
 
-    testWidgets('a refused card is dimmed and locked, keeps its description '
-        'and says why under it', (tester) async {
+    testWidgets('a refused card dims its picture and says why in '
+        'place of its line', (tester) async {
       blocked(
         LooperMode.multi,
         const LooperModeBlock(LooperModeGate.spans, channels: [2]),
@@ -1564,22 +1101,18 @@ void main() {
           find.descendant(of: card, matching: find.text(reason)),
           findsOneWidget,
         );
-        expect(find.byKey(Key('loop_mode_${mode.name}_lock')), findsOneWidget);
-        expect(find.byKey(Key('loop_mode_${mode.name}_how')), findsOneWidget);
         expect(
           tester
-              .widget<Opacity>(
+              .widgetList<Opacity>(
                 find.descendant(of: card, matching: find.byType(Opacity)),
               )
-              .opacity,
-          lessThan(1),
+              .any((opacity) => opacity.opacity < 1),
+          isTrue,
         );
       }
-      expect(find.text(l10n.loopModeMultiDesc), findsOneWidget);
-      expect(find.text(l10n.loopModeBandDesc), findsOneWidget);
-      // An available card has neither.
-      expect(find.byKey(const Key('loop_mode_free_lock')), findsNothing);
-      expect(find.byKey(const Key('loop_mode_free_how')), findsNothing);
+      // A refused card says why in place of its line.
+      expect(find.text(l10n.setupLoopModeMulti), findsNothing);
+      expect(find.text(l10n.setupLoopModeFree), findsOneWidget);
     });
 
     testWidgets('the Undo the panel names is one the engine takes: Song and '
@@ -1605,10 +1138,10 @@ void main() {
         states.add(inMode(lengths, current));
         await tester.pumpAndSettle();
         final card = find.byKey(Key('loop_mode_${target.name}'));
-        await tester.tap(card);
+        await tapIn(tester, card);
         await tester.pumpAndSettle();
         expect(find.textContaining(undo), findsOneWidget, reason: '$current');
-        await tester.tap(find.byKey(const Key('loop_mode_panel_keep')));
+        await tapIn(tester, find.byKey(const Key('loop_mode_panel_keep')));
         await tester.pumpAndSettle();
       }
     });
@@ -1623,7 +1156,7 @@ void main() {
       );
       await pump(tester, state: lengths);
       final l10n = l10nOf(tester);
-      await tester.tap(find.byKey(const Key('loop_mode_multi')));
+      await tapIn(tester, find.byKey(const Key('loop_mode_multi')));
       await tester.pumpAndSettle();
 
       expect(find.text(l10n.loopModeLengthsTitle('Multi')), findsOneWidget);
@@ -1654,15 +1187,15 @@ void main() {
       );
       expect(confirmedMode, LooperMode.song);
 
-      await tester.tap(find.byKey(const Key('loop_mode_panel_keep')));
+      await tapIn(tester, find.byKey(const Key('loop_mode_panel_keep')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('loop_mode_panel')), findsNothing);
       verifyNever(() => repository.clearLooperModeBlock(any()));
       expect(confirmedMode, LooperMode.song);
 
-      await tester.tap(find.byKey(const Key('loop_mode_multi')));
+      await tapIn(tester, find.byKey(const Key('loop_mode_multi')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('loop_mode_panel_fix')));
+      await tapIn(tester, find.byKey(const Key('loop_mode_panel_fix')));
       await tester.pumpAndSettle();
       verifyInOrder([
         () => repository.clearLooperModeBlock(LooperMode.multi),
@@ -1699,7 +1232,7 @@ void main() {
       blocked(LooperMode.sync, take, after: take);
       await pump(tester, state: recording);
       final l10n = l10nOf(tester);
-      await tester.tap(find.byKey(const Key('loop_mode_sync')));
+      await tapIn(tester, find.byKey(const Key('loop_mode_sync')));
       await tester.pumpAndSettle();
 
       expect(find.text(l10n.loopModeRecordingTitle(1, 'TRACK 2')), findsOne);
@@ -1710,7 +1243,7 @@ void main() {
         'Stop the take and switch to Sync',
       );
 
-      await tester.tap(find.byKey(const Key('loop_mode_panel_fix')));
+      await tapIn(tester, find.byKey(const Key('loop_mode_panel_fix')));
       await tester.pump();
       verify(() => repository.clearLooperModeBlock(LooperMode.sync)).called(1);
       expect(confirmedMode, LooperMode.song);
@@ -1719,7 +1252,7 @@ void main() {
       expect(label(tester, 'loop_mode_panel_keep'), 'Keep Song');
       expect(
         tester
-            .widget<LoopOutlinedButton>(
+            .widget<SetupMorphButton>(
               find.byKey(const Key('loop_mode_panel_fix')),
             )
             .onTap,
@@ -1760,14 +1293,14 @@ void main() {
       blocked(LooperMode.sync, const LooperModeBlock(LooperModeGate.capturing));
       await pump(tester, state: lengths);
       final l10n = l10nOf(tester);
-      await tester.tap(find.byKey(const Key('loop_mode_sync')));
+      await tapIn(tester, find.byKey(const Key('loop_mode_sync')));
       await tester.pumpAndSettle();
       expect(find.text(l10n.loopModeCountInTitle), findsOneWidget);
       expect(
         label(tester, 'loop_mode_panel_fix'),
         'Cancel the count-in and switch to Sync',
       );
-      await tester.tap(find.byKey(const Key('loop_mode_panel_fix')));
+      await tapIn(tester, find.byKey(const Key('loop_mode_panel_fix')));
       await tester.pumpAndSettle();
       expect(confirmedMode, LooperMode.sync);
       states.add(inMode(lengths, LooperMode.sync));
@@ -1796,7 +1329,7 @@ void main() {
       );
       await pump(tester, state: armed);
       final l10n = l10nOf(tester);
-      await tester.tap(find.byKey(const Key('loop_mode_free')));
+      await tapIn(tester, find.byKey(const Key('loop_mode_free')));
       await tester.pumpAndSettle();
 
       expect(find.text(l10n.loopModeQueuedTitle(1, 'TRACK 3')), findsOne);
@@ -1808,7 +1341,7 @@ void main() {
       );
       expect(confirmedMode, LooperMode.song);
 
-      await tester.tap(find.byKey(const Key('loop_mode_panel_fix')));
+      await tapIn(tester, find.byKey(const Key('loop_mode_panel_fix')));
       await tester.pumpAndSettle();
       verify(() => repository.clearLooperModeBlock(LooperMode.free)).called(1);
       expect(confirmedMode, LooperMode.free);
@@ -1829,7 +1362,7 @@ void main() {
       );
       await pump(tester);
       final l10n = l10nOf(tester);
-      await tester.tap(find.byKey(const Key('loop_mode_multi')));
+      await tapIn(tester, find.byKey(const Key('loop_mode_multi')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('loop_mode_panel')), findsOneWidget);
       expect(find.byType(Dialog), findsNothing);
@@ -1837,60 +1370,20 @@ void main() {
       expect(find.text(l10n.modeChangeStopBody), findsOneWidget);
       // The card is not drawn as refused: it only has to stop the loops.
       expect(find.byKey(const Key('loop_mode_multi_lock')), findsNothing);
-      await tester.tap(find.byKey(const Key('loop_mode_panel_keep')));
+      await tapIn(tester, find.byKey(const Key('loop_mode_panel_keep')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('loop_mode_panel')), findsNothing);
       expect(confirmedMode, isNot(LooperMode.multi));
 
-      await tester.tap(find.byKey(const Key('loop_mode_multi')));
+      await tapIn(tester, find.byKey(const Key('loop_mode_multi')));
       await tester.pumpAndSettle();
       expect(label(tester, 'loop_mode_panel_fix'), l10n.modeChangeStopConfirm);
-      await tester.tap(find.byKey(const Key('loop_mode_panel_fix')));
+      await tapIn(tester, find.byKey(const Key('loop_mode_panel_fix')));
       await tester.pumpAndSettle();
       expect(confirmedMode, LooperMode.multi);
       states.add(inMode(_rig, LooperMode.multi));
       await tester.pumpAndSettle();
       expect(find.text(l10n.loopModeSwitchedStopped('Multi')), findsOneWidget);
-    });
-
-    testWidgets('picking another card moves the panel; the open card again '
-        'closes it', (tester) async {
-      blocked(
-        LooperMode.multi,
-        const LooperModeBlock(LooperModeGate.spans, channels: [2]),
-      );
-      blocked(LooperMode.sync, const LooperModeBlock(LooperModeGate.capturing));
-      await pump(tester, state: lengths);
-      final l10n = l10nOf(tester);
-      await tester.tap(find.byKey(const Key('loop_mode_multi')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('loop_mode_sync')));
-      await tester.pumpAndSettle();
-      expect(find.text(l10n.loopModeCountInTitle), findsOneWidget);
-      expect(find.text(l10n.loopModeLengthsTitle('Multi')), findsNothing);
-      await tester.tap(find.byKey(const Key('loop_mode_sync')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('loop_mode_panel')), findsNothing);
-    });
-
-    testWidgets('leaving the tab closes the panel and drops a held switch', (
-      tester,
-    ) async {
-      const take = LooperModeBlock(LooperModeGate.capturing, channels: [1]);
-      blocked(LooperMode.sync, take, after: take);
-      await pump(tester, state: lengths);
-      await tester.tap(find.byKey(const Key('loop_mode_sync')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('loop_mode_panel_fix')));
-      await tester.pump();
-      await tester.tap(find.byKey(const Key('loop_settings_tab_recording')));
-      await tester.pumpAndSettle();
-      when(() => repository.looperModeBlock(LooperMode.sync))
-          .thenReturn(const LooperModeBlock(LooperModeGate.open));
-      await tester.tap(find.byKey(const Key('loop_settings_tab_mode')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('loop_mode_panel')), findsNothing);
-      expect(confirmedMode, LooperMode.song);
     });
 
     testWidgets('a switch the engine rejects says so with the mode, not the '
@@ -1912,7 +1405,7 @@ void main() {
       });
       await pump(tester);
       final l10n = l10nOf(tester);
-      await tester.tap(find.byKey(const Key('loop_mode_free')));
+      await tapIn(tester, find.byKey(const Key('loop_mode_free')));
       await tester.pumpAndSettle();
 
       expect(confirmedMode, LooperMode.song);
@@ -1981,996 +1474,193 @@ void main() {
     });
   });
 
-  group('Recording', () {
-    testWidgets('unknown start has no selected method or provisional Pedal', (
+  group('one page (SetupLoop)', () {
+    testWidgets('every part is a block on the one page, with no tabs', (
       tester,
     ) async {
-      await pump(
-        tester,
-        initial: LoopSettingsTab.recording,
-        loadRecordStart: false,
-      );
-      final l10n = l10nOf(tester);
-      expect(find.text(l10n.recordStartUnavailable), findsOneWidget);
+      await pump(tester);
       for (final key in const [
+        'loop_mode_song',
+        'loop_tempo_entry',
+        'loop_click_off',
+        'loop_count_in_1',
+        'loop_timing_immediately',
         'loop_recording_pedal',
-        'loop_recording_sound',
+        'loop_recording_play',
+        'loop_length_auto',
+        'loop_playback_loop',
+        'loop_decay_slider',
+        // A scroll down: what the board does not draw.
+        'loop_tempo_slider',
+        'loop_tempo_clear',
+        'loop_timing_quarter',
+        'loop_audio_follow_on',
+        'loop_audio_pitch_unchanged',
+        'loop_scope_track_0',
       ]) {
-        final button = tester.widget<LoopChoiceButton>(find.byKey(Key(key)));
-        expect(button.selected, isFalse);
-        expect(button.enabled, isFalse);
+        expect(find.byKey(Key(key)), findsOneWidget, reason: key);
       }
+      expect(find.byType(TabBar), findsNothing);
     });
 
-    testWidgets('the choices write the record options and the note follows', (
+    for (final (tab, key) in const [
+      (LoopSettingsTab.mode, 'loop_mode_song'),
+      (LoopSettingsTab.tempo, 'loop_tempo_tap'),
+    ]) {
+      testWidgets('asked for $tab, the encoder starts on its block', (
+        tester,
+      ) async {
+        await pump(tester, initial: tab);
+        await tester.pumpAndSettle();
+        final focused = FocusManager.instance.primaryFocus!.context!;
+        expect(
+          find.ancestor(
+            of: find.byElementPredicate((element) => element == focused),
+            matching: find.byKey(Key(key)),
+          ),
+          findsOneWidget,
+        );
+      });
+    }
+
+    testWidgets('a take recording locks how takes start and end, and the '
+        'band says so', (tester) async {
+      const recording = LooperState(
+        tracks: [
+          Track(state: TrackState.recording, lengthFrames: 10),
+          Track(channel: 1),
+        ],
+        transport: TransportState(
+          deviceRunning: true,
+          tempoBpm: 120,
+          looperMode: LooperMode.song,
+        ),
+      );
+      await pump(tester, state: recording);
+      expect(find.byKey(const Key('loop_recording_locked')), findsOneWidget);
+      for (final key in [
+        'loop_recording_pedal',
+        'loop_recording_sound',
+        'loop_recording_play',
+        'loop_recording_overdub',
+        'loop_length_auto',
+        'loop_length_bars',
+        for (final timing in RecordTiming.values) 'loop_timing_${timing.name}',
+      ]) {
+        expect(
+          tester.widget<SetupOption>(find.byKey(Key(key))).enabled,
+          isFalse,
+          reason: key,
+        );
+      }
+      // How loops play does not lock.
+      expect(
+        tester
+            .widget<SetupOption>(find.byKey(const Key('loop_playback_once')))
+            .enabled,
+        isTrue,
+      );
+      await tapIn(tester, find.byKey(const Key('loop_recording_overdub')));
+      await tester.pumpAndSettle();
+      expect(options.state.recDub, isFalse);
+    });
+  });
+
+  group('recording', () {
+    testWidgets('start and second press write the record options', (
       tester,
     ) async {
       await pump(tester, initial: LoopSettingsTab.recording);
-      final l10n = l10nOf(tester);
-      expect(find.text(l10n.loopRecordingNoteCountIn(1)), findsOneWidget);
-      await tester.tap(find.byKey(const Key('loop_recording_sound')));
+      await tapIn(tester, find.byKey(const Key('loop_recording_sound')));
       await tester.pumpAndSettle();
       expect(tempo.state.confirmedRecordStart?.soundStart, isTrue);
       expect(tempo.state.confirmedRecordStart?.countInBars, 0);
-      expect(find.text(l10n.loopRecordingNoteSound), findsOneWidget);
-      await tester.tap(find.byKey(const Key('loop_recording_overdub')));
+      expect(find.text(l10nOf(tester).setupLoopCountInSound), findsOneWidget);
+      await tapIn(tester, find.byKey(const Key('loop_recording_overdub')));
       await tester.pumpAndSettle();
       expect(options.state.recDub, isTrue);
     });
 
-    testWidgets('a count-in names itself in the note', (tester) async {
-      await pump(tester, initial: LoopSettingsTab.recording, savedCountIn: 2);
-      await tester.pumpAndSettle();
-      expect(
-        find.text(l10nOf(tester).loopRecordingNoteCountIn(2)),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('recovery keeps the last Sound selection but blocks edits', (
-      tester,
-    ) async {
-      await pump(tester, initial: LoopSettingsTab.recording);
-      await tester.tap(find.byKey(const Key('loop_recording_sound')));
-      await tester.pumpAndSettle();
-      expect(tempo.state.confirmedRecordStart?.soundStart, isTrue);
-
-      recordStartRecovery = true;
-      states.add(currentRig);
-      await tester.pumpAndSettle();
-      expect(tempo.state.recordStartSnapshot, isNull);
-      final sound = tester.widget<LoopChoiceButton>(
-        find.byKey(const Key('loop_recording_sound')),
-      );
-      expect(sound.selected, isTrue);
-      expect(sound.enabled, isFalse);
-      expect(find.text(l10nOf(tester).recordStartUnavailable), findsOneWidget);
-    });
-
-    testWidgets('a capture locks the rows behind the banner', (tester) async {
-      await pump(
-        tester,
-        state: const LooperState(
-          tracks: [Track(state: TrackState.recording, lengthFrames: 10)],
-        ),
-        initial: LoopSettingsTab.recording,
-      );
-      expect(find.byKey(const Key('loop_lock_banner')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('loop_recording_sound')));
-      await tester.pumpAndSettle();
-      expect(tempo.state.confirmedRecordStart?.soundStart, isFalse);
-    });
-  });
-
-  group('Tempo & click', () {
-    testWidgets('a capture hides the Count-in Sound note with the row', (
-      tester,
-    ) async {
-      await pump(tester, initial: LoopSettingsTab.tempo);
-      await tempo.setSoundStart(enabled: true);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('loop_count_in_sound_note')), findsOneWidget);
-      states.add(
-        const LooperState(
-          tracks: [Track(state: TrackState.recording, lengthFrames: 10)],
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('loop_count_in_sound_note')), findsNothing);
-    });
-
-    testWidgets('Count-in says a count-in switches a Sound start to Pedal '
-        '(#1659)', (tester) async {
-      await pump(tester, initial: LoopSettingsTab.tempo);
-      final note = find.byKey(const Key('loop_count_in_sound_note'));
-      expect(note, findsNothing);
-      await tempo.setSoundStart(enabled: true);
-      await tester.pumpAndSettle();
-      expect(
-        find.text(l10nOf(tester).loopTempoCountInSoundNote),
-        findsOneWidget,
-      );
-      await tester.tap(find.byKey(const Key('loop_count_in_2')));
-      await tester.pumpAndSettle();
-      expect(tempo.state.confirmedRecordStart?.soundStart, isFalse);
-      expect(tempo.state.confirmedRecordStart?.countInBars, 2);
-      expect(note, findsNothing);
-    });
-
-    testWidgets('click, count-in and tap reach the tempo cubit', (
-      tester,
-    ) async {
-      await pump(tester, initial: LoopSettingsTab.tempo);
-      expect(find.byKey(const Key('loop_tempo_readout')), findsOneWidget);
-      expect(tempo.state.clickModeSnapshot?.mode, ClickMode.recFirst);
-      await tester.tap(find.byKey(const Key('loop_click_playRec')));
-      await tester.pumpAndSettle();
-      expect(tempo.state.clickMode, ClickMode.playRec);
-      await tester.tap(find.byKey(const Key('loop_count_in_2')));
-      await tester.pumpAndSettle();
-      expect(tempo.state.countInBars, 2);
-      await tester.tap(find.byKey(const Key('loop_tempo_tap')));
-      verify(repository.tapTempo).called(1);
-    });
-
-    Color beatColor(WidgetTester tester, int beat) {
-      final box = tester.widget<Container>(find.byKey(Key('loop_beat_$beat')));
-      return (box.decoration! as BoxDecoration).color!;
-    }
-
-    testWidgets('the beat strip lights the beat while a track plays', (
-      tester,
-    ) async {
-      await pump(
-        tester,
-        initial: LoopSettingsTab.tempo,
-        state: LooperState(
-          tracks: _rig.tracks,
-          transport: const TransportState(
-            deviceRunning: true,
-            tempoBpm: 120,
-            tempoSource: TempoSource.manual,
-            masterLengthFrames: 96000,
-            currentBeat: 2,
-          ),
-        ),
-      );
-      expect(beatColor(tester, 2), SurfaceTheme.dark.accent);
-    });
-
-    testWidgets('a stopped loop on an open device lights no beat (#1356)', (
-      tester,
-    ) async {
-      // The appliance keeps the device open, and a stopped loop parks the
-      // engine's beat at the downbeat: neither means the music is moving.
-      await pump(
-        tester,
-        initial: LoopSettingsTab.tempo,
-        state: const LooperState(
-          tracks: [
-            Track(state: TrackState.stopped, lengthFrames: 96000),
-            Track(channel: 1, state: TrackState.stopped, lengthFrames: 96000),
-            Track(channel: 2),
-          ],
-          transport: TransportState(
-            deviceRunning: true,
-            tempoBpm: 120,
-            tempoSource: TempoSource.manual,
-            masterLengthFrames: 96000,
-          ),
-        ),
-      );
-      for (var beat = 0; beat < 4; beat++) {
-        expect(beatColor(tester, beat), SurfaceTheme.dark.control);
+    testWidgets('an unknown start has no choice made', (tester) async {
+      await pump(tester, loadRecordStart: false);
+      for (final key in const [
+        'loop_recording_pedal',
+        'loop_recording_sound',
+      ]) {
+        final option = tester.widget<SetupOption>(find.byKey(Key(key)));
+        expect(option.selected, isFalse);
+        expect(option.enabled, isFalse);
       }
-    });
-
-    testWidgets('unknown count-in has no provisional bar selected', (
-      tester,
-    ) async {
-      await pump(
-        tester,
-        initial: LoopSettingsTab.tempo,
-        loadRecordStart: false,
-      );
-      expect(tempo.state.confirmedRecordStart, isNull);
-      for (final bars in const [0, 1, 2, 4]) {
-        final choice = tester.widget<LoopChoiceButton>(
-          find.byKey(Key('loop_count_in_$bars')),
-        );
-        expect(choice.selected, isFalse);
-        expect(choice.enabled, isFalse);
-      }
+      // Recording starts on and Count-in each say why they wait.
       expect(
-        find.byKey(const Key('loop_count_in_disabled_reason')),
-        findsOneWidget,
+        find.text(l10nOf(tester).recordStartUnavailable),
+        findsNWidgets(2),
       );
     });
 
-    testWidgets('recovery retains but disables Count-in 2', (tester) async {
-      await pump(tester, initial: LoopSettingsTab.tempo, savedCountIn: 2);
-      expect(tempo.state.confirmedRecordStart?.countInBars, 2);
-      // A pending receipt alone no longer disables the choice: a write waits
-      // for it. Only an owed pair does.
-      for (final recovering in const [true]) {
-        recordStartSettled = recovering;
-        recordStartRecovery = recovering;
-        states.add(currentRig);
-        await tester.pumpAndSettle();
-        expect(tempo.state.recordStartSnapshot, isNull);
-        final selected = tester.widget<LoopChoiceButton>(
-          find.byKey(const Key('loop_count_in_2')),
-        );
-        expect(selected.selected, isTrue);
-        expect(selected.enabled, isFalse);
-        clearInteractions(repository);
-        await tester.tap(find.byKey(const Key('loop_count_in_4')));
-        await tester.pumpAndSettle();
-        verifyNever(
-          () => repository.setRecordStartSettings(
-            countInBars: any(named: 'countInBars'),
-            soundStart: any(named: 'soundStart'),
-            editKind: any(named: 'editKind'),
-            releasedSettings: any(named: 'releasedSettings'),
-          ),
-        );
-      }
-      await tester.tap(find.byKey(const Key('loop_settings_tab_mode')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('loop_settings_tab_tempo')));
-      await tester.pumpAndSettle();
-      final reopened = tester.widget<LoopChoiceButton>(
-        find.byKey(const Key('loop_count_in_2')),
-      );
-      expect(reopened.selected, isTrue);
-      expect(reopened.enabled, isFalse);
-    });
-
-    testWidgets('capture retains and locks Count-in without a write', (
-      tester,
-    ) async {
-      await pump(tester, initial: LoopSettingsTab.tempo, savedCountIn: 2);
-      states.add(
-        const LooperState(tracks: [Track(state: TrackState.recording)]),
-      );
-      await tester.pumpAndSettle();
-      expect(tempo.state.recordStartSnapshot?.captureLocked, isTrue);
-      final selected = tester.widget<LoopChoiceButton>(
-        find.byKey(const Key('loop_count_in_2')),
-      );
-      expect(selected.selected, isTrue);
-      expect(selected.enabled, isFalse);
-      clearInteractions(repository);
-      await tester.tap(find.byKey(const Key('loop_count_in_4')));
-      await tester.pumpAndSettle();
-      verifyNever(
-        () => repository.setRecordStartSettings(
-          countInBars: any(named: 'countInBars'),
-          soundStart: any(named: 'soundStart'),
-          editKind: any(named: 'editKind'),
-          releasedSettings: any(named: 'releasedSettings'),
-        ),
-      );
-    });
-
-    testWidgets('explicit Off is ready; capture retains and locks the choice', (
-      tester,
-    ) async {
-      await pump(
-        tester,
-        initial: LoopSettingsTab.tempo,
-        savedClickMode: ClickMode.off,
-      );
-      expect(tempo.state.clickModeSnapshot?.mode, ClickMode.off);
-      expect(
-        tester
-            .widget<LoopChoiceButton>(find.byKey(const Key('loop_click_off')))
-            .selected,
-        isTrue,
-      );
-      states.add(
-        const LooperState(tracks: [Track(state: TrackState.recording)]),
-      );
-      await tester.pumpAndSettle();
-      expect(tempo.state.clickModeSnapshot?.captureLocked, isTrue);
-      expect(
-        tester
-            .widget<LoopChoiceButton>(find.byKey(const Key('loop_click_off')))
-            .selected,
-        isTrue,
-      );
-      expect(
-        tester
-            .widget<LoopChoiceButton>(
-              find.byKey(const Key('loop_click_playRec')),
-            )
-            .enabled,
-        isFalse,
-      );
-      expect(
-        find.byKey(const Key('loop_click_disabled_reason')),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('unconfirmed owner displays no provisional First selection', (
-      tester,
-    ) async {
-      when(() => repository.setClickMode(any()))
-          .thenReturn(EngineResult.notReady);
-      await pump(tester, initial: LoopSettingsTab.tempo);
-      expect(tempo.state.clickModeSnapshot, isNull);
-      expect(
-        tester
-            .widget<LoopChoiceButton>(
-              find.byKey(const Key('loop_click_recFirst')),
-            )
-            .selected,
-        isFalse,
-      );
-      expect(
-        tester
-            .widget<LoopChoiceButton>(
-              find.byKey(const Key('loop_click_recFirst')),
-            )
-            .enabled,
-        isFalse,
-      );
-      expect(find.text('Hear click is unavailable.'), findsOneWidget);
-    });
-
-    testWidgets('recovery dims the last confirmed Hear click choice', (
-      tester,
-    ) async {
-      await pump(
-        tester,
-        initial: LoopSettingsTab.tempo,
-        savedClickMode: ClickMode.recFirst,
-      );
-      expect(tempo.state.clickModeSnapshot?.mode, ClickMode.recFirst);
-      when(() => repository.clickModeRecoveryRequired).thenReturn(true);
-      states.add(_rig);
-      await tester.pumpAndSettle();
-      expect(tempo.state.clickModeReady, isFalse);
-      expect(tempo.state.clickMode, ClickMode.recFirst);
-      final first = tester.widget<LoopChoiceButton>(
-        find.byKey(const Key('loop_click_recFirst')),
-      );
-      expect(first.selected, isTrue);
-      expect(first.enabled, isFalse);
-      expect(find.text('Hear click is unavailable.'), findsOneWidget);
-
-      await tester.tap(find.byKey(const Key('loop_settings_tab_mode')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('loop_settings_tab_tempo')));
-      await tester.pumpAndSettle();
-      final reopened = tester.widget<LoopChoiceButton>(
-        find.byKey(const Key('loop_click_recFirst')),
-      );
-      expect(reopened.selected, isTrue);
-      expect(reopened.enabled, isFalse);
-    });
-
-    group('exact tempo and Clear tempo (#1653)', () {
-      Finder sheet() => find.byKey(const Key('tempo_entry_sheet'));
-
-      Future<void> type(WidgetTester tester, String keys) async {
-        for (final key in keys.split('')) {
-          await tester.tap(
-            find.descendant(of: sheet(), matching: find.text(key)),
-          );
-          await tester.pump();
-        }
-      }
-
-      Future<void> openKeypad(WidgetTester tester) async {
-        await pump(tester, initial: LoopSettingsTab.tempo);
-        await tester.tap(find.byKey(const Key('loop_tempo_entry')));
-        await tester.pumpAndSettle();
-        expect(sheet(), findsOneWidget);
-      }
-
-      Future<void> set(WidgetTester tester) async {
-        await tester.tap(
-          find.descendant(
-            of: sheet(),
-            matching: find.text(l10nOf(tester).loopTempoEntrySet),
-          ),
-        );
-        await tester.pumpAndSettle();
-      }
-
-      testWidgets('the keypad sets the exact tempo', (tester) async {
-        await openKeypad(tester);
-        // A third decimal and a fourth whole digit are not typed.
-        await type(tester, '128.475');
-        expect(
-          tester.widget<AppText>(find.byKey(const Key('tempo_entry_field'))),
-          isA<AppText>().having((text) => text.data, 'data', '128.47'),
-        );
-        await set(tester);
-        expect(sheet(), findsNothing);
-        verify(() => repository.setTempo(128.47)).called(1);
-        expect(await settings.loadTempoBpm(), 128.47);
-      });
-
-      testWidgets('an out-of-range tempo is refused and the sheet stays', (
-        tester,
-      ) async {
-        await openKeypad(tester);
-        clearInteractions(repository);
-        await type(tester, '350');
-        await set(tester);
-        expect(sheet(), findsOneWidget);
-        expect(find.byKey(const Key('tempo_entry_error')), findsOneWidget);
-        await tester.tap(
-          find.descendant(
-            of: sheet(),
-            matching: find.byIcon(Icons.backspace_outlined),
-          ),
-        );
-        await tester.pump();
-        expect(find.byKey(const Key('tempo_entry_error')), findsNothing);
-        await tester.tap(
-          find.descendant(
-            of: sheet(),
-            matching: find.byIcon(Icons.backspace_outlined),
-          ),
-        );
-        await tester.pump();
-        await set(tester); // 3 BPM
-        expect(find.byKey(const Key('tempo_entry_error')), findsOneWidget);
-        await tester.tap(find.byKey(const Key('tempo_entry_cancel')));
-        await tester.pumpAndSettle();
-        expect(sheet(), findsNothing);
-        verifyNever(() => repository.setTempo(any()));
-      });
-
-      testWidgets('Clear tempo returns the rig to no tempo', (tester) async {
-        when(repository.clearTempo).thenReturn(EngineResult.ok);
-        await pump(tester, initial: LoopSettingsTab.tempo);
-        await settings.saveTempoBpm(120);
-        await tester.tap(find.byKey(const Key('loop_tempo_clear')));
-        await tester.pumpAndSettle();
-        verify(repository.clearTempo).called(1);
-        expect(await settings.loadTempoBpm(), 0);
-        expect(
-          said.titles,
-          isNot(contains(l10nOf(tester).loopTempoClearRefused)),
-        );
-
-        // The engine publishes no tempo: the readout says so, and there is
-        // nothing left to clear.
-        states.add(
-          const LooperState(
-            tracks: [Track(), Track(channel: 1), Track(channel: 2)],
-            transport: TransportState(
-              deviceRunning: true,
-              looperMode: LooperMode.song,
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(find.text(l10nOf(tester).loopTempoUnset), findsOneWidget);
-        expect(
-          tester
-              .widget<LoopOutlinedButton>(
-                find.byKey(const Key('loop_tempo_clear')),
-              )
-              .onTap,
-          isNull,
-        );
-      });
-
-      testWidgets('÷2 and ×2 read a derived loop as half or twice its bars '
-          '(#1936)', (tester) async {
-        when(() => repository.scaleLoopBars(double: any(named: 'double')))
-            .thenReturn(EngineResult.ok);
-        await pump(tester, initial: LoopSettingsTab.tempo);
-        // A set tempo: neither applies.
-        expect(
-          tester
-              .widget<LoopOutlinedButton>(
-                find.descendant(
-                  of: find.byKey(const Key('loop_tempo_halve')),
-                  matching: find.byType(LoopOutlinedButton),
-                ),
-              )
-              .onTap,
-          isNull,
-        );
-
-        states.add(
-          const LooperState(
-            recordedTempoBpm: 120,
-            tracks: [
-              Track(state: TrackState.playing, lengthFrames: 96000),
-              Track(channel: 1),
-              Track(channel: 2),
-            ],
-            transport: TransportState(
-              deviceRunning: true,
-              masterLengthFrames: 96000,
-              tempoBpm: 120,
-              tempoSource: TempoSource.derived,
-              loopBars: 4,
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('loop_tempo_halve')));
-        await tester.tap(find.byKey(const Key('loop_tempo_double')));
-        await tester.pumpAndSettle();
-        verify(() => repository.scaleLoopBars(double: false)).called(1);
-        verify(() => repository.scaleLoopBars(double: true)).called(1);
-      });
-
-      testWidgets('a locked tempo refuses Clear with a notice', (tester) async {
-        when(repository.clearTempo).thenReturn(EngineResult.notReady);
-        await pump(tester, initial: LoopSettingsTab.tempo);
-        await settings.saveTempoBpm(120);
-        await tester.tap(find.byKey(const Key('loop_tempo_clear')));
-        await tester.pumpAndSettle();
-        verify(repository.clearTempo).called(1);
-        expect(said.titles, contains(l10nOf(tester).loopTempoClearRefused));
-        expect(await settings.loadTempoBpm(), 120);
-        expect(find.text('120.00'), findsOneWidget);
-      });
-    });
-
-    testWidgets('the signature button opens the grid and a pick returns', (
-      tester,
-    ) async {
-      await pump(tester, initial: LoopSettingsTab.tempo);
-      await tester.tap(find.byKey(const Key('loop_tempo_signature')));
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const Key('loop_settings_page_signature')),
-        findsOneWidget,
-      );
-      await tester.tap(find.byKey(const Key('loop_signature_7_8')));
-      await tester.pumpAndSettle();
-      expect(tempo.state.tsNum, 7);
-      expect(tempo.state.tsDen, 8);
-      expect(find.byKey(const Key('loop_settings_page_tempo')), findsOneWidget);
-    });
-  });
-
-  group('Length & quantize', () {
-    testWidgets('a 30-second loop can shorten refused 4 bars to 3', (
-      tester,
-    ) async {
-      final failures = StreamController<EngineResult>.broadcast();
-      addTearDown(failures.close);
-      when(() => repository.lengthSettingsFailures)
-          .thenAnswer((_) => failures.stream);
-      when(() => repository.setDefaultLengthPreset(any())).thenAnswer((call) {
-        final bars = call.positionalArguments.single as int;
-        // Four 4/4 bars at 30 BPM need 32 seconds; three need 24.
-        if (bars * 8 > 30) {
-          failures.add(EngineResult.invalid);
-          return EngineResult.invalid;
-        }
-        confirmedLength = bars;
-        return EngineResult.ok;
-      });
+    testWidgets('the timings and length write the defaults; a track writes '
+        'its own on its page', (tester) async {
       await pump(tester, initial: LoopSettingsTab.recording);
-
-      await tester.tap(find.byKey(const Key('loop_length_bars')));
-      await tester.pumpAndSettle();
-      expect(options.state.defaultLengthBars, 0);
-      expect(find.text('4'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('loop_stepper_minus')));
-      await tester.pumpAndSettle();
-
-      expect(options.state.defaultLengthBars, 3);
-      expect(await settings.loadDefaultLengthPreset(), 3);
-      expect(
-        tester
-            .widget<AppText>(find.byKey(const Key('loop_stepper_value')))
-            .data,
-        '3',
-      );
-      expect(find.textContaining('Not applied.'), findsNothing);
-    });
-
-    testWidgets('repeated refusals advance from the last candidate', (
-      tester,
-    ) async {
-      final failures = StreamController<EngineResult>.broadcast();
-      addTearDown(failures.close);
-      when(() => repository.lengthSettingsFailures)
-          .thenAnswer((_) => failures.stream);
-      var capacityBars = 8;
-      when(() => repository.setDefaultLengthPreset(any())).thenAnswer((call) {
-        final bars = call.positionalArguments.single as int;
-        if (bars > capacityBars) {
-          failures.add(EngineResult.invalid);
-          return EngineResult.invalid;
-        }
-        confirmedLength = bars;
-        return EngineResult.ok;
-      });
-      await pump(tester, initial: LoopSettingsTab.recording);
-      await options.setDefaultLengthBars(8);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('loop_length_auto')));
-      await tester.pumpAndSettle();
-      capacityBars = 6;
-
-      await tester.tap(find.byKey(const Key('loop_length_bars')));
-      await tester.pumpAndSettle();
-      expect(find.text('8'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('loop_stepper_minus')));
-      await tester.pumpAndSettle();
-      expect(find.text('7'), findsOneWidget);
-      expect(options.state.defaultLengthBars, 0);
-      await tester.tap(find.byKey(const Key('loop_stepper_minus')));
-      await tester.pumpAndSettle();
-      expect(options.state.defaultLengthBars, 6);
-      expect(await settings.loadDefaultLengthPreset(), 6);
-      expect(find.text('6'), findsOneWidget);
-    });
-
-    testWidgets('a refused step keeps an existing confirmed Bars choice', (
-      tester,
-    ) async {
-      final failures = StreamController<EngineResult>.broadcast();
-      addTearDown(failures.close);
-      when(() => repository.lengthSettingsFailures)
-          .thenAnswer((_) => failures.stream);
-      when(() => repository.setDefaultLengthPreset(any())).thenAnswer((call) {
-        final bars = call.positionalArguments.single as int;
-        if (bars > 3) {
-          failures.add(EngineResult.invalid);
-          return EngineResult.invalid;
-        }
-        confirmedLength = bars;
-        return EngineResult.ok;
-      });
-      await pump(tester, initial: LoopSettingsTab.recording);
-      await options.setDefaultLengthBars(3);
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byKey(const Key('loop_stepper_plus')));
-      await tester.pumpAndSettle();
-      expect(find.text('4'), findsOneWidget);
-      expect(options.state.defaultLengthBars, 3);
-      expect(await settings.loadDefaultLengthPreset(), 3);
-      expect(
-        find.text(l10nOf(tester).loopLengthNotApplied('3 bars')),
-        findsOneWidget,
-      );
-      expect(
-        tester
-            .widget<LoopChoiceButton>(find.byKey(const Key('loop_length_bars')))
-            .selected,
-        isTrue,
-      );
-    });
-
-    testWidgets('late refusal keeps the count and a tab switch discards it', (
-      tester,
-    ) async {
-      final failures = StreamController<EngineResult>.broadcast();
-      addTearDown(failures.close);
-      when(() => repository.lengthSettingsFailures)
-          .thenAnswer((_) => failures.stream);
-      when(() => repository.setDefaultLengthPreset(any()))
-          .thenReturn(EngineResult.invalid);
-      await pump(tester, initial: LoopSettingsTab.recording);
-
-      await tester.tap(find.byKey(const Key('loop_length_bars')));
-      await tester.pump();
-      expect(find.byKey(const Key('loop_stepper_value')), findsOneWidget);
-      failures.add(EngineResult.invalid);
-      await tester.pumpAndSettle();
-      expect(
-        find.text(l10nOf(tester).loopLengthNotApplied('Auto')),
-        findsOneWidget,
-      );
-
-      await tester.tap(find.byKey(const Key('loop_settings_tab_playback')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('loop_settings_tab_recording')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('loop_stepper_value')), findsNothing);
-      expect(options.state.defaultLengthBars, 0);
-    });
-
-    testWidgets('a keyboard draft over a refused count cancels and commits', (
-      tester,
-    ) async {
-      final failures = StreamController<EngineResult>.broadcast();
-      addTearDown(failures.close);
-      when(() => repository.lengthSettingsFailures)
-          .thenAnswer((_) => failures.stream);
-      when(() => repository.setDefaultLengthPreset(any())).thenAnswer((call) {
-        final bars = call.positionalArguments.single as int;
-        if (bars > 3) {
-          failures.add(EngineResult.invalid);
-          return EngineResult.invalid;
-        }
-        confirmedLength = bars;
-        return EngineResult.ok;
-      });
-      await pump(tester, initial: LoopSettingsTab.recording);
-      await tester.tap(find.byKey(const Key('loop_length_bars')));
-      await tester.pumpAndSettle();
-      final count = find.byKey(const Key('loop_stepper_value'));
-      Focus.of(tester.element(count)).requestFocus();
-      await tester.pump();
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await tester.pump();
-      expect(tester.widget<AppText>(count).data, '3');
-      await tester.tap(find.byKey(const Key('loop_settings_back')));
-      await tester.pumpAndSettle();
-      expect(tester.widget<AppText>(count).data, '4');
-      expect(options.state.defaultLengthBars, 0);
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
-      expect(options.state.defaultLengthBars, 3);
-      expect(tester.widget<AppText>(count).data, '3');
-    });
-
-    testWidgets('switching scope and starting capture discard a candidate', (
-      tester,
-    ) async {
-      final failures = StreamController<EngineResult>.broadcast();
-      addTearDown(failures.close);
-      when(() => repository.lengthSettingsFailures)
-          .thenAnswer((_) => failures.stream);
-      when(() => repository.setDefaultLengthPreset(any())).thenAnswer((_) {
-        failures.add(EngineResult.invalid);
-        return EngineResult.invalid;
-      });
-      await pump(tester, initial: LoopSettingsTab.recording);
-      await tester.tap(find.byKey(const Key('loop_length_bars')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('loop_scope_track_1')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('loop_stepper_value')), findsNothing);
-      await tester.tap(find.byKey(const Key('loop_scope_defaults')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('loop_stepper_value')), findsNothing);
-
-      await tester.tap(find.byKey(const Key('loop_length_bars')));
-      await tester.pumpAndSettle();
-      states.add(
-        const LooperState(
-          tracks: [Track(state: TrackState.recording)],
-          transport: TransportState(looperMode: LooperMode.song),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('loop_stepper_value')), findsNothing);
-      expect(find.byKey(const Key('loop_lock_banner')), findsOneWidget);
-    });
-
-    testWidgets('a replacement session discards the previous candidate', (
-      tester,
-    ) async {
-      final failures = StreamController<EngineResult>.broadcast();
-      addTearDown(failures.close);
-      when(() => repository.lengthSettingsFailures)
-          .thenAnswer((_) => failures.stream);
-      when(() => repository.setDefaultLengthPreset(any())).thenAnswer((_) {
-        failures.add(EngineResult.invalid);
-        return EngineResult.invalid;
-      });
-      await pump(tester, initial: LoopSettingsTab.recording);
-      await tester.tap(find.byKey(const Key('loop_length_bars')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('loop_stepper_value')), findsOneWidget);
-
-      sessionRevision++;
-      rigReplaced.add(null);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('loop_stepper_value')), findsNothing);
-      expect(options.state.defaultLengthBars, 0);
-    });
-
-    testWidgets('capture and same-value session replacement cancel bar edits', (
-      tester,
-    ) async {
-      const positive = LooperState(
-        tracks: [Track()],
-        transport: TransportState(
-          looperMode: LooperMode.song,
-          defaultLengthPresetBars: 3,
-        ),
-      );
-      await pump(tester, initial: LoopSettingsTab.recording);
-      await options.setDefaultLengthBars(3);
-      await tester.pumpAndSettle();
-      final count = find.byKey(const Key('loop_stepper_value'));
-      Focus.of(tester.element(count)).requestFocus();
-      await tester.pump();
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-      await tester.pump();
-      expect(tester.widget<AppText>(count).data, '4');
-
-      states.add(
-        const LooperState(
-          tracks: [Track(state: TrackState.recording)],
-          transport: TransportState(
-            looperMode: LooperMode.song,
-            defaultLengthPresetBars: 3,
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(tester.widget<AppText>(count).data, '3');
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
-      verifyNever(() => repository.setDefaultLengthPreset(4));
-
-      states.add(positive);
-      await tester.pumpAndSettle();
-      Focus.of(tester.element(count)).requestFocus();
-      await tester.pump();
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-      await tester.pump();
-      expect(tester.widget<AppText>(count).data, '4');
-
-      sessionRevision++;
-      rigReplaced.add(null);
-      await tester.pumpAndSettle();
-      expect(tester.widget<AppText>(count).data, '3');
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
-      verifyNever(() => repository.setDefaultLengthPreset(4));
-      expect(options.state.defaultLengthBars, 3);
-    });
-
-    testWidgets('Auto remembers Bars separately for defaults and tracks', (
-      tester,
-    ) async {
-      const song = LooperState(
-        tracks: [
-          Track(),
-          Track(channel: 1, lengthPresetOverride: 4),
-          Track(channel: 2, lengthPresetOverride: 6),
-        ],
-        transport: TransportState(looperMode: LooperMode.song),
-      );
-      await pump(tester, state: song, initial: LoopSettingsTab.recording);
-      await options.setDefaultLengthBars(8);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('loop_length_auto')));
-      await tester.pumpAndSettle();
-      expect(options.state.defaultLengthBars, 0);
-
-      await tester.tap(find.byKey(const Key('loop_scope_track_1')));
-      await tester.pumpAndSettle();
-      expect(find.text('4'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('loop_length_auto')));
-      states.add(
-        const LooperState(
-          tracks: [
-            Track(),
-            Track(channel: 1, lengthPresetOverride: 0),
-            Track(channel: 2, lengthPresetOverride: 6),
-          ],
-          transport: TransportState(looperMode: LooperMode.song),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('loop_scope_track_2')));
-      await tester.pumpAndSettle();
-      expect(find.text('6'), findsOneWidget);
-
-      await tester.tap(find.byKey(const Key('loop_scope_defaults')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('loop_length_bars')));
-      await tester.pumpAndSettle();
-      expect(options.state.defaultLengthBars, 8);
-
-      await tester.tap(find.byKey(const Key('loop_scope_track_1')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('loop_length_bars')));
-      await tester.pumpAndSettle();
-      expect(options.state.trackLengthPresetOverrides[1], 4);
-      expect(await settings.loadTrackLengthPreset(1), 4);
-      await tester.tap(find.byKey(const Key('loop_scope_track_2')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('loop_length_auto')));
-      states.add(
-        const LooperState(
-          tracks: [
-            Track(),
-            Track(channel: 1, lengthPresetOverride: 0),
-            Track(channel: 2, lengthPresetOverride: 0),
-          ],
-          transport: TransportState(looperMode: LooperMode.song),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('loop_length_bars')));
-      await tester.pumpAndSettle();
-      expect(options.state.trackLengthPresetOverrides[2], 6);
-      expect(await settings.loadTrackLengthPreset(2), 6);
-    });
-
-    testWidgets('bar draft cancels on Back and commits on Enter', (
-      tester,
-    ) async {
-      await pump(tester, initial: LoopSettingsTab.recording);
-      await options.setDefaultLengthBars(4);
-      await tester.pumpAndSettle();
-      final count = find.byKey(const Key('loop_stepper_value'));
-      Focus.of(tester.element(count)).requestFocus();
-      await tester.pump();
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pump();
-      expect(find.text('5'), findsOneWidget);
-      expect(options.state.defaultLengthBars, 4);
-
-      await tester.tap(find.byKey(const Key('loop_settings_back')));
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const Key('loop_settings_page_recording')),
-        findsOneWidget,
-      );
-      expect(find.text('4'), findsOneWidget);
-      expect(options.state.defaultLengthBars, 4);
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
-      expect(options.state.defaultLengthBars, 5);
-    });
-
-    testWidgets('defaults write the cubits; a track writes overrides', (
-      tester,
-    ) async {
-      await pump(tester, initial: LoopSettingsTab.recording);
-      await tester.tap(find.byKey(const Key('loop_timing_quarter')));
+      await tapIn(tester, find.byKey(const Key('loop_timing_quarter')));
       await tester.pumpAndSettle();
       expect(timing.state.defaultTiming, RecordTiming.quarter);
-      expect(timing.state.recordTimingReady, isTrue);
-      await tester.tap(find.byKey(const Key('loop_length_bars')));
+      await tapIn(tester, find.byKey(const Key('loop_timing_bar')));
+      await tester.pumpAndSettle();
+      expect(timing.state.defaultTiming, RecordTiming.bar);
+      await tapIn(tester, find.byKey(const Key('loop_length_bars')));
       await tester.pumpAndSettle();
       expect(options.state.defaultLengthBars, 4);
+      expect(
+        find.text(l10nOf(tester).setupLoopLengthHelpSet(4)),
+        findsOneWidget,
+      );
 
-      await tester.tap(find.byKey(const Key('loop_scope_track_1')));
+      await tapIn(tester, find.byKey(const Key('loop_scope_track_1')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('loop_timing_bar')));
+      expect(find.text('TRACK 2'), findsWidgets);
+      await tapIn(tester, find.byKey(const Key('loop_timing_loopStart')));
       await tester.pumpAndSettle();
       // The page writes the track through the Record timing owner.
-      expect(confirmedTrackTiming[1], RecordTiming.bar);
+      expect(confirmedTrackTiming[1], RecordTiming.loopStart);
       expect(
         (await settings.readRecordTimingCheckpoint()).trackOverrides[1],
-        RecordTiming.bar.code,
+        RecordTiming.loopStart.code,
       );
-      await tester.tap(find.byKey(const Key('loop_length_auto')));
+      await tapIn(tester, find.byKey(const Key('loop_length_auto')));
       await tester.pumpAndSettle();
       expect(options.state.trackLengthPresetOverrides[1], 0);
       expect(await settings.loadTrackLengthPreset(1), 0);
+
+      // Back returns to the page, at its defaults.
+      await tapIn(tester, find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('loop_mode_song')), findsOneWidget);
     });
 
-    testWidgets('the stepper moves a fixed default length', (tester) async {
+    testWidgets('the stepper moves a set length; with Auto it is dimmed', (
+      tester,
+    ) async {
       await pump(tester, initial: LoopSettingsTab.recording);
+      await tapIn(tester, find.byKey(const Key('loop_stepper_plus')));
+      await tester.pumpAndSettle();
+      expect(options.state.defaultLengthBars, 0);
       await options.setDefaultLengthBars(4);
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('loop_stepper_value')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('loop_stepper_plus')));
+      await tapIn(tester, find.byKey(const Key('loop_stepper_plus')));
       await tester.pumpAndSettle();
       expect(options.state.defaultLengthBars, 5);
-      await tester.tap(find.byKey(const Key('loop_stepper_minus')));
+      await tapIn(tester, find.byKey(const Key('loop_stepper_minus')));
+      await tester.pumpAndSettle();
+      expect(options.state.defaultLengthBars, 4);
+      // Auto, then Set, comes back to the count last set.
+      await tapIn(tester, find.byKey(const Key('loop_length_auto')));
+      await tester.pumpAndSettle();
+      await tapIn(tester, find.byKey(const Key('loop_length_bars')));
       await tester.pumpAndSettle();
       expect(options.state.defaultLengthBars, 4);
     });
 
-    testWidgets('a custom field shows its tag and Use default clears it', (
+    testWidgets('a track of its own says so, and Use default clears it', (
       tester,
     ) async {
       const state = LooperState(
@@ -2988,397 +1678,273 @@ void main() {
       );
       await pump(tester, state: state, initial: LoopSettingsTab.recording);
       final l10n = l10nOf(tester);
-      await tester.tap(find.byKey(const Key('loop_scope_track_1')));
+      expect(find.text(l10n.setupLoopTrackOwn(2)), findsOneWidget);
+      await tapIn(tester, find.byKey(const Key('loop_scope_track_1')));
       await tester.pumpAndSettle();
-      expect(find.text(l10n.loopOriginCustom), findsNWidgets(2));
-      expect(find.byKey(const Key('loop_stepper_value')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('loop_length_use_default')));
+      // The timing block says the track has its own; the length block
+      // names its bars, and both offer Use default.
+      expect(find.text(l10n.loopOriginCustom), findsOneWidget);
+      expect(find.byKey(const Key('loop_length_use_default')), findsOneWidget);
+      await tapIn(tester, find.byKey(const Key('loop_length_use_default')));
       await tester.pumpAndSettle();
       expect(options.state.trackLengthPresetOverrides.containsKey(1), isFalse);
       expect(await settings.loadTrackLengthPreset(1), isNull);
-      await tester.tap(find.byKey(const Key('loop_timing_use_default')));
+      await tapIn(tester, find.byKey(const Key('loop_timing_use_default')));
       await tester.pumpAndSettle();
       expect(confirmedTrackTiming.containsKey(1), isFalse);
     });
 
-    testWidgets('in Multi a track shares the default length', (tester) async {
-      const state = LooperState(
-        tracks: [Track(state: TrackState.playing, lengthFrames: 96000)],
-      );
-      await pump(tester, state: state, initial: LoopSettingsTab.recording);
-      await options.setDefaultLengthBars(4);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('loop_scope_track_0')));
-      await tester.pumpAndSettle();
-      expect(find.text(l10nOf(tester).loopSharedInMulti), findsOneWidget);
-      expect(find.byKey(const Key('loop_length_use_default')), findsNothing);
-      await tester.tap(find.byKey(const Key('loop_length_auto')));
-      await tester.pumpAndSettle();
-      expect(confirmedTrackLengths, isEmpty);
-    });
-
-    testWidgets('a capture locks the page', (tester) async {
+    testWidgets('in Multi a track shows the shared length and cannot set '
+        'its own', (tester) async {
       await pump(
         tester,
-        state: const LooperState(
-          tracks: [Track(state: TrackState.recording, lengthFrames: 10)],
-        ),
-        initial: LoopSettingsTab.recording,
+        // Multi is the transport's default mode.
+        state: const LooperState(tracks: [Track(), Track(channel: 1)]),
       );
-      expect(find.byKey(const Key('loop_lock_banner')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('loop_timing_quarter')));
+      await tapIn(tester, find.byKey(const Key('loop_scope_track_1')));
       await tester.pumpAndSettle();
-      expect(timing.state.defaultTiming, RecordTiming.immediately);
-    });
-
-    testWidgets('Recording offers no later-tracks length (SEG-200)', (
-      tester,
-    ) async {
-      await pump(tester, initial: LoopSettingsTab.recording);
-      expect(find.byKey(const Key('loop_default_multiple')), findsNothing);
-      await tester.tap(find.byKey(const Key('loop_scope_track_0')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('loop_default_multiple')), findsNothing);
+      expect(find.text(l10nOf(tester).loopSharedInMulti), findsWidgets);
+      expect(
+        tester
+            .widget<SetupOption>(find.byKey(const Key('loop_length_bars')))
+            .enabled,
+        isFalse,
+      );
     });
   });
 
-  // The centre of the drawn heading and, when shown, its origin tag.
-  double labelCentre(WidgetTester tester, String title) {
-    final label = find.ancestor(
-      of: find.text(title),
-      matching: find.byType(LoopFieldLabel),
-    );
-    final texts = find
-        .descendant(of: label, matching: find.byType(AppText))
-        .evaluate()
-        .map((e) => tester.getRect(find.byWidget(e.widget)));
-    final top = texts.map((r) => r.top).reduce(math.min);
-    final bottom = texts.map((r) => r.bottom).reduce(math.max);
-    return (top + bottom) / 2;
-  }
+  group('tempo and click', () {
+    Finder sheet() => find.byKey(const Key('tempo_entry_sheet'));
 
-  group('Playback & overdub', () {
-    testWidgets('each label is centred on its control (#1590 LOOP-1)', (
-      tester,
-    ) async {
-      await pump(
-        tester,
-        state: const LooperState(
-          tracks: [
-            Track(),
-            Track(channel: 1, oneShotOverride: false, overdubDecayOverride: 0),
-          ],
-        ),
-        initial: LoopSettingsTab.playback,
-      );
-      final l10n = l10nOf(tester);
-      void expectCentred() {
-        expect(
-          labelCentre(tester, l10n.loopPlaybackLabel),
-          moreOrLessEquals(
-            tester.getCenter(find.byKey(const Key('loop_playback_loop'))).dy,
-          ),
+    Future<void> type(WidgetTester tester, String keys) async {
+      for (final key in keys.split('')) {
+        await tester.tap(
+          find.descendant(of: sheet(), matching: find.text(key)),
         );
-        expect(
-          labelCentre(tester, l10n.loopDecayLabel),
-          moreOrLessEquals(
-            tester.getCenter(find.byKey(const Key('loop_decay_slider'))).dy,
-          ),
-        );
+        await tester.pump();
       }
+    }
 
-      // Defaults: the heading alone.
-      expectCentred();
-      // A track with overrides: the heading and its Custom tag, centred as
-      // one block.
-      await tester.tap(find.byKey(const Key('loop_scope_track_1')));
-      await tester.pumpAndSettle();
-      expect(find.text(l10n.loopOriginCustom), findsNWidgets(2));
-      expectCentred();
-    });
-
-    testWidgets('matching explicit overrides remain Custom per field', (
-      tester,
-    ) async {
-      await pump(
-        tester,
-        state: const LooperState(
-          tracks: [
-            Track(),
-            Track(channel: 1, oneShotOverride: false, overdubDecayOverride: 0),
-          ],
+    Future<void> set(WidgetTester tester) async {
+      await tester.tap(
+        find.descendant(
+          of: sheet(),
+          matching: find.text(l10nOf(tester).loopTempoEntrySet),
         ),
-        initial: LoopSettingsTab.playback,
       );
-      await tester.tap(find.byKey(const Key('loop_scope_track_1')));
       await tester.pumpAndSettle();
-      expect(find.text(l10nOf(tester).loopOriginCustom), findsNWidgets(2));
-      await tester.tap(find.byKey(const Key('loop_decay_use_default')));
-      await tester.pumpAndSettle();
-      // The page writes the track through the Decay owner, not a Bloc event.
-      verify(() => repository.setTrackOverdubDecay(channel: 1, percent: null))
-          .called(1);
-      expect(store.values.containsKey('track_overdub_decay.1'), isFalse);
-    });
+    }
 
-    testWidgets('decay draft cancels on Back and double tap resets', (
+    testWidgets('click, count-in and tap reach the tempo cubit', (
       tester,
     ) async {
-      await pump(tester, initial: LoopSettingsTab.playback);
-      final slider = find.byKey(const Key('loop_decay_slider'));
-      final gesture = find.descendant(
-        of: slider,
-        matching: find.byType(GestureDetector),
-      );
-      Focus.of(tester.element(gesture.first)).requestFocus();
-      await tester.pump();
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pump();
-      expect(playback.state.overdubDecay, 0);
-      expect(find.text(l10nOf(tester).loopDecayPercent(1)), findsOneWidget);
+      await pump(tester, initial: LoopSettingsTab.tempo);
+      expect(find.byKey(const Key('loop_tempo_readout')), findsOneWidget);
+      await tapIn(tester, find.byKey(const Key('loop_click_playRec')));
+      await tester.pumpAndSettle();
+      expect(tempo.state.clickMode, ClickMode.playRec);
+      await tapIn(tester, find.byKey(const Key('loop_count_in_2')));
+      await tester.pumpAndSettle();
+      expect(tempo.state.countInBars, 2);
+      await tapIn(tester, find.byKey(const Key('loop_tempo_tap')));
+      verify(repository.tapTempo).called(1);
+    });
 
-      await tester.tap(find.byKey(const Key('loop_settings_back')));
+    testWidgets('the readout opens the keypad, which sets the exact tempo '
+        'and keeps one size when it refuses one', (tester) async {
+      await pump(tester, initial: LoopSettingsTab.tempo);
+      await tapIn(tester, find.byKey(const Key('loop_tempo_entry')));
+      await tester.pumpAndSettle();
+      expect(sheet(), findsOneWidget);
+      final size = tester.getSize(sheet());
+      await type(tester, '350');
+      await set(tester);
+      expect(find.byKey(const Key('tempo_entry_error')), findsOneWidget);
+      expect(tester.getSize(sheet()), size);
+      for (var i = 0; i < 3; i++) {
+        await tester.tap(
+          find.descendant(
+            of: sheet(),
+            matching: find.byIcon(Icons.backspace_outlined),
+          ),
+        );
+        await tester.pump();
+      }
+      await type(tester, '128.47');
+      await set(tester);
+      expect(sheet(), findsNothing);
+      verify(() => repository.setTempo(128.47)).called(1);
+      expect(await settings.loadTempoBpm(), 128.47);
+    });
+
+    testWidgets('the time signature sheet sets a signature', (tester) async {
+      await pump(tester, initial: LoopSettingsTab.tempo);
+      await tapIn(tester, find.byKey(const Key('loop_tempo_signature')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('loop_signature_7_8')));
+      await tester.pumpAndSettle();
+      expect(tempo.state.tsNum, 7);
+      expect(tempo.state.tsDen, 8);
+      expect(find.byKey(const Key('loop_signature_7_8')), findsNothing);
+      // Cancel changes nothing.
+      await tapIn(tester, find.byKey(const Key('loop_tempo_signature')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('loop_signature_cancel')));
+      await tester.pumpAndSettle();
+      expect(tempo.state.tsNum, 7);
+    });
+
+    testWidgets('Clear tempo returns the rig to no tempo', (tester) async {
+      when(repository.clearTempo).thenReturn(EngineResult.ok);
+      await pump(tester, initial: LoopSettingsTab.tempo);
+      await settings.saveTempoBpm(120);
+      await tapIn(tester, find.byKey(const Key('loop_tempo_clear')));
+      await tester.pumpAndSettle();
+      verify(repository.clearTempo).called(1);
+      expect(await settings.loadTempoBpm(), 0);
+      states.add(
+        const LooperState(
+          tracks: [Track(), Track(channel: 1), Track(channel: 2)],
+          transport: TransportState(
+            deviceRunning: true,
+            looperMode: LooperMode.song,
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const Key('loop_settings_page_playback')),
-        findsOneWidget,
+        tester.widget<Text>(find.byKey(const Key('loop_tempo_readout'))).data,
+        l10nOf(tester).loopTempoUnset,
       );
-      expect(playback.state.overdubDecay, 0);
-
-      await playback.setOverdubDecay(40);
-      await tester.pumpAndSettle();
-      final box = tester.getRect(slider);
-      final at = Offset(box.left + box.width / 2, box.center.dy);
-      await tester.tapAt(at);
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.tapAt(at);
-      await tester.pumpAndSettle();
-      expect(playback.state.overdubDecay, 0);
+      expect(
+        tester
+            .widget<SetupButton>(find.byKey(const Key('loop_tempo_clear')))
+            .onTap,
+        isNull,
+      );
     });
 
-    testWidgets('changing track discards an unfinished decay edit', (
+    testWidgets('a locked tempo refuses Clear with a notice', (tester) async {
+      when(repository.clearTempo).thenReturn(EngineResult.notReady);
+      await pump(tester, initial: LoopSettingsTab.tempo);
+      await settings.saveTempoBpm(120);
+      await tapIn(tester, find.byKey(const Key('loop_tempo_clear')));
+      await tester.pumpAndSettle();
+      verify(repository.clearTempo).called(1);
+      expect(said.titles, contains(l10nOf(tester).loopTempoClearRefused));
+      expect(await settings.loadTempoBpm(), 120);
+      await tester.pump(const Duration(seconds: 7));
+    });
+
+    testWidgets('÷2 and ×2 read a derived loop as half or twice its bars', (
       tester,
     ) async {
-      await pump(tester, initial: LoopSettingsTab.playback);
-      final slider = find.byKey(const Key('loop_decay_slider'));
-      final gesture = find.descendant(
-        of: slider,
-        matching: find.byType(GestureDetector),
+      when(() => repository.scaleLoopBars(double: any(named: 'double')))
+          .thenReturn(EngineResult.ok);
+      await pump(tester, initial: LoopSettingsTab.tempo);
+      expect(
+        tester
+            .widget<SetupButton>(find.byKey(const Key('loop_tempo_halve')))
+            .onTap,
+        isNull,
       );
-      Focus.of(tester.element(gesture.first)).requestFocus();
-      await tester.pump();
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pump();
-      await tester.tap(find.byKey(const Key('loop_scope_track_1')));
-      await tester.pumpAndSettle();
-      expect(playback.state.overdubDecay, 0);
-      verifyNever(
-        () => repository.setTrackOverdubDecay(
-          channel: any(named: 'channel'),
-          percent: any(named: 'percent'),
+      states.add(
+        const LooperState(
+          recordedTempoBpm: 120,
+          tracks: [
+            Track(state: TrackState.playing, lengthFrames: 96000),
+            Track(channel: 1),
+            Track(channel: 2),
+          ],
+          transport: TransportState(
+            deviceRunning: true,
+            masterLengthFrames: 96000,
+            tempoBpm: 120,
+            tempoSource: TempoSource.derived,
+            loopBars: 4,
+          ),
         ),
       );
-    });
-
-    testWidgets('capture transition discards an unfinished decay edit', (
-      tester,
-    ) async {
-      await pump(tester, initial: LoopSettingsTab.playback);
-      final slider = find.byKey(const Key('loop_decay_slider'));
-      final gesture = find.descendant(
-        of: slider,
-        matching: find.byType(GestureDetector),
-      );
-      Focus.of(tester.element(gesture.first)).requestFocus();
-      await tester.pump();
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pump();
-      states.add(
-        const LooperState(tracks: [Track(state: TrackState.recording)]),
-      );
       await tester.pumpAndSettle();
-      expect(playback.state.overdubDecay, 0);
-      expect(decayReadout(l10nOf(tester).loopDecayOff), findsOneWidget);
+      await tapIn(tester, find.byKey(const Key('loop_tempo_halve')));
+      await tapIn(tester, find.byKey(const Key('loop_tempo_double')));
+      await tester.pumpAndSettle();
+      verify(() => repository.scaleLoopBars(double: false)).called(1);
+      verify(() => repository.scaleLoopBars(double: true)).called(1);
     });
 
-    testWidgets('defaults write the playback options; a track writes '
-        'overrides', (tester) async {
+    testWidgets('the tempo slider sets the tempo on release', (tester) async {
+      await pump(tester, initial: LoopSettingsTab.tempo);
+      final slider = find.byKey(const Key('loop_tempo_slider'));
+      await tester.ensureVisible(slider);
+      await tester.pumpAndSettle();
+      final box = tester.getRect(slider);
+      await tester.tapAt(Offset(box.left + 4, box.top + 20));
+      await tester.pump(const Duration(milliseconds: 400));
+      verify(() => repository.setTempo(any())).called(greaterThan(0));
+    });
+  });
+
+  group('playback', () {
+    testWidgets('defaults write the playback options; a track writes its '
+        'own', (tester) async {
       await pump(tester, initial: LoopSettingsTab.playback);
-      final l10n = l10nOf(tester);
-      expect(decayReadout(l10n.loopDecayOff), findsOneWidget);
-      await tester.tap(find.byKey(const Key('loop_playback_once')));
+      await tapIn(tester, find.byKey(const Key('loop_playback_once')));
       await tester.pumpAndSettle();
       expect(playback.state.defaultOneShot, isTrue);
-      expect(find.text(l10n.loopPlaybackNoteOnce), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('loop_scope_track_2')));
+      await tapIn(tester, find.byKey(const Key('loop_scope_track_2')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('loop_playback_loop')));
+      await tapIn(tester, find.byKey(const Key('loop_playback_loop')));
       await tester.pumpAndSettle();
-      // The page writes the track through the Loop/Once owner.
       expect(playback.state.trackOneShotOverrides, {2: false});
       expect(store.values['track_one_shot.2'], isFalse);
+      await tapIn(tester, find.byKey(const Key('loop_playback_use_default')));
+      await tester.pumpAndSettle();
+      expect(playback.state.trackOneShotOverrides, isEmpty);
     });
 
-    testWidgets('the decay slider writes a percent', (tester) async {
+    testWidgets('the decay slider writes a percent on release', (tester) async {
       await pump(tester, initial: LoopSettingsTab.playback);
       final slider = find.byKey(const Key('loop_decay_slider'));
-      final box = tester.getRect(slider);
-      await tester.tapAt(Offset(box.left + box.width / 2, box.center.dy));
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(playback.state.overdubDecay, 50);
-      expect(find.text(l10nOf(tester).loopDecayNote(50)), findsOneWidget);
-    });
-  });
-
-  group('Audio & tempo (#1179)', () {
-    testWidgets('each heading sits over its row, centred on its Use '
-        'default (#1659)', (tester) async {
-      await pump(tester, initial: LoopSettingsTab.playback);
-      await tester.pumpAndSettle();
-      final l10n = l10nOf(tester);
-      await tester.tap(find.byKey(const Key('loop_scope_track_1')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('loop_audio_follow_on')));
-      await tester.tap(find.byKey(const Key('loop_audio_pitch_follows')));
-      await tester.pumpAndSettle();
-      for (final (title, useDefault, row) in [
-        (
-          l10n.loopAudioFollowLabel,
-          'loop_audio_follow_use_default',
-          'loop_audio_follow_on',
-        ),
-        (
-          l10n.loopAudioPitchLabel,
-          'loop_audio_pitch_use_default',
-          'loop_audio_pitch_follows',
-        ),
-      ]) {
-        final button = tester.getRect(find.byKey(Key(useDefault)));
-        expect(labelCentre(tester, title), moreOrLessEquals(button.center.dy));
-        expect(
-          button.bottom,
-          lessThan(tester.getRect(find.byKey(Key(row))).top),
-        );
-        expect(
-          button.right,
-          moreOrLessEquals(tester.getRect(find.byKey(Key(row))).right),
-        );
-      }
-    });
-
-    testWidgets('nothing stored restores Follow on and Pitch unchanged '
-        '(07/04): no tags on Defaults, the On and Unchanged notes', (
-      tester,
-    ) async {
-      await pump(tester, initial: LoopSettingsTab.playback);
-      await tester.pumpAndSettle();
-      final l10n = l10nOf(tester);
-      expect(playback.state.followTempo?.defaultValue, isTrue);
-      expect(playback.state.pitchMode?.defaultValue, PitchMode.unchanged);
-      expect(find.text(l10n.loopAudioNoteOn), findsOneWidget);
-      expect(find.text(l10n.loopAudioNotePitchKept), findsOneWidget);
-      expect(find.text(l10n.loopOriginDefault), findsNothing);
-      expect(find.text(l10n.loopOriginCustom), findsNothing);
       expect(
-        find.byKey(const Key('loop_audio_pitch_unchanged')),
+        find.descendant(
+          of: slider,
+          matching: find.text(l10nOf(tester).loopDecayOff),
+        ),
         findsOneWidget,
       );
-      expect(
-        find.byKey(const Key('loop_audio_follow_use_default')),
-        findsNothing,
-      );
+      final box = tester.getRect(slider);
+      await tester.tapAt(Offset(box.left + box.width / 2, box.top + 20));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(playback.state.overdubDecay, greaterThan(0));
     });
 
-    testWidgets('Defaults Off writes the default and turns Pitch into the '
-        'recorded-pitch readout; On brings the choice back', (tester) async {
+    testWidgets('Follow Off writes the default and keeps Pitch at Unchanged; '
+        'On brings the choice back', (tester) async {
       await pump(tester, initial: LoopSettingsTab.playback);
       await tester.pumpAndSettle();
       final l10n = l10nOf(tester);
-      await tester.tap(find.byKey(const Key('loop_audio_follow_off')));
+      await tapIn(tester, find.byKey(const Key('loop_audio_follow_off')));
       await tester.pumpAndSettle();
       expect(confirmedFollow, isFalse);
       expect(store.values['looper.default_follow_tempo'], isFalse);
-      expect(find.text(l10n.loopAudioNoteOff), findsOneWidget);
-      expect(find.byKey(const Key('loop_audio_pitch_readout')), findsOneWidget);
-      expect(find.byKey(const Key('loop_audio_pitch_unchanged')), findsNothing);
-      expect(find.text(l10n.loopAudioNotePitchUnchanged), findsOneWidget);
-      await tester.tap(find.byKey(const Key('loop_audio_follow_on')));
+      expect(find.textContaining(l10n.loopAudioNoteOff), findsOneWidget);
+      final pitch = tester.widget<SetupOption>(
+        find.byKey(const Key('loop_audio_pitch_follows')),
+      );
+      expect(pitch.enabled, isFalse);
+      await tapIn(tester, find.byKey(const Key('loop_audio_follow_on')));
       await tester.pumpAndSettle();
       expect(confirmedFollow, isTrue);
-      expect(find.byKey(const Key('loop_audio_pitch_readout')), findsNothing);
-      expect(
-        find.byKey(const Key('loop_audio_pitch_unchanged')),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('a track inherits (Default tags), takes a Custom Pitch '
-        '(07/05) and Use default removes only its override', (tester) async {
-      await pump(tester, initial: LoopSettingsTab.playback);
+      await tapIn(tester, find.byKey(const Key('loop_audio_pitch_follows')));
       await tester.pumpAndSettle();
-      final l10n = l10nOf(tester);
-      await tester.tap(find.byKey(const Key('loop_scope_track_2')));
-      await tester.pumpAndSettle();
-      // Loop/Once, decay, Follow tempo and Pitch.
-      expect(find.text(l10n.loopOriginDefault), findsNWidgets(4));
-      await tester.tap(find.byKey(const Key('loop_audio_pitch_follows')));
-      await tester.pumpAndSettle();
-      expect(confirmedTrackPitch, {2: PitchMode.followsSpeed});
-      expect(confirmedPitch, PitchMode.unchanged);
-      expect(store.values['track_pitch_follows_speed.2'], isTrue);
-      expect(find.text(l10n.loopAudioNotePitchFollows), findsOneWidget);
-      expect(find.text(l10n.loopOriginCustom), findsOneWidget);
-      await tester.tap(find.byKey(const Key('loop_audio_pitch_use_default')));
-      await tester.pumpAndSettle();
-      expect(confirmedTrackPitch, isEmpty);
-      expect(store.values.containsKey('track_pitch_follows_speed.2'), isFalse);
-      expect(find.text(l10n.loopAudioNotePitchKept), findsOneWidget);
-      expect(
-        find.byKey(const Key('loop_audio_pitch_use_default')),
-        findsNothing,
-      );
-    });
-
-    testWidgets('a track that keeps its recorded speed (07/06): Custom Off, '
-        'the readout, and Use default back to following', (tester) async {
-      await pump(tester, initial: LoopSettingsTab.playback);
-      await tester.pumpAndSettle();
-      final l10n = l10nOf(tester);
-      await tester.tap(find.byKey(const Key('loop_scope_track_1')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('loop_audio_follow_off')));
-      await tester.pumpAndSettle();
-      expect(confirmedTrackFollow, {1: false});
-      expect(confirmedFollow, isTrue);
-      expect(store.values['track_follow_tempo.1'], isFalse);
-      expect(find.text(l10n.loopOriginCustom), findsOneWidget);
-      expect(find.byKey(const Key('loop_audio_pitch_readout')), findsOneWidget);
-      // Defaults still follow.
-      await tester.tap(find.byKey(const Key('loop_scope_defaults')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('loop_audio_pitch_readout')), findsNothing);
-      await tester.tap(find.byKey(const Key('loop_scope_track_1')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('loop_audio_follow_use_default')));
-      await tester.pumpAndSettle();
-      expect(confirmedTrackFollow, isEmpty);
-      expect(find.byKey(const Key('loop_audio_pitch_readout')), findsNothing);
-    });
-
-    testWidgets('an owed Follow vector disables the choice: a tap requests '
-        'nothing', (tester) async {
-      followRecovery = true;
-      await pump(tester, initial: LoopSettingsTab.playback);
-      await tester.pumpAndSettle();
-      expect(playback.state.followTempo, isNull);
-      final before = followRequests;
-      await tester.tap(find.byKey(const Key('loop_audio_follow_off')));
-      await tester.pumpAndSettle();
-      expect(followRequests, before);
+      expect(confirmedPitch, PitchMode.followsSpeed);
     });
   });
+}
+
+extension on SetupOption {
+  /// Whether a tap reaches the option's owner.
+  bool get enabled => onTap != null;
 }
