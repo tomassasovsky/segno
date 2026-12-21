@@ -11309,5 +11309,80 @@
                 "type": "int"
             }
         }
+    },
+    "tracksStripRecord": "Record {name}",
+    "@tracksStripRecord": {
+        "description": "Pedal strip: Rec/Play starts recording the named track.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "tracksStripOverdub": "Overdub {name}",
+    "@tracksStripOverdub": {
+        "description": "Pedal strip: Rec/Play overdubs the named track.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "tracksStripPlay": "Play {name}",
+    "@tracksStripPlay": {
+        "description": "Pedal strip: Rec/Play plays the named track.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "tracksStripUnmute": "Unmute {name}",
+    "@tracksStripUnmute": {
+        "description": "Pedal strip: Rec/Play brings the muted track back.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "tracksStripStopAll": "Stop all",
+    "@tracksStripStopAll": {
+        "description": "Pedal strip: Stop stops every track."
+    },
+    "tracksStripUndo": "Undo {name}",
+    "@tracksStripUndo": {
+        "description": "Pedal strip: Undo takes back the named track's last layer.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "tracksStripClearHold": "Clear · hold",
+    "@tracksStripClearHold": {
+        "description": "Pedal strip: the Clear pedal's name; its action needs a hold."
+    },
+    "tracksStripClear": "Clear {name}",
+    "@tracksStripClear": {
+        "description": "Pedal strip: holding Clear clears the named track.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "tracksStripTracks": "Tracks",
+    "@tracksStripTracks": {
+        "description": "Pedal strip: the Mode pedal names the mode the pedals are in."
+    },
+    "tracksStripBank": "To bank {bank}",
+    "@tracksStripBank": {
+        "description": "Pedal strip: Bank switches to the named bank (A or B).",
+        "placeholders": {
+            "bank": {
+                "type": "String"
+            }
+        }
     }
 }

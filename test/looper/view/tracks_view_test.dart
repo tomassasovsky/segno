@@ -4473,6 +4473,32 @@ void main() {
       expect(find.byType(TrackPeakMeter), findsNothing);
     });
 
+    testWidgets('Pedal strip Off draws no strip; On names what each pedal '
+        'does next (SEG-231)', (tester) async {
+      seed(rig);
+      await pump(tester);
+      expect(find.byKey(const Key('tracks_pedal_strip')), findsNothing);
+
+      await appearance.choose(
+        appearance.state.copyWith(pedalStrip: PedalStripSetting.on),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('tracks_pedal_strip')), findsOneWidget);
+      // Track 1 plays: Rec/Play overdubs it.
+      expect(find.text('Overdub TRACK 1'), findsOneWidget);
+      expect(find.text('Stop all'), findsOneWidget);
+      expect(find.text('Undo TRACK 1'), findsOneWidget);
+      expect(find.text('Clear TRACK 1'), findsOneWidget);
+      expect(find.text('To bank B'), findsOneWidget);
+      // The columns make room for it.
+      expect(
+        tester.getRect(find.byKey(const Key('stage_track_run'))).bottom,
+        lessThanOrEqualTo(
+          tester.getRect(find.byKey(const Key('tracks_pedal_strip'))).top,
+        ),
+      );
+    });
+
     testWidgets('a stopped column says Stopped in its well', (tester) async {
       seed(rig);
       await pump(tester);

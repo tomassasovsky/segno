@@ -24,13 +24,15 @@ import 'package:segno/looper/view/stage_top_bar.dart';
 import 'package:segno/looper/view/track_column.dart';
 import 'package:segno/looper/view/track_meters.dart';
 import 'package:segno/looper/view/tracks_commands.dart';
+import 'package:segno/looper/view/tracks_pedal_strip.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/view/foot_tuner_view.dart';
-import 'package:settings_repository/settings_repository.dart' show TrackView;
+import 'package:settings_repository/settings_repository.dart'
+    show PedalStripSetting, TrackView;
 
 /// The main display's stage (SEG-227): the band, then the active bank's four
 /// track columns, drawn as Setup › Appearance's track view says (Meters,
@@ -135,6 +137,11 @@ class _TracksBody extends StatelessWidget {
     // How the columns draw their loops: Setup › Appearance › Track view.
     final view = context.select<AppearanceCubit, TrackView>(
       (cubit) => cubit.state.trackView,
+    );
+    // Setup › Appearance › Pedal strip: what each pedal does next, under
+    // the Tracks columns.
+    final strip = context.select<AppearanceCubit, bool>(
+      (cubit) => cubit.state.pedalStrip == PedalStripSetting.on,
     );
 
     final bankTracks = [
@@ -377,50 +384,53 @@ class _TracksBody extends StatelessWidget {
                                   // below never moves for them.
                                   const StageTopBar(),
                                   FootModeSwitch(
-                                    Padding(
-                                      // The boards' grid (`STAGE / Multi`):
-                                      // 24 off each edge, 16 above and below,
-                                      // four 456 px columns 16 apart on the
-                                      // 1920 px stage.
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: TracksView.margin,
-                                        vertical: TracksView.gap,
-                                      ),
-                                      child: Row(
-                                        key: const Key('stage_track_run'),
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.stretch,
-                                        spacing: TracksView.gap,
-                                        children: [
-                                          // _TrackSlot supplies its own
-                                          // Expanded, so a slot with no track
-                                          // takes no flex and its siblings
-                                          // widen.
-                                          for (final channel in bankTracks)
-                                            _TrackSlot(
-                                              channel: channel,
-                                              name: l10n.displayTrackName(
-                                                tracksState.nameOf(channel),
-                                                channel,
+                                    _TracksRun(
+                                      strip: strip,
+                                      run: Padding(
+                                        // The boards' grid (`STAGE / Multi`):
+                                        // 24 off each edge, 16 above and below,
+                                        // four 456 px columns 16 apart on the
+                                        // 1920 px stage.
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: TracksView.margin,
+                                          vertical: TracksView.gap,
+                                        ),
+                                        child: Row(
+                                          key: const Key('stage_track_run'),
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          spacing: TracksView.gap,
+                                          children: [
+                                            // _TrackSlot supplies its own
+                                            // Expanded, so a slot with no track
+                                            // takes no flex and its siblings
+                                            // widen.
+                                            for (final channel in bankTracks)
+                                              _TrackSlot(
+                                                channel: channel,
+                                                name: l10n.displayTrackName(
+                                                  tracksState.nameOf(channel),
+                                                  channel,
+                                                ),
+                                                selected:
+                                                    channel == overlay.cursor,
+                                                mode: mode,
+                                                view: view,
+                                                bars: barsOf(channel),
+                                                quantizeDiv: chrome.quantizeDiv,
+                                                recDub: chrome.recDub,
+                                                beats: beatsOf(channel),
+                                                looperMode: chrome.looperMode,
+                                                clearFill:
+                                                    overlay
+                                                            .trackClearHold
+                                                            .channel ==
+                                                        channel
+                                                    ? overlay.trackClearHold
+                                                    : null,
                                               ),
-                                              selected:
-                                                  channel == overlay.cursor,
-                                              mode: mode,
-                                              view: view,
-                                              bars: barsOf(channel),
-                                              quantizeDiv: chrome.quantizeDiv,
-                                              recDub: chrome.recDub,
-                                              beats: beatsOf(channel),
-                                              looperMode: chrome.looperMode,
-                                              clearFill:
-                                                  overlay
-                                                          .trackClearHold
-                                                          .channel ==
-                                                      channel
-                                                  ? overlay.trackClearHold
-                                                  : null,
-                                            ),
-                                        ],
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -441,6 +451,23 @@ class _TracksBody extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The Tracks run, with the pedal strip under it when Appearance shows one.
+class _TracksRun extends StatelessWidget {
+  const new({required this.run, required this.strip});
+
+  final Widget run;
+  final bool strip;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Expanded(child: run),
+      if (strip) const TracksPedalStrip(),
+    ],
+  );
 }
 
 /// The slice of [LooperState] that [TracksView]'s own chrome depends on.

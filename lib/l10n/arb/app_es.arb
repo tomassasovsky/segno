@@ -3378,5 +3378,15 @@
     "stagePedalPlayNext": "Tocar después",
     "footMixerPanCentre": "C",
     "footMixerPanLeft": "I {amount}",
-    "footMixerPanRight": "D {amount}"
+    "footMixerPanRight": "D {amount}",
+    "tracksStripRecord": "Grabar {name}",
+    "tracksStripOverdub": "Sobregrabar {name}",
+    "tracksStripPlay": "Reproducir {name}",
+    "tracksStripUnmute": "Activar {name}",
+    "tracksStripStopAll": "Parar todo",
+    "tracksStripUndo": "Deshacer {name}",
+    "tracksStripClearHold": "Borrar · mantener",
+    "tracksStripClear": "Borrar {name}",
+    "tracksStripTracks": "Pistas",
+    "tracksStripBank": "Al banco {bank}"
 }
