@@ -258,6 +258,10 @@ AbletonSound editorSound(String device, List<AbletonParameter> parameters) {
     for (final name in values.keys)
       if (name.startsWith('ModulationConnections/')) name: 0,
   });
+  // A stored setting the editor does not show, at the value presets keep.
+  if (device == 'OriginalSimpler' || device == 'MultiSampler') {
+    values['Player/LoopModulators/IsModulated'] = 0;
+  }
   if (device == 'InstrumentMeld') {
     for (final (source, target, amount) in const [
       ('modEnvA', 'filterFrequency', 0.62),
