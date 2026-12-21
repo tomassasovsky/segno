@@ -1532,7 +1532,10 @@
     "cstopb",
     "crtscts",
     "clocal",
-    "seekable"
+    "seekable",
+    "aubio",
+    "Sooper",
+    "beatbox"
   ],
   "overrides": [
     {

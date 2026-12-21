@@ -1,7 +1,7 @@
 ---
 issue: SEG-226
 date: 2026-12-20
-status: proposed (the owner chooses the direction)
+status: decided (B, 2026-12-20)
 ---
 
 # A first take stopped a little late or early is trimmed to the loop played
@@ -248,6 +248,13 @@ the opposite of the feature's point for a beginner, and the first passes
 play wrong. Loopy Pro's proposals panel is this shape, but there it sits on
 top of an automatic first answer.
 
+## Decision
+
+On 2026-12-20 the owner chose B: the press snaps to the take's own beat.
+The owner did not answer the other open questions one by one, so the
+proposed values below are the defaults the plan builds. Each one marked
+*(default, not confirmed by the owner)* can still change at plan review.
+
 ## Why This Approach
 
 B fixes both a late and an early press with no audible wait and no
@@ -259,7 +266,7 @@ B keeps A's best idea as a refinement for the plan to consider, not as a
 separate pass: when the take was played through, the onset after `G` is the
 next downbeat itself, so `G` can be moved to that onset to the sample.
 
-## Key Decisions (proposed)
+## Key Decisions
 
 - **Which takes.** The takes the beat analysis already hears: a defining
   take with no tempo, in Multi, Sync or Band, with tempo sync on, no length
@@ -267,7 +274,7 @@ next downbeat itself, so `G` can be moved to that onset to the sample.
   grid already serves it), Sync's and Band's later takes (rounded to ½, 1,
   2 or 4 primaries since SEG-200), and Free and Song tracks, which derive no
   session tempo and are not analysed today.
-- **The window.** Whole beats, within a third of a beat of the press and no
+- **The window** *(default, not confirmed by the owner)*. Whole beats, within a third of a beat of the press and no
   more than 300 ms either way. A loop meant as 4 bars and a beat, pressed on
   that beat, lands on a whole beat and is kept; one meant as 4 bars and an
   eighth is half a beat from any line and is kept. The numbers are a
@@ -286,7 +293,7 @@ next downbeat itself, so `G` can be moved to that onset to the sample.
   example "Loop tightened to 4 bars. Undo keeps your press." No app code
   reads `tempoSettling` today, so the notice is new; it shows only when a
   trim applied.
-- **Setting.** A switch on Loop settings > Recording
+- **Setting** *(default, not confirmed by the owner)*. A switch on Loop settings > Recording
   (`loop_recording_page.dart`, beside Start and Second press), on by
   default. Loopy Pro defaults its switch to Off; Segno has no reason to,
   because a press far from the beat is never moved. The Sheeran
@@ -344,25 +351,26 @@ next downbeat itself, so `G` can be moved to that onset to the sample.
 
 ## Open Questions
 
-- **The direction.** B (recommended), A, or C.
-- **Default.** On by default with a switch on Loop settings > Recording,
-  or always on with no switch.
-- **The window.** A third of a beat capped at 300 ms, until real presses say
-  otherwise, or a fixed time only.
-- **A ringing tail past a late `G`.** B drops it and crossfades the seam.
+Decided or set by default on 2026-12-20:
+
+- **The direction.** B. Decided by the owner.
+- **Default.** On by default, with a switch on Loop settings > Recording.
+  *(default, not confirmed by the owner)*
+- **The window.** A third of a beat, capped at 300 ms, until real presses
+  say otherwise. *(default, not confirmed by the owner)*
+- **A ringing tail past a late `G`.** Dropped, with the seam crossfaded.
   Adding it onto the head would keep a held chord sounding across the loop
-  point, but doubles the opening when the player played through it. The plan
-  can only do that when no onset follows `G`.
-- **Free and Song tracks.** Each track's first take could snap to its own
-  beat too. It needs the analysis to run in those modes; a later layer if
-  the owner wants it.
-- **The start.** B keeps position 0 at the trigger's attack and moves only
-  the end. A take started by the pedal rather than on sound can begin
-  before the first note; moving the start to the first onset as well would
-  cover it. Nothing in Loopy Pro's public pages says whether it moves the
-  start.
-- **Proposals after the take.** Loopy Pro offers several loop proposals in
-  a panel after the first take. A later layer could offer the next beat
-  line either side (C on top of B) on the readout.
+  point, but doubles the opening when the player played through it.
+  *(default, not confirmed by the owner)*
+- **Later layers**, not in this build *(default, not confirmed by the
+  owner)*:
+  - Free and Song tracks snapping each first take to its own beat. It needs
+    the analysis to run in those modes.
+  - Moving the start to the first onset, for a take started by the pedal
+    before the first note. B keeps position 0 at the trigger's attack.
+  - Proposals after the take (C on top of B), like Loopy Pro's panel.
+
+Still open:
+
 - **The design.** The setting row and the notice's text need a Penpot change
-  and a segno-design PR with the build.
+  and a segno-design PR with the build. The owner decides them.
