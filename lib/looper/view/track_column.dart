@@ -319,12 +319,6 @@ class TrackColumn extends StatelessWidget {
                     name: name,
                     muted: meterState == LooperMeterState.muted,
                     fx: fx,
-                    // Mute mode offers Mute on a track that sounds; Rings
-                    // draws no chip for it.
-                    muteChip:
-                        mode == InteractionMode.mute &&
-                        track.hasContent &&
-                        view != TrackView.rings,
                     onToggleMute: () =>
                         bloc.add(LooperMuteToggled(track.channel)),
                   ),
@@ -336,10 +330,6 @@ class TrackColumn extends StatelessWidget {
                       semanticLabel: [
                         switch (mode) {
                           InteractionMode.record => l10n.a11yTrackTile(
-                            name,
-                            stateWord,
-                          ),
-                          InteractionMode.mute => l10n.a11yTrackTileMute(
                             name,
                             stateWord,
                           ),
@@ -360,13 +350,8 @@ class TrackColumn extends StatelessWidget {
                       borderRadius: 10,
                       focusColor: StagePalette.focus,
                       onTap: () {
-                        context.read<ControlCubit>().selectTrack(track.channel);
-                        // The tap follows the mode, as the 1–8 number keys do:
-                        // mute/unmute in mute mode, selection otherwise —
                         // Record/Play operates the selected track.
-                        if (mode == InteractionMode.mute) {
-                          bloc.add(LooperMuteToggled(track.channel));
-                        }
+                        context.read<ControlCubit>().selectTrack(track.channel);
                       },
                       child: GestureDetector(
                         key: Key('tracks_tileStop_${track.channel}'),
@@ -562,10 +547,8 @@ class _DashedEdgePainter extends CustomPainter {
 
 /// The column's top row (`TrackMeter`, header option B): the track pedal's
 /// number, the name (tap to rename) with all the room that is left, and the
-/// 44 px chips after it. A muted track wears the white speaker-off square in
-/// every mode, and a press on it unmutes; in Mute mode a track that sounds
-/// wears the outlined speaker, and a press on it mutes. The two are one
-/// button: it morphs between them. Then FX.
+/// 44 px chips after it. A muted track wears the white speaker-off square,
+/// and a press on it unmutes (Mute mode draws its own stage). Then FX.
 class TrackColumnHeader extends StatelessWidget {
   /// Creates a [TrackColumnHeader].
   const new({
@@ -573,7 +556,6 @@ class TrackColumnHeader extends StatelessWidget {
     required this.name,
     required this.muted,
     required this.fx,
-    this.muteChip = false,
     this.onToggleMute,
     super.key,
   });
@@ -589,9 +571,6 @@ class TrackColumnHeader extends StatelessWidget {
 
   /// The FX chip's reading.
   final FxChip fx;
-
-  /// Whether a track that sounds wears the outlined Mute chip (Mute mode).
-  final bool muteChip;
 
   /// Mutes or unmutes the track; null draws the chips without a press.
   final VoidCallback? onToggleMute;
@@ -664,7 +643,7 @@ class TrackColumnHeader extends StatelessWidget {
             ),
           ),
         ),
-        if (muted || muteChip)
+        if (muted)
           MuteChip(
             key: Key('tracks_mute_$channel'),
             name: name,

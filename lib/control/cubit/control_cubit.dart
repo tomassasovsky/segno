@@ -3132,6 +3132,59 @@ class ControlCubit({
     }
   }
 
+  /// Admits a screen contact on the Mute stage into the shared ledger: the
+  /// pedal does there what the switch does.
+  void footMutePressed(PedalButton button, Object contact) {
+    if (state.mode != InteractionMode.mute || isClosed) return;
+    _handleEvent(ButtonPressed(button), contact: contact);
+  }
+
+  /// Only the admitted screen contact may complete its Mute gesture.
+  void footMuteReleased(PedalButton button, Object contact) =>
+      footMixerReleased(button, contact);
+
+  /// Cancels an abandoned Mute contact without its short action.
+  void footMuteCancelled(PedalButton button, Object contact) =>
+      footMixerCancelled(button, contact);
+
+  /// Accessible activation of a Mute stage pedal: its press, or its Hold
+  /// where the setup gives it one.
+  void activateFootMutePedal(PedalButton button, {bool hold = false}) {
+    if (state.mode != InteractionMode.mute || isClosed || _takeLocked()) {
+      return;
+    }
+    final setup = state.pedalSetup;
+    switch (button) {
+      case PedalButton.recPlay:
+        if (!hold) {
+          recPlay();
+        } else if (!state.pedalSetupUnavailable &&
+            setup.recordHold != RecordHold.none) {
+          undo(state.cursor);
+        }
+      case PedalButton.mode:
+        if (state.pedalSetupUnavailable) return;
+        final target = hold ? setup.modeHold : setup.modePress;
+        if (target != null) _enterPedalMode(target);
+      case PedalButton.track1 ||
+          PedalButton.track2 ||
+          PedalButton.track3 ||
+          PedalButton.track4:
+        final channel = state.bankBaseChannel + _trackIndex(button);
+        if (!hold) {
+          trackPressed(channel);
+        } else if (!state.pedalSetupUnavailable &&
+            setup.trackHold == TrackHold.clearTrack) {
+          _looper.clear(channel: channel);
+        }
+      case PedalButton.stop ||
+          PedalButton.undo ||
+          PedalButton.clear ||
+          PedalButton.bank:
+        break;
+    }
+  }
+
   /// Admits a screen contact on the Peel surface into the shared ledger.
   void footPeelPressed(PedalButton button, Object contact) {
     if (state.mode != InteractionMode.peel || isClosed) return;
@@ -4142,10 +4195,12 @@ class ControlCubit({
   }
 
   /// The modes whose surfaces draw pedals, and so the Pending Hold cue (the
-  /// hold card's fill). Tracks and Mute draw none (owner decision O1), so a
-  /// hold armed there publishes nothing: each stomp would otherwise rebuild
-  /// the Tracks screen for a cue it never shows.
+  /// hold card's fill). Tracks draws none (owner decision O1), so a hold
+  /// armed there publishes nothing: each stomp would otherwise rebuild the
+  /// Tracks screen for a cue it never shows. Mute draws its pedals on the
+  /// stage (`FootMute`).
   static const Set<InteractionMode> _cueModes = {
+    InteractionMode.mute,
     InteractionMode.mixer,
     InteractionMode.fade,
     InteractionMode.reverse,

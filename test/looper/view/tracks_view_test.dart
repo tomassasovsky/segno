@@ -2010,21 +2010,6 @@ void main() {
     expect(control.state.cursor, 1);
   });
 
-  testWidgets('tapping a tile mutes/unmutes that channel in mute mode', (
-    tester,
-  ) async {
-    control.toggleMode(); // record -> mute
-    seed(const LooperState(tracks: [Track(), Track(channel: 1)]));
-    await pump(tester);
-
-    await tester.tap(find.byKey(const Key('tracks_tile_1')));
-    // Mirrors the mute-mode number-key behavior; does not arm recording.
-    verify(() => bloc.add(const LooperMuteToggled(1))).called(1);
-    verifyNever(() => bloc.add(const LooperRecordPressed(1)));
-    // The tap also selects the tapped channel.
-    expect(control.state.cursor, 1);
-  });
-
   testWidgets('FX mode draws the FX face instead of the track tiles', (
     tester,
   ) async {
@@ -4496,19 +4481,6 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const Key('tracks_stopped_0')), findsNothing);
-    });
-
-    testWidgets('Mute mode puts a Mute chip on each track that sounds, and a '
-        'press on it mutes', (tester) async {
-      control.toggleMode(); // record -> mute
-      seed(rig);
-      await pump(tester);
-      expect(find.byKey(const Key('tracks_mute_0')), findsOneWidget);
-      // An empty track has nothing to mute.
-      expect(find.byKey(const Key('tracks_mute_2')), findsNothing);
-      expect(find.bySemanticsLabel(RegExp('^Mute ')), findsNWidgets(3));
-      await tester.tap(find.byKey(const Key('tracks_mute_0')));
-      verify(() => bloc.add(const LooperMuteToggled(0))).called(1);
     });
 
     testWidgets('a muted track wears the Unmute square in Record mode too', (

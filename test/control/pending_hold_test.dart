@@ -270,9 +270,21 @@ void main() {
     expect(rig.control.state.mode, InteractionMode.record);
   });
 
-  for (final mode in [InteractionMode.record, InteractionMode.mute]) {
-    test('a ${mode.name}-mode stomp publishes no cue: those modes draw no '
-        'pedals, so the Tracks screen does not rebuild for it', () async {
+  test('a Mute-mode stomp publishes its cue: Mute draws its pedals on the '
+      'stage', () async {
+    final rig = await enter(InteractionMode.mute);
+    addTearDown(rig.close);
+    rig.link.press(PedalButton.bank, down: true);
+    await _pump();
+    expect(rig.pending, {PedalButton.bank});
+    rig.link.press(PedalButton.bank, down: false);
+    await _pump();
+    expect(rig.pending, isEmpty);
+  });
+
+  for (final mode in [InteractionMode.record]) {
+    test('a ${mode.name}-mode stomp publishes no cue: Tracks draws no '
+        'pedals, so its screen does not rebuild for it', () async {
       final rig = await enter(mode);
       addTearDown(rig.close);
       final emitted = <ControlState>[];

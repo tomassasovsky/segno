@@ -3411,5 +3411,9 @@
     "appearanceFootModePedalColours": "Color del pedal",
     "a11yMuteTrack": "Silenciar {name}",
     "a11yUnmuteTrack": "Activar sonido de {name}",
-    "stageTrackStopped": "Detenida"
+    "stageTrackStopped": "Detenida",
+    "footMuteClearTrack": "Borrar {name}",
+    "footMuteBringBackChosen": "Reactivar elegidas",
+    "footMuteBringBackAll": "Reactivar todas",
+    "footMuteTracksMode": "Pistas"
 }

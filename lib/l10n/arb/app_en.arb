@@ -10754,6 +10754,7 @@
     "footSelected": "Selected",
     "footMuteTrack": "Mute {name}",
     "@footMuteTrack": {
+        "description": "A track pedal's press in the Mute foot mode, on a loop that sounds.",
         "placeholders": {
             "name": {
                 "type": "String"
@@ -10762,6 +10763,7 @@
     },
     "footUnmuteTrack": "Unmute {name}",
     "@footUnmuteTrack": {
+        "description": "A track pedal's press in the Mute foot mode, on a muted loop.",
         "placeholders": {
             "name": {
                 "type": "String"
@@ -11535,5 +11537,26 @@
     "stageTrackStopped": "Stopped",
     "@stageTrackStopped": {
         "description": "The word in a stopped track's meter well, under the stop square (SEG-229)."
+    },
+    "footMuteClearTrack": "Clear {name}",
+    "@footMuteClearTrack": {
+        "description": "A track pedal's hold in the Mute foot mode when the track hold clears the track.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footMuteBringBackChosen": "Bring back chosen",
+    "@footMuteBringBackChosen": {
+        "description": "Rec/Play in the Mute foot mode while the loop is stopped: starts the loops left unmuted."
+    },
+    "footMuteBringBackAll": "Bring back all",
+    "@footMuteBringBackAll": {
+        "description": "Rec/Play in the Mute foot mode while the loop runs: unmutes every loop."
+    },
+    "footMuteTracksMode": "Tracks",
+    "@footMuteTracksMode": {
+        "description": "The Mode pedal's action when it returns to Tracks."
     }
 }
