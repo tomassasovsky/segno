@@ -19,9 +19,9 @@ const double kSystemSheetBand = 112;
 
 /// Opens [builder]'s sheet over the stage or the page, as the System and
 /// Audio interface boards draw it: the screen under the band dimmed, the
-/// sheet centred at 56% of the stage under the band ([overStage]) or of the
-/// whole Setup page. It opens in 160 ms and closes in
-/// 120 ms, ease-out, rising from 96%; with reduced motion it only fades.
+/// sheet centred at 56% of the stage's height ([overStage]) or of the whole
+/// Setup page's, from the top of the screen. It opens in 160 ms and closes
+/// in 120 ms, ease-out, rising from 96%; with reduced motion it only fades.
 /// A tap outside the sheet pops it with null when [barrierDismissible].
 Future<T?> showSystemSheet<T>(
   BuildContext context, {
@@ -111,8 +111,9 @@ class SystemSheetLayer extends StatelessWidget {
     super.key,
   });
 
-  /// Centred at 56% of the stage under the band (SysPower, SysSaveFailed);
-  /// otherwise at 56% of the whole page (AudioApply, AudioCable).
+  /// Centred at 56% of the stage's height from the top of the screen, as
+  /// the SysPower and SysSaveFailed renders place it (y 542); otherwise at
+  /// 56% of the whole page (AudioApply, AudioCable, y 605).
   final bool overStage;
 
   /// 0 closed, 1 open.
@@ -143,8 +144,7 @@ class SystemSheetLayer extends StatelessWidget {
             left: 0,
             right: 0,
             top: overStage
-                ? kSystemSheetBand +
-                      (constraints.maxHeight - kSystemSheetBand) * 0.56
+                ? (constraints.maxHeight - kSystemSheetBand) * 0.56
                 : constraints.maxHeight * 0.56,
             child: FractionalTranslation(
               translation: const Offset(0, -0.5),

@@ -261,6 +261,8 @@ class _RestartingFace extends StatelessWidget {
 const TextStyle _faceTitle = TextStyle(
   color: StagePalette.ink,
   fontSize: 64,
+  // Inter's normal line height, as the boards' browser lays it out.
+  height: 1.21,
   fontWeight: FontWeight.w700,
 );
 

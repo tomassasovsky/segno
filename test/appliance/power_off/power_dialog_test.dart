@@ -452,7 +452,7 @@ void main() {
         final sheet = tester.getRect(find.byKey(const Key('power_dialog')));
         expect(sheet.width, 1080);
         expect(sheet.center.dx, 960);
-        expect(sheet.center.dy, closeTo(112 + (1080 - 112) * 0.56, 0.5));
+        expect(sheet.center.dy, closeTo((1080 - 112) * 0.56, 0.5));
         for (final key in [
           'power_cancel',
           'power_restart',
