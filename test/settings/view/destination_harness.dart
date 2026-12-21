@@ -136,7 +136,7 @@ class FakeDisplayOutputs implements DisplayOutputs {
 class DestinationHarness {
   /// Creates a harness with fresh settings (over [store], when a test needs
   /// writes to fail), a stubbed audio cubit and a counting Wi-Fi client.
-  new({KeyValueStore? store})
+  new({KeyValueStore? store, this.setupOpensAs = SetupOpensAs.fullScreen})
     : settings = SettingsRepository(store: store ?? FakeKeyValueStore()) {
     when(audio.beginDeviceScan).thenReturn(null);
     when(audio.endDeviceScan).thenReturn(null);
@@ -144,6 +144,9 @@ class DestinationHarness {
 
   /// The settings store behind the real cubits.
   final SettingsRepository settings;
+
+  /// How Appearance says Setup opens.
+  final SetupOpensAs setupOpensAs;
 
   /// The audio setup the Device page reads.
   final MockAudioSetupCubit audio = MockAudioSetupCubit();
@@ -280,7 +283,9 @@ class DestinationHarness {
     whenListen(
       appearance,
       const Stream<AppearanceSettings>.empty(),
-      initialState: const AppearanceSettings(),
+      // The pages are checked against their full-screen boards; the sheet
+      // has its own tests.
+      initialState: AppearanceSettings(setupOpensAs: setupOpensAs),
     );
     control = MockControlCubit();
     whenListen(

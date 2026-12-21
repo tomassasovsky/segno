@@ -4214,8 +4214,9 @@ void main() {
       expect(windowService.isOpen, isFalse);
 
       // Back to the Setup home, then closed to the stage, so the open-route
-      // guard resets for the next test.
-      await tester.tap(find.byKey(const Key('setup_leading')));
+      // guard resets for the next test. Setup opens as a sheet by default,
+      // and the home's sheet stays drawn under the page's.
+      await tester.tap(find.byKey(const Key('setup_leading')).last);
       await tester.pumpAndSettle();
       expect(find.byType(SetupHomePage), findsOneWidget);
       await tester.tap(find.byKey(const Key('setup_leading')));

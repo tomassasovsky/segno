@@ -16,9 +16,12 @@ import 'package:segno/looper/view/fx/fx_page.dart';
 import 'package:segno/looper/view/fx/fx_pedal_assignments_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/stage_backing_panel.dart';
+import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/settings/appearance/view/appearance_page.dart';
 import 'package:segno/settings/settings.dart';
+import 'package:segno/settings/view/setup_sheet.dart';
 import 'package:segno/theme/page_transitions.dart';
+import 'package:settings_repository/settings_repository.dart';
 
 /// The root navigator key, so settings can be opened from outside the widget
 /// tree (e.g. the macOS system menu bar) as well as from in-app gestures.
@@ -143,12 +146,57 @@ Future<void> _pushOnce(
   try {
     final builder = await page();
     if (builder == null || segnoNavigatorKey.currentState == null) return;
+    final settings = RouteSettings(name: name);
     await navigator.push(
-      desktopPageRoute<void>(builder, settings: RouteSettings(name: name)),
+      _opensAsSheet(name)
+          ? setupSheetRoute<void>(
+              builder,
+              // The first Setup page slides the sheet up; the rest change
+              // inside it.
+              first: !_openRoutes.any(
+                (open) => open != name && _setupRoutes.contains(open),
+              ),
+              settings: settings,
+            )
+          : desktopPageRoute<void>(builder, settings: settings),
     );
   } finally {
     _openRoutes.remove(name);
   }
+}
+
+/// The Setup home and the pages it leads to: what Appearance › Setup opens
+/// as puts in a sheet over the stage or across the whole screen.
+const Set<String> _setupRoutes = {
+  segnoSettingsRouteName,
+  segnoLoopSettingsRouteName,
+  segnoPedalSetupRouteName,
+  segnoMidiControlsRouteName,
+  segnoDeviceSettingsRouteName,
+  segnoInputSetupRouteName,
+  segnoOutputSetupRouteName,
+  segnoNetworkSettingsRouteName,
+  segnoDisplaySettingsRouteName,
+  segnoAppearanceRouteName,
+  segnoPedalColoursRouteName,
+  segnoStorageSettingsRouteName,
+  segnoUpdateSettingsRouteName,
+  segnoSoundsSettingsRouteName,
+  segnoAboutSettingsRouteName,
+  segnoUsbUpdateRouteName,
+  segnoControllerFirmwareRouteName,
+};
+
+/// Whether the route [name] opens in a sheet: a Setup route while
+/// Appearance says Setup opens as a sheet.
+bool _opensAsSheet(String name) {
+  if (!_setupRoutes.contains(name)) return false;
+  // Read as optional: a test that mounts a page without the app's providers
+  // gets the full screen.
+  final appearance = segnoNavigatorKey.currentContext
+      ?.read<AppearanceCubit?>()
+      ?.state;
+  return appearance?.setupOpensAs == SetupOpensAs.sheet;
 }
 
 /// Pushes the FX page's pedal assignments: which effect chain each footswitch

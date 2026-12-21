@@ -185,7 +185,7 @@ void main() {
         line(SetupDestination.appearance),
         strings.setupAppearanceSummaryOf(
           strings.appearanceTrackViewMeters,
-          strings.setupAppearanceOpensSheet,
+          strings.setupAppearanceOpensFull,
         ),
       );
       expect(line(SetupDestination.io), strings.setupInputsInUse(0));
@@ -274,6 +274,66 @@ void main() {
       // The board: the Loop picture's box starts at x 452.4.
       expect(art.left, closeTo(452.4, 0.5));
       expect(art.width, closeTo(260, 0.01));
+    });
+  });
+
+  group('Setup opens as (Appearance)', () {
+    final sheet = find.byKey(const Key('setup_sheet'));
+
+    testWidgets('Full screen: Setup and its pages cover the screen', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      expect(sheet, findsNothing);
+      expect(
+        tester.getRect(find.byType(SetupHomePage)),
+        const Rect.fromLTWH(0, 0, 1920, 1080),
+      );
+      await tester.tap(tile(SetupDestination.displays));
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+      expect(find.byType(SetupHomePage), findsNothing);
+    });
+
+    testWidgets('Sheet: Setup rises in a sheet over the stage, its pages '
+        'open in the same place, and the cross closes it', (tester) async {
+      harness = DestinationHarness(setupOpensAs: SetupOpensAs.sheet);
+      await pumpHome(tester);
+      expect(sheet, findsOneWidget);
+      final rect = tester.getRect(sheet);
+      // Where the SetupAltSheet board draws the sheet: 440 down, 24 in.
+      expect(rect, const Rect.fromLTRB(24, 440, 1896, 1080));
+      final home = tester.getRect(find.byType(SetupHomePage));
+      expect(rect.contains(home.topLeft), isTrue);
+      expect(rect.contains(home.bottomRight - const Offset(1, 1)), isTrue);
+
+      await tester.tap(tile(SetupDestination.displays));
+      await tester.pumpAndSettle();
+      expect(find.byType(DisplaysSettingsPage), findsOneWidget);
+      // The page's sheet sits where the home's does.
+      expect(tester.getRect(sheet.last), rect);
+
+      await tester.tap(find.byKey(const Key('setup_leading')).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('setup_leading')).last);
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+      expect(find.byType(SetupHomePage), findsNothing);
+    });
+
+    testWidgets('the Appearance tile says how Setup opens', (tester) async {
+      harness = DestinationHarness(setupOpensAs: SetupOpensAs.sheet);
+      await pumpHome(tester);
+      final strings = l10n(tester);
+      expect(
+        find.text(
+          strings.setupAppearanceSummaryOf(
+            strings.appearanceTrackViewMeters,
+            strings.setupAppearanceOpensSheet,
+          ),
+        ),
+        findsOneWidget,
+      );
     });
   });
 }

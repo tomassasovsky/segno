@@ -115,6 +115,19 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   }, skip: !rendersScreenshots);
 
+  // Appearance › Setup opens as › Sheet: the home in a sheet over the
+  // stage, where the SetupAltSheet board draws the sheet.
+  testWidgets('home_sheet', (tester) async {
+    await DestinationHarness(setupOpensAs: SetupOpensAs.sheet).pump(tester);
+    unawaited(openSegnoSettings());
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/settings_home_sheet.png'),
+    );
+    await tester.pump(const Duration(seconds: 4));
+  }, skip: !rendersScreenshots);
+
   // My sounds as the SetupPresets board draws it: seven saved chains.
   testWidgets('sounds_board', (tester) async {
     final harness = DestinationHarness();
