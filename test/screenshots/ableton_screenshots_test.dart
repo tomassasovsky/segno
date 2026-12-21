@@ -326,6 +326,7 @@ void main() {
       'simpler',
       ['sample', 'volume', 'filter', 'pitch', 'lfo', 'voice'],
     ),
+    ('InstrumentImpulse', 'impulse', ['slots', 'global']),
     (
       'MultiSampler',
       'sampler',
@@ -440,6 +441,7 @@ void main() {
       'meld_modulation_none',
       ['editor_tab_modulation', 'editor_mod_page_engineB'],
     ),
+    ('InstrumentImpulse', 'impulse_slot_8', ['editor_slot_7']),
     (
       'MultiSampler',
       'sampler_modulation_source',
