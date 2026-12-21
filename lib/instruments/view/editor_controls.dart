@@ -239,6 +239,17 @@ void editorSetMode(
   unawaited(cubit.commit(mode.parameter, value * 1));
 }
 
+/// How an [EditorTile] is drawn.
+enum EditorTileLook {
+  /// The boards' tile (InstrMain): its name, its value large, its bar.
+  tile,
+
+  /// An oscillator card's 76 px row (InstrOsc): its name 150 wide, its
+  /// value, then its bar across the rest; sky-filled while the encoder
+  /// turns it.
+  row,
+}
+
 /// One control as the boards' tile (InstrMain): its name, its value large
 /// and its bar. Touch it and the encoder turns it; drag across it to move
 /// it; a double tap or the encoder's push puts back the default. A choice
@@ -252,11 +263,15 @@ class EditorTile extends StatefulWidget {
     required this.value,
     this.section = '',
     this.named = false,
+    this.look = EditorTileLook.tile,
     super.key,
   });
 
   /// The device's layout.
   final DeviceEditorLayout layout;
+
+  /// How it is drawn: a tile, or an oscillator card's row.
+  final EditorTileLook look;
 
   /// The control.
   final EditorControl control;
@@ -476,6 +491,7 @@ class _EditorTileState extends State<EditorTile> {
     final name = _name(l10n);
     final fromMiddle =
         _control.kind == EditorControlKind.slider && _control.fromMiddle;
+    final row = widget.look == EditorTileLook.row;
     final modulation = widget.layout.modulation[_control.parameter];
     final sweep = modulation == null
         ? null
@@ -549,15 +565,19 @@ class _EditorTileState extends State<EditorTile> {
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 160),
                 curve: Curves.easeOut,
-                padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
+                padding: row
+                    ? const EdgeInsets.symmetric(horizontal: 18)
+                    : const EdgeInsets.fromLTRB(18, 12, 18, 12),
                 decoration: BoxDecoration(
-                  color: StagePalette.sheet,
-                  borderRadius: BorderRadius.circular(14),
+                  color: row && focused
+                      ? StagePalette.focusFill
+                      : StagePalette.sheet,
+                  borderRadius: BorderRadius.circular(row ? 12 : 14),
                   border: Border.all(
                     color: focused ? StagePalette.hold : StagePalette.toggleOff,
                     width: 2,
                   ),
-                  boxShadow: focused
+                  boxShadow: focused && !row
                       ? const [
                           BoxShadow(
                             color: StagePalette.focusGlow,
@@ -566,50 +586,86 @@ class _EditorTileState extends State<EditorTile> {
                         ]
                       : null,
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      spacing: 8,
-                      children: [
-                        Expanded(
-                          child: BoardText(
-                            name,
-                            size: 22,
-                            weight: FontWeight.w600,
-                            color: StagePalette.muted,
+                child: row
+                    ? Row(
+                        spacing: 16,
+                        children: [
+                          SizedBox(
+                            width: 150,
+                            child: BoardText(
+                              name,
+                              size: 22,
+                              weight: FontWeight.w600,
+                              color: StagePalette.muted,
+                            ),
                           ),
-                        ),
-                        if (sweep != null)
                           BoardText(
-                            l10n.deviceEditorModTag,
-                            key: Key('editor_mod_${_control.parameter}'),
-                            size: 17,
+                            readout,
+                            size: 30,
                             weight: FontWeight.w800,
-                            spacing: 1.2,
-                            color: StagePalette.hold,
+                            tabular: true,
+                            color: off
+                                ? StagePalette.barIdle
+                                : StagePalette.ink,
                           ),
-                      ],
-                    ),
-                    BoardText(
-                      readout,
-                      size: 36,
-                      weight: FontWeight.w800,
-                      height: 1,
-                      tabular: true,
-                      color: off ? StagePalette.barIdle : StagePalette.ink,
-                    ),
-                    EditorBar(
-                      position: position,
-                      fromMiddle: fromMiddle,
-                      focused: focused,
-                      sweep: sweep == null
-                          ? null
-                          : (position + sweep.$1, position + sweep.$2),
-                    ),
-                  ],
-                ),
+                          Expanded(
+                            child: EditorBar(
+                              position: position,
+                              fromMiddle: fromMiddle,
+                              focused: focused,
+                              sweep: sweep == null
+                                  ? null
+                                  : (position + sweep.$1, position + sweep.$2),
+                            ),
+                          ),
+                        ],
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            spacing: 8,
+                            children: [
+                              Expanded(
+                                child: BoardText(
+                                  name,
+                                  size: 22,
+                                  weight: FontWeight.w600,
+                                  color: StagePalette.muted,
+                                ),
+                              ),
+                              if (sweep != null)
+                                BoardText(
+                                  l10n.deviceEditorModTag,
+                                  key: Key('editor_mod_${_control.parameter}'),
+                                  size: 17,
+                                  weight: FontWeight.w800,
+                                  spacing: 1.2,
+                                  color: StagePalette.hold,
+                                ),
+                            ],
+                          ),
+                          BoardText(
+                            readout,
+                            size: 36,
+                            weight: FontWeight.w800,
+                            height: 1,
+                            tabular: true,
+                            color: off
+                                ? StagePalette.barIdle
+                                : StagePalette.ink,
+                          ),
+                          EditorBar(
+                            position: position,
+                            fromMiddle: fromMiddle,
+                            focused: focused,
+                            sweep: sweep == null
+                                ? null
+                                : (position + sweep.$1, position + sweep.$2),
+                          ),
+                        ],
+                      ),
               ),
             ),
           ),

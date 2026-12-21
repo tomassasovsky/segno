@@ -691,6 +691,38 @@ void main() {
     });
   });
 
+  group('the oscillator cards', () {
+    testPage('a wave icon picks the wave, and the switch turns it off', (
+      tester,
+    ) async {
+      await openDevice(tester, 'UltraAnalog');
+      await tapKey(tester, 'editor_tab_oscillators');
+      const wave = 'SignalChain1/OscillatorWaveShape';
+      expect(find.byKey(const Key('editor_osc_card_osc1')), findsOneWidget);
+      expect(find.byKey(const Key('editor_osc_card_osc2')), findsOneWidget);
+      await tapKey(tester, 'editor_wave_${wave}_saw');
+      expect(storedOrZero(wave), 1);
+      await tapKey(tester, 'editor_wave_${wave}_noise');
+      expect(storedOrZero(wave), 3);
+      await tapKey(tester, 'editor_control_NoiseToggle');
+      expect(storedOrZero('NoiseToggle'), 0);
+    });
+
+    testPage("an oscillator's effect goes on in its card", (tester) async {
+      await openDevice(tester, 'InstrumentVector');
+      await tapKey(tester, 'editor_tab_oscillators');
+      expect(find.byKey(const Key('editor_osc_card_osc1')), findsOneWidget);
+      expect(find.byKey(const Key('editor_osc_card_osc1Effect')), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('editor_osc_card_osc1')),
+          matching: find.text('OSC 1 EFFECT'),
+        ),
+        findsOneWidget,
+      );
+    });
+  });
+
   group("Meld's modulation", () {
     testPage('opens on a source in use, and lists what it moves', (
       tester,

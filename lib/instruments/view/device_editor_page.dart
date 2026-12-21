@@ -19,6 +19,7 @@ import 'package:segno/instruments/view/editor_sections.dart';
 import 'package:segno/instruments/view/modulate_sheet.dart';
 import 'package:segno/instruments/view/modulation_panel.dart';
 import 'package:segno/instruments/view/operator_wave_panel.dart';
+import 'package:segno/instruments/view/oscillator_cards.dart';
 import 'package:segno/instruments/view/silent_reasons.dart';
 import 'package:segno/instruments/view/slots_panel.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -481,6 +482,14 @@ class _Body extends StatelessWidget {
     } else {
       sections = editorSections(tab.rows, more: more, values: state.values);
       sectionOf = const {};
+      // The oscillators as cards (InstrOsc).
+      if (tab.name == 'oscillators') {
+        return EditorOscillatorCards(
+          layout: layout,
+          sections: sections,
+          state: state,
+        );
+      }
       final drawable = [
         for (final section in sections)
           if (editorPictureOf(editorRoles(section.controls)) != null) section,

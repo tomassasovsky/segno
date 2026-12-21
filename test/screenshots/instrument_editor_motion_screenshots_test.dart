@@ -29,6 +29,14 @@ void main() {
   const tick = Duration(microseconds: 16667);
 
   /// Shoots [count] frames of [name], one tick apart, from [first].
+  /// Taps [key] where the rig's file work runs, without settling, so the
+  /// frames after it show the change easing in.
+  Future<void> commit(WidgetTester tester, String key) =>
+      tester.runAsync(() async {
+        await tester.tap(find.byKey(Key(key)));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
+
   Future<int> frames(
     WidgetTester tester,
     String name,
@@ -125,6 +133,51 @@ void main() {
     n = await frames(tester, 'modulate', n, 6);
     await tester.tap(find.byKey(const Key('editor_modulate_done')));
     n = await frames(tester, 'modulate', n, 24);
+    await tester.pumpAndSettle();
+    await unmount(tester);
+  }, skip: !rendersScreenshots);
+
+  for (final device in ['InstrumentVector', 'InstrumentMeld', 'UltraAnalog']) {
+    testWidgets('$device oscillators as cards', (tester) async {
+      await seed(tester, device);
+      await pumpInstruments(tester, rig);
+      await act(
+        tester,
+        () => tester.tap(find.byKey(const Key('instruments_edit_sound'))),
+      );
+      await act(
+        tester,
+        () => tester.tap(find.byKey(const Key('editor_tab_oscillators'))),
+      );
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/instrument_editor_osc_$device.png'),
+      );
+      await unmount(tester);
+    }, skip: !rendersScreenshots);
+  }
+
+  testWidgets('a wave icon and the On switch', (tester) async {
+    await seed(tester, 'UltraAnalog');
+    await pumpInstruments(tester, rig);
+    await act(
+      tester,
+      () => tester.tap(find.byKey(const Key('instruments_edit_sound'))),
+    );
+    await act(
+      tester,
+      () => tester.tap(find.byKey(const Key('editor_tab_oscillators'))),
+    );
+    var n = await frames(tester, 'oscillators', 0, 6);
+    await commit(
+      tester,
+      'editor_wave_SignalChain1/OscillatorWaveShape_saw',
+    );
+    n = await frames(tester, 'oscillators', n, 18);
+    await commit(tester, 'editor_control_NoiseToggle');
+    n = await frames(tester, 'oscillators', n, 18);
+    await commit(tester, 'editor_control_NoiseToggle');
+    n = await frames(tester, 'oscillators', n, 18);
     await tester.pumpAndSettle();
     await unmount(tester);
   }, skip: !rendersScreenshots);
