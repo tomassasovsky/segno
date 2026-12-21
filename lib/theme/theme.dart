@@ -12,4 +12,5 @@ export 'setup_palette.dart';
 export 'spacing_theme.dart';
 export 'stage_palette.dart';
 export 'surface_theme.dart';
+export 'system_palette.dart';
 export 'text_metrics.dart';

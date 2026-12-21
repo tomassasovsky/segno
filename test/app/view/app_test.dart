@@ -1508,6 +1508,8 @@ void main() {
     testWidgets('monitor notice yields to actionable Session boot Retry', (
       tester,
     ) async {
+      // The power sheet is drawn for the console's 1920 x 1080.
+      _console(tester);
       final store = _MonitorRestoreStore();
       settings = SettingsRepository(store: store);
       final bundles = _NoticeSessionRepository();
@@ -1643,6 +1645,8 @@ void main() {
     testWidgets(
       'Session projection retires monitor recovery across Power overlay',
       (tester) async {
+        // The power sheet is drawn for the console's 1920 x 1080.
+        _console(tester);
         final store = _MonitorRestoreStore();
         settings = SettingsRepository(store: store);
         await pumpApp(tester, NoopMainScreenLink());
@@ -3369,6 +3373,8 @@ void main() {
     testWidgets(
       'Record timing held memory survives capture and safe power key',
       (tester) async {
+        // The power sheet is drawn for the console's 1920 x 1080.
+        _console(tester);
         final ticker = StreamController<void>.broadcast();
         repository = LooperRepository(engine: engine, ticker: ticker.stream);
         addTearDown(repository.dispose);
@@ -3516,6 +3522,8 @@ void main() {
     testWidgets(
       'Record length release during capture keeps actual power key safe',
       (tester) async {
+        // The power sheet is drawn for the console's 1920 x 1080.
+        _console(tester);
         final ticker = StreamController<void>.broadcast();
         repository = LooperRepository(engine: engine, ticker: ticker.stream);
         addTearDown(repository.dispose);
@@ -3889,6 +3897,8 @@ void main() {
       });
 
       testWidgets('Power off… opens Power options', (tester) async {
+        // The power sheet is drawn for the console's 1920 x 1080.
+        _console(tester);
         final (link, pedal) = await pumpWithPedal(tester);
         await report(tester, link, stale);
         await pressNoticeAction(tester, AppNoticeId.powerCycle);
@@ -6163,4 +6173,13 @@ Future<void> pressNoticeAction(
   final notice = _noticeLog!.shown.lastWhere((notice) => notice.id == id);
   (secondary ? notice.secondary : notice.action)!.onPressed();
   await tester.pump();
+}
+
+/// Sizes the test view as the console's 1920 x 1080 screen.
+void _console(WidgetTester tester) {
+  tester.view
+    ..physicalSize = const Size(1920, 1080)
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
 }
