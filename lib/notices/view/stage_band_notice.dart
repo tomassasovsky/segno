@@ -558,6 +558,12 @@ class _MessageRow extends StatelessWidget {
                       : null,
                   source: trackName,
                   sourceStyle: _rest.copyWith(fontWeight: FontWeight.w600),
+                  // One line when it fits; otherwise two at 24, which the
+                  // band's 112 holds, cut short only past them (owner,
+                  // SEG-230).
+                  wraps: true,
+                  maxLines: 2,
+                  wrappedFontSize: 24,
                 ),
               ),
               if (secondary != null)

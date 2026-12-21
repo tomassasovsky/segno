@@ -2210,74 +2210,141 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     }
 
+    // Titles still cut at 1920 today: their button leaves the words too
+    // little of the band's centred room. The Lock button turning into an
+    // icon (feat/top-band-icon-lock) widens that room; each one that then
+    // fits fails this test until it is taken off the list (SEG-230).
+    const stillCut = <String, Set<String>>{
+      'en': {
+        // ignore: lines_longer_than_80_chars, the title as the band says it.
+        'Not enough disk space to start a capture. Free some space and try again.',
+      },
+      'es': {
+        'Esperando la interfaz de audio',
+        'Motor de audio detenido',
+        'Hay que recuperar los ajustes de la sesión',
+        'La monitorización necesita recuperarse',
+        'Hay que recuperar los ajustes de mezcla',
+        'Hay que recuperar los ajustes del clic',
+        'El modo de clic necesita atención',
+        'El inicio de la grabación necesita recuperación',
+        'Hay que recuperar los ajustes de decaimiento',
+        'Hay que recuperar los ajustes de reproducción',
+        'Hay que recuperar la longitud de grabación',
+        'Hay que recuperar el momento de grabación',
+        'Hay que recuperar la duración de Fade',
+        'Hay que recuperar la pista de acompañamiento',
+        'Hay que recuperar el paneo del clic',
+        'Hay que recuperar los ajustes de Seguir tempo',
+        'Hay que recuperar los ajustes de tono',
+        'Hay que recuperar los instrumentos',
+        // ignore: lines_longer_than_80_chars, the title as the band says it.
+        'La pantalla de forma de onda no se abrió: comprueba la segunda pantalla.',
+        'No se pudo completar el cambio del mezclador. Inténtalo de nuevo.',
+        'El efecto de este pedal ya no está disponible. Vuelve a asignarlo.',
+        'Ninguna pista tiene grabación: no hay audio para cambiar de sentido.',
+        // ignore: lines_longer_than_80_chars, the title as the band says it.
+        'Solo queda la toma original: no hay ninguna sobregrabación para quitar.',
+        'Peel no está disponible mientras la pista graba. Inténtalo de nuevo.',
+        'No se pudieron guardar los ajustes del afinador. Inténtalo de nuevo.',
+        'La pista está ocupada. Inténtalo de nuevo cuando termine.',
+        'Esa duración no encaja con los otros bucles o con el tempo actual.',
+        // ignore: lines_longer_than_80_chars, the title as the band says it.
+        'La acción de este control no está disponible en esta versión. Reasígnala.',
+        // With its Setup button; the same title with no button fits.
+        'session sample rate: No se pudo cargar la sesión',
+        'Se está calibrando una pantalla táctil. Inténtalo al terminar.',
+        'La toma está terminando. Vuelve a intentarlo cuando se detenga.',
+        // ignore: lines_longer_than_80_chars, the title as the band says it.
+        "Ed's setup no entra en el presupuesto de efectos: no empezó una sesión.",
+        'La sesión empezó, pero no se guardaron los nombres de pista.',
+        'No hay espacio en disco para iniciar una captura. Libera espacio.',
+        'La grabación no empezó. La unidad de Guardar en no está disponible.',
+        'No se pudieron recuperar 3 tomas.',
+        'Multi: una acción en cola debe dispararse o cancelarse primero.',
+        'Sync: una acción en cola debe dispararse o cancelarse primero.',
+        'Song: una acción en cola debe dispararse o cancelarse primero.',
+        'Band: una acción en cola debe dispararse o cancelarse primero.',
+        'Free: una acción en cola debe dispararse o cancelarse primero.',
+      },
+    };
+
     // Every message the band says, in each language, on the stage at
-    // 1920: centred on the band, its title is never cut and its button
-    // shows (owner, SEG-230).
+    // 1920: centred on the band, on one line or two, it is never cut and
+    // its button shows (owner, SEG-230).
     for (final locale in AppLocalizations.supportedLocales) {
-      testWidgets(
-        'every band message fits the band whole '
-        '(${locale.languageCode})',
-        (tester) async {
-          await stage(tester, locale: locale);
-          final l10n = lookupAppLocalizations(locale);
-          final cut = <String>[];
-          for (final (index, copy) in noticeCopies.indexed) {
-            final notice = Notice(
-              id: 'copy_$index',
-              tone: copy.tone,
-              title: copy.title,
-              body: copy.body,
-              action: copy.action == null
-                  ? null
-                  : NoticeAction(label: copy.action!, onPressed: () {}),
-              secondary: copy.secondary == null
-                  ? null
-                  : NoticeAction(label: copy.secondary!, onPressed: () {}),
-            );
-            if (copy.tone == NoticeTone.critical) {
-              notices.raise(notice);
-            } else {
-              notices.show(notice);
-            }
-            await tester.pump();
-            await tester.pump(const Duration(milliseconds: 200));
-            final row = find.byKey(Key('notice_bar_copy_$index'));
-            final title = tester.renderObject<RenderParagraph>(
-              find.descendant(
-                of: find.descendant(
-                  of: row,
-                  matching: find.byKey(const Key('notice_sentence_title')),
-                ),
-                matching: find.byType(RichText),
-              ),
-            );
-            final problems = [
-              if (title.didExceedMaxLines) 'title cut',
-              if (copy.action != null &&
-                  find
-                      .descendant(
-                        of: row,
-                        matching: find.text(copy.action!(l10n)),
-                      )
-                      .evaluate()
-                      .isEmpty)
-                'button left out',
-            ];
-            if (problems.isNotEmpty) {
-              cut.add(
-                '${copy.name}: "${copy.title(l10n)}" ${problems.join(', ')}',
-              );
-            }
-            notices.clear(notice.id);
-            await tester.pump(const Duration(milliseconds: 200));
+      testWidgets('every band message fits the band whole '
+          '(${locale.languageCode})', (tester) async {
+        await stage(tester, locale: locale);
+        final l10n = lookupAppLocalizations(locale);
+        final cut = <String>[];
+        for (final (index, copy) in noticeCopies.indexed) {
+          final notice = Notice(
+            id: 'copy_$index',
+            tone: copy.tone,
+            title: copy.title,
+            body: copy.body,
+            action: copy.action == null
+                ? null
+                : NoticeAction(label: copy.action!, onPressed: () {}),
+            secondary: copy.secondary == null
+                ? null
+                : NoticeAction(label: copy.secondary!, onPressed: () {}),
+          );
+          if (copy.tone == NoticeTone.critical) {
+            notices.raise(notice);
+          } else {
+            notices.show(notice);
           }
-          await tester.pump(const Duration(seconds: 10));
-          expect(cut, isEmpty, reason: cut.join('\n'));
-        },
-        // About 120 titles per language are still too long for the centred
-        // band; the owner is choosing their shorter wording (SEG-230).
-        skip: true,
-      );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 200));
+          final row = find.byKey(Key('notice_bar_copy_$index'));
+          // One line, or two when one does not hold it: neither is cut.
+          final wrapped = find.descendant(
+            of: row,
+            matching: find.byKey(const Key('notice_sentence_wrapped')),
+          );
+          final title = tester.renderObject<RenderParagraph>(
+            find.descendant(
+              of: wrapped.evaluate().isNotEmpty
+                  ? wrapped
+                  : find.descendant(
+                      of: row,
+                      matching: find.byKey(const Key('notice_sentence_title')),
+                    ),
+              matching: find.byType(RichText),
+            ),
+          );
+          final problems = [
+            if (title.didExceedMaxLines) 'title cut',
+            if (copy.action != null &&
+                find
+                    .descendant(
+                      of: row,
+                      matching: find.text(copy.action!(l10n)),
+                    )
+                    .evaluate()
+                    .isEmpty)
+              'button left out',
+          ];
+          final known = stillCut[locale.languageCode]!.any(
+            (entry) =>
+                entry == copy.title(l10n) ||
+                entry == '${copy.name}: ${copy.title(l10n)}',
+          );
+          if (problems.isNotEmpty && !known) {
+            cut.add(
+              '${copy.name}: "${copy.title(l10n)}" ${problems.join(', ')}',
+            );
+          } else if (problems.isEmpty && known) {
+            cut.add('${copy.name}: "${copy.title(l10n)}" fits now');
+          }
+          notices.clear(notice.id);
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+        await tester.pump(const Duration(seconds: 10));
+        expect(cut, isEmpty, reason: cut.join('\n'));
+      });
     }
 
     // The app's own words, as `StandingNotices` raises them.
