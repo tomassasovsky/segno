@@ -80,4 +80,18 @@ void main() {
       close: 'board_header_leading',
     );
   }, skip: !rendersScreenshots);
+
+  testWidgets('the confirm button takes the picked name', (tester) async {
+    await tester.runAsync(() => seedPenInstruments(rig));
+    await pumpInstruments(tester, rig);
+    await tester.tap(find.byKey(const Key('instruments_add')));
+    await tester.pumpAndSettle();
+    var n = await frames(tester, 'confirm_label', 0, 6);
+    await tester.tap(find.byKey(const Key('instruments_sound_piano')));
+    n = await frames(tester, 'confirm_label', n, 18);
+    await tester.tap(find.byKey(const Key('instruments_family_strings')));
+    n = await frames(tester, 'confirm_label', n, 18);
+    await tester.pumpAndSettle();
+    await unmount(tester);
+  }, skip: !rendersScreenshots);
 }

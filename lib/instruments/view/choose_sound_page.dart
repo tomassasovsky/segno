@@ -86,6 +86,8 @@ class ChooseSoundPage extends StatelessWidget {
               BoardButton(
                 key: const Key('instruments_dialog_confirm'),
                 primary: true,
+                // At the header's right edge: a new name grows it leftward.
+                anchor: AlignmentDirectional.centerEnd,
                 label: picked == null
                     ? (target == null
                           ? l10n.instrumentsAdd

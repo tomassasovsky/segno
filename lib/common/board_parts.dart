@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/theme/theme.dart';
@@ -277,7 +279,9 @@ class _BoardTappableState extends State<BoardTappable> {
           onTapUp: onTap == null ? null : (_) => _press(false),
           onTapCancel: () => _press(false),
           onTap: onTap,
-          child: Opacity(
+          child: AnimatedOpacity(
+            duration: const Duration(milliseconds: 160),
+            curve: Curves.easeOut,
             opacity: onTap == null ? 0.45 : 1,
             child: widget.builder(context, _pressed),
           ),
@@ -499,11 +503,16 @@ class BoardButton extends StatelessWidget {
     this.primary = false,
     this.glyph,
     this.dashed = false,
+    this.anchor = AlignmentDirectional.centerStart,
     super.key,
   });
 
   /// The words.
   final String label;
+
+  /// The side the button sits against: a new label's width grows or
+  /// shrinks away from it.
+  final AlignmentDirectional anchor;
 
   /// The action, or null when it is off.
   final VoidCallback? onTap;
@@ -527,7 +536,9 @@ class BoardButton extends StatelessWidget {
           : dashed
           ? StagePalette.muted
           : StagePalette.buttonInk;
-      final face = Container(
+      final face = AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOut,
         height: 64,
         padding: EdgeInsets.symmetric(horizontal: primary ? 26 : 24),
         decoration: BoxDecoration(
@@ -551,8 +562,9 @@ class BoardButton extends StatelessWidget {
               BoardGlyphView(glyph: glyph, color: ink),
               const SizedBox(width: 10),
             ],
-            BoardText(
-              label,
+            _MorphLabel(
+              label: label,
+              anchor: anchor,
               size: 23,
               weight: primary ? FontWeight.w800 : FontWeight.w700,
               color: ink,
@@ -1049,4 +1061,111 @@ class BoardRow extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// A button's label that changes as one button: the width eases to the new
+/// label's over 160 ms (ease-out, held at [anchor]) while the old label
+/// fades out over the first half and the new one fades in over the second,
+/// never both at once. With reduced motion the width jumps and only the
+/// fades run.
+class _MorphLabel extends StatefulWidget {
+  const new({
+    required this.label,
+    required this.anchor,
+    required this.size,
+    required this.weight,
+    required this.color,
+  });
+
+  final String label;
+  final AlignmentDirectional anchor;
+  final double size;
+  final FontWeight weight;
+  final Color color;
+
+  @override
+  State<_MorphLabel> createState() => _MorphLabelState();
+}
+
+class _MorphLabelState extends State<_MorphLabel>
+    with SingleTickerProviderStateMixin {
+  static const _duration = Duration(milliseconds: 160);
+
+  late final AnimationController _fade = AnimationController(
+    vsync: this,
+    duration: _duration,
+    value: 1,
+  );
+
+  /// The label fading out, while it does.
+  String? _old;
+
+  @override
+  void didUpdateWidget(_MorphLabel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.label == widget.label) return;
+    // Mid-change, the label on screen now is the one that fades out.
+    _old = _fade.value < 0.5 ? _old : oldWidget.label;
+    unawaited(_fade.forward(from: 0).whenComplete(() => _old = null));
+  }
+
+  @override
+  void dispose() {
+    _fade.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final label = AnimatedBuilder(
+      animation: _fade,
+      builder: (context, _) {
+        final t = _fade.value;
+        final old = _old;
+        final showingOld = old != null && t < 0.5;
+        final opacity = old == null
+            ? 1.0
+            : Curves.easeOut.transform(showingOld ? 1 - 2 * t : 2 * t - 1);
+        return Stack(
+          alignment: widget.anchor,
+          clipBehavior: Clip.none,
+          children: [
+            // The new label, unseen, gives the width the box eases to.
+            Opacity(
+              opacity: 0,
+              child: BoardText(
+                widget.label,
+                size: widget.size,
+                weight: widget.weight,
+                color: widget.color,
+              ),
+            ),
+            Positioned.fill(
+              child: OverflowBox(
+                alignment: widget.anchor,
+                maxWidth: double.infinity,
+                child: Opacity(
+                  opacity: opacity.clamp(0.0, 1.0),
+                  child: BoardText(
+                    showingOld ? old : widget.label,
+                    size: widget.size,
+                    weight: widget.weight,
+                    color: widget.color,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+    if (reduced) return label;
+    return AnimatedSize(
+      duration: _duration,
+      curve: Curves.easeOut,
+      alignment: widget.anchor,
+      child: label,
+    );
+  }
 }
