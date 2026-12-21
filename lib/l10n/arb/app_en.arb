@@ -10899,7 +10899,7 @@
     "@fxCategoryPitch": {
         "description": "Single effects group."
     },
-    "fxCategoryFilter": "Filter and EQ",
+    "fxCategoryFilter": "Filter",
     "@fxCategoryFilter": {
         "description": "Single effects group."
     },

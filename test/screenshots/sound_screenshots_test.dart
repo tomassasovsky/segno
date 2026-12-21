@@ -135,9 +135,7 @@ void main() {
     when(repository.readInterfaceInputs).thenAnswer(
       (_) async => const InterfaceInputs(
         status: InterfaceInputsStatus.controls,
-        phantomSwitches: [
-          PhantomSwitch(firstInput: 1, lastInput: 1, on: true),
-        ],
+        phantomSwitches: [PhantomSwitch(firstInput: 1, lastInput: 1, on: true)],
       ),
     );
     when(() => repository.laneCount(any())).thenAnswer((call) {
@@ -211,8 +209,7 @@ void main() {
     when(() => tempo.state)
         .thenReturn(const TempoState(bpm: 84, clickOutputMask: 0xC));
     final backing = _MockBackingMixCubit();
-    when(() => backing.state)
-        .thenReturn(const BackingMixState());
+    when(() => backing.state).thenReturn(const BackingMixState());
 
     await tester.pumpWidget(
       MaterialApp(

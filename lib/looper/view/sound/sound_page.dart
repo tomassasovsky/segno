@@ -631,7 +631,7 @@ class _PhantomBadge extends StatelessWidget {
   );
 }
 
-/// A chain's groups as thumbnails, each with its caption, then `+`.
+/// A chain's groups as named chips, each with its caption, then `+`.
 class _EffectsCell extends StatelessWidget {
   const new({required this.destination, this.captions = false});
 
@@ -647,39 +647,52 @@ class _EffectsCell extends StatelessWidget {
     final address = destination.address;
     if (address == null) return const SizedBox.shrink();
     final groups = fxChainGroups(watchFxChain(context, address));
-    return Row(
-      spacing: 8,
-      children: [
-        // As many as fit beside the `+`; the editor shows them all.
-        for (final group in groups.take(4))
-          StageTap(
-            semanticLabel: fxGroupName(l10n, group),
-            borderRadius: 8,
-            onTap: () => unawaited(openFx(destination: destination)),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                FxGroupThumb(group: group, name: fxGroupName(l10n, group)),
-                if (captions)
-                  AppText(
-                    group.placement == FxPlacement.pre
-                        ? l10n.soundLooped
-                        : l10n.soundLive,
-                    style: const TextStyle(
-                      color: StagePalette.dim,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      height: 1,
+    // The board clips the chips at the column's edge.
+    return ClipRect(
+      child: OverflowBox(
+        alignment: Alignment.centerLeft,
+        maxWidth: double.infinity,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 8,
+          children: [
+            // As many as fit beside the `+`; the editor shows them all.
+            for (final group in groups.take(4))
+              StageTap(
+                semanticLabel: fxGroupName(l10n, group),
+                borderRadius: 8,
+                onTap: () => unawaited(openFx(destination: destination)),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FxGroupChip(
+                      name: fxGroupName(l10n, group),
+                      audible: group.audible,
                     ),
-                  ),
-              ],
+                    if (captions)
+                      AppText(
+                        group.placement == FxPlacement.pre
+                            ? l10n.soundLooped
+                            : l10n.soundLive,
+                        style: const TextStyle(
+                          color: StagePalette.dim,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          height: 1,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            FxAddCell(
+              label: l10n.fxAddEffects,
+              onTap: () =>
+                  unawaited(openFx(destination: destination, add: true)),
             ),
-          ),
-        FxAddCell(
-          label: l10n.fxAddEffects,
-          onTap: () => unawaited(openFx(destination: destination, add: true)),
+          ],
         ),
-      ],
+      ),
     );
   }
 }

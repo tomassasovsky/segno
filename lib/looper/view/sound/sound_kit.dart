@@ -1,8 +1,5 @@
-import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:segno/looper/model/fx_art.dart';
 import 'package:segno/looper/view/edit_panel/stage_tap.dart';
-import 'package:segno/looper/view/fx/fx_art_view.dart';
 import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -292,73 +289,38 @@ class SoundLevelBar extends StatelessWidget {
   );
 }
 
-/// One effect group's picture at [width] × [height]: the rack's, or its
-/// first pedal's, greyed while it is off. A group with no picture shows the
-/// first two letters of its name in an outlined box.
-class FxGroupThumb extends StatelessWidget {
-  /// Creates an [FxGroupThumb].
-  const new({
-    required this.group,
-    required this.name,
-    this.width = 38,
-    this.height = 44,
-    super.key,
-  });
+/// One effect group as a 44 px chip with its name; dimmed while it is off.
+class FxGroupChip extends StatelessWidget {
+  /// Creates an [FxGroupChip].
+  const new({required this.name, required this.audible, super.key});
 
-  /// The group drawn.
-  final FxChainGroup group;
-
-  /// The group's name, for the lettered box.
+  /// The group's name.
   final String name;
 
-  /// The picture's width.
-  final double width;
-
-  /// The picture's height.
-  final double height;
+  /// Whether the group is on.
+  final bool audible;
 
   @override
-  Widget build(BuildContext context) {
-    final art = switch (group) {
-      FxChainGroup(rack: FxRack(art: final slug?)) => FxRackPicture(slug),
-      _ => fxEntryArt(group.entries.first, live: false),
-    };
-    final letters = Container(
-      width: width,
-      height: height,
+  Widget build(BuildContext context) => Opacity(
+    opacity: audible ? 1 : 0.35,
+    child: Container(
+      height: 44,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
       alignment: Alignment.center,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: StagePalette.edgePressed, width: 2),
+        border: Border.all(color: StagePalette.dashed, width: 2),
       ),
       child: AppText(
-        name.length > 2 ? name.substring(0, 2) : name,
+        name,
         maxLines: 1,
-        style: TextStyle(
-          color: StagePalette.muted,
-          fontSize: height * 18 / 84,
+        style: const TextStyle(
+          color: StagePalette.soft,
+          fontSize: 18,
           fontWeight: FontWeight.w800,
+          height: 1,
         ),
       ),
-    );
-    final picture = SizedBox(
-      width: width,
-      height: height,
-      child: art == null ? letters : FxArtView(art: art, fallback: letters),
-    );
-    if (group.audible) return picture;
-    // Off: the board's 40% and grayscale.
-    return Opacity(
-      opacity: 0.4,
-      child: ColorFiltered(
-        colorFilter: const ColorFilter.matrix([
-          0.2126, 0.7152, 0.0722, 0, 0, //
-          0.2126, 0.7152, 0.0722, 0, 0,
-          0.2126, 0.7152, 0.0722, 0, 0,
-          0, 0, 0, 1, 0,
-        ]),
-        child: picture,
-      ),
-    );
-  }
+    ),
+  );
 }

@@ -59,25 +59,18 @@ class StageEditCubit() extends Cubit<StageEditState> {
   }) => emit(StageEditState(destination: destination, tab: tab, adding: add));
 
   /// Shows [tab].
-  void showTab(StageEditTab tab) => emit(
-    StageEditState(destination: state.destination, tab: tab),
-  );
+  void showTab(StageEditTab tab) =>
+      emit(StageEditState(destination: state.destination, tab: tab));
 
   /// Opens the add sheet over the effects.
   void startAdding() {
     if (!state.open) return;
-    emit(
-      StageEditState(
-        destination: state.destination,
-        adding: true,
-      ),
-    );
+    emit(StageEditState(destination: state.destination, adding: true));
   }
 
   /// Closes the add sheet.
-  void stopAdding() => emit(
-    StageEditState(destination: state.destination, tab: state.tab),
-  );
+  void stopAdding() =>
+      emit(StageEditState(destination: state.destination, tab: state.tab));
 
   /// Closes the panel.
   void dismiss() => emit(const StageEditState());

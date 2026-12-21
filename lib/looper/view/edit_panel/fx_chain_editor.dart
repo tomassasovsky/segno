@@ -8,7 +8,6 @@ import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno/looper/cubit/stage_edit_cubit.dart';
-import 'package:segno/looper/model/fx_art.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_editor_controls.dart';
 import 'package:segno/looper/model/fx_labels.dart';
@@ -17,7 +16,6 @@ import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
 import 'package:segno/looper/view/edit_panel/fx_block_options.dart';
 import 'package:segno/looper/view/edit_panel/fx_edit_flows.dart';
 import 'package:segno/looper/view/edit_panel/stage_tap.dart';
-import 'package:segno/looper/view/fx/fx_art_view.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 import 'package:segno/looper/view/sound/sound_kit.dart';
 import 'package:segno/theme/theme.dart';
@@ -437,7 +435,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
                     ],
                   ),
                 ),
-                // The selected block's picture and its settings.
+                // The selected block's settings, across the whole width.
                 Expanded(
                   child: entry == null
                       ? Center(
@@ -449,29 +447,20 @@ class _FxChainEditorState extends State<FxChainEditor> {
                             ),
                           ),
                         )
-                      : Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          spacing: 16,
-                          children: [
-                            _ArtBox(entry: entry, name: name),
-                            Expanded(
-                              child: EditTileGrid(
-                                key: ValueKey(('tiles', entry.slotId)),
-                                tiles: tiles,
-                                focused: focused,
-                                onFocus: (i) => setState(() => _focused = i),
-                                onDrag: (i, delta) {
-                                  if (entry is! BuiltInEffect) return;
-                                  final index = params[i];
-                                  _setShown(
-                                    entry,
-                                    index,
-                                    fxEntryShownSetting(entry, index) + delta,
-                                  );
-                                },
-                              ),
-                            ),
-                          ],
+                      : EditTileGrid(
+                          key: ValueKey(('tiles', entry.slotId)),
+                          tiles: tiles,
+                          focused: focused,
+                          onFocus: (i) => setState(() => _focused = i),
+                          onDrag: (i, delta) {
+                            if (entry is! BuiltInEffect) return;
+                            final index = params[i];
+                            _setShown(
+                              entry,
+                              index,
+                              fxEntryShownSetting(entry, index) + delta,
+                            );
+                          },
                         ),
                 ),
                 if (entry != null)
@@ -603,7 +592,7 @@ class _RackHeadLine extends StatelessWidget {
   );
 }
 
-/// One effect in the chain: its picture, its name and its first setting.
+/// One effect in the chain: its name and its first setting.
 class _ChainBlock extends StatelessWidget {
   const new({
     required this.entry,
@@ -633,44 +622,6 @@ class _ChainBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final name = fxBlockName(l10n, entry);
-    final art = fxEntryArt(entry, live: true);
-    final off = !entry.enabled;
-    final letters = Container(
-      width: 60,
-      height: 84,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: StagePalette.edgePressed, width: 2),
-      ),
-      child: AppText(
-        name.length > 2 ? name.substring(0, 2) : name,
-        style: const TextStyle(
-          color: StagePalette.muted,
-          fontSize: 18,
-          fontWeight: FontWeight.w800,
-        ),
-      ),
-    );
-    Widget picture = SizedBox(
-      width: 60,
-      height: 84,
-      child: art == null ? letters : FxArtView(art: art, fallback: letters),
-    );
-    if (off) {
-      picture = Opacity(
-        opacity: 0.4,
-        child: ColorFiltered(
-          colorFilter: const ColorFilter.matrix([
-            0.2126, 0.7152, 0.0722, 0, 0, //
-            0.2126, 0.7152, 0.0722, 0, 0,
-            0.2126, 0.7152, 0.0722, 0, 0,
-            0, 0, 0, 1, 0,
-          ]),
-          child: picture,
-        ),
-      );
-    }
     return GestureDetector(
       onLongPressStart: onLift == null ? null : (_) => onLift!(),
       onLongPressMoveUpdate: onDrag == null
@@ -688,7 +639,7 @@ class _ChainBlock extends StatelessWidget {
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 120),
                 curve: Curves.easeOut,
-                padding: const EdgeInsets.fromLTRB(8, 0, 12, 0),
+                padding: const EdgeInsets.fromLTRB(20, 0, 12, 0),
                 decoration: BoxDecoration(
                   color: selected
                       ? StagePalette.skyGround
@@ -711,7 +662,6 @@ class _ChainBlock extends StatelessWidget {
                 child: Row(
                   spacing: 12,
                   children: [
-                    picture,
                     Expanded(
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -857,49 +807,6 @@ class _RoutingButton extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// The selected effect's picture, large, in its box; a block with no
-/// picture shows its name in an outlined box.
-class _ArtBox extends StatelessWidget {
-  const new({required this.entry, required this.name});
-
-  final TrackEffect entry;
-  final String name;
-
-  @override
-  Widget build(BuildContext context) {
-    final art = fxEntryArt(entry, live: true);
-    final letters = Center(
-      child: Container(
-        width: 150,
-        height: 110,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: StagePalette.edgePressed, width: 3),
-        ),
-        child: AppText(
-          name.toUpperCase(),
-          maxLines: 1,
-          style: const TextStyle(
-            color: StagePalette.muted,
-            fontSize: 30,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ),
-    );
-    return Container(
-      width: 220,
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: StagePalette.artBox,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: art == null ? letters : FxArtView(art: art, fallback: letters),
     );
   }
 }

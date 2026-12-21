@@ -480,7 +480,10 @@ class _OutputEffects extends StatelessWidget {
             semanticLabel: fxGroupName(l10n, group),
             borderRadius: 8,
             onTap: () => onEffects(destination, add: false),
-            child: FxGroupThumb(group: group, name: fxGroupName(l10n, group)),
+            child: FxGroupChip(
+              name: fxGroupName(l10n, group),
+              audible: group.audible,
+            ),
           ),
         FxAddCell(
           label: l10n.fxAddEffects,

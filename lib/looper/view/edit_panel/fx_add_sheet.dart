@@ -573,7 +573,7 @@ class _PlayingBars extends StatelessWidget {
   );
 }
 
-/// The single effects, under their kinds, in four columns.
+/// The engine's seven single effects, under their kinds, in three columns.
 class _SingleColumns extends StatelessWidget {
   const new({
     required this.chosen,
@@ -599,8 +599,6 @@ class _SingleColumns extends StatelessWidget {
     ],
     [
       (_Kind.pitch, [TrackEffectType.octaver]),
-    ],
-    [
       (_Kind.filter, [TrackEffectType.filter]),
     ],
   ];
@@ -620,21 +618,21 @@ class _SingleColumns extends StatelessWidget {
                 children: [
                   for (final (i, (kind, types)) in column.indexed) ...[
                     Padding(
-                      padding: EdgeInsets.only(top: i == 0 ? 0 : 14, bottom: 8),
+                      padding: EdgeInsets.only(top: i == 0 ? 0 : 26, bottom: 8),
                       child: AppText(
                         kind.label(l10n).toUpperCase(),
                         style: const TextStyle(
-                          color: StagePalette.dim,
+                          color: StagePalette.faint,
                           fontSize: 18,
                           fontWeight: FontWeight.w800,
-                          letterSpacing: 1.8,
+                          letterSpacing: 1.6,
                         ),
                       ),
                     ),
-                    for (final type in types)
+                    for (final (j, type) in types.indexed)
                       if (fxSingleTypes.contains(type))
                         Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
+                          padding: EdgeInsets.only(top: j == 0 ? 0 : 8),
                           child: _SingleChip(
                             key: ValueKey(('fx_add_single', type.name)),
                             name: l10n.effectTypeLabel(type),
@@ -692,47 +690,51 @@ class _SingleChip extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => StageTap(
-    semanticLabel: off == null ? name : '$name, $off',
-    selected: chosen,
-    borderRadius: 10,
-    onTap: off == null ? onTap : null,
-    child: AnimatedContainer(
-      duration: const Duration(milliseconds: 120),
-      curve: Curves.easeOut,
-      height: 60,
-      padding: const EdgeInsets.symmetric(horizontal: 18),
-      decoration: BoxDecoration(
-        color: chosen ? StagePalette.skyGround : StagePalette.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: chosen ? StagePalette.sky : StagePalette.listEdge,
-          width: 2,
-        ),
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          AppText(
-            name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: off == null ? StagePalette.ink : StagePalette.faint,
-              fontSize: 24,
-              fontWeight: FontWeight.w800,
-              height: 1.1,
-            ),
+  Widget build(BuildContext context) => Opacity(
+    // The board dims a sound that cannot be added to 45%.
+    opacity: off == null ? 1 : 0.45,
+    child: StageTap(
+      semanticLabel: off == null ? name : '$name, $off',
+      selected: chosen,
+      borderRadius: 10,
+      onTap: off == null ? onTap : null,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+        constraints: const BoxConstraints(minHeight: 60),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+        decoration: BoxDecoration(
+          color: chosen ? StagePalette.skyGround : StagePalette.clear,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: chosen ? StagePalette.sky : StagePalette.listEdge,
+            width: 2,
           ),
-          if (off case final off?)
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             AppText(
-              off,
+              name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: StagePalette.faint, fontSize: 16),
+              style: const TextStyle(
+                color: StagePalette.ink,
+                fontSize: 23,
+                fontWeight: FontWeight.w700,
+                height: 1.1,
+              ),
             ),
-        ],
+            if (off case final off?)
+              AppText(
+                off,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: StagePalette.muted, fontSize: 17),
+              ),
+          ],
+        ),
       ),
     ),
   );

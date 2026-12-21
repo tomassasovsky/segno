@@ -65,11 +65,14 @@ class EditTileGrid extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final width = (constraints.maxWidth - 2 * gap) / 3;
-      final height = (constraints.maxHeight - gap) / 2;
-      final rows = (tiles.length / 3).ceil();
+      // One row of tiles fills the area (Delay's three); more take two rows
+      // in view and scroll.
+      final rows = math.max((tiles.length / 3).ceil(), 1);
+      final shown = math.min(rows, 2);
+      final height = (constraints.maxHeight - (shown - 1) * gap) / shown;
       return SingleChildScrollView(
         child: SizedBox(
-          height: math.max(rows, 2) * (height + gap) - gap,
+          height: rows * (height + gap) - gap,
           child: Stack(
             children: [
               for (var i = 0; i < tiles.length; i++)

@@ -106,9 +106,6 @@ abstract final class StagePalette {
   /// The edit panel's ground.
   static const Color panel = Color(0xFF121216);
 
-  /// The art box beside the tiles.
-  static const Color artBox = Color(0xFF121317);
-
   /// A popover over the panel.
   static const Color popover = Color(0xFF1A1A20);
 

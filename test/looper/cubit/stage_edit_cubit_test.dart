@@ -17,9 +17,7 @@ void main() {
       'opens on a destination, at a tab, with the add sheet when asked',
       build: StageEditCubit.new,
       act: (cubit) => cubit.open(track, add: true),
-      expect: () => [
-        const StageEditState(destination: track, adding: true),
-      ],
+      expect: () => [const StageEditState(destination: track, adding: true)],
     );
 
     blocTest<StageEditCubit, StageEditState>(

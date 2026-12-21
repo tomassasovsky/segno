@@ -3228,7 +3228,7 @@
     "fxCategoryDelay": "Delay",
     "fxCategoryReverb": "Reverb",
     "fxCategoryPitch": "Afinación",
-    "fxCategoryFilter": "Filtro y EQ",
+    "fxCategoryFilter": "Filtro",
     "fxOptionOn": "{name} activado",
     "fxOptionPedal": "Pedal en modo FX",
     "fxOptionPedalTurns": "Activa y desactiva {name}",
