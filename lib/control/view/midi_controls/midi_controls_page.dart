@@ -23,7 +23,7 @@ import 'package:segno/control/view/midi_controls/midi_device_cards.dart';
 import 'package:segno/control/view/midi_controls/midi_mapping_rows.dart';
 import 'package:segno/control/view/midi_controls/midi_source_panel.dart';
 import 'package:segno/control/view/pedal_setup/expression_target_picker.dart';
-import 'package:segno/control/view/pedal_setup/external_controls_editor.dart';
+import 'package:segno/control/view/pedal_setup/external_control_target_list.dart';
 import 'package:segno/control/view/pedal_setup/pedal_choice_picker.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';

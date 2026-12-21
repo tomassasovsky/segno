@@ -89,13 +89,17 @@ export 'src/fx_recipe.dart'
 export 'src/history_entry.dart' show HistoryEntry, HistoryKind, TrackHistory;
 export 'src/instruments.dart'
     show
+        ImpulseSample,
         InstrumentDevice,
         InstrumentRemap,
         InstrumentRoute,
+        InstrumentSampleZone,
         InstrumentsSnapshot,
         MidiCaptureHandle,
         MidiInputSnapshot,
         MidiRemapKind,
+        kImpulsePadFields,
+        kImpulsePads,
         kInstrumentSourceBase,
         kMaxChordNotes,
         kMaxInstrumentRemaps,
@@ -104,6 +108,10 @@ export 'src/instruments.dart'
         kMaxRemapNotes,
         kMaxSources,
         kMaxVoiceLimit,
+        kSamplerFramesMax,
+        kSamplerMarkersMax,
+        kSamplerZoneSettings,
+        kSamplerZonesMax,
         kWavetableFrame,
         kWavetableFramesMax;
 export 'src/interface_inputs.dart'

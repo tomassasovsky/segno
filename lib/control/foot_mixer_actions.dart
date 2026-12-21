@@ -88,7 +88,9 @@ class FootMixerActions {
   Future<MixSettingsOutcome> step(FootMixerSelection selection, int direction) {
     final selected = project(selection).selected;
     if (selected == null || persistence.sessionTransitionActive) {
-      return Future.value(const MixSettingsOutcome(MixSettingsStatus.rejected));
+      return Future.syncValue(
+        const MixSettingsOutcome(MixSettingsStatus.rejected),
+      );
     }
     return selection.domain == FootMixerDomain.tracks
         ? mix.stepTrackGain(channel: selected.channel, direction: direction)
@@ -99,7 +101,9 @@ class FootMixerActions {
   Future<MixSettingsOutcome> reset(FootMixerSelection selection) {
     final selected = project(selection).selected;
     if (selected == null || persistence.sessionTransitionActive) {
-      return Future.value(const MixSettingsOutcome(MixSettingsStatus.rejected));
+      return Future.syncValue(
+        const MixSettingsOutcome(MixSettingsStatus.rejected),
+      );
     }
     return selection.domain == FootMixerDomain.tracks
         ? mix.setTrackVolume(1, channel: selected.channel)

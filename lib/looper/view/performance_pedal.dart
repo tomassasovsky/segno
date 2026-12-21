@@ -32,6 +32,7 @@ class PerformancePedal extends StatefulWidget {
     this.detailHighlighted = false,
     this.titleMuted = false,
     this.titleMaxLines = 1,
+    this.titleSize = captionSize,
     this.holdPending = false,
     this.holdThreshold = const Duration(milliseconds: 800),
     this.holdFillsLed = false,
@@ -106,6 +107,10 @@ class PerformancePedal extends StatefulWidget {
   /// Lines [title] may wrap to before it is cut short, for a caption that
   /// names an assignment (Custom).
   final int titleMaxLines;
+
+  /// [title]'s font size: [captionSize], or larger for a caption that is a
+  /// value (the Speed face's factors, pen 15/01).
+  final double titleSize;
 
   /// Whether this pedal's Hold is armed and still pending: draws the pen's
   /// Pending Hold cue (#1229, `PRSrG`), a bar under the face filling over
@@ -282,7 +287,7 @@ class _PerformancePedalState extends State<PerformancePedal>
                           ? TextAlign.center
                           : null,
                       style: TextStyle(
-                        fontSize: PerformancePedal.captionSize,
+                        fontSize: widget.titleSize,
                         color: widget.titleMuted ? surface.textMuted : null,
                       ),
                     ),
