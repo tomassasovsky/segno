@@ -63,10 +63,10 @@ void main() {
         );
 
     for (final (reason, title) in const [
-      (PerformanceStopReason.idle, 'Capture stopped after 20 idle minutes.'),
+      (PerformanceStopReason.idle, 'Recording stopped after 20 idle minutes.'),
       (
         PerformanceStopReason.lengthLimit,
-        'Capture reached its longest length.',
+        'Recording reached its longest length.',
       ),
     ]) {
       testWidgets('a take that stopped on its own ($reason) is said when the '
@@ -93,15 +93,15 @@ void main() {
       });
     }
 
-    testWidgets('a take stopped for any other reason waits for nobody', (
-      tester,
-    ) async {
+    testWidgets('a take stopped while the player plays (the disk filled) '
+        'is said at once, and says why (SEG-232)', (tester) async {
       await pump(tester);
-      states.add(stopped(PerformanceStopReason.reserveReached));
+      states.add(stopped(PerformanceStopReason.diskFull));
       await tester.pump();
-      idle.activity();
-      await tester.pump();
-      expect(said.shown, isEmpty);
+      final en = lookupAppLocalizations(const Locale('en'));
+      expect(said.titles, [en.perfStoppedDiskFull]);
+      expect(said.shown.single.body, isNull);
+      await tester.pump(const Duration(seconds: 10));
     });
 
     testWidgets('a new capture before the player comes back forgets it', (
