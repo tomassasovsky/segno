@@ -540,6 +540,9 @@ class BoardButton extends StatelessWidget {
         duration: const Duration(milliseconds: 160),
         curve: Curves.easeOut,
         height: 64,
+        // A changing label that is wider than the button for a moment stays
+        // inside it.
+        clipBehavior: Clip.antiAlias,
         padding: EdgeInsets.symmetric(horizontal: primary ? 26 : 24),
         decoration: BoxDecoration(
           color: primary
@@ -1106,7 +1109,11 @@ class _MorphLabelState extends State<_MorphLabel>
     if (oldWidget.label == widget.label) return;
     // Mid-change, the label on screen now is the one that fades out.
     _old = _fade.value < 0.5 ? _old : oldWidget.label;
-    unawaited(_fade.forward(from: 0).whenComplete(() => _old = null));
+    unawaited(
+      _fade.forward(from: 0).whenComplete(() {
+        if (mounted) setState(() => _old = null);
+      }),
+    );
   }
 
   @override
@@ -1118,54 +1125,59 @@ class _MorphLabelState extends State<_MorphLabel>
   @override
   Widget build(BuildContext context) {
     final reduced = MediaQuery.disableAnimationsOf(context);
-    final label = AnimatedBuilder(
-      animation: _fade,
-      builder: (context, _) {
-        final t = _fade.value;
-        final old = _old;
-        final showingOld = old != null && t < 0.5;
-        final opacity = old == null
-            ? 1.0
-            : Curves.easeOut.transform(showingOld ? 1 - 2 * t : 2 * t - 1);
-        return Stack(
-          alignment: widget.anchor,
-          clipBehavior: Clip.none,
-          children: [
-            // The new label, unseen, gives the width the box eases to.
-            Opacity(
-              opacity: 0,
-              child: BoardText(
-                widget.label,
-                size: widget.size,
-                weight: widget.weight,
-                color: widget.color,
-              ),
-            ),
-            Positioned.fill(
-              child: OverflowBox(
-                alignment: widget.anchor,
-                maxWidth: double.infinity,
-                child: Opacity(
-                  opacity: opacity.clamp(0.0, 1.0),
-                  child: BoardText(
-                    showingOld ? old : widget.label,
-                    size: widget.size,
-                    weight: widget.weight,
-                    color: widget.color,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        );
-      },
+    final changing = _old != null;
+    // The box takes the new label's width (eased unless motion is
+    // reduced). While the label changes, that label is only a sizer and the
+    // one on screen is drawn over the box as it is now, centred, so it
+    // never sits outside the button's middle.
+    final sizer = Opacity(
+      opacity: changing ? 0 : 1,
+      child: BoardText(
+        widget.label,
+        size: widget.size,
+        weight: widget.weight,
+        color: widget.color,
+      ),
     );
-    if (reduced) return label;
-    return AnimatedSize(
-      duration: _duration,
-      curve: Curves.easeOut,
-      alignment: widget.anchor,
-      child: label,
+    final box = reduced
+        ? sizer
+        : AnimatedSize(
+            duration: _duration,
+            curve: Curves.easeOut,
+            alignment: widget.anchor,
+            child: sizer,
+          );
+    // One Stack always, so the box keeps its size animation when a change
+    // starts.
+    return Stack(
+      children: [
+        box,
+        if (changing)
+          Positioned.fill(
+            child: OverflowBox(
+              maxWidth: double.infinity,
+              child: AnimatedBuilder(
+                animation: _fade,
+                builder: (context, _) {
+                  final t = _fade.value;
+                  final showingOld = t < 0.5;
+                  final opacity = Curves.easeOut.transform(
+                    (showingOld ? 1 - 2 * t : 2 * t - 1).clamp(0.0, 1.0),
+                  );
+                  return Opacity(
+                    opacity: opacity,
+                    child: BoardText(
+                      showingOld ? _old! : widget.label,
+                      size: widget.size,
+                      weight: widget.weight,
+                      color: widget.color,
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
