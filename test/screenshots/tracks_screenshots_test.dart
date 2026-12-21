@@ -1966,9 +1966,67 @@ void main() {
     await run(40);
   }, skip: !rendersScreenshots);
 
+  // `Top band: icon Lock`: the lock button at 60 frames a second, for the
+  // review video: Lock turning into the white square, a hold let go early
+  // (the fill drains, then the pill shrinks back), and the full hold that
+  // unlocks.
+  testWidgets('the lock button, frame by frame', (tester) async {
+    seed(
+      const LooperState(
+        transport: TransportState(
+          tempoBpm: 84,
+          tempoSource: TempoSource.manual,
+        ),
+        tracks: [
+          Track(state: TrackState.playing, lengthFrames: 96000),
+          Track(channel: 1, state: TrackState.playing, lengthFrames: 96000),
+          Track(channel: 2),
+          Track(channel: 3),
+        ],
+      ),
+    );
+    await pump(tester, animations: true);
+    var index = 0;
+    const tick = Duration(microseconds: 16667);
+    Future<void> run(int frames) async {
+      for (var i = 0; i < frames; i++) {
+        await tester.pump(tick);
+        await expectLater(
+          find.byKey(const Key('stage_top_bar')),
+          matchesGoldenFile(
+            'goldens/anim_lock/frame_${(index++).toString().padLeft(4, '0')}'
+            '.png',
+          ),
+        );
+      }
+    }
+
+    await run(20);
+    final lock = await tester.startGesture(
+      tester.getCenter(find.byKey(const Key('stage_lock'))),
+    );
+    await run(6);
+    await lock.up();
+    await run(40);
+    // A hold let go after half a second.
+    final early = await tester.startGesture(
+      tester.getCenter(find.byKey(const Key('stage_unlock'))),
+    );
+    await run(30);
+    await early.up();
+    await run(40);
+    // The full hold.
+    final hold = await tester.startGesture(
+      tester.getCenter(find.byKey(const Key('stage_unlock'))),
+    );
+    await run(64);
+    await hold.up();
+    await run(40);
+  }, skip: !rendersScreenshots);
+
   // SEG-228: the menu over the stage and the locked stage (STAGE / Menu,
   // STAGE / Locked).
-  for (final scene in ['menu', 'locked']) {
+  for (final scene in ['menu', 'locked', 'held']) {
     testWidgets('the stage: $scene', (tester) async {
       seed(
         const LooperState(
@@ -1998,16 +2056,29 @@ void main() {
       } else {
         await tester.tap(find.byKey(const Key('stage_lock')));
         await tester.pump();
-        await tester.tapAt(const Offset(900, 700));
+        if (scene == 'locked') await tester.tapAt(const Offset(900, 700));
       }
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
+      // Held: the pill open and a little over half filled, the board's 55%.
+      TestGesture? hold;
+      if (scene == 'held') {
+        hold = await tester.startGesture(
+          tester.getCenter(find.byKey(const Key('stage_unlock'))),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 550));
+      }
       // The menu draws in the app's overlay, above the stage.
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/tracks_stage_$scene.png'),
       );
       if (scene == 'locked') await tester.pump(const Duration(seconds: 2));
+      if (hold != null) {
+        await hold.up();
+        await tester.pumpAndSettle();
+      }
     }, skip: !rendersScreenshots);
   }
 
