@@ -46,6 +46,7 @@ final class AbletonPreset {
     required this.folderPath,
     required this.values,
     required this.unread,
+    this.sampleParts = const [],
   });
 
   /// The device's element name in the file: `Drift`, `Operator`,
@@ -74,4 +75,11 @@ final class AbletonPreset {
   /// Elements of the device the reader could not read as a parameter and
   /// does not know to be Live's own bookkeeping, named as in [values].
   final List<String> unread;
+
+  /// The sample zones of a sample player (Simpler, Sampler), in file order:
+  /// each zone's settings by name inside its `MultiSamplePart`, read as
+  /// [values] reads the device's (`KeyRange/Min`,
+  /// `SampleRef/FileRef/RelativePath`). Kept out of [values], where zones
+  /// would share their names. Empty for other devices.
+  final List<Map<String, StoredValue>> sampleParts;
 }
