@@ -398,17 +398,6 @@
             }
         }
     },
-    "a11yTrackTileMute": "{name}, {state}, activate to mute or unmute",
-    "@a11yTrackTileMute": {
-        "placeholders": {
-            "name": {
-                "type": "String"
-            },
-            "state": {
-                "type": "String"
-            }
-        }
-    },
     "a11yRenameTrack": "Rename {name}",
     "@a11yRenameTrack": {
         "placeholders": {
@@ -7385,30 +7374,6 @@
     "@footMixerVolumeDown": {
         "description": "Foot Mixer performance surface: footMixerVolumeDown."
     },
-    "footMixerHoldReset": "Hold · Reset",
-    "@footMixerHoldReset": {
-        "description": "Foot Mixer performance surface: footMixerHoldReset."
-    },
-    "footMixerHoldMute": "Hold · Mute",
-    "@footMixerHoldMute": {
-        "description": "Foot Mixer performance surface: footMixerHoldMute."
-    },
-    "footMixerHoldUnmute": "Hold · Unmute",
-    "@footMixerHoldUnmute": {
-        "description": "Foot Mixer performance surface: footMixerHoldUnmute."
-    },
-    "footMixerHoldInputs": "Hold · Inputs",
-    "@footMixerHoldInputs": {
-        "description": "Foot Mixer performance surface: footMixerHoldInputs."
-    },
-    "footMixerHoldTracks": "Hold · Tracks",
-    "@footMixerHoldTracks": {
-        "description": "Foot Mixer performance surface: footMixerHoldTracks."
-    },
-    "footMixerLimitReset": "Limit · Hold reset",
-    "@footMixerLimitReset": {
-        "description": "Foot Mixer performance surface: footMixerLimitReset."
-    },
     "footMixerAutoOff": "Auto · Live off",
     "@footMixerAutoOff": {
         "description": "Foot Mixer performance surface: footMixerAutoOff."
@@ -7416,10 +7381,6 @@
     "footMixerHearOff": "Hear live off",
     "@footMixerHearOff": {
         "description": "Foot Mixer performance surface: footMixerHearOff."
-    },
-    "footMixerEmptyTracks": "No recorded tracks",
-    "@footMixerEmptyTracks": {
-        "description": "Foot Mixer performance surface: footMixerEmptyTracks."
     },
     "footMixerEmptyInputs": "No inputs available",
     "@footMixerEmptyInputs": {
@@ -7509,17 +7470,8 @@
         "description": "Foot Mixer performance surface: footMixerUndo."
     },
     "footMixerFailure": "The Mixer change could not be completed. Try again.",
-    "footMixerMutedLevel": "{value}% · Muted",
     "@footMixerFailure": {
         "description": "Visible notice when a Foot Mixer action is refused or cannot be persisted."
-    },
-    "@footMixerMutedLevel": {
-        "description": "A muted channel retains its gain setting.",
-        "placeholders": {
-            "value": {
-                "type": "int"
-            }
-        }
     },
     "fxMutedInMixer": "Muted in Mixer",
     "@fxMutedInMixer": {
@@ -7565,15 +7517,6 @@
     "@footFadeUsesDefault": {
         "description": "Foot Fade performance surface."
     },
-    "footFadeSeconds": "{value}s",
-    "@footFadeSeconds": {
-        "description": "Foot Fade performance surface.",
-        "placeholders": {
-            "value": {
-                "type": "String"
-            }
-        }
-    },
     "footFadeFullLevel": "Full level",
     "@footFadeFullLevel": {
         "description": "Foot Fade performance surface."
@@ -7598,10 +7541,6 @@
     "@footFadeTimeDown": {
         "description": "Foot Fade performance surface."
     },
-    "footFadeHoldUseDefault": "Hold · Use default",
-    "@footFadeHoldUseDefault": {
-        "description": "Foot Fade performance surface."
-    },
     "footFadeBank": "Bank {bank}",
     "@footFadeBank": {
         "description": "Foot Fade performance surface.",
@@ -7610,14 +7549,6 @@
                 "type": "String"
             }
         }
-    },
-    "footFadeHoldDefaultTime": "Hold · Default time",
-    "@footFadeHoldDefaultTime": {
-        "description": "Foot Fade performance surface."
-    },
-    "footFadeHoldTime": "Hold · Time",
-    "@footFadeHoldTime": {
-        "description": "Foot Fade performance surface."
     },
     "footFadeFailure": "The fade could not be started. Try again.",
     "@footFadeFailure": {
@@ -7634,27 +7565,6 @@
     "actionModeSessions": "Sessions",
     "@actionModeSessions": {
         "description": "Sessions face (#1910): the mode's name, in pickers and on its face. It lists the saved sessions four to a page; a press on a track switch shows its session and a Hold opens it."
-    },
-    "footSessionsPage": "Page {page} of {pages}",
-    "@footSessionsPage": {
-        "description": "Sessions face: which page of four sessions is in view, at the top of the readout while no session is shown.",
-        "placeholders": {
-            "page": {
-                "type": "int"
-            },
-            "pages": {
-                "type": "int"
-            }
-        }
-    },
-    "footSessionsCount": "{count, plural, =1{1 session} other{{count} sessions}}",
-    "@footSessionsCount": {
-        "description": "Sessions face: how many sessions the face lists, under the page in the readout.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
     },
     "footSessionsNone": "No sessions yet. Save or start a new session.",
     "@footSessionsNone": {
@@ -7732,10 +7642,6 @@
     "@footSessionsOpen": {
         "description": "Sessions face: the caption of a track switch with a session above it. The Open is the switch's Hold; a tap previews (#1921)."
     },
-    "footSessionsHint": "Press a switch to see its session. Hold it to open.",
-    "@footSessionsHint": {
-        "description": "Sessions face (#1921): the last line of the readout while no session is shown, saying what a press and a Hold on a track switch do."
-    },
     "footSessionsNoTempo": "No tempo",
     "@footSessionsNoTempo": {
         "description": "Sessions face preview (#1921): in the setup line of a session saved without a tempo."
@@ -7770,18 +7676,6 @@
     "@footSessionsNextPage": {
         "description": "Sessions face: the caption of Bank, which shows the next four sessions."
     },
-    "footSessionsPageOf": "{page} / {pages}",
-    "@footSessionsPageOf": {
-        "description": "Sessions face: the page in view under Bank's caption.",
-        "placeholders": {
-            "page": {
-                "type": "int"
-            },
-            "pages": {
-                "type": "int"
-            }
-        }
-    },
     "footTunerReference": "A4 reference",
     "@footTunerReference": {
         "description": "Foot Tuner face: the label over the A4 reference value."
@@ -7789,51 +7683,6 @@
     "footTunerHzUnit": "Hz",
     "@footTunerHzUnit": {
         "description": "Foot Tuner face: the unit beside the A4 reference value."
-    },
-    "footTunerInputMuted": "Input muted",
-    "@footTunerInputMuted": {
-        "description": "Foot Tuner face: the tuned input is silent while tuning."
-    },
-    "footTunerInputAudible": "Input audible",
-    "@footTunerInputAudible": {
-        "description": "Foot Tuner face: the tuned input is heard while tuning."
-    },
-    "footTunerMuteInput": "Mute input",
-    "@footTunerMuteInput": {
-        "description": "Foot Tuner Stop switch while the input is audible."
-    },
-    "footTunerUnmuteInput": "Unmute input",
-    "@footTunerUnmuteInput": {
-        "description": "Foot Tuner Stop switch while the input is muted."
-    },
-    "footTunerReferenceDown": "Reference −",
-    "@footTunerReferenceDown": {
-        "description": "Foot Tuner Undo switch: lowers the A4 reference by 1 Hz."
-    },
-    "footTunerReferenceUp": "Reference +",
-    "@footTunerReferenceUp": {
-        "description": "Foot Tuner Clear switch: raises the A4 reference by 1 Hz."
-    },
-    "footTunerHoldReset": "Hold · {hz} Hz",
-    "@footTunerHoldReset": {
-        "description": "Foot Tuner Undo and Clear: holding resets the A4 reference to {hz}.",
-        "placeholders": {
-            "hz": {
-                "type": "int"
-            }
-        }
-    },
-    "footTunerInputs": "Inputs {first}–{last}",
-    "@footTunerInputs": {
-        "description": "Foot Tuner Bank switch: the inputs on the current page, 1-based.",
-        "placeholders": {
-            "first": {
-                "type": "int"
-            },
-            "last": {
-                "type": "int"
-            }
-        }
     },
     "footTunerInputsOne": "Input {number}",
     "@footTunerInputsOne": {
@@ -7889,14 +7738,6 @@
     "@actionOperationPeel": {
         "description": "Foot Peel performance surface."
     },
-    "footPeelLayers": "Layers",
-    "@footPeelLayers": {
-        "description": "Foot Peel performance surface."
-    },
-    "footPeelOriginalOnly": "Original only",
-    "@footPeelOriginalOnly": {
-        "description": "Foot Peel performance surface."
-    },
     "footPeelSwitchBank": "Switch bank",
     "@footPeelSwitchBank": {
         "description": "Foot Peel performance surface."
@@ -7917,15 +7758,6 @@
     "@footPeelFailure": {
         "description": "Foot Peel performance surface."
     },
-    "footCustomHold": "Hold · {action}",
-    "@footCustomHold": {
-        "description": "Foot Custom performance surface: the line under a switch caption naming the action its Hold runs.",
-        "placeholders": {
-            "action": {
-                "type": "String"
-            }
-        }
-    },
     "footCustomStopCapture": "Stop capture",
     "@footCustomStopCapture": {
         "description": "Foot Custom performance surface: what a switch assigned Record performance reads while a performance recording (a capture) runs."
@@ -7933,10 +7765,6 @@
     "footCustomUnavailableAction": "Unavailable",
     "@footCustomUnavailableAction": {
         "description": "Foot Custom surface: a switch whose saved assignment this build cannot run. Its saved key is never shown."
-    },
-    "footCustomCapture": "Capture",
-    "@footCustomCapture": {
-        "description": "Foot Custom surface: a switch assigned Record performance, short enough for one line under the pedal (#1590). The app calls a performance recording a capture."
     },
     "footCustomClearAll": "Clear all",
     "@footCustomClearAll": {
@@ -8000,17 +7828,9 @@
     "@actionOperationReverse": {
         "description": "Foot Reverse performance surface."
     },
-    "footReversePlaybackDirection": "Playback direction",
-    "@footReversePlaybackDirection": {
-        "description": "Foot Reverse overview heading."
-    },
     "footReverseForward": "Forward",
     "@footReverseForward": {
         "description": "Foot Reverse: the track plays forward."
-    },
-    "footReverseReversed": "Reverse",
-    "@footReverseReversed": {
-        "description": "Foot Reverse: the track plays reversed."
     },
     "footReverseSwitchBank": "Switch bank",
     "@footReverseSwitchBank": {
@@ -8732,31 +8552,6 @@
     "@actionSaveSession": {
         "description": "Assignable session command: saves the live rig to the open session, or under the next automatic name when none is open."
     },
-    "footFxSlot": "FX {bank}{number}",
-    "@footFxSlot": {
-        "description": "FX face: an unbound track switch whose track chain is empty, named by bank and position (pen 10/03).",
-        "placeholders": {
-            "bank": {
-                "type": "String"
-            },
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "footFxHold": "Hold",
-    "@footFxHold": {
-        "description": "FX face: the line under a switch whose binding is momentary (on only while held)."
-    },
-    "footFxHoldAction": "Hold · {action}",
-    "@footFxHoldAction": {
-        "description": "FX face: what a bound switch's Hold drives.",
-        "placeholders": {
-            "action": {
-                "type": "String"
-            }
-        }
-    },
     "footFxUnavailable": "This pedal's effect is no longer available. Reassign it.",
     "@footFxUnavailable": {
         "description": "FX face: a stomp on a binding whose chain or effect is gone."
@@ -8772,10 +8567,6 @@
     "footFxModeChanged": "MODE now leaves FX mode",
     "@footFxModeChanged": {
         "description": "Second part of the one-time FX notice: MODE in FX mode now exits (#1229, D13)."
-    },
-    "footFxToggle": "Toggle",
-    "@footFxToggle": {
-        "description": "FX face: the line under a switch whose binding toggles (stays on until pressed again)."
     },
     "footFxTargetMissing": "Target missing",
     "@footFxTargetMissing": {
@@ -9050,23 +8841,6 @@
     "@footLengthLastHalf": {
         "description": "Foot Divide: the Clear pedal keeps the last half."
     },
-    "footLengthOverview": "Loop length",
-    "@footLengthOverview": {
-        "description": "Foot Multiply / Divide: heading of the length panel when no recorded track is selected."
-    },
-    "footLengthSeconds": "{seconds} s",
-    "@footLengthSeconds": {
-        "description": "Foot Multiply / Divide: a track length without whole bars, in seconds.",
-        "placeholders": {
-            "seconds": {
-                "type": "double",
-                "format": "decimalPatternDigits",
-                "optionalParameters": {
-                    "decimalDigits": 1
-                }
-            }
-        }
-    },
     "footLengthIncompatible": "That length does not fit the other loops or the current tempo.",
     "@footLengthIncompatible": {
         "description": "Foot Multiply / Divide: the engine refused the length as incompatible with the rig."
@@ -9095,77 +8869,9 @@
     "@lengthHistoryRefusedBody": {
         "description": "Under a length Undo or Redo that did nothing (#1168, #1562)."
     },
-    "footLengthRepeatTo": "Repeat to {length}",
-    "@footLengthRepeatTo": {
-        "description": "Foot Multiply: what Double length makes of the selected track, e.g. \"Repeat to 4 bars\".",
-        "placeholders": {
-            "length": {
-                "type": "String"
-            }
-        }
-    },
-    "footLengthRepeated": "Repeated to {length}",
-    "@footLengthRepeated": {
-        "description": "Foot Multiply: outcome line after a Double, e.g. \"Repeated to 4 bars\".",
-        "placeholders": {
-            "length": {
-                "type": "String"
-            }
-        }
-    },
-    "footLengthFirstKept": "First {length} kept",
-    "@footLengthFirstKept": {
-        "description": "Foot Divide: outcome line after First half, e.g. \"First 1 bar kept\".",
-        "placeholders": {
-            "length": {
-                "type": "String"
-            }
-        }
-    },
-    "footLengthLastKept": "Last {length} kept",
-    "@footLengthLastKept": {
-        "description": "Foot Divide: outcome line after Last half, e.g. \"Last 1 bar kept\".",
-        "placeholders": {
-            "length": {
-                "type": "String"
-            }
-        }
-    },
-    "footLengthUnchanged": "Speed and pitch unchanged",
-    "@footLengthUnchanged": {
-        "description": "Foot Multiply / Divide: outcome line before an edit; length edits never change speed or pitch."
-    },
-    "footLengthNothingToUndo": "Nothing to undo",
-    "@footLengthNothingToUndo": {
-        "description": "Foot Multiply: the Undo pedal has nothing to undo on the selected track."
-    },
-    "footLengthUndoEdit": "Length edit",
-    "@footLengthUndoEdit": {
-        "description": "Foot Multiply: the Undo pedal would undo the length edit just made."
-    },
-    "footLengthUndoLast": "Last change",
-    "@footLengthUndoLast": {
-        "description": "Foot Multiply: the Undo pedal would undo the selected track's latest change, not a length edit made here."
-    },
-    "footLengthHoldUndo": "Hold · Undo",
-    "@footLengthHoldUndo": {
-        "description": "Foot Divide: holding the First half pedal undoes."
-    },
-    "footLengthSelectTrack": "Select a track",
-    "@footLengthSelectTrack": {
-        "description": "Foot Multiply / Divide: an edit pedal while no recorded track is selected."
-    },
-    "footLengthFinishRecording": "Finish recording",
-    "@footLengthFinishRecording": {
-        "description": "Foot Multiply / Divide: an edit pedal while the selected track records or is about to."
-    },
     "footLengthFinishRecordingNote": "Finish recording to change length",
     "@footLengthFinishRecordingNote": {
         "description": "Foot Multiply / Divide: length panel line while the selected track records or is about to."
-    },
-    "footLengthBankEmpty": "No recorded audio in this bank",
-    "@footLengthBankEmpty": {
-        "description": "Foot Multiply / Divide: length panel line when the visible bank holds no recording."
     },
     "footLengthBar": "Bar {bar}",
     "@footLengthBar": {
@@ -9179,27 +8885,6 @@
     "footLengthBars": "Bars {first}–{last}",
     "@footLengthBars": {
         "description": "Foot Divide: the half spans bars, e.g. \"Bars 3–4\".",
-        "placeholders": {
-            "first": {
-                "type": "int"
-            },
-            "last": {
-                "type": "int"
-            }
-        }
-    },
-    "footLengthBeat": "Beat {beat}",
-    "@footLengthBeat": {
-        "description": "Foot Divide: the half is one beat, e.g. \"Beat 2\".",
-        "placeholders": {
-            "beat": {
-                "type": "int"
-            }
-        }
-    },
-    "footLengthBeats": "Beats {first}–{last}",
-    "@footLengthBeats": {
-        "description": "Foot Divide: the half spans beats, e.g. \"Beats 7–12\".",
         "placeholders": {
             "first": {
                 "type": "int"
@@ -12503,7 +12188,7 @@
     "@appearancePedalColoursCustom": {
         "description": "Pedal colours option"
     },
-    "appearancePedalColoursInPedals": "In Pedals ›",
+    "appearancePedalColoursInPedals": "Pick per pedal ›",
     "@appearancePedalColoursInPedals": {
         "description": "Where custom pedal colours are set"
     },
@@ -12526,15 +12211,6 @@
     "appearanceFootModePedalColours": "Pedal colours",
     "@appearanceFootModePedalColours": {
         "description": "Foot mode colours option: the pedals keep their own colours"
-    },
-    "a11yMuteTrack": "Mute {name}",
-    "@a11yMuteTrack": {
-        "description": "The outlined speaker chip on a track column in Mute mode: a press mutes the track (SEG-229).",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
     },
     "a11yUnmuteTrack": "Unmute {name}",
     "@a11yUnmuteTrack": {
@@ -12578,5 +12254,557 @@
     "@setupAppearanceOpensFull": {
         "description": "End of the Appearance tile's line when Setup opens full screen.",
         "placeholders": {}
+    },
+    "stageFootModeChipBack": "{mode}. Tap to go back to Tracks.",
+    "@stageFootModeChipBack": {
+        "description": "Accessible name of the band's foot-mode chip, which goes back to Tracks when tapped.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "footHoldTag": "HOLD",
+    "@footHoldTag": {
+        "description": "The tag before a pedal's held action on the stage in a foot mode."
+    },
+    "footLoopCounts": "{length} · {layers, plural, =1{1 layer} other{{layers} layers}}",
+    "@footLoopCounts": {
+        "description": "A loop's length and layers in a foot mode column: 4 bars · 3 layers.",
+        "placeholders": {
+            "length": {
+                "type": "String"
+            },
+            "layers": {
+                "type": "int"
+            }
+        }
+    },
+    "footPedalRecPlay": "Rec/Play",
+    "footPedalStop": "Stop",
+    "footPedalUndo": "Undo",
+    "footPedalMode": "Mode",
+    "footPedalClear": "Clear",
+    "footPedalBank": "Bank",
+    "footPedalTrack": "Track pedal {number}",
+    "@footPedalTrack": {
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "footSelect": "Select",
+    "footSelected": "Selected",
+    "footMuteTrack": "Mute {name}",
+    "@footMuteTrack": {
+        "description": "A track pedal's press in the Mute foot mode, on a loop that sounds.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footUnmuteTrack": "Unmute {name}",
+    "@footUnmuteTrack": {
+        "description": "A track pedal's press in the Mute foot mode, on a muted loop.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footVolumeDownOf": "{name} volume −",
+    "@footVolumeDownOf": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footVolumeUpOf": "{name} volume +",
+    "@footVolumeUpOf": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footFadeOut": "Fade out",
+    "footFadeIn": "Fade in",
+    "footFadeTimeHold": "Fade time",
+    "footFadeReset": "Reset {name}",
+    "@footFadeReset": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footFadeResetDefault": "Reset default",
+    "footFadeDefaultTimeShort": "Default time",
+    "footFadeMixerLevel": "Mixer level",
+    "footFadeSecondsSpaced": "{value} s",
+    "@footFadeSecondsSpaced": {
+        "placeholders": {
+            "value": {
+                "type": "String"
+            }
+        }
+    },
+    "footReverseOn": "Reverse",
+    "footReverseTurns": "Turns around where it is in the loop.",
+    "footReverseBackwards": "Playing backwards. Overdubbing waits until it plays forward again.",
+    "footReverseBusy": "Recording now. Reverse works once the take ends.",
+    "footPeelHeading": "Layers, newest first",
+    "footPeelLayer": "Layer {number}",
+    "@footPeelLayer": {
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "footPeelOriginal": "Original",
+    "footPeelNext": "Peels next",
+    "footPeelStays": "Stays",
+    "footPeelUndoNote": "Undo in Tracks brings it back.",
+    "footPeelBusyNote": "Overdubbing now. Peel works once the overdub ends.",
+    "footPeelOriginalNote": "Original only: nothing to peel.",
+    "footPeelLayerAction": "Peel layer {number}",
+    "@footPeelLayerAction": {
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "footLengthKeep": "Keep {range}",
+    "@footLengthKeep": {
+        "placeholders": {
+            "range": {
+                "type": "String"
+            }
+        }
+    },
+    "footLengthDoubleOf": "Double {name}",
+    "@footLengthDoubleOf": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footLengthFirstHalfOf": "First half · {range}",
+    "@footLengthFirstHalfOf": {
+        "placeholders": {
+            "range": {
+                "type": "String"
+            }
+        }
+    },
+    "footLengthLastHalfOf": "Last half · {range}",
+    "@footLengthLastHalfOf": {
+        "placeholders": {
+            "range": {
+                "type": "String"
+            }
+        }
+    },
+    "footLengthBarLower": "bar {bar}",
+    "@footLengthBarLower": {
+        "placeholders": {
+            "bar": {
+                "type": "int"
+            }
+        }
+    },
+    "footLengthBarsLower": "bars {first}–{last}",
+    "@footLengthBarsLower": {
+        "placeholders": {
+            "first": {
+                "type": "int"
+            },
+            "last": {
+                "type": "int"
+            }
+        }
+    },
+    "footLengthBeatLower": "beat {beat}",
+    "@footLengthBeatLower": {
+        "placeholders": {
+            "beat": {
+                "type": "int"
+            }
+        }
+    },
+    "footLengthBeatsLower": "beats {first}–{last}",
+    "@footLengthBeatsLower": {
+        "placeholders": {
+            "first": {
+                "type": "int"
+            },
+            "last": {
+                "type": "int"
+            }
+        }
+    },
+    "footDivideNote": "Undo keeps the first half, Clear keeps the last half. Either leaves {name} {length} long. Speed and pitch unchanged.",
+    "@footDivideNote": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "footDivideNoteShort": "Undo keeps the first half, Clear keeps the last half. Speed and pitch unchanged.",
+    "footMultiplyRepeatsTo": "{name} · repeats to {length}",
+    "@footMultiplyRepeatsTo": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "footMultiplyNote": "Clear doubles {name}: it plays twice, and new overdubs can use all {length}. Speed and pitch unchanged.",
+    "@footMultiplyNote": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "footMultiplyNoteShort": "Clear doubles {name}: it plays twice. Speed and pitch unchanged.",
+    "@footMultiplyNoteShort": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footFxChain": "Chain",
+    "footFxOff": "Off",
+    "footFxMore": "+{count} more",
+    "@footFxMore": {
+        "description": "The last line of an FX column whose chain has more effects than fit: how many are not listed.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "footFxNoEffects": "No effects on this track yet.",
+    "footFxNotBound": "Not bound: the pedal turns the track's chain on and off.",
+    "footFxBoundRack": "Bound to the {name} rack.",
+    "@footFxBoundRack": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footFxBoundToggle": "Bound to {name}: toggles it.",
+    "@footFxBoundToggle": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footFxBoundHeld": "Bound to {name}: on while held.",
+    "@footFxBoundHeld": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footFxChainOn": "{name} chain on",
+    "@footFxChainOn": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footFxChainOff": "{name} chain off",
+    "@footFxChainOff": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footCustomStopAll": "Stop all",
+    "footSessionsStageHint": "Press a track pedal to see a session, hold it to open. The loops keep playing until you do.",
+    "@footSessionsStageHint": {
+        "description": "Sessions foot mode: how the track pedals work, beside the page."
+    },
+    "footSessionsPageLower": "page {page} of {pages}",
+    "@footSessionsPageLower": {
+        "description": "Sessions foot mode heading after the mode's name.",
+        "placeholders": {
+            "page": {
+                "type": "int"
+            },
+            "pages": {
+                "type": "int"
+            }
+        }
+    },
+    "footSessionsShown": "Shown · hold to open",
+    "@footSessionsShown": {
+        "description": "Under the name of the session a press showed."
+    },
+    "footSessionsHoldToOpen": "Hold to open",
+    "@footSessionsHoldToOpen": {
+        "description": "Over the bar that fills while a track pedal is held to open its session."
+    },
+    "footTunerTuning": "Tuning",
+    "@footTunerTuning": {
+        "description": "Tuner foot mode, first line: before the input being tuned."
+    },
+    "footTunerMutedLower": "input muted",
+    "@footTunerMutedLower": {
+        "description": "Tuner foot mode first line: the tuned input is silent."
+    },
+    "footTunerAudibleLower": "input audible",
+    "@footTunerAudibleLower": {
+        "description": "Tuner foot mode first line: the tuned input is heard."
+    },
+    "footTunerUnmuteOf": "Unmute {name}",
+    "@footTunerUnmuteOf": {
+        "description": "Stop in the Tuner foot mode: lets the tuned input be heard.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footTunerMuteOf": "Mute {name}",
+    "@footTunerMuteOf": {
+        "description": "Stop in the Tuner foot mode: silences the tuned input.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footTunerA4Down": "A4 − 1 Hz",
+    "@footTunerA4Down": {
+        "description": "Undo in the Tuner foot mode: lowers the reference."
+    },
+    "footTunerA4Up": "A4 + 1 Hz",
+    "@footTunerA4Up": {
+        "description": "Clear in the Tuner foot mode: raises the reference."
+    },
+    "footTunerTuningCard": "Tuning",
+    "@footTunerTuningCard": {
+        "description": "Card of the track pedal whose input is being tuned."
+    },
+    "footTunerTune": "Tune {name}",
+    "@footTunerTune": {
+        "description": "Card of a track pedal that switches the tuner to its input.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footTunerTuningNow": "tuning now",
+    "@footTunerTuningNow": {
+        "description": "After the channel of the input being tuned."
+    },
+    "footTunerNoInput": "No input in this slot",
+    "@footTunerNoInput": {
+        "description": "Tuner foot mode: a column past the last input."
+    },
+    "footMuteClearTrack": "Clear {name}",
+    "@footMuteClearTrack": {
+        "description": "A track pedal's hold in the Mute foot mode when the track hold clears the track.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footMuteBringBackChosen": "Bring back chosen",
+    "@footMuteBringBackChosen": {
+        "description": "Rec/Play in the Mute foot mode while the loop is stopped: starts the loops left unmuted."
+    },
+    "footMuteBringBackAll": "Bring back all",
+    "@footMuteBringBackAll": {
+        "description": "Rec/Play in the Mute foot mode while the loop runs: unmutes every loop."
+    },
+    "footMuteTracksMode": "Tracks",
+    "@footMuteTracksMode": {
+        "description": "The Mode pedal's action when it returns to Tracks."
+    },
+    "pedalColoursTitle": "Pedal colours",
+    "@pedalColoursTitle": {
+        "description": "Title of the Pedal colours page."
+    },
+    "pedalColoursBack": "Back to Setup",
+    "@pedalColoursBack": {
+        "description": "Spoken label of the Pedal colours page's back button."
+    },
+    "pedalColoursPick": "Pick a pedal",
+    "@pedalColoursPick": {
+        "description": "Heading over the pedal board on the Pedal colours page."
+    },
+    "pedalColoursPickNote": "Tap a pedal to choose its colour.",
+    "@pedalColoursPickNote": {
+        "description": "Note under Pick a pedal."
+    },
+    "pedalColoursModeNote": "Mode shows the mode",
+    "@pedalColoursModeNote": {
+        "description": "Under the pedal board: the Mode pedal has no colour of its own."
+    },
+    "pedalColoursPedalNote": "Its LED and the bar beside its action on the stage take this colour. A colour already used shows that pedal's name under it.",
+    "@pedalColoursPedalNote": {
+        "description": "Note under the chosen pedal's name on the Pedal colours page."
+    },
+    "pedalColoursOnStage": "On the stage",
+    "@pedalColoursOnStage": {
+        "description": "Heading over the preview of the chosen pedal's card."
+    },
+    "pedalColoursHold": "Hold",
+    "@pedalColoursHold": {
+        "description": "Before the held action in the Pedal colours preview."
+    },
+    "pedalColoursDefault": "Back to default",
+    "@pedalColoursDefault": {
+        "description": "Puts the chosen pedal back to its One per pedal colour."
+    },
+    "pedalColoursSet": "Colour set",
+    "@pedalColoursSet": {
+        "description": "Heading of the colour set choices."
+    },
+    "pedalColoursSetNote": "Picking a colour above makes the set Custom. Choosing a set again puts every pedal back to it.",
+    "@pedalColoursSetNote": {
+        "description": "Note under Colour set."
+    },
+    "pedalColoursWhen": "When the colours show",
+    "@pedalColoursWhen": {
+        "description": "Heading of the explanation of where pedal colours show."
+    },
+    "pedalColoursWhenNote": "In every foot mode, each pedal lights in its own colour. In Tracks mode the track pedals keep showing their loop: red recording, amber overdub, green playing.",
+    "@pedalColoursWhenNote": {
+        "description": "Where the pedal colours show."
+    },
+    "a11yPedalColourSwatch": "Colour {number}",
+    "@a11yPedalColourSwatch": {
+        "description": "Spoken label of a colour swatch on the Pedal colours page.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "footMixerPanCentre": "C",
+    "@footMixerPanCentre": {
+        "description": "Mixer foot mode: a channel panned to the centre."
+    },
+    "footMixerPanLeft": "L {amount}",
+    "@footMixerPanLeft": {
+        "description": "Mixer foot mode: a channel panned left by amount (1-100).",
+        "placeholders": {
+            "amount": {
+                "type": "int"
+            }
+        }
+    },
+    "footMixerPanRight": "R {amount}",
+    "@footMixerPanRight": {
+        "description": "Mixer foot mode: a channel panned right by amount (1-100).",
+        "placeholders": {
+            "amount": {
+                "type": "int"
+            }
+        }
+    },
+    "tracksStripRecord": "Record {name}",
+    "@tracksStripRecord": {
+        "description": "Pedal strip: Rec/Play starts recording the named track.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "tracksStripOverdub": "Overdub {name}",
+    "@tracksStripOverdub": {
+        "description": "Pedal strip: Rec/Play overdubs the named track.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "tracksStripPlay": "Play {name}",
+    "@tracksStripPlay": {
+        "description": "Pedal strip: Rec/Play plays the named track.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "tracksStripUnmute": "Unmute {name}",
+    "@tracksStripUnmute": {
+        "description": "Pedal strip: Rec/Play brings the muted track back.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "tracksStripStopAll": "Stop all",
+    "@tracksStripStopAll": {
+        "description": "Pedal strip: Stop stops every track."
+    },
+    "tracksStripUndo": "Undo {name}",
+    "@tracksStripUndo": {
+        "description": "Pedal strip: Undo takes back the named track's last layer.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "tracksStripClearHold": "Clear · hold",
+    "@tracksStripClearHold": {
+        "description": "Pedal strip: the Clear pedal's name; its action needs a hold."
+    },
+    "tracksStripClear": "Clear {name}",
+    "@tracksStripClear": {
+        "description": "Pedal strip: holding Clear clears the named track.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "tracksStripTracks": "Tracks",
+    "@tracksStripTracks": {
+        "description": "Pedal strip: the Mode pedal names the mode the pedals are in."
+    },
+    "tracksStripBank": "To bank {bank}",
+    "@tracksStripBank": {
+        "description": "Pedal strip: Bank switches to the named bank (A or B).",
+        "placeholders": {
+            "bank": {
+                "type": "String"
+            }
+        }
     }
 }

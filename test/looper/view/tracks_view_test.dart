@@ -36,7 +36,6 @@ import 'package:segno/common/console_surface.dart';
 import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/common/press_dim.dart';
 import 'package:segno/control/control.dart';
-import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/instruments/cubit/computer_keys_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
@@ -221,6 +220,9 @@ void main() {
     // The FX-chain announcement reads the repository's remembered intent —
     // the same value the bloc's toggle handler negates.
     when(() => repository.trackChainEnabled(any())).thenReturn(true);
+    when(() => repository.mixChanges).thenAnswer((_) => const Stream.empty());
+    when(() => repository.trackPans).thenReturn(const {});
+    when(() => repository.inputSetup).thenReturn(const InputSetup.empty());
     when(() => repository.monitorChanges)
         .thenAnswer((_) => const Stream<int>.empty());
     when(() => repository.monitorParamChanges)
@@ -518,12 +520,11 @@ void main() {
     handle.dispose();
   });
 
-  testWidgets('Foot Mixer replaces the track run and pages all inputs', (
+  testWidgets('Foot Mixer replaces the track run, and Mode leaves it', (
     tester,
   ) async {
     seed(
       const LooperState(
-        status: EngineStatus(inputChannels: 18),
         tracks: [
           Track(state: TrackState.playing, lengthFrames: 48000),
           Track(channel: 1),
@@ -533,20 +534,14 @@ void main() {
     await pump(tester);
     control.setMode(InteractionMode.mixer);
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
     expect(find.byType(FootMixerView), findsOneWidget);
     expect(find.byKey(const Key('stage_track_run')), findsNothing);
-    await tester.tap(find.text('Inputs'));
+    await tester.tap(find.byKey(const Key('foot_pedal_mode')));
     await tester.pump();
-    for (var page = 0; page < 4; page++) {
-      await tester.tap(find.byKey(const Key('foot_mixer_pedal_bank')));
-      await tester.pump();
-    }
-    expect(find.text('Inputs 17–18'), findsOneWidget);
-    expect(control.state.activeBank, 0);
-    expect(control.state.cursor, 0);
-    expect(control.state.footMixer.domain, FootMixerDomain.inputs);
-    await tester.tap(find.byKey(const Key('foot_mixer_exit')));
+    await tester.pump(const Duration(milliseconds: 200));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
     expect(find.byType(FootMixerView), findsNothing);
     expect(find.byKey(const Key('stage_track_run')), findsOneWidget);
   });
@@ -1215,21 +1210,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(SetupHomePage), findsOneWidget);
     });
-
-    testWidgets('from the foot Mixer', (tester) async {
-      seed(const LooperState(tracks: [Track()]));
-      await pump(tester);
-      control.setMode(InteractionMode.mixer);
-      await tester.pump();
-      await tester.tap(
-        find.descendant(
-          of: find.byType(FootMixerView),
-          matching: find.text('Settings'),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byType(SetupHomePage), findsOneWidget);
-    });
   });
 
   for (final activation in [
@@ -1237,32 +1217,25 @@ void main() {
     LogicalKeyboardKey.space,
   ]) {
     testWidgets(
-      'Foot Mixer focused buttons activate with ${activation.debugName}',
+      'Foot Mixer focused pedals activate with ${activation.debugName}',
       (tester) async {
         seed(const LooperState(tracks: [Track()]));
         await pump(tester);
         control.setMode(InteractionMode.mixer);
         await tester.pump();
-        final exit = find.descendant(
-          of: find.byKey(const Key('foot_mixer_exit')),
-          matching: find.byIcon(Icons.chevron_left),
-        );
-        Focus.of(tester.element(exit)).requestFocus();
+        await tester.pump(const Duration(milliseconds: 200));
+        Focus.of(
+          tester.element(
+            find.descendant(
+              of: find.byKey(const Key('foot_pedal_mode')),
+              matching: find.byType(AnimatedOpacity),
+            ),
+          ),
+        ).requestFocus();
         await tester.pump();
         await tester.sendKeyEvent(activation);
         await tester.pump();
         expect(control.state.mode, InteractionMode.record);
-        control.setMode(InteractionMode.mixer);
-        await tester.pump();
-        final settingsButton = find.descendant(
-          of: find.byType(FootMixerView),
-          matching: find.text('Settings'),
-        );
-        Focus.of(tester.element(settingsButton)).requestFocus();
-        await tester.pump();
-        await tester.sendKeyEvent(activation);
-        await tester.pumpAndSettle();
-        expect(find.byType(SetupHomePage), findsOneWidget);
         verifyNever(() => bloc.add(const LooperPlayAllPressed()));
       },
     );
@@ -1380,6 +1353,56 @@ void main() {
       notices.clear(AppNoticeId.footReverseFailure);
       await tester.pump(const Duration(seconds: 10));
     });
+  });
+
+  group("the band's foot mode chip", () {
+    for (final (mode, en, es) in [
+      (InteractionMode.mixer, 'MIXER MODE', 'MODO MEZCLADOR'),
+      (InteractionMode.multiply, 'MULTIPLY MODE', null),
+      (InteractionMode.mute, 'MUTE MODE', null),
+    ]) {
+      testWidgets('names ${mode.name} in words', (tester) async {
+        seed(const LooperState(tracks: [Track()]));
+        await pump(tester);
+        control.setMode(mode);
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('stage_foot_mode')),
+            matching: find.text(en),
+          ),
+          findsOneWidget,
+        );
+        if (es == null) return;
+        await pump(tester, locale: const Locale('es'));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('stage_foot_mode')),
+            matching: find.text(es),
+          ),
+          findsOneWidget,
+        );
+      });
+    }
+
+    for (final mode in [InteractionMode.reverse, InteractionMode.peel]) {
+      testWidgets('a tap leaves ${mode.name} for Tracks, with no pedal '
+          'board plugged in', (tester) async {
+        seed(
+          const LooperState(
+            tracks: [Track(state: TrackState.playing, lengthFrames: 48000)],
+          ),
+        );
+        await pump(tester);
+        control.setMode(mode);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('stage_foot_mode')));
+        await tester.pumpAndSettle();
+        expect(control.state.mode, InteractionMode.record);
+        expect(find.byKey(const Key('stage_foot_mode')), findsNothing);
+      });
+    }
   });
 
   testWidgets('Peel shows its surface and says why a press peeled nothing', (
@@ -1531,7 +1554,7 @@ void main() {
     control.setMode(InteractionMode.custom);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('foot_custom_view')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('foot_custom_pedal_clear')));
+    await tester.tap(find.byKey(const Key('foot_pedal_clear')));
     await tester.pumpAndSettle();
     expect(
       said.titles,
@@ -2350,21 +2373,17 @@ void main() {
       verify(() => tempo.setTempo(85)).called(1);
     });
 
-    testWidgets('the panel goes with the stage when a foot mode takes it', (
-      tester,
-    ) async {
+    testWidgets('the panel stays with the band while a foot mode takes the '
+        'columns', (tester) async {
       seed(const LooperState(transport: manual, tracks: [Track()]));
       await pump(tester);
       await open(tester);
 
       control.setMode(InteractionMode.mixer);
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(key('stage_tempo_panel'), findsNothing);
-      control.setMode(InteractionMode.record);
+      await tester.pump(const Duration(milliseconds: 200));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(key('stage_tempo_panel'), findsNothing);
+      expect(key('stage_tempo_panel'), findsOneWidget);
     });
   });
 
@@ -2377,21 +2396,6 @@ void main() {
     await tester.tap(find.byKey(const Key('tracks_tile_1')));
     // Record/Play operates the selected track; the tap arms it, never records.
     verifyNever(() => bloc.add(const LooperRecordPressed(1)));
-    expect(control.state.cursor, 1);
-  });
-
-  testWidgets('tapping a tile mutes/unmutes that channel in mute mode', (
-    tester,
-  ) async {
-    control.toggleMode(); // record -> mute
-    seed(const LooperState(tracks: [Track(), Track(channel: 1)]));
-    await pump(tester);
-
-    await tester.tap(find.byKey(const Key('tracks_tile_1')));
-    // Mirrors the mute-mode number-key behavior; does not arm recording.
-    verify(() => bloc.add(const LooperMuteToggled(1))).called(1);
-    verifyNever(() => bloc.add(const LooperRecordPressed(1)));
-    // The tap also selects the tapped channel.
     expect(control.state.cursor, 1);
   });
 
@@ -5091,6 +5095,43 @@ void main() {
       expect(find.byType(TrackPeakMeter), findsNothing);
     });
 
+    testWidgets('Pedal strip Off draws no strip; On names what each pedal '
+        'does next (SEG-231)', (tester) async {
+      seed(rig);
+      await pump(tester);
+      expect(find.byKey(const Key('tracks_pedal_strip')), findsNothing);
+
+      await appearance.choose(
+        appearance.state.copyWith(pedalStrip: PedalStripSetting.on),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('tracks_pedal_strip')), findsOneWidget);
+      // Track 1 plays: Rec/Play overdubs it.
+      expect(find.text('Overdub TRACK 1'), findsOneWidget);
+      Color? overdubColour() => tester
+          .widget<AppText>(find.byKey(const ValueKey('Overdub TRACK 1')))
+          .style
+          ?.color;
+      expect(overdubColour(), StagePalette.dub);
+      // Setup › Appearance › Overdub colour › Red reaches the strip too.
+      await appearance.choose(
+        appearance.state.copyWith(overdubColour: OverdubColour.red),
+      );
+      await tester.pumpAndSettle();
+      expect(overdubColour(), StagePalette.rec);
+      expect(find.text('Stop all'), findsOneWidget);
+      expect(find.text('Undo TRACK 1'), findsOneWidget);
+      expect(find.text('Clear TRACK 1'), findsOneWidget);
+      expect(find.text('To bank B'), findsOneWidget);
+      // The columns make room for it.
+      expect(
+        tester.getRect(find.byKey(const Key('stage_track_run'))).bottom,
+        lessThanOrEqualTo(
+          tester.getRect(find.byKey(const Key('tracks_pedal_strip'))).top,
+        ),
+      );
+    });
+
     testWidgets('a stopped column says Stopped in its well', (tester) async {
       seed(rig);
       await pump(tester);
@@ -5102,19 +5143,6 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const Key('tracks_stopped_0')), findsNothing);
-    });
-
-    testWidgets('Mute mode puts a Mute chip on each track that sounds, and a '
-        'press on it mutes', (tester) async {
-      control.toggleMode(); // record -> mute
-      seed(rig);
-      await pump(tester);
-      expect(find.byKey(const Key('tracks_mute_0')), findsOneWidget);
-      // An empty track has nothing to mute.
-      expect(find.byKey(const Key('tracks_mute_2')), findsNothing);
-      expect(find.bySemanticsLabel(RegExp('^Mute ')), findsNWidgets(3));
-      await tester.tap(find.byKey(const Key('tracks_mute_0')));
-      verify(() => bloc.add(const LooperMuteToggled(0))).called(1);
     });
 
     testWidgets('a muted track wears the Unmute square in Record mode too', (

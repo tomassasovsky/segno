@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/common/press_dim.dart';
+import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/high_contrast_cubit.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
@@ -265,54 +266,7 @@ class AppearancePage extends StatelessWidget {
                                 ),
                             ],
                           ),
-                          AppearanceSection(
-                            key: const Key('appearance_pedal_colours'),
-                            title: l10n.appearancePedalColours,
-                            note: l10n.appearancePedalColoursNote,
-                            compact: true,
-                            options: [
-                              for (final colours in PedalColours.values)
-                                AppearanceOption(
-                                  key: Key(
-                                    'appearance_pedal_colours_${colours.name}',
-                                  ),
-                                  label: switch (colours) {
-                                    PedalColours.onePerPedal =>
-                                      l10n.appearancePedalColoursOnePerPedal,
-                                    PedalColours.allWhite =>
-                                      l10n.appearancePedalColoursAllWhite,
-                                    PedalColours.custom =>
-                                      l10n.appearancePedalColoursCustom,
-                                  },
-                                  chosen: appearance.pedalColours == colours,
-                                  // Custom is made in Pedals ›: picking a
-                                  // colour there makes the set Custom.
-                                  onTap: colours == PedalColours.custom
-                                      ? () => unawaited(openPedalSetup())
-                                      : () => choose(
-                                          (current) => current.copyWith(
-                                            pedalColours: colours,
-                                          ),
-                                        ),
-                                  roomy: colours != PedalColours.custom,
-                                  preview: switch (colours) {
-                                    PedalColours.onePerPedal =>
-                                      const _PedalSwatches(
-                                        colours: StagePalette.previewPedals,
-                                      ),
-                                    PedalColours.allWhite => _PedalSwatches(
-                                      colours: List.filled(
-                                        StagePalette.previewPedals.length,
-                                        StagePalette.ink,
-                                      ),
-                                    ),
-                                    PedalColours.custom => _Hint(
-                                      text: l10n.appearancePedalColoursInPedals,
-                                    ),
-                                  },
-                                ),
-                            ],
-                          ),
+                          const _PedalColoursSection(),
                           AppearanceSection(
                             key: const Key('appearance_foot_mode_colours'),
                             title: l10n.appearanceFootModeColours,
@@ -911,6 +865,67 @@ class _SetupGlyphPainter extends CustomPainter {
   @override
   bool shouldRepaint(_SetupGlyphPainter oldDelegate) =>
       oldDelegate.sheet != sheet;
+}
+
+/// Pedal colours: the set the pedals' own colours come from, kept in the
+/// pedal setup with each pedal's colour. Custom opens Setup › Pedal colours,
+/// where picking a colour makes the set Custom.
+class _PedalColoursSection extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    // A setup that failed to read shows no set chosen and takes no change.
+    final chosen = context.select<ControlCubit, PedalColourSet?>(
+      (cubit) => cubit.state.pedalSetupUnavailable
+          ? null
+          : cubit.state.pedalSetup.colours.set,
+    );
+    return AppearanceSection(
+      key: const Key('appearance_pedal_colours'),
+      title: l10n.appearancePedalColours,
+      note: l10n.appearancePedalColoursNote,
+      compact: true,
+      options: [
+        for (final set in PedalColourSet.values)
+          AppearanceOption(
+            key: Key('appearance_pedal_colours_${set.name}'),
+            label: switch (set) {
+              PedalColourSet.onePerPedal =>
+                l10n.appearancePedalColoursOnePerPedal,
+              PedalColourSet.allWhite => l10n.appearancePedalColoursAllWhite,
+              PedalColourSet.custom => l10n.appearancePedalColoursCustom,
+            },
+            chosen: chosen == set,
+            onTap: () {
+              if (set == PedalColourSet.custom) {
+                unawaited(openPedalColours());
+                return;
+              }
+              context.read<ControlCubit>().changePedalColours(
+                (colours) => colours.withSet(set),
+              );
+            },
+            roomy: set != PedalColourSet.custom,
+            preview: switch (set) {
+              PedalColourSet.onePerPedal => const _PedalSwatches(
+                colours: StagePalette.previewPedals,
+              ),
+              PedalColourSet.allWhite => _PedalSwatches(
+                colours: List.filled(
+                  StagePalette.previewPedals.length,
+                  StagePalette.ink,
+                ),
+              ),
+              PedalColourSet.custom => _Hint(
+                text: l10n.appearancePedalColoursInPedals,
+              ),
+            },
+          ),
+      ],
+    );
+  }
 }
 
 /// A bar of the pedals' colours, one slot per pedal.

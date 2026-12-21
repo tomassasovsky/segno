@@ -13,7 +13,7 @@ void main() {
       InteractionMode.record,
       PedalLedGroup.mode,
       PedalLedState.current,
-      ledRed,
+      ledWhite,
     );
     expect(leds.isEmpty, isTrue);
     expect(leds, const PedalLedMap());
@@ -113,14 +113,15 @@ void main() {
     }
   });
 
-  test('every slot of every mode round-trips through JSON', () {
+  test('every editable slot round-trips through JSON', () {
     var leds = const PedalLedMap();
     var n = 1;
-    for (final mode in InteractionMode.values) {
+    for (final mode in PedalLedMap.editableModes) {
       for (final MapEntry(key: group, value: states) in PedalLedMap.schema(
         mode,
       ).entries) {
         for (final state in states.keys) {
+          if (PedalLedMap.showsOwnColour(mode, group, state)) continue;
           leds = leds.withColor(
             mode,
             group,
@@ -146,6 +147,39 @@ void main() {
     final decoded = PedalLedMap.fromJson(leds.toJson());
     expect(decoded, leds);
     expect(decoded.toJson(), leds.toJson());
+  });
+
+  test('a saved colour LED colours can no longer edit is dropped on load', () {
+    final saved = const PedalLedMap()
+        .withColor(
+          InteractionMode.mute,
+          PedalLedGroup.tracks,
+          PedalLedState.armed,
+          _magenta,
+        )
+        .withColor(
+          InteractionMode.custom,
+          PedalLedGroup.bank,
+          PedalLedState.laterBank,
+          _magenta,
+        )
+        .withColor(
+          InteractionMode.record,
+          PedalLedGroup.mode,
+          PedalLedState.current,
+          _magenta,
+        );
+    final loaded = PedalLedMap.fromJson(saved.toJson());
+    expect(loaded.isEdited(InteractionMode.mute), isFalse);
+    expect(loaded.isEdited(InteractionMode.custom), isFalse);
+    expect(
+      loaded.colorFor(
+        InteractionMode.record,
+        PedalLedGroup.mode,
+        PedalLedState.current,
+      ),
+      _magenta,
+    );
   });
 
   test('equality ignores insertion order', () {

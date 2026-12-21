@@ -1540,7 +1540,6 @@ void main() {
         mixerMode: MixerModeShows.level,
         motion: StageMotion.reduced,
         setupOpensAs: SetupOpensAs.fullScreen,
-        pedalColours: PedalColours.custom,
         footModeColours: FootModeColours.loopColours,
       );
       await repository.saveAppearance(chosen);
@@ -1559,7 +1558,6 @@ void main() {
         mixerMode: MixerModeShows.level,
         motion: StageMotion.reduced,
         setupOpensAs: SetupOpensAs.fullScreen,
-        pedalColours: PedalColours.custom,
         footModeColours: FootModeColours.loopColours,
       );
       expect(
@@ -1571,7 +1569,6 @@ void main() {
           mixerMode: MixerModeShows.level,
           motion: StageMotion.reduced,
           setupOpensAs: SetupOpensAs.fullScreen,
-          pedalColours: PedalColours.custom,
           footModeColours: FootModeColours.loopColours,
         ),
         chosen,

@@ -8,14 +8,15 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_tuner.dart';
-import 'package:segno/control/view/pedal_setup/pedal_hardware_face.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/looper.dart';
+import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
 import 'package:segno/tuner/pitch.dart';
 import 'package:segno/tuner/view/foot_tuner_view.dart';
+import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
 
@@ -27,7 +28,7 @@ class _Tuner extends MockCubit<TunerState> implements TunerCubit;
 
 class _Inputs extends MockCubit<InputsState> implements InputsCubit;
 
-/// The foot Tuner face (pen 23/x, #1229).
+/// The Tuner foot mode on the stage (`STAGE / Tuner foot mode`).
 void main() {
   late _Control control;
   late _Looper looper;
@@ -85,97 +86,100 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final face = MultiBlocProvider(
-      providers: [
-        BlocProvider<ControlCubit>.value(value: control),
-        BlocProvider<LooperBloc>.value(value: looper),
-        BlocProvider<TunerCubit>.value(value: tuner),
-        BlocProvider<InputsCubit>.value(value: inputs),
-      ],
-      child: const Scaffold(body: FootTunerView()),
+    final face = RepositoryProvider<LooperRepository>.value(
+      value: liveLooperRepository(),
+      child: MultiBlocProvider(
+        providers: [
+          BlocProvider<ControlCubit>.value(value: control),
+          BlocProvider<LooperBloc>.value(value: looper),
+          BlocProvider<TunerCubit>.value(value: tuner),
+          BlocProvider<InputsCubit>.value(value: inputs),
+        ],
+        child: const Scaffold(body: FootTunerView()),
+      ),
     );
     if (locale == null) return await tester.pumpApp(face);
+    final appearance = AppearanceCubit(
+      settings: SettingsRepository(store: FakeKeyValueStore()),
+    );
+    addTearDown(appearance.close);
     await tester.pumpWidget(
       MaterialApp(
         locale: locale,
         theme: AppTheme.neon,
         localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: face,
+        home: BlocProvider<AppearanceCubit>.value(
+          value: appearance,
+          child: face,
+        ),
       ),
     );
   }
 
   Finder pedal(PedalButton button) =>
-      find.byKey(Key('foot_tuner_pedal_${button.name}'));
+      find.byKey(Key('foot_pedal_${button.name}'));
 
-  Finder within(PedalButton button, String text) =>
-      find.descendant(of: pedal(button), matching: find.text(text));
+  Finder within(PedalButton button, String text) => find.descendant(
+    of: pedal(button),
+    matching: find.textContaining(text, findRichText: true),
+  );
 
   Finder reading(String text) => find.descendant(
     of: find.byKey(const Key('foot_tuner_reading')),
     matching: find.text(text),
   );
 
-  Semantics pedalSemantics(WidgetTester tester, PedalButton button) => find
-      .ancestor(of: pedal(button), matching: find.byType(Semantics))
-      .evaluate()
-      .map((element) => element.widget as Semantics)
-      .firstWhere((semantics) => semantics.properties.button ?? false);
-
-  testWidgets('tune an input (23/1): the map, the reference and a flat '
-      'reading', (tester) async {
+  testWidgets('tunes an input: the inputs, the reference and a flat reading', (
+    tester,
+  ) async {
     given(reading: TunerState(hz: 81, pitch: pitchFromHz(81)));
     await pump(tester);
-    expect(find.byType(PedalHardwareFace), findsNWidgets(10));
-    expect(find.text('Tuner'), findsOneWidget);
-    expect(find.text('A4 reference'), findsOneWidget);
-    expect(find.text('440'), findsOneWidget);
-    expect(within(PedalButton.track1, 'Acoustic guitar'), findsOneWidget);
-    expect(within(PedalButton.track1, 'Input 1'), findsOneWidget);
-    expect(within(PedalButton.track3, 'Input 3'), findsNWidgets(2));
-    expect(within(PedalButton.stop, 'Unmute input'), findsOneWidget);
-    expect(within(PedalButton.stop, 'Input muted'), findsOneWidget);
-    expect(within(PedalButton.undo, 'Reference −'), findsOneWidget);
-    expect(within(PedalButton.clear, 'Reference +'), findsOneWidget);
-    expect(within(PedalButton.clear, 'Hold · 440 Hz'), findsOneWidget);
-    expect(within(PedalButton.bank, 'Inputs 1–4'), findsOneWidget);
+    expect(
+      find.textContaining('A4 reference', findRichText: true),
+      findsOneWidget,
+    );
+    expect(find.textContaining('440 Hz', findRichText: true), findsWidgets);
+    expect(
+      find.textContaining(
+        'Tuning Acoustic guitar · In 1 · input muted',
+        findRichText: true,
+      ),
+      findsOneWidget,
+    );
+    expect(within(PedalButton.track1, 'INPUT 1'), findsOneWidget);
+    expect(within(PedalButton.track1, 'In 1 · tuning now'), findsOneWidget);
+    expect(within(PedalButton.track1, 'Tuning'), findsWidgets);
+    expect(
+      within(PedalButton.track2, 'Tune Lead vocal microphone'),
+      findsOneWidget,
+    );
+    expect(within(PedalButton.stop, 'Unmute Acoustic guitar'), findsOneWidget);
+    expect(within(PedalButton.undo, 'A4 − 1 Hz'), findsOneWidget);
+    expect(within(PedalButton.clear, 'A4 + 1 Hz'), findsOneWidget);
     expect(within(PedalButton.mode, 'Exit'), findsOneWidget);
-    expect(reading('Acoustic guitar'), findsOneWidget);
-    expect(reading('Input muted'), findsOneWidget);
     expect(reading('E'), findsOneWidget);
-    expect(reading('Flat'), findsOneWidget);
+    expect(reading('2'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('foot_tuner_reading')),
+        matching: find.textContaining(RegExp(r'^Flat · \d+ cents$')),
+      ),
+      findsOneWidget,
+    );
     expect(find.byKey(const Key('foot_tuner_needle')), findsOneWidget);
-    for (final (button, lit) in [
-      (PedalButton.track1, true),
-      (PedalButton.track2, false),
-      (PedalButton.stop, true),
-      (PedalButton.mode, true),
-      (PedalButton.bank, false),
-    ]) {
-      expect(
-        pedalSemantics(tester, button).properties.selected,
-        lit,
-        reason: button.name,
-      );
-    }
-    // One page: Bank and Record / Play are dimmed and silent.
-    for (final button in [PedalButton.bank, PedalButton.recPlay]) {
-      expect(pedalSemantics(tester, button).properties.enabled, isFalse);
-      await tester.tap(pedal(button), warnIfMissed: false);
-      await tester.pump();
-      verifyNever(() => control.footTunerPressed(button, any()));
-    }
+    // One page: Bank and Record / Play have no cell.
+    expect(pedal(PedalButton.bank), findsNothing);
+    expect(pedal(PedalButton.recPlay), findsNothing);
   });
 
-  testWidgets('in tune (23/2)', (tester) async {
+  testWidgets('in tune', (tester) async {
     given(reading: TunerState(hz: 82.4069, pitch: pitchFromHz(82.4069)));
     await pump(tester);
     expect(reading('In tune'), findsOneWidget);
-    expect(reading('0.0 cents'), findsOneWidget);
   });
 
-  testWidgets('no signal (23/3)', (tester) async {
+  testWidgets('no signal', (tester) async {
     given();
     await pump(tester);
     expect(reading('—'), findsOneWidget);
@@ -183,56 +187,39 @@ void main() {
     expect(find.byKey(const Key('foot_tuner_needle')), findsNothing);
   });
 
-  testWidgets('live monitoring (23/4): Mute input, Input audible', (
+  testWidgets('live monitoring: Stop mutes, the first line says audible', (
     tester,
   ) async {
     given(selection: const FootTunerSelection(muted: false));
     await pump(tester);
-    expect(within(PedalButton.stop, 'Mute input'), findsOneWidget);
-    expect(within(PedalButton.stop, 'Input audible'), findsOneWidget);
-    expect(reading('Input audible'), findsOneWidget);
+    expect(within(PedalButton.stop, 'Mute Acoustic guitar'), findsOneWidget);
     expect(
-      pedalSemantics(tester, PedalButton.stop).properties.selected,
-      isFalse,
+      find.textContaining('input audible', findRichText: true),
+      findsOneWidget,
     );
   });
 
-  testWidgets('18 inputs (23/5): Inputs 17–18, two empty positions', (
-    tester,
-  ) async {
+  testWidgets('18 inputs: the last page has two empty slots', (tester) async {
     given(
       channels: 18,
       selection: const FootTunerSelection(page: 4),
       preferences: const TunerPreferences(input: 16),
     );
     await pump(tester);
-    expect(within(PedalButton.bank, 'Inputs 17–18'), findsOneWidget);
     expect(within(PedalButton.bank, 'Next inputs'), findsOneWidget);
-    expect(
-      pedalSemantics(tester, PedalButton.bank).properties.selected,
-      isTrue,
-    );
-    expect(within(PedalButton.track3, '—'), findsOneWidget);
-    expect(
-      pedalSemantics(tester, PedalButton.track4).properties.enabled,
-      isFalse,
-    );
-    expect(within(PedalButton.track1, 'Input 17'), findsNWidgets(2));
+    expect(find.text('INPUT 17'), findsOneWidget);
+    expect(find.text('INPUT 19'), findsOneWidget);
+    expect(find.text('No input in this slot'), findsNWidgets(2));
+    expect(pedal(PedalButton.track3), findsNothing);
   });
 
   testWidgets('a stale reading dims the note', (tester) async {
     given(reading: TunerState(hz: 81, pitch: pitchFromHz(81), isStale: true));
     await pump(tester);
-    final note = tester.widget<Text>(
-      find.descendant(
-        of: find.byKey(const Key('foot_tuner_note')),
-        matching: find.byType(Text),
-      ),
+    final note = tester.widget<AppText>(
+      find.byKey(const Key('foot_tuner_note')),
     );
-    expect(
-      note.style?.color,
-      tester.element(pedal(PedalButton.mode)).surface.textSecondary,
-    );
+    expect(note.style?.color, StagePalette.dim);
   });
 
   testWidgets('a reading for another input is not drawn', (tester) async {
@@ -245,14 +232,11 @@ void main() {
     given(channels: 0);
     await pump(tester);
     expect(reading('No input to tune'), findsOneWidget);
-    expect(
-      pedalSemantics(tester, PedalButton.stop).properties.enabled,
-      isFalse,
-    );
+    expect(pedal(PedalButton.stop), findsNothing);
   });
 
   testWidgets('a contact is admitted, then completed by its own token; '
-      'Undo and Clear offer a semantic hold; Exit leaves', (tester) async {
+      'Clear offers a semantic hold; Mode leaves', (tester) async {
     given();
     await pump(tester);
     final gesture = await tester.startGesture(
@@ -268,15 +252,17 @@ void main() {
         contacts[PedalButton.track2]!,
       ),
     ).called(1);
-    pedalSemantics(tester, PedalButton.clear).properties.onLongPress!();
+    final clear = tester.widget<Semantics>(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Semantics && widget.properties.label == 'A4 + 1 Hz',
+      ),
+    );
+    clear.properties.onLongPress!();
     verify(() => control.activateFootTunerPedal(PedalButton.clear, hold: true))
         .called(1);
-    expect(
-      pedalSemantics(tester, PedalButton.track1).properties.onLongPress,
-      isNull,
-    );
-    await tester.tap(find.byKey(const Key('foot_tuner_exit')));
-    verify(() => control.activateFootTunerPedal(PedalButton.mode)).called(1);
+    await tester.tap(pedal(PedalButton.mode));
+    verify(() => control.footTunerPressed(PedalButton.mode, any())).called(1);
   });
 
   testWidgets('every refusal has its own notice, in English and Spanish', (
@@ -295,8 +281,7 @@ void main() {
   testWidgets('Spanish strings fit', (tester) async {
     given(reading: TunerState(hz: 81, pitch: pitchFromHz(81)));
     await pump(tester, locale: const Locale('es'));
-    expect(find.text('Afinador'), findsOneWidget);
-    expect(within(PedalButton.stop, 'Activar entrada'), findsOneWidget);
+    expect(within(PedalButton.stop, 'Activar Acoustic guitar'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

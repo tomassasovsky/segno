@@ -44,11 +44,11 @@ import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/owned_setting.dart';
+import 'package:segno/looper/view/foot_stage.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/cubit/recording_destination_cubit.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/settings/settings.dart';
-import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
 import 'package:segno/visualizer/visualizer.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
@@ -1353,37 +1353,32 @@ void main() {
           ..setMode(InteractionMode.mixer)
           ..selectFootMixerDomain(FootMixerDomain.inputs);
         await tester.pumpAndSettle();
-        final gain = find.byKey(const Key('foot_mixer_selected_gain'));
-        expect(tester.widget<AppText>(gain).data, '100%');
-        await tester.tap(find.byKey(const Key('foot_mixer_pedal_undo')));
+        // Input 1 is selected, so its column's figure is the first.
+        String gain() => tester
+            .widgetList<FootFigure>(find.byKey(const Key('foot_mixer_gain')))
+            .first
+            .text;
+        expect(gain(), '100%');
+        await tester.tap(find.byKey(const Key('foot_pedal_undo')));
         await tester.pumpAndSettle();
         expect(repository.monitorVolume(0), closeTo(.95, 1e-9));
-        expect(tester.widget<AppText>(gain).data, '95%');
-        expect(
-          tester
-              .widget<LinearProgressIndicator>(
-                find.byKey(const Key('foot_mixer_gain_bar')),
-              )
-              .value,
-          closeTo(.95, 1e-9),
-        );
+        expect(gain(), '95%');
         // External/MIDI controllers share this exact transaction owner.
         await context.read<MixSettingsCoordinator>().setControllerValues({
           const MonitorVolumeTarget(0): .4,
         });
         await tester.pumpAndSettle();
-        expect(tester.widget<AppText>(gain).data, '40%');
+        expect(gain(), '40%');
         expect(repository.monitorVolume(0), .4);
         await context.read<MixSettingsCoordinator>().setControllerValues({
           const MonitorVolumeTarget(0): .98,
         });
         await tester.pumpAndSettle();
-        expect(tester.widget<AppText>(gain).data, '98%');
-        expect(find.text('Limit · Hold reset'), findsOneWidget);
-        await tester.tap(find.byKey(const Key('foot_mixer_pedal_clear')));
+        expect(gain(), '98%');
+        await tester.tap(find.byKey(const Key('foot_pedal_clear')));
         await tester.pumpAndSettle();
         expect(repository.monitorVolume(0), .98);
-        expect(tester.widget<AppText>(gain).data, '98%');
+        expect(gain(), '98%');
         expect(control.state.footMixer.domain, FootMixerDomain.inputs);
         expect(monitor.state.restoreFailed, failedRestore);
         if (failedRestore) expect(monitor.state.inputs, isEmpty);
@@ -1409,7 +1404,7 @@ void main() {
           ..setMode(InteractionMode.mixer)
           ..selectFootMixerDomain(FootMixerDomain.inputs);
         await tester.pumpAndSettle();
-        final pedal = find.byKey(const Key('foot_mixer_pedal_track1'));
+        final pedal = find.byKey(const Key('foot_pedal_track1'));
         final hold = await tester.startGesture(tester.getCenter(pedal));
         await tester.pump(const Duration(milliseconds: 801));
         await hold.up();
@@ -1419,17 +1414,17 @@ void main() {
         expect(monitor.state.restoreFailed, isTrue);
         expect(monitor.state.inputs, isEmpty);
         expect(
-          find.descendant(of: pedal, matching: find.text('Hold · Unmute')),
+          find.descendant(of: pedal, matching: find.textContaining('Unmute ')),
           findsOneWidget,
         );
-        expect(find.text('100% · Muted'), findsOneWidget);
+        expect(find.text('Muted · Live volume'), findsOneWidget);
         final unmute = await tester.startGesture(tester.getCenter(pedal));
         await tester.pump(const Duration(milliseconds: 801));
         await unmute.up();
         await tester.pumpAndSettle();
         expect(repository.monitorMuted(0), isFalse);
         expect(
-          find.descendant(of: pedal, matching: find.text('Hold · Mute')),
+          find.descendant(of: pedal, matching: find.textContaining('Mute ')),
           findsOneWidget,
         );
         await tester.pumpWidget(const SizedBox.shrink());
@@ -1931,6 +1926,7 @@ void main() {
 
     testWidgets('the app hands the session catalogue to the Sessions face, '
         'which asks for it on entry (#1910)', (tester) async {
+      _console(tester);
       final bundles = _NoticeSessionRepository();
       bundles.readRelease.complete();
       sessionRepository = bundles;
@@ -5147,6 +5143,7 @@ void main() {
     testWidgets('pushes a fresh readout snapshot when control state changes', (
       tester,
     ) async {
+      _console(tester);
       final windowService = _RecordingWindowService();
       await pumpApp(tester, windowService);
 
@@ -5255,6 +5252,7 @@ void main() {
     testWidgets('a late failed readout cannot invalidate a newer delivery', (
       tester,
     ) async {
+      _console(tester);
       final window = _RecordingWindowService();
       await pumpApp(tester, window);
       await tester.pump(const Duration(milliseconds: 40));

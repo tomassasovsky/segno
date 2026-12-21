@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/settings/appearance/view/appearance_page.dart';
 import 'package:segno/settings/settings.dart';
 import 'package:segno/settings/view/setup_tile_art.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
@@ -15,9 +16,13 @@ import 'package:settings_repository/settings_repository.dart';
 import 'package:update_repository/update_repository.dart';
 import 'package:wifi_client/wifi_client.dart';
 
+import '../../helpers/text_fit.dart';
 import 'destination_harness.dart';
 
 void main() {
+  // The Appearance page is laid out for the console's own fonts.
+  setUpAll(loadBundledFonts);
+
   late DestinationHarness harness;
 
   setUp(() {
@@ -117,14 +122,11 @@ void main() {
       expect(find.byType(SetupHomePage), findsOneWidget);
     });
 
-    testWidgets('Appearance leads nowhere until its page lands', (
-      tester,
-    ) async {
+    testWidgets('Appearance opens its page', (tester) async {
       await pumpHome(tester);
       await tester.tap(tile(SetupDestination.appearance));
       await tester.pumpAndSettle();
-      expect(find.byType(SetupHomePage), findsOneWidget);
-      expect(SetupDestination.appearance.open, isNull);
+      expect(find.byType(AppearancePage), findsOneWidget);
     });
 
     testWidgets('the cross and Escape close Setup', (tester) async {

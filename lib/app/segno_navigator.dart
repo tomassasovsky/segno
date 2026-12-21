@@ -6,6 +6,7 @@ import 'package:segno/audio_setup/view/device_page.dart';
 import 'package:segno/audio_setup/view/input_setup_page.dart';
 import 'package:segno/audio_setup/view/output_setup_page.dart';
 import 'package:segno/control/view/midi_controls/midi_controls_page.dart';
+import 'package:segno/control/view/pedal_colours/pedal_colours_page.dart';
 import 'package:segno/control/view/pedal_setup/pedal_setup_page.dart';
 import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
@@ -71,6 +72,9 @@ const String segnoDisplaySettingsRouteName = 'segno/settings/displays';
 
 /// Route name for the Setup › Appearance page (SEG-229).
 const String segnoAppearanceRouteName = 'segno/settings/appearance';
+
+/// Route name for the Setup › Pedal colours page (SEG-231).
+const String segnoPedalColoursRouteName = 'segno/settings/pedal-colours';
 
 /// Route name for the Storage settings page.
 const String segnoStorageSettingsRouteName = 'segno/settings/storage';
@@ -243,6 +247,13 @@ Future<void> openAppearance() => _pushOnce(
   segnoAppearanceRouteName,
   () =>
       (_) => const AppearancePage(),
+);
+
+/// Pushes Setup › Pedal colours.
+Future<void> openPedalColours() => _pushOnce(
+  segnoPedalColoursRouteName,
+  () =>
+      (_) => const PedalColoursPage(),
 );
 
 /// Pushes the Storage settings page.

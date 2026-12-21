@@ -104,7 +104,11 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
     super.initState();
     _control = context.read<ControlCubit>();
     _initialLoad = _control.load();
-    _ledMode = _control.state.mode;
+    // LED colours edits Tracks and Custom; every other mode shows the
+    // pedals' own colours.
+    _ledMode = PedalLedMap.editableModes.contains(_control.state.mode)
+        ? _control.state.mode
+        : InteractionMode.record;
   }
 
   @override
@@ -1593,11 +1597,20 @@ class _LedsBody extends StatelessWidget {
           preview: {
             for (final button in PedalButton.values)
               if (schema[PedalLedMap.groupOf(button)] case final states?)
-                button: setup.leds.colorFor(
-                  mode,
-                  PedalLedMap.groupOf(button),
-                  states.keys.first,
-                ),
+                button:
+                    // A state the pedal lights in its own colour previews
+                    // in it.
+                    PedalLedMap.showsOwnColour(
+                      mode,
+                      PedalLedMap.groupOf(button),
+                      states.keys.first,
+                    )
+                    ? setup.colours.of(button) ?? PedalColor.defaultColor
+                    : setup.leds.colorFor(
+                        mode,
+                        PedalLedMap.groupOf(button),
+                        states.keys.first,
+                      ),
           },
           physicalLabels: true,
           selected: group,
@@ -1611,7 +1624,10 @@ class _LedsBody extends StatelessWidget {
           colors: {
             for (final state
                 in schema[selectedGroup]?.keys ?? const <PedalLedState>[])
-              state: setup.leds.colorFor(mode, selectedGroup, state),
+              // A state the pedal shows in its own colour has nothing here
+              // to edit.
+              if (!PedalLedMap.showsOwnColour(mode, selectedGroup, state))
+                state: setup.leds.colorFor(mode, selectedGroup, state),
           },
           onEdit: onEdit,
         ),
@@ -1641,13 +1657,13 @@ class _LedModeTabs extends StatelessWidget {
       builder: (context, constraints) {
         final width = fillingCardWidth(
           width: constraints.maxWidth,
-          count: InteractionMode.values.length,
+          count: PedalLedMap.editableModes.length,
           gap: gap,
           minWidth: 0,
         );
         return Row(
           children: [
-            for (final (i, mode) in InteractionMode.values.indexed) ...[
+            for (final (i, mode) in PedalLedMap.editableModes.indexed) ...[
               if (i > 0) SizedBox(width: gap),
               LoopChoiceButton(
                 key: Key('pedal_led_mode_${mode.name}'),

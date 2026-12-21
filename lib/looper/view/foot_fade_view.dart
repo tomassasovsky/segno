@@ -8,48 +8,21 @@ import 'package:segno/looper/cubit/fade_durations_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
-import 'package:segno/looper/view/foot_pedal_rows.dart';
-import 'package:segno/looper/view/foot_top_bar.dart';
-import 'package:segno/looper/view/performance_pedal.dart';
+import 'package:segno/looper/view/foot_stage.dart';
 import 'package:segno/theme/theme.dart';
-import 'package:settings_repository/settings_repository.dart';
 
-/// The accepted ten-pedal Fade surface, driven by the shared Control owner.
-/// Bars show each envelope relative to the saved Mixer volume; they never
-/// claim a stopped or muted track is audible.
+/// The Fade foot mode on the stage (`STAGE / Fade foot mode`): each column
+/// shows its loop's fade against its Mixer level, its state and its fade
+/// time; its track pedal fades it out or in, and a hold picks its time for
+/// Undo and Clear to change. The well shows the envelope, not live audio:
+/// a faded-out loop reads empty, a loop at full level reaches the line.
 class FootFadeView extends StatelessWidget {
-  /// Creates the performance surface within the real Tracks hierarchy.
+  /// Creates a [FootFadeView].
   const new({super.key});
 
   @override
-  Widget build(BuildContext context) =>
-      _FootFadeContent(durations: context.watch<FadeDurationsCubit>().state);
-}
-
-/// Reads one track's envelope as a short state word.
-String _fadeStatus(AppLocalizations l10n, FootFadeTrack track) {
-  if (!track.available) return l10n.readoutStateEmpty;
-  if (track.moving) {
-    return track.target > track.amount
-        ? l10n.footFadeFadingIn
-        : l10n.footFadeFadingOut;
-  }
-  if (track.amount >= 1) return l10n.footFadeFullLevel;
-  if (track.amount <= 0) return l10n.footFadeFadedOut;
-  return l10n.footMixerPercent((track.amount * 100).round());
-}
-
-String _seconds(int? milliseconds) =>
-    milliseconds == null ? '—' : (milliseconds / 1000).toStringAsFixed(1);
-
-class _FootFadeContent extends StatelessWidget {
-  const new({required this.durations});
-
-  final FadeDurations? durations;
-
-  @override
   Widget build(BuildContext context) {
-    final control = context.read<ControlCubit>();
+    final durations = context.watch<FadeDurationsCubit>().state;
     final selection = context.select<ControlCubit, FootFadeSelection>(
       (cubit) => cubit.state.footFade,
     );
@@ -66,282 +39,270 @@ class _FootFadeContent extends StatelessWidget {
     );
     final tracks = context.watch<TracksCubit>().state;
     final l10n = context.l10n;
-    final surface = context.surface;
+    final control = context.read<ControlCubit>();
     String name(int channel) =>
         l10n.displayTrackName(tracks.nameOf(channel), channel);
+    final contacts = FootContacts(
+      pressed: control.footFadePressed,
+      released: control.footFadeReleased,
+      cancelled: control.footFadeCancelled,
+      activate: control.activateFootFadePedal,
+    );
     final timeChannel = projection.selection.timeChannel;
-    final timeTrack = timeChannel == null
-        ? null
-        : projection.tracks[timeChannel];
-    return DefaultTextStyle.merge(
-      style: TextStyle(
-        fontWeight: FontWeight.w400,
-        fontFamily: SurfaceTheme.displayFont,
-        color: surface.textPrimary,
+    final timeEditable = projection.durations != null;
+    final reset = timeChannel == null
+        ? l10n.footFadeResetDefault
+        : l10n.footFadeReset(name(timeChannel));
+    final strip = {
+      PedalButton.undo: FootPedal(
+        button: PedalButton.undo,
+        press: l10n.footFadeTimeDown,
+        hold: reset,
+        enabled: timeEditable,
       ),
-      child: Column(
-        key: const Key('foot_fade_view'),
+      PedalButton.mode: FootPedal(
+        button: PedalButton.mode,
+        press: l10n.actionModeExit,
+      ),
+      PedalButton.clear: FootPedal(
+        button: PedalButton.clear,
+        press: l10n.footFadeTimeUp,
+        hold: reset,
+        enabled: timeEditable,
+      ),
+      PedalButton.bank: FootPedal(
+        button: PedalButton.bank,
+        press: l10n.footFadeBank(projection.bank == 0 ? 'B' : 'A'),
+        hold: l10n.footFadeDefaultTimeShort,
+      ),
+    };
+    const mode = InteractionMode.fade;
+    return FootStage(
+      key: const Key('foot_fade_view'),
+      body: FootColumns(
         children: [
-          FootTopBar(
-            exitKey: const Key('foot_fade_exit'),
-            onExit: () => control.setMode(InteractionMode.record),
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(60, 24, 60, 24),
-              child: FittedBox(
-                child: SizedBox(
-                  width: 1800,
-                  height: 880,
-                  child: Stack(
+          for (var slot = 0; slot < 4; slot++)
+            _FadeColumn(
+              key: ValueKey(projection.channelAt(slot)),
+              slot: slot,
+              track: projection.trackAt(slot),
+              projection: projection,
+              name: name(projection.channelAt(slot)),
+              contacts: contacts,
+            ),
+        ],
+      ),
+      strip: FootStrip(pedals: strip, mode: mode, contacts: contacts),
+    );
+  }
+}
+
+class _FadeColumn extends StatelessWidget {
+  const new({
+    required this.slot,
+    required this.track,
+    required this.projection,
+    required this.name,
+    required this.contacts,
+    super.key,
+  });
+
+  final int slot;
+  final FootFadeTrack track;
+  final FootFadeProjection projection;
+  final String name;
+  final FootContacts contacts;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final button = PedalButton.values[PedalButton.track1.index + slot];
+    final timeChannel = projection.selection.timeChannel;
+    final selected = track.available && timeChannel == track.channel;
+    final pedal = track.available
+        ? FootPedal(
+            button: button,
+            press: track.target >= 1 ? l10n.footFadeOut : l10n.footFadeIn,
+            hold: l10n.footFadeTimeHold,
+          )
+        : FootPedal(
+            button: button,
+            press: '',
+            kind: FootPedalKind.inert,
+            enabled: false,
+          );
+    return FootColumn(
+      channel: track.channel,
+      mode: InteractionMode.fade,
+      pedal: pedal,
+      contacts: contacts,
+      selected: selected,
+      body: track.available
+          ? _FadeBody(
+              track: track,
+              name: name,
+              selected: selected,
+              // With the default time picked, the loops that use it show it.
+              showsTime: selected || (timeChannel == null && !track.custom),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 10,
+              children: [
+                const Expanded(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: StagePalette.well,
+                      borderRadius: BorderRadius.all(Radius.circular(10)),
+                    ),
+                  ),
+                ),
+                FootSoft(l10n.readoutStateEmpty, size: 26),
+              ],
+            ),
+    );
+  }
+}
+
+class _FadeBody extends StatelessWidget {
+  const new({
+    required this.track,
+    required this.name,
+    required this.selected,
+    required this.showsTime,
+  });
+
+  final FootFadeTrack track;
+  final String name;
+  final bool selected;
+  final bool showsTime;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final volume = context.select<LooperBloc, double>(
+      (bloc) =>
+          bloc.state.tracks
+              .where((t) => t.channel == track.channel)
+              .firstOrNull
+              ?.volume ??
+          1,
+    );
+    // On the Mixer's scale: 100% at half the well, 200% at the top.
+    final line = (volume / 2).clamp(0.0, 1.0);
+    final fill = line * track.amount.clamp(0.0, 1.0);
+    final String status;
+    var lit = true;
+    if (track.moving) {
+      status = track.target > track.amount
+          ? l10n.footFadeFadingIn
+          : l10n.footFadeFadingOut;
+    } else if (track.amount >= 1) {
+      status = l10n.footFadeFullLevel;
+    } else if (track.amount <= 0) {
+      status = l10n.footFadeFadedOut;
+      lit = false;
+    } else {
+      status = l10n.footMixerPercent((track.amount * 100).round());
+      lit = false;
+    }
+    final ms = track.milliseconds;
+    final time = ms == null
+        ? '—'
+        : l10n.footFadeSecondsSpaced((ms / 1000).toStringAsFixed(1));
+    final source = track.custom
+        ? l10n.footFadeCustom
+        : l10n.footFadeUsesDefault;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
+      children: [
+        Expanded(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: ColoredBox(
+              color: StagePalette.well,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final h = constraints.maxHeight;
+                  return Stack(
                     children: [
-                      PositionedDirectional(
-                        start: 40,
-                        top: 16,
-                        child: AppText(
-                          l10n.actionModeFade,
-                          style: const TextStyle(fontSize: 40),
-                        ),
-                      ),
-                      PositionedDirectional(
-                        start: 940,
-                        top: 150,
-                        width: 820,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.baseline,
-                              textBaseline: TextBaseline.alphabetic,
-                              children: [
-                                AppText(
-                                  timeTrack == null
-                                      ? l10n.footFadeDefaultTime
-                                      : l10n.footFadeTrackTime(
-                                          name(timeTrack.channel),
-                                        ),
-                                  style: TextStyle(
-                                    fontSize: 26,
-                                    color: surface.textSecondary,
-                                  ),
-                                ),
-                                const SizedBox(width: 28),
-                                AppText(
-                                  _seconds(projection.selectedMs),
-                                  key: const Key('foot_fade_selected_time'),
-                                  style: const TextStyle(
-                                    fontSize: 52,
-                                    fontFamily: SurfaceTheme.monoFont,
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                AppText(
-                                  's',
-                                  style: TextStyle(
-                                    fontSize: 22,
-                                    color: surface.textSecondary,
-                                  ),
-                                ),
-                              ],
+                      Positioned(
+                        key: const Key('foot_fade_level'),
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: h * fill,
+                        child: const DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: StagePalette.meterGrey,
                             ),
-                            if (timeTrack != null)
-                              AppText(
-                                timeTrack.custom
-                                    ? l10n.footFadeCustom
-                                    : l10n.footFadeUsesDefault,
-                                key: const Key('foot_fade_time_source'),
-                                style: TextStyle(
-                                  fontSize: 20,
-                                  color: surface.textSecondary,
-                                ),
-                              ),
-                            const SizedBox(height: 20),
-                            for (final row in [0, 4])
-                              Padding(
-                                padding: const EdgeInsetsDirectional.only(
-                                  bottom: 20,
-                                ),
-                                child: Row(
-                                  children: [
-                                    for (var i = 0; i < 4; i++) ...[
-                                      if (i > 0) const SizedBox(width: 24),
-                                      Expanded(
-                                        child: _FadeOverviewCell(
-                                          track: projection.tracks[row + i],
-                                          name: name(row + i),
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                          ],
+                          ),
                         ),
                       ),
-                      Positioned.fill(
-                        child: FootPedalRows(
-                          pedal: (button) => _FootFadePedal(
-                            button: button,
-                            projection: projection,
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: h * line,
+                        height: 2,
+                        child: const ColoredBox(color: StagePalette.dim),
+                      ),
+                      Positioned(
+                        left: 12,
+                        bottom: h * line + 6,
+                        child: AppText(
+                          l10n.footFadeMixerLevel,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            color: StagePalette.dim,
                           ),
                         ),
                       ),
                     ],
-                  ),
-                ),
+                  );
+                },
               ),
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-/// One track in the all-eight overview: name, effective time, level, state.
-class _FadeOverviewCell extends StatelessWidget {
-  const new({required this.track, required this.name});
-
-  final FootFadeTrack track;
-  final String name;
-
-  @override
-  Widget build(BuildContext context) {
-    final surface = context.surface;
-    final l10n = context.l10n;
-    return Opacity(
-      key: Key('foot_fade_overview_${track.channel}'),
-      opacity: track.available ? 1 : surface.disabledOpacity,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: AppText(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 22),
+        ),
+        AppText(
+          status,
+          style: TextStyle(
+            fontSize: 26,
+            fontWeight: FontWeight.w500,
+            color: lit ? StagePalette.ink : StagePalette.dim,
+          ),
+        ),
+        if (showsTime)
+          FootFigure(
+            key: const Key('foot_fade_selected_time'),
+            text: time,
+            sub: selected
+                ? '${l10n.footFadeTrackTime(name)} · $source'
+                : l10n.footFadeDefaultTime,
+          )
+        else
+          Text.rich(
+            TextSpan(
+              text: '$time · ',
+              children: [
+                TextSpan(
+                  text: source,
+                  style: const TextStyle(color: StagePalette.faint),
                 ),
-              ),
-              AppText(
-                l10n.footFadeSeconds(_seconds(track.milliseconds)),
-                style: TextStyle(fontSize: 18, color: surface.textSecondary),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          LinearProgressIndicator(
-            value: track.available ? track.amount.clamp(0, 1) : 0,
-            minHeight: 6,
-            color: surface.textPrimary,
-            backgroundColor: surface.controlStrong,
-          ),
-          const SizedBox(height: 10),
-          AppText(
-            _fadeStatus(l10n, track),
-            style: TextStyle(fontSize: 18, color: surface.textSecondary),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _FootFadePedal extends StatelessWidget {
-  const new({required this.button, required this.projection});
-
-  final PedalButton button;
-  final FootFadeProjection projection;
-
-  @override
-  Widget build(BuildContext context) {
-    final control = context.read<ControlCubit>();
-    final tracks = context.watch<TracksCubit>().state;
-    final cursor = context.select<ControlCubit, int>(
-      (cubit) => cubit.state.cursor,
-    );
-    final l10n = context.l10n;
-    final role = FootFadeProjection.pedalRoles[button]!;
-    final track = role.slot == null ? null : projection.trackAt(role.slot!);
-    final timeIsDefault = projection.selection.timeChannel == null;
-    final title = switch (role.press) {
-      FootFadeAction.recordPlay => l10n.actionRecordPlay,
-      FootFadeAction.stop => l10n.actionStop,
-      FootFadeAction.exit => l10n.actionModeExit,
-      FootFadeAction.shorten => l10n.footFadeTimeDown,
-      FootFadeAction.lengthen => l10n.footFadeTimeUp,
-      FootFadeAction.nextBank => l10n.footFadeBank(
-        projection.bank == 0 ? 'A' : 'B',
-      ),
-      FootFadeAction.toggleTrack => l10n.displayTrackName(
-        tracks.nameOf(track!.channel),
-        track.channel,
-      ),
-      FootFadeAction.selectTrackTime ||
-      FootFadeAction.resetTime ||
-      FootFadeAction.selectDefault => '',
-    };
-    final hint = switch (role.hold) {
-      FootFadeAction.resetTime =>
-        timeIsDefault ? l10n.footMixerHoldReset : l10n.footFadeHoldUseDefault,
-      FootFadeAction.selectDefault => l10n.footFadeHoldDefaultTime,
-      FootFadeAction.selectTrackTime when track!.available =>
-        l10n.footFadeHoldTime,
-      _ => '',
-    };
-    final detail = track != null
-        ? _fadeStatus(l10n, track)
-        : switch (role.press) {
-            FootFadeAction.recordPlay => l10n.displayTrackName(
-              tracks.nameOf(cursor),
-              cursor,
+              ],
             ),
-            FootFadeAction.stop => l10n.actionScopeAllTracks,
-            _ => '',
-          };
-    final timeEditable = projection.durations != null;
-    final hold = context.select<ControlCubit, ({bool pending, Duration after})>(
-      (cubit) => (
-        pending: cubit.state.pendingHolds.contains(button),
-        after: cubit.state.holdThreshold,
-      ),
-    );
-    return PerformancePedal(
-      keyPrefix: 'foot_fade_pedal',
-      button: button,
-      holdPending: hold.pending,
-      holdThreshold: hold.after,
-      label: switch (button) {
-        PedalButton.recPlay => '●+▶',
-        PedalButton.stop => '■',
-        PedalButton.undo => l10n.footMixerUndo,
-        PedalButton.clear => l10n.footMixerClear,
-        PedalButton.bank => l10n.footMixerBank,
-        PedalButton.mode => l10n.footMixerMode,
-        _ => '${role.slot! + 1}',
-      },
-      title: title,
-      detail: detail,
-      hint: hint,
-      level: track == null ? null : (track.available ? track.amount : 0),
-      enabled:
-          track?.available ??
-          (role.hold != FootFadeAction.resetTime || timeEditable),
-      // The selection bar mirrors the physical LED: a track while fading or
-      // faded out, Bank on bank B, and Exit, the way back to Tracks.
-      selected:
-          role.press == FootFadeAction.exit ||
-          (role.press == FootFadeAction.nextBank && projection.bank == 1) ||
-          (track != null && track.available && track.attenuated),
-      onPressed: control.footFadePressed,
-      onReleased: control.footFadeReleased,
-      onCancelled: control.footFadeCancelled,
-      onActivate: () => control.activateFootFadePedal(button),
-      onHold: role.hold == null
-          ? null
-          : () => control.activateFootFadePedal(button, hold: true),
+            maxLines: 1,
+            style: const TextStyle(
+              fontSize: 20,
+              height: 1.35,
+              color: StagePalette.dim,
+            ),
+          ),
+      ],
     );
   }
 }

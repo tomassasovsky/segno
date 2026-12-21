@@ -41,9 +41,7 @@ extension _FootLengthControl on ControlCubit {
         onTap: () {
           if (_lengthEditable) _editSelectedLength(role.press, channel);
         },
-        onHold: () {
-          if (_lengthEditable) _undoLength(channel);
-        },
+        onHold: () => _lengthEditable && _undoLength(channel),
       );
       return;
     }
@@ -76,9 +74,10 @@ extension _FootLengthControl on ControlCubit {
   }
 
   /// Undoes [channel]'s latest change, as the Tracks Undo tap does.
-  void _undoLength(int channel) {
+  /// Undoes the last layer on [channel]; true when the engine took it.
+  bool _undoLength(int channel) {
     _trace('undo ch=$channel  (length surface)');
-    undo(channel);
+    return _looper.undo(channel: channel).isOk;
   }
 
   /// Applies the edit [action] makes to the selected [channel]. An empty
@@ -88,7 +87,7 @@ extension _FootLengthControl on ControlCubit {
     final track = _lengthProjection().tracks[channel];
     if (!track.hasContent) return false;
     unawaited(
-      _editLengthChannel(channel, FootLengthProjection.editOf(action)!, track),
+      _editLengthChannel(channel, FootLengthProjection.editOf(action)!),
     );
     return true;
   }
@@ -101,46 +100,18 @@ extension _FootLengthControl on ControlCubit {
     return true;
   }
 
-  /// Applies [edit] to the recorded [channel], read as [before] at the
-  /// press, from the surface. An accepted edit becomes the length panel's
-  /// outcome; a press that changes nothing says why, unless the visit it
-  /// belonged to ended first.
-  Future<void> _editLengthChannel(
-    int channel,
-    LengthEdit edit,
-    FootLengthTrack before,
-  ) async {
+  /// Applies [edit] to the recorded [channel] from the surface. A press
+  /// that changes nothing says why, unless the visit it belonged to ended
+  /// first.
+  Future<void> _editLengthChannel(int channel, LengthEdit edit) async {
     final visit = _surfaceVisit;
     final session = _looper.sessionRevision;
     final refusal = await _footLengthActions.edit(channel, edit);
-    if (refusal == FootLengthRefusal.empty) return;
+    if (refusal == null || refusal == FootLengthRefusal.empty) return;
     if (isClosed || !identical(visit, _surfaceVisit) || !state.mode.isLength) {
       return;
     }
-    if (refusal == null) {
-      emit(
-        state.copyWith(
-          footLengthOutcome: FootLengthOutcome(
-            channel: channel,
-            edit: edit,
-            fromFrames: before.lengthFrames,
-            fromUndoDepth: before.undoDepth,
-          ).bindTo(_lengthProjection().tracks[channel]),
-        ),
-      );
-      return;
-    }
     _reportLengthRefusal(refusal, session);
-  }
-
-  /// Binds the pending outcome's result once [looper] publishes it: the
-  /// track's length and undo depth have both moved off their values before
-  /// the edit (in either order of publication).
-  void _bindLengthOutcome(LooperState looper) {
-    final outcome = state.footLengthOutcome;
-    if (outcome.bound || outcome.channel < 0 || isClosed) return;
-    final bound = outcome.bindTo(readFootLengthTrack(looper, outcome.channel));
-    if (bound.bound) emit(state.copyWith(footLengthOutcome: bound));
   }
 
   /// Reports one refused Multiply / Divide with its reason, unless the
