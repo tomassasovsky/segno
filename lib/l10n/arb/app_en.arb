@@ -3372,7 +3372,7 @@
     "@libraryNewLoopStaysUnnamed": {
         "description": "The New session sheet when the current session has no name yet: it is saved under the next automatic name if it changed."
     },
-    "libraryNewLoopKeeps": "Keep your effects, tempo and pedal setup.",
+    "libraryNewLoopKeeps": "Keep your effects, tempo and pedal setup",
     "@libraryNewLoopKeeps": {
         "description": "The New session sheet: what a new session keeps from the current one."
     },
@@ -3388,23 +3388,27 @@
     "@libraryNewLoopEmptyTracks": {
         "description": "The New session sheet: start with empty tracks, the plain New session."
     },
-    "libraryNewLoopEdsSetup": "Ed's setup",
+    "libraryNewLoopEdsSetup": "Ed’s setup",
     "@libraryNewLoopEdsSetup": {
         "description": "The New session sheet: start with Ed's setup, four named tracks each with an Ed's Rack sound. A product name, kept as is."
     },
-    "libraryNewLoopEdsSummary": "Tracks 1 to 4 become Guitar, Boom, RC20 and Vox, each with an Ed's Rack sound. Your other effects, tempo and pedal setup stay.",
+    "libraryNewLoopEmptySummary": "Four empty tracks with the names you use now.",
+    "@libraryNewLoopEmptySummary": {
+        "description": "The New session sheet's Empty tracks card (redesign LibNewSong board)."
+    },
+    "libraryNewLoopEdsSummary": "Tracks 1 to 4 become Guitar, Boom, RC20 and Vox, each with an Ed’s Rack sound.",
     "@libraryNewLoopEdsSummary": {
         "description": "The New session sheet with Ed's setup chosen: what it does. Guitar, Boom, RC20 and Vox are the track names it writes, which stay in English."
     },
-    "libraryNewLoopEdsLoading": "Loading the Ed's Rack sounds.",
+    "libraryNewLoopEdsLoading": "Loading the Ed’s Rack sounds.",
     "@libraryNewLoopEdsLoading": {
         "description": "The New session sheet with Ed's setup chosen, while its sounds are read; Start new session waits."
     },
-    "libraryNewLoopEdsMissing": "The Ed's Rack sounds could not be read, so Ed's setup cannot start.",
+    "libraryNewLoopEdsMissing": "The Ed’s Rack sounds could not be read, so Ed’s setup cannot start.",
     "@libraryNewLoopEdsMissing": {
         "description": "The New session sheet with Ed's setup chosen when one of its sounds is missing from this build."
     },
-    "libraryNewLoopEdsOverBudget": "Ed's setup would go over the effects budget. Remove some effects first.",
+    "libraryNewLoopEdsOverBudget": "Ed’s setup would go over the effects budget. Remove some effects first, or start without them.",
     "@libraryNewLoopEdsOverBudget": {
         "description": "The New session sheet with Ed's setup chosen when its four racks do not fit the effects budget."
     },

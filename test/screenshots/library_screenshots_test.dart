@@ -368,4 +368,75 @@ void main() {
     await chooseEds(tester);
     await shot('new_loop_eds_over_budget');
   });
+
+  /// Films [count] 60 fps frames of what is on screen into
+  /// `goldens/frames/<name>/`, numbered on from [first]; returns the next
+  /// number. Runs only with `--dart-define=frames=true`, for the videos the
+  /// redesign's animations are approved from.
+  Future<int> film(
+    WidgetTester tester,
+    String name,
+    int first,
+    int count,
+  ) async {
+    var frame = first;
+    for (var i = 0; i < count; i++) {
+      await tester.pump(const Duration(microseconds: 16667));
+      await expectLater(
+        find.byType(Navigator).first,
+        matchesGoldenFile(
+          'goldens/frames/$name/frame_${'$frame'.padLeft(4, '0')}.png',
+        ),
+      );
+      frame++;
+    }
+    return frame;
+  }
+
+  testWidgets(
+    'Frames: the New session sheet opens, changes and closes',
+    (tester) => withClock(Clock.fixed(_now), () async {
+      await pump(tester);
+      const name = 'part8-new-session-sheet';
+      var f = await film(tester, name, 0, 12);
+      await tester.tap(find.byKey(const Key('library_new_loop')));
+      f = await film(tester, name, f, 30);
+      await tester.tap(find.byKey(const Key('new_loop_template_eds')));
+      f = await film(tester, name, f, 30);
+      await tester.tap(find.byKey(const Key('new_loop_keep')));
+      f = await film(tester, name, f, 30);
+      await tester.tap(find.byKey(const Key('new_loop_keep')));
+      f = await film(tester, name, f, 30);
+      await tester.tap(find.byKey(const Key('new_loop_cancel')));
+      await film(tester, name, f, 24);
+    }),
+    skip: !rendersScreenshots || !_frames,
+  );
+
+  testWidgets(
+    'Frames: a row is chosen, then loaded',
+    (tester) => withClock(Clock.fixed(_now), () async {
+      final states = StreamController<SessionState>();
+      addTearDown(states.close);
+      await pump(tester, states: states.stream);
+      const name = 'part8-row-and-load';
+      var f = await film(tester, name, 0, 12);
+      await tester.tap(find.byKey(const Key('library_row_s-2')));
+      f = await film(tester, name, f, 30);
+      // Sunday rehearsal loads: Load session gives way to Return to
+      // tracks.
+      states.add(
+        SessionState(
+          currentSessionId: 's-2',
+          currentSessionName: 'Sunday rehearsal',
+          sessions: _catalog,
+        ),
+      );
+      await film(tester, name, f, 36);
+    }),
+    skip: !rendersScreenshots || !_frames,
+  );
 }
+
+/// Whether the animation frames are filmed.
+const _frames = bool.fromEnvironment('frames');

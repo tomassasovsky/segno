@@ -25,6 +25,7 @@ class LibraryButton extends StatelessWidget {
     this.look = LibraryButtonLook.secondary,
     this.fontSize = 22,
     this.padding,
+    this.textColor,
     super.key,
   });
 
@@ -43,6 +44,9 @@ class LibraryButton extends StatelessWidget {
 
   /// The space at each end, when the board draws other than the look's.
   final double? padding;
+
+  /// The word's colour, when the board draws other than the look's.
+  final Color? textColor;
 
   @override
   Widget build(BuildContext context) {
@@ -83,7 +87,9 @@ class LibraryButton extends StatelessWidget {
                       label,
                       maxLines: 1,
                       style: TextStyle(
-                        color: primary ? StagePalette.band : StagePalette.ink,
+                        color:
+                            textColor ??
+                            (primary ? StagePalette.band : StagePalette.ink),
                         fontSize: fontSize,
                         fontWeight: primary ? FontWeight.w800 : FontWeight.w700,
                         height: 1,
