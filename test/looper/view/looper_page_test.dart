@@ -5,7 +5,9 @@ import 'package:controller_repository/controller_repository.dart';
 import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
@@ -130,6 +132,13 @@ void main() {
       await tester.pumpApp(
         MultiRepositoryProvider(
           providers: [
+            RepositoryProvider<InstrumentRepository>.value(
+              value: stageMenuInstruments(),
+            ),
+            RepositoryProvider<MidiDeviceRepository>.value(
+              value: stageMenuMidi(),
+            ),
+
             RepositoryProvider.value(value: repository),
             RepositoryProvider<CpuLoadRepository>.value(
               value: const CpuLoadRepository.unsupported(),
@@ -169,14 +178,6 @@ void main() {
               ),
               BlocProvider<RecordTimingCubit>(
                 create: (_) => RecordTimingCubit(settings: timing),
-              ),
-              // The stage status bar is now unconditional, and its clock
-              // readout selects a TransportClockCubit.
-              BlocProvider<TransportClockCubit>(
-                create: (_) => TransportClockCubit(repository: repository),
-              ),
-              BlocProvider<OutputLevelCubit>(
-                create: (_) => OutputLevelCubit(repository: repository),
               ),
               BlocProvider<TracksCubit>(
                 create: (_) => TracksCubit(settings: settings),

@@ -1518,7 +1518,9 @@ void main() {
       store
         ..refuseRead = false
         ..refuseBootWrite = true;
-      await tester.tap(find.byKey(const Key('stage_library')));
+      await tester.tap(find.byKey(const Key('stage_menu_button')));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.byKey(const Key('stage_menu_sessions')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('library_page')), findsOneWidget);
       // Catalog refresh is unrelated work; it must not suppress Monitor Retry.
@@ -4105,7 +4107,9 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
 
-        await tester.tap(find.byKey(const Key('stage_library')));
+        await tester.tap(find.byKey(const Key('stage_menu_button')));
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.tap(find.byKey(const Key('stage_menu_sessions')));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
         expect(find.byKey(const Key('library_page')), findsOneWidget);
@@ -4303,7 +4307,9 @@ void main() {
       });
       await pumpApp(tester, NoopMainScreenLink(), storage: storage);
 
-      await tester.tap(find.byKey(const Key('stage_library')));
+      await tester.tap(find.byKey(const Key('stage_menu_button')));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.byKey(const Key('stage_menu_sessions')));
       await tester.pumpAndSettle();
       final library = tester.element(find.byKey(const Key('library_page')));
 
