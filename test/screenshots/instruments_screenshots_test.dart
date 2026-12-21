@@ -56,7 +56,7 @@ void main() {
     await unmount(tester);
   }
 
-  testWidgets('page (gGTXF)', (tester) async {
+  testWidgets('page (board Instruments)', (tester) async {
     await tester.runAsync(() => seedPenInstruments(rig));
     await pumpInstruments(tester, rig);
     await shoot(tester, 'page');
@@ -99,15 +99,25 @@ void main() {
     await shoot(tester, 'monitoring_off');
   }, skip: !rendersScreenshots);
 
-  Future<void> openEditor(WidgetTester tester, String played) => act(
-    tester,
-    () => tester.tap(
-      find.descendant(
-        of: find.byKey(Key('instruments_played_by_$played')),
-        matching: find.byKey(const Key('instruments_source_edit')),
+  /// Opens Played by, then the [played] source's editor there.
+  Future<void> openEditor(WidgetTester tester, String played) async {
+    await act(
+      tester,
+      () => tester.tap(find.byKey(const Key('instruments_played_by_midi'))),
+    );
+    await act(
+      tester,
+      () => tester.tap(
+        find.byKey(
+          Key(
+            played == 'midi'
+                ? 'instruments_midi_device'
+                : 'instruments_keys_mappings',
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   testWidgets('MIDI input (kole9)', (tester) async {
     await tester.runAsync(() async {
@@ -188,7 +198,7 @@ void main() {
     await tester.runAsync(control.close);
   }
 
-  testWidgets('pedals and controls (J2uTq)', (tester) async {
+  testWidgets('played by (board InstrControls)', (tester) async {
     await shootControls(tester, 'pedals_controls');
   }, skip: !rendersScreenshots);
 

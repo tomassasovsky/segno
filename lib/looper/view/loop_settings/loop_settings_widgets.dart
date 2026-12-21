@@ -697,6 +697,10 @@ enum LoopSliderTone {
   /// The panel slider (the Instruments page, pen 54): the panel slider's
   /// ground lined with the panel line, its fill, and its bright edge.
   panel,
+
+  /// The redesign boards' slider (SEG-238): an unlined 12 px-round ground,
+  /// its fill, and a 4 px white edge centred on the value.
+  board,
 }
 
 /// The pen's 56 px slider. Touch commits on release; Enter begins a
@@ -888,6 +892,7 @@ class _LoopSliderState extends State<LoopSlider> {
     final width = widget.width;
     final enabled = widget.enabled;
     final panel = widget.tone == LoopSliderTone.panel;
+    final board = widget.tone == LoopSliderTone.board;
     final clamped = (_keyboardDraft ?? _touchPreview ?? widget.value).clamp(
       0.0,
       widget.max,
@@ -966,18 +971,22 @@ class _LoopSliderState extends State<LoopSlider> {
                     width: width,
                     height: widget.trackHeight,
                     decoration: BoxDecoration(
-                      color: panel
+                      color: board
+                          ? StagePalette.tile
+                          : panel
                           ? surface.panelSliderGround
                           : surface.surface,
                       borderRadius: BorderRadius.circular(panel ? 5 : 12),
-                      border: Border.all(
-                        color: focused
-                            ? surface.encoderFocus
-                            : panel
-                            ? surface.menuArtLine
-                            : surface.borderHairline,
-                        width: focused ? 3 : 1,
-                      ),
+                      border: board && !focused
+                          ? null
+                          : Border.all(
+                              color: focused
+                                  ? surface.encoderFocus
+                                  : panel
+                                  ? surface.menuArtLine
+                                  : surface.borderHairline,
+                              width: focused ? 3 : 1,
+                            ),
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: Stack(
@@ -990,18 +999,24 @@ class _LoopSliderState extends State<LoopSlider> {
                           width:
                               (width - 2) * (clamped - widget.fillFrom).abs(),
                           child: ColoredBox(
-                            color: panel
+                            color: board
+                                ? StagePalette.sliderFill
+                                : panel
                                 ? surface.panelSliderFill
                                 : surface.controlStrong,
                           ),
                         ),
                         Positioned(
-                          left: (width - 2) * clamped,
+                          left: board
+                              ? width * clamped - 2
+                              : (width - 2) * clamped,
                           top: 0,
                           bottom: 0,
-                          width: 2,
+                          width: board ? 4 : 2,
                           child: ColoredBox(
-                            color: panel
+                            color: board
+                                ? StagePalette.ink
+                                : panel
                                 ? surface.panelSliderEdge
                                 : surface.textSecondary,
                           ),

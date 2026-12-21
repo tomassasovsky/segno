@@ -138,6 +138,16 @@ class InputSetup extends Equatable {
     return copyWith(pan: pans);
   }
 
+  /// A copy with every instrument source centred: what a session loads.
+  /// Nothing on the console sets an instrument's pan by hand, so one a
+  /// session saved would play off-centre with no way back.
+  InputSetup withInstrumentsCentred() => copyWith(
+    pan: {
+      for (final MapEntry(:key, :value) in pan.entries)
+        if (key < kInstrumentSourceBase) key: value,
+    },
+  );
+
   /// A copy with the pair whose lower member is [input] linked (at an even
   /// balance, or the balance it had) or unlinked.
   InputSetup withPair(int input, {required bool paired}) {
