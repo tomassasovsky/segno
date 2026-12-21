@@ -17,6 +17,7 @@ export 'screenshot_fonts.dart';
 export 'segno_design.dart';
 export 'setup_home_providers.dart';
 export 'slot_rects.dart';
+export 'stage_menu_sources.dart';
 export 'test_asset_bundle.dart';
 export 'test_backing.dart';
 export 'test_console_services.dart';

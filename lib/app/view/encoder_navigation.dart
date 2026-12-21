@@ -11,11 +11,16 @@ import 'package:segno/pedal/cubit/encoder_cubit.dart';
 ///
 /// On the stage (no page or dialog above it) a turn is the performance
 /// control it always was, master volume or the foot Mixer level, and a press
-/// opens Settings, so every page is reachable with the knob alone. With a page,
-/// sheet or dialog open the encoder drives focus, the accepted rule: a turn
-/// adjusts the focused control's open draft, or else moves focus to the next
-/// or previous control; a press activates the focused control, which is how a
-/// slider or stepper enters and commits its draft.
+/// opens Settings, so every page is reachable with the knob alone. A layer
+/// over the stage that holds focus takes them first: the stage menu moves
+/// focus on a turn and closes on a press, and the locked stage shows how
+/// to unlock on a press (`StageEncoderTurnIntent`,
+/// `StageEncoderPressIntent`).
+///
+/// With a page, sheet or dialog open the encoder drives focus, the accepted
+/// rule: a turn adjusts the focused control's open draft, or else moves
+/// focus to the next or previous control; a press activates the focused
+/// control, which is how a slider or stepper enters and commits its draft.
 class EncoderNavigation extends StatefulWidget {
   /// Creates an [EncoderNavigation] around [child].
   const new({
@@ -51,6 +56,7 @@ class _EncoderNavigationState extends State<EncoderNavigation> {
   void _turn(int delta) {
     if (delta == 0) return;
     if (!_overStage) {
+      if (_stageLayerTakes(StageEncoderTurnIntent(delta))) return;
       context.read<ControlCubit>().encoderTurned(delta);
       return;
     }
@@ -85,8 +91,20 @@ class _EncoderNavigationState extends State<EncoderNavigation> {
     }
   }
 
+  /// Offers [intent] to a layer over the stage that holds focus (the stage
+  /// menu, the locked stage); true when one took it.
+  bool _stageLayerTakes<T extends Intent>(T intent) {
+    final target = FocusManager.instance.primaryFocus?.context;
+    if (target == null) return false;
+    final action = Actions.maybeFind<T>(target, intent: intent);
+    if (action == null || !action.isEnabled(intent)) return false;
+    Actions.invoke<T>(target, intent);
+    return true;
+  }
+
   void _press() {
     if (!_overStage) {
+      if (_stageLayerTakes(const StageEncoderPressIntent())) return;
       unawaited(widget.onStagePress());
       return;
     }

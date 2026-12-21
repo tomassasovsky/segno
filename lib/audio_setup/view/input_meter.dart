@@ -73,9 +73,6 @@ class _InputMeterPainter extends CustomPainter {
   final double level;
   final bool clipping;
 
-  static const Color _band = Color(0x294CDA4A);
-  static const Color _bandEdge = Color(0x804CDA4A);
-
   @override
   void paint(Canvas canvas, Size size) {
     final track = RRect.fromRectAndRadius(
@@ -91,15 +88,15 @@ class _InputMeterPainter extends CustomPainter {
     canvas
       ..drawRect(
         Rect.fromLTRB(low, 0, high, size.height),
-        Paint()..color = _band,
+        Paint()..color = SetupPalette.meterBand,
       )
       ..drawRect(
         Rect.fromLTWH(low, 0, 2, size.height),
-        Paint()..color = _bandEdge,
+        Paint()..color = SetupPalette.meterBandEdge,
       )
       ..drawRect(
         Rect.fromLTWH(high - 2, 0, 2, size.height),
-        Paint()..color = _bandEdge,
+        Paint()..color = SetupPalette.meterBandEdge,
       );
     final width = level.clamp(0.0, 1.0) * size.width;
     if (width > 0) {

@@ -106,4 +106,13 @@ abstract final class SetupPalette {
 
   /// The storage bar's system and updates (the off knob's grey).
   static const Color storageSystem = knobOff;
+
+  /// A Setup sheet's drop shadow.
+  static const Color sheetShadow = Color(0xB3000000);
+
+  /// The input meter's good-level band.
+  static const Color meterBand = Color(0x294CDA4A);
+
+  /// The input meter's good-level band edges.
+  static const Color meterBandEdge = Color(0x804CDA4A);
 }

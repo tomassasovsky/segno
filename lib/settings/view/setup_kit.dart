@@ -1574,7 +1574,7 @@ class SetupSheet extends StatelessWidget {
           border: Border.all(color: SetupPalette.sheetEdge, width: 2),
           boxShadow: const [
             BoxShadow(
-              color: Color(0xB3000000),
+              color: SetupPalette.sheetShadow,
               offset: Offset(0, 30),
               blurRadius: 80,
             ),
