@@ -4,6 +4,7 @@ library;
 
 export 'app_text.dart';
 export 'app_theme.dart';
+export 'library_palette.dart';
 export 'looper_screen_theme.dart';
 export 'looper_theme.dart';
 export 'notice_theme.dart';

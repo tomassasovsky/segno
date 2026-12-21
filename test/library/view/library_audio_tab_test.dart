@@ -197,7 +197,7 @@ void main() {
       'and Sessions goes back', (tester) async {
     await openAudio(tester);
 
-    expect(find.text(l10n.libraryAudioTitle), findsOneWidget);
+    expect(find.text(l10n.libraryAudio), findsOneWidget);
     expect(find.text(l10n.librarySearchAudio), findsOneWidget);
     expect(find.text(l10n.libraryUsbDrive), findsOneWidget);
     expect(
@@ -218,7 +218,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('library_tab_sessions')));
     await tester.pumpAndSettle();
-    expect(find.text(l10n.libraryTitle), findsOneWidget);
+    expect(find.byKey(const Key('library_audio_card')), findsNothing);
   });
 
   testWidgets('the rows span the list to its rule, and the empty card is '
@@ -356,7 +356,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('library_export_done_button')));
     await tester.pumpAndSettle();
-    expect(find.text(l10n.libraryAudioTitle), findsOneWidget);
+    expect(find.text(l10n.libraryAudio), findsOneWidget);
   });
 
   testWidgets('Cancel on the chooser exports nothing', (tester) async {
@@ -401,7 +401,7 @@ void main() {
 
     expect(drive.copies, hasLength(1));
     expect(drive.files, isEmpty);
-    expect(find.text(l10n.libraryAudioTitle), findsOneWidget);
+    expect(find.text(l10n.libraryAudio), findsOneWidget);
   });
 
   testWidgets('a name already on the drive asks first; Keep both writes '
