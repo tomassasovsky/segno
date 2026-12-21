@@ -404,9 +404,28 @@ class _BandMessage extends StatelessWidget {
     if (mustAct && progress == null) {
       return Center(widthFactor: 1, child: row);
     }
-    final Widget line = progress == null
-        ? _TimeLeft(key: ValueKey(shown.serial), shown: shown)
-        : _Progress(progress: progress);
+    if (progress != null) {
+      // The 620 line is centred on the message, past its ends if need be.
+      return Stack(
+        alignment: Alignment.center,
+        clipBehavior: Clip.none,
+        children: [
+          row,
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 3,
+            child: OverflowBox(
+              minWidth: 0,
+              maxWidth: _Progress._full,
+              child: _Progress(progress: progress),
+            ),
+          ),
+        ],
+      );
+    }
+    final line = _TimeLeft(key: ValueKey(shown.serial), shown: shown);
     if (notice.brief) {
       return Stack(
         alignment: Alignment.center,
@@ -611,25 +630,25 @@ class _ActionButton extends StatelessWidget {
 }
 
 /// A line that grows from its centre as the work goes (`System / Backing
-/// up`), easing to each new share over 160 ms.
+/// up`): [progress] of a 620 line, easing to each new share over 160 ms.
 class _Progress extends StatelessWidget {
   const new({required this.progress});
 
   final double progress;
 
+  /// The board's full line.
+  static const double _full = 620;
+
   @override
   Widget build(BuildContext context) => Center(
-    child: AnimatedFractionallySizedBox(
+    child: AnimatedContainer(
       key: const Key('notice_bar_progress'),
       duration: stageNoticeIn,
       curve: Curves.easeOut,
-      widthFactor: progress.clamp(0, 1),
-      heightFactor: 1,
-      child: const DecoratedBox(
-        decoration: BoxDecoration(
-          color: StagePalette.muted,
-          borderRadius: BorderRadius.all(Radius.circular(2)),
-        ),
+      width: _full * progress.clamp(0, 1),
+      decoration: const BoxDecoration(
+        color: StagePalette.muted,
+        borderRadius: BorderRadius.all(Radius.circular(2)),
       ),
     ),
   );

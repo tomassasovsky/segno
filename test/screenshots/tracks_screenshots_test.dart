@@ -2081,6 +2081,7 @@ void main() {
     Future<void> stage(
       WidgetTester tester, {
       StageView view = StageView.track,
+      bool animations = false,
     }) async {
       const names = ['GUITAR', 'BOOM', 'RC-20', 'VOX'];
       for (var i = 0; i < names.length; i++) {
@@ -2114,7 +2115,7 @@ void main() {
           ],
         ),
       );
-      await pump(tester);
+      await pump(tester, animations: animations);
     }
 
     Future<void> shoot(WidgetTester tester, String name) async {
@@ -2331,6 +2332,128 @@ void main() {
         await shoot(tester, 'track_${view.name}');
       }, skip: !rendersScreenshots);
     }
+
+    // SEG-230: `System / Backing up`, the share copied as a growing line.
+    Notice backup(double progress) => Notice(
+      id: 'backup',
+      icon: NoticeIcon.usb,
+      title: (l10n) => l10n.backupBandTitle('Evening loop'),
+      progress: progress,
+    );
+
+    testWidgets('a backup to USB in the band', (tester) async {
+      await stage(tester);
+      notices.raise(backup(0.62));
+      await shoot(tester, 'backup');
+      notices.clear('backup');
+    }, skip: !rendersScreenshots);
+
+    // SEG-230: `Audio / another interface plugged in`.
+    Notice plugged() => Notice(
+      id: 'audioPlugged',
+      icon: NoticeIcon.plugZap,
+      title: (l10n) => l10n.audioPluggedTitle('Babyface Pro'),
+      action: NoticeAction(
+        id: 'audioPlugged_use',
+        label: (l10n) => l10n.audioPluggedUse,
+        onPressed: () {},
+      ),
+    );
+
+    testWidgets('another audio interface plugged in', (tester) async {
+      await stage(tester);
+      notices.show(plugged());
+      await shoot(tester, 'audio_plugged');
+    }, skip: !rendersScreenshots);
+
+    // SEG-230: the notices' motion at 60 frames a second, for the review
+    // video: a passing message coming and giving way to another (the old
+    // one fades out, then the new one fades in), a brief confirmation's
+    // values on the columns, a track's message and ring, the critical tint,
+    // and a backup's line growing.
+    testWidgets('the notices, frame by frame', (tester) async {
+      await stage(tester, animations: true);
+      var index = 0;
+      const tick = Duration(microseconds: 16667);
+      Future<void> run(int frames) async {
+        for (var i = 0; i < frames; i++) {
+          await tester.pump(tick);
+          await expectLater(
+            find.byType(MaterialApp),
+            matchesGoldenFile(
+              'goldens/anim_notices/'
+              'frame_${(index++).toString().padLeft(4, '0')}.png',
+            ),
+          );
+        }
+      }
+
+      await run(12);
+      notices.show(
+        Notice(
+          id: 'cleared',
+          tone: NoticeTone.success,
+          title: (l10n) => l10n.sessionSavedAs('Night set'),
+        ),
+      );
+      await run(45);
+      notices.show(plugged());
+      await run(70);
+      notices.clear('audioPlugged');
+      await run(30);
+      // A pedal press: each value on its own column.
+      notices.show(
+        Notice(
+          id: 'pedal',
+          tone: NoticeTone.success,
+          brief: true,
+          title: (_) => '2 targets changed',
+          detailRows: [
+            NoticeDetailRow(
+              label: (_) => 'GUITAR · Volume',
+              value: (_) => '−6.0 dB',
+              channel: 0,
+              short: (_) => 'Volume',
+            ),
+            NoticeDetailRow(
+              label: (_) => 'BOOM · Volume',
+              value: (_) => '−3.0 dB',
+              channel: 1,
+              short: (_) => 'Volume',
+            ),
+          ],
+        ),
+      );
+      await run(70);
+      notices.clear('pedal');
+      await run(30);
+      // A track's own message, ringed.
+      notices.showOnTrack(
+        1,
+        Notice(
+          id: 'rec',
+          tone: NoticeTone.warning,
+          overline: (l10n) => l10n.noticeRecRefused,
+          title: (_) => 'Recording did not start',
+          body: (_) => 'Press Record again',
+        ),
+      );
+      await run(70);
+      notices.clear('rec');
+      await run(30);
+      // The critical tint coming and going.
+      notices.raise(lost());
+      await run(60);
+      notices.clear('lost');
+      await run(30);
+      // A backup's line growing as it copies.
+      for (final share in const [0.1, 0.35, 0.6, 0.85, 1.0]) {
+        notices.raise(backup(share));
+        await run(14);
+      }
+      notices.clear('backup');
+      await run(30);
+    }, skip: !rendersScreenshots);
 
     testWidgets('must-act on a performance view (Mixer)', (tester) async {
       when(repository.allMonitors).thenReturn(const {});
