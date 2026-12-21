@@ -432,6 +432,7 @@ class _TracksBody extends StatelessWidget {
                                               quantizeDiv: chrome.quantizeDiv,
                                               recDub: chrome.recDub,
                                               beats: beatsOf(channel),
+                                              looperMode: chrome.looperMode,
                                               clearFill:
                                                   overlay
                                                           .trackClearHold
@@ -483,6 +484,7 @@ class _ChromeState extends Equatable {
     required this.beats,
     required this.quantizeDiv,
     required this.recDub,
+    required this.looperMode,
   });
 
   factory of(LooperState state) {
@@ -501,6 +503,7 @@ class _ChromeState extends Equatable {
       ],
       quantizeDiv: state.transport.quantizeDiv,
       recDub: state.transport.recDub,
+      looperMode: state.transport.looperMode,
     );
   }
 
@@ -519,9 +522,17 @@ class _ChromeState extends Equatable {
   final List<int?> beats;
   final GridDivision quantizeDiv;
   final bool recDub;
+  final LooperMode looperMode;
 
   @override
-  List<Object?> get props => [channels, bars, beats, quantizeDiv, recDub];
+  List<Object?> get props => [
+    channels,
+    bars,
+    beats,
+    quantizeDiv,
+    recDub,
+    looperMode,
+  ];
 }
 
 /// One [TrackColumn], subscribed to nothing but its own [channel]'s [Track].
@@ -542,6 +553,7 @@ class _TrackSlot extends StatelessWidget {
     required this.beats,
     required this.quantizeDiv,
     required this.recDub,
+    required this.looperMode,
     required this.clearFill,
   });
 
@@ -557,6 +569,7 @@ class _TrackSlot extends StatelessWidget {
   final int? beats;
   final GridDivision quantizeDiv;
   final bool recDub;
+  final LooperMode looperMode;
   final Duration? clearFill;
 
   @override
@@ -586,8 +599,40 @@ class _TrackSlot extends StatelessWidget {
         quantizeDiv: quantizeDiv,
         recDub: recDub,
         songQueued: waiting,
+        pedalVerb: trackPedalVerb(
+          context.l10n,
+          track,
+          mode: mode,
+          looperMode: looperMode,
+          queued: track.pending || waiting,
+        ),
         clearFill: clearFill,
       ),
     );
   }
+}
+
+/// What [track]'s pedal does next, in words, in a Song or Band (`Main`: a
+/// track pedal shows its action on the column only when it is not select):
+/// Record on an empty section and Play next on a recorded one that waits its
+/// turn. Null otherwise. Mute and Unmute are the header's speaker squares,
+/// not words.
+String? trackPedalVerb(
+  AppLocalizations l10n,
+  Track track, {
+  required InteractionMode mode,
+  required LooperMode looperMode,
+  required bool queued,
+}) {
+  if (mode != InteractionMode.record || queued) return null;
+  if (looperMode != LooperMode.song && looperMode != LooperMode.band) {
+    return null;
+  }
+  return switch (track.state) {
+    TrackState.empty => l10n.stagePedalRecord,
+    TrackState.stopped => l10n.stagePedalPlayNext,
+    TrackState.playing ||
+    TrackState.recording ||
+    TrackState.overdubbing => null,
+  };
 }

@@ -1,10 +1,50 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/track_column.dart';
+import 'package:segno/looper/view/tracks_view.dart';
 import 'package:segno/theme/theme.dart';
 
 void main() {
+  final l10n = lookupAppLocalizations(const Locale('en'));
+
+  group('trackPedalVerb (Main: an action shows only when not select)', () {
+    String? verb(
+      Track track, {
+      InteractionMode mode = InteractionMode.record,
+      LooperMode looperMode = LooperMode.song,
+      bool queued = false,
+    }) => trackPedalVerb(
+      l10n,
+      track,
+      mode: mode,
+      looperMode: looperMode,
+      queued: queued,
+    );
+
+    test('a Song names Record on an empty section and Play next on a '
+        'recorded one that waits', () {
+      expect(verb(const Track()), 'Record');
+      expect(
+        verb(const Track(state: TrackState.stopped, lengthFrames: 10)),
+        'Play next',
+      );
+      expect(
+        verb(const Track(state: TrackState.playing, lengthFrames: 10)),
+        isNull,
+      );
+    });
+
+    test('Mute mode, Multi and a queued action name nothing: Mute and '
+        'Unmute are the speaker squares', () {
+      expect(verb(const Track(), mode: InteractionMode.mute), isNull);
+      expect(verb(const Track(), looperMode: LooperMode.multi), isNull);
+      expect(verb(const Track(), queued: true), isNull);
+    });
+  });
+
   group(TrackColumnHeader, () {
     Future<void> header(
       WidgetTester tester, {
@@ -63,6 +103,37 @@ void main() {
         const Size(44, 44),
       );
       expect(find.bySemanticsLabel('Unmute GUITAR'), findsOneWidget);
+    });
+
+    testWidgets('the pedal word chip is 44 high like the other chips', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.neon,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Material(
+            child: Center(
+              child: SizedBox(
+                width: 456,
+                child: TrackColumnHeader(
+                  channel: 0,
+                  name: 'VERSE',
+                  muted: false,
+                  fx: FxChip.active,
+                  pedalVerb: 'Play next',
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(
+        tester.getSize(find.byKey(const Key('tracks_verb_0'))).height,
+        TrackColumnHeader.boxSize,
+      );
+      expect(find.text('Play next'), findsOneWidget);
     });
 
     testWidgets('Mute and Unmute are one button: the old glyph fades out '

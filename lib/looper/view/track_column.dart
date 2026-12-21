@@ -156,6 +156,7 @@ class TrackColumn extends StatelessWidget {
     this.quantizeDiv = GridDivision.off,
     this.recDub = false,
     this.songQueued = false,
+    this.pedalVerb,
     this.clearFill,
     super.key,
   });
@@ -207,6 +208,11 @@ class TrackColumn extends StatelessWidget {
   /// Whether this Song section waits to start at the playing section's next
   /// lap edge (#1077). It wears the queued cue: Play at the loop start.
   final bool songQueued;
+
+  /// What the track's pedal does next in a Song or Band, when it is not
+  /// "select" (`Main`: "A track pedal shows its action on the column only
+  /// when it is not select").
+  final String? pedalVerb;
 
   /// How long the held pedal clearing this track takes, while it is held;
   /// null when nothing clears it.
@@ -327,6 +333,7 @@ class TrackColumn extends StatelessWidget {
                         view != TrackView.rings,
                     onToggleMute: () =>
                         bloc.add(LooperMuteToggled(track.channel)),
+                    pedalVerb: view == TrackView.rings ? null : pedalVerb,
                   ),
                   Expanded(
                     child: FocusableTapTarget(
@@ -562,8 +569,9 @@ class _DashedEdgePainter extends CustomPainter {
 
 /// The column's top row (`TrackMeter`, header option B): the track pedal's
 /// number, the name (tap to rename) with all the room that is left, and the
-/// 44 px chips after it. A muted track wears the white speaker-off square in
-/// every mode, and a press on it unmutes; in Mute mode a track that sounds
+/// 44 px chips after it. In a Song or Band, the pedal's next action is a word
+/// chip (Record, Play next). A muted track wears the white speaker-off square
+/// in every mode, and a press on it unmutes; in Mute mode a track that sounds
 /// wears the outlined speaker, and a press on it mutes. The two are one
 /// button: it morphs between them. Then FX.
 class TrackColumnHeader extends StatelessWidget {
@@ -575,6 +583,7 @@ class TrackColumnHeader extends StatelessWidget {
     required this.fx,
     this.muteChip = false,
     this.onToggleMute,
+    this.pedalVerb,
     super.key,
   });
 
@@ -595,6 +604,9 @@ class TrackColumnHeader extends StatelessWidget {
 
   /// Mutes or unmutes the track; null draws the chips without a press.
   final VoidCallback? onToggleMute;
+
+  /// What the pedal does next in a Song or Band, as a word chip.
+  final String? pedalVerb;
 
   /// Every header box's height, and the number's and mute's side.
   static const double boxSize = 44;
@@ -664,6 +676,9 @@ class TrackColumnHeader extends StatelessWidget {
             ),
           ),
         ),
+        // The board's order: the pedal's word, the mute square, then FX.
+        if (pedalVerb case final verb?)
+          _PedalVerbChip(key: Key('tracks_verb_$channel'), verb: verb),
         if (muted || muteChip)
           MuteChip(
             key: Key('tracks_mute_$channel'),
@@ -851,6 +866,38 @@ class SpeakerPainter extends CustomPainter {
   @override
   bool shouldRepaint(SpeakerPainter oldDelegate) =>
       oldDelegate.colour != colour || oldDelegate.muted != muted;
+}
+
+/// The pedal's next action in a Song or Band as words (`TrackMeter`): the
+/// chips' family, 44 high, a neutral outline, because colour marks a state,
+/// never a button.
+class _PedalVerbChip extends StatelessWidget {
+  const new({required this.verb, super.key});
+
+  final String verb;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: TrackColumnHeader.boxSize,
+    padding: const EdgeInsets.symmetric(horizontal: 12),
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: StagePalette.inkSoft, width: 2),
+    ),
+    child: AppText(
+      verb,
+      maxLines: 1,
+      softWrap: false,
+      style: const TextStyle(
+        fontFamily: SurfaceTheme.displayFont,
+        color: StagePalette.inkSoft,
+        fontSize: 24,
+        fontWeight: FontWeight.w800,
+        height: 1,
+      ),
+    ),
+  );
 }
 
 /// The FX chip, 56 by 44: drawn while the track's chain is engaged, dimmed

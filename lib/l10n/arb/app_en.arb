@@ -11179,6 +11179,14 @@
             }
         }
     },
+    "stagePedalRecord": "Record",
+    "@stagePedalRecord": {
+        "description": "The chip on an empty Song or Band section's column: its track pedal records it (SEG-229)."
+    },
+    "stagePedalPlayNext": "Play next",
+    "@stagePedalPlayNext": {
+        "description": "The chip on a Song or Band section's column: its track pedal queues it to play after the one sounding (SEG-229)."
+    },
     "stageTrackStopped": "Stopped",
     "@stageTrackStopped": {
         "description": "The word in a stopped track's meter well, under the stop square (SEG-229)."

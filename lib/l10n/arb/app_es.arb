@@ -3337,5 +3337,7 @@
     "footSpeedBank": "Banco",
     "a11yMuteTrack": "Silenciar {name}",
     "a11yUnmuteTrack": "Activar sonido de {name}",
+    "stagePedalRecord": "Grabar",
+    "stagePedalPlayNext": "Tocar después",
     "stageTrackStopped": "Detenida"
 }
