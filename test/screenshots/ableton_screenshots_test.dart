@@ -327,7 +327,11 @@ void main() {
       ['sample', 'volume', 'filter', 'pitch', 'lfo', 'voice'],
     ),
     ('InstrumentImpulse', 'impulse', ['slots', 'global']),
-    ('MultiSampler', 'sampler', ['filter', 'pitch', 'lfo', 'modulation']),
+    (
+      'MultiSampler',
+      'sampler',
+      ['sample', 'filter', 'pitch', 'lfo', 'modulation'],
+    ),
   ]) {
     for (final tab in tabs) {
       testWidgets('7 $name editor, $tab', (tester) async {
