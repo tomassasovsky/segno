@@ -10880,5 +10880,27 @@
                 "type": "String"
             }
         }
+    },
+    "footFadeOut": "Fade out",
+    "footFadeIn": "Fade in",
+    "footFadeTimeHold": "Fade time",
+    "footFadeReset": "Reset {name}",
+    "@footFadeReset": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footFadeResetDefault": "Reset default",
+    "footFadeDefaultTimeShort": "Default time",
+    "footFadeMixerLevel": "Mixer level",
+    "footFadeSecondsSpaced": "{value} s",
+    "@footFadeSecondsSpaced": {
+        "placeholders": {
+            "value": {
+                "type": "String"
+            }
+        }
     }
 }

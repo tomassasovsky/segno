@@ -14,7 +14,6 @@ import 'package:segno/looper/cubit/stage_lock_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/foot_custom_view.dart';
-import 'package:segno/looper/view/foot_fade_view.dart';
 import 'package:segno/looper/view/foot_fx_view.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
 import 'package:segno/looper/view/foot_mode_view.dart';
@@ -347,9 +346,7 @@ class _TracksBody extends StatelessWidget {
                     fit: StackFit.expand,
                     children: [
                       Positioned.fill(
-                        child: mode == InteractionMode.fade
-                            ? const FootFadeView()
-                            : mode == InteractionMode.reverse
+                        child: mode == InteractionMode.reverse
                             ? const FootReverseView()
                             : mode == InteractionMode.peel
                             ? const FootPeelView()

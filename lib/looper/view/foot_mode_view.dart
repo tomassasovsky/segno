@@ -1,10 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/looper/view/foot_fade_view.dart';
 import 'package:segno/looper/view/foot_mixer_view.dart';
 
 /// Whether [mode] draws its view inside the stage's columns, under the band.
 bool footModeOnStage(InteractionMode mode) => switch (mode) {
-  InteractionMode.mixer => true,
+  InteractionMode.mixer || InteractionMode.fade => true,
   _ => false,
 };
 
@@ -48,6 +49,7 @@ class FootModeView extends StatelessWidget {
   @override
   Widget build(BuildContext context) => switch (mode) {
     InteractionMode.mixer => const FootMixerView(),
+    InteractionMode.fade => const FootFadeView(),
     _ => const SizedBox.shrink(),
   };
 }

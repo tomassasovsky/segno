@@ -237,32 +237,12 @@ class _GainBody extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 10,
       children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 8,
-          children: [
-            AppText(
-              l10n.footMixerPercent(percent),
-              key: const Key('foot_mixer_gain'),
-              style: TextStyle(
-                fontSize: 48,
-                height: 1,
-                fontWeight: FontWeight.w600,
-                letterSpacing: -1,
-                color: muted ? StagePalette.dim : StagePalette.ink,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-            if (sub.isNotEmpty)
-              AppText(
-                sub,
-                style: const TextStyle(
-                  fontSize: 22,
-                  height: 1.35,
-                  color: StagePalette.dim,
-                ),
-              ),
-          ],
+        FootFigure(
+          key: const Key('foot_mixer_gain'),
+          text: l10n.footMixerPercent(percent),
+          size: 48,
+          colour: muted ? StagePalette.dim : StagePalette.ink,
+          sub: sub,
         ),
         Expanded(
           child: ClipRRect(

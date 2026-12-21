@@ -1093,3 +1093,84 @@ class _FootPedalTargetState extends State<FootPedalTarget> {
     );
   }
 }
+
+/// A mode's big figure with a soft line under it (`big` on the boards):
+/// the Mixer's gain, Fade's time, Multiply's length.
+class FootFigure extends StatelessWidget {
+  /// Creates a [FootFigure].
+  const new({
+    required this.text,
+    this.sub,
+    this.size = 56,
+    this.colour = StagePalette.ink,
+    super.key,
+  });
+
+  /// The figure.
+  final String text;
+
+  /// The line under it, or null.
+  final String? sub;
+
+  /// The figure's size.
+  final double size;
+
+  /// The figure's colour.
+  final Color colour;
+
+  @override
+  Widget build(BuildContext context) {
+    final sub = this.sub;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 8,
+      children: [
+        AppText(
+          text,
+          maxLines: 1,
+          style: TextStyle(
+            fontSize: size,
+            height: 1,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -1,
+            color: colour,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        if (sub != null && sub.isNotEmpty) FootSoft(sub),
+      ],
+    );
+  }
+}
+
+/// Quiet words in a column (`soft` on the boards): 22, grey.
+class FootSoft extends StatelessWidget {
+  /// Creates a [FootSoft].
+  const new(
+    this.text, {
+    this.size = 22,
+    this.colour = StagePalette.dim,
+    this.maxLines,
+    super.key,
+  });
+
+  /// The words.
+  final String text;
+
+  /// Their size.
+  final double size;
+
+  /// Their colour.
+  final Color colour;
+
+  /// At most this many lines, or null for any.
+  final int? maxLines;
+
+  @override
+  Widget build(BuildContext context) => AppText(
+    text,
+    maxLines: maxLines,
+    overflow: maxLines == null ? null : TextOverflow.ellipsis,
+    style: TextStyle(fontSize: size, height: 1.35, color: colour),
+  );
+}

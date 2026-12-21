@@ -3280,5 +3280,13 @@
     "footMuteTrack": "Silenciar {name}",
     "footUnmuteTrack": "Activar {name}",
     "footVolumeDownOf": "Volumen {name} −",
-    "footVolumeUpOf": "Volumen {name} +"
+    "footVolumeUpOf": "Volumen {name} +",
+    "footFadeOut": "Desvanecer",
+    "footFadeIn": "Volver",
+    "footFadeTimeHold": "Tiempo de Fade",
+    "footFadeReset": "Restablecer {name}",
+    "footFadeResetDefault": "Restablecer predeterminado",
+    "footFadeDefaultTimeShort": "Tiempo predeterminado",
+    "footFadeMixerLevel": "Nivel del mezclador",
+    "footFadeSecondsSpaced": "{value} s"
 }
