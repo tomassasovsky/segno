@@ -60,13 +60,15 @@ class _MockRecordTimingCubit extends MockCubit<RecordTimingState>
     implements RecordTimingCubit;
 
 /// The band's start rule reads the default record timing (SEG-228).
-RecordTimingCubit _recordTiming() {
+RecordTimingCubit _recordTiming([
+  RecordTiming timing = RecordTiming.loopStart,
+]) {
   final cubit = _MockRecordTimingCubit();
   whenListen(
     cubit,
     const Stream<RecordTimingState>.empty(),
-    initialState: const RecordTimingState(
-      defaultTiming: RecordTiming.loopStart,
+    initialState: RecordTimingState(
+      defaultTiming: timing,
       recordTimingReady: true,
     ),
   );
@@ -214,6 +216,7 @@ void main() {
     Locale locale, {
     ClickMode click = ClickMode.recFirst,
     bool large = false,
+    RecordTiming timing = RecordTiming.loopStart,
   }) async {
     // The console's main screen: 1920 x 1080 at a device pixel ratio of 1.
     tester.view
@@ -285,7 +288,9 @@ void main() {
                 ),
                 BlocProvider<TunerCubit>.value(value: tuner),
                 BlocProvider<TempoCubit>.value(value: tempo),
-                BlocProvider<RecordTimingCubit>.value(value: _recordTiming()),
+                BlocProvider<RecordTimingCubit>.value(
+                  value: _recordTiming(timing),
+                ),
                 BlocProvider<MonitorCubit>(
                   create: (_) => MonitorCubit(
                     fxPersistence: FxChainPersistence(looper: repository),
@@ -372,22 +377,50 @@ void main() {
       await tester.pump(StageLockButton.morph);
       final label = find.byKey(const Key('stage_unlock_label'));
       expect(label, findsOneWidget);
-      // English fits the board's 300; Spanish's longer words widen it.
+      // The pill fits its words: the same 20 of padding each side.
+      final pill = tester.getRect(button);
+      final words = tester.getRect(label);
       expect(
-        tester.getRect(button).width,
-        language == 'en'
-            ? StageLockButton.heldWidth
-            : greaterThanOrEqualTo(StageLockButton.heldWidth),
-      );
-      expect(
-        tester.getRect(label).right,
-        lessThanOrEqualTo(tester.getRect(button).right - 20),
+        pill.right - words.right,
+        moreOrLessEquals(StageLockButton.heldPadding, epsilon: 1),
       );
       expect(clippedTexts(tester, within: button), isEmpty);
       expect(await unbundledTexts(tester, within: button), isEmpty);
       await hold.up();
       await tester.pumpAndSettle();
     });
+
+    // The held pill grows over Menu's place and the loop mode, which fades
+    // under it; it never reaches the tempo, whatever the start rule.
+    for (final (timing, size) in [
+      for (final timing in RecordTiming.values)
+        for (final size in StageTextSize.values) (timing, size),
+    ]) {
+      testWidgets('the held pill stays clear of the tempo '
+          '(${timing.name}, $language, ${size.name} text)', (tester) async {
+        seedLongCounts();
+        await pump(
+          tester,
+          locale,
+          timing: timing,
+          large: size == StageTextSize.large,
+        );
+        await tester.tap(find.byKey(const Key('stage_lock')));
+        await tester.pumpAndSettle();
+        final button = find.byKey(const Key('stage_unlock'));
+        final hold = await tester.startGesture(tester.getCenter(button));
+        await tester.pump();
+        await tester.pump(StageLockButton.morph);
+        expect(
+          tester.getRect(button).left,
+          greaterThanOrEqualTo(
+            tester.getRect(find.byKey(const Key('stage_band_tempo'))).right,
+          ),
+        );
+        await hold.up();
+        await tester.pumpAndSettle();
+      });
+    }
 
     for (final size in StageTextSize.values) {
       testWidgets('the tempo panel shows every text in full ($language, '
