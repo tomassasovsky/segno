@@ -132,6 +132,10 @@ class _EditPanelMotionState extends State<_EditPanelMotion>
   /// can open with it up (`openFx(add: true)` from Sound's `+`).
   late bool _sheetUp = _edits.state.adding;
 
+  /// The rack the add sheet adds into, kept while the sheet closes so its
+  /// title does not change on the way out.
+  late String? _addRack = _edits.state.rack;
+
   /// Fingers on the panel: a held block or tile is not idle.
   int _pointers = 0;
 
@@ -218,7 +222,12 @@ class _EditPanelMotionState extends State<_EditPanelMotion>
         BlocListener<StageEditCubit, StageEditState>(
           listenWhen: (before, now) => before.adding != now.adding,
           listener: (_, now) {
-            if (now.adding) setState(() => _sheetUp = true);
+            if (now.adding) {
+              setState(() {
+                _sheetUp = true;
+                _addRack = now.rack;
+              });
+            }
             _touched();
           },
         ),
@@ -323,6 +332,7 @@ class _EditPanelMotionState extends State<_EditPanelMotion>
                     _AddSheetLayer(
                       key: const Key('fx_add_layer'),
                       destination: widget.destination,
+                      rack: _addRack,
                       reduced: reduced,
                       open: adding,
                       onGone: () => setState(() => _sheetUp = false),
@@ -342,6 +352,7 @@ class _EditPanelMotionState extends State<_EditPanelMotion>
 class _AddSheetLayer extends StatefulWidget {
   const new({
     required this.destination,
+    required this.rack,
     required this.reduced,
     required this.open,
     required this.onGone,
@@ -349,6 +360,9 @@ class _AddSheetLayer extends StatefulWidget {
   });
 
   final FxDestination destination;
+
+  /// The rack the sheet adds into, or null for the chain.
+  final String? rack;
   final bool reduced;
 
   /// Whether the sheet is wanted; false runs its 120 ms close.
@@ -434,7 +448,10 @@ class _AddSheetLayerState extends State<_AddSheetLayer>
               ),
               child: FocusScope(
                 autofocus: true,
-                child: FxAddSheet(destination: widget.destination),
+                child: FxAddSheet(
+                  destination: widget.destination,
+                  rack: widget.rack,
+                ),
               ),
             ),
           ),
@@ -561,9 +578,44 @@ class _PanelTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final name = watchFxDestinationName(context, destination);
+    final name = watchFxPanelName(context, destination);
     final kind = destination.kind;
-    if (kind == FxDestinationKind.recordedTrack && !destination.isAllTracks) {
+    if (destination.isAllTracks) {
+      // The tracks together (`FxAllTracks`): a light bar, the name and
+      // where the chain sits.
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 16,
+        children: [
+          Container(
+            width: 6,
+            height: 40,
+            decoration: BoxDecoration(
+              color: StagePalette.soft,
+              borderRadius: BorderRadius.circular(3),
+            ),
+          ),
+          AppText(
+            name,
+            maxLines: 1,
+            style: const TextStyle(
+              color: StagePalette.ink,
+              fontSize: 36,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          Flexible(
+            child: AppText(
+              l10n.fxAllTracksCaption,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: StagePalette.muted, fontSize: 22),
+            ),
+          ),
+        ],
+      );
+    }
+    if (kind == FxDestinationKind.recordedTrack) {
       final channel = destination.index;
       final (state, muted) = context.select<LooperBloc, (TrackState?, bool)>((
         b,
@@ -590,9 +642,7 @@ class _PanelTitle extends StatelessWidget {
             child: AppText(
               // A named track reads with its number, as the board's
               // `2 BOOM`; a default name already carries it.
-              name == l10n.trackName(const [], channel)
-                  ? name
-                  : '${channel + 1} $name',
+              name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(

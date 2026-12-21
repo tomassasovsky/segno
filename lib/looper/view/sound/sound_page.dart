@@ -372,6 +372,11 @@ class _SoundTable extends StatelessWidget {
                     outputChannels: facts.outputChannels,
                   ),
                 ),
+              // The tracks together, last in Tracks: effects only, as its
+              // place is fixed before Main and Monitor (`FxAllTracks`).
+              const _RowGap(
+                child: _AllTracksSoundRow(key: Key('sound_all_tracks')),
+              ),
               _Section(title: l10n.soundBackingAndClick),
               _RowGap(
                 child: _PlayerSoundRow(
@@ -1062,6 +1067,39 @@ class _TrackSoundRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// All tracks: the tracks together, with the loudest track's level, and
+/// its effects.
+class _AllTracksSoundRow extends StatelessWidget {
+  const new({super.key});
+
+  @override
+  Widget build(BuildContext context) => _RowFrame(
+    child: Row(
+      spacing: SoundColumns.gap,
+      children: [
+        SizedBox(
+          width: SoundColumns.source,
+          child: _SourceCell(
+            name: context.l10n.fxAllTracks,
+            sub: '',
+            level: LiveMeter<double>(
+              key: const ValueKey('sound_all_tracks_meter'),
+              select: (levels) => meterPeak(
+                levels.tracks.fold(0, (peak, t) => math.max(peak, t.peak)),
+              ),
+              builder: (_, peak) => SoundLevelBar(fill: peakMeterFill(peak)),
+            ),
+          ),
+        ),
+        const SizedBox(
+          width: SoundColumns.effects,
+          child: _EffectsCell(destination: FxDestination.allTracks()),
+        ),
+      ],
+    ),
+  );
 }
 
 /// The backing's or the click's row.

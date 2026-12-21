@@ -46,6 +46,43 @@ void main() {
     );
 
     blocTest<StageEditCubit, StageEditState>(
+      'opens the add sheet into a rack (FxAddToRack)',
+      build: StageEditCubit.new,
+      seed: () => const StageEditState(destination: track),
+      act: (cubit) => cubit.startAdding(rack: 'r1'),
+      expect: () => [
+        const StageEditState(destination: track, adding: true, rack: 'r1'),
+      ],
+    );
+
+    blocTest<StageEditCubit, StageEditState>(
+      'shows a part of a recorded track, keeping the tab (FxParts)',
+      build: StageEditCubit.new,
+      seed: () => const StageEditState(destination: track),
+      act: (cubit) => cubit
+        ..showPart(FxTrackPart.part(1))
+        ..showPart(FxTrackPart.whole),
+      expect: () => [
+        StageEditState(destination: track.copyWith(part: FxTrackPart.part(1))),
+        const StageEditState(destination: track),
+      ],
+    );
+
+    blocTest<StageEditCubit, StageEditState>(
+      'has no parts for All tracks or a live input',
+      build: StageEditCubit.new,
+      act: (cubit) => cubit
+        ..open(const FxDestination.allTracks())
+        ..showPart(FxTrackPart.part(1))
+        ..open(const FxDestination.liveInput(0))
+        ..showPart(FxTrackPart.part(1)),
+      expect: () => [
+        const StageEditState(destination: FxDestination.allTracks()),
+        const StageEditState(destination: FxDestination.liveInput(0)),
+      ],
+    );
+
+    blocTest<StageEditCubit, StageEditState>(
       'dismisses',
       build: StageEditCubit.new,
       seed: () => const StageEditState(destination: track),

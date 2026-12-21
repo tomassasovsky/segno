@@ -4,6 +4,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/app/app_notices.dart';
+import 'package:segno/common/console_rename_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
@@ -14,6 +16,7 @@ import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_labels.dart';
 import 'package:segno/looper/model/fx_library_choice.dart';
 import 'package:segno/looper/model/fx_names.dart';
+import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
 import 'package:segno/looper/view/edit_panel/fx_edit_flows.dart';
 import 'package:segno/looper/view/edit_panel/stage_tap.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
@@ -28,12 +31,19 @@ import 'package:segno/theme/theme.dart';
 /// adds it or Cancel takes it away. The sheet keeps one size whatever is
 /// chosen: its frame is fixed to the screen and the footer line is always
 /// there.
+///
+/// Named after a [rack] (`FxAddToRack`), it lists Single effects only, and
+/// the pick plays and lands at the rack's end. Each saved sound has a ⋯
+/// with Rename and Delete (`FxMySounds`); Delete asks first.
 class FxAddSheet extends StatefulWidget {
   /// Creates an [FxAddSheet].
-  const new({required this.destination, super.key});
+  const new({required this.destination, this.rack, super.key});
 
   /// The chain the sound is added to.
   final FxDestination destination;
+
+  /// The rack the effect is added into, or null for the chain.
+  final String? rack;
 
   @override
   State<FxAddSheet> createState() => _FxAddSheetState();
@@ -65,6 +75,13 @@ class _FxAddSheetState extends State<FxAddSheet> {
 
   bool _keeping = false;
 
+  /// The saved sound whose ⋯ was tapped last, and whether its menu is open.
+  String? _menuFor;
+  bool _menuOpen = false;
+
+  /// Where the open ⋯ is, for its menu.
+  final LayerLink _menuLink = LayerLink();
+
   late final FxCubit _fx = context.read<FxCubit>();
 
   FxAddress get _address => widget.destination.address!;
@@ -91,6 +108,7 @@ class _FxAddSheetState extends State<FxAddSheet> {
       _address,
       choice,
       placement: widget.destination.defaultPlacement,
+      rackId: widget.rack,
     );
     if (mounted) notifyFxEditResult(context, result);
   }
@@ -105,15 +123,70 @@ class _FxAddSheetState extends State<FxAddSheet> {
     if (choice == null || _keeping) return;
     setState(() => _keeping = true);
     final edits = context.read<StageEditCubit>();
-    await keepFxChoice(
-      context,
-      destination: widget.destination,
-      entries: readFxChain(context, _address),
-      choice: choice,
-    );
+    if (widget.rack case final rack?) {
+      final result = await _fx.appendToRack(_address, rack, choice);
+      if (!result.committed) unawaited(_fx.stopTrial());
+      if (mounted) notifyFxEditResult(context, result);
+    } else {
+      await keepFxChoice(
+        context,
+        destination: widget.destination,
+        entries: readFxChain(context, _address),
+        choice: choice,
+      );
+    }
     if (!mounted) return;
     setState(() => _keeping = false);
     edits.stopAdding();
+  }
+
+  void _openMenu(String id) => setState(() {
+    _menuFor = id;
+    _menuOpen = true;
+  });
+
+  void _closeMenu() => setState(() => _menuOpen = false);
+
+  /// Renames [preset] with the console keyboard. A name another saved sound
+  /// has is said at the field, and the old name stays.
+  Future<void> _rename(FxUserPreset preset) async {
+    _closeMenu();
+    final l10n = context.l10n;
+    final presets = context.read<FxPresetsCubit>();
+    await showConsoleRenameSheet(
+      context,
+      title: l10n.fxRenameSoundTitle,
+      subtitle: preset.name,
+      current: preset.name,
+      fieldLabel: l10n.fxPresetNameField,
+      onSave: (name) async {
+        final taken = fxPresetNamed(presets.state, name);
+        if (taken != null && taken.id != preset.id) {
+          return l10n.fxSoundNameTaken;
+        }
+        await presets.rename(preset.id, name);
+        return null;
+      },
+    );
+  }
+
+  /// Deletes [preset] once asked. Chains that use it keep their effects; a
+  /// trial of it stops, as it is no longer there to keep.
+  Future<void> _delete(FxUserPreset preset) async {
+    _closeMenu();
+    final presets = context.read<FxPresetsCubit>();
+    final sure = await showFxDeleteSoundAsk(context, name: preset.name);
+    if (!sure || !mounted) return;
+    if (_chosen case FxSavedChoice(preset: FxUserPreset(:final id))
+        when id == preset.id) {
+      setState(() => _chosen = null);
+      unawaited(_fx.stopTrial());
+    }
+    try {
+      await presets.remove(preset.id);
+    } on Object {
+      if (mounted) showStorageFailed(context, AppNoticeId.fxPreset);
+    }
   }
 
   @override
@@ -132,187 +205,265 @@ class _FxAddSheetState extends State<FxAddSheet> {
     final chain = watchFxChain(context, _address);
     final freeSlots = kTrackEffectMax - chain.length;
     final target = watchFxDestinationName(context, widget.destination);
-    final shelf =
-        _shelf ??
-        (catalogue.families.isEmpty
-            ? const _Singles()
-            : _Family(catalogue.families.first));
+    final rack = widget.rack;
+    final rackName = rack == null
+        ? null
+        : fxChainGroups(chain)
+              .where((g) => g.rack?.id == rack)
+              .firstOrNull
+              ?.rack
+              ?.name;
+    // A rack takes Single effects only.
+    final shelf = rack != null
+        ? const _Singles()
+        : _shelf ??
+              (catalogue.families.isEmpty
+                  ? const _Singles()
+                  : _Family(catalogue.families.first));
+    final menuFor = saved.where((p) => p.id == _menuFor).firstOrNull;
     final chosen = _chosen;
     return BlocListener<FxPresetsCubit, List<FxUserPreset>>(
       listener: (_, saved) => _weigh(saved),
-      child: Container(
-        key: const Key('fx_add_sheet'),
-        padding: const EdgeInsets.fromLTRB(42, 34, 42, 30),
-        decoration: BoxDecoration(
-          color: StagePalette.panel,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: StagePalette.sheetEdge, width: 2),
-          boxShadow: const [
-            BoxShadow(
-              color: StagePalette.panelShadow,
-              offset: Offset(0, 30),
-              blurRadius: 80,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            key: const Key('fx_add_sheet'),
+            padding: const EdgeInsets.fromLTRB(42, 34, 42, 30),
+            decoration: BoxDecoration(
+              color: StagePalette.panel,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: StagePalette.sheetEdge, width: 2),
+              boxShadow: const [
+                BoxShadow(
+                  color: StagePalette.panelShadow,
+                  offset: Offset(0, 30),
+                  blurRadius: 80,
+                ),
+              ],
             ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              spacing: 18,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Flexible(
-                  child: AppText(
-                    l10n.fxAddTo(target),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: StagePalette.ink,
-                      fontSize: 44,
-                      fontWeight: FontWeight.w800,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  spacing: 18,
+                  children: [
+                    Flexible(
+                      child: AppText(
+                        l10n.fxAddTo(rackName ?? target),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: StagePalette.ink,
+                          fontSize: 44,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
                     ),
+                    AppText(
+                      l10n.fxAddHint,
+                      style: const TextStyle(
+                        color: StagePalette.muted,
+                        fontSize: 24,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 26),
+                Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 36,
+                    children: [
+                      SizedBox(
+                        width: 380,
+                        child: ListView(
+                          children: [
+                            if (rack == null)
+                              _ShelfRow(
+                                key: const Key('fx_add_saved'),
+                                name: l10n.fxMySounds,
+                                count: saved.length,
+                                selected: shelf is _Saved,
+                                onTap: () =>
+                                    setState(() => _shelf = const _Saved()),
+                              ),
+                            _ShelfRow(
+                              key: const Key('fx_add_singles'),
+                              name: l10n.fxSingleEffects,
+                              count: fxSingleTypes.length,
+                              selected: shelf is _Singles,
+                              onTap: () =>
+                                  setState(() => _shelf = const _Singles()),
+                            ),
+                            const Padding(
+                              padding: EdgeInsets.fromLTRB(14, 6, 14, 10),
+                              child: Divider(
+                                color: StagePalette.listEdge,
+                                thickness: 2,
+                                height: 2,
+                              ),
+                            ),
+                            if (rack == null)
+                              for (final family in catalogue.families)
+                                _ShelfRow(
+                                  key: ValueKey(('fx_add_family', family.slug)),
+                                  name: family.name,
+                                  count: family.presets.length,
+                                  selected:
+                                      shelf is _Family &&
+                                      shelf.family == family,
+                                  onTap: () =>
+                                      setState(() => _shelf = _Family(family)),
+                                ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: switch (shelf) {
+                          _Saved() => _SoundGrid(
+                            empty: l10n.fxNoSavedSounds,
+                            sounds: [
+                              for (final preset in saved)
+                                _Sound(
+                                  key: fxSavedKey(preset),
+                                  choice: FxSavedChoice(preset),
+                                  name: preset.name,
+                                  modules: preset.entries,
+                                  id: preset.id,
+                                ),
+                            ],
+                            chosen: chosen,
+                            trying: trying,
+                            fits: fits,
+                            freeSlots: freeSlots,
+                            onTap: (c) => unawaited(_choose(c)),
+                            onMore: _openMenu,
+                            menuFor: _menuFor,
+                            menuOpen: _menuOpen,
+                            menuLink: _menuLink,
+                          ),
+                          _Singles() => _SingleColumns(
+                            chosen: chosen,
+                            fits: fits,
+                            freeSlots: freeSlots,
+                            onTap: (c) => unawaited(_choose(c)),
+                          ),
+                          _Family(:final family) => _SoundGrid(
+                            sounds: [
+                              for (final preset in family.presets)
+                                _Sound(
+                                  key: fxRackPresetKey(family, preset),
+                                  choice: FxRackChoice(preset),
+                                  name: preset.name,
+                                  modules: fxRackEntries(preset),
+                                ),
+                            ],
+                            chosen: chosen,
+                            trying: trying,
+                            fits: fits,
+                            freeSlots: freeSlots,
+                            onTap: (c) => unawaited(_choose(c)),
+                          ),
+                        },
+                      ),
+                    ],
                   ),
                 ),
-                AppText(
-                  l10n.fxAddHint,
-                  style: const TextStyle(
-                    color: StagePalette.muted,
-                    fontSize: 24,
+                const SizedBox(height: 20),
+                const Divider(
+                  color: StagePalette.listEdge,
+                  thickness: 2,
+                  height: 2,
+                ),
+                const SizedBox(height: 22),
+                SizedBox(
+                  height: 64,
+                  child: Row(
+                    spacing: 16,
+                    children: [
+                      Expanded(
+                        child: _Footer(
+                          name: chosen == null
+                              ? null
+                              : fxChoiceName(l10n, chosen),
+                          target: target,
+                          rack: rackName,
+                          playing: chosen != null && trying == chosen,
+                        ),
+                      ),
+                      _SheetButton(
+                        key: const Key('fx_add_cancel'),
+                        label: l10n.cancel,
+                        onTap: () => unawaited(_cancel()),
+                      ),
+                      _SheetButton(
+                        key: const Key('fx_add_keep'),
+                        label: l10n.fxKeep,
+                        primary: true,
+                        onTap: chosen == null || _keeping
+                            ? null
+                            : () => unawaited(_keep()),
+                      ),
+                    ],
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 26),
-            Expanded(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 36,
-                children: [
-                  SizedBox(
-                    width: 380,
-                    child: ListView(
-                      children: [
-                        _ShelfRow(
-                          key: const Key('fx_add_saved'),
-                          name: l10n.fxMySounds,
-                          count: saved.length,
-                          selected: shelf is _Saved,
-                          onTap: () => setState(() => _shelf = const _Saved()),
-                        ),
-                        _ShelfRow(
-                          key: const Key('fx_add_singles'),
-                          name: l10n.fxSingleEffects,
-                          count: fxSingleTypes.length,
-                          selected: shelf is _Singles,
-                          onTap: () =>
-                              setState(() => _shelf = const _Singles()),
-                        ),
-                        const Padding(
-                          padding: EdgeInsets.fromLTRB(14, 6, 14, 10),
-                          child: Divider(
-                            color: StagePalette.listEdge,
-                            thickness: 2,
-                            height: 2,
-                          ),
-                        ),
-                        for (final family in catalogue.families)
-                          _ShelfRow(
-                            key: ValueKey(('fx_add_family', family.slug)),
-                            name: family.name,
-                            count: family.presets.length,
-                            selected:
-                                shelf is _Family && shelf.family == family,
-                            onTap: () =>
-                                setState(() => _shelf = _Family(family)),
-                          ),
-                      ],
-                    ),
-                  ),
-                  Expanded(
-                    child: switch (shelf) {
-                      _Saved() => _SoundGrid(
-                        empty: l10n.fxNoSavedSounds,
-                        sounds: [
-                          for (final preset in saved)
-                            _Sound(
-                              key: fxSavedKey(preset),
-                              choice: FxSavedChoice(preset),
-                              name: preset.name,
-                              modules: preset.entries,
-                            ),
-                        ],
-                        chosen: chosen,
-                        trying: trying,
-                        fits: fits,
-                        freeSlots: freeSlots,
-                        onTap: (c) => unawaited(_choose(c)),
-                      ),
-                      _Singles() => _SingleColumns(
-                        chosen: chosen,
-                        fits: fits,
-                        freeSlots: freeSlots,
-                        onTap: (c) => unawaited(_choose(c)),
-                      ),
-                      _Family(:final family) => _SoundGrid(
-                        sounds: [
-                          for (final preset in family.presets)
-                            _Sound(
-                              key: fxRackPresetKey(family, preset),
-                              choice: FxRackChoice(preset),
-                              name: preset.name,
-                              modules: fxRackEntries(preset),
-                            ),
-                        ],
-                        chosen: chosen,
-                        trying: trying,
-                        fits: fits,
-                        freeSlots: freeSlots,
-                        onTap: (c) => unawaited(_choose(c)),
-                      ),
-                    },
-                  ),
-                ],
+          ),
+          if (_menuOpen)
+            Positioned.fill(
+              left: -400,
+              top: -400,
+              right: -400,
+              bottom: -400,
+              child: GestureDetector(
+                key: const Key('fx_sound_menu_scrim'),
+                behavior: HitTestBehavior.opaque,
+                onTap: _closeMenu,
               ),
             ),
-            const SizedBox(height: 20),
-            const Divider(
-              color: StagePalette.listEdge,
-              thickness: 2,
-              height: 2,
-            ),
-            const SizedBox(height: 22),
-            SizedBox(
-              height: 64,
-              child: Row(
-                spacing: 16,
-                children: [
-                  Expanded(
-                    child: _Footer(
-                      name: chosen == null ? null : fxChoiceName(l10n, chosen),
-                      target: target,
-                      playing: chosen != null && trying == chosen,
-                    ),
-                  ),
-                  _SheetButton(
-                    key: const Key('fx_add_cancel'),
-                    label: l10n.cancel,
-                    onTap: () => unawaited(_cancel()),
-                  ),
-                  _SheetButton(
-                    key: const Key('fx_add_keep'),
-                    label: l10n.fxKeep,
-                    primary: true,
-                    onTap: chosen == null || _keeping
-                        ? null
-                        : () => unawaited(_keep()),
-                  ),
-                ],
+          // The menu fades and grows from its arrow under the ⋯ (160 ms) and
+          // closes in 120 ms; with reduced motion it fades.
+          Positioned(
+            left: 0,
+            top: 0,
+            child: CompositedTransformFollower(
+              link: _menuLink,
+              showWhenUnlinked: false,
+              targetAnchor: Alignment.bottomCenter,
+              offset: const Offset(-_SoundMenu.arrowCenter, 36),
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 160),
+                reverseDuration: const Duration(milliseconds: 120),
+                switchInCurve: Curves.easeOut,
+                switchOutCurve: Curves.easeOut,
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: MediaQuery.disableAnimationsOf(context)
+                      ? child
+                      : ScaleTransition(
+                          scale: Tween<double>(
+                            begin: 0.94,
+                            end: 1,
+                          ).animate(animation),
+                          alignment: const Alignment(-0.36, -1),
+                          child: child,
+                        ),
+                ),
+                child: _menuOpen && menuFor != null
+                    ? _SoundMenu(
+                        key: ValueKey(('fx_sound_menu', menuFor.id)),
+                        onRename: () => unawaited(_rename(menuFor)),
+                        onDelete: () => unawaited(_delete(menuFor)),
+                      )
+                    : const SizedBox.shrink(),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -387,12 +538,16 @@ class _Sound {
     required this.choice,
     required this.name,
     required this.modules,
+    this.id,
   });
 
   final String key;
   final FxLibraryChoice choice;
   final String name;
   final List<TrackEffect> modules;
+
+  /// A saved sound's id, which its ⋯ names.
+  final String? id;
 }
 
 /// Why a sound of [needed] modules cannot be added: the chain has no slot
@@ -418,6 +573,10 @@ class _SoundGrid extends StatelessWidget {
     required this.freeSlots,
     required this.onTap,
     this.empty,
+    this.onMore,
+    this.menuFor,
+    this.menuOpen = false,
+    this.menuLink,
   });
 
   final List<_Sound> sounds;
@@ -427,6 +586,16 @@ class _SoundGrid extends StatelessWidget {
   final int freeSlots;
   final ValueChanged<FxLibraryChoice> onTap;
   final String? empty;
+
+  /// A tap on a saved sound's ⋯, by its id; null for sounds with none.
+  final ValueChanged<String>? onMore;
+
+  /// The saved sound whose menu opened last, and whether it is open.
+  final String? menuFor;
+  final bool menuOpen;
+
+  /// Where that sound's ⋯ is, for its menu.
+  final LayerLink? menuLink;
 
   @override
   Widget build(BuildContext context) {
@@ -440,12 +609,14 @@ class _SoundGrid extends StatelessWidget {
         ),
       );
     }
+    final more = onMore;
     return GridView.builder(
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+      // Saved sounds have a ⋯ and the board's 84 high rows.
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 2,
-        mainAxisExtent: 82,
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 18,
+        mainAxisExtent: more == null ? 82 : 84,
+        mainAxisSpacing: more == null ? 12 : 10,
+        crossAxisSpacing: more == null ? 18 : 16,
       ),
       itemCount: sounds.length,
       itemBuilder: (context, i) {
@@ -469,6 +640,11 @@ class _SoundGrid extends StatelessWidget {
           chosen: sound.choice == chosen,
           playing: sound.choice == trying,
           onTap: () => onTap(sound.choice),
+          onMore: more == null || sound.id == null
+              ? null
+              : () => more(sound.id!),
+          moreOpen: menuOpen && sound.id == menuFor,
+          menuLink: sound.id == menuFor ? menuLink : null,
         );
       },
     );
@@ -485,6 +661,9 @@ class _SoundRow extends StatelessWidget {
     required this.chosen,
     required this.playing,
     required this.onTap,
+    this.onMore,
+    this.moreOpen = false,
+    this.menuLink,
     super.key,
   });
 
@@ -494,6 +673,15 @@ class _SoundRow extends StatelessWidget {
   final bool chosen;
   final bool playing;
   final VoidCallback onTap;
+
+  /// Opens the sound's menu; null for a sound with no ⋯.
+  final VoidCallback? onMore;
+
+  /// Whether its menu is open.
+  final bool moreOpen;
+
+  /// Set on the row whose ⋯ the menu hangs from.
+  final LayerLink? menuLink;
 
   @override
   Widget build(BuildContext context) => StageTap(
@@ -505,7 +693,7 @@ class _SoundRow extends StatelessWidget {
     child: AnimatedContainer(
       duration: const Duration(milliseconds: 120),
       curve: Curves.easeOut,
-      padding: const EdgeInsets.symmetric(horizontal: 22),
+      padding: EdgeInsets.fromLTRB(22, 0, onMore == null ? 22 : 14, 0),
       decoration: BoxDecoration(
         color: chosen ? StagePalette.skyGround : StagePalette.surface,
         borderRadius: BorderRadius.circular(12),
@@ -527,7 +715,7 @@ class _SoundRow extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: off ? StagePalette.faint : StagePalette.ink,
-                    fontSize: 28,
+                    fontSize: onMore == null ? 28 : 26,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
@@ -537,13 +725,22 @@ class _SoundRow extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: off ? StagePalette.faint : StagePalette.dim,
-                    fontSize: 20,
+                    fontSize: onMore == null ? 20 : 19,
                   ),
                 ),
               ],
             ),
           ),
           if (playing) const _PlayingBars(),
+          if (onMore case final more?) ...[
+            const SizedBox(width: 14),
+            _SoundMore(
+              name: name,
+              lit: chosen || moreOpen,
+              onTap: more,
+              link: menuLink,
+            ),
+          ],
         ],
       ),
     ),
@@ -743,11 +940,19 @@ class _SingleChip extends StatelessWidget {
 /// The footer line: what is playing and where, or that nothing is yet.
 /// Always one line high, so the sheet keeps its size.
 class _Footer extends StatelessWidget {
-  const new({required this.name, required this.target, required this.playing});
+  const new({
+    required this.name,
+    required this.target,
+    required this.playing,
+    this.rack,
+  });
 
   final String? name;
   final String target;
   final bool playing;
+
+  /// The rack the effect plays at the end of, or null for the chain.
+  final String? rack;
 
   @override
   Widget build(BuildContext context) {
@@ -756,7 +961,9 @@ class _Footer extends StatelessWidget {
     final sentence = name == null
         ? l10n.fxPickASound
         : playing
-        ? l10n.fxPlayingOn(name, target)
+        ? rack != null
+              ? l10n.fxPlayingAtEndOf(name, rack!)
+              : l10n.fxPlayingOn(name, target)
         : name;
     final at = name == null ? -1 : sentence.indexOf(name);
     return Row(
@@ -848,4 +1055,243 @@ class _SheetButton extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// A saved sound's ⋯: 56 square, sky while the sound is chosen or its menu
+/// is open.
+class _SoundMore extends StatelessWidget {
+  const new({
+    required this.name,
+    required this.lit,
+    required this.onTap,
+    required this.link,
+  });
+
+  final String name;
+  final bool lit;
+  final VoidCallback onTap;
+
+  /// Set when the menu hangs from this ⋯.
+  final LayerLink? link;
+
+  @override
+  Widget build(BuildContext context) {
+    final box = StageTap(
+      key: ValueKey(('fx_sound_more', name)),
+      semanticLabel: context.l10n.fxSoundOptions(name),
+      borderRadius: 12,
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+        width: 56,
+        height: 56,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: lit ? StagePalette.skyBlock : StagePalette.soundMore,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: AppText(
+          '⋯',
+          style: TextStyle(
+            color: lit ? StagePalette.sky : StagePalette.muted,
+            fontSize: 28,
+            fontWeight: FontWeight.w800,
+            height: 1,
+          ),
+        ),
+      ),
+    );
+    final link = this.link;
+    return link == null
+        ? box
+        : CompositedTransformTarget(link: link, child: box);
+  }
+}
+
+/// A saved sound's menu (`FxMySounds`): Rename and Delete, under its ⋯.
+class _SoundMenu extends StatelessWidget {
+  const new({required this.onRename, required this.onDelete, super.key});
+
+  final VoidCallback onRename;
+  final VoidCallback onDelete;
+
+  /// The menu's width.
+  static const double width = 360;
+
+  /// Where the arrow's middle sits from the menu's left.
+  static const double arrowCenter = 116;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Container(
+          key: const Key('fx_sound_menu'),
+          width: width,
+          padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 10),
+          decoration: BoxDecoration(
+            color: StagePalette.popover,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: StagePalette.popoverEdge, width: 2),
+            boxShadow: const [
+              BoxShadow(
+                color: StagePalette.popoverShadow,
+                offset: Offset(0, 30),
+                blurRadius: 70,
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              EditOptionRow(
+                key: const Key('fx_sound_rename'),
+                label: l10n.fxSoundRename,
+                onTap: onRename,
+              ),
+              EditOptionRow(
+                key: const Key('fx_sound_delete'),
+                label: l10n.fxSoundDelete,
+                last: true,
+                onTap: onDelete,
+              ),
+            ],
+          ),
+        ),
+        // The arrow up to the ⋯.
+        Positioned(
+          left: arrowCenter - 15,
+          top: -15,
+          child: Transform.rotate(
+            angle: 0.7853981633974483,
+            child: Container(
+              width: 30,
+              height: 30,
+              decoration: const BoxDecoration(
+                color: StagePalette.popover,
+                border: Border(
+                  left: BorderSide(color: StagePalette.popoverEdge, width: 2),
+                  top: BorderSide(color: StagePalette.popoverEdge, width: 2),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Asks before the saved sound [name] is deleted (`FxMySoundsDelete`).
+/// Answers whether to delete it.
+Future<bool> showFxDeleteSoundAsk(
+  BuildContext context, {
+  required String name,
+}) async {
+  final reduced = MediaQuery.disableAnimationsOf(context);
+  final sure = await showGeneralDialog<bool>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: context.l10n.cancel,
+    barrierColor: StagePalette.askScrim,
+    transitionDuration: const Duration(milliseconds: 160),
+    pageBuilder: (_, _, _) => _DeleteSoundAsk(name: name),
+    transitionBuilder: (context, animation, _, child) {
+      final eased = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOut,
+        reverseCurve: Curves.easeOut.flipped,
+      );
+      return FadeTransition(
+        opacity: eased,
+        child: reduced
+            ? child
+            : ScaleTransition(
+                scale: Tween<double>(begin: 0.94, end: 1).animate(eased),
+                child: child,
+              ),
+      );
+    },
+  );
+  return sure ?? false;
+}
+
+/// The delete question: its title, what deleting does, Cancel and Delete.
+class _DeleteSoundAsk extends StatelessWidget {
+  const new({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Center(
+      child: Material(
+        type: MaterialType.transparency,
+        child: Container(
+          key: const Key('fx_delete_sound'),
+          width: 800,
+          padding: const EdgeInsets.fromLTRB(44, 40, 44, 34),
+          decoration: BoxDecoration(
+            color: StagePalette.ask,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: StagePalette.popoverEdge, width: 2),
+            boxShadow: const [
+              BoxShadow(
+                color: StagePalette.askShadow,
+                offset: Offset(0, 30),
+                blurRadius: 80,
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 22,
+            children: [
+              AppText(
+                l10n.fxDeleteSoundTitle(name),
+                style: const TextStyle(
+                  color: StagePalette.ink,
+                  fontSize: 38,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              AppText(
+                l10n.fxDeleteSoundBody,
+                style: const TextStyle(
+                  color: StagePalette.muted,
+                  fontSize: 26,
+                  height: 1.4,
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 14),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  spacing: 16,
+                  children: [
+                    _SheetButton(
+                      key: const Key('fx_delete_sound_cancel'),
+                      label: l10n.cancel,
+                      onTap: () => Navigator.of(context).pop(false),
+                    ),
+                    _SheetButton(
+                      key: const Key('fx_delete_sound_confirm'),
+                      label: l10n.fxSoundDelete,
+                      primary: true,
+                      onTap: () => Navigator.of(context).pop(true),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

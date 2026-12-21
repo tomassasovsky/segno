@@ -23,6 +23,7 @@ final class StageEditState extends Equatable {
     this.destination,
     this.tab = StageEditTab.effects,
     this.adding = false,
+    this.rack,
   });
 
   /// The chain the panel edits, or null while the panel is closed.
@@ -34,11 +35,14 @@ final class StageEditState extends Equatable {
   /// Whether the add sheet is open over the panel.
   final bool adding;
 
+  /// The rack the add sheet adds into, or null when it adds to the chain.
+  final String? rack;
+
   /// Whether the panel is open.
   bool get open => destination != null;
 
   @override
-  List<Object?> get props => [destination, tab, adding];
+  List<Object?> get props => [destination, tab, adding, rack];
 }
 
 /// Opens and closes the edit panel that slides up over the stage, and says
@@ -62,10 +66,30 @@ class StageEditCubit() extends Cubit<StageEditState> {
   void showTab(StageEditTab tab) =>
       emit(StageEditState(destination: state.destination, tab: tab));
 
-  /// Opens the add sheet over the effects.
-  void startAdding() {
+  /// Opens the add sheet over the effects: into the rack [rack] when one is
+  /// named (`FxAddToRack`), else onto the chain.
+  void startAdding({String? rack}) {
     if (!state.open) return;
-    emit(StageEditState(destination: state.destination, adding: true));
+    emit(
+      StageEditState(destination: state.destination, adding: true, rack: rack),
+    );
+  }
+
+  /// Edits [part] of the recorded track the panel shows (`FxParts`): the
+  /// whole track's chain or one part's.
+  void showPart(FxTrackPart part) {
+    final destination = state.destination;
+    if (destination == null ||
+        destination.kind != FxDestinationKind.recordedTrack ||
+        destination.isAllTracks) {
+      return;
+    }
+    emit(
+      StageEditState(
+        destination: destination.copyWith(part: part),
+        tab: state.tab,
+      ),
+    );
   }
 
   /// Closes the add sheet.

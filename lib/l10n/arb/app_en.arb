@@ -11379,5 +11379,153 @@
                 "type": "String"
             }
         }
+    },
+    "fxEffectsOn": "Effects on",
+    "@fxEffectsOn": {
+        "description": "The label before the parts picker over a track with more than one part (FxParts)."
+    },
+    "fxWholeTrack": "Whole track",
+    "@fxWholeTrack": {
+        "description": "The parts picker choice for the whole track’s own chain."
+    },
+    "fxPartNumber": "Part {number}",
+    "@fxPartNumber": {
+        "description": "The parts picker choice for a part whose input has no name.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "fxPartsNote": "Each part has its own chain",
+    "@fxPartsNote": {
+        "description": "The line after the parts picker."
+    },
+    "fxPartEncoder": "{name} part",
+    "@fxPartEncoder": {
+        "description": "The encoder strip’s first words while a part’s chain is edited: Guitar part · Drive · Gain.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "fxChainSwitch": "Chain on",
+    "@fxChainSwitch": {
+        "description": "Announced label of the chain switch under Chain."
+    },
+    "fxChainOffNote": "Effects off · {name} plays dry",
+    "@fxChainOffNote": {
+        "description": "The amber line beside the dimmed blocks while the whole chain is off (FxChainOff).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "fxPushChainOn": "Push to turn the chain on",
+    "@fxPushChainOn": {
+        "description": "The encoder strip’s hint while the chain is off."
+    },
+    "fxAllTracksCaption": "The tracks together, before Main and Monitor",
+    "@fxAllTracksCaption": {
+        "description": "The All tracks panel’s caption beside its name (FxAllTracks)."
+    },
+    "fxRackOptions": "{name} options",
+    "@fxRackOptions": {
+        "description": "Announced label of the ⋯ on a rack’s name.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "fxRackRename": "Rename",
+    "@fxRackRename": {
+        "description": "The rack options row that renames the rack with the console keyboard."
+    },
+    "fxRackRenameTitle": "Rename rack",
+    "@fxRackRenameTitle": {
+        "description": "The console keyboard’s title when a rack is renamed."
+    },
+    "fxRackNameField": "Rack name",
+    "@fxRackNameField": {
+        "description": "Announced label of the rack name field."
+    },
+    "fxRackAddEffect": "Add an effect to {name}",
+    "@fxRackAddEffect": {
+        "description": "The rack options row that opens the add sheet for the rack.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "fxRackSaveAsSound": "Save {name} as a sound",
+    "@fxRackSaveAsSound": {
+        "description": "The rack options row that saves the rack in My sounds.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "fxPushRackOff": "Push to turn the rack off",
+    "@fxPushRackOff": {
+        "description": "The encoder strip’s hint while a rack that is on is selected."
+    },
+    "fxPushRackOn": "Push to turn the rack on",
+    "@fxPushRackOn": {
+        "description": "The encoder strip’s hint while a rack that is off is selected."
+    },
+    "fxPlayingAtEndOf": "{name} is playing at the end of {rack}",
+    "@fxPlayingAtEndOf": {
+        "description": "The add sheet’s footer while an effect is tried at the end of a rack (FxAddToRack).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "rack": {
+                "type": "String"
+            }
+        }
+    },
+    "fxSoundOptions": "{name} options",
+    "@fxSoundOptions": {
+        "description": "Announced label of the ⋯ on a saved sound.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "fxSoundRename": "Rename",
+    "@fxSoundRename": {
+        "description": "The saved sound menu row that renames it."
+    },
+    "fxSoundDelete": "Delete",
+    "@fxSoundDelete": {
+        "description": "The saved sound menu row that deletes it, and the question’s button."
+    },
+    "fxRenameSoundTitle": "Rename sound",
+    "@fxRenameSoundTitle": {
+        "description": "The console keyboard’s title when a saved sound is renamed."
+    },
+    "fxSoundNameTaken": "Already in My sounds",
+    "@fxSoundNameTaken": {
+        "description": "Said at the name field when a rename takes a name another saved sound has."
+    },
+    "fxDeleteSoundTitle": "Delete {name}?",
+    "@fxDeleteSoundTitle": {
+        "description": "The question before a saved sound is deleted (FxMySoundsDelete).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "fxDeleteSoundBody": "It leaves My sounds. Chains that already use it keep their effects.",
+    "@fxDeleteSoundBody": {
+        "description": "The delete question’s body."
     }
 }

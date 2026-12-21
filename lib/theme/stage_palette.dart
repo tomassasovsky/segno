@@ -146,6 +146,18 @@ abstract final class StagePalette {
   /// A chain block while it is chosen.
   static const Color skyBlock = Color(0xFF13232E);
 
+  /// A saved sound's ⋯ while the sound is not chosen (`FxMySounds`).
+  static const Color soundMore = Color(0xFF17171C);
+
+  /// A question over the add sheet: its card (`FxMySoundsDelete`).
+  static const Color ask = Color(0xFF16161B);
+
+  /// The shade under a question over the add sheet.
+  static const Color askScrim = Color(0x8C050506);
+
+  /// The shadow under a question over the add sheet.
+  static const Color askShadow = Color(0xCC000000);
+
   /// The empty slot a moving block will drop into.
   static const Color skyWash = Color(0x0F38BDF8);
 

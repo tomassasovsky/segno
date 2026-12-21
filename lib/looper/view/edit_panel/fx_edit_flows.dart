@@ -19,6 +19,7 @@ import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_labels.dart';
 import 'package:segno/looper/model/fx_library_choice.dart';
+import 'package:segno/looper/model/fx_names.dart';
 import 'package:segno/looper/view/fx/fx_options_sheet.dart';
 import 'package:segno/notices/notices.dart';
 
@@ -216,6 +217,55 @@ String watchFxDestinationName(BuildContext context, FxDestination destination) {
       ),
     ),
   };
+}
+
+/// What the panel calls [destination] in its title and its lines: a named
+/// track with its number (`2 BOOM`), anything else by its own name.
+String watchFxPanelName(BuildContext context, FxDestination destination) {
+  final name = watchFxDestinationName(context, destination);
+  if (destination.kind != FxDestinationKind.recordedTrack ||
+      destination.isAllTracks) {
+    return name;
+  }
+  final channel = destination.index;
+  return name == context.l10n.trackName(const [], channel)
+      ? name
+      : '${channel + 1} $name';
+}
+
+/// The selected part's name when [destination] is one part of a track
+/// (`FxParts`), else null. Watched.
+String? watchFxPartName(BuildContext context, FxDestination destination) {
+  final lane = switch (destination.part) {
+    FxRecordedPart(:final lane)
+        when destination.kind == FxDestinationKind.recordedTrack &&
+            !destination.isAllTracks =>
+      lane,
+    _ => null,
+  };
+  final input = context.select<LooperBloc, int?>(
+    (b) => lane == null
+        ? null
+        : b.state.tracks
+              .elementAtOrNull(destination.index)
+              ?.lanes
+              .elementAtOrNull(lane)
+              ?.inputChannel,
+  );
+  final names = context.select<InputsCubit, Map<int, String>>(
+    (c) => c.state.names,
+  );
+  final sources = context.select<LooperBloc, List<LiveSource>>(
+    (b) => b.state.liveSources,
+  );
+  if (lane == null || input == null) return null;
+  return fxPartName(
+    context.l10n,
+    lane: lane,
+    input: input,
+    names: names,
+    sources: sources,
+  );
 }
 
 /// Whether a sound tried at [address] can be heard: an input always, a

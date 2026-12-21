@@ -38,3 +38,36 @@ List<TrackEffect> readFxChain(BuildContext context, FxAddress address) =>
     address.stage == FxStage.input
     ? context.read<MonitorCubit>().state.forInput(address.index).effects
     : fxChainAt(context.read<LooperBloc>().state, address);
+
+/// Whether the whole chain at [address] in [state] is on, for every stage but
+/// a live input's, whose switch the monitor cubit owns. A chain that is not
+/// there reads as on.
+bool fxChainOnAt(LooperState state, FxAddress address) =>
+    switch (address.stage) {
+      FxStage.input => true,
+      FxStage.loop =>
+        state.tracks
+                .elementAtOrNull(address.index)
+                ?.lanes
+                .elementAtOrNull(address.lane ?? 0)
+                ?.chainEnabled ??
+            true,
+      FxStage.track =>
+        state.tracks.elementAtOrNull(address.index)?.chainEnabled ?? true,
+      FxStage.allTracks => state.allTracksChain.chainEnabled,
+      FxStage.output => state.outputChainEnabled(address.index),
+    };
+
+/// Whether the whole chain at [address] is on, watched.
+bool watchFxChainOn(BuildContext context, FxAddress address) =>
+    address.stage == FxStage.input
+    ? context.select<MonitorCubit, bool>(
+        (m) => m.state.forInput(address.index).chainEnabled,
+      )
+    : context.select<LooperBloc, bool>((b) => fxChainOnAt(b.state, address));
+
+/// Whether the whole chain at [address] is on, read once, for a handler.
+bool readFxChainOn(BuildContext context, FxAddress address) =>
+    address.stage == FxStage.input
+    ? context.read<MonitorCubit>().state.forInput(address.index).chainEnabled
+    : fxChainOnAt(context.read<LooperBloc>().state, address);

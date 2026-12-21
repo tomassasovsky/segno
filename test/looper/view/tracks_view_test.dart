@@ -949,6 +949,281 @@ void main() {
     });
   });
 
+  // SEG-233 round 3: the old FX features, drawn simply (FxParts,
+  // FxChainOff, FxAllTracks, FxRackOptions, FxAddToRack, FxMySounds).
+  group('the chain editor keeps the old FX features', () {
+    const rack = FxRack(id: 'r1', name: 'Lead Crunch');
+    final chain = <TrackEffect>[
+      BuiltInEffect(type: TrackEffectType.drive, slotId: 'm0', rack: rack),
+      BuiltInEffect(type: TrackEffectType.delay, slotId: 'm1', rack: rack),
+      BuiltInEffect(type: TrackEffectType.reverb, slotId: 'd1'),
+    ];
+
+    LooperState rig({
+      bool chainOn = true,
+      List<Lane> lanes = const [Lane(inputChannel: 0)],
+    }) => LooperState(
+      tracks: [
+        const Track(state: TrackState.playing, lengthFrames: 1000),
+        Track(
+          channel: 1,
+          state: TrackState.playing,
+          lengthFrames: 1000,
+          lanes: lanes,
+          effects: chain,
+          chainEnabled: chainOn,
+        ),
+      ],
+    );
+
+    Future<StageEditCubit> openOn(
+      WidgetTester tester,
+      LooperState state, {
+      FxDestination destination = const FxDestination.recordedTrack(1),
+    }) async {
+      registerFallbackValue(const FxAddress(stage: FxStage.track));
+      registerFallbackValue(<FxAddress, List<TrackEffect>>{});
+      registerFallbackValue(<FxAddress, bool>{});
+      when(() => repository.trackEffects(any())).thenReturn(chain);
+      when(() => repository.laneCount(1))
+          .thenReturn(state.tracks[1].lanes.length);
+      when(() => repository.trackChainEnabled(any()))
+          .thenReturn(state.tracks[1].chainEnabled);
+      when(() => repository.allTrackChains()).thenReturn({
+        1: FxChainEnvelope(
+          chainEnabled: state.tracks[1].chainEnabled,
+          entries: chain,
+        ),
+      });
+      when(() => repository.fxChainHeld(any())).thenReturn(false);
+      when(() => repository.fxRoomNs).thenReturn(1 << 40);
+      when(
+        () => repository.fxGrowthNs(
+          any(),
+          chainSwitches: any(named: 'chainSwitches'),
+        ),
+      ).thenReturn(0);
+      // Refused writes: the test reads what was asked, not the save after.
+      when(
+        () => repository.setTrackChainEnabled(
+          channel: any(named: 'channel'),
+          enabled: any(named: 'enabled'),
+        ),
+      ).thenReturn(EngineResult.unsupported);
+      when(
+        () => repository.setRackEnabled(
+          address: any(named: 'address'),
+          rackId: any(named: 'rackId'),
+          enabled: any(named: 'enabled'),
+        ),
+      ).thenReturn(EngineResult.unsupported);
+      seed(state);
+      await pump(tester);
+      final edits =
+          tester.element(find.byType(TracksView)).read<StageEditCubit>()
+            ..open(destination);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      return edits;
+    }
+
+    Future<void> settle(WidgetTester tester) async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
+    testWidgets('a track with parts picks whose effects it edits; a track '
+        'with one part has no picker (FxParts)', (tester) async {
+      final edits = await openOn(
+        tester,
+        rig(lanes: const [Lane(inputChannel: 0), Lane(inputChannel: 1)]),
+      );
+      expect(find.text('Effects on'), findsOneWidget);
+      expect(find.text('Whole track'), findsOneWidget);
+      expect(find.text('Part 2'), findsOneWidget);
+      await tester.tap(find.byKey(ValueKey(('fx_part', FxTrackPart.part(1)))));
+      await settle(tester);
+      expect(edits.state.destination?.part, FxTrackPart.part(1));
+      edits.dismiss();
+      await settle(tester);
+    });
+
+    testWidgets('one part, no picker', (tester) async {
+      final edits = await openOn(tester, rig());
+      expect(find.text('Effects on'), findsNothing);
+      edits.dismiss();
+      await settle(tester);
+    });
+
+    testWidgets('the switch turns the chain off (FxChainOff)', (tester) async {
+      final edits = await openOn(tester, rig());
+      expect(find.byKey(const Key('fx_chain_off_note')), findsNothing);
+      await tester.tap(find.byKey(const Key('fx_chain_switch')));
+      await tester.pump();
+      verify(() => repository.setTrackChainEnabled(channel: 1, enabled: false))
+          .called(1);
+      // The refused write's notice runs out.
+      await tester.pump(const Duration(seconds: 7));
+      edits.dismiss();
+      await settle(tester);
+    });
+
+    testWidgets('an off chain dims its blocks, says it plays dry, and the '
+        'encoder push turns it on (FxChainOff)', (tester) async {
+      final edits = await openOn(tester, rig(chainOn: false));
+      expect(find.byKey(const Key('fx_chain_off_note')), findsOneWidget);
+      expect(find.textContaining('plays dry'), findsOneWidget);
+      expect(find.byKey(const Key('fx_chain_add')), findsNothing);
+      expect(
+        tester
+            .widget<AnimatedOpacity>(find.byKey(const Key('fx_chain_blocks')))
+            .opacity,
+        0.4,
+      );
+      Actions.invoke(
+        FocusManager.instance.primaryFocus!.context!,
+        const StageEncoderPressIntent(),
+      );
+      await tester.pump();
+      verify(() => repository.setTrackChainEnabled(channel: 1, enabled: true))
+          .called(1);
+      await tester.pump(const Duration(seconds: 7));
+      edits.dismiss();
+      await settle(tester);
+    });
+
+    testWidgets('All tracks has its own title (FxAllTracks)', (tester) async {
+      final edits = await openOn(
+        tester,
+        rig(),
+        destination: const FxDestination.allTracks(),
+      );
+      expect(find.text('All tracks'), findsWidgets);
+      expect(
+        find.text('The tracks together, before Main and Monitor'),
+        findsOneWidget,
+      );
+      expect(find.text('Effects on'), findsNothing);
+      edits.dismiss();
+      await settle(tester);
+    });
+
+    Future<void> openRackMenu(WidgetTester tester) async {
+      await tester.tap(find.byKey(const ValueKey(('fx_rack_head', 'r1'))));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('fx_rack_more')));
+      await settle(tester);
+      expect(find.byKey(const Key('fx_rack_options')), findsOneWidget);
+    }
+
+    testWidgets("a rack's menu switches it, and names its rows "
+        '(FxRackOptions)', (tester) async {
+      final edits = await openOn(tester, rig());
+      await openRackMenu(tester);
+      expect(find.text('Rename'), findsOneWidget);
+      expect(find.text('Add an effect to Lead Crunch'), findsOneWidget);
+      expect(find.text('Save Lead Crunch as a sound'), findsOneWidget);
+      expect(find.text('Remove Lead Crunch'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('fx_rack_option_on')));
+      await tester.pump();
+      verify(
+        () => repository.setRackEnabled(
+          address: any(named: 'address'),
+          rackId: 'r1',
+          enabled: false,
+        ),
+      ).called(1);
+      await tester.tap(find.byKey(const Key('fx_rack_option_rename')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('console_rename_sheet')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('console_rename_cancel')));
+      await tester.pumpAndSettle();
+      edits.dismiss();
+      await settle(tester);
+    });
+
+    testWidgets('Add an effect opens the sheet on the rack, with Single '
+        'effects only (FxAddToRack)', (tester) async {
+      final edits = await openOn(tester, rig());
+      await openRackMenu(tester);
+      await tester.tap(find.byKey(const Key('fx_rack_option_add')));
+      await settle(tester);
+      expect(edits.state.adding, isTrue);
+      expect(edits.state.rack, 'r1');
+      expect(find.text('Add to Lead Crunch'), findsOneWidget);
+      expect(find.byKey(const Key('fx_add_singles')), findsOneWidget);
+      expect(find.byKey(const Key('fx_add_saved')), findsNothing);
+      await tester.tap(find.byKey(const Key('fx_add_cancel')));
+      await settle(tester);
+      edits.dismiss();
+      await settle(tester);
+    });
+
+    Future<FxPresetsCubit> withSounds(WidgetTester tester) async {
+      final presets = tester
+          .element(find.byType(TracksView))
+          .read<FxPresetsCubit>();
+      await presets.save(name: 'Warm', entries: [chain[2]]);
+      await presets.save(name: 'Warmx', entries: [chain[2]]);
+      return presets;
+    }
+
+    Future<void> openSoundMenu(WidgetTester tester, String name) async {
+      await tester.tap(find.byKey(const Key('fx_chain_add')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('fx_add_saved')));
+      await settle(tester);
+      await tester.tap(find.byKey(ValueKey(('fx_sound_more', name))));
+      await settle(tester);
+      expect(find.byKey(const Key('fx_sound_menu')), findsOneWidget);
+    }
+
+    testWidgets('a rename to a name My sounds has says so and keeps the old '
+        'name (FxMySounds)', (tester) async {
+      final edits = await openOn(tester, rig());
+      final presets = await withSounds(tester);
+      await openSoundMenu(tester, 'Warm');
+      await tester.tap(find.byKey(const Key('fx_sound_rename')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('x').first);
+      await tester.pump();
+      await tester.tap(find.text('Save').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Already in My sounds'), findsOneWidget);
+      expect(presets.state.map((p) => p.name), ['Warm', 'Warmx']);
+      await tester.tap(find.byKey(const Key('console_rename_cancel')));
+      await tester.pumpAndSettle();
+      edits
+        ..stopAdding()
+        ..dismiss();
+      await settle(tester);
+    });
+
+    testWidgets('Delete asks first, then the sound leaves My sounds '
+        '(FxMySoundsDelete)', (tester) async {
+      final edits = await openOn(tester, rig());
+      final presets = await withSounds(tester);
+      await openSoundMenu(tester, 'Warm');
+      await tester.tap(find.byKey(const Key('fx_sound_delete')));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete Warm?'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('fx_delete_sound_cancel')));
+      await tester.pumpAndSettle();
+      expect(presets.state, hasLength(2));
+      await tester.tap(find.byKey(const ValueKey(('fx_sound_more', 'Warm'))));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('fx_sound_delete')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('fx_delete_sound_confirm')));
+      await tester.pumpAndSettle();
+      expect(presets.state.map((p) => p.name), ['Warmx']);
+      edits
+        ..stopAdding()
+        ..dismiss();
+      await settle(tester);
+    });
+  });
+
   group('the touch lock (SEG-228)', () {
     Finder key(String name) => find.byKey(Key(name));
 
