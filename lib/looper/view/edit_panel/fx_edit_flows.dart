@@ -14,6 +14,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_labels.dart';
@@ -130,6 +131,9 @@ Future<bool> keepFxChoice(
   final address = destination.address;
   if (address == null) return false;
   final fx = context.read<FxCubit>();
+  final looper = context.read<LooperBloc>();
+  final edits = context.read<StageEditCubit>();
+  final generation = looper.state.mixGeneration;
   final sameRack = choice is FxRackChoice
       ? fxRackFromPreset(entries, choice.preset.id)
       : null;
@@ -152,7 +156,12 @@ Future<bool> keepFxChoice(
         body: l10n.fxReAddRackBody(count),
         confirmLabel: l10n.fxReAddRack,
       );
-      if (!confirmed || !context.mounted) {
+      // The answer counts only for the chain it was asked about: a session
+      // loaded or another chain opened meanwhile makes it moot.
+      if (!confirmed ||
+          !context.mounted ||
+          !looper.hasMixGeneration(generation) ||
+          edits.state.destination != destination) {
         unawaited(fx.stopTrial());
         return false;
       }

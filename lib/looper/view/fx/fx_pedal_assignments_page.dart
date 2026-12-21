@@ -40,6 +40,10 @@ class _FxPedalAssignmentsPageState extends State<FxPedalAssignmentsPage>
   /// closing motion.
   PedalButton? _picking;
 
+  /// The bank the open sheet edits, pinned when it opened: a Bank stomp
+  /// meanwhile must not move the edit to the other bank's switch.
+  int _pickingBank = 0;
+
   late final AnimationController _motion = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 160),
@@ -53,7 +57,10 @@ class _FxPedalAssignmentsPageState extends State<FxPedalAssignmentsPage>
   );
 
   void _open(PedalButton button) {
-    setState(() => _picking = button);
+    setState(() {
+      _picking = button;
+      _pickingBank = context.read<ControlCubit>().state.activeBank;
+    });
     _motion.forward();
   }
 
@@ -132,7 +139,7 @@ class _FxPedalAssignmentsPageState extends State<FxPedalAssignmentsPage>
                 _TargetSheetLayer(
                   key: const Key('pedal_assign_slot'),
                   button: picking,
-                  bank: bank,
+                  bank: _pickingBank,
                   motion: _eased,
                   reduced: MediaQuery.disableAnimationsOf(context),
                   onClose: _close,

@@ -837,6 +837,17 @@ void main() {
       expect(find.byKey(const Key('edit_panel')), findsNothing);
     });
 
+    testWidgets('opened again while it closes, it comes back', (tester) async {
+      final edits = await open(tester);
+      edits.dismiss();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      edits.open(track);
+      await settle(tester);
+      expect(edits.state.open, isTrue);
+      expect(find.byKey(const Key('edit_panel')), findsOneWidget);
+    });
+
     testWidgets('a tap on the loops above it closes it', (tester) async {
       final edits = await open(tester);
       await tester.tap(find.byKey(const Key('edit_panel_outside')));

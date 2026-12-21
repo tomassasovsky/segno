@@ -127,8 +127,12 @@ class _EditPanelMotionState extends State<_EditPanelMotion>
 
   Timer? _idle;
 
-  /// Whether the add sheet is still on screen, closing or open.
-  bool _sheetUp = false;
+  /// Whether the add sheet is still on screen, closing or open. The panel
+  /// can open with it up (`openFx(add: true)` from Sound's `+`).
+  late bool _sheetUp = _edits.state.adding;
+
+  /// Fingers on the panel: a held block or tile is not idle.
+  int _pointers = 0;
 
   /// How long the panel stays open with nothing touched.
   static const Duration idleClose = Duration(seconds: 8);
@@ -147,6 +151,11 @@ class _EditPanelMotionState extends State<_EditPanelMotion>
   void didUpdateWidget(_EditPanelMotion oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.open && !widget.open) unawaited(_leave());
+    // Opened again while it was closing: it comes back.
+    if (!oldWidget.open && widget.open) {
+      _motion.forward();
+      _touched();
+    }
   }
 
   @override
@@ -161,7 +170,7 @@ class _EditPanelMotionState extends State<_EditPanelMotion>
   Future<void> _leave() async {
     _idle?.cancel();
     await _motion.reverse();
-    if (mounted) widget.onGone();
+    if (mounted && !widget.open) widget.onGone();
   }
 
   void _close() {
@@ -172,8 +181,13 @@ class _EditPanelMotionState extends State<_EditPanelMotion>
   /// chosen is not idle.
   void _touched() {
     _idle?.cancel();
-    if (_edits.state.adding) return;
+    if (_edits.state.adding || _pointers > 0) return;
     _idle = Timer(idleClose, _close);
+  }
+
+  void _lifted() {
+    if (_pointers > 0) _pointers--;
+    _touched();
   }
 
   @override
@@ -214,7 +228,12 @@ class _EditPanelMotionState extends State<_EditPanelMotion>
           },
           child: Listener(
             behavior: HitTestBehavior.translucent,
-            onPointerDown: (_) => _touched(),
+            onPointerDown: (_) {
+              _pointers++;
+              _touched();
+            },
+            onPointerUp: (_) => _lifted(),
+            onPointerCancel: (_) => _lifted(),
             child: FocusScope(
               node: _scope,
               onKeyEvent: (_, _) {

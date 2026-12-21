@@ -315,6 +315,7 @@ class _SoundTable extends StatelessWidget {
                     row: row,
                     sources: facts.sources,
                     trackCount: facts.trackCount,
+                    bank: bank,
                     buses: buses,
                     outputChannels: facts.outputChannels,
                   ),
@@ -342,6 +343,7 @@ class _SoundTable extends StatelessWidget {
                       ),
                       sources: facts.sources,
                       trackCount: facts.trackCount,
+                      bank: bank,
                       buses: buses,
                       outputChannels: facts.outputChannels,
                     ),
@@ -703,23 +705,26 @@ class _TrackChips extends StatelessWidget {
     required this.input,
     required this.tracks,
     required this.trackCount,
+    required this.bank,
     required this.locked,
   });
 
   final int input;
   final List<int> tracks;
   final int trackCount;
+  final int bank;
   final bool locked;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    // The first bank's four, as the board draws them.
-    final shown = math.min(trackCount, ControlState.tracksPerBank);
+    // The four tracks of the bank the table lists, as the board draws them.
+    final first = bank * ControlState.tracksPerBank;
+    final end = math.min(trackCount, first + ControlState.tracksPerBank);
     return Row(
       spacing: 8,
       children: [
-        for (var channel = 0; channel < shown; channel++)
+        for (var channel = first; channel < end; channel++)
           _TrackChip(
             number: channel + 1,
             on: tracks.contains(channel),
@@ -870,6 +875,7 @@ class _InputSoundRow extends StatelessWidget {
     required this.row,
     required this.sources,
     required this.trackCount,
+    required this.bank,
     required this.buses,
     required this.outputChannels,
     super.key,
@@ -878,6 +884,9 @@ class _InputSoundRow extends StatelessWidget {
   final _InputRow row;
   final List<LiveSource> sources;
   final int trackCount;
+
+  /// The bank the table lists; its four tracks get chips.
+  final int bank;
   final int buses;
   final int outputChannels;
 
@@ -940,6 +949,7 @@ class _InputSoundRow extends StatelessWidget {
               input: input,
               tracks: row.tracks,
               trackCount: trackCount,
+              bank: bank,
               locked: row.locked,
             ),
           ),

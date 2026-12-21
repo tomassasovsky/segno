@@ -4797,8 +4797,9 @@ class ControlCubit({
   /// Only in FX mode, because that is the only mode a binding overrides — the
   /// other modes are transport surfaces a remap must never shadow, and their
   /// LEDs mean something else entirely. Every bindable switch is read, not
-  /// only the track switches: Rec/Play, Stop, Undo and Clear can carry a
-  /// binding too, and the FX face draws them active with it (#1229).
+  /// only the track switches: Clear can carry a binding too, and the FX face
+  /// draws it active with it (#1229). Rec/Play, Stop and Undo keep their jobs
+  /// and never hold one (`PedalBindingKey.keepsItsJob`).
   ///
   /// `stale` is a binding that no longer resolves (R25): it writes nothing
   /// and lights nothing, and stays in the map so neither the LED nor the face
