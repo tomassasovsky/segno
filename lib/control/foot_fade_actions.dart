@@ -54,7 +54,7 @@ class FootFadeActions {
         .where((track) => track.channel == channel)
         .firstOrNull;
     if (durations == null || track == null || !track.hasContent) {
-      return Future.value(EngineResult.invalid);
+      return Future.syncValue(EngineResult.invalid);
     }
     return repository.toggleFade(
       channel: channel,
