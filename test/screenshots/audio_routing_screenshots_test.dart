@@ -14,6 +14,7 @@ import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
 import 'package:segno/audio_setup/cubit/outputs_cubit.dart';
 import 'package:segno/audio_setup/view/input_setup_page.dart';
+import 'package:segno/audio_setup/view/output_setup_page.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
@@ -621,10 +622,21 @@ void main() {
   }, skip: !rendersScreenshots);
 
   testWidgets('Output setup', (tester) async {
-    await pump(tester, tab: AudioRoutingTab.outputSetup);
+    await pump(
+      tester,
+      state: LooperState(
+        tracks: _rig.tracks,
+        status: _rig.status,
+        outputBusCount: 2,
+        outputSetup: const OutputSetup(
+          buses: {1: OutputBus(mono: true, level: 0.8)},
+        ),
+      ),
+      page: const OutputSetupPage(),
+    );
     await expectLater(
-      find.byType(AudioRoutingPage),
-      matchesGoldenFile('goldens/audio_routing_output_setup.png'),
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/output_setup.png'),
     );
   }, skip: !rendersScreenshots);
 
@@ -639,7 +651,7 @@ void main() {
   }, skip: !rendersScreenshots);
 
   testWidgets('Output names', (tester) async {
-    await pump(tester, tab: AudioRoutingTab.outputSetup);
+    await pump(tester, tab: AudioRoutingTab.outputs);
     await tester.tap(find.byKey(const Key('routing_names_action')));
     await tester.pumpAndSettle();
     await expectLater(

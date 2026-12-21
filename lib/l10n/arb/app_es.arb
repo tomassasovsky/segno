@@ -2243,13 +2243,9 @@
     "routingOutputStereo": "Estéreo",
     "routingOutputMono": "Mono",
     "routingOutputMonoNote": "La misma mezcla en ambas salidas.",
-    "routingOutputMute": "Silenciar salida",
-    "routingOutputMuted": "Silenciada",
     "routingOutputLevel": "Nivel",
-    "routingOutputLevelPercent": "{percent}%",
     "routingOutputDbfs": "{db} dBFS",
     "routingOutputSilent": "−∞",
-    "routingOutputAppliesNote": "Se aplica a todo lo enviado aquí.",
     "routingInputNames": "Nombres de entrada",
     "routingOutputNames": "Nombres de salida",
     "routingRename": "Renombrar",
@@ -3310,5 +3306,7 @@
     "setupInputName": "Nombre",
     "setupPhantomBodyOne": "Los 48 V llegarán a la entrada {input}. Úsalos solo con un micrófono de condensador que los necesite.",
     "setupPhantomBodyRange": "Los 48 V llegarán a las entradas {first}–{last}. Úsalos solo con micrófonos de condensador que los necesiten.",
-    "setupPhantomNote": "Conecta o desconecta micrófonos solo mientras estén apagados."
+    "setupPhantomNote": "Conecta o desconecta micrófonos solo mientras estén apagados.",
+    "setupOutputsStereoNote": "Izquierda y derecha quedan separadas.",
+    "setupOutputsMute": "Silenciar"
 }

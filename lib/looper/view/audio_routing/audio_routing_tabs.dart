@@ -5,9 +5,9 @@ import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/theme/theme.dart';
 
-/// The pen's `Routing task` nav: four pills in a 93 high row across the
+/// The pen's `Routing task` nav: pills in a 93 high row across the
 /// content width with a rule under them. Each pill carries its own pen
-/// width, so the row reads as the four task names rather than as four equal
+/// width, so the row reads as the task names rather than as equal
 /// columns.
 class AudioRoutingTabBar extends StatelessWidget {
   /// Creates an [AudioRoutingTabBar].
@@ -22,20 +22,17 @@ class AudioRoutingTabBar extends StatelessWidget {
   static const Map<AudioRoutingTab, double> _widths = {
     AudioRoutingTab.record: 253,
     AudioRoutingTab.outputs: 223,
-    AudioRoutingTab.outputSetup: 207,
   };
 
   /// The pen's left edge for each pill.
   static const Map<AudioRoutingTab, double> _lefts = {
     AudioRoutingTab.record: 0,
     AudioRoutingTab.outputs: 267,
-    AudioRoutingTab.outputSetup: 504,
   };
 
   String _label(AppLocalizations l10n, AudioRoutingTab tab) => switch (tab) {
     AudioRoutingTab.record => l10n.routingTabRecordingInputs,
     AudioRoutingTab.outputs => l10n.routingTabOutputRouting,
-    AudioRoutingTab.outputSetup => l10n.routingTabOutputSetup,
   };
 
   @override

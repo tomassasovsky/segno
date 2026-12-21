@@ -547,171 +547,6 @@ void main() {
     expect(find.text(l10n.routingHearAutoOff), findsNothing);
   });
 
-  testWidgets('Output setup opens on the master destination and edits one '
-      'card per stereo pair', (tester) async {
-    await pump(tester);
-    await openOutputSetup(tester);
-    final l10n = l10nOf(tester);
-
-    expect(find.byKey(const Key('output_card_0')), findsOneWidget);
-    expect(find.byKey(const Key('output_card_1')), findsOneWidget);
-    expect(find.byKey(const Key('output_card_2')), findsNothing);
-    expect(find.text(l10n.routingOutputAppliesNote), findsOneWidget);
-    expect(find.text(l10n.routingOutputLevel), findsOneWidget);
-    expect(find.text(l10n.routingBalance), findsOneWidget);
-
-    // The master is the destination a player meets first.
-    await tester.tap(find.byKey(const Key('output_format_mono')));
-    await tester.pump();
-    verify(
-      () =>
-          bloc.add(const LooperOutputMonoChanged(kMasterOutputBus, mono: true)),
-    ).called(1);
-  });
-
-  testWidgets("every fact is the chosen destination's own", (tester) async {
-    await pump(tester);
-    await openOutputSetup(tester);
-
-    await tester.tap(find.byKey(const Key('output_card_1')));
-    await tester.pump();
-    await tester.tap(find.byKey(const Key('output_format_mono')));
-    await tester.tap(find.byKey(const Key('output_mute')));
-    await tester.pump();
-
-    verify(() => bloc.add(const LooperOutputMonoChanged(1, mono: true)))
-        .called(1);
-    verify(() => bloc.add(const LooperOutputMuteChanged(1, muted: true)))
-        .called(1);
-  });
-
-  testWidgets('Mono says what it does, and Stereo says nothing', (
-    tester,
-  ) async {
-    await pump(tester);
-    await openOutputSetup(tester);
-    final l10n = l10nOf(tester);
-    expect(find.text(l10n.routingOutputMonoNote), findsNothing);
-
-    await push(tester, _rig.copyWithOutput(const OutputBus(mono: true)));
-    expect(find.text(l10n.routingOutputMonoNote), findsOneWidget);
-  });
-
-  testWidgets('the mute reads out its own state and switches back', (
-    tester,
-  ) async {
-    await pump(
-      tester,
-      state: _rig.copyWithOutput(const OutputBus(muted: true)),
-    );
-    await openOutputSetup(tester);
-    final l10n = l10nOf(tester);
-
-    expect(find.text(l10n.routingOutputMuted), findsOneWidget);
-    expect(find.text(l10n.routingOutputMute), findsNothing);
-    await tester.tap(find.byKey(const Key('output_mute')));
-    await tester.pump();
-    verify(
-      () => bloc.add(
-        const LooperOutputMuteChanged(kMasterOutputBus, muted: false),
-      ),
-    ).called(1);
-  });
-
-  testWidgets('the level and balance sliders commit once each', (tester) async {
-    await pump(tester);
-    await openOutputSetup(tester);
-
-    final level = find.byKey(const Key('output_level_slider'));
-    // The middle of the slider, whatever the column's width.
-    await tester.tapAt(
-      tester.getTopLeft(level) + Offset(tester.getSize(level).width / 2, 20),
-    );
-    await tester.pump(const Duration(milliseconds: 400));
-    final levels = verify(
-      () => bloc.add(captureAny(that: isA<LooperOutputLevelChanged>())),
-    ).captured.cast<LooperOutputLevelChanged>();
-    expect(levels, hasLength(1));
-    expect(levels.single.level, closeTo(0.5, 0.02));
-
-    final balance = find.byKey(const Key('output_balance_slider'));
-    await tester.tapAt(tester.getTopLeft(balance) + const Offset(100, 20));
-    await tester.pump(const Duration(milliseconds: 400));
-    final balances = verify(
-      () => bloc.add(captureAny(that: isA<LooperOutputBalanceChanged>())),
-    ).captured.cast<LooperOutputBalanceChanged>();
-    expect(balances, hasLength(1));
-    // The slider's full width is left to right, so a tap near its left end is
-    // a balance to the left rather than a level near zero.
-    expect(balances.single.balance, lessThan(0));
-    expect(balances.single.balance, greaterThanOrEqualTo(-1));
-  });
-
-  testWidgets('Mono keeps Balance but disables its slider', (tester) async {
-    await pump(
-      tester,
-      state: _rig.copyWithOutput(const OutputBus(mono: true, balance: .3)),
-    );
-    await openOutputSetup(tester);
-    final slider = tester.widget<LoopSlider>(
-      find.byKey(const Key('output_balance_slider')),
-    );
-    expect(slider.enabled, isFalse);
-    await tester.tap(find.byKey(const Key('output_balance_slider')));
-    await tester.pump();
-    verifyNever(() => bloc.add(any(that: isA<LooperOutputBalanceChanged>())));
-  });
-
-  testWidgets('a foreign output edit cancels an in-progress level draft', (
-    tester,
-  ) async {
-    await pump(tester);
-    await openOutputSetup(tester);
-    final slider = find.byKey(const Key('output_level_slider'));
-    final start = tester.getTopLeft(slider) + const Offset(700, 20);
-    final gesture = await tester.startGesture(start);
-    await gesture.moveTo(tester.getTopLeft(slider) + const Offset(300, 20));
-    await tester.pump();
-    await push(tester, _rig.copyWithOutput(const OutputBus(level: .7)));
-    await gesture.up();
-    await tester.pump();
-    verifyNever(() => bloc.add(any(that: isA<LooperOutputLevelChanged>())));
-    await tester.pump(const Duration(milliseconds: 400));
-  });
-
-  testWidgets("the meters read the destination's own jacks", (tester) async {
-    // Outputs 1-4 at four different peaks: the master hears the first pair
-    // and the second destination the second.
-    when(() => repository.meters)
-        .thenReturn(const MeterLevels(outputPeaks: [1, 0.5, 0.25, 0.125]));
-    await pump(tester, state: _rig.copyWithOutput(const OutputBus()));
-    await openOutputSetup(tester);
-    final l10n = l10nOf(tester);
-
-    expect(find.text(l10n.routingOutputDbfs('0.0')), findsOneWidget);
-    expect(find.text(l10n.routingOutputDbfs('-6.0')), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('output_card_1')));
-    await tester.pump();
-    expect(find.text(l10n.routingOutputDbfs('-12.0')), findsOneWidget);
-    expect(find.text(l10n.routingOutputDbfs('-18.1')), findsOneWidget);
-  });
-
-  testWidgets('a muted destination meters silence, whatever the engine last '
-      'reported', (tester) async {
-    when(() => repository.meters)
-        .thenReturn(const MeterLevels(outputPeaks: [1, 1, 0, 0]));
-    await pump(
-      tester,
-      state: _rig.copyWithOutput(const OutputBus(muted: true)),
-    );
-    await openOutputSetup(tester);
-    final l10n = l10nOf(tester);
-
-    expect(find.text(l10n.routingOutputSilent), findsNWidgets(2));
-    expect(find.text(l10n.routingOutputDbfs('0.0')), findsNothing);
-  });
-
   testWidgets('the header action names the side of the rig the task is on', (
     tester,
   ) async {
@@ -856,24 +691,6 @@ void main() {
     );
   });
 
-  testWidgets('a narrower device does not leave Output setup editing a '
-      'destination it no longer has', (tester) async {
-    await pump(tester);
-    await openOutputSetup(tester);
-    await tester.tap(find.byKey(const Key('output_card_1')));
-    await tester.pump();
-
-    await push(tester, _rig.copyWithChannels(inputs: 2, outputs: 2));
-    expect(find.byKey(const Key('output_card_1')), findsNothing);
-    await tester.tap(find.byKey(const Key('output_mute')));
-    await tester.pump();
-    verify(
-      () => bloc.add(
-        const LooperOutputMuteChanged(kMasterOutputBus, muted: true),
-      ),
-    ).called(1);
-  });
-
   testWidgets('a jack this track records that the rig has not got keeps its '
       'own card', (tester) async {
     // Reopen an eight-in session on a four-in rig: without a card, the lane
@@ -969,9 +786,6 @@ void main() {
 
     await openOutputs(tester);
     expect(find.text(l10n.routingNoDestinationsYet), findsOneWidget);
-    await openOutputSetup(tester);
-    expect(find.text(l10n.routingNoDestinationsYet), findsOneWidget);
-    expect(find.byKey(const Key('output_mute')), findsNothing);
 
     await tester.tap(find.byKey(const Key('routing_names_action')));
     await tester.pump();
@@ -997,8 +811,6 @@ void main() {
     await openOutputs(tester);
     expect(find.text(l10n.routingNoDestinationsYet), findsOneWidget);
     expect(find.byKey(const Key('routing_destination_0')), findsNothing);
-    await openOutputSetup(tester);
-    expect(find.byKey(const Key('output_card_0')), findsNothing);
   });
 
   testWidgets('Hear live follows the jack that is picked', (tester) async {
@@ -1412,11 +1224,6 @@ bool cardEnabled(WidgetTester tester, int input) => tester
     .properties
     .enabled!;
 
-/// Switches to the Output setup task.
-Future<void> openOutputSetup(WidgetTester tester) async {
-  await tester.tap(find.byKey(const Key('routing_tab_outputSetup')));
-  await tester.pump();
-}
 
 /// Switches to the Output routing task.
 Future<void> openOutputs(WidgetTester tester) async {
@@ -1481,13 +1288,6 @@ extension on LooperState {
     ],
   );
 
-  /// [_rig] with the master destination set to [bus].
-  LooperState copyWithOutput(OutputBus bus) => LooperState(
-    tracks: tracks,
-    status: status,
-    outputBusCount: outputBusCount,
-    outputSetup: OutputSetup(buses: {kMasterOutputBus: bus}),
-  );
 
   /// [_rig] with track 0 holding [lanes] and track 1 recording input 3,
   /// optionally on a wider interface.
@@ -1508,19 +1308,6 @@ extension on LooperState {
     outputBusCount: outputBusCount,
   );
 
-  /// [_rig] on an interface with [inputs] in and [outputs] out.
-  LooperState copyWithChannels({required int inputs, required int outputs}) =>
-      LooperState(
-        tracks: tracks,
-        status: EngineStatus(
-          isConnected: true,
-          devicePresent: true,
-          deviceName: status.deviceName,
-          inputChannels: inputs,
-          outputChannels: outputs,
-        ),
-        outputBusCount: (outputs + 1) ~/ 2,
-      );
 
 
 

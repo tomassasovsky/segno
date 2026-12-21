@@ -5853,26 +5853,9 @@
     "@routingOutputMonoNote": {
         "description": "What Mono does to a destination."
     },
-    "routingOutputMute": "Mute output",
-    "@routingOutputMute": {
-        "description": "Silences everything routed to this destination."
-    },
-    "routingOutputMuted": "Muted",
-    "@routingOutputMuted": {
-        "description": "The destination is silenced."
-    },
     "routingOutputLevel": "Level",
     "@routingOutputLevel": {
         "description": "How loud a destination is."
-    },
-    "routingOutputLevelPercent": "{percent}%",
-    "@routingOutputLevelPercent": {
-        "placeholders": {
-            "percent": {
-                "type": "int"
-            }
-        },
-        "description": "A destination level as a percentage."
     },
     "routingOutputDbfs": "{db} dBFS",
     "@routingOutputDbfs": {
@@ -5886,10 +5869,6 @@
     "routingOutputSilent": "−∞",
     "@routingOutputSilent": {
         "description": "A meter reading below the scale: nothing is coming out."
-    },
-    "routingOutputAppliesNote": "Applies to everything routed here.",
-    "@routingOutputAppliesNote": {
-        "description": "That these settings are the destination\\u2019s, not one source\\u2019s."
     },
     "routingInputNames": "Input names",
     "@routingInputNames": {
@@ -11180,5 +11159,13 @@
     "setupPhantomNote": "Plug or unplug microphones only while it is off.",
     "@setupPhantomNote": {
         "description": "Under the 48 V question."
+    },
+    "setupOutputsStereoNote": "Left and right stay apart.",
+    "@setupOutputsStereoNote": {
+        "description": "Output setup: what Stereo does for an output."
+    },
+    "setupOutputsMute": "Mute",
+    "@setupOutputsMute": {
+        "description": "Output setup: the switch beside an output's name that silences it."
     }
 }

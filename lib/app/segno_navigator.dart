@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/audio_setup/view/device_page.dart';
 import 'package:segno/audio_setup/view/input_setup_page.dart';
+import 'package:segno/audio_setup/view/output_setup_page.dart';
 import 'package:segno/control/view/midi_controls/midi_controls_page.dart';
 import 'package:segno/control/view/pedal_setup/pedal_setup_page.dart';
 import 'package:segno/library/view/library_page.dart';
@@ -56,6 +57,9 @@ const String segnoDeviceSettingsRouteName = 'segno/settings/device';
 
 /// Route name for Input setup, under Inputs and outputs.
 const String segnoInputSetupRouteName = 'segno/settings/device/inputs';
+
+/// Route name for Output setup, under Inputs and outputs.
+const String segnoOutputSetupRouteName = 'segno/settings/device/outputs';
 
 /// Route name for the Network settings page.
 const String segnoNetworkSettingsRouteName = 'segno/settings/network';
@@ -193,6 +197,13 @@ Future<void> openInputSetup() => _pushOnce(
   segnoInputSetupRouteName,
   () =>
       (_) => const InputSetupPage(),
+);
+
+/// Pushes Output setup, under Inputs and outputs.
+Future<void> openOutputSetup() => _pushOnce(
+  segnoOutputSetupRouteName,
+  () =>
+      (_) => const OutputSetupPage(),
 );
 
 /// Pushes the Network settings page.
