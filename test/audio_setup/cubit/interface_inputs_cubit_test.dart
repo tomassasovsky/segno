@@ -205,7 +205,7 @@ void main() {
         var call = 0;
         when(() => repository.readInterfaceInputs()).thenAnswer((_) {
           call++;
-          return call == 1 ? first.future : Future.value(onInterface);
+          return call == 1 ? first.future : Future.syncValue(onInterface);
         });
         final cubit = build();
         addTearDown(cubit.close);

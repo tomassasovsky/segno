@@ -19,16 +19,11 @@ class ExpressionDestinationPicker extends StatelessWidget {
     required this.kind,
     required this.onKind,
     required this.onOpen,
-    this.columns = 2,
     super.key,
   });
 
   /// Every destination the rig offers, in reading order.
   final List<ExpressionDestination> destinations;
-
-  /// How many columns of rows: two across the whole page, one inside a
-  /// button's editor.
-  final int columns;
 
   /// Which tab is open.
   final ExpressionDestinationKind kind;
@@ -99,12 +94,13 @@ class ExpressionDestinationPicker extends StatelessWidget {
                   builder: (controller) => GridView.builder(
                     controller: controller,
                     padding: const EdgeInsets.all(4),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: columns,
-                      crossAxisSpacing: _columnGap,
-                      mainAxisSpacing: _rowGap,
-                      mainAxisExtent: _rowHeight,
-                    ),
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          crossAxisSpacing: _columnGap,
+                          mainAxisSpacing: _rowGap,
+                          mainAxisExtent: _rowHeight,
+                        ),
                     itemCount: shown.length,
                     itemBuilder: (context, index) => _DestinationRow(
                       destination: shown[index],

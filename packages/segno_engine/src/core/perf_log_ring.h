@@ -243,6 +243,13 @@ typedef enum le_perf_log_code {
                             * le_fx_tempo::chords. Logged at PERF_ARM and at
                             * every change; a render with none sings on
                             * A major (0), so an arm on that logs nothing. */
+  LE_PLOG_CLOCK_SLIP = 349, /* clock_slip_log: an external MIDI clock's drift
+                             * corrected (#1228 Part 3a, events.log version
+                             * 20): the shared clock moved `slip` frames to
+                             * `position` of `length`, and every track in
+                             * `turned` re-anchored `slip` song frames on
+                             * under a `turn_frames` window (a window still
+                             * mixing carried), as the callback does. */
 } le_perf_log_code;
 
 /* LE_PLOG_HEARD_SOURCE's value: the lane plays its clean take through its
@@ -311,6 +318,14 @@ typedef struct le_log_command {
       float bpm;
       int32_t length, position, bars;
     } retime_log;
+    struct { /* LE_PLOG_CLOCK_SLIP: the frames the shared clock moved, the
+              * turn window, the position and length after, and the tracks
+              * that re-anchored. */
+      int16_t slip;
+      uint16_t turn_frames;
+      int32_t position, length;
+      uint32_t turned;
+    } clock_slip_log;
     struct { /* LE_PLOG_FX_TEMPO: the chains' musical time from this frame
               * (le_fx_tempo): the beat in quarter notes (a double's bits),
               * the quarter notes a frame advances and the time signature. */

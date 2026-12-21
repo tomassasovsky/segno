@@ -4887,24 +4887,21 @@ class ControlCubit({
 
   /// Puts one of [parameter]'s two values, the [active] one or the other,
   /// back where [addExternalParameter] starts it, at what its target holds
-  /// now, and hands [controls] with it to [onReset]. Nothing happens when the
-  /// target holds no value now.
+  /// now, and hands the result to [onReset]. Nothing happens when the target
+  /// holds no value now.
   void resetExternalParameter(
-    ExternalControls controls,
     ExternalParameter parameter, {
     required bool active,
     required OwnedValueSnapshots owned,
-    required void Function(ExternalControls next) onReset,
+    required void Function(ExternalParameter next) onReset,
   }) {
     if (isClosed) return;
     final now = _valueNow(parameter.target, owned);
     if (now == null) return;
     onReset(
-      controls.withParameter(
-        active
-            ? parameter.copyWith(active: now)
-            : parameter.copyWith(inactive: now),
-      ),
+      active
+          ? parameter.copyWith(active: now)
+          : parameter.copyWith(inactive: now),
     );
   }
 
