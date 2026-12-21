@@ -50,6 +50,10 @@ enum LibraryDialogRole {
   /// Outlined `Replace`, 139 wide (pen 34's backup name match).
   replaceBackup(width: 139, tone: LoopButtonTone.outlined),
 
+  /// Filled `Keep mine`, 250 wide: My sounds' name question, drawn after
+  /// pen 34's backup name match (no board draws it).
+  keepMine(width: 250, tone: LoopButtonTone.accent),
+
   /// A chooser row, the panel's full inner width.
   choice(width: 878, tone: LoopButtonTone.outlined);
 

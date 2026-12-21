@@ -112,6 +112,37 @@ class FxPresetsCubit({required final SettingsRepository _settings})
     ],
   );
 
+  /// Adds [sounds], read from a drive, to the saved list (`Add N from USB`).
+  ///
+  /// A sound whose name is new is appended with a fresh id. One whose name
+  /// is already saved ([fxPresetNamed]) replaces that preset's entries,
+  /// keeping its id and name, when [replaceSameNames]; otherwise it is left
+  /// out. The view asks which before it calls this.
+  Future<void> addFromDrive(
+    List<FxUserPreset> sounds, {
+    required bool replaceSameNames,
+  }) => _write((current) {
+    final next = [...current];
+    for (final sound in sounds) {
+      final name = sound.name.trim();
+      if (name.isEmpty) continue;
+      final same = fxPresetNamed(next, name);
+      final copy = FxUserPreset(
+        id: same?.id ?? SlotIds.mint(),
+        name: same?.name ?? name,
+        entries: _definition(sound.entries),
+        isRack: sound.isRack,
+        art: sound.art,
+      );
+      if (same == null) {
+        next.add(copy);
+      } else if (replaceSameNames) {
+        next[next.indexOf(same)] = copy;
+      }
+    }
+    return next;
+  });
+
   /// An instance's entries as a DEFINITION: no rack, no slot ids, no
   /// placement. See [save].
   static List<TrackEffect> _definition(List<TrackEffect> entries) => [

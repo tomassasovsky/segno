@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:bloc_test/bloc_test.dart';
@@ -13,10 +14,12 @@ import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/library/view/library_page.dart';
+import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/session/session.dart';
 import 'package:session_repository/session_repository.dart';
+import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:storage_repository/testing.dart';
 
@@ -54,6 +57,7 @@ void main() {
   late StreamController<SessionState> sessionStates;
   late SessionRepository sessions;
   late PedalRepository pedal;
+  FxPresetsCubit? presets;
 
   setUpAll(() async {
     if (!rendersScreenshots) return;
@@ -105,11 +109,20 @@ void main() {
     when(() => sessions.stopAudition()).thenReturn(EngineResult.ok);
     pedal = _MockPedalRepository();
     when(() => pedal.events).thenAnswer((_) => const Stream.empty());
+    // My sounds: twelve saved on the console, three on the drive, one of
+    // them a name already saved.
+    presets = null;
+    for (final name in ['Warm pad', 'Bright', 'Hall']) {
+      File('${drive.mount}/Segno/Sounds/$name.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(jsonEncode(_sound(name).toJson()));
+    }
   });
 
   tearDown(() async {
     WidgetsApp.debugAllowBannerOverride = true;
     await sessionStates.close();
+    await presets?.close();
     await drive.close();
     temp.deleteSync(recursive: true);
   });
@@ -143,6 +156,7 @@ void main() {
             BlocProvider<SessionCubit>.value(value: session),
             BlocProvider<LooperBloc>.value(value: looper),
             BlocProvider<TracksCubit>.value(value: tracks),
+            BlocProvider<FxPresetsCubit>.value(value: presets ??= _presets()),
           ],
           child: const LibraryPage(),
         ),
@@ -187,11 +201,29 @@ void main() {
   }, skip: !rendersScreenshots);
 
   testWidgets('The Backups page (LibBackups)', (tester) async {
+    // Made in the test's own zone, so its writes run on the test's clock.
+    final saved = presets = _presets();
+    for (final name in _saved) {
+      await saved.save(name: name, entries: _sound(name).entries);
+    }
     await openLibrary(tester);
     await openBackups(tester);
     await tester.tap(find.byKey(const Key('library_backup_$_id')));
     await tester.pumpAndSettle();
     await shot('usb_list');
+  }, skip: !rendersScreenshots);
+
+  testWidgets('My sounds: a name already there asks first', (tester) async {
+    // Made in the test's own zone, so its writes run on the test's clock.
+    final saved = presets = _presets();
+    for (final name in _saved) {
+      await saved.save(name: name, entries: _sound(name).entries);
+    }
+    await openLibrary(tester);
+    await openBackups(tester);
+    await tester.tap(find.byKey(const Key('library_sounds_add')));
+    await tester.pumpAndSettle();
+    await shot('sounds_clash');
   }, skip: !rendersScreenshots);
 
   testWidgets('Matching backup name', (tester) async {
@@ -241,3 +273,31 @@ void main() {
     await shot('interrupted');
   }, skip: !rendersScreenshots);
 }
+
+/// The console's twelve saved sounds in the shots.
+const _saved = [
+  'Warm pad',
+  'Clean verse',
+  'Crunch',
+  'Space',
+  'Slapback',
+  'Shimmer',
+  'Lo-fi',
+  'Tremble',
+  'Octave up',
+  'Wah',
+  'Room',
+  'Dub',
+];
+
+/// A saved sound called [name]: one delay.
+FxUserPreset _sound(String name) => FxUserPreset(
+  id: 'p-$name',
+  name: name,
+  entries: [BuiltInEffect(type: TrackEffectType.delay)],
+  isRack: false,
+);
+
+/// An empty saved list.
+FxPresetsCubit _presets() =>
+    FxPresetsCubit(settings: SettingsRepository(store: FakeKeyValueStore()));

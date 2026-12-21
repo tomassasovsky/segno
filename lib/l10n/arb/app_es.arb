@@ -3305,5 +3305,18 @@
     "footSpeedRefusedEmpty": "Ninguna pista tiene grabación: no hay velocidad que cambiar.",
     "stageLoopSpeed": "Velocidad del loop",
     "speedRecordRefused": "No se puede grabar mientras el loop suena a otra velocidad",
-    "footSpeedBank": "Banco"
+    "footSpeedBank": "Banco",
+    "libraryMySounds": "Mis sonidos · {saved} guardados, {onDrive} en {drive}",
+    "libraryMySoundsNote": "Sonidos que guardaste de una cadena",
+    "libraryMySoundsLine": "Agregar copia los sonidos de la unidad a Mis sonidos. Si un nombre ya está, primero te pregunta.",
+    "libraryAddFromUsb": "Agregar {count} desde USB",
+    "libraryCopyToUsb": "Copiar {count} al USB",
+    "libraryCopiedToUsb": "{count, plural, =1{Se copió 1 sonido a la unidad.} other{Se copiaron {count} sonidos a la unidad.}}",
+    "libraryCopyToUsbFailed": "No se pudo copiar a la unidad. No se reemplazó nada.",
+    "libraryCopyToUsbBusy": "La unidad está ocupada con otra copia. Prueba de nuevo cuando termine.",
+    "libraryAddedFromUsb": "{count, plural, =1{Se agregó 1 sonido a Mis sonidos.} other{Se agregaron {count} sonidos a Mis sonidos.}}",
+    "librarySoundsClashTitle": "{count, plural, =1{1 nombre ya está en Mis sonidos} other{{count} nombres ya están en Mis sonidos}}",
+    "librarySoundsClashBody": "Reemplaza esos sonidos por los de la unidad, o quédate con los tuyos y agrega solo los nuevos.",
+    "librarySoundsKeepMine": "Quedarme con los míos",
+    "librarySoundsReplace": "Reemplazar"
 }

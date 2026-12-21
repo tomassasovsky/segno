@@ -313,4 +313,53 @@ void main() {
       expect(cubit.state.map((p) => p.name), ['Good']);
     },
   );
+
+  group('addFromDrive (My sounds, Add N from USB)', () {
+    FxUserPreset onDrive(String name, TrackEffectType type) => FxUserPreset(
+      id: 'drive-$name',
+      name: name,
+      entries: [_instance('d', type)],
+      isRack: false,
+    );
+
+    setUp(() async {
+      await cubit.save(
+        name: 'Warm',
+        entries: [_instance('a', TrackEffectType.drive)],
+      );
+    });
+
+    test('appends a new name with a fresh id and leaves a same name when '
+        'not replacing', () async {
+      final before = cubit.state.single;
+      await cubit.addFromDrive([
+        onDrive('warm', TrackEffectType.reverb),
+        onDrive('Bright', TrackEffectType.delay),
+      ], replaceSameNames: false);
+
+      expect(cubit.state.map((p) => p.name), ['Warm', 'Bright']);
+      expect(cubit.state.first, before);
+      expect(cubit.state.last.id, isNot('drive-Bright'));
+      expect(cubit.state.last.entries.single.rack, isNull);
+    });
+
+    test('replaces a same name in place, keeping its id and name', () async {
+      final id = cubit.state.single.id;
+      await cubit.addFromDrive([
+        onDrive('WARM', TrackEffectType.reverb),
+      ], replaceSameNames: true);
+
+      final warm = cubit.state.single;
+      expect(warm.id, id);
+      expect(warm.name, 'Warm');
+      expect(
+        (warm.entries.single as BuiltInEffect).type,
+        TrackEffectType.reverb,
+      );
+      expect(
+        FxUserPreset.decodeAll(await settings.loadFxUserPresets()),
+        cubit.state,
+      );
+    });
+  });
 }

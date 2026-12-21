@@ -1,0 +1,202 @@
+import 'dart:async';
+
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:looper_repository/looper_repository.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:segno/l10n/l10n.dart';
+import 'package:segno/library/cubit/library_cubit.dart';
+import 'package:segno/library/cubit/library_sounds_cubit.dart';
+import 'package:segno/library/view/library_audio_dialogs.dart';
+import 'package:segno/library/view/library_widgets.dart';
+import 'package:segno/looper/cubit/fx_presets_cubit.dart';
+import 'package:segno/theme/theme.dart';
+
+/// The Backups page's My sounds card (`LibBackups`), under the backups:
+/// `My sounds · 12 saved, 3 on SEGNO USB`, its note, the line, and
+/// `Add N from USB` beside `Copy N to USB`. Shown while a drive can be read.
+class LibrarySoundsCard extends StatefulWidget {
+  /// Creates the card.
+  const new({super.key});
+
+  @override
+  State<LibrarySoundsCard> createState() => _LibrarySoundsCardState();
+}
+
+class _LibrarySoundsCardState extends State<LibrarySoundsCard> {
+  /// How many sounds the last `Add N from USB` added, shown in the line
+  /// until a copy starts.
+  int? _added;
+
+  Future<void> _add(List<FxUserPreset> onDrive) async {
+    final presets = context.read<FxPresetsCubit>();
+    final clashes = onDrive
+        .where((sound) => fxPresetNamed(presets.state, sound.name) != null)
+        .length;
+    var replace = false;
+    if (clashes > 0) {
+      final answer = await _askAboutNames(context, clashes);
+      if (answer == null || !mounted) return;
+      replace = answer;
+    }
+    final before = presets.state.length;
+    await presets.addFromDrive(onDrive, replaceSameNames: replace);
+    if (!mounted) return;
+    setState(
+      () => _added = replace ? onDrive.length : presets.state.length - before,
+    );
+  }
+
+  void _copy(List<FxUserPreset> saved) {
+    setState(() => _added = null);
+    unawaited(context.read<LibrarySoundsCubit>().copyToDrive(saved));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final sounds = context.watch<LibrarySoundsCubit>().state;
+    if (sounds.drive == null) return const SizedBox.shrink();
+    final saved = context.watch<FxPresetsCubit>().state;
+    final drive = context.select<LibraryCubit, String>(
+      (c) =>
+          switch (c.state.volumes.where((v) => v.readable).firstOrNull?.label) {
+            final label? when label.isNotEmpty => label,
+            _ => l10n.libraryUsbDrive,
+          },
+    );
+    final copying = sounds.copy == LibrarySoundsCopy.copying;
+    final failed =
+        _added == null &&
+        (sounds.copy == LibrarySoundsCopy.failed ||
+            sounds.copy == LibrarySoundsCopy.busy);
+    final line = switch ((_added, sounds.copy)) {
+      (final added?, _) => l10n.libraryAddedFromUsb(added),
+      (null, LibrarySoundsCopy.copied) => l10n.libraryCopiedToUsb(saved.length),
+      (null, LibrarySoundsCopy.failed) => l10n.libraryCopyToUsbFailed,
+      (null, LibrarySoundsCopy.busy) => l10n.libraryCopyToUsbBusy,
+      _ => l10n.libraryMySoundsLine,
+    };
+    return Container(
+      key: const Key('library_sounds'),
+      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
+      decoration: BoxDecoration(
+        color: LibraryPalette.well,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: StagePalette.bandRule, width: 2),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: AppText(
+                  l10n.libraryMySounds(
+                    saved.length,
+                    sounds.onDrive.length,
+                    drive,
+                  ),
+                  key: const Key('library_sounds_heading'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: StagePalette.ink,
+                    fontSize: 26,
+                    fontWeight: FontWeight.w700,
+                    height: 1.2,
+                  ),
+                ),
+              ),
+              AppText(
+                l10n.libraryMySoundsNote,
+                style: const TextStyle(
+                  color: StagePalette.muted,
+                  fontSize: 20,
+                  height: 1.2,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: AppText(
+                  line,
+                  key: const Key('library_sounds_line'),
+                  style: TextStyle(
+                    color: failed ? LibraryPalette.failure : StagePalette.muted,
+                    fontSize: 22,
+                    height: 1.3,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 16),
+              LibraryButton(
+                key: const Key('library_sounds_add'),
+                label: l10n.libraryAddFromUsb(sounds.onDrive.length),
+                fontSize: 23,
+                padding: 26,
+                onTap: sounds.onDrive.isEmpty
+                    ? null
+                    : () => unawaited(_add(sounds.onDrive)),
+              ),
+              const SizedBox(width: 16),
+              LibraryButton(
+                key: const Key('library_sounds_copy'),
+                look: LibraryButtonLook.primary,
+                label: l10n.libraryCopyToUsb(saved.length),
+                fontSize: 23,
+                padding: 26,
+                onTap: saved.isEmpty || !sounds.writable || copying
+                    ? null
+                    : () => _copy(saved),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Asks what to do with [count] drive sounds whose names are already saved:
+/// true replaces them, false keeps the saved ones, null is Cancel.
+Future<bool?> _askAboutNames(BuildContext context, int count) async {
+  final l10n = context.l10n;
+  final answer = await showDialog<Object>(
+    context: context,
+    barrierColor: context.surface.scrim,
+    builder: (_) => LibraryAudioDialog(
+      key: const Key('library_sounds_clash'),
+      panel: LibraryDialogPanel.backup,
+      title: l10n.librarySoundsClashTitle(count),
+      body: l10n.librarySoundsClashBody,
+      actions: [
+        LibraryDialogAction(
+          key: const Key('library_sounds_clash_cancel'),
+          role: LibraryDialogRole.cancel,
+          label: l10n.cancel,
+          value: 'cancel',
+        ),
+        LibraryDialogAction(
+          key: const Key('library_sounds_clash_replace'),
+          role: LibraryDialogRole.replaceBackup,
+          label: l10n.librarySoundsReplace,
+          value: true,
+        ),
+        LibraryDialogAction(
+          key: const Key('library_sounds_clash_keep'),
+          role: LibraryDialogRole.keepMine,
+          label: l10n.librarySoundsKeepMine,
+          value: false,
+        ),
+      ],
+    ),
+  );
+  return switch (answer) {
+    final bool replace => replace,
+    _ => null,
+  };
+}
