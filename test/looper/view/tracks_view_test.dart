@@ -43,9 +43,9 @@ import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/foot_mixer_view.dart';
 import 'package:segno/looper/view/fx/fx_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/looper/view/mixer_column.dart';
 import 'package:segno/looper/view/stage_db_scale.dart';
+import 'package:segno/looper/view/stage_panel.dart';
 import 'package:segno/looper/view/stage_top_bar.dart';
 import 'package:segno/looper/view/track_column.dart';
 import 'package:segno/looper/view/track_meters.dart';
@@ -1795,7 +1795,7 @@ void main() {
     });
   });
 
-  group("the footer's tempo opens the tempo panel (SEG-194)", () {
+  group("the band's tempo opens the tempo panel (SEG-232)", () {
     const manual = TransportState(
       tempoBpm: 84,
       tempoSource: TempoSource.manual,
@@ -1807,7 +1807,30 @@ void main() {
     Future<void> open(WidgetTester tester) async {
       await tester.tap(key('stage_band_bpm'));
       await tester.pump();
+      // Its 160 ms opening motion.
+      await tester.pump(const Duration(milliseconds: 200));
     }
+
+    /// The panel button under [name], whose tap is null while it can't be
+    /// used.
+    StagePanelButton button(WidgetTester tester, String name) =>
+        tester.widget<StagePanelButton>(
+          find.descendant(
+            of: key(name),
+            matching: find.byType(StagePanelButton),
+            matchRoot: true,
+          ).first,
+        );
+
+    /// The focus node of the panel control under [name].
+    FocusNode focusOf(WidgetTester tester, String name) => Focus.of(
+      tester.element(
+        find.descendant(
+          of: key(name),
+          matching: find.byType(GestureDetector),
+        ).first,
+      ),
+    );
 
     testWidgets('under the band, over the stage, and no route is pushed', (
       tester,
@@ -1826,11 +1849,12 @@ void main() {
       expect(key('stage_track_run'), findsOneWidget);
       final panel = tester.getRect(key('stage_tempo_panel'));
       final band = tester.getRect(key('stage_top_bar'));
-      expect(panel.right, band.right - StageTopBar.sideInset);
+      expect(panel.right, band.right - StageTopBar.bandInset);
       expect(panel.top, greaterThan(band.bottom));
       expect(key('stage_band_bpm'), findsOneWidget);
-      expect(find.text('84.0'), findsOneWidget);
-      expect(find.text('BPM · 4/4'), findsNWidgets(2));
+      expect(tester.widget<AppText>(key('stage_tempo_figure')).data, '84');
+      expect(find.text('BPM · 4/4'), findsOneWidget);
+      expect(find.text('4/4 · All loop settings ›'), findsOneWidget);
     });
 
     testWidgets('minus and plus set the tempo a BPM down and up', (
@@ -1931,18 +1955,18 @@ void main() {
       verify(() => tempo.setClickMode(ClickMode.playRec)).called(1);
       // The confirmed choices are the selected ones, named as on the tab.
       expect(
-        tester.widget<LoopChoiceButton>(key('stage_count_in_1')).selected,
+        tester.widget<StagePanelTap>(key('stage_count_in_1')).selected,
         isTrue,
       );
       expect(
-        tester.widget<LoopChoiceButton>(key('stage_click_rec')).selected,
+        tester.widget<StagePanelTap>(key('stage_click_rec')).selected,
         isTrue,
       );
       for (final name in [
         'Off',
-        'First recording',
         'Recording',
-        'Play & record',
+        'First take',
+        'Always',
       ]) {
         expect(
           find.descendant(
@@ -1989,10 +2013,15 @@ void main() {
         await pump(tester);
         await open(tester);
 
-        expect(
-          tester.widget<Opacity>(key('stage_tempo_controls')).opacity,
-          surface.disabledOpacity,
-        );
+        for (final control in [
+          'stage_tempo_minus',
+          'stage_tempo_plus',
+          'stage_tempo_tap',
+          'stage_tempo_half',
+          'stage_tempo_double',
+        ]) {
+          expect(button(tester, control).onTap, isNull);
+        }
         expect(find.text(reason), findsOneWidget);
         for (final control in [
           'stage_tempo_minus',
@@ -2024,10 +2053,7 @@ void main() {
       await pump(tester);
       await open(tester);
 
-      expect(
-        tester.widget<Opacity>(key('stage_tempo_controls')).opacity,
-        surface.disabledOpacity,
-      );
+      expect(button(tester, 'stage_tempo_plus').onTap, isNull);
       await tester.tap(key('stage_tempo_plus'), warnIfMissed: false);
       verifyNever(() => tempo.setTempo(any()));
     });
@@ -2044,7 +2070,7 @@ void main() {
       await pump(tester);
       await open(tester);
 
-      expect(tester.widget<Opacity>(key('stage_tempo_controls')).opacity, 1);
+      expect(button(tester, 'stage_tempo_plus').onTap, isNotNull);
       final note = tester.widget<AppText>(key('stage_tempo_note'));
       expect(note.data, 'Changing the tempo retimes the recorded loops.');
       expect(note.style!.color, surface.warning);
@@ -2112,6 +2138,9 @@ void main() {
 
       await tester.tap(key('stage_tempo_done'));
       await tester.pump();
+      // It closes in 120 ms.
+      expect(key('stage_tempo_panel'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 150));
       expect(key('stage_tempo_panel'), findsNothing);
       // And it opens again.
       await open(tester);
@@ -2130,6 +2159,7 @@ void main() {
       // The track run is under the scrim.
       await tester.tapAt(tester.getCenter(key('stage_track_run')));
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
       expect(key('stage_tempo_panel'), findsNothing);
       expect(pushed, isEmpty);
     });
@@ -2141,6 +2171,7 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
       expect(key('stage_tempo_panel'), findsNothing);
       // The stage has the keys again: M changes its mode.
       final before = control.state.mode;
@@ -2187,15 +2218,7 @@ void main() {
       await pump(tester);
       await open(tester);
 
-      // The choice's focus stop is the one above its ink well.
-      Focus.of(
-        tester.element(
-          find.descendant(
-            of: key('stage_count_in_2'),
-            matching: find.byType(InkWell),
-          ),
-        ),
-      ).requestFocus();
+      focusOf(tester, 'stage_count_in_2').requestFocus();
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       verify(() => tempo.setCountInBars(2)).called(1);
@@ -2219,14 +2242,7 @@ void main() {
       verifyNever(() => tempo.setTempo(any()));
 
       // The encoder's press is an ActivateIntent on the focused control.
-      final node = Focus.of(
-        tester.element(
-          find.descendant(
-            of: key('stage_tempo_plus'),
-            matching: find.byType(InkWell),
-          ),
-        ),
-      );
+      final node = focusOf(tester, 'stage_tempo_plus');
       Actions.invoke(node.context!, const ActivateIntent());
       verify(() => tempo.setTempo(85)).called(1);
     });

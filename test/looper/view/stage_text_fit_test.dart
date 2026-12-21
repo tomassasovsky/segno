@@ -332,7 +332,7 @@ void main() {
       await pump(tester, locale);
       await tester.tap(find.byKey(const Key('stage_band_bpm')));
       await tester.pump();
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
       final panel = find.byKey(const Key('stage_tempo_panel'));
       expect(panel, findsOneWidget);
       expect(tester.takeException(), isNull);

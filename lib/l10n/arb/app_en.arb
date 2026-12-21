@@ -3842,6 +3842,55 @@
     "@stageTempoAllSettings": {
         "description": "Button in the stage's tempo panel that opens Loop settings on Tempo & click."
     },
+    "stageTempoTypeHint": "Tap the number to type one · {min} to {max}",
+    "@stageTempoTypeHint": {
+        "description": "Under the tempo panel's tempo: tapping the figure opens the number pad, and the range.",
+        "placeholders": {
+            "min": {
+                "type": "int"
+            },
+            "max": {
+                "type": "int"
+            }
+        }
+    },
+    "a11yStageTempoType": "Tempo {bpm} BPM, tap to type one",
+    "@a11yStageTempoType": {
+        "description": "Screen reader name of the tempo panel's tempo figure.",
+        "placeholders": {
+            "bpm": {
+                "type": "String"
+            }
+        }
+    },
+    "stageTempoHalf": "Half the tempo",
+    "@stageTempoHalf": {
+        "description": "Screen reader name of the tempo panel's ÷2 button."
+    },
+    "stageTempoDouble": "Double the tempo",
+    "@stageTempoDouble": {
+        "description": "Screen reader name of the tempo panel's ×2 button."
+    },
+    "stageClickFirstTake": "First take",
+    "@stageClickFirstTake": {
+        "description": "Hear click choice on the tempo panel: the click plays until the first loop sets the tempo."
+    },
+    "stageClickAlways": "Always",
+    "@stageClickAlways": {
+        "description": "Hear click choice on the tempo panel: the click always plays."
+    },
+    "stageTempoFoot": "{signature} · {allSettings} ›",
+    "@stageTempoFoot": {
+        "description": "The tempo panel's foot: the time signature and the link to all loop settings.",
+        "placeholders": {
+            "signature": {
+                "type": "String"
+            },
+            "allSettings": {
+                "type": "String"
+            }
+        }
+    },
     "stageQueueRecord": "Record",
     "stageQueueOverdub": "Overdub",
     "stageQueueLoopStart": "Loop start",

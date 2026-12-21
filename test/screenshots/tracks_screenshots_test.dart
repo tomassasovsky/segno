@@ -1465,7 +1465,8 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('stage_band_bpm')));
       await tester.pump();
-      await tester.pump();
+      // The panel's 160 ms opening motion.
+      await tester.pump(const Duration(milliseconds: 200));
       expect(find.byKey(const Key('stage_tempo_panel')), findsOneWidget);
       expect(tester.takeException(), isNull);
       await expectLater(
