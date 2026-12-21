@@ -66,7 +66,6 @@ abstract final class ScreenLinkOp {
   /// Readout to main: a tap during calibration, `x` and `y` in the readout's
   /// normalized coordinates.
   static const calibrationTap = 'calibrationTap';
-
 }
 
 /// A copy of [value] that a [SendPort] can carry between isolate groups.

@@ -150,8 +150,7 @@ class WaveformView extends StatelessWidget {
       painter: WaveformPainter(
         samples: samples,
         bars: bars,
-        color:
-            look.color ?? looper?.waveformColor(state) ?? Colors.tealAccent,
+        color: look.color ?? looper?.waveformColor(state) ?? Colors.tealAccent,
         rulerStrip: look.rulerStrip,
       ),
       size: Size.infinite,
@@ -440,10 +439,7 @@ class BarRulerPainter extends CustomPainter {
         textDirection: TextDirection.ltr,
       )..layout();
       label
-        ..paint(
-          canvas,
-          Offset(x + inset, size.height - lift - label.height),
-        )
+        ..paint(canvas, Offset(x + inset, size.height - lift - label.height))
         ..dispose();
     }
   }

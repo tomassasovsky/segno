@@ -17,9 +17,8 @@ void main() {
 
   setUp(() {
     settings = _MockSettings();
-    when(
-      () => settings.loadReadoutViews(),
-    ).thenAnswer((_) async => ReadoutViewSetup.defaults);
+    when(() => settings.loadReadoutViews())
+        .thenAnswer((_) async => ReadoutViewSetup.defaults);
     when(() => settings.saveReadoutViews(any())).thenAnswer((_) async {});
   });
 
@@ -32,9 +31,9 @@ void main() {
 
     blocTest<ReadoutViewsCubit, ReadoutViewSetup>(
       'load restores the saved setup, once',
-      setUp: () => when(
-        () => settings.loadReadoutViews(),
-      ).thenAnswer((_) async => timed),
+      setUp: () =>
+          when(() => settings.loadReadoutViews())
+              .thenAnswer((_) async => timed),
       build: build,
       act: (cubit) async {
         await cubit.load();
@@ -57,8 +56,7 @@ void main() {
         timed.moved(2, 0),
         timed.moved(2, 0).startingOn(ReadoutViewChoice.time),
       ],
-      verify: (_) =>
-          verify(() => settings.saveReadoutViews(any())).called(3),
+      verify: (_) => verify(() => settings.saveReadoutViews(any())).called(3),
     );
 
     blocTest<ReadoutViewsCubit, ReadoutViewSetup>(

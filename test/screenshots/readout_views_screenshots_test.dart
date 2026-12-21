@@ -92,13 +92,18 @@ void main() {
 
   late ValueNotifier<WaveformFrame> frame;
   late ValueNotifier<PerformanceReadout> pushed;
+  late ValueNotifier<ReadoutView> on;
 
-  Widget app(ReadoutView view, int step) => WaveformWindowApp(
-    frame: frame,
-    readout: pushed,
-    view: view,
-    step: step,
-    onSwipe: (_) {},
+  /// The readout, turned to the view a finger settles on, as the readout
+  /// screen does.
+  Widget app() => ValueListenableBuilder<ReadoutView>(
+    valueListenable: on,
+    builder: (context, view, _) => WaveformWindowApp(
+      frame: frame,
+      readout: pushed,
+      view: view,
+      onView: (next) => on.value = next,
+    ),
   );
 
   Future<void> pump(
@@ -120,9 +125,11 @@ void main() {
       selectedTrack: 'Intro',
     ));
     pushed = ValueNotifier(value);
+    on = ValueNotifier(view);
     addTearDown(frame.dispose);
     addTearDown(pushed.dispose);
-    await tester.pumpWidget(app(view, 0));
+    addTearDown(on.dispose);
+    await tester.pumpWidget(app());
     addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
     await tester.pumpAndSettle();
   }
@@ -237,31 +244,40 @@ void main() {
       }
     }
 
-    testWidgets('a swipe slides to the next view', (tester) async {
+    testWidgets('a finger drags the views, and they settle', (tester) async {
       await pump(tester, readout(), animate: true);
-      await record(
-        tester,
-        find.byType(WaveformWindowApp),
-        'readout-swipe',
-        [
-          (() => tester.pumpWidget(app(ReadoutView.tracks, 1)), 18),
-          (() => tester.pumpWidget(app(ReadoutView.time, 1)), 18),
-          (() => tester.pumpWidget(app(ReadoutView.tracks, -1)), 18),
-        ],
-      );
+      late TestGesture finger;
+      // Down at the right, across half the 640-wide panel in about 150 ms,
+      // then let go: the views settle on Tracks. Then a short drag that
+      // springs back, and a change no finger made, back to Selected track.
+      Future<void> down() async =>
+          finger = await tester.startGesture(const Offset(520, 190));
+      Future<void> move() => finger.moveBy(const Offset(-36, 0));
+      Future<void> nudge() => finger.moveBy(const Offset(-14, 0));
+      Future<void> up() => finger.up();
+      await record(tester, find.byType(WaveformWindowApp), 'readout-swipe', [
+        (down, 1),
+        for (var i = 0; i < 9; i++) (move, 1),
+        (up, 30),
+        (down, 1),
+        for (var i = 0; i < 6; i++) (nudge, 1),
+        (
+          () async {
+            await tester.pump(const Duration(milliseconds: 200));
+            await up();
+          },
+          30,
+        ),
+        (() async => on.value = ReadoutView.selectedTrack, 30),
+      ]);
     }, skip: !rendersScreenshots);
 
     testWidgets('a count-in fades over the view and away', (tester) async {
       await pump(tester, readout(), view: ReadoutView.time, animate: true);
-      await record(
-        tester,
-        find.byType(WaveformWindowApp),
-        'readout-takeover',
-        [
-          (() async => pushed.value = readout(countIn: 3), 30),
-          (() async => pushed.value = readout(), 18),
-        ],
-      );
+      await record(tester, find.byType(WaveformWindowApp), 'readout-takeover', [
+        (() async => pushed.value = readout(countIn: 3), 30),
+        (() async => pushed.value = readout(), 18),
+      ]);
     }, skip: !rendersScreenshots);
 
     testWidgets('a Setup switch slides its knob', (tester) async {
@@ -279,12 +295,10 @@ void main() {
       await tester.pumpAndSettle();
       Future<void> flip() =>
           tester.tap(find.byKey(const Key('readout_views_switch_time')));
-      await record(
-        tester,
-        find.byType(MaterialApp),
-        'readout-setup-switch',
-        [(flip, 18), (flip, 18)],
-      );
+      await record(tester, find.byType(MaterialApp), 'readout-setup-switch', [
+        (flip, 18),
+        (flip, 18),
+      ]);
     }, skip: !rendersScreenshots);
   });
 }

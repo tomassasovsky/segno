@@ -14,7 +14,6 @@ class ReadoutScreenState extends Equatable {
     this.readout = const PerformanceReadout(),
     this.calibration,
     this.view = ReadoutView.selectedTrack,
-    this.step = 0,
   });
 
   /// Whether the main screen wants the readout drawn. False until it says
@@ -34,10 +33,6 @@ class ReadoutScreenState extends Equatable {
   /// The view on the readout while nothing takes it over (SEG-237).
   final ReadoutView view;
 
-  /// Which way the last swipe went: `1` to the next view, `-1` to the one
-  /// before, `0` when the view changed without one.
-  final int step;
-
   /// A copy with the given fields replaced.
   ReadoutScreenState copyWith({
     bool? visible,
@@ -45,29 +40,20 @@ class ReadoutScreenState extends Equatable {
     PerformanceReadout? readout,
     ReadoutCalibration? Function()? calibration,
     ReadoutView? view,
-    int? step,
   }) => ReadoutScreenState(
     visible: visible ?? this.visible,
     frame: frame ?? this.frame,
     readout: readout ?? this.readout,
     calibration: calibration == null ? this.calibration : calibration(),
     view: view ?? this.view,
-    step: step ?? this.step,
   );
 
   @override
-  List<Object?> get props => [
-    visible,
-    frame,
-    readout,
-    calibration,
-    view,
-    step,
-  ];
+  List<Object?> get props => [visible, frame, readout, calibration, view];
 }
 
 /// The readout screen's side of the Track display: what the main screen
-/// sends it to draw, the view a swipe on it turns to, and the touches and
+/// sends it to draw, the view a finger turns it to, and the touches and
 /// calibration taps a player makes on it, which go back to the main screen.
 class ReadoutScreenCubit extends Cubit<ReadoutScreenState> {
   /// Follows [repository], the readout screen's end of the screen link,
@@ -110,24 +96,17 @@ class ReadoutScreenCubit extends Cubit<ReadoutScreenState> {
         !readoutViewsShownOf(readout).contains(state.view);
     emit(
       restart
-          ? state.copyWith(
-              readout: readout,
-              view: readoutStartViewOf(readout),
-              step: 0,
-            )
+          ? state.copyWith(readout: readout, view: readoutStartViewOf(readout))
           : state.copyWith(readout: readout),
     );
   }
 
-  /// A swipe on the readout: [direction] `1` goes to the next view that is
-  /// on, `-1` to the one before, round the ends. A take-over holds the view.
-  void swipe(int direction) {
+  /// A finger settled the readout on [view]. A take-over holds the view,
+  /// and a view that is not on is not taken.
+  void showView(ReadoutView view) {
     if (readoutTakeoverOf(state.readout) != ReadoutTakeover.none) return;
-    final shown = readoutViewsShownOf(state.readout);
-    if (shown.length < 2) return;
-    final at = shown.indexOf(state.view);
-    final next = shown[(at + direction) % shown.length];
-    emit(state.copyWith(view: next, step: direction));
+    if (!readoutViewsShownOf(state.readout).contains(view)) return;
+    emit(state.copyWith(view: view));
   }
 
   /// A player touched the readout: activity on the Track display, which

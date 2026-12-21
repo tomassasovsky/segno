@@ -13,13 +13,10 @@ const int kReadoutTracksPerBank = 4;
 /// one is outlined.
 class ReadoutTracksView extends StatelessWidget {
   /// Creates a [ReadoutTracksView].
-  const new({required this.readout, this.dots, super.key});
+  const new({required this.readout, super.key});
 
   /// What the main screen last pushed.
   final PerformanceReadout readout;
-
-  /// The view dots, top right; null with one view.
-  final Widget? dots;
 
   @override
   Widget build(BuildContext context) {
@@ -30,7 +27,6 @@ class ReadoutTracksView extends StatelessWidget {
     ];
     final selected = readout.selected?.channel;
     ReadoutTrack? at(int i) => i < tracks.length ? tracks[i] : null;
-    final dots = this.dots;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -61,7 +57,6 @@ class ReadoutTracksView extends StatelessWidget {
             ],
           ),
         ),
-        if (dots != null) Positioned(top: 18, right: 24, child: dots),
       ],
     );
   }

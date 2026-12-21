@@ -19,7 +19,7 @@ void main() {
     Future<void> pump(
       WidgetTester tester, {
       PerformanceReadout initial = const PerformanceReadout(),
-      ValueChanged<int>? onSwipe,
+      ValueChanged<ReadoutView>? onView,
       VoidCallback? onActivity,
     }) async {
       frame = ValueNotifier<WaveformFrame>((
@@ -34,7 +34,7 @@ void main() {
         WaveformWindowApp(
           frame: frame,
           readout: readout,
-          onSwipe: onSwipe,
+          onView: onView,
           onActivity: onActivity ?? () {},
         ),
       );
@@ -115,30 +115,29 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('a swipe left turns to the next view, right to the one '
-        'before, and each touch is activity', (tester) async {
-      final swipes = <int>[];
+    testWidgets('a swipe left settles on the next view, and each touch is '
+        'activity', (tester) async {
+      final swipes = <ReadoutView>[];
       var touches = 0;
       await pump(
         tester,
         initial: const PerformanceReadout(views: _views),
-        onSwipe: swipes.add,
+        onView: swipes.add,
         onActivity: () => touches++,
       );
       final center = tester.getCenter(find.byType(ReadoutFace));
       await tester.flingFrom(center, const Offset(-300, 0), 1500);
-      await tester.flingFrom(center, const Offset(300, 0), 1500);
       await tester.pumpAndSettle();
-      expect(swipes, [1, -1]);
-      expect(touches, 2);
+      expect(swipes, [ReadoutView.time]);
+      expect(touches, 1);
     });
 
     testWidgets('a dimmed readout takes no swipe', (tester) async {
-      final swipes = <int>[];
+      final swipes = <ReadoutView>[];
       await pump(
         tester,
         initial: const PerformanceReadout(views: _views, dimmed: true),
-        onSwipe: swipes.add,
+        onView: swipes.add,
       );
       await tester.flingFrom(
         tester.getCenter(find.byType(ReadoutFace)),

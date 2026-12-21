@@ -81,19 +81,14 @@ void main() {
       expect(find.byKey(const Key('readout_view_dots')), findsOneWidget);
     });
 
-    testWidgets('Tracks shows the four tracks of the bank on', (
-      tester,
-    ) async {
+    testWidgets('Tracks shows the four tracks of the bank on', (tester) async {
       await pump(
         tester,
         const PerformanceReadout(tracks: _tracks, views: _all),
         view: ReadoutView.tracks,
       );
       for (final channel in [0, 1, 2, 3]) {
-        expect(
-          find.byKey(Key('readout_track_tile_$channel')),
-          findsOneWidget,
-        );
+        expect(find.byKey(Key('readout_track_tile_$channel')), findsOneWidget);
       }
       expect(find.byKey(const Key('readout_track_tile_4')), findsNothing);
     });
@@ -103,12 +98,7 @@ void main() {
     ) async {
       await pump(
         tester,
-        const PerformanceReadout(
-          beat: 2,
-          loopBar: 3,
-          loopBars: 4,
-          views: _all,
-        ),
+        const PerformanceReadout(beat: 2, loopBar: 3, loopBars: 4, views: _all),
         view: ReadoutView.time,
       );
       // The beat crosses 0-based; the figure counts from 1.
@@ -151,7 +141,6 @@ void main() {
       );
       expect(find.byKey(const Key('readout_countdown')), findsOneWidget);
       expect(find.text('3'), findsOneWidget);
-      expect(find.byKey(const Key('readout_time_figure')), findsNothing);
     });
 
     testWidgets('Tuner mode shows the note it hears', (tester) async {
@@ -166,28 +155,151 @@ void main() {
       expect(find.textContaining('A'), findsWidgets);
     });
 
-    testWidgets('a swipe reports its direction; a slow drag none', (
-      tester,
-    ) async {
-      final swipes = <int>[];
-      tester.view
-        ..physicalSize = const Size(1024, 600)
-        ..devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      await tester.pumpApp(
-        ReadoutFace(
-          readout: const PerformanceReadout(views: _all),
-          frame: frame,
-          view: ReadoutView.selectedTrack,
-          onSwipe: swipes.add,
-        ),
-      );
-      final center = tester.getCenter(find.byType(ReadoutFace));
-      await tester.flingFrom(center, const Offset(-300, 0), 1500);
-      await tester.flingFrom(center, const Offset(300, 0), 1500);
-      await tester.flingFrom(center, const Offset(-300, 0), 100);
-      await tester.pumpAndSettle();
-      expect(swipes, [1, -1]);
+    group('swipes', () {
+      late List<ReadoutView> settled;
+      late ValueNotifier<ReadoutView> view;
+
+      /// A host that turns the face to the view a finger settles on, as
+      /// the readout screen does.
+      Future<void> host(WidgetTester tester, PerformanceReadout readout) async {
+        settled = [];
+        view = ValueNotifier(ReadoutView.selectedTrack);
+        addTearDown(view.dispose);
+        tester.view
+          ..physicalSize = const Size(1024, 600)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpApp(
+          ValueListenableBuilder<ReadoutView>(
+            valueListenable: view,
+            builder: (context, on, _) => ReadoutFace(
+              readout: readout,
+              frame: frame,
+              view: on,
+              onView: (next) {
+                settled.add(next);
+                view.value = next;
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      bool showing(String text) =>
+          find.text(text).hitTestable().evaluate().isNotEmpty;
+
+      testWidgets('the views follow the finger, and a short drag springs '
+          'back', (tester) async {
+        await host(
+          tester,
+          PerformanceReadout(
+            selected: _tracks.first,
+            tracks: _tracks,
+            views: _all,
+          ),
+        );
+        final gesture = await tester.startGesture(const Offset(800, 300));
+        await gesture.moveBy(const Offset(-100, 0));
+        await gesture.moveBy(const Offset(-100, 0));
+        await tester.pump();
+        // A fifth of the way: the next view shows at the right edge.
+        expect(
+          tester.getTopLeft(find.byKey(const Key('readout_track_tile_0'))).dx,
+          lessThan(1024),
+        );
+        await tester.pump(const Duration(milliseconds: 500));
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(settled, isEmpty);
+        expect(find.byKey(const Key('readout_track_tile_0')), findsNothing);
+      });
+
+      testWidgets('a drag past half the width, or a fling, goes on to the '
+          'next view', (tester) async {
+        await host(
+          tester,
+          PerformanceReadout(
+            selected: _tracks.first,
+            tracks: _tracks,
+            views: _all,
+          ),
+        );
+        await tester.dragFrom(const Offset(900, 300), const Offset(-600, 0));
+        await tester.pumpAndSettle();
+        expect(settled, [ReadoutView.tracks]);
+
+        await tester.flingFrom(
+          const Offset(600, 300),
+          const Offset(-150, 0),
+          1500,
+        );
+        await tester.pumpAndSettle();
+        expect(settled, [ReadoutView.tracks, ReadoutView.time]);
+      });
+
+      testWidgets('the views wrap round the ends, and Song is skipped '
+          'outside Song mode', (tester) async {
+        await host(
+          tester,
+          PerformanceReadout(
+            selected: _tracks.first,
+            tracks: _tracks,
+            views: _all,
+          ),
+        );
+        await tester.flingFrom(
+          const Offset(300, 300),
+          const Offset(300, 0),
+          1500,
+        );
+        await tester.pumpAndSettle();
+        expect(settled, [ReadoutView.time]);
+        expect(showing('bar . beat'), isTrue);
+
+        await tester.flingFrom(
+          const Offset(600, 300),
+          const Offset(-300, 0),
+          1500,
+        );
+        await tester.pumpAndSettle();
+        expect(settled, [ReadoutView.time, ReadoutView.selectedTrack]);
+      });
+
+      testWidgets('a change no finger made slides to the view', (tester) async {
+        await host(
+          tester,
+          PerformanceReadout(
+            selected: _tracks.first,
+            tracks: _tracks,
+            views: _all,
+          ),
+        );
+        view.value = ReadoutView.time;
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        // Partway: both the selected track and Time are on the board.
+        expect(find.byKey(const Key('console_readout_name')), findsOneWidget);
+        expect(find.byKey(const Key('readout_time_figure')), findsOneWidget);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('console_readout_name')), findsNothing);
+        expect(settled, isEmpty);
+      });
+
+      testWidgets('a take-over takes no swipe', (tester) async {
+        await host(
+          tester,
+          const PerformanceReadout(countInBeatsLeft: 2, views: _all),
+        );
+        await tester.flingFrom(
+          const Offset(600, 300),
+          const Offset(-300, 0),
+          1500,
+        );
+        await tester.pumpAndSettle();
+        expect(settled, isEmpty);
+      });
     });
 
     testWidgets('draws on the readout ground', (tester) async {

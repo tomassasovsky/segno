@@ -17,9 +17,8 @@ class WaveformWindowApp extends StatelessWidget {
     required this.frame,
     required this.readout,
     this.view = ReadoutView.selectedTrack,
-    this.step = 0,
     this.onActivity = _noActivity,
-    this.onSwipe,
+    this.onView,
     super.key,
   });
 
@@ -35,15 +34,12 @@ class WaveformWindowApp extends StatelessWidget {
   /// The view that is on.
   final ReadoutView view;
 
-  /// Which way the last swipe went: `1`, `-1`, or `0` for none.
-  final int step;
-
   /// Called when a player touches the readout; the readout screen sends it to
   /// the main screen over the screen link.
   final VoidCallback onActivity;
 
-  /// Called with each swipe's direction; null takes none.
-  final ValueChanged<int>? onSwipe;
+  /// Called with the view a finger settled on; null takes no swipe.
+  final ValueChanged<ReadoutView>? onView;
 
   @override
   Widget build(BuildContext context) {
@@ -82,8 +78,7 @@ class WaveformWindowApp extends StatelessWidget {
                       readout: readoutData,
                       frame: frame,
                       view: view,
-                      step: step,
-                      onSwipe: readoutData.dimmed ? null : onSwipe,
+                      onView: readoutData.dimmed ? null : onView,
                     ),
                   ),
                   ReadoutGoodbyeFace(readout: readoutData),

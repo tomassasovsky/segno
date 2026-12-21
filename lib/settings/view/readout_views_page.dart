@@ -416,9 +416,8 @@ class _StartsOnBlock extends StatelessWidget {
               child: GestureDetector(
                 key: Key('readout_views_start_${view.name}'),
                 behavior: HitTestBehavior.opaque,
-                onTap: () => unawaited(
-                  context.read<ReadoutViewsCubit>().startOn(view),
-                ),
+                onTap: () =>
+                    unawaited(context.read<ReadoutViewsCubit>().startOn(view)),
                 child: Container(
                   height: i == shown.length - 1 ? 64 : 66,
                   decoration: BoxDecoration(

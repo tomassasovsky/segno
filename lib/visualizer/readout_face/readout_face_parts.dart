@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:readout_repository/readout_repository.dart';
@@ -94,42 +96,54 @@ LooperMeterState readoutMeterStateOf(ReadoutTrack? track) {
 final Map<String, TrackState> _trackStatesByName = TrackState.values
     .asNameMap();
 
-/// Which view is showing: one dot per view that is on, the one showing
-/// wider and in ink.
+/// The view dots (SEG-237): one dot per view that is on, the one showing
+/// drawn 22 x 10 in ink and the others 10 x 10 in #3A3A44, 8 apart. They
+/// follow [position], the views' place as a fraction (`1.5` is halfway from
+/// the second view to the third, wrapping round), so the highlight moves
+/// with the finger.
 class ReadoutViewDots extends StatelessWidget {
   /// Creates a [ReadoutViewDots].
-  const new({required this.count, required this.on, super.key});
+  const new({required this.count, required this.position, super.key});
 
   /// How many views are on.
   final int count;
 
-  /// The index of the one showing.
-  final int on;
+  /// Where the views are, in views, round the ends.
+  final double position;
 
   @override
   Widget build(BuildContext context) {
-    final reduce = MediaQuery.disableAnimationsOf(context);
+    final at = position % count;
     return Row(
       key: const Key('readout_view_dots'),
       mainAxisSize: MainAxisSize.min,
       spacing: 8,
-      children: [
-        for (var i = 0; i < count; i++)
-          AnimatedContainer(
-            duration: reduce
-                ? Duration.zero
-                : const Duration(milliseconds: 160),
-            curve: Curves.easeOut,
-            width: i == on ? 22 : 10,
-            height: 10,
-            decoration: BoxDecoration(
-              color: i == on ? StagePalette.ink : ReadoutPalette.dot,
-              borderRadius: BorderRadius.circular(5),
-            ),
-          ),
-      ],
+      children: [for (var i = 0; i < count; i++) _Dot(on: _nearness(at, i))],
     );
   }
+
+  /// How fully dot [i] is lit at [at]: `1` on it, `0` a view or more away,
+  /// measured round the ends.
+  double _nearness(double at, int i) {
+    final away = (at - i).abs();
+    return (1 - math.min(away, count - away)).clamp(0.0, 1.0).toDouble();
+  }
+}
+
+class _Dot extends StatelessWidget {
+  const new({required this.on});
+
+  final double on;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 10 + 12 * on,
+    height: 10,
+    decoration: BoxDecoration(
+      color: Color.lerp(ReadoutPalette.dot, StagePalette.ink, on),
+      borderRadius: BorderRadius.circular(5),
+    ),
+  );
 }
 
 /// The primary track's crown as the boards draw it, 34 x 26.

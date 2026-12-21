@@ -62,10 +62,9 @@ void main() {
     );
 
     test('leaves Song out outside Song mode', () {
-      expect(
-        readoutViewsShownOf(const PerformanceReadout(views: views)),
-        [ReadoutView.selectedTrack],
-      );
+      expect(readoutViewsShownOf(const PerformanceReadout(views: views)), [
+        ReadoutView.selectedTrack,
+      ]);
       expect(
         readoutViewsShownOf(const PerformanceReadout(views: views, song: true)),
         [ReadoutView.song, ReadoutView.selectedTrack],

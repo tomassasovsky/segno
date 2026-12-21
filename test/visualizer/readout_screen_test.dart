@@ -81,14 +81,13 @@ void main() {
           frame: frame,
           readout: const PerformanceReadout(tsNum: 7),
           view: ReadoutView.time,
-          step: 1,
         ),
       );
       await tester.pump();
       final turned = tester.widget<WaveformWindowApp>(
         find.byType(WaveformWindowApp),
       );
-      expect((turned.view, turned.step), (ReadoutView.time, 1));
+      expect(turned.view, ReadoutView.time);
       await tester.pumpWidget(const SizedBox.shrink());
     });
 

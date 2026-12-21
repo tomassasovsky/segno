@@ -13,13 +13,10 @@ const int kReadoutSongRows = 5;
 /// waits dashed with NEXT, the ones before it faint.
 class ReadoutSongView extends StatelessWidget {
   /// Creates a [ReadoutSongView].
-  const new({required this.readout, this.dots, super.key});
+  const new({required this.readout, super.key});
 
   /// What the main screen last pushed.
   final PerformanceReadout readout;
-
-  /// The view dots, top right; null with one view.
-  final Widget? dots;
 
   @override
   Widget build(BuildContext context) {
@@ -34,7 +31,6 @@ class ReadoutSongView extends StatelessWidget {
       (sections.length - kReadoutSongRows).clamp(0, sections.length),
     );
     final shown = sections.skip(first).take(kReadoutSongRows);
-    final dots = this.dots;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -56,7 +52,6 @@ class ReadoutSongView extends StatelessWidget {
             ],
           ),
         ),
-        if (dots != null) Positioned(top: 18, right: 24, child: dots),
       ],
     );
   }

@@ -120,11 +120,7 @@ void main() {
 
     group('views', () {
       const views = ReadoutViews(
-        shown: [
-          ReadoutView.selectedTrack,
-          ReadoutView.time,
-          ReadoutView.song,
-        ],
+        shown: [ReadoutView.selectedTrack, ReadoutView.time, ReadoutView.song],
         startsOn: ReadoutView.time,
       );
       const plain = PerformanceReadout(views: views);
@@ -138,46 +134,39 @@ void main() {
       });
 
       blocTest<ReadoutScreenCubit, ReadoutScreenState>(
-        'a swipe goes round the views that are on, skipping Song outside '
-        'Song mode',
+        'a finger turns to any view that is on',
         setUp: () => when(() => repository.readout).thenReturn(plain),
         build: build,
         act: (cubit) => cubit
-          ..swipe(1)
-          ..swipe(1)
-          ..swipe(-1),
+          ..showView(ReadoutView.selectedTrack)
+          ..showView(ReadoutView.time),
         expect: () => [
-          blank.copyWith(
-            readout: plain,
-            view: ReadoutView.selectedTrack,
-            step: 1,
-          ),
-          blank.copyWith(readout: plain, view: ReadoutView.time, step: 1),
-          blank.copyWith(
-            readout: plain,
-            view: ReadoutView.selectedTrack,
-            step: -1,
-          ),
+          blank.copyWith(readout: plain, view: ReadoutView.selectedTrack),
+          blank.copyWith(readout: plain, view: ReadoutView.time),
         ],
       );
 
       blocTest<ReadoutScreenCubit, ReadoutScreenState>(
-        'a swipe reaches Song in Song mode',
-        setUp: () => when(() => repository.readout).thenReturn(song),
-        build: build,
-        act: (cubit) => cubit.swipe(1),
-        expect: () => [
-          blank.copyWith(readout: song, view: ReadoutView.song, step: 1),
-        ],
-      );
-
-      blocTest<ReadoutScreenCubit, ReadoutScreenState>(
-        'a swipe does nothing with one view on, or during a take-over',
+        'Song is not taken outside Song mode, but is in it',
+        setUp: () => when(() => repository.readout).thenReturn(plain),
         build: build,
         act: (cubit) {
-          cubit.swipe(1);
+          cubit.showView(ReadoutView.song);
+          readouts.add(song);
+          cubit.showView(ReadoutView.song);
+        },
+        expect: () => [
+          blank.copyWith(readout: song, view: ReadoutView.time),
+          blank.copyWith(readout: song, view: ReadoutView.song),
+        ],
+      );
+
+      blocTest<ReadoutScreenCubit, ReadoutScreenState>(
+        'a take-over holds the view',
+        build: build,
+        act: (cubit) {
           readouts.add(const PerformanceReadout(views: views, mode: 'tuner'));
-          cubit.swipe(1);
+          cubit.showView(ReadoutView.selectedTrack);
         },
         expect: () => [
           blank.copyWith(
@@ -192,24 +181,19 @@ void main() {
         setUp: () => when(() => repository.readout).thenReturn(plain),
         build: build,
         act: (cubit) {
-          cubit.swipe(1);
+          cubit.showView(ReadoutView.selectedTrack);
           readouts
             ..add(const PerformanceReadout(views: views, countInBeatsLeft: 2))
             ..add(plain);
         },
         expect: () => [
-          blank.copyWith(
-            readout: plain,
-            view: ReadoutView.selectedTrack,
-            step: 1,
-          ),
+          blank.copyWith(readout: plain, view: ReadoutView.selectedTrack),
           blank.copyWith(
             readout: const PerformanceReadout(
               views: views,
               countInBeatsLeft: 2,
             ),
             view: ReadoutView.selectedTrack,
-            step: 1,
           ),
           blank.copyWith(readout: plain, view: ReadoutView.time),
         ],
@@ -220,11 +204,11 @@ void main() {
         setUp: () => when(() => repository.readout).thenReturn(song),
         build: build,
         act: (cubit) {
-          cubit.swipe(1);
+          cubit.showView(ReadoutView.song);
           readouts.add(plain);
         },
         expect: () => [
-          blank.copyWith(readout: song, view: ReadoutView.song, step: 1),
+          blank.copyWith(readout: song, view: ReadoutView.song),
           blank.copyWith(readout: plain, view: ReadoutView.time),
         ],
       );

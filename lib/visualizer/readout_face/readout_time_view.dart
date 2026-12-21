@@ -9,20 +9,16 @@ import 'package:segno/visualizer/readout_face/readout_face_parts.dart';
 /// large, the loop's length, and a box per beat of the bar.
 class ReadoutTimeView extends StatelessWidget {
   /// Creates a [ReadoutTimeView].
-  const new({required this.readout, this.dots, super.key});
+  const new({required this.readout, super.key});
 
   /// What the main screen last pushed.
   final PerformanceReadout readout;
-
-  /// The view dots, top right; null with one view.
-  final Widget? dots;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final grid = readout.loopBar > 0;
     final beat = readout.beat + 1;
-    final dots = this.dots;
     final muted = readoutText(34, color: StagePalette.muted);
     return Stack(
       fit: StackFit.expand,
@@ -99,7 +95,6 @@ class ReadoutTimeView extends StatelessWidget {
             ],
           ),
         ),
-        if (dots != null) Positioned(top: 18, right: 24, child: dots),
       ],
     );
   }

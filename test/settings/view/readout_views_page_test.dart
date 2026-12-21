@@ -104,10 +104,7 @@ void main() {
       }
       await gesture.up();
       await tester.pumpAndSettle();
-      expect(
-        harness.readoutViews.state.order.first,
-        ReadoutViewChoice.song,
-      );
+      expect(harness.readoutViews.state.order.first, ReadoutViewChoice.song);
     });
   });
 }

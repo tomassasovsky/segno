@@ -1,4 +1,3 @@
-
 import 'package:console_services_repository/console_services_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
@@ -94,8 +93,7 @@ class _ReadoutScreenViewState extends State<ReadoutScreenView> {
         buildWhen: (previous, current) =>
             previous.calibration != current.calibration ||
             previous.visible != current.visible ||
-            previous.view != current.view ||
-            previous.step != current.step,
+            previous.view != current.view,
         builder: (context, state) {
           final calibration = state.calibration;
           if (calibration != null) {
@@ -109,9 +107,8 @@ class _ReadoutScreenViewState extends State<ReadoutScreenView> {
                   frame: _frame,
                   readout: _readout,
                   view: state.view,
-                  step: state.step,
                   onActivity: cubit.activity,
-                  onSwipe: cubit.swipe,
+                  onView: cubit.showView,
                 )
               : ColoredBox(color: AppTheme.readout.scaffoldBackgroundColor);
         },

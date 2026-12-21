@@ -12,7 +12,7 @@ import 'package:segno/visualizer/widgets/waveform_view.dart';
 /// tempo strip. The tempo lives on the main screen.
 class ReadoutSelectedTrackView extends StatelessWidget {
   /// Creates a [ReadoutSelectedTrackView].
-  const new({required this.readout, required this.frame, this.dots, super.key});
+  const new({required this.readout, required this.frame, super.key});
 
   /// What the main screen last pushed.
   final PerformanceReadout readout;
@@ -20,14 +20,10 @@ class ReadoutSelectedTrackView extends StatelessWidget {
   /// The selected track's wave and playhead.
   final ValueListenable<WaveformFrame> frame;
 
-  /// The view dots, under the wave; null with one view.
-  final Widget? dots;
-
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final selected = readout.selected;
-    final dots = this.dots;
     final wave = ValueListenableBuilder<WaveformFrame>(
       valueListenable: frame,
       builder: (context, data, _) => WaveformView(
@@ -47,27 +43,20 @@ class ReadoutSelectedTrackView extends StatelessWidget {
             : l10n.a11ySelectedTrackWaveform(data.selectedTrack),
       ),
     );
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(36, 24, 36, dots == null ? 24 : 34),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 14,
-            children: [
-              SizedBox(height: 64, child: _Header(selected: selected)),
-              Expanded(
-                child: Center(
-                  child: SizedBox(height: 440, width: 952, child: wave),
-                ),
-              ),
-            ],
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(36, 24, 36, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 14,
+        children: [
+          SizedBox(height: 64, child: _Header(selected: selected)),
+          Expanded(
+            child: Center(
+              child: SizedBox(height: 440, width: 952, child: wave),
+            ),
           ),
-        ),
-        if (dots != null)
-          Positioned(left: 0, right: 0, bottom: 12, child: Center(child: dots)),
-      ],
+        ],
+      ),
     );
   }
 }
