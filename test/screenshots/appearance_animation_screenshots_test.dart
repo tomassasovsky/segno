@@ -1,9 +1,12 @@
 @Tags(['screenshots'])
 library;
 
+import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/high_contrast_cubit.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
@@ -12,6 +15,8 @@ import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+
+class _MockControl extends MockCubit<ControlState> implements ControlCubit;
 
 /// SEG-229: the Appearance page's choices and the Mute chip changing
 /// its look, at 60 frames a second for the review videos. Renders only
@@ -40,12 +45,15 @@ void main() {
     final contrast = HighContrastCubit(settings: settings);
     addTearDown(appearance.close);
     addTearDown(contrast.close);
+    final control = _MockControl();
+    when(() => control.state).thenReturn(const ControlState());
     surface(tester, const Size(1920, 1080));
     await tester.pumpWidget(
       MultiBlocProvider(
         providers: [
           BlocProvider<AppearanceCubit>.value(value: appearance),
           BlocProvider<HighContrastCubit>.value(value: contrast),
+          BlocProvider<ControlCubit>.value(value: control),
         ],
         child: MaterialApp(
           debugShowCheckedModeBanner: false,

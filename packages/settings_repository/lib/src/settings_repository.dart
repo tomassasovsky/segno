@@ -728,11 +728,6 @@ class SettingsRepository {
         'setupOpensAs',
         d.setupOpensAs,
       ),
-      pedalColours: await read(
-        PedalColours.values,
-        'pedalColours',
-        d.pedalColours,
-      ),
       footModeColours: await read(
         FootModeColours.values,
         'footModeColours',
@@ -751,7 +746,6 @@ class SettingsRepository {
       'mixerMode': value.mixerMode.name,
       'motion': value.motion.name,
       'setupOpensAs': value.setupOpensAs.name,
-      'pedalColours': value.pedalColours.name,
       'footModeColours': value.footModeColours.name,
     };
     for (final MapEntry(:key, :value) in names.entries) {

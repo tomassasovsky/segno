@@ -66,18 +66,6 @@ enum SetupOpensAs {
   fullScreen,
 }
 
-/// The colour each pedal's LED and action bar take.
-enum PedalColours {
-  /// One colour per pedal: the default.
-  onePerPedal,
-
-  /// White on every pedal.
-  allWhite,
-
-  /// The colours set in Pedals.
-  custom,
-}
-
 /// What keeps its colour while the pedals run a foot mode.
 enum FootModeColours {
   /// The pedals keep their colours: the default.
@@ -101,7 +89,6 @@ class AppearanceSettings {
     this.mixerMode = MixerModeShows.levelAndPan,
     this.motion = StageMotion.full,
     this.setupOpensAs = SetupOpensAs.sheet,
-    this.pedalColours = PedalColours.onePerPedal,
     this.footModeColours = FootModeColours.pedalColours,
   });
 
@@ -126,9 +113,6 @@ class AppearanceSettings {
   /// How Setup opens.
   final SetupOpensAs setupOpensAs;
 
-  /// The pedals' colours.
-  final PedalColours pedalColours;
-
   /// What keeps its colour in a foot mode.
   final FootModeColours footModeColours;
 
@@ -141,7 +125,6 @@ class AppearanceSettings {
     MixerModeShows? mixerMode,
     StageMotion? motion,
     SetupOpensAs? setupOpensAs,
-    PedalColours? pedalColours,
     FootModeColours? footModeColours,
   }) => AppearanceSettings(
     trackView: trackView ?? this.trackView,
@@ -151,7 +134,6 @@ class AppearanceSettings {
     mixerMode: mixerMode ?? this.mixerMode,
     motion: motion ?? this.motion,
     setupOpensAs: setupOpensAs ?? this.setupOpensAs,
-    pedalColours: pedalColours ?? this.pedalColours,
     footModeColours: footModeColours ?? this.footModeColours,
   );
 
@@ -165,7 +147,6 @@ class AppearanceSettings {
       other.mixerMode == mixerMode &&
       other.motion == motion &&
       other.setupOpensAs == setupOpensAs &&
-      other.pedalColours == pedalColours &&
       other.footModeColours == footModeColours;
 
   @override
@@ -177,7 +158,6 @@ class AppearanceSettings {
     mixerMode,
     motion,
     setupOpensAs,
-    pedalColours,
     footModeColours,
   );
 }

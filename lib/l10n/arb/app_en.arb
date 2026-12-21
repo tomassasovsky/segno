@@ -11161,7 +11161,7 @@
     "@appearancePedalColoursCustom": {
         "description": "Pedal colours option"
     },
-    "appearancePedalColoursInPedals": "In Pedals ›",
+    "appearancePedalColoursInPedals": "Pick per pedal ›",
     "@appearancePedalColoursInPedals": {
         "description": "Where custom pedal colours are set"
     },
@@ -11218,5 +11218,66 @@
     "footMuteTracksMode": "Tracks",
     "@footMuteTracksMode": {
         "description": "The Mode pedal's action when it returns to Tracks."
+    },
+    "pedalColoursTitle": "Pedal colours",
+    "@pedalColoursTitle": {
+        "description": "Title of the Pedal colours page."
+    },
+    "pedalColoursBack": "Back to Setup",
+    "@pedalColoursBack": {
+        "description": "Spoken label of the Pedal colours page's back button."
+    },
+    "pedalColoursPick": "Pick a pedal",
+    "@pedalColoursPick": {
+        "description": "Heading over the pedal board on the Pedal colours page."
+    },
+    "pedalColoursPickNote": "Tap a pedal to choose its colour.",
+    "@pedalColoursPickNote": {
+        "description": "Note under Pick a pedal."
+    },
+    "pedalColoursModeNote": "Mode shows the mode",
+    "@pedalColoursModeNote": {
+        "description": "Under the pedal board: the Mode pedal has no colour of its own."
+    },
+    "pedalColoursPedalNote": "Its card on the stage takes this colour. A colour already used shows that pedal's name under it.",
+    "@pedalColoursPedalNote": {
+        "description": "Note under the chosen pedal's name on the Pedal colours page."
+    },
+    "pedalColoursOnStage": "On the stage",
+    "@pedalColoursOnStage": {
+        "description": "Heading over the preview of the chosen pedal's card."
+    },
+    "pedalColoursHold": "Hold",
+    "@pedalColoursHold": {
+        "description": "Before the held action in the Pedal colours preview."
+    },
+    "pedalColoursDefault": "Back to default",
+    "@pedalColoursDefault": {
+        "description": "Puts the chosen pedal back to its One per pedal colour."
+    },
+    "pedalColoursSet": "Colour set",
+    "@pedalColoursSet": {
+        "description": "Heading of the colour set choices."
+    },
+    "pedalColoursSetNote": "Picking a colour above makes the set Custom. Choosing a set again puts every pedal back to it.",
+    "@pedalColoursSetNote": {
+        "description": "Note under Colour set."
+    },
+    "pedalColoursWhen": "When the colours show",
+    "@pedalColoursWhen": {
+        "description": "Heading of the explanation of where pedal colours show."
+    },
+    "pedalColoursWhenNote": "In every foot mode, each pedal's card on the stage shows its own colour. In Tracks mode the track pedals keep showing their loop: red recording, amber overdub, green playing.",
+    "@pedalColoursWhenNote": {
+        "description": "Where the pedal colours show."
+    },
+    "a11yPedalColourSwatch": "Colour {number}",
+    "@a11yPedalColourSwatch": {
+        "description": "Spoken label of a colour swatch on the Pedal colours page.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
     }
 }

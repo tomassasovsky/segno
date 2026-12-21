@@ -1,6 +1,9 @@
+import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/high_contrast_cubit.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
@@ -11,14 +14,25 @@ import 'package:settings_repository/settings_repository.dart';
 import '../../../helpers/helpers.dart';
 import '../../../helpers/text_fit.dart';
 
+class _MockControl extends MockCubit<ControlState> implements ControlCubit;
+
+class _FakePedalSetup extends Fake implements PedalSetup;
+
 void main() {
+  late _MockControl control;
   late SettingsRepository settings;
   late AppearanceCubit appearance;
   late HighContrastCubit contrast;
 
-  setUpAll(loadBundledFonts);
+  setUpAll(() async {
+    registerFallbackValue(_FakePedalSetup());
+    await loadBundledFonts();
+  });
 
   setUp(() {
+    control = _MockControl();
+    when(() => control.state).thenReturn(const ControlState());
+    when(() => control.setPedalSetup(any())).thenAnswer((_) async {});
     settings = SettingsRepository(store: FakeKeyValueStore());
     appearance = AppearanceCubit(settings: settings);
     contrast = HighContrastCubit(settings: settings);
@@ -40,6 +54,7 @@ void main() {
         providers: [
           BlocProvider<AppearanceCubit>.value(value: appearance),
           BlocProvider<HighContrastCubit>.value(value: contrast),
+          BlocProvider<ControlCubit>.value(value: control),
         ],
         child: MaterialApp(
           theme: AppTheme.neon,
@@ -125,6 +140,20 @@ void main() {
     expect((await settings.loadAppearance()).trackView, TrackView.rings);
   });
 
+  testWidgets("All white sets the pedal setup's colours (SEG-231)", (
+    tester,
+  ) async {
+    await pump(tester);
+    await tester.tap(
+      find.byKey(const Key('appearance_pedal_colours_allWhite')),
+    );
+    await tester.pumpAndSettle();
+    final saved =
+        verify(() => control.setPedalSetup(captureAny())).captured.single
+            as PedalSetup;
+    expect(saved.colours.set, PedalColourSet.allWhite);
+  });
+
   testWidgets('Contrast drives the high-contrast theme', (tester) async {
     await pump(tester);
     await tester.tap(find.byKey(const Key('appearance_contrast_high')));
@@ -165,6 +194,8 @@ void main() {
           providers: [
             BlocProvider<AppearanceCubit>.value(value: appearance),
             BlocProvider<HighContrastCubit>.value(value: contrast),
+            BlocProvider<ControlCubit>.value(value: control),
+          BlocProvider<ControlCubit>.value(value: control),
           ],
           child: MaterialApp(
             theme: AppTheme.neon,
