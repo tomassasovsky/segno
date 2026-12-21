@@ -12,11 +12,13 @@ import 'package:segno/appliance/display_role.dart';
 import 'package:segno/common/console_surface.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
+import 'package:segno/settings/appearance/view/appearance_page.dart';
 import 'package:segno/settings/settings.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/visualizer/cubit/waveform_window_cubit.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/text_fit.dart';
 import 'destination_harness.dart';
 
 class _RefusingStore extends FakeKeyValueStore {
@@ -32,6 +34,9 @@ class _RefusingStore extends FakeKeyValueStore {
 }
 
 void main() {
+  // The Appearance page is laid out for the console's own fonts.
+  setUpAll(loadBundledFonts);
+
   late DestinationHarness harness;
 
   setUp(() {
@@ -316,20 +321,25 @@ void main() {
       await openDisplays(tester);
       when(() => harness.waveform.setEnabled(value: any(named: 'value')))
           .thenAnswer((_) async {});
-      when(() => harness.contrast.setEnabled(value: any(named: 'value')))
-          .thenAnswer((_) async {});
       when(() => harness.refresh.setHz(any())).thenAnswer((_) async {});
 
       await tester.tap(find.byKey(const Key('displays_waveform_switch')));
       verify(() => harness.waveform.setEnabled(value: false)).called(1);
-      await tester.tap(find.byKey(const Key('displays_high_contrast_switch')));
-      verify(() => harness.contrast.setEnabled(value: true)).called(1);
 
       await tester.tap(find.byKey(const Key('displays_refresh_rate')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('displays_refresh_rate_30')));
       await tester.pumpAndSettle();
       verify(() => harness.refresh.setHz(30)).called(1);
+    });
+
+    testWidgets('Appearance opens Setup › Appearance (SEG-229)', (
+      tester,
+    ) async {
+      await openDisplays(tester);
+      await tester.tap(find.byKey(const Key('displays_appearance')));
+      await tester.pumpAndSettle();
+      expect(find.byType(AppearancePage), findsOneWidget);
     });
 
     testWidgets('the shortcuts button opens the legend', (tester) async {
@@ -397,7 +407,7 @@ void main() {
       Key('displays_dim_0'),
       Key('displays_dim_600'),
       Key('displays_waveform_switch'),
-      Key('displays_high_contrast_switch'),
+      Key('displays_appearance'),
       Key('displays_refresh_rate'),
       Key('displays_shortcuts'),
     ];

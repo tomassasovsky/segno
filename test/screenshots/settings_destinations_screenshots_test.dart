@@ -35,6 +35,8 @@ void main() {
     'device': openDeviceSettings,
     'network': openNetworkSettings,
     'displays': openDisplaySettings,
+    // Displays > Appearance (SEG-229), the Appearance board.
+    'appearance': openAppearance,
     // Displays > Console LEDs (#1564), on a board that reports no sensor.
     'console_leds': () =>
         segnoNavigatorKey.currentState!.push(ConsoleLedsPage.route()),
@@ -49,7 +51,7 @@ void main() {
       await tester.pumpAndSettle();
       // The tile art decodes off the test's fake clock; let the real decode
       // finish so the golden is not an empty picture.
-      final context = tester.element(find.byType(Scaffold).last);
+      final context = segnoNavigatorKey.currentContext!;
       await tester.runAsync(() async {
         for (final destination in SettingsDestination.values) {
           await precacheImage(

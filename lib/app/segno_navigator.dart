@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/audio_setup/view/device_page.dart';
 import 'package:segno/control/view/midi_controls/midi_controls_page.dart';
+import 'package:segno/control/view/pedal_colours/pedal_colours_page.dart';
 import 'package:segno/control/view/pedal_setup/pedal_setup_page.dart';
 import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
@@ -12,6 +13,8 @@ import 'package:segno/looper/view/audio_routing/audio_routing_page.dart';
 import 'package:segno/looper/view/fx/fx_page.dart';
 import 'package:segno/looper/view/fx/fx_pedal_assignments_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
+import 'package:segno/looper/view/stage_backing_panel.dart';
+import 'package:segno/settings/appearance/view/appearance_page.dart';
 import 'package:segno/settings/settings.dart';
 import 'package:segno/theme/page_transitions.dart';
 
@@ -59,6 +62,12 @@ const String segnoNetworkSettingsRouteName = 'segno/settings/network';
 /// Route name for the Displays settings page.
 const String segnoDisplaySettingsRouteName = 'segno/settings/displays';
 
+/// Route name for the Setup › Appearance page (SEG-229).
+const String segnoAppearanceRouteName = 'segno/settings/appearance';
+
+/// Route name for the Setup › Pedal colours page (SEG-231).
+const String segnoPedalColoursRouteName = 'segno/settings/pedal-colours';
+
 /// Route name for the Storage settings page.
 const String segnoStorageSettingsRouteName = 'segno/settings/storage';
 
@@ -96,6 +105,14 @@ Future<void> openFx({FxDestination? destination, VoidCallback? onStage}) =>
       }
       return (_) => FxPage(initial: destination, onStage: onStage);
     });
+
+/// Opens the backing panel over the stage (SEG-232): the band's backing
+/// pill, the stage menu's Backing track and the Sound view's row all come
+/// here, so there is one panel. The pages above the stage close first.
+Future<void> openBackingPanel() async {
+  segnoNavigatorKey.currentState?.popUntil((route) => route.isFirst);
+  StageBackingPanelHost.show();
+}
 
 /// Pushes the page [page] builds onto the root navigator under [name], once:
 /// a second call while that route is on the stack does nothing, so rapid
@@ -198,6 +215,20 @@ Future<void> openDisplaySettings() => _pushOnce(
   segnoDisplaySettingsRouteName,
   () =>
       (_) => const DisplaysSettingsPage(),
+);
+
+/// Pushes Setup › Appearance.
+Future<void> openAppearance() => _pushOnce(
+  segnoAppearanceRouteName,
+  () =>
+      (_) => const AppearancePage(),
+);
+
+/// Pushes Setup › Pedal colours.
+Future<void> openPedalColours() => _pushOnce(
+  segnoPedalColoursRouteName,
+  () =>
+      (_) => const PedalColoursPage(),
 );
 
 /// Pushes the Storage settings page.

@@ -10,7 +10,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/capture_count.dart';
 import 'package:segno/looper/view/track_capture_count.dart';
-import 'package:segno/looper/view/track_column.dart' show SlotFigure;
+import 'package:segno/looper/view/track_ring_body.dart';
 import 'package:segno/theme/theme.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
@@ -136,7 +136,14 @@ void main() {
       whenListen(bloc, const Stream<LooperState>.empty(), initialState: state);
     }
 
-    Future<void> pump(WidgetTester tester) => tester.pumpWidget(
+    Future<void> pump(
+      WidgetTester tester, {
+      Widget body = const TrackCaptureCount(
+        channel: 0,
+        figureStyle: TextStyle(fontSize: 24),
+        unitStyle: TextStyle(fontSize: 17),
+      ),
+    }) => tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.neon,
         localizationsDelegates: appLocalizationsDelegates,
@@ -145,20 +152,14 @@ void main() {
           value: repository,
           child: BlocProvider<LooperBloc>.value(
             value: bloc,
-            child: const Scaffold(
-              body: TrackCaptureCount(
-                channel: 0,
-                figureStyle: TextStyle(fontSize: 24),
-                unitStyle: TextStyle(fontSize: 17),
-              ),
-            ),
+            child: Scaffold(body: body),
           ),
         ),
       ),
     );
 
-    SlotFigure figure(WidgetTester tester) =>
-        tester.widget<SlotFigure>(find.byType(SlotFigure));
+    CountFigure figure(WidgetTester tester) =>
+        tester.widget<CountFigure>(find.byType(CountFigure));
 
     testWidgets('reads bar of bars on a take toward a target', (tester) async {
       // 120 BPM at 1 kHz: a 2000-frame bar.
@@ -203,7 +204,7 @@ void main() {
       await pump(tester);
 
       expect(figure(tester).figure, '≈ 4');
-      expect(figure(tester).unit, 'bars');
+      expect(figure(tester).unit, 'bars so far');
     });
 
     testWidgets('shows no estimate on a take the analysis does not hear', (
@@ -221,6 +222,26 @@ void main() {
 
       expect(figure(tester).figure, '0:09');
       expect(figure(tester).unit, '');
+    });
+
+    testWidgets('the ring counts a first take with no tempo in time, as '
+        'Meters does', (tester) async {
+      seed(const TransportState());
+      when(() => repository.playhead)
+          .thenReturn(const Playhead(captures: [TakeCapture(frames: 7000)]));
+      await pump(
+        tester,
+        body: const RingCount(
+          channel: 0,
+          recording: true,
+          muted: false,
+          bars: null,
+          beats: null,
+          layers: 1,
+          framesPerBar: null,
+        ),
+      );
+      expect(find.text('0:07'), findsOneWidget);
     });
   });
 }

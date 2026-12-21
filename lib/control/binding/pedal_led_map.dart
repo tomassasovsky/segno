@@ -86,14 +86,28 @@ enum PedalLedState {
 /// tints, which read washed out on an LED. The console board applies gamma.
 const PedalColor ledRed = PedalColor(255, 0, 0);
 
+/// Overdubbing: the redesign's amber (`#FFB020`, SEG-229), so a layer
+/// being added reads apart from a take being recorded.
+const PedalColor ledAmber = PedalColor(255, 176, 32);
+
 /// Playing; Mute mode.
 const PedalColor ledGreen = PedalColor(0, 255, 0);
 
 /// An engaged FX chain; FX mode.
 const PedalColor ledBlue = PedalColor(0, 0, 255);
 
-/// MODE in every mode but Record, Mute and FX.
-const PedalColor ledYellow = PedalColor(255, 235, 0);
+/// MODE in Mixer mode: the mode's colour (`FootRules`).
+const PedalColor ledMixerMode = PedalColor(45, 212, 191);
+
+/// MODE in FX mode.
+const PedalColor ledFxMode = PedalColor(167, 139, 250);
+
+/// MODE in Custom mode.
+const PedalColor ledCustomMode = PedalColor(244, 114, 182);
+
+/// MODE in the tools: Fade, Reverse, Speed, Peel, Multiply, Divide,
+/// Sessions and Tuner share one colour.
+const PedalColor ledToolMode = PedalColor(147, 197, 253);
 
 /// Bank B.
 const PedalColor ledBankB = PedalColor(0, 0, 80);
@@ -182,6 +196,12 @@ class PedalLedMap extends Equatable {
             if (state == null) {
               throw const FormatException('Invalid pedal LED state');
             }
+            // A colour LED colours can no longer show or edit is dropped:
+            // the pedal lights in its own colour there (SEG-231).
+            if (!editableModes.contains(mode) ||
+                showsOwnColour(mode, group, state)) {
+              continue;
+            }
             modes[(mode: mode, group: group, state: state)] = _color(
               stateEntry.value,
             );
@@ -228,6 +248,40 @@ class PedalLedMap extends Equatable {
     PedalLedState.pressed,
   ];
 
+  /// Whether a pedal of [group] lit in [state] shows its own colour (Setup
+  /// › Pedal colours) in [mode] instead of this map's (`FootRules`): every
+  /// pedal but MODE does, so a state reads as lit or dark, not as a hue.
+  /// The map keeps the press flash, the track pedals in Tracks (their
+  /// loop's state), and a loop's recording, overdub and playing on
+  /// Rec/Play, which the player must tell apart. LED colours edits only
+  /// the colours the map keeps.
+  static bool showsOwnColour(
+    InteractionMode mode,
+    PedalLedGroup group,
+    PedalLedState state,
+  ) {
+    if (group == PedalLedGroup.mode || state == PedalLedState.pressed) {
+      return false;
+    }
+    if (mode == InteractionMode.record && group == PedalLedGroup.tracks) {
+      return false;
+    }
+    return switch (state) {
+      PedalLedState.recording ||
+      PedalLedState.overdubbing ||
+      PedalLedState.playing => false,
+      _ => true,
+    };
+  }
+
+  /// The modes whose colours Setup › Pedals › LED colours edits. Every
+  /// other mode lights each pedal in its own colour (Setup › Pedal colours)
+  /// and MODE in the mode's colour, so it has nothing to edit.
+  static const List<InteractionMode> editableModes = [
+    InteractionMode.record,
+    InteractionMode.custom,
+  ];
+
   /// Every group [mode] lights and, for each, the states it can show with
   /// their default colours, in the order the editor lists them.
   ///
@@ -248,12 +302,24 @@ class PedalLedMap extends Equatable {
     InteractionMode mode,
   ) {
     const pressed = {PedalLedState.pressed: ledWhite};
+    // MODE lights in the mode's colour, as the top band names it
+    // (`FootRules`, Mode colours). Tracks is white; a press of a pedal lit
+    // white blinks dark instead of flashing white (projectFrame).
     final modeLed = {
       PedalLedState.current: switch (mode) {
-        InteractionMode.record => ledRed,
+        InteractionMode.record => ledWhite,
         InteractionMode.mute => ledGreen,
-        InteractionMode.fx => ledBlue,
-        _ => ledYellow,
+        InteractionMode.mixer => ledMixerMode,
+        InteractionMode.fx => ledFxMode,
+        InteractionMode.custom => ledCustomMode,
+        InteractionMode.fade ||
+        InteractionMode.reverse ||
+        InteractionMode.speed ||
+        InteractionMode.peel ||
+        InteractionMode.multiply ||
+        InteractionMode.divide ||
+        InteractionMode.sessions ||
+        InteractionMode.tuner => ledToolMode,
       },
       ...pressed,
     };
@@ -264,6 +330,7 @@ class PedalLedMap extends Equatable {
     }
     const recPlay = {
       PedalLedState.recording: ledRed,
+      PedalLedState.overdubbing: ledAmber,
       PedalLedState.playing: ledGreen,
       PedalLedState.idle: ledWhite,
       ...pressed,
@@ -275,7 +342,7 @@ class PedalLedMap extends Equatable {
     final tracks = switch (mode) {
       InteractionMode.record => {
         PedalLedState.recording: ledRed,
-        PedalLedState.overdubbing: ledRed,
+        PedalLedState.overdubbing: ledAmber,
         PedalLedState.playing: ledGreen,
         PedalLedState.selected: ledWhite,
         ...pressed,

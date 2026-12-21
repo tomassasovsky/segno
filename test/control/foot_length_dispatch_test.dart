@@ -355,47 +355,6 @@ void main() {
     }
   });
 
-  /// Whether the outcome still describes [channel] as the panel reads it.
-  bool describes(_Rig rig, int channel) => rig.control.state.footLengthOutcome
-      .describes(readFootLengthTrack(rig.looper.state, channel));
-
-  test('the outcome ends when the edit is undone, even past its starting '
-      'length (Double twice, Undo twice)', () async {
-    final rig = await enter();
-    try {
-      await tap(rig, PedalButton.clear);
-      await rig.poll();
-      await tap(rig, PedalButton.clear);
-      await rig.poll();
-      expect(rig.looper.state.tracks[0].lengthFrames, 192000);
-      expect(describes(rig, 0), isTrue);
-      expect(rig.control.state.footLengthOutcome.toUndoDepth, 2);
-      rig.engine.rewind(0, frames: 96000, depth: 1);
-      await rig.poll();
-      expect(describes(rig, 0), isFalse);
-      // Back below the second Double's starting length: still not it.
-      rig.engine.rewind(0, frames: 48000, depth: 0);
-      await rig.poll();
-      expect(describes(rig, 0), isFalse);
-    } finally {
-      await rig.close();
-    }
-  });
-
-  test('an overdub on top of the edit ends the outcome', () async {
-    final rig = await enter();
-    try {
-      await tap(rig, PedalButton.clear);
-      await rig.poll();
-      expect(describes(rig, 0), isTrue);
-      rig.engine.rewind(0, frames: 96000, depth: 2); // the overdub's layer
-      await rig.poll();
-      expect(describes(rig, 0), isFalse);
-    } finally {
-      await rig.close();
-    }
-  });
-
   test('Divide: a gesture that outlives its surface or its editable state '
       'does nothing (MODE exit, a Session load)', () async {
     final rig = await enter(mode: InteractionMode.divide);
@@ -514,35 +473,6 @@ void main() {
     }
   });
 
-  test('an accepted edit becomes the outcome; entering a surface starts '
-      'with none', () async {
-    final rig = await enter();
-    try {
-      expect(rig.control.state.footLengthOutcome, FootLengthOutcome.none);
-      await tap(rig, PedalButton.clear);
-      await _pump();
-      expect(
-        rig.control.state.footLengthOutcome,
-        const FootLengthOutcome(
-          channel: 0,
-          edit: LengthEdit.doubled,
-          fromFrames: 48000,
-          toFrames: 96000,
-          toUndoDepth: 1,
-        ),
-      );
-      // A refused edit leaves it.
-      rig.engine.verdicts.add(le.EngineResult.modeMismatch);
-      await tap(rig, PedalButton.clear);
-      await _pump();
-      expect(rig.control.state.footLengthOutcome.edit, LengthEdit.doubled);
-      rig.control.setMode(InteractionMode.divide);
-      expect(rig.control.state.footLengthOutcome, FootLengthOutcome.none);
-    } finally {
-      await rig.close();
-    }
-  });
-
   test('Bank pages; the track pedals then select the other four', () async {
     final rig = await enter();
     try {
@@ -635,7 +565,6 @@ void main() {
         expect(rig.control.state.footLengthRefusal, refusal);
       }
       expect(rig.looper.state.tracks[0].lengthFrames, 48000);
-      expect(rig.control.state.footLengthOutcome, FootLengthOutcome.none);
     } finally {
       await rig.close();
     }

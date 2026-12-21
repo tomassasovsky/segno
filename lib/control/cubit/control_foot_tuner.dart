@@ -81,8 +81,10 @@ extension _FootTunerControl on ControlCubit {
     switch (pedal.role) {
       case FootTunerRole.referenceDown || FootTunerRole.referenceUp:
         final delta = pedal.role == FootTunerRole.referenceUp ? 1 : -1;
-        void act(void Function() run) {
-          if (_tunerEditable) run();
+        bool act(void Function() run) {
+          if (!_tunerEditable) return false;
+          run();
+          return true;
         }
 
         _armGesture(

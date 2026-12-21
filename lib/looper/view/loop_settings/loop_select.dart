@@ -36,7 +36,7 @@ typedef LoopMenuAnchorBuilder = Widget Function(
 /// tokens, anchored below whatever [builder] draws.
 ///
 /// Rows are 64 tall with 24 px labels in the UI face; the current value is
-/// filled blue with a check, and the focused or hovered row carries the amber
+/// filled blue with a check, and the focused or hovered row carries the sky
 /// encoder outline. Opening focuses the current row, so arrows move, Enter
 /// chooses and Escape closes — the traversal the physical encoder will drive.
 class LoopMenu<T> extends StatefulWidget {
