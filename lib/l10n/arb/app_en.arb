@@ -1436,15 +1436,6 @@
             }
         }
     },
-    "perfFinalizing": "Finalizing capture…",
-    "perfRendering": "Rendering… {percent}%",
-    "@perfRendering": {
-        "placeholders": {
-            "percent": {
-                "type": "int"
-            }
-        }
-    },
     "perfSaved": "Recording saved",
     "@perfSaved": {
         "description": "The band's message when a performance recording has been saved."
@@ -1503,11 +1494,6 @@
     "@perfTakeNotFinished": {
         "description": "A finalized performance take whose delivery (render result, DAW project) failed: its files are kept, and Capture is available again (#1639)."
     },
-    "perfStoppedLowDisk": "Capture stopped — the disk was running out of space. What was recorded has been saved.",
-    "@perfStoppedLowDisk": {
-        "description": "Shown when a running capture stopped itself on the free-space floor and finalized what it had."
-    },
-    "perfRenameHint": "Capture name",
     "timeSignatureNoteValueLabel": "Note value",
     "clickVolumeLabel": "Click volume",
     "countInOffLabel": "Off",
@@ -3769,10 +3755,6 @@
     "stageTempoPanelLabel": "Tempo, count-in and click",
     "@stageTempoPanelLabel": {
         "description": "Accessible name of the panel the stage footer's tempo opens."
-    },
-    "stageTempoHeading": "Tempo",
-    "@stageTempoHeading": {
-        "description": "Heading of the tempo row in the stage's tempo panel."
     },
     "stageTempoSlower": "1 BPM slower",
     "@stageTempoSlower": {

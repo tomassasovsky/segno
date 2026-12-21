@@ -1642,10 +1642,13 @@ void main() {
     'backing_panel_es',
     'rec',
     'saving',
+    'menu_empty',
+    'menu_backing',
+    'menu_backing_es',
   ]) {
     testWidgets('the band: $scene', (tester) async {
       seed(stageWithFour);
-      if (scene.startsWith('backing')) {
+      if (scene.startsWith('backing') || scene.startsWith('menu_backing')) {
         backing = stageBacking(const BackingCubitState(backing: backingFiles));
         backingMix = stageBackingMix(
           const BackingMixState(
@@ -1673,6 +1676,12 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
         expect(find.byKey(const Key('stage_backing_panel')), findsOneWidget);
+      }
+      if (scene.startsWith('menu')) {
+        // The menu's two cards: Record performance and Backing track.
+        await tester.tap(find.byKey(const Key('stage_menu_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
       }
       expect(tester.takeException(), isNull);
       await expectLater(
@@ -1784,8 +1793,11 @@ void main() {
       backing = stageBacking(const BackingCubitState(backing: backingFiles));
       await pump(tester, animations: true);
       await run(tester, 12);
-      await tester.tap(find.byKey(const Key('stage_backing_pill')));
-      await run(tester, 40);
+      // From the menu's Backing track: the menu closes as the panel opens.
+      await tester.tap(find.byKey(const Key('stage_menu_button')));
+      await run(tester, 30);
+      await tester.tap(find.byKey(const Key('stage_menu_backing')));
+      await run(tester, 50);
       await tester.tap(find.byKey(const Key('stage_backing_done')));
       await run(tester, 24);
     }, skip: !rendersScreenshots);

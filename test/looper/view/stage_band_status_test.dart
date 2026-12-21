@@ -13,6 +13,7 @@ import 'package:segno/backing/model/backing_mix.dart';
 import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/stage_lock_cubit.dart';
+import 'package:segno/looper/view/stage_backing_panel.dart';
 import 'package:segno/looper/view/stage_band_status.dart';
 import 'package:segno/looper/view/stage_panel.dart';
 import 'package:segno/performance/performance.dart';
@@ -76,7 +77,12 @@ void main() {
           BlocProvider<StageLockCubit>(create: (_) => StageLockCubit()),
         ],
         child: const Scaffold(
-          body: Align(alignment: Alignment.topRight, child: StageBandStatus()),
+          body: StageBackingPanelHost(
+            child: Align(
+              alignment: Alignment.topRight,
+              child: StageBandStatus(),
+            ),
+          ),
         ),
       ),
     );

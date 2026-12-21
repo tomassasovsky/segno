@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:brightness_repository/brightness_repository.dart';
 import 'package:clock/clock.dart';
@@ -30,6 +31,7 @@ import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
+import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/common/console_surface.dart';
 import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/control/control.dart';
@@ -745,6 +747,7 @@ void main() {
         'stage_menu_instruments',
         'stage_menu_setup',
         'stage_menu_record',
+        'stage_menu_backing',
       ]) {
         expect(key(tile), findsOneWidget);
       }
@@ -797,11 +800,101 @@ void main() {
       seed(const LooperState(tracks: [Track()]));
       await pump(tester);
       await openMenu(tester);
-      expect(find.text('Saving the recording'), findsOneWidget);
+      expect(find.text('Saving the take'), findsOneWidget);
       await tester.tap(key('stage_menu_record'));
       await tester.pump();
       verifyNever(performanceRecorder.toggleArm);
       expect(key('stage_menu'), findsOneWidget);
+    });
+
+    testWidgets('the sheet is 820 wide, with Record performance and Backing '
+        'track as two equal cards under the tiles (SEG-232)', (tester) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      await openMenu(tester);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(key('stage_menu')).width, 820);
+      final record = tester.getRect(key('stage_menu_record'));
+      final backing = tester.getRect(key('stage_menu_backing'));
+      final setup = tester.getRect(key('stage_menu_setup'));
+      expect(record.height, 96);
+      expect(backing.size, record.size);
+      expect(backing.left - record.right, 14);
+      expect(record.top, greaterThan(setup.bottom));
+      expect(backing.top, record.top);
+      expect(record.width, tester.getSize(key('stage_menu_sessions')).width);
+    });
+
+    testWidgets('Backing track says where files come from with none loaded, '
+        'and opens the backing panel as the menu closes (SEG-232)', (
+      tester,
+    ) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      await openMenu(tester);
+      expect(find.text('Add files from Library › Audio'), findsOneWidget);
+      await tester.tap(key('stage_menu_backing'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(key('stage_menu'), findsNothing);
+      expect(key('stage_backing_panel'), findsOneWidget);
+      expect(key('stage_backing_empty'), findsOneWidget);
+    });
+
+    testWidgets('Backing track names the loaded file and where it is '
+        '(SEG-232)', (tester) async {
+      backing = stageBacking(
+        const BackingCubitState(
+          backing: BackingState(
+            loaded: BackingItem(digest: 'a', name: 'Intro click'),
+            player: BackingPlayerState(
+              transport: BackingTransport.playing,
+              position: 42 * 48000,
+              frames: 190 * 48000,
+              sampleRate: 48000,
+            ),
+          ),
+        ),
+      );
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      await openMenu(tester);
+      expect(find.text('Intro click · 0:42 of 3:10'), findsOneWidget);
+    });
+
+    testWidgets('the encoder goes through the tiles, then Record, then '
+        'Backing track (SEG-232)', (tester) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      await openMenu(tester);
+      BuildContext focused() => FocusManager.instance.primaryFocus!.context!;
+      String? within() {
+        String? found;
+        (focused() as Element).visitAncestorElements((element) {
+          final key = element.widget.key;
+          if (key is ValueKey<String> && key.value.startsWith('stage_menu_')) {
+            found = key.value;
+            return false;
+          }
+          return true;
+        });
+        return found;
+      }
+
+      final order = <String?>[];
+      for (var turn = 0; turn < 6; turn++) {
+        Actions.invoke(focused(), const StageEncoderTurnIntent(1));
+        await tester.pump();
+        order.add(within());
+      }
+      expect(order, [
+        'stage_menu_sessions',
+        'stage_menu_sound',
+        'stage_menu_instruments',
+        'stage_menu_setup',
+        'stage_menu_record',
+        'stage_menu_backing',
+      ]);
     });
 
     testWidgets('a tap on the scrim closes it', (tester) async {
@@ -2272,9 +2365,11 @@ void main() {
 
       control.setMode(InteractionMode.mixer);
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       expect(key('stage_tempo_panel'), findsNothing);
       control.setMode(InteractionMode.record);
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       expect(key('stage_tempo_panel'), findsNothing);
     });
   });
