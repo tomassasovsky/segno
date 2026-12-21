@@ -130,7 +130,7 @@ class _EditTile extends StatelessWidget {
           ),
           boxShadow: [
             if (focused)
-              const BoxShadow(color: Color(0x4038BDF8), spreadRadius: 3),
+              const BoxShadow(color: StagePalette.skyGlow, spreadRadius: 3),
           ],
         ),
         child: Column(
@@ -332,9 +332,7 @@ class EditPanelTabs<T> extends StatelessWidget {
               curve: Curves.easeOut,
               padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
               decoration: BoxDecoration(
-                color: tab == value
-                    ? StagePalette.ink
-                    : const Color(0x00000000),
+                color: tab == value ? StagePalette.ink : StagePalette.clear,
                 borderRadius: BorderRadius.circular(10),
               ),
               child: AnimatedDefaultTextStyle(

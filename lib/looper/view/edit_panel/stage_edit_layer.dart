@@ -247,8 +247,8 @@ class _EditPanelMotionState extends State<_EditPanelMotion>
                                   begin: Alignment.topCenter,
                                   end: Alignment.bottomCenter,
                                   colors: [
-                                    Color(0x00050506),
-                                    Color(0xB3050506),
+                                    StagePalette.panelFadeTop,
+                                    StagePalette.panelFadeBottom,
                                   ],
                                 ),
                               ),
@@ -459,7 +459,7 @@ class EditPanel extends StatelessWidget {
         ),
         boxShadow: [
           BoxShadow(
-            color: Color(0xB3000000),
+            color: StagePalette.panelShadow,
             offset: Offset(0, -20),
             blurRadius: 60,
           ),

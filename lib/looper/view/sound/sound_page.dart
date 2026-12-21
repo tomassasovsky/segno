@@ -750,7 +750,7 @@ class _TrackChip extends StatelessWidget {
       height: 46,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: on ? StagePalette.ink : const Color(0x00000000),
+        color: on ? StagePalette.ink : StagePalette.clear,
         borderRadius: BorderRadius.circular(10),
         border: on ? null : Border.all(color: StagePalette.edge, width: 2),
       ),

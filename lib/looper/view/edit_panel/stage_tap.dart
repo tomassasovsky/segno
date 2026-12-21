@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart';
+import 'package:segno/theme/stage_palette.dart';
 
 /// A [FocusableTapTarget] with the console's touch feedback (brief rule
 /// 10): no ripple. On touch-down a control dims its content to 40 % at
@@ -43,7 +44,7 @@ class _StageTapState extends State<StageTap> {
   bool _down = false;
 
   void _press(bool down) {
-    if (widget.onTap == null || down == _down) return;
+    if (!mounted || widget.onTap == null || down == _down) return;
     setState(() => _down = down);
   }
 
@@ -72,7 +73,7 @@ class _StageTapState extends State<StageTap> {
                         curve: Curves.easeOut,
                         child: DecoratedBox(
                           decoration: BoxDecoration(
-                            color: const Color(0x1FFFFFFF),
+                            color: StagePalette.rowPressed,
                             borderRadius: BorderRadius.circular(
                               widget.borderRadius,
                             ),

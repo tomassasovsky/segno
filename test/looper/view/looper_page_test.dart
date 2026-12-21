@@ -24,6 +24,7 @@ import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/settings_owners.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
+import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/pedal/pedal.dart';
 import 'package:segno/performance/performance.dart';
@@ -159,6 +160,7 @@ void main() {
           ],
           child: MultiBlocProvider(
             providers: [
+              BlocProvider(create: (_) => StageEditCubit()),
               BlocProvider<LooperBloc>(
                 create: (_) => LooperBloc(
                   repository: repository,

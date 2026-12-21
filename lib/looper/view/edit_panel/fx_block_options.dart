@@ -83,7 +83,7 @@ class FxBlockOptions extends StatelessWidget {
             border: Border.all(color: StagePalette.popoverEdge, width: 2),
             boxShadow: const [
               BoxShadow(
-                color: Color(0xBF000000),
+                color: StagePalette.popoverShadow,
                 offset: Offset(0, 30),
                 blurRadius: 70,
               ),

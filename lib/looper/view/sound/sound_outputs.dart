@@ -237,7 +237,7 @@ class _MuteButton extends StatelessWidget {
         height: 52,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         decoration: BoxDecoration(
-          color: muted ? StagePalette.ink : const Color(0x00000000),
+          color: muted ? StagePalette.ink : StagePalette.clear,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: muted ? StagePalette.ink : StagePalette.edge,

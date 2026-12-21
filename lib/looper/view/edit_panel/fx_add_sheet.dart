@@ -149,7 +149,7 @@ class _FxAddSheetState extends State<FxAddSheet> {
           border: Border.all(color: StagePalette.sheetEdge, width: 2),
           boxShadow: const [
             BoxShadow(
-              color: Color(0xB3000000),
+              color: StagePalette.panelShadow,
               offset: Offset(0, 30),
               blurRadius: 80,
             ),
@@ -348,7 +348,7 @@ class _ShelfRow extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 4),
       padding: const EdgeInsets.symmetric(horizontal: 22),
       decoration: BoxDecoration(
-        color: selected ? StagePalette.ink : const Color(0x00000000),
+        color: selected ? StagePalette.ink : StagePalette.clear,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
@@ -828,7 +828,7 @@ class _SheetButton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 28),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: primary ? StagePalette.ink : const Color(0x00000000),
+          color: primary ? StagePalette.ink : StagePalette.clear,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
             color: primary ? StagePalette.ink : StagePalette.sheetEdge,

@@ -129,4 +129,32 @@ abstract final class StagePalette {
 
   /// The stage under a sheet, dimmed.
   static const Color sheetScrim = Color(0x9E050506);
+
+  /// Nothing: a fill or border that is off.
+  static const Color clear = Color(0x00000000);
+
+  /// The edit panel's fade over the loops, at its top (clear) and where it
+  /// meets the panel.
+  static const Color panelFadeTop = Color(0x00050506);
+
+  /// See [panelFadeTop].
+  static const Color panelFadeBottom = Color(0xB3050506);
+
+  /// The panel's, the sheet's and the lifted block's drop shadow.
+  static const Color panelShadow = Color(0xB3000000);
+
+  /// The options popover's drop shadow.
+  static const Color popoverShadow = Color(0xBF000000);
+
+  /// A chain block while it is chosen.
+  static const Color skyBlock = Color(0xFF13232E);
+
+  /// The empty slot a moving block will drop into.
+  static const Color skyWash = Color(0x0F38BDF8);
+
+  /// The glow round a focused tile.
+  static const Color skyGlow = Color(0x4038BDF8);
+
+  /// The grey a list row shows while it is pressed.
+  static const Color rowPressed = Color(0x1FFFFFFF);
 }

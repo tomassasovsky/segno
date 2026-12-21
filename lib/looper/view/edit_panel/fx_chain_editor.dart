@@ -701,7 +701,7 @@ class _ChainBlock extends StatelessWidget {
                   boxShadow: [
                     if (lifted) ...const [
                       BoxShadow(
-                        color: Color(0xB3000000),
+                        color: StagePalette.panelShadow,
                         offset: Offset(0, 18),
                         blurRadius: 40,
                       ),
@@ -750,7 +750,7 @@ class _ChainBlock extends StatelessWidget {
                           height: 40,
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: const Color(0xFF13232E),
+                            color: StagePalette.skyBlock,
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: const AppText(
@@ -779,7 +779,7 @@ class _MovePlaceholder extends StatelessWidget {
   @override
   Widget build(BuildContext context) => const DecoratedBox(
     decoration: BoxDecoration(
-      color: Color(0x0F38BDF8),
+      color: StagePalette.skyWash,
       borderRadius: BorderRadius.all(Radius.circular(12)),
     ),
     child: DashedOutline(
