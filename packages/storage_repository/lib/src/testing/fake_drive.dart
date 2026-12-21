@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:segno_engine/segno_engine.dart' as engine show StorageIo;
 import 'package:storage_repository/src/copy_names.dart';
 import 'package:storage_repository/src/drive_export.dart';
+import 'package:storage_repository/src/drive_texts.dart';
 import 'package:storage_repository/storage_repository.dart';
 
 /// One `copyFile` call a [FakeDrive] received.
@@ -220,6 +221,23 @@ class FakeDrive implements StorageRepository {
     cancelled: cancelled,
     onSwapStep: onSwapStep,
   );
+
+  /// The repository's own reading of the drive's text files.
+  @override
+  Map<String, String> readDriveTexts(
+    int generation,
+    String folder, {
+    required String extension,
+  }) => DriveTexts(this).read(generation, folder, extension: extension);
+
+  /// The repository's own writing of text files, through [exportToDrive].
+  @override
+  Future<void> writeDriveTexts(
+    int generation,
+    String folder,
+    Map<String, String> texts, {
+    required String extension,
+  }) => DriveTexts(this).write(generation, folder, texts, extension: extension);
 
   /// Closes the change stream.
   Future<void> close() => _changes.close();
