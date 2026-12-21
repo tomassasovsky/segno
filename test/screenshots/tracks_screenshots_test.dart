@@ -2555,7 +2555,10 @@ void main() {
       ),
     ];
 
-    LooperState rig({List<TrackEffect> effects = const []}) => LooperState(
+    LooperState rig({
+      List<TrackEffect> effects = const [],
+      bool chainOn = true,
+    }) => LooperState(
       status: status,
       outputBusCount: 2,
       transport: const TransportState(
@@ -2571,6 +2574,7 @@ void main() {
           volume: 1.4,
           outputMask: 0xF,
           effects: effects,
+          chainEnabled: chainOn,
         ),
         const Track(channel: 2),
         const Track(channel: 3, state: TrackState.playing, muted: true),
@@ -2709,6 +2713,76 @@ void main() {
       await run(30);
       await tester.tap(find.byKey(const Key('edit_panel_close')));
       await run(30);
+    }, skip: !rendersScreenshots);
+
+    // The old FX features' motion at 60 frames a second, for the review
+    // video: a rack's menu opens and closes, the chain dims off and back,
+    // and a saved sound's menu and the delete question open and close.
+    testWidgets('the FX menus and the chain switch, frame by frame', (
+      tester,
+    ) async {
+      stubWrites();
+      // Three of the rack's modules, so the row fits the panel.
+      final effects = [
+        ...leadCrunch().take(3),
+        BuiltInEffect(type: TrackEffectType.delay, slotId: 'd1'),
+      ];
+      when(() => repository.trackEffects(any())).thenReturn(effects);
+      seed(rig(effects: effects));
+      final changes = StreamController<LooperState>();
+      addTearDown(changes.close);
+      whenListen(bloc, changes.stream, initialState: rig(effects: effects));
+      await pump(tester, animations: true);
+      final presets = tester
+          .element(find.byType(TracksView))
+          .read<FxPresetsCubit>();
+      await tester.runAsync(
+        () => presets.save(name: 'Warm room', entries: [effects.last]),
+      );
+      var index = 0;
+      const tick = Duration(microseconds: 16667);
+      Future<void> run(int frames) async {
+        for (var i = 0; i < frames; i++) {
+          await tester.pump(tick);
+          await expectLater(
+            find.byType(MaterialApp),
+            matchesGoldenFile(
+              'goldens/anim_fx_more/frame_'
+              '${(index++).toString().padLeft(4, '0')}.png',
+            ),
+          );
+        }
+      }
+
+      stageEdits.open(const FxDestination.recordedTrack(1));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await run(6);
+      await tester.tap(find.text('Lead Crunch'));
+      await run(14);
+      await tester.tap(find.byKey(const Key('fx_rack_more')));
+      await run(24);
+      await tester.tapAt(const Offset(1700, 1000));
+      await run(20);
+      changes.add(rig(effects: effects, chainOn: false));
+      await run(30);
+      changes.add(rig(effects: effects));
+      await run(24);
+      await tester.tap(find.byKey(const Key('fx_chain_add')));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(const Key('fx_add_saved')));
+      await run(10);
+      await tester.tap(
+        find.byKey(const ValueKey(('fx_sound_more', 'Warm room'))),
+      );
+      await run(24);
+      await tester.tap(find.byKey(const Key('fx_sound_delete')));
+      await run(24);
+      await tester.tap(find.byKey(const Key('fx_delete_sound_cancel')));
+      await run(20);
+      await tester.tap(find.byKey(const Key('fx_add_cancel')));
+      stageEdits.dismiss();
+      await tester.pump(const Duration(milliseconds: 400));
     }, skip: !rendersScreenshots);
 
     for (final locale in [const Locale('en'), const Locale('es')]) {
