@@ -95,6 +95,9 @@ abstract final class SetupPalette {
   /// The Loop picture's unplayed ring.
   static const Color artRingOff = Color(0xFF22322A);
 
+  /// The chosen loop mode's picture fill, the board's light sky.
+  static const Color modePictureOn = Color(0xFF7DD3FC);
+
   /// The storage bar's sessions and takes.
   static const Color storageSessions = Color(0xFF7DD3FC);
 
