@@ -3301,5 +3301,18 @@
     "footPeelUndoNote": "Deshacer en Pistas la recupera.",
     "footPeelBusyNote": "Sobregrabando. Peel funciona cuando termine la sobregrabación.",
     "footPeelOriginalNote": "Solo la original: no hay nada para quitar.",
-    "footPeelLayerAction": "Quitar capa {number}"
+    "footPeelLayerAction": "Quitar capa {number}",
+    "footLengthKeep": "Dejar {range}",
+    "footLengthDoubleOf": "Duplicar {name}",
+    "footLengthFirstHalfOf": "Primera mitad · {range}",
+    "footLengthLastHalfOf": "Segunda mitad · {range}",
+    "footLengthBarLower": "compás {bar}",
+    "footLengthBarsLower": "compases {first}–{last}",
+    "footLengthBeatLower": "pulso {beat}",
+    "footLengthBeatsLower": "pulsos {first}–{last}",
+    "footDivideNote": "Deshacer deja la primera mitad, Borrar deja la segunda. Las dos dejan {name} en {length}. Velocidad y tono sin cambios.",
+    "footDivideNoteShort": "Deshacer deja la primera mitad, Borrar deja la segunda. Velocidad y tono sin cambios.",
+    "footMultiplyRepeatsTo": "{name} · se repite hasta {length}",
+    "footMultiplyNote": "Borrar duplica {name}: suena dos veces, y las sobregrabaciones nuevas pueden usar los {length}. Velocidad y tono sin cambios.",
+    "footMultiplyNoteShort": "Borrar duplica {name}: suena dos veces. Velocidad y tono sin cambios."
 }

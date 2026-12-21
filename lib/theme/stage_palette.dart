@@ -59,6 +59,15 @@ abstract final class StagePalette {
   /// A loop bar's unlit segment.
   static const Color segment = Color(0xFF1E1E24);
 
+  /// A bar tile a length change keeps (Multiply, Divide).
+  static const Color tileOn = Color(0xFF2A2A30);
+
+  /// A bar tile a length change would add.
+  static const Color tileOff = Color(0xFF101014);
+
+  /// The beat ticks inside a kept bar tile.
+  static const Color tickOn = Color(0xFF3A3A42);
+
   /// A loop bar's fill in a foot mode, where the loops go grey.
   static const Color segmentGrey = Color(0xFF6A6A74);
 

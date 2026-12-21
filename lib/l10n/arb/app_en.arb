@@ -10929,5 +10929,117 @@
                 "type": "int"
             }
         }
+    },
+    "footLengthKeep": "Keep {range}",
+    "@footLengthKeep": {
+        "placeholders": {
+            "range": {
+                "type": "String"
+            }
+        }
+    },
+    "footLengthDoubleOf": "Double {name}",
+    "@footLengthDoubleOf": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footLengthFirstHalfOf": "First half · {range}",
+    "@footLengthFirstHalfOf": {
+        "placeholders": {
+            "range": {
+                "type": "String"
+            }
+        }
+    },
+    "footLengthLastHalfOf": "Last half · {range}",
+    "@footLengthLastHalfOf": {
+        "placeholders": {
+            "range": {
+                "type": "String"
+            }
+        }
+    },
+    "footLengthBarLower": "bar {bar}",
+    "@footLengthBarLower": {
+        "placeholders": {
+            "bar": {
+                "type": "int"
+            }
+        }
+    },
+    "footLengthBarsLower": "bars {first}–{last}",
+    "@footLengthBarsLower": {
+        "placeholders": {
+            "first": {
+                "type": "int"
+            },
+            "last": {
+                "type": "int"
+            }
+        }
+    },
+    "footLengthBeatLower": "beat {beat}",
+    "@footLengthBeatLower": {
+        "placeholders": {
+            "beat": {
+                "type": "int"
+            }
+        }
+    },
+    "footLengthBeatsLower": "beats {first}–{last}",
+    "@footLengthBeatsLower": {
+        "placeholders": {
+            "first": {
+                "type": "int"
+            },
+            "last": {
+                "type": "int"
+            }
+        }
+    },
+    "footDivideNote": "Undo keeps the first half, Clear keeps the last half. Either leaves {name} {length} long. Speed and pitch unchanged.",
+    "@footDivideNote": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "footDivideNoteShort": "Undo keeps the first half, Clear keeps the last half. Speed and pitch unchanged.",
+    "footMultiplyRepeatsTo": "{name} · repeats to {length}",
+    "@footMultiplyRepeatsTo": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "footMultiplyNote": "Clear doubles {name}: it plays twice, and new overdubs can use all {length}. Speed and pitch unchanged.",
+    "@footMultiplyNote": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "footMultiplyNoteShort": "Clear doubles {name}: it plays twice. Speed and pitch unchanged.",
+    "@footMultiplyNoteShort": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
     }
 }

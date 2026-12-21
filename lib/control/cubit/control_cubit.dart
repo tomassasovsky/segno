@@ -1989,7 +1989,6 @@ class ControlCubit({
             mode: next,
             excluded: const {},
             parkedResume: const {},
-            footLengthOutcome: FootLengthOutcome.none,
           ),
         );
       case InteractionMode.tuner:
@@ -4844,7 +4843,6 @@ class ControlCubit({
     // `_l` falls back to the repository's state before the first event.
     final wasParked = isParked(_l);
     _looperState = looperState;
-    _bindLengthOutcome(looperState);
     _retryExternalReleases();
     _checkMidiSessionAndCleanup();
     _reduce(looperState, wasParked: wasParked);

@@ -1,6 +1,9 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/control/control.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/foot_fade_view.dart';
+import 'package:segno/looper/view/foot_length_view.dart';
 import 'package:segno/looper/view/foot_mixer_view.dart';
 import 'package:segno/looper/view/foot_peel_view.dart';
 import 'package:segno/looper/view/foot_reverse_view.dart';
@@ -10,34 +13,39 @@ bool footModeOnStage(InteractionMode mode) => switch (mode) {
   InteractionMode.mixer ||
   InteractionMode.fade ||
   InteractionMode.reverse ||
-  InteractionMode.peel => true,
+  InteractionMode.peel ||
+  InteractionMode.multiply ||
+  InteractionMode.divide => true,
   _ => false,
 };
 
-/// The stage under the band: the [tracks] run in Tracks, or the foot mode's
+/// The stage under the band, filling the rest of its column: the [tracks]
+/// run in Tracks, or the foot mode's
 /// view inside the columns. A mode change cross-fades the two in 120 ms
 /// (`Motion`, pages swap with a short fade); with reduced motion it cuts.
 class FootModeSwitch extends StatelessWidget {
   /// Creates a [FootModeSwitch].
-  const new({required this.mode, required this.tracks, super.key});
-
-  /// The foot mode.
-  final InteractionMode mode;
+  const new(this.tracks, {super.key});
 
   /// The Tracks run.
   final Widget tracks;
 
   @override
   Widget build(BuildContext context) {
+    final mode = context.select<ControlCubit, InteractionMode>(
+      (cubit) => cubit.state.mode,
+    );
     final reduced = MediaQuery.disableAnimationsOf(context);
     final onStage = footModeOnStage(mode);
-    return AnimatedSwitcher(
-      duration: Duration(milliseconds: reduced ? 0 : 120),
-      switchInCurve: Curves.easeOut,
-      switchOutCurve: Curves.easeOut,
-      child: KeyedSubtree(
-        key: ValueKey(onStage ? mode : null),
-        child: onStage ? FootModeView(mode: mode) : tracks,
+    return Expanded(
+      child: AnimatedSwitcher(
+        duration: Duration(milliseconds: reduced ? 0 : 120),
+        switchInCurve: Curves.easeOut,
+        switchOutCurve: Curves.easeOut,
+        child: KeyedSubtree(
+          key: ValueKey(onStage ? mode : null),
+          child: onStage ? FootModeView(mode: mode) : tracks,
+        ),
       ),
     );
   }
@@ -57,6 +65,8 @@ class FootModeView extends StatelessWidget {
     InteractionMode.fade => const FootFadeView(),
     InteractionMode.reverse => const FootReverseView(),
     InteractionMode.peel => const FootPeelView(),
+    InteractionMode.multiply ||
+    InteractionMode.divide => const FootLengthView(),
     _ => const SizedBox.shrink(),
   };
 }

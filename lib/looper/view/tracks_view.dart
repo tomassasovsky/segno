@@ -353,8 +353,6 @@ class _TracksBody extends StatelessWidget {
                             ? const FootFxView()
                             : mode == InteractionMode.custom
                             ? const FootCustomView()
-                            : mode.isLength
-                            ? const FootLengthView()
                             : Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
@@ -362,10 +360,8 @@ class _TracksBody extends StatelessWidget {
                                   // must-act conditions (#1562), so the run
                                   // below never moves for them.
                                   const StageTopBar(),
-                                  Expanded(
-                                    child: FootModeSwitch(
-                                      mode: mode,
-                                      tracks: Padding(
+                                  FootModeSwitch(
+                                    Padding(
                                       // 34 under the bar and 60 off each edge,
                                       // where the console has always drawn the
                                       // run: the pen's 24 plus the 10 the stage
@@ -545,7 +541,6 @@ class _TracksBody extends StatelessWidget {
                                           },
                                         ),
                                       },
-                                    ),
                                     ),
                                   ),
                                 ],
