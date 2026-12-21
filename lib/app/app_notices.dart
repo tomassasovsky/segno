@@ -37,7 +37,6 @@ abstract final class AppNoticeId {
   static const monitorRestore = 'monitorRestore';
   static const powerCycle = 'powerCycle';
   static const powerCycleDismiss = 'powerCycle_dismiss';
-  static const powerCyclePowerOff = 'powerCycle_powerOff';
   static const weakCharger = 'weakCharger';
   static const update = 'update';
   static const updateAction = 'update_update';

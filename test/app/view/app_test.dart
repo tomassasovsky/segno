@@ -3861,11 +3861,7 @@ void main() {
       ) async {
         final (link, pedal) = await pumpWithPedal(tester);
         await report(tester, link, stale);
-        await pressNoticeAction(
-          tester,
-          AppNoticeId.powerCycle,
-          secondary: true,
-        );
+        await pressNoticeAction(tester, AppNoticeId.powerCycle);
         await tester.pumpAndSettle();
         expect(noticeUp(tester, AppNoticeId.powerCycle), isFalse);
         // A changed but still stale contract does not bring it back.
@@ -3884,15 +3880,15 @@ void main() {
         await tester.pump(pedal.helloTimeout);
       });
 
-      testWidgets('Power off… opens Power options', (tester) async {
+      testWidgets('the banner has its words and Not now only: the console '
+          'powers off with its own button', (tester) async {
         final (link, pedal) = await pumpWithPedal(tester);
         await report(tester, link, stale);
-        await pressNoticeAction(tester, AppNoticeId.powerCycle);
-        await tester.pumpAndSettle();
-        expect(noticeUp(tester, AppNoticeId.powerCycle), isFalse);
-        expect(find.byKey(const Key('power_restart')), findsOneWidget);
-        await tester.tap(find.byKey(const Key('power_cancel')));
-        await tester.pumpAndSettle();
+        final notice = noticesOf(tester).state.banners
+            .firstWhere((shown) => shown.notice.id == AppNoticeId.powerCycle)
+            .notice;
+        expect(notice.action?.id, AppNoticeId.powerCycleDismiss);
+        expect(notice.secondary, isNull);
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(pedal.helloTimeout);
       });

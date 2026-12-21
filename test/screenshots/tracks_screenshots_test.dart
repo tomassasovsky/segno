@@ -2366,6 +2366,27 @@ void main() {
       await shoot(tester, 'audio_plugged');
     }, skip: !rendersScreenshots);
 
+    // SEG-230: the power-supply warning, its words and Not now only (the
+    // owner's power decision: the console's own button powers it off).
+    testWidgets('the power-supply warning in the band', (tester) async {
+      await stage(tester);
+      notices.raise(
+        Notice(
+          id: 'powerCycle',
+          tone: NoticeTone.warning,
+          icon: NoticeIcon.plugZap,
+          title: (l10n) => l10n.powerCycleBannerTitle('100'),
+          action: NoticeAction(
+            id: 'powerCycle_dismiss',
+            label: (l10n) => l10n.powerCycleBannerDismiss,
+            onPressed: () {},
+          ),
+        ),
+      );
+      await shoot(tester, 'power_cycle');
+      notices.clear('powerCycle');
+    }, skip: !rendersScreenshots);
+
     // SEG-230: the notices' motion at 60 frames a second, for the review
     // video: a passing message coming and giving way to another (the old
     // one fades out, then the new one fades in), a brief confirmation's

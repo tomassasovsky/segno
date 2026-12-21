@@ -3000,7 +3000,6 @@
     "controllerPowerWeak": "El cargador da menos de 90 W: usá un cargador USB-C de 100 W",
     "powerCycleBannerTitle": "Desenchufá 5 segundos para tener los {offered} W",
     "powerCycleBannerDismiss": "Ahora no",
-    "powerCycleBannerPowerOff": "Apagar…",
     "powerUnplugToApply": "Desenchufá el cable de alimentación 5 segundos y volvé a enchufarlo",
     "weakChargerToast": "Este cargador ofrece {watts} W",
     "weakChargerBody": "Usá un cargador USB-C de 100 W",

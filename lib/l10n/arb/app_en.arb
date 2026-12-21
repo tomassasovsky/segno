@@ -9435,10 +9435,6 @@
     "@powerCycleBannerDismiss": {
         "description": "Power-cycle banner: hide it until the next boot."
     },
-    "powerCycleBannerPowerOff": "Power off…",
-    "@powerCycleBannerPowerOff": {
-        "description": "Power-cycle banner: open Power options."
-    },
     "powerUnplugToApply": "Unplug the power cable for 5 seconds, then plug it back in",
     "@powerUnplugToApply": {
         "description": "Under Safe to switch off when a power cycle would raise the USB-C contract."

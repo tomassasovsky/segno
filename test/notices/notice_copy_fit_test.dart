@@ -120,8 +120,7 @@ final _messages = <_Copy>[
   _copy(
     'power cycle',
     (l) => l.powerCycleBannerTitle('100'),
-    action: (l) => l.powerCycleBannerPowerOff,
-    secondary: (l) => l.powerCycleBannerDismiss,
+    action: (l) => l.powerCycleBannerDismiss,
   ),
   // Passing.
   for (final title in <NoticeText>[

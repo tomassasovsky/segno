@@ -1283,10 +1283,10 @@ class _AppViewState extends State<_AppView> {
 
   /// The USB-C contract predates the console profile, so the console runs on
   /// less than the charger offers until it is unplugged and plugged back in
-  /// (#1352). A must-act message in the warning tone with Power off…, which
-  /// opens the Power options, whose Safe to switch off face says to unplug;
-  /// "Not now" puts it off until the next boot, and it clears itself once
-  /// the new contract is in.
+  /// (#1352). A must-act message in the band in the warning tone; the player
+  /// powers off with the console's own button (the owner's power decision,
+  /// SEG-230). "Not now" puts it off until the next boot, and it clears
+  /// itself once the new contract is in.
   void _showPowerCycle(PedalPowerSupply? supply) {
     if (supply == null || !supply.needsPowerCycle || _powerCycleDismissed) {
       _notices.clear(AppNoticeId.powerCycle);
@@ -1300,13 +1300,6 @@ class _AppViewState extends State<_AppView> {
         icon: NoticeIcon.plugZap,
         title: (l10n) => l10n.powerCycleBannerTitle(offered),
         action: NoticeAction(
-          id: AppNoticeId.powerCyclePowerOff,
-          label: (l10n) => l10n.powerCycleBannerPowerOff,
-          onPressed: () {
-            if (mounted) requestPower(context);
-          },
-        ),
-        secondary: NoticeAction(
           id: AppNoticeId.powerCycleDismiss,
           label: (l10n) => l10n.powerCycleBannerDismiss,
           onPressed: () {
