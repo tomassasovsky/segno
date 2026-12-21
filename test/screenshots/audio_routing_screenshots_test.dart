@@ -22,6 +22,7 @@ import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/view/audio_routing/audio_routing_page.dart';
 import 'package:segno/notices/notices.dart';
+import 'package:segno/settings/view/setup_sheet.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -335,6 +336,24 @@ void main() {
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/input_setup.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  // Appearance › Setup opens as › Sheet: each page at full size in the
+  // sheet, its body scrolling.
+  testWidgets('Input setup in the Setup sheet', (tester) async {
+    await pump(tester, page: const SetupSheetPage(child: InputSetupPage()));
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/settings_sheet_inputs.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  testWidgets('Output setup in the Setup sheet', (tester) async {
+    await pump(tester, page: const SetupSheetPage(child: OutputSetupPage()));
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/settings_sheet_outputs.png'),
     );
   }, skip: !rendersScreenshots);
 

@@ -40,8 +40,8 @@ PageRouteBuilder<T> setupSheetRoute<T>(
 );
 
 /// The sheet: its top edge where the SetupAltSheet board draws it, 24 in
-/// from the sides, a grabber, and the page drawn at the console's size
-/// scaled to fit, so every page keeps its board layout.
+/// from the sides, a grabber, and the page laid out at full size in the
+/// space left. A page taller than the sheet scrolls inside it.
 class SetupSheetPage extends StatelessWidget {
   /// Creates a [SetupSheetPage].
   const new({required this.child, super.key});
@@ -101,9 +101,13 @@ class SetupSheetPage extends StatelessWidget {
                     ),
                   ),
                 ),
+                // The page lays out at the sheet's own size, never scaled,
+                // so its text stays at its normal size.
                 Expanded(
-                  child: FittedBox(
-                    child: SizedBox.fromSize(size: size, child: child),
+                  child: MediaQuery.removePadding(
+                    context: context,
+                    removeTop: true,
+                    child: child,
                   ),
                 ),
               ],

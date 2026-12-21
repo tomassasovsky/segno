@@ -18,6 +18,7 @@ import 'package:segno/control/view/pedal_setup/pedal_setup_page.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
+import 'package:segno/settings/view/setup_sheet.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
@@ -104,6 +105,7 @@ void main() {
     bool unreadable = false,
     Locale? locale,
     FakeKeyValueStore? heldStore,
+    bool sheet = false,
   }) async {
     final store = heldStore ?? FakeKeyValueStore();
     if (unreadable) {
@@ -181,7 +183,9 @@ void main() {
               BlocProvider.value(value: pedalCubit),
               BlocProvider.value(value: tracks),
             ],
-            child: const PedalSetupPage(),
+            child: sheet
+                ? const SetupSheetPage(child: PedalSetupPage())
+                : const PedalSetupPage(),
           ),
         ),
       ),
@@ -216,6 +220,16 @@ void main() {
   testWidgets('a track pedal, as the Pedals tab opens', (tester) async {
     await pump(tester);
     await shot(tester, 'track');
+  }, skip: !rendersScreenshots);
+
+  // Appearance › Setup opens as › Sheet: the page at full size in the
+  // sheet, its body scrolling.
+  testWidgets('in the Setup sheet', (tester) async {
+    await pump(tester, sheet: true);
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/settings_sheet_pedals.png'),
+    );
   }, skip: !rendersScreenshots);
 
   testWidgets('a track pedal in bank B', (tester) async {

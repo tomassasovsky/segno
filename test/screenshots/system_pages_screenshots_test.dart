@@ -19,6 +19,7 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/session/cubit/session_cubit.dart';
 import 'package:segno/settings/settings.dart';
+import 'package:segno/settings/view/setup_sheet.dart';
 import 'package:segno/theme/page_transitions.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
@@ -145,7 +146,11 @@ void main() {
       version: Version(2, 3, 0),
     );
 
-    Future<void> pump(WidgetTester tester, UsbUpdateState state) async {
+    Future<void> pump(
+      WidgetTester tester,
+      UsbUpdateState state, {
+      bool sheet = false,
+    }) async {
       tester.view
         ..physicalSize = const Size(1920, 1080)
         ..devicePixelRatio = 1;
@@ -204,7 +209,9 @@ void main() {
             supportedLocales: AppLocalizations.supportedLocales,
             builder: (context, child) =>
                 AppTextDefaults(child: child ?? const SizedBox.shrink()),
-            home: const UsbUpdateView(),
+            home: sheet
+                ? const SetupSheetPage(child: UsbUpdateView())
+                : const UsbUpdateView(),
           ),
         ),
       );
@@ -222,6 +229,24 @@ void main() {
         ),
       );
       await shot(tester, 'system_usb_update');
+    }, skip: !rendersScreenshots);
+
+    // Appearance › Setup opens as › Sheet: the page at full size in the
+    // sheet, its body scrolling.
+    testWidgets('in the Setup sheet', (tester) async {
+      await pump(
+        tester,
+        UsbUpdateState(
+          phase: UsbUpdatePhase.list,
+          driveLabel: 'SEGNO USB',
+          packages: [newer, older],
+        ),
+        sheet: true,
+      );
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/settings_sheet_usb_update.png'),
+      );
     }, skip: !rendersScreenshots);
 
     testWidgets('a package that could not be verified', (tester) async {

@@ -19,6 +19,7 @@ import 'package:segno/looper/model/one_shot.dart';
 import 'package:segno/looper/model/overdub_decay.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/notices/notices.dart';
+import 'package:segno/settings/view/setup_sheet.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -289,6 +290,7 @@ void main() {
     InheritSnapshot<bool>? followTempo,
     InheritSnapshot<PitchMode>? pitchMode,
     Locale? locale,
+    bool sheet = false,
   }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
@@ -377,8 +379,10 @@ void main() {
             locale: locale,
             localizationsDelegates: appLocalizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
-            builder: (context, child) =>
-                BlocProvider.value(value: notices, child: child),
+            builder: (context, child) => BlocProvider.value(
+              value: notices,
+              child: sheet ? SetupSheetPage(child: child!) : child,
+            ),
             theme: ThemeData(
               fontFamily: SurfaceTheme.displayFont,
               splashFactory: NoSplash.splashFactory,
@@ -550,6 +554,16 @@ void main() {
         );
       }, skip: !rendersScreenshots);
     }
+
+    // Appearance › Setup opens as › Sheet: the page at full size in the
+    // sheet, its body scrolling.
+    testWidgets('in the Setup sheet', (tester) async {
+      await pump(tester, page: LoopSettingsTab.mode, sheet: true);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/settings_sheet_loop.png'),
+      );
+    }, skip: !rendersScreenshots);
 
     testWidgets('eight tracks, four of them to clear', (tester) async {
       when(() => repository.looperModeBlock(LooperMode.multi)).thenReturn(

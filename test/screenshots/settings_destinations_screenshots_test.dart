@@ -128,6 +128,36 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   }, skip: !rendersScreenshots);
 
+  // Appearance › Setup opens as › Sheet (owner, 2026-12-21): every Setup
+  // page laid out at full size inside the sheet, scrolling where it is
+  // taller than the sheet. Loop, Pedals, MIDI, Inputs, Outputs, Pedal
+  // colours and the USB update have theirs in their own suites, which
+  // provide what those pages read.
+  final sheetPages = <String, Future<void> Function()>{
+    'device': openDeviceSettings,
+    'network': openNetworkSettings,
+    'displays': openDisplaySettings,
+    'appearance': openAppearance,
+    'storage': openStorageSettings,
+    'updates': openUpdateSettings,
+    'sounds': openSoundsSettings,
+    'about': openAboutSettings,
+    'controller_firmware': openControllerFirmware,
+  };
+
+  for (final MapEntry(key: name, value: open) in sheetPages.entries) {
+    testWidgets('sheet_$name', (tester) async {
+      await DestinationHarness(setupOpensAs: SetupOpensAs.sheet).pump(tester);
+      unawaited(open());
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/settings_sheet_$name.png'),
+      );
+      await tester.pump(const Duration(seconds: 4));
+    }, skip: !rendersScreenshots);
+  }
+
   // My sounds as the SetupPresets board draws it: seven saved chains.
   testWidgets('sounds_board', (tester) async {
     final harness = DestinationHarness();

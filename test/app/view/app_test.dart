@@ -4193,6 +4193,11 @@ void main() {
 
     testWidgets('right-click opens Settings; disabling the waveform window '
         'on Displays closes it', (tester) async {
+      // The console's screen. Setup opens as a sheet, whose bodies scroll.
+      tester.view.physicalSize = const Size(1920, 1080);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       final windowService = _RecordingWindowService();
       await pumpApp(tester, windowService);
       expect(windowService.isOpen, isTrue);
@@ -4206,7 +4211,13 @@ void main() {
 
       // Disable the secondary waveform window from Displays; it closes
       // (Tracks is the only mode now, so the window follows this toggle).
+      await tester.ensureVisible(find.byKey(const Key('setup_tile_displays')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('setup_tile_displays')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('displays_waveform_switch')),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('displays_waveform_switch')));
       await tester.pumpAndSettle();
@@ -5877,6 +5888,12 @@ void main() {
       'booted with the pinned device absent, the stage holds one strip that '
       'opens the Device page (#1270 Part 5)',
       (tester) async {
+        // The console's screen: the Device page opens in the Setup sheet at
+        // its full width.
+        tester.view.physicalSize = const Size(1920, 1080);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
         // The fake engine reports stopped with no devices, so the pinned
         // config is absent and the recovery cubit waits (and would auto-start
         // on arrival). pump (not pumpAndSettle) — the cubit holds a periodic

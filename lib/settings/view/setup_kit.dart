@@ -269,7 +269,9 @@ class SetupFrame extends StatelessWidget {
                 ),
               ),
               Expanded(
-                child: Padding(padding: padding, child: body),
+                child: SetupBodyFloor(
+                  child: Padding(padding: padding, child: body),
+                ),
               ),
             ],
           ),
@@ -277,6 +279,37 @@ class SetupFrame extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A Setup page's body under its 112 px band. Where there is less room
+/// than the board's body (in the Setup sheet, or a short window), the body
+/// keeps the board's height at full size and scrolls instead of shrinking.
+class SetupBodyFloor extends StatelessWidget {
+  /// Creates a [SetupBodyFloor].
+  const new({required this.child, super.key});
+
+  /// The body.
+  final Widget child;
+
+  /// The board's body: 1080 less the band.
+  static const double boardHeight = 1080 - SetupFrame.bandHeight;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final fits = constraints.maxHeight >= boardHeight;
+      // One tree either way, so the body keeps its state when the room
+      // changes.
+      return SingleChildScrollView(
+        primary: false,
+        physics: fits ? const NeverScrollableScrollPhysics() : null,
+        child: SizedBox(
+          height: fits ? constraints.maxHeight : boardHeight,
+          child: child,
+        ),
+      );
+    },
+  );
 }
 
 class _LeadingButton extends StatelessWidget {

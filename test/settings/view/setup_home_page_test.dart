@@ -279,6 +279,8 @@ void main() {
 
   group('Setup opens as (Appearance)', () {
     final sheet = find.byKey(const Key('setup_sheet'));
+    // The band's leading button at its full size, as it is in either.
+    const leadingSize = Size(64, 64);
 
     testWidgets('Full screen: Setup and its pages cover the screen', (
       tester,
@@ -288,6 +290,10 @@ void main() {
       expect(
         tester.getRect(find.byType(SetupHomePage)),
         const Rect.fromLTWH(0, 0, 1920, 1080),
+      );
+      expect(
+        tester.getSize(find.byKey(const Key('setup_leading'))),
+        leadingSize,
       );
       await tester.tap(tile(SetupDestination.displays));
       await tester.pumpAndSettle();
@@ -303,10 +309,19 @@ void main() {
       final rect = tester.getRect(sheet);
       // Where the SetupAltSheet board draws the sheet: 440 down, 24 in.
       expect(rect, const Rect.fromLTRB(24, 440, 1896, 1080));
+      // The page lays out at full size under the grabber, never scaled
+      // (owner, 2026-12-21).
       final home = tester.getRect(find.byType(SetupHomePage));
-      expect(rect.contains(home.topLeft), isTrue);
-      expect(rect.contains(home.bottomRight - const Offset(1, 1)), isTrue);
+      expect(home, const Rect.fromLTRB(24, 480, 1896, 1080));
+      expect(
+        tester.getSize(find.byKey(const Key('setup_leading')).last),
+        leadingSize,
+      );
 
+      // The second row of tiles is under the sheet's edge: the body scrolls
+      // to it.
+      await tester.ensureVisible(tile(SetupDestination.displays));
+      await tester.pumpAndSettle();
       await tester.tap(tile(SetupDestination.displays));
       await tester.pumpAndSettle();
       expect(find.byType(DisplaysSettingsPage), findsOneWidget);
