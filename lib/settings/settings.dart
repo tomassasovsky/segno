@@ -10,5 +10,6 @@ export 'view/settings_destination_page.dart';
 export 'view/settings_fact_panel.dart';
 export 'view/setup_home_page.dart';
 export 'view/setup_kit.dart';
+export 'view/setup_sounds_page.dart';
 export 'view/storage_settings_page.dart';
 export 'view/updates_settings_page.dart';

@@ -11996,5 +11996,37 @@
     "setupLoopCountInSound": "Recording starts on First sound. A count-in switches it to Pedal press.",
     "@setupLoopCountInSound": {
         "description": "Setup > Loop: the help under Count-in while recording starts on sound"
+    },
+    "setupSoundsSelected": "{saved}. {name} selected.",
+    "@setupSoundsSelected": {
+        "description": "My sounds' status line: how many are saved, and the one chosen (SetupPresets board).",
+        "placeholders": {
+            "saved": {
+                "type": "String"
+            },
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "setupSoundsAddToChain": "Add to a chain",
+    "@setupSoundsAddToChain": {
+        "description": "My sounds: opens the effects page to add the chosen sound to a chain."
+    },
+    "setupSoundsSaveChain": "Save a chain",
+    "@setupSoundsSaveChain": {
+        "description": "My sounds' last tile: how a sound gets saved."
+    },
+    "setupSoundsSaveChainSub": "From a block's options",
+    "@setupSoundsSaveChainSub": {
+        "description": "Under Save a chain: where saving happens."
+    },
+    "setupSoundsImport": "Import from USB",
+    "@setupSoundsImport": {
+        "description": "My sounds: bring saved sounds in from a USB drive."
+    },
+    "setupSoundsExport": "Export all to USB",
+    "@setupSoundsExport": {
+        "description": "My sounds: copy every saved sound to a USB drive."
     }
 }

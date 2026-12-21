@@ -60,7 +60,7 @@ enum SetupDestination {
     SetupDestination.loop => openLoopSettings,
     SetupDestination.pedals => openPedalSetup,
     SetupDestination.io => openDeviceSettings,
-    SetupDestination.sounds => openFx,
+    SetupDestination.sounds => openSoundsSettings,
     SetupDestination.midi => openMidiControls,
     SetupDestination.displays => openDisplaySettings,
     SetupDestination.network => openNetworkSettings,

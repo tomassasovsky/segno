@@ -3453,5 +3453,11 @@
     "setupLoopTracksHelp": "Una pista puede tener su propio largo, inicio, reproducción y tono.",
     "setupLoopTrackDefaults": "Usa lo predeterminado",
     "setupLoopTrackOwn": "{count, plural, =1{1 ajuste propio} other{{count} ajustes propios}}",
-    "setupLoopCountInSound": "La grabación empieza con el primer sonido. Una cuenta la pasa a Pisar el pedal."
+    "setupLoopCountInSound": "La grabación empieza con el primer sonido. Una cuenta la pasa a Pisar el pedal.",
+    "setupSoundsSelected": "{saved}. {name} elegido.",
+    "setupSoundsAddToChain": "Agregar a una cadena",
+    "setupSoundsSaveChain": "Guardar una cadena",
+    "setupSoundsSaveChainSub": "Desde las opciones de un bloque",
+    "setupSoundsImport": "Importar desde USB",
+    "setupSoundsExport": "Exportar todo a USB"
 }

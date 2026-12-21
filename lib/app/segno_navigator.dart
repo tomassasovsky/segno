@@ -73,6 +73,9 @@ const String segnoStorageSettingsRouteName = 'segno/settings/storage';
 /// Route name for the Updates settings page.
 const String segnoUpdateSettingsRouteName = 'segno/settings/updates';
 
+/// Route name for Setup › My sounds.
+const String segnoSoundsSettingsRouteName = 'segno/settings/sounds';
+
 /// Route name for the About page, opened from Updates.
 const String segnoAboutSettingsRouteName = 'segno/settings/about';
 
@@ -210,6 +213,13 @@ Future<void> openDisplaySettings() => _pushOnce(
   segnoDisplaySettingsRouteName,
   () =>
       (_) => const DisplaysSettingsPage(),
+);
+
+/// Pushes Setup › My sounds, the saved effect chains.
+Future<void> openSoundsSettings() => _pushOnce(
+  segnoSoundsSettingsRouteName,
+  () =>
+      (_) => const SetupSoundsPage(),
 );
 
 /// Pushes the Storage settings page.
