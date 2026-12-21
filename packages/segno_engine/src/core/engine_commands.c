@@ -1400,6 +1400,7 @@ static int32_t le_length_history(le_engine* e, int32_t ch, int redo);
 static int32_t le_length_fit_ctl(le_engine* e, int32_t ch, int32_t len,
                                  int retempo, le_length_fit* fit);
 static void le_take_snap_collect(le_engine* e);
+static void le_take_snap_prune(le_engine* e);
 
 void le_engine_drain_events(le_engine* engine) {
   le_fx_recipe_collect(engine, 0);
@@ -1411,6 +1412,7 @@ void le_engine_drain_events(le_engine* engine) {
   }
   le_heard_tail_poll(engine); /* #1713 part 3 */
   le_take_snap_collect(engine); /* SEG-226 */
+  le_take_snap_prune(engine);
   le_bounce_collect(engine);
   le_release_removed_lanes(engine);
   le_collect_retired(engine, 0);
@@ -4151,6 +4153,29 @@ static void le_take_snap_collect(le_engine* e) {
   entry.retempo = 1;
   t->undo_stack[t->undo_count++] = entry;
   le_publish_undo_depth(t);
+}
+
+/* SEG-226: a snapped take's Undo entry re-clocks the rig to the press, which
+ * only a track alone in the rig can do. Once another track has content it is
+ * dropped from the top of the Undo stack (its slot, on no stack, is free
+ * again), so Undo goes on beneath it as if the snap had none. */
+static void le_take_snap_prune(le_engine* e) {
+  int busy = 0;
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    if (le_effective_state(&e->tracks[c]) != LE_TRACK_EMPTY) ++busy;
+  }
+  if (busy < 2) return;
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    le_track* t = &e->tracks[c];
+    if (t->length_pending || t->undo_count <= 0) continue;
+    const le_hist_entry* top = &t->undo_stack[t->undo_count - 1];
+    if (top->kind != LE_HIST_LENGTH || !top->retempo) continue;
+    for (int32_t l = 0; l < le_lanes_active(t); ++l) {
+      (void)le_heard_match(e, c, l, top->slot, 0, LE_HEARD_FREE);
+    }
+    t->undo_count--;
+    le_publish_undo_depth(t);
+  }
 }
 
 /* Counts an Undo or Redo tap on a length edit that did nothing where its

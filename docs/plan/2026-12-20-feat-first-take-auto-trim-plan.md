@@ -207,7 +207,9 @@ player hears.
 Task 4 as built: the entry is filed once the take is settled and still
 holds the recorded image. A close into rec/dub starts the overdub at once,
 which writes the image, so that snap has no entry of its own: Undo peels the
-overdub, then empties the track. A saved Session keeps the entry as a plain
+overdub, then empties the track. Once another track has content the entry
+is dropped (it re-clocks the rig to the press, which only a track alone
+can do), and Undo empties the track as before. A saved Session keeps the entry as a plain
 length edit, whose Undo the beat rule then refuses (and reports). Task 7 is
 `src/test/bench/take_snap_replay.sh`.
 

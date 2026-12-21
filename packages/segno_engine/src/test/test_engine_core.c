@@ -7474,6 +7474,29 @@ static void test_take_snap_undo(void) {
 /* SEG-226: with rec/dub a late snapped close runs on into overdub in time,
  * from the frames past the line. The overdub writes the take, so its Undo
  * entry is not filed: Undo peels the overdub, then empties the track. */
+/* SEG-226: once a second track has content, the snapped take's entry (a
+ * re-clock to the press) is dropped, and Undo on the snapped track empties
+ * it as it would without the snap, instead of being refused. */
+static void test_take_snap_undo_second_track(void) {
+  printf("test_take_snap_undo_second_track\n");
+  const int sr = 48000;
+  int32_t press = 0;
+  le_engine* e = snap_close(150 * 48, 0, 0, 1, sr / 100 + 64, &press);
+  CHECK(e->tracks[0].undo_count == 1);
+  float zero[512] = {0}, out[512];
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  for (int i = 0; i < 40; ++i) le_engine_process(e, out, zero, 512);
+  le_engine_drain_events(e);
+  CHECK(e->tracks[0].undo_count == 0);
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  le_engine_process(e, out, zero, 512);
+  le_engine_drain_events(e);
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.tracks[0].state == LE_TRACK_EMPTY);
+  le_engine_destroy(e);
+}
+
 static void test_take_snap_rec_dub(void) {
   printf("test_take_snap_rec_dub\n");
   const int sr = 48000;
@@ -42136,6 +42159,7 @@ int main(void) {
   SHARD(test_take_snap_wait_presses);
   SHARD(test_take_snap_undo);
   SHARD(test_take_snap_rec_dub);
+  SHARD(test_take_snap_undo_second_track);
   SHARD(test_take_snap_undo_heard);
   SHARD(test_analysis_first_take);
   SHARD(test_analysis_after_clear);
