@@ -43,7 +43,8 @@ int le_analysis_result(le_analysis* a, int32_t* bars);
 
 /* Audio thread: 1 with the beat of the take being recorded in [*period]
  * (frames) once the worker has fitted a clear grid to its onsets (SEG-226);
- * 0 with no take, no clear beat yet, or a grid of an earlier take. */
+ * 0 with no take, no clear beat yet, a grid of an earlier take, or a take
+ * that lost samples to a full ring. */
 int le_analysis_grid(le_analysis* a, float* period);
 
 /* Any thread: the live estimate of the take being recorded (#1936 part 5):

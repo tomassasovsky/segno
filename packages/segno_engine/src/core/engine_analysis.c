@@ -660,7 +660,7 @@ int le_analysis_result(le_analysis* a, int32_t* bars) {
 
 int le_analysis_grid(le_analysis* a, float* period) {
   *period = 0.0f;
-  if (a == NULL) return 0;
+  if (a == NULL || a->dropped) return 0; /* gaps in the take shift its beat */
   const uint32_t take = atomic_load_explicit(&a->a_take, memory_order_relaxed);
   if (take == 0 ||
       atomic_load_explicit(&a->a_grid_take, memory_order_acquire) != take) {

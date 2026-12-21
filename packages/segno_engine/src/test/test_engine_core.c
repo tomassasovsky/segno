@@ -7001,6 +7001,14 @@ static void ana_sleep_us(long us) {
   nanosleep(&ts, NULL);
 }
 
+/* Paces a take pushed in 512-frame blocks, [f] the block's first frame:
+ * 40 ms after every 8192 frames (0.17 s), about four times real time. The
+ * analysis ring holds 2.7 s, and a take that overflows it gets no grid, so
+ * a test that feeds faster fails on a slow machine (a sanitizer build). */
+static void ana_pace(int f) {
+  if ((f / 512) % 16 == 15) ana_sleep_us(40000);
+}
+
 /* #1936 part 4: the bar choice. A click track at [bpm] in 4/4: a 10 ms
  * 2 kHz burst on every beat, for [bars] bars at [sr]. */
 static float* ana_clicks(int sr, double bpm, int bars, int* out_len) {
@@ -7056,7 +7064,7 @@ static double ana_grid_of(const float* x, int len, int sr) {
   le_analysis_begin(a);
   for (int f = 0; f < len; f += 512) {
     le_analysis_push(a, x + f, len - f < 512 ? len - f : 512);
-    if ((f / 512) % 16 == 15) ana_sleep_us(3000);
+    ana_pace(f);
   }
   /* The worker refits as it catches up, and a slow build (a sanitizer)
    * publishes a grid of the first few beats first: take the grid once it
@@ -7151,9 +7159,7 @@ static void ana_feed(le_engine* e, const float* x, int len) {
   for (int f = 0; f < len; f += 512) {
     const int n = len - f < 512 ? len - f : 512;
     le_engine_process(e, out, x + f, (uint32_t)n);
-    /* 8192 frames (0.17 s) between pauses: a sixteenth of the ring, so a
-     * worker slow to wake still has room before the ring fills. */
-    if ((f / 512) % 16 == 15) ana_sleep_us(5000);
+    ana_pace(f);
   }
 }
 
