@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
+import 'package:segno/common/press_dim.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/high_contrast_cubit.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
@@ -361,17 +362,19 @@ class _AppearanceHeader extends StatelessWidget {
     final l10n = context.l10n;
     return Container(
       height: AppearancePage.headerHeight,
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      // The board pulls the 64 px back button 12 px into the margin; the
+      // tap target's 2 px focus ring sits outside it, so the button starts
+      // at 10 and the title 12 px after the button.
+      padding: const EdgeInsetsDirectional.only(start: 10, end: 24),
       decoration: const BoxDecoration(
         border: Border(
           bottom: BorderSide(color: StagePalette.sectionEdge, width: 2),
         ),
       ),
       child: Row(
-        spacing: 12,
+        spacing: 10,
         children: [
-          Transform.translate(
-            offset: const Offset(-12, 0),
+          PressDim(
             child: FocusableTapTarget(
               key: const Key('appearance_back'),
               semanticLabel: l10n.appearanceBack,
@@ -399,33 +402,35 @@ class _AppearanceHeader extends StatelessWidget {
             ),
           ),
           const Spacer(),
-          FocusableTapTarget(
-            key: const Key('appearance_reset'),
-            semanticLabel: l10n.appearanceReset,
-            focusColor: StagePalette.focus,
-            borderRadius: 12,
-            onTap: () {
-              unawaited(context.read<AppearanceCubit>().reset());
-              unawaited(
-                context.read<HighContrastCubit>().setEnabled(value: false),
-              );
-            },
-            child: Container(
-              height: 64,
-              padding: const EdgeInsets.symmetric(horizontal: 22),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: StagePalette.optionEdge, width: 2),
-              ),
-              child: AppText(
-                l10n.appearanceReset,
-                maxLines: 1,
-                style: const TextStyle(
-                  fontFamily: SurfaceTheme.displayFont,
-                  color: StagePalette.inkSoft,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
+          PressDim(
+            child: FocusableTapTarget(
+              key: const Key('appearance_reset'),
+              semanticLabel: l10n.appearanceReset,
+              focusColor: StagePalette.focus,
+              borderRadius: 12,
+              onTap: () {
+                unawaited(context.read<AppearanceCubit>().reset());
+                unawaited(
+                  context.read<HighContrastCubit>().setEnabled(value: false),
+                );
+              },
+              child: Container(
+                height: 64,
+                padding: const EdgeInsets.symmetric(horizontal: 22),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: StagePalette.optionEdge, width: 2),
+                ),
+                child: AppText(
+                  l10n.appearanceReset,
+                  maxLines: 1,
+                  style: const TextStyle(
+                    fontFamily: SurfaceTheme.displayFont,
+                    color: StagePalette.inkSoft,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ),
@@ -639,63 +644,65 @@ class AppearanceOption extends StatelessWidget {
   Widget build(BuildContext context) {
     final still = MediaQuery.disableAnimationsOf(context);
     final preview = this.preview;
-    return FocusableTapTarget(
-      semanticLabel: label,
-      selected: chosen,
-      focusColor: StagePalette.focus,
-      borderRadius: 14,
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: still ? Duration.zero : change,
-        curve: Curves.easeOut,
-        constraints: BoxConstraints(minHeight: minHeight),
-        decoration: BoxDecoration(
-          color: chosen ? StagePalette.optionChosen : StagePalette.surface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: chosen ? StagePalette.ink : StagePalette.optionEdge,
-            width: chosen ? 3 : 2,
+    return PressDim(
+      child: FocusableTapTarget(
+        semanticLabel: label,
+        selected: chosen,
+        focusColor: StagePalette.focus,
+        borderRadius: 14,
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: still ? Duration.zero : change,
+          curve: Curves.easeOut,
+          constraints: BoxConstraints(minHeight: minHeight),
+          decoration: BoxDecoration(
+            color: chosen ? StagePalette.optionChosen : StagePalette.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: chosen ? StagePalette.ink : StagePalette.optionEdge,
+              width: chosen ? 3 : 2,
+            ),
           ),
-        ),
-        child: Stack(
-          children: [
-            Padding(
-              padding: roomy
-                  ? const EdgeInsets.fromLTRB(16, 10, 48, 10)
-                  : const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: roomy ? 8 : 6,
-                children: [
-                  ?preview,
-                  // The board lets a long name wrap (`Sheet over the
-                  // stage`, `One per pedal`).
-                  AppText(
-                    label,
-                    maxLines: 2,
-                    style: const TextStyle(
-                      fontFamily: SurfaceTheme.displayFont,
-                      color: StagePalette.ink,
-                      fontSize: 24,
-                      fontWeight: FontWeight.w700,
-                      height: 1.2,
+          child: Stack(
+            children: [
+              Padding(
+                padding: roomy
+                    ? const EdgeInsets.fromLTRB(16, 10, 48, 10)
+                    : const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: roomy ? 8 : 6,
+                  children: [
+                    ?preview,
+                    // The board lets a long name wrap (`Sheet over the
+                    // stage`, `One per pedal`).
+                    AppText(
+                      label,
+                      maxLines: 2,
+                      style: const TextStyle(
+                        fontFamily: SurfaceTheme.displayFont,
+                        color: StagePalette.ink,
+                        fontSize: 24,
+                        fontWeight: FontWeight.w700,
+                        height: 1.2,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            Positioned(
-              top: roomy ? 10 : 12,
-              right: roomy ? 10 : 12,
-              child: AnimatedOpacity(
-                opacity: chosen ? 1 : 0,
-                duration: change,
-                curve: Curves.easeOut,
-                child: _Check(size: roomy ? 28 : 32),
+              Positioned(
+                top: roomy ? 10 : 12,
+                right: roomy ? 10 : 12,
+                child: AnimatedOpacity(
+                  opacity: chosen ? 1 : 0,
+                  duration: change,
+                  curve: Curves.easeOut,
+                  child: _Check(size: roomy ? 28 : 32),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

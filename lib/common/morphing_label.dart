@@ -103,6 +103,10 @@ class _MorphingLabelState extends State<MorphingLabel>
       duration: MorphingLabel.duration,
       curve: Curves.easeOut,
       alignment: widget.alignment,
+      // Words wider than the easing width run into the control's padding
+      // rather than being cut at the label's edge; the control clips at
+      // its own border.
+      clipBehavior: Clip.none,
       child: label,
     );
   }

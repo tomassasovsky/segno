@@ -740,6 +740,8 @@ class _PedalVerbChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+    // The words that are leaving stay inside the chip while it narrows.
+    clipBehavior: Clip.antiAlias,
     decoration: BoxDecoration(
       borderRadius: BorderRadius.circular(10),
       border: Border.all(color: StagePalette.inkSoft, width: 2),

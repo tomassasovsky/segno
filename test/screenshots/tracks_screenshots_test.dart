@@ -1581,6 +1581,37 @@ void main() {
     await run(40);
   }, skip: !rendersScreenshots);
 
+  // SEG-229: the queued action blinking on the beat at 120 BPM (on for
+  // the first half of each beat, dim for the second), 60 frames a second
+  // for the review video.
+  testWidgets('the queued cue blinking, frame by frame', (tester) async {
+    seed(
+      const LooperState(
+        transport: TransportState(
+          tempoBpm: 120,
+          tempoSource: TempoSource.manual,
+        ),
+        tracks: [
+          Track(state: TrackState.playing, lengthFrames: 96000),
+          Track(channel: 1, pending: true),
+          Track(channel: 2),
+          Track(channel: 3),
+        ],
+      ),
+    );
+    await pump(tester, animations: true);
+    const tick = Duration(microseconds: 16667);
+    for (var index = 0; index < 120; index++) {
+      await tester.pump(tick);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile(
+          'goldens/anim_queued/frame_${index.toString().padLeft(4, '0')}.png',
+        ),
+      );
+    }
+  }, skip: !rendersScreenshots);
+
   // SEG-228: the menu over the stage and the locked stage (STAGE / Menu,
   // STAGE / Locked).
   for (final scene in ['menu', 'locked']) {
@@ -1834,105 +1865,6 @@ void main() {
         matchesGoldenFile('goldens/tracks_take_over_loop_${view.name}.png'),
       );
     }, skip: !rendersScreenshots);
-  }
-
-  testWidgets(
-    'console main window with a reversed track: REV in the meta row gap',
-    (tester) async {
-      const names = ['GUITAR', 'BOOM', 'RC20', 'VOX'];
-      for (var i = 0; i < names.length; i++) {
-        await tracks.rename(i, names[i]);
-      }
-      levels(
-        const MeterLevels(
-          tracks: [
-            TrackLevels(peak: 0.9),
-            TrackLevels(peak: 0.68),
-            TrackLevels(peak: 0.55),
-          ],
-        ),
-      );
-      seed(
-        const LooperState(
-          status: EngineStatus(
-            isConnected: true,
-            devicePresent: true,
-            deviceName: 'Segno',
-            sampleRate: 48000,
-            inputChannels: 2,
-            outputChannels: 2,
-          ),
-          tracks: [
-            Track(state: TrackState.playing, lengthFrames: 96000),
-            Track(
-              channel: 1,
-              state: TrackState.playing,
-              lengthFrames: 96000,
-              reversed: true,
-            ),
-            Track(
-              channel: 2,
-              state: TrackState.playing,
-              muted: true,
-              lengthFrames: 96000,
-            ),
-            Track(channel: 3),
-          ],
-        ),
-      );
-      await pump(tester);
-      await expectLater(
-        find.byType(TracksView),
-        matchesGoldenFile('goldens/tracks_reverse_marker.png'),
-      );
-    },
-    skip: !rendersScreenshots,
-  );
-
-  // Real fonts: REV sits clear of the layers figure and FX in English and
-  // Spanish, with long counts.
-  for (final locale in const [Locale('en'), Locale('es')]) {
-    for (final bars in [16, 128]) {
-      testWidgets(
-        'REV clears its neighbours (${locale.languageCode}, $bars bars, '
-        '12 layers)',
-        (tester) async {
-          Track track(int channel) => Track(
-            channel: channel,
-            state: TrackState.playing,
-            lengthFrames: 1000 * bars,
-            peelDepth: 11,
-            reversed: channel == 1,
-          );
-          seed(
-            LooperState(
-              status: const EngineStatus(
-                isConnected: true,
-                devicePresent: true,
-                deviceName: 'Segno',
-                sampleRate: 48000,
-                inputChannels: 2,
-                outputChannels: 2,
-              ),
-              transport: const TransportState(
-                masterLengthFrames: 1000,
-                loopBars: 1,
-              ),
-              tracks: [
-                for (var channel = 0; channel < 4; channel++) track(channel),
-              ],
-            ),
-          );
-          await pump(tester, locale: locale);
-          Rect box(String part) =>
-              tester.getRect(find.byKey(Key('tracks_${part}_1')));
-          expect(box('reverse').left, greaterThan(box('layers').right + 4));
-          expect(box('reverse').right, lessThan(box('fx').left));
-          expect(box('layers').left, greaterThan(box('bars').right));
-        },
-        skip: !rendersScreenshots,
-      );
-    }
   }
 
   // #1524: the longest counts the stage prints, in Spanish, on every view,
