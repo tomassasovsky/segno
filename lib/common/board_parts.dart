@@ -519,8 +519,12 @@ class BoardButton extends StatelessWidget {
     this.glyph,
     this.dashed = false,
     this.anchor = AlignmentDirectional.centerStart,
+    this.height = 64,
     super.key,
   });
+
+  /// Its height: 64, or 52 inside a strip (InstrMain's Modulate).
+  final double height;
 
   /// The words.
   final String label;
@@ -556,7 +560,7 @@ class BoardButton extends StatelessWidget {
         // included, eases.
         duration: pressed ? Duration.zero : const Duration(milliseconds: 160),
         curve: Curves.easeOut,
-        height: 64,
+        height: height,
         // A changing label that is wider than the button for a moment stays
         // inside it.
         clipBehavior: Clip.antiAlias,

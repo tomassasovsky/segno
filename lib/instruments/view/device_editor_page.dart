@@ -16,6 +16,7 @@ import 'package:segno/instruments/view/device_editor_layouts.dart';
 import 'package:segno/instruments/view/editor_controls.dart';
 import 'package:segno/instruments/view/editor_pictures.dart';
 import 'package:segno/instruments/view/editor_sections.dart';
+import 'package:segno/instruments/view/modulate_sheet.dart';
 import 'package:segno/instruments/view/modulation_panel.dart';
 import 'package:segno/instruments/view/operator_wave_panel.dart';
 import 'package:segno/instruments/view/silent_reasons.dart';
@@ -177,7 +178,11 @@ class _DeviceEditorPageState extends State<DeviceEditorPage> {
                       ),
                     ),
                     const SizedBox(height: 18),
-                    _EncoderStrip(instrument: instrument, state: state),
+                    _EncoderStrip(
+                      instrument: instrument,
+                      state: state,
+                      layout: layout,
+                    ),
                   ] else
                     const Spacer(),
                   const SizedBox(height: 20),
@@ -535,10 +540,15 @@ class _Body extends StatelessWidget {
 /// its name, and how to turn it; before a control is touched, why the
 /// instrument may be silent.
 class _EncoderStrip extends StatelessWidget {
-  const new({required this.instrument, required this.state});
+  const new({
+    required this.instrument,
+    required this.state,
+    required this.layout,
+  });
 
   final Instrument instrument;
   final DeviceEditorState state;
+  final DeviceEditorLayout layout;
 
   @override
   Widget build(BuildContext context) {
@@ -551,6 +561,20 @@ class _EncoderStrip extends StatelessWidget {
             ? ''
             : silentReasonsLine(context, instrument, reasons));
     final action = target?.action;
+    // The sources that can move the control: Segno's own, and any other a
+    // preset already set. Those that move it come first, as the board
+    // lists them.
+    bool moves(EditorModulation source) =>
+        (state.values[source.amount.parameter] ?? 0) != 0;
+    final candidates = [
+      for (final source
+          in layout.modulation[target?.id] ?? const <EditorModulation>[])
+        if (source.offered || moves(source)) source,
+    ];
+    final sources = [
+      ...candidates.where(moves),
+      ...candidates.where((source) => !moves(source)),
+    ];
     return Container(
       key: const Key('editor_encoder'),
       height: 72,
@@ -595,6 +619,15 @@ class _EncoderStrip extends StatelessWidget {
             ),
           ),
           ?action,
+          if (target != null && sources.isNotEmpty)
+            BoardButton(
+              key: const Key('editor_modulate'),
+              label: l10n.deviceEditorModulate,
+              height: 52,
+              onTap: () => unawaited(
+                showModulateSheet(context, control: target, sources: sources),
+              ),
+            ),
         ],
       ),
     );

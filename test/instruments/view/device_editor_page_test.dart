@@ -655,6 +655,42 @@ void main() {
     });
   });
 
+  group('the Modulate sheet', () {
+    /// The control [amount] moves.
+    String targetOf(String amount) => RegExp(
+      '^ModulationConnections/(.+)/ModulationAmounts',
+    ).firstMatch(amount)!.group(1)!;
+
+    testPage('a modulated tile says MOD; Modulate lists its sources and '
+        'the encoder turns one', (tester) async {
+      await openDevice(tester, 'InstrumentMeld');
+      final amount = meldAmount('modEnvA', 'filterFrequency');
+      final target = targetOf(amount);
+      await tapKey(tester, 'editor_tab_filters');
+      expect(find.byKey(Key('editor_mod_$target')), findsOneWidget);
+      // No Modulate before a control is touched.
+      expect(find.byKey(const Key('editor_modulate')), findsNothing);
+      await tapKey(tester, 'editor_control_$target');
+      await tapKey(tester, 'editor_modulate');
+      expect(find.byKey(const Key('editor_modulate_sheet')), findsOneWidget);
+      expect(find.byKey(const Key('editor_modulate_modEnvA')), findsOneWidget);
+      // Sources Segno does not read are not offered.
+      expect(
+        find.byKey(const Key('editor_modulate_noteBend')),
+        findsNothing,
+      );
+      final before = storedOrZero(amount);
+      await tapKey(tester, 'editor_modulate_modEnvA');
+      expect(text(tester, 'editor_feedback'), contains('Mod env A amount'));
+      await turn(tester, 4);
+      expect(storedOrZero(amount), isNot(before));
+      await tapKey(tester, 'editor_modulate_done');
+      expect(find.byKey(const Key('editor_modulate_sheet')), findsNothing);
+      // The encoder is the control's again.
+      expect(find.byKey(const Key('editor_modulate')), findsOneWidget);
+    });
+  });
+
   group("Meld's modulation", () {
     testPage('opens on a source in use, and lists what it moves', (
       tester,

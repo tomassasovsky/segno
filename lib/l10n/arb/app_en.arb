@@ -11358,5 +11358,47 @@
     "deviceEditorZeroHint": "Turn to change · push for 0",
     "@deviceEditorZeroHint": {
         "description": "The encoder strip's hint for a modulation amount."
+    },
+    "deviceEditorModTag": "MOD",
+    "@deviceEditorModTag": {
+        "description": "The tag on an editor tile that a modulation source moves."
+    },
+    "deviceEditorModulate": "Modulate",
+    "@deviceEditorModulate": {
+        "description": "The encoder strip's button that lists every source that can move the touched control."
+    },
+    "deviceEditorModulateTitle": "Modulate {control}",
+    "@deviceEditorModulateTitle": {
+        "description": "The Modulate sheet's title.",
+        "placeholders": {
+            "control": {
+                "type": "String"
+            }
+        }
+    },
+    "deviceEditorModulateCount": "{count, plural, =0{No sources} =1{1 source} other{{count} sources}}",
+    "@deviceEditorModulateCount": {
+        "description": "Beside the Modulate sheet's title: how many sources move the control.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "deviceEditorModulateAmount": "{control} · {source} amount",
+    "@deviceEditorModulateAmount": {
+        "description": "The encoder strip's label while it turns one source's amount in the Modulate sheet.",
+        "placeholders": {
+            "control": {
+                "type": "String"
+            },
+            "source": {
+                "type": "String"
+            }
+        }
+    },
+    "deviceEditorModulateHint": "Turn to change · push for 0",
+    "@deviceEditorModulateHint": {
+        "description": "The encoder strip's hint while it turns a modulation amount."
     }
 }

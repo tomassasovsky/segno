@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -475,6 +476,12 @@ class _EditorTileState extends State<EditorTile> {
     final name = _name(l10n);
     final fromMiddle =
         _control.kind == EditorControlKind.slider && _control.fromMiddle;
+    final modulation = widget.layout.modulation[_control.parameter];
+    final sweep = modulation == null
+        ? null
+        : context.select<DeviceEditorCubit, (double, double)?>(
+            (cubit) => editorModulationSweep(cubit.state, modulation),
+          );
     return Actions(
       actions: {
         // The encoder's push puts the default back.
@@ -563,11 +570,27 @@ class _EditorTileState extends State<EditorTile> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    BoardText(
-                      name,
-                      size: 22,
-                      weight: FontWeight.w600,
-                      color: StagePalette.muted,
+                    Row(
+                      spacing: 8,
+                      children: [
+                        Expanded(
+                          child: BoardText(
+                            name,
+                            size: 22,
+                            weight: FontWeight.w600,
+                            color: StagePalette.muted,
+                          ),
+                        ),
+                        if (sweep != null)
+                          BoardText(
+                            l10n.deviceEditorModTag,
+                            key: Key('editor_mod_${_control.parameter}'),
+                            size: 17,
+                            weight: FontWeight.w800,
+                            spacing: 1.2,
+                            color: StagePalette.hold,
+                          ),
+                      ],
                     ),
                     BoardText(
                       readout,
@@ -581,6 +604,9 @@ class _EditorTileState extends State<EditorTile> {
                       position: position,
                       fromMiddle: fromMiddle,
                       focused: focused,
+                      sweep: sweep == null
+                          ? null
+                          : (position + sweep.$1, position + sweep.$2),
                     ),
                   ],
                 ),
@@ -593,6 +619,27 @@ class _EditorTileState extends State<EditorTile> {
   }
 }
 
+/// How far [modulation]'s amounts move their control from where it stands,
+/// as fractions of its bar (down, up): each amount's share of its range,
+/// the falls summed apart from the rises. Null when every amount is zero.
+(double, double)? editorModulationSweep(
+  DeviceEditorState state,
+  List<EditorModulation> modulation,
+) {
+  var down = 0.0;
+  var up = 0.0;
+  for (final (:amount, source: _, offered: _) in modulation) {
+    final parameter = state.parameter(amount.parameter);
+    if (parameter == null) continue;
+    final reach = math.max(parameter.max.abs(), parameter.min.abs());
+    if (reach == 0) continue;
+    final share = state.valueOf(parameter) / reach;
+    if (share > 0) up += share;
+    if (share < 0) down += share;
+  }
+  return down == 0 && up == 0 ? null : (down, up);
+}
+
 /// A control's 8 px bar: filled to [position], from the middle when
 /// [fromMiddle]; sky while the encoder turns it.
 class EditorBar extends StatelessWidget {
@@ -602,11 +649,16 @@ class EditorBar extends StatelessWidget {
     required this.focused,
     this.fromMiddle = false,
     this.height = 8,
+    this.sweep,
     super.key,
   });
 
   /// Where it stands, 0..1.
   final double position;
+
+  /// How far modulation moves it, 0..1 from low to high: a sky band under
+  /// the fill (InstrMain's MOD band), or null.
+  final (double, double)? sweep;
 
   /// Whether the encoder turns it.
   final bool focused;
@@ -627,6 +679,7 @@ class EditorBar extends StatelessWidget {
           position: position,
           fromMiddle: fromMiddle,
           fill: focused ? StagePalette.hold : StagePalette.barIdle,
+          sweep: sweep,
         ),
       ),
     ),
@@ -638,15 +691,28 @@ class _BarPainter extends CustomPainter {
     required this.position,
     required this.fromMiddle,
     required this.fill,
+    this.sweep,
   });
 
   final double position;
   final bool fromMiddle;
   final Color fill;
+  final (double, double)? sweep;
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = StagePalette.tag);
+    if (sweep case (final low, final high)) {
+      canvas.drawRect(
+        Rect.fromLTRB(
+          low.clamp(0.0, 1.0) * size.width,
+          0,
+          high.clamp(0.0, 1.0) * size.width,
+          size.height,
+        ),
+        Paint()..color = StagePalette.modBand,
+      );
+    }
     final at = position.clamp(0.0, 1.0) * size.width;
     final from = fromMiddle ? size.width / 2 : 0.0;
     canvas.drawRect(
@@ -674,7 +740,8 @@ class _BarPainter extends CustomPainter {
   bool shouldRepaint(_BarPainter old) =>
       old.position != position ||
       old.fromMiddle != fromMiddle ||
-      old.fill != fill;
+      old.fill != fill ||
+      old.sweep != sweep;
 }
 
 /// A choice of four or fewer as the boards' segmented switch (InstrFilter's

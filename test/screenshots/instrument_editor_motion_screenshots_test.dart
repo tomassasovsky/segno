@@ -90,4 +90,42 @@ void main() {
     await tester.pumpAndSettle();
     await unmount(tester);
   }, skip: !rendersScreenshots);
+
+  testWidgets('the Modulate sheet opens over the editor and closes', (
+    tester,
+  ) async {
+    await seed(tester, 'InstrumentMeld');
+    await pumpInstruments(tester, rig);
+    await act(
+      tester,
+      () => tester.tap(find.byKey(const Key('instruments_edit_sound'))),
+    );
+    await act(
+      tester,
+      () => tester.tap(find.byKey(const Key('editor_tab_filters'))),
+    );
+    final target = RegExp(
+      '^ModulationConnections/(.+)/ModulationAmounts',
+    ).firstMatch(meldAmount('modEnvA', 'filterFrequency'))!.group(1)!;
+    final tile = find.byKey(Key('editor_control_$target'));
+    await tester.ensureVisible(tile);
+    await tester.pumpAndSettle();
+    await act(tester, () => tester.tap(tile));
+    var n = await frames(tester, 'modulate', 0, 6);
+    await tester.tap(find.byKey(const Key('editor_modulate')));
+    n = await frames(tester, 'modulate', n, 30);
+    await act(
+      tester,
+      () => tester.tap(find.byKey(const Key('editor_modulate_modEnvA'))),
+    );
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/instrument_editor_modulate.png'),
+    );
+    n = await frames(tester, 'modulate', n, 6);
+    await tester.tap(find.byKey(const Key('editor_modulate_done')));
+    n = await frames(tester, 'modulate', n, 24);
+    await tester.pumpAndSettle();
+    await unmount(tester);
+  }, skip: !rendersScreenshots);
 }

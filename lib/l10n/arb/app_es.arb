@@ -3356,5 +3356,11 @@
     "deviceEditorDrawHint": "Gira para cambiar · arrastra por las barras para dibujar",
     "deviceEditorOscillator": "Oscilador",
     "deviceEditorModRoute": "{source} → {target}",
-    "deviceEditorZeroHint": "Gira para cambiar · presiona para 0"
+    "deviceEditorZeroHint": "Gira para cambiar · presiona para 0",
+    "deviceEditorModTag": "MOD",
+    "deviceEditorModulate": "Modular",
+    "deviceEditorModulateTitle": "Modular {control}",
+    "deviceEditorModulateCount": "{count, plural, =0{Ninguna fuente} =1{1 fuente} other{{count} fuentes}}",
+    "deviceEditorModulateAmount": "{control} · cantidad de {source}",
+    "deviceEditorModulateHint": "Gira para cambiar · presiona para 0"
 }
