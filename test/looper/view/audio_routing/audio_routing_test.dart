@@ -635,9 +635,8 @@ void main() {
     expect(await settings.loadInputName(device: 'Fake Device', input: 1), 'di');
   });
 
-  testWidgets('rename sheet only closes through an explicit action', (
-    tester,
-  ) async {
+  testWidgets('the rename sheet does not close when dragged, and a touch '
+      'outside puts it away (KeyboardRules)', (tester) async {
     await pump(tester);
     await tester.tap(find.byKey(const Key('routing_names_action')));
     await tester.pump();
@@ -645,13 +644,12 @@ void main() {
     await tester.pumpAndSettle();
     final sheet = find.byKey(const Key('console_rename_sheet'));
     expect(sheet, findsOneWidget);
-    await tester.tapAt(const Offset(10, 10));
-    await tester.pumpAndSettle();
-    expect(sheet, findsOneWidget);
     await tester.drag(sheet, const Offset(0, 300));
     await tester.pumpAndSettle();
     expect(sheet, findsOneWidget);
-    await tester.tap(find.byKey(const Key('console_rename_cancel')));
+    await tester.tap(find.text('p').first);
+    await tester.pump();
+    await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
     expect(sheet, findsNothing);
   });
