@@ -11041,5 +11041,49 @@
                 "type": "String"
             }
         }
+    },
+    "footFxChain": "Chain",
+    "footFxOff": "Off",
+    "footFxNoEffects": "No effects on this track yet.",
+    "footFxNotBound": "Not bound: the pedal turns the track's chain on and off.",
+    "footFxBoundRack": "Bound to the {name} rack.",
+    "@footFxBoundRack": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footFxBoundToggle": "Bound to {name}: toggles it.",
+    "@footFxBoundToggle": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footFxBoundHeld": "Bound to {name}: on while held.",
+    "@footFxBoundHeld": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footFxChainOn": "{name} chain on",
+    "@footFxChainOn": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footFxChainOff": "{name} chain off",
+    "@footFxChainOff": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
     }
 }

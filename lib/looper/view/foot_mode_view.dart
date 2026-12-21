@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/foot_fade_view.dart';
+import 'package:segno/looper/view/foot_fx_view.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
 import 'package:segno/looper/view/foot_mixer_view.dart';
 import 'package:segno/looper/view/foot_peel_view.dart';
@@ -15,7 +16,8 @@ bool footModeOnStage(InteractionMode mode) => switch (mode) {
   InteractionMode.reverse ||
   InteractionMode.peel ||
   InteractionMode.multiply ||
-  InteractionMode.divide => true,
+  InteractionMode.divide ||
+  InteractionMode.fx => true,
   _ => false,
 };
 
@@ -67,6 +69,7 @@ class FootModeView extends StatelessWidget {
     InteractionMode.peel => const FootPeelView(),
     InteractionMode.multiply ||
     InteractionMode.divide => const FootLengthView(),
+    InteractionMode.fx => const FootFxView(),
     _ => const SizedBox.shrink(),
   };
 }

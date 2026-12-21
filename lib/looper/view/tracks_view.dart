@@ -14,7 +14,6 @@ import 'package:segno/looper/cubit/stage_lock_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/foot_custom_view.dart';
-import 'package:segno/looper/view/foot_fx_view.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
 import 'package:segno/looper/view/foot_mode_view.dart';
 import 'package:segno/looper/view/foot_peel_view.dart';
@@ -349,8 +348,6 @@ class _TracksBody extends StatelessWidget {
                             ? const FootTunerView()
                             : mode == InteractionMode.sessions
                             ? const FootSessionsView()
-                            : mode == InteractionMode.fx
-                            ? const FootFxView()
                             : mode == InteractionMode.custom
                             ? const FootCustomView()
                             : Column(
