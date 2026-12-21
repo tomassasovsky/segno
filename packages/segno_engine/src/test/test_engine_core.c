@@ -7278,8 +7278,8 @@ static void test_take_snap_window(void) {
 }
 
 /* SEG-226: presses while an early press waits for its beat line. A Stop
- * still stops the loop when it closes on the line; a Clear drops the wait,
- * and the next take closes where it is pressed. */
+ * does nothing new (the close is decided: the loop plays); a Clear drops
+ * the wait, and the next take closes where it is pressed. */
 static void test_take_snap_wait_presses(void) {
   printf("test_take_snap_wait_presses\n");
   const int sr = 48000;
@@ -7323,7 +7323,7 @@ static void test_take_snap_wait_presses(void) {
       CHECK(abs(s.master_length_frames - sr) <= 1024);
       CHECK(s.tracks[0].take_snaps == 0u);
     } else {
-      CHECK(s.tracks[0].state == LE_TRACK_STOPPED);
+      CHECK(s.tracks[0].state == LE_TRACK_PLAYING);
       CHECK(abs(s.master_length_frames - loop) <= sr / 1000);
       CHECK(s.tracks[0].take_snaps == 1u);
     }
