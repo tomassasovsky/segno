@@ -104,8 +104,6 @@
     "trackStatePlaying": "reproduciendo",
     "trackStateStopped": "detenido",
     "trackStateMuted": "silenciada",
-    "measuringLowercase": "midiendo…",
-    "noLoopback": "sin loopback",
     "emDash": "—",
     "interactionModeRec": "GRAB",
     "interactionModeMute": "MUTE",

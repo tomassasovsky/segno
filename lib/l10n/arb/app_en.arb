@@ -245,8 +245,6 @@
     "trackStatePlaying": "playing",
     "trackStateStopped": "stopped",
     "trackStateMuted": "muted",
-    "measuringLowercase": "measuring…",
-    "noLoopback": "no loopback",
     "emDash": "—",
     "interactionModeRec": "REC",
     "interactionModeMute": "MUTE",
