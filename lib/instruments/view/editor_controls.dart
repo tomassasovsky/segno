@@ -225,13 +225,16 @@ EncoderTarget editorTargetOf(
 }
 
 /// Sets [mode] to option [value]. A mode hides the other modes' controls: one
-/// of them being dragged would never be let go.
+/// of them being dragged would never be let go. The encoder's unsaved turns
+/// are saved first, so dropping the drag does not drop them.
 void editorSetMode(
-  DeviceEditorCubit cubit,
+  BuildContext context,
   DeviceEditorLayout layout,
   EditorControl mode,
   int value,
 ) {
+  EditorEncoderScope.read(context).flush();
+  final cubit = context.read<DeviceEditorCubit>();
   if (cubit.state.moving case final moving?
       when layout.hides(mode, value, moving)) {
     cubit.dropMove();
@@ -349,7 +352,6 @@ class _EditorTileState extends State<EditorTile> {
 
   Future<void> _choose() async {
     final l10n = context.l10n;
-    final cubit = context.read<DeviceEditorCubit>();
     final label = l10n.deviceEditorControl(_control.label);
     final names = _control.options(l10n);
     final chosen = await showPedalChoicePicker<int>(
@@ -367,8 +369,8 @@ class _EditorTileState extends State<EditorTile> {
         ),
       ],
     );
-    if (chosen != null) {
-      editorSetMode(cubit, widget.layout, _control, chosen.value);
+    if (chosen != null && mounted) {
+      editorSetMode(context, widget.layout, _control, chosen.value);
     }
   }
 
@@ -380,13 +382,12 @@ class _EditorTileState extends State<EditorTile> {
   }
 
   void _tap() {
-    final cubit = context.read<DeviceEditorCubit>();
     switch (_control.kind) {
       case EditorControlKind.picker:
         unawaited(_choose());
       case EditorControlKind.check:
         editorSetMode(
-          cubit,
+          context,
           widget.layout,
           _control,
           widget.value >= 0.5 ? 0 : 1,
@@ -533,18 +534,38 @@ class _EditorTileState extends State<EditorTile> {
               : null,
           onIncrease: _drags
               ? () {
+                  // Saved at once: one step, from the value shown.
                   _point();
-                  _encoder
-                    ..turn(1)
-                    ..flush();
+                  unawaited(
+                    context.read<DeviceEditorCubit>().commit(
+                      _control.parameter,
+                      editorTurned(
+                        _control,
+                        _parameter,
+                        widget.value,
+                        1,
+                        options,
+                      ),
+                    ),
+                  );
                 }
               : null,
           onDecrease: _drags
               ? () {
+                  // Saved at once: one step, from the value shown.
                   _point();
-                  _encoder
-                    ..turn(-1)
-                    ..flush();
+                  unawaited(
+                    context.read<DeviceEditorCubit>().commit(
+                      _control.parameter,
+                      editorTurned(
+                        _control,
+                        _parameter,
+                        widget.value,
+                        -1,
+                        options,
+                      ),
+                    ),
+                  );
                 }
               : null,
           excludeSemantics: true,
@@ -823,7 +844,6 @@ class EditorSegment extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final cubit = context.read<DeviceEditorCubit>();
     final names = control.options(l10n);
     final selected = value.round();
     return Row(
@@ -851,7 +871,7 @@ class EditorSegment extends StatelessWidget {
                   semanticLabel: name,
                   selected: i == selected,
                   radius: 9,
-                  onTap: () => editorSetMode(cubit, layout, control, i),
+                  onTap: () => editorSetMode(context, layout, control, i),
                   builder: (context, pressed) => AnimatedContainer(
                     duration: pressed
                         ? Duration.zero

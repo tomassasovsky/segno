@@ -106,6 +106,7 @@ class _OperatorWavePanelState extends State<OperatorWavePanel> {
   }
 
   Future<void> _undo() async {
+    _encoder.flush();
     final cubit = context.read<DeviceEditorCubit>()..dropMove();
     final history = _history[_oscillator];
     if (history.isEmpty) return;
@@ -165,6 +166,7 @@ class _OperatorWavePanelState extends State<OperatorWavePanel> {
 
   void _pick(int oscillator) {
     // A wave being drawn would never be let go.
+    _encoder.flush();
     context.read<DeviceEditorCubit>().dropMove();
     _encoder.release(_targetId);
     setState(() {

@@ -241,7 +241,10 @@ class _SourceRow extends StatefulWidget {
 class _SourceRowState extends State<_SourceRow> {
   final _focus = FocusNode(debugLabel: 'modulate_source');
   late EditorEncoder _encoder;
-  double _dragAt = 0;
+
+  /// Where a drag has taken the amount, as its share of [_reach] (-1 to
+  /// 1, the bar's middle at 0); null until the finger moves.
+  double? _dragShare;
 
   EditorControl get _amount => widget.source.amount;
 
@@ -276,11 +279,18 @@ class _SourceRowState extends State<_SourceRow> {
     );
   }
 
-  double _valueAt(double position) {
-    final min = widget.parameter.min;
-    final max = widget.parameter.max;
-    return min + (max - min) * position.clamp(0.0, 1.0);
+  /// How far the amount reaches either way: the bar's half width.
+  double get _reach {
+    final p = widget.parameter;
+    return p.max.abs() > p.min.abs() ? p.max.abs() : p.min.abs();
   }
+
+  /// The amount at [share] of [_reach], as the bar draws it.
+  double _valueAt(double share) =>
+      (share * _reach).clamp(widget.parameter.min, widget.parameter.max);
+
+  /// The bar's width: the row less the name, the readout and the gaps.
+  static const double _barWidth = 720 - 64 - 210 - 80 - 2 * 18;
 
   KeyEventResult _key(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
@@ -303,9 +313,7 @@ class _SourceRowState extends State<_SourceRow> {
     final focused =
         EditorEncoderScope.of(context).value?.id == _amount.parameter;
     final value = widget.value;
-    final reach = widget.parameter.max.abs() > widget.parameter.min.abs()
-        ? widget.parameter.max.abs()
-        : widget.parameter.min.abs();
+    final reach = _reach;
     final share = reach == 0 ? 0.0 : (value / reach).clamp(-1.0, 1.0);
     final readout = _amount.readout(value);
     final name = l10n.deviceEditorRow(widget.source.source);
@@ -326,25 +334,39 @@ class _SourceRowState extends State<_SourceRow> {
             _focus.requestFocus();
             _point();
           },
-          onHorizontalDragStart: (details) {
-            _point();
-            final width = context.size?.width ?? 1;
-            _dragAt = details.localPosition.dx / width;
-          },
+          // A drag moves the amount from where it stands, by the distance
+          // the finger travels along the bar; half the bar is the whole
+          // reach either way.
+          onHorizontalDragStart: (_) => _point(),
           onHorizontalDragUpdate: (details) {
-            final width = context.size?.width ?? 1;
-            _dragAt = (_dragAt + details.delta.dx / width).clamp(0.0, 1.0);
+            final from = _dragShare ?? share;
+            final next = (from + details.delta.dx / (_barWidth / 2)).clamp(
+              -1.0,
+              1.0,
+            );
+            _dragShare = next;
             context.read<DeviceEditorCubit>().move(
               _amount.parameter,
-              _valueAt(_dragAt),
+              _valueAt(next),
             );
           },
-          onHorizontalDragEnd: (_) => unawaited(
-            context.read<DeviceEditorCubit>().commit(
-              _amount.parameter,
-              _valueAt(_dragAt),
-            ),
-          ),
+          onHorizontalDragEnd: (_) {
+            final moved = _dragShare;
+            _dragShare = null;
+            // A drag that never moved changes nothing.
+            if (moved == null) return;
+            unawaited(
+              context.read<DeviceEditorCubit>().commit(
+                _amount.parameter,
+                _valueAt(moved),
+              ),
+            );
+          },
+          onHorizontalDragCancel: () {
+            if (_dragShare == null) return;
+            _dragShare = null;
+            context.read<DeviceEditorCubit>().dropMove();
+          },
           child: Container(
             height: _SourceRow.height,
             decoration: const BoxDecoration(

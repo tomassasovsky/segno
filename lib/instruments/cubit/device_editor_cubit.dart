@@ -144,8 +144,10 @@ class DeviceEditorCubit extends Cubit<DeviceEditorState> {
   Future<void> revert() async {
     final opened = state.opened;
     if (!state.edited) return;
-    // Every parameter the edit changed goes back, the ones that were not
-    // stored to the value they play by default.
+    // Every parameter the edit changed goes back. One that was not stored
+    // goes back to 0: a playable sound stores every parameter but the zero
+    // amounts it leaves out (Meld's matrix, Operator's drawn waves), which
+    // [DeviceEditorState.valueOf] also reads as 0.
     final values = {
       for (final name in {...state.values.keys, ...opened.keys})
         if ((opened[name] ?? 0) != (state.values[name] ?? 0))

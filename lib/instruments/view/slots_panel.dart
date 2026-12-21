@@ -38,8 +38,8 @@ class _SlotsPanelState extends State<SlotsPanel> {
 
   void _pick(int slot) {
     // A control dragged on the slot being left would never be let go.
-    context.read<DeviceEditorCubit>().dropMove();
     EditorEncoderScope.read(context).flush();
+    context.read<DeviceEditorCubit>().dropMove();
     setState(() => _slot = slot);
   }
 

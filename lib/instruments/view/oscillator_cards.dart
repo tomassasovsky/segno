@@ -247,22 +247,35 @@ class _OscillatorCard extends StatelessWidget {
                           padding: const EdgeInsets.only(top: 6),
                           child: EditorCaption(l10n.deviceEditorRow(from)),
                         ),
-                      SizedBox(
-                        height: card.narrow
-                            ? EditorSections.tileHeight - 20
-                            : _rowHeight,
-                        child: EditorTile(
-                          key: Key('editor_control_${control.parameter}'),
-                          layout: layout,
-                          control: control,
-                          parameter: parameter,
-                          value: state.valueOf(parameter),
-                          section: from,
-                          look: card.narrow
-                              ? EditorTileLook.tile
-                              : EditorTileLook.row,
+                      // A selector that is not a wave is the switch it is
+                      // on the other tabs, tapped to change.
+                      if (control.kind == EditorControlKind.selector)
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: EditorSegment(
+                            key: Key('editor_control_${control.parameter}'),
+                            layout: layout,
+                            control: control,
+                            value: state.valueOf(parameter),
+                          ),
+                        )
+                      else
+                        SizedBox(
+                          height: card.narrow
+                              ? EditorSections.tileHeight - 20
+                              : _rowHeight,
+                          child: EditorTile(
+                            key: Key('editor_control_${control.parameter}'),
+                            layout: layout,
+                            control: control,
+                            parameter: parameter,
+                            value: state.valueOf(parameter),
+                            section: from,
+                            look: card.narrow
+                                ? EditorTileLook.tile
+                                : EditorTileLook.row,
+                          ),
                         ),
-                      ),
                     ],
                 ],
               ),

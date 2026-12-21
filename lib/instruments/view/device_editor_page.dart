@@ -76,8 +76,9 @@ class _DeviceEditorPageState extends State<DeviceEditorPage> {
 
   void _select(int tab) {
     // A control dragged on the tab being left would never be let go.
-    context.read<DeviceEditorCubit>().dropMove();
+    // The encoder's unsaved turns are saved before the drag is dropped.
     _encoder.flush();
+    context.read<DeviceEditorCubit>().dropMove();
     setState(() => _tab = tab);
   }
 
@@ -156,7 +157,8 @@ class _DeviceEditorPageState extends State<DeviceEditorPage> {
                       more: hasMore ? _more : null,
                       onMore: () {
                         // A control it hides while dragged would never be
-                        // let go.
+                        // let go. The encoder's turns are saved first.
+                        _encoder.flush();
                         cubit.dropMove();
                         setState(() => _more = !_more);
                       },

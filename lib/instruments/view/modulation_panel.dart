@@ -61,8 +61,8 @@ class _ModulationPanelState extends State<ModulationPanel> {
       _targetsOf(source).where((c) => _amount(c.parameter) != 0).length;
 
   void _show({required String page, required String source}) {
-    context.read<DeviceEditorCubit>().dropMove();
     EditorEncoderScope.read(context).flush();
+    context.read<DeviceEditorCubit>().dropMove();
     setState(() {
       _page = page;
       _source = source;

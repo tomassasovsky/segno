@@ -684,6 +684,19 @@ void main() {
       expect(text(tester, 'editor_feedback'), contains('Mod env A amount'));
       await turn(tester, 4);
       expect(storedOrZero(amount), isNot(before));
+      // A short drag moves the amount a little from where it stands.
+      final turned = storedOrZero(amount);
+      await tester.runAsync(() async {
+        await tester.timedDrag(
+          find.byKey(const Key('editor_modulate_modEnvA')),
+          const Offset(24, 0),
+          const Duration(milliseconds: 200),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
+      await tester.pumpAndSettle();
+      expect(storedOrZero(amount), greaterThan(turned));
+      expect(storedOrZero(amount), lessThan(turned + 0.2));
       await tapKey(tester, 'editor_modulate_done');
       expect(find.byKey(const Key('editor_modulate_sheet')), findsNothing);
       // The encoder is the control's again.
