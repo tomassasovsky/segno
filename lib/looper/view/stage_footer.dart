@@ -5,6 +5,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/control/model/foot_speed.dart' show speedFactorLabel;
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/output_level_cubit.dart';
@@ -61,7 +62,17 @@ class StageFooter extends StatelessWidget {
           RowSlot(alignment: Alignment.center, child: _OutputLevel()),
           RowSlot(
             alignment: AlignmentDirectional.centerEnd,
-            child: _LoopModePill(),
+            // The loop mode keeps the slot's end; the speed marker, when
+            // there is one, stands before it, and the pair scales down
+            // rather than overflow a narrow slot.
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerEnd,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [_LoopSpeedMarker(), _LoopModePill()],
+              ),
+            ),
           ),
         ],
       ),
@@ -282,6 +293,71 @@ class _OutputLevel extends StatelessWidget {
               height: 1,
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// `Loop speed 2×` while the loop plays at another Speed (pen 15/05), from
+/// the published factor; nothing at 1×. Every factor takes the width of the
+/// widest, so a change of factor moves nothing.
+class _LoopSpeedMarker extends StatelessWidget {
+  const new();
+
+  /// The widest factor, so every factor takes the same width.
+  static const String _widest = '8×';
+
+  @override
+  Widget build(BuildContext context) {
+    final surface = context.surface;
+    final l10n = context.l10n;
+    final speed = context.select<LooperBloc, SpeedFactor>(
+      (bloc) => bloc.state.speed,
+    );
+    if (speed == SpeedFactor.normal) return const SizedBox.shrink();
+    const figure = TextStyle(
+      fontFamily: SurfaceTheme.displayFont,
+      fontSize: 26,
+      fontWeight: FontWeight.w600,
+      height: 1,
+    );
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(end: 20),
+      child: Semantics(
+        key: const Key('stage_footer_speed'),
+        label: '${l10n.stageLoopSpeed} ${speedFactorLabel(speed)}',
+        excludeSemantics: true,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          spacing: 10,
+          children: [
+            AppText(
+              l10n.stageLoopSpeed,
+              maxLines: 1,
+              style: TextStyle(
+                fontFamily: SurfaceTheme.displayFont,
+                color: surface.textSecondary,
+                fontSize: 22,
+                height: 1,
+              ),
+            ),
+            Stack(
+              alignment: AlignmentDirectional.centerStart,
+              children: [
+                const Opacity(
+                  opacity: 0,
+                  child: AppText(_widest, style: figure),
+                ),
+                AppText(
+                  speedFactorLabel(speed),
+                  style: figure.copyWith(color: surface.textPrimary),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );
