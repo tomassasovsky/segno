@@ -486,6 +486,7 @@ class MixSettingsCoordinator {
     _Edit edit, {
     bool drain = true,
     _GainEdit? gain,
+    bool relative = false,
   }) {
     final _ = durableSnapshot;
     if (_recovery case final recovery?) return Future.syncValue(recovery);
@@ -514,6 +515,16 @@ class MixSettingsCoordinator {
     }
     var queuedTarget = target;
     var queuedEdit = edit;
+    // A relative step builds on one still queued for the same control, so
+    // each step counts.
+    if (relative) {
+      if (_pending[target]?.apply case final previous?) {
+        queuedEdit = (value) {
+          final stepped = previous(value) ?? value;
+          return edit(stepped) ?? stepped;
+        };
+      }
+    }
     if (target.$1 == _Control.clearSolo) {
       _pending.removeWhere((key, _) => _soloControl(key.$1));
     } else if (_soloControl(target.$1)) {
@@ -995,6 +1006,25 @@ class MixSettingsCoordinator {
     );
   }
 
+  /// Moves track [channel]'s pan by [delta] from the live value when the
+  /// edit runs, so steps queued behind a write each count.
+  Future<MixSettingsOutcome> stepTrackPan(
+    double delta, {
+    required int channel,
+  }) {
+    if (!_track(channel) || !delta.isFinite) return _reject();
+    return _submit(
+      (_Control.pan, channel, 0),
+      (value) => value.copyWith(
+        trackPans: {
+          ...value.trackPans,
+          channel: ((value.trackPans[channel] ?? 0) + delta).clamp(-1.0, 1.0),
+        },
+      ),
+      relative: true,
+    );
+  }
+
   /// Sets capture gain independently of live level.
   Future<MixSettingsOutcome> setInputTrimDb({
     required int input,
@@ -1009,6 +1039,24 @@ class MixSettingsCoordinator {
           db.clamp(kMinInputTrimDb, kMaxInputTrimDb),
         ),
       ),
+    );
+  }
+
+  /// Moves [input]'s pan by [delta] from the live value when the edit runs.
+  Future<MixSettingsOutcome> stepInputPan({
+    required int input,
+    required double delta,
+  }) {
+    if (!_source(input) || !delta.isFinite) return _reject();
+    return _submit(
+      (_Control.inputPan, input, 0),
+      (value) => value.copyWith(
+        inputSetup: value.inputSetup.withPan(
+          input,
+          (value.inputSetup.panOf(input) + delta).clamp(-1.0, 1.0),
+        ),
+      ),
+      relative: true,
     );
   }
 

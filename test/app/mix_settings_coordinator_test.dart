@@ -591,6 +591,29 @@ void main() {
     expect(audio.calls.where((call) => call == 'setMix'), hasLength(2));
   });
 
+  test(
+    'pan steps queued behind a write each count, from the live value',
+    () async {
+      audio
+        ..publishMixCommands = false
+        ..commandsAreSettled = false;
+      final first = coordinator.stepTrackPan(.05, channel: 0);
+      await _turn();
+      for (var i = 0; i < 9; i++) {
+        unawaited(coordinator.stepTrackPan(.05, channel: 0));
+        unawaited(coordinator.stepInputPan(input: 0, delta: -.1));
+      }
+      audio
+        ..publishMixCommands = true
+        ..publishMix()
+        ..commandsAreSettled = true;
+      expect((await first).isOk, isTrue);
+      await coordinator.flush();
+      expect(repository.trackPan(0), closeTo(.5, 1e-9));
+      expect(repository.inputSetup.panOf(0), closeTo(-.9, 1e-9));
+    },
+  );
+
   test('compound output edits publish one confirmed mix value', () async {
     final level = coordinator.setOutputLevel(bus: 0, level: .4);
     final muted = coordinator.setOutputMute(bus: 0, muted: true);

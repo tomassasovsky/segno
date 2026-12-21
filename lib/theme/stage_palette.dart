@@ -60,6 +60,58 @@ abstract final class StagePalette {
   /// The stage under the menu, dimmed to 40%.
   static const Color scrim = Color(0x99050506);
 
+  // The Sound view and the edit panel (SEG-233, `Sound`, `PanelFx`,
+  // `PanelMix` and the Effects boards).
+
+  /// Labels and captions a step quieter than [muted].
+  static const Color dim = Color(0xFF8C8C96);
+
+  /// The faintest text in the edit panel and Sound: an off track chip, a
+  /// family's count.
+  static const Color faintText = Color(0xFF6B6B75);
+
+  /// Light grey text on dark controls.
+  static const Color soft = Color(0xFFD4D4DA);
+
+  /// A row or a tile's ground.
+  static const Color surface = Color(0xFF0D0D10);
+
+  /// A row or a tile's edge.
+  static const Color rowEdge = Color(0xFF1A1A1F);
+
+  /// A tile's edge in the edit panel.
+  static const Color tileEdge = Color(0xFF26262C);
+
+  /// The well a segmented choice sits in.
+  static const Color well = Color(0xFF08080A);
+
+  /// A meter or a value bar's empty track.
+  static const Color meterTrack = Color(0xFF1C1C22);
+
+  /// A value bar's fill away from the encoder.
+  static const Color bar = Color(0xFF5A5A64);
+
+  /// The dashed edge of an Add cell.
+  static const Color dashed = Color(0xFF3A3A42);
+
+  /// The encoder's focus and the selected block.
+  static const Color sky = Color(0xFF38BDF8);
+
+  /// The ground under the encoder's focus.
+  static const Color skyGround = Color(0xFF08131A);
+
+  /// The encoder ring's empty track.
+  static const Color skyTrack = Color(0xFF1E3A4A);
+
+  /// A live level, and the playing state.
+  static const Color green = Color(0xFF4CDA4A);
+
+  /// The quiet end of a level bar.
+  static const Color greenLow = Color(0xFF2E7D2D);
+
+  /// Overdub, and the loud end of a level bar.
+  static const Color amber = Color(0xFFFFB020);
+
   /// A stage column's ground (`FOOT / *`).
   static const Color column = Color(0xFF0B0B0E);
 
@@ -81,9 +133,6 @@ abstract final class StagePalette {
   /// A column's number and other faint text.
   static const Color faint = Color(0xFF5A5A64);
 
-  /// Small secondary text: counts, notes.
-  static const Color dim = Color(0xFF8C8C96);
-
   /// Text on a lit pedal card.
   static const Color onCard = Color(0xFF050506);
 
@@ -95,9 +144,6 @@ abstract final class StagePalette {
 
   /// The outline of a pedal cell that does nothing.
   static const Color cellInert = Color(0xFF2A2A30);
-
-  /// Text on an outlined pedal cell.
-  static const Color soft = Color(0xFFD4D4DA);
 
   /// A grey loop's meter, top and foot (Foot mode colours = Pedal colours).
   static const List<Color> meterGrey = [Color(0xFF4A4A52), Color(0xFF222228)];
@@ -182,6 +228,69 @@ abstract final class StagePalette {
   /// Muted.
   static const Color mutedState = Color(0xFF6B6B75);
 
+  /// The edit panel's ground.
+  static const Color panel = Color(0xFF121216);
+
+  /// A popover over the panel.
+  static const Color popover = Color(0xFF1A1A20);
+
+  /// A popover's edge.
+  static const Color popoverEdge = Color(0xFF33333C);
+
+  /// A divider inside a sheet or a popover.
+  static const Color divider = Color(0xFF1E1E24);
+
+  /// A sheet's edge.
+  static const Color sheetEdge = Color(0xFF2A2A32);
+
+  /// A list row's edge in the add sheet.
+  static const Color listEdge = Color(0xFF22222A);
+
+  /// The stage under a sheet, dimmed.
+  static const Color sheetScrim = Color(0x9E050506);
+
+  /// Nothing: a fill or border that is off.
+  static const Color clear = Color(0x00000000);
+
+  /// The edit panel's fade over the loops, at its top (clear) and where it
+  /// meets the panel.
+  static const Color panelFadeTop = Color(0x00050506);
+
+  /// See [panelFadeTop].
+  static const Color panelFadeBottom = Color(0xB3050506);
+
+  /// The panel's, the sheet's and the lifted block's drop shadow.
+  static const Color panelShadow = Color(0xB3000000);
+
+  /// The options popover's drop shadow.
+  static const Color popoverShadow = Color(0xBF000000);
+
+  /// A chain block while it is chosen.
+  static const Color skyBlock = Color(0xFF13232E);
+
+  /// A saved sound's ⋯ while the sound is not chosen (`FxMySounds`).
+  static const Color soundMore = Color(0xFF17171C);
+
+  /// A question over the add sheet: its card (`FxMySoundsDelete`).
+  static const Color ask = Color(0xFF16161B);
+
+  /// The shade under a question over the add sheet.
+  static const Color askScrim = Color(0x8C050506);
+
+  /// The soft shadow under the rack menu, a saved sound's menu and the
+  /// delete question (`FxRackOptions`, `FxMySounds`, `FxMySoundsDelete`):
+  /// black at 35%, so it lifts them without a dark band.
+  static const Color softShadow = Color(0x59000000);
+
+  /// The empty slot a moving block will drop into.
+  static const Color skyWash = Color(0x0F38BDF8);
+
+  /// The glow round a focused tile.
+  static const Color skyGlow = Color(0x4038BDF8);
+
+  /// The grey a list row shows while it is pressed.
+  static const Color rowPressed = Color(0x1FFFFFFF);
+
   /// An empty track's dashed edge and ring.
   static const Color empty = Color(0xFF3A3A42);
 
@@ -193,9 +302,6 @@ abstract final class StagePalette {
   /// The stage's ground.
   static const Color ground = Color(0xFF050506);
 
-  /// A column's surface.
-  static const Color surface = Color(0xFF0D0D10);
-
   /// A raised surface.
   static const Color raised = Color(0xFF15151A);
 
@@ -206,9 +312,6 @@ abstract final class StagePalette {
 
   /// A column's edge when nothing colours it.
   static const Color columnEdge = Color(0xFF222228);
-
-  /// The well a meter, a wave or a ring sits in.
-  static const Color well = Color(0xFF08080A);
 
   /// The pedal number's box edge.
   static const Color numberEdge = Color(0xFF3A3A42);

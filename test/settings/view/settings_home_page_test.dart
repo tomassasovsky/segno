@@ -180,7 +180,7 @@ void main() {
         await tester.pumpAndSettle();
       }
       expect(observer.pushed, [
-        segnoFxRouteName,
+        segnoSoundRouteName,
         segnoLoopSettingsRouteName,
         segnoPedalSetupRouteName,
         segnoMidiControlsRouteName,

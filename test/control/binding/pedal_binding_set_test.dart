@@ -49,7 +49,7 @@ void main() {
     });
 
     test('round-trips through JSON, omitting an absent bank', () {
-      const perButton = PedalBindingKey(button: PedalButton.stop);
+      const perButton = PedalBindingKey(button: PedalButton.clear);
       const perBank = PedalBindingKey(button: PedalButton.track3, bank: 1);
       expect(perButton.toJson().containsKey('bank'), isFalse);
       expect(PedalBindingKey.fromJson(perButton.toJson()), perButton);
@@ -92,7 +92,7 @@ void main() {
   group('PedalBinding', () {
     test('round-trips through JSON with its behavior', () {
       final binding = _binding(
-        PedalButton.stop,
+        PedalButton.clear,
         behavior: BindingBehavior.momentary,
       );
       expect(PedalBinding.fromJson(binding.toJson()), binding);
@@ -100,7 +100,7 @@ void main() {
 
     test('decodeTarget yields the typed target', () {
       expect(
-        _binding(PedalButton.stop, target: _slotTarget).decodeTarget(),
+        _binding(PedalButton.clear, target: _slotTarget).decodeTarget(),
         const FxSlotTarget(address: _master, slotId: 'slot-a'),
       );
     });
@@ -108,19 +108,19 @@ void main() {
     test('a target string that no longer parses decodes to null — the stale '
         'binding case (R25), not a crash', () {
       expect(
-        _binding(PedalButton.stop, target: 'garbage').decodeTarget(),
+        _binding(PedalButton.clear, target: 'garbage').decodeTarget(),
         isNull,
       );
     });
 
     test('an unknown explicit behavior refuses the binding', () {
-      final json = _binding(PedalButton.stop).toJson()
+      final json = _binding(PedalButton.clear).toJson()
         ..['behavior'] = 'latching';
       expect(PedalBinding.fromJson(json), isNull);
     });
 
     test('fromJson refuses a missing or empty target', () {
-      final json = _binding(PedalButton.stop).toJson()..remove('target');
+      final json = _binding(PedalButton.clear).toJson()..remove('target');
       expect(PedalBinding.fromJson(json), isNull);
       expect(PedalBinding.fromJson({...json, 'target': ''}), isNull);
     });
@@ -129,11 +129,11 @@ void main() {
   group('PedalBindingSet', () {
     test('holds at most one binding per control, last wins', () {
       final set = PedalBindingSet([
-        _binding(PedalButton.stop, target: _chainTarget),
-        _binding(PedalButton.stop, target: _slotTarget),
+        _binding(PedalButton.clear, target: _chainTarget),
+        _binding(PedalButton.clear, target: _slotTarget),
       ]);
       expect(set.length, 1);
-      expect(set.lookup(PedalButton.stop, bank: 0)?.target, _slotTarget);
+      expect(set.lookup(PedalButton.clear, bank: 0)?.target, _slotTarget);
     });
 
     test('drops a binding on MODE or Bank rather than rejecting the whole '
@@ -142,24 +142,24 @@ void main() {
       final set = PedalBindingSet([
         _binding(PedalButton.mode),
         _binding(PedalButton.bank),
-        _binding(PedalButton.stop),
+        _binding(PedalButton.clear),
       ]);
       expect(set.length, 1);
       expect(set.lookup(PedalButton.mode, bank: 0), isNull);
       expect(set.lookup(PedalButton.bank, bank: 0), isNull);
-      expect(set.lookup(PedalButton.stop, bank: 0), isNotNull);
+      expect(set.lookup(PedalButton.clear, bank: 0), isNotNull);
     });
 
     test('lookup consults the bank only for a bank-keyed control (A3)', () {
       final set = PedalBindingSet([
         _binding(PedalButton.track1, bank: 1),
-        _binding(PedalButton.stop),
+        _binding(PedalButton.clear),
       ]);
       expect(set.lookup(PedalButton.track1, bank: 1), isNotNull);
       expect(set.lookup(PedalButton.track1, bank: 0), isNull);
       // Per-button controls answer the same regardless of the live bank.
-      expect(set.lookup(PedalButton.stop, bank: 0), isNotNull);
-      expect(set.lookup(PedalButton.stop, bank: 1), isNotNull);
+      expect(set.lookup(PedalButton.clear, bank: 0), isNotNull);
+      expect(set.lookup(PedalButton.clear, bank: 1), isNotNull);
     });
 
     group('encode / decode', () {
@@ -167,7 +167,7 @@ void main() {
         final set = PedalBindingSet([
           _binding(PedalButton.track1, bank: 0),
           _binding(PedalButton.track3, bank: 1, target: _slotTarget),
-          _binding(PedalButton.stop, behavior: BindingBehavior.momentary),
+          _binding(PedalButton.clear, behavior: BindingBehavior.momentary),
         ]);
         expect(PedalBindingSet.decode(set.encode()), set);
       });
@@ -175,12 +175,12 @@ void main() {
       test('the encoding is byte-stable regardless of insertion order, so an '
           'unchanged set never looks dirty', () {
         final a = PedalBindingSet([
-          _binding(PedalButton.stop),
+          _binding(PedalButton.clear),
           _binding(PedalButton.track1, bank: 0),
         ]);
         final b = PedalBindingSet([
           _binding(PedalButton.track1, bank: 0),
-          _binding(PedalButton.stop),
+          _binding(PedalButton.clear),
         ]);
         expect(a.encode(), b.encode());
         expect(a, b);
@@ -199,24 +199,24 @@ void main() {
 
         final partial = PedalBindingSet.decode(
           jsonEncode([
-            _binding(PedalButton.stop).toJson(),
+            _binding(PedalButton.clear).toJson(),
             {'button': 'nonsense', 'target': _chainTarget},
             'not even a map',
             _binding(PedalButton.mode).toJson(), // unbindable
           ]),
         );
         expect(partial.length, 1);
-        expect(partial.lookup(PedalButton.stop, bank: 0), isNotNull);
+        expect(partial.lookup(PedalButton.clear, bank: 0), isNotNull);
       });
 
       test('a target string is carried through opaquely even when it no '
           'longer resolves (R25)', () {
         final set = PedalBindingSet([
-          _binding(PedalButton.stop, target: 'stale-but-preserved'),
+          _binding(PedalButton.clear, target: 'stale-but-preserved'),
         ]);
         final decoded = PedalBindingSet.decode(set.encode());
         expect(
-          decoded.lookup(PedalButton.stop, bank: 0)?.target,
+          decoded.lookup(PedalButton.clear, bank: 0)?.target,
           'stale-but-preserved',
         );
       });
@@ -224,10 +224,30 @@ void main() {
 
     group('withBinding / without', () {
       test('withBinding replaces the binding on the same control', () {
-        final set = PedalBindingSet([_binding(PedalButton.stop)])
-            .withBinding(_binding(PedalButton.stop, target: _slotTarget));
+        final set = PedalBindingSet([_binding(PedalButton.clear)])
+            .withBinding(_binding(PedalButton.clear, target: _slotTarget));
         expect(set.length, 1);
-        expect(set.lookup(PedalButton.stop, bank: 0)?.target, _slotTarget);
+        expect(set.lookup(PedalButton.clear, bank: 0)?.target, _slotTarget);
+      });
+
+      test('Rec/Play, Stop and Undo keep their jobs: a binding on one is '
+          'refused, and loading an older set clears it (FxPedals)', () {
+        for (final button in PedalBindingKey.keepsItsJob) {
+          expect(
+            PedalBindingSet.empty.withBinding(_binding(button)).isEmpty,
+            isTrue,
+          );
+        }
+        final loaded = PedalBindingSet.decode(
+          jsonEncode([
+            _binding(PedalButton.recPlay).toJson(),
+            _binding(PedalButton.stop).toJson(),
+            _binding(PedalButton.undo).toJson(),
+            _binding(PedalButton.clear).toJson(),
+          ]),
+        );
+        expect(loaded.length, 1);
+        expect(loaded.lookup(PedalButton.clear, bank: 0), isNotNull);
       });
 
       test('withBinding still drops an unbindable control (B12)', () {
@@ -239,15 +259,15 @@ void main() {
 
       test('without clears one control and leaves the rest', () {
         final set = PedalBindingSet([
-          _binding(PedalButton.stop),
+          _binding(PedalButton.clear),
           _binding(PedalButton.track1, bank: 0),
-        ]).without(const PedalBindingKey(button: PedalButton.stop));
+        ]).without(const PedalBindingKey(button: PedalButton.clear));
         expect(set.length, 1);
         expect(set.lookup(PedalButton.track1, bank: 0), isNotNull);
       });
 
       test('without on an unknown key is a no-op', () {
-        final set = PedalBindingSet([_binding(PedalButton.stop)]);
+        final set = PedalBindingSet([_binding(PedalButton.clear)]);
         expect(
           set.without(const PedalBindingKey(button: PedalButton.undo)),
           set,

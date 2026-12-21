@@ -607,6 +607,19 @@ class LooperBloc({
     on<LooperTrackPanChanged>((event, _) {
       unawaited(_mixSettings.setTrackPan(event.pan, channel: event.channel));
     });
+    on<LooperTrackPanStepped>((event, _) {
+      unawaited(_mixSettings.stepTrackPan(event.delta, channel: event.channel));
+    });
+    on<LooperVolumeStepped>((event, _) {
+      for (var i = 0; i < event.steps.abs(); i++) {
+        unawaited(
+          _mixSettings.stepTrackGain(
+            channel: event.channel,
+            direction: event.steps.sign,
+          ),
+        );
+      }
+    });
     on<LooperTrackSoloToggled>((event, _) {
       unawaited(_mixSettings.toggleTrackSolo(channel: event.channel));
     });
@@ -628,6 +641,11 @@ class LooperBloc({
     });
     on<LooperInputPanChanged>((event, _) {
       unawaited(_mixSettings.setInputPan(input: event.input, pan: event.pan));
+    });
+    on<LooperInputPanStepped>((event, _) {
+      unawaited(
+        _mixSettings.stepInputPan(input: event.input, delta: event.delta),
+      );
     });
     on<LooperInputPairChanged>((event, _) {
       unawaited(

@@ -544,18 +544,13 @@ List<PedalLedState?> projectPedalLights(
     _ when _slotless(mode, button) => null,
     _ when mode == InteractionMode.custom =>
       (physicalCustomStates[button] ?? false) ? PedalLedState.lit : null,
-    // FX mode (#1229): Rec/Play, Stop, Undo and Clear light only for what
-    // their binding drives, as their face does; unbound they are inert and
-    // dark, as pen 10/03 draws them.
-    PedalButton.recPlay ||
-    PedalButton.stop ||
-    PedalButton.undo ||
+    // FX mode (#1229): Clear lights only for what its binding drives, as
+    // its face does, and is dark unbound. Rec/Play, Stop and Undo keep their
+    // looper jobs (`PedalBindingKey.keepsItsJob`), so they fall through and
+    // light as in Record mode: Rec/Play shows the loop state, Stop and Undo
+    // stay dark.
     PedalButton.clear when mode == InteractionMode.fx =>
-      (boundSwitches[button]?.lit ?? false)
-          ? (button == PedalButton.recPlay
-                ? loopState()
-                : PedalLedState.engaged)
-          : null,
+      (boundSwitches[button]?.lit ?? false) ? PedalLedState.engaged : null,
     PedalButton.track1 ||
     PedalButton.track2 ||
     PedalButton.track3 ||

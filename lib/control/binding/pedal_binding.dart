@@ -71,6 +71,15 @@ class PedalBindingKey extends Equatable {
     PedalButton.bank,
   };
 
+  /// The rear switches that keep their own job in FX mode (`FxPedals`):
+  /// Rec/Play, Stop and Undo never turn an effect on or off, so a binding on
+  /// one is refused like a binding on MODE or Bank.
+  static const Set<PedalButton> keepsItsJob = {
+    PedalButton.recPlay,
+    PedalButton.stop,
+    PedalButton.undo,
+  };
+
   /// The controls that can carry a HOLD assignment beside their press
   /// (accepted design, controls 1 and 3).
   ///

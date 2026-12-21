@@ -59,7 +59,7 @@ enum SettingsDestination {
 
   /// Opens this destination's page over Settings.
   Future<void> open() => switch (this) {
-    SettingsDestination.effects => openFx(),
+    SettingsDestination.effects => openSound(),
     SettingsDestination.loop => openLoopSettings(),
     SettingsDestination.pedals => openPedalSetup(),
     SettingsDestination.midi => openMidiControls(),
