@@ -11,6 +11,9 @@ import 'package:segno/looper/view/looper_mode_change.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 
+/// The chosen mode's picture fill, the board's light sky.
+const Color _pictureOn = Color(0xFF7DD3FC);
+
 /// What the gate reads off a projection: whether the audio device is open
 /// (with it closed every change applies as posted), the count-in, the mode
 /// and the primary track, and every track's state, queued trigger, in-flight
@@ -217,7 +220,7 @@ class LoopModePicture extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fill = selected ? SetupPalette.modePictureOn : SetupPalette.trackFill;
+    final fill = selected ? _pictureOn : SetupPalette.trackFill;
     return SizedBox(
       width: 180,
       height: 62,
