@@ -5365,6 +5365,61 @@
             }
         }
     },
+    "fxTest": "Test",
+    "@fxTest": {
+        "description": "Button beside an effect or rack in the library: plays it live without adding it."
+    },
+    "fxTestStop": "Stop",
+    "@fxTestStop": {
+        "description": "Button beside the effect being tested in the library: takes it off again."
+    },
+    "fxTestNamed": "Test {name}",
+    "@fxTestNamed": {
+        "description": "Announced name of the button that tests one effect.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "fxTestStopNamed": "Stop testing {name}",
+    "@fxTestStopNamed": {
+        "description": "Announced name of the button that stops testing one effect.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "fxTesting": "Testing {name}. Choose it to add it.",
+    "@fxTesting": {
+        "description": "Library status line: which effect is being tested, and that choosing its row adds it.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "fxTestEffectsOff": "Effects are off here, so you will not hear it.",
+    "@fxTestEffectsOff": {
+        "description": "Why a tested effect is silent: the chain's effects are switched off."
+    },
+    "fxTestHearLiveOff": "Hear live is off for this input, so you will not hear it.",
+    "@fxTestHearLiveOff": {
+        "description": "Why a tested effect is silent: the input is not monitored."
+    },
+    "fxTestHearLiveAuto": "Hear live is on Auto: you hear it while a track recording this input is armed.",
+    "@fxTestHearLiveAuto": {
+        "description": "When a tested effect is heard on an input whose Hear live is Auto."
+    },
+    "fxTestTrackStopped": "The track is stopped. Play it to hear the effect.",
+    "@fxTestTrackStopped": {
+        "description": "Why a tested effect is silent: the recorded track is not playing."
+    },
+    "fxTestTracksStopped": "The tracks are stopped. Play one to hear the effect.",
+    "@fxTestTracksStopped": {
+        "description": "Why a tested effect on All tracks is silent: no track is playing."
+    },
     "fxNoRoom": "{name} needs more processing than is left",
     "@fxNoRoom": {
         "description": "A library row note: adding this rack or effect would overload the audio processing.",
