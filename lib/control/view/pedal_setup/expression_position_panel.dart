@@ -1,7 +1,8 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/binding/external_expression.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
+import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/theme/theme.dart';
 
 /// Where the pedal is, beside a picture of one.
@@ -21,7 +22,6 @@ class ExpressionPositionPanel extends StatelessWidget {
     required this.raw,
     required this.calibration,
     required this.height,
-    this.onCalibrate,
     super.key,
   });
 
@@ -31,12 +31,8 @@ class ExpressionPositionPanel extends StatelessWidget {
   /// The travel this pedal was taught, or `null` until it has been.
   final ExpressionCalibration? calibration;
 
-  /// The column's height — the workspace is taller in the calibrate view.
+  /// The column's height.
   final double height;
-
-  /// Opens the calibrate view. `null` draws no button, which is what the
-  /// calibrate view itself wants.
-  final VoidCallback? onCalibrate;
 
   /// The pen's column width, and the box the artwork is fitted into.
   static const double penWidth = 340;
@@ -74,8 +70,9 @@ class ExpressionPositionPanel extends StatelessWidget {
           const SizedBox(height: _inset),
           _PositionReadout(position: position),
           const SizedBox(height: _inset),
-          _PositionMeter(
-            fraction: position ?? (reading == null ? null : reading / 255),
+          SizedBox(
+            width: _visual.width,
+            child: ExpressionPositionMeter(raw: raw, calibration: travel),
           ),
           const SizedBox(height: _inset),
           const _TravelEnds(),
@@ -94,17 +91,6 @@ class ExpressionPositionPanel extends StatelessWidget {
                   height: 1.3,
                 ),
               ),
-            ),
-          ],
-          if (onCalibrate != null) ...[
-            SizedBox(height: status == null ? 36 : 35),
-            LoopOutlinedButton(
-              key: const Key('expression_calibrate'),
-              width: 168,
-              label: l10n.expressionCalibrate,
-              // Nothing to capture until a jack has reported a position: the
-              // ends are readings, and there are none.
-              onTap: reading == null ? null : onCalibrate,
             ),
           ],
         ],
@@ -161,18 +147,34 @@ class _PositionReadout extends StatelessWidget {
   }
 }
 
-/// A bar filled to where the pedal is.
-class _PositionMeter extends StatelessWidget {
-  const new({required this.fraction});
+/// The reading of the expression pedal on [jack], or `null` when the jack
+/// reports none.
+int? expressionReading(PedalState state, PedalCtrlJack jack) {
+  if (state.status != PedalLinkStatus.connected) return null;
+  final reading = state.ctrl[PedalCtrlInput(jack, PedalCtrlContact.tip)];
+  return reading?.kind == PedalCtrlKind.expression ? reading?.raw : null;
+}
 
-  /// How far along the bar is filled, or `null` for empty.
-  final double? fraction;
+/// A bar filled to where an expression pedal is: in its taught travel, or in
+/// the jack's whole range until it has been taught one.
+class ExpressionPositionMeter extends StatelessWidget {
+  /// Creates an [ExpressionPositionMeter].
+  const new({required this.raw, required this.calibration, super.key});
+
+  /// The jack's last raw reading, or `null` if it has reported none.
+  final int? raw;
+
+  /// The travel this pedal was taught, or `null` until it has been.
+  final ExpressionCalibration? calibration;
 
   @override
   Widget build(BuildContext context) {
     final surface = context.surface;
+    final reading = raw;
+    final fraction = reading == null
+        ? 0.0
+        : calibration?.positionOf(reading) ?? reading / 255;
     return SizedBox(
-      width: ExpressionPositionPanel._visual.width,
       height: 12,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(6),
@@ -181,10 +183,10 @@ class _PositionMeter extends StatelessWidget {
           child: Align(
             alignment: Alignment.centerLeft,
             child: FractionallySizedBox(
-              widthFactor: (fraction ?? 0).clamp(0.0, 1.0),
+              widthFactor: fraction.clamp(0.0, 1.0),
               // Both factors: with only a width the fill is handed loose
               // height constraints, and a ColoredBox with no child takes none
-              // of them — the meter would draw its track and nothing else.
+              // of them, so the meter would draw its track and nothing else.
               heightFactor: 1,
               child: ColoredBox(color: surface.textSecondary),
             ),

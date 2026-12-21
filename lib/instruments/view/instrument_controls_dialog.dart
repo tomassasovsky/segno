@@ -182,12 +182,6 @@ class InstrumentControlsSheet extends StatelessWidget {
                 onTap: () => unawaited(openPedalSetup()),
               ),
               PanelButton(
-                key: const Key('instruments_open_external'),
-                padding: 24,
-                label: l10n.externalPedalsTitle,
-                onTap: () => unawaited(openExternalPedals()),
-              ),
-              PanelButton(
                 key: const Key('instruments_open_midi'),
                 padding: 24,
                 label: l10n.midiControlsTitle,

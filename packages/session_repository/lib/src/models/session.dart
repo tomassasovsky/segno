@@ -939,7 +939,7 @@ class SessionBacking {
 /// keeps both choices. [inputSetup] owns recording trim, mono pan and pairs.
 /// [trackChains] and [outputChains] are the bus stages; [monitors] and
 /// [laneChains] are the input and loop stages. Their chain strings use the
-/// current chain envelope. [pedalBindings] remains opaque to this package.
+/// current chain envelope.
 @immutable
 class Session {
   /// Creates a [Session].
@@ -985,7 +985,6 @@ class Session {
     this.syncTempo = true,
     this.recDub = false,
     this.autoRecord = false,
-    this.pedalBindings = '',
     this.inputSetup = const SessionInputSetup(),
     this.outputSetup = const SessionOutputSetup(),
     this.backing = const SessionBacking(),
@@ -1098,7 +1097,6 @@ class Session {
       syncTempo: json['syncTempo'] as bool,
       recDub: json['recDub'] as bool,
       autoRecord: json['autoRecord'] as bool,
-      pedalBindings: json['pedalBindings'] as String,
       inputSetup: SessionInputSetup.fromJson(
         json['inputSetup'] as Map<String, dynamic>?,
       ),
@@ -1134,8 +1132,9 @@ class Session {
   /// each layer's heard image, and since 20 (#1197) the instruments, with
   /// lane routes and live monitors on their sources, and since 21 (SEG-109)
   /// an instrument may play a Live device's sound, and since 22 (#1197)
-  /// the notes each instrument's buttons play.
-  static const int formatVersion = 22;
+  /// the notes each instrument's buttons play. Since 23 (SEG-197) a session
+  /// carries no pedal map: the console's map is the only one.
+  static const int formatVersion = 23;
 
   /// The manifest filename within a session bundle.
   static const String manifestName = 'session.json';
@@ -1284,20 +1283,6 @@ class Session {
   /// Whether sound starts the recording.
   final bool autoRecord;
 
-  /// This session's pedal remap as an opaque encoded string; `''` when the
-  /// session defines none.
-  ///
-  /// Opaque exactly like the chain strings above (see [SessionLaneChain]): the
-  /// binding model lives app-side next to `ControlCubit`, so this data package
-  /// persists the blob without depending on it. It rides [Session] rather than
-  /// the looper domain's `SessionRig` because a remap is control-surface
-  /// configuration, not part of the audio rig the engine applies.
-  ///
-  /// Presence, not content, is the merge discriminator (A12): a session whose
-  /// blob decodes to ANY bindings overrides the global set wholesale, and one
-  /// with `''` defers to the globals entirely. There is no per-button merge.
-  final String pedalBindings;
-
   /// The per-input capture setup the session was saved with (slice 3):
   /// trims, pans and pairs. Session-level like the override maps, because an
   /// input's setup exists whether or not anything was recorded from it.
@@ -1363,7 +1348,7 @@ class Session {
   /// takes): tempo, signature, mode, defaults and their
   /// per-track overrides, click, count-in, Fade durations, levels, pans,
   /// lane routing, input and output setup, all four chain stages, the
-  /// pedal remap, the backing setup and click pan (#1200; New session only
+  /// backing setup and click pan (#1200; New session only
   /// stops the backing, plan D9), and the instruments (#1197 D7).
   ///
   /// Each field is named here on purpose, with no copy helper: a field added
@@ -1413,7 +1398,6 @@ class Session {
     syncTempo: syncTempo,
     recDub: recDub,
     autoRecord: autoRecord,
-    pedalBindings: pedalBindings,
     inputSetup: inputSetup,
     outputSetup: outputSetup,
     backing: backing,
@@ -1493,7 +1477,6 @@ class Session {
     'syncTempo': syncTempo,
     'recDub': recDub,
     'autoRecord': autoRecord,
-    'pedalBindings': pedalBindings,
     if (!inputSetup.isEmpty) 'inputSetup': inputSetup.toJson(),
     if (!outputSetup.isEmpty) 'outputSetup': outputSetup.toJson(),
     'backing': backing.toJson(),
@@ -1539,7 +1522,6 @@ class Session {
           primaryTrack == other.primaryTrack &&
           _listEquals(outputChains, other.outputChains) &&
           allTracksChain == other.allTracksChain &&
-          pedalBindings == other.pedalBindings &&
           _listEquals(tracks, other.tracks) &&
           _listEquals(laneChains, other.laneChains) &&
           _listEquals(monitors, other.monitors) &&
@@ -1587,8 +1569,7 @@ class Session {
           _mapEquals(trackPitchModeOverrides, other.trackPitchModeOverrides) &&
           instruments == other.instruments;
 
-  // hashAll, not hash: the field count passed v6's addition of
-  // [pedalBindings], and `Object.hash` caps at 20 positional arguments.
+  // hashAll, not hash: `Object.hash` caps at 20 positional arguments.
   @override
   int get hashCode => Object.hashAll([
     name,
@@ -1612,7 +1593,6 @@ class Session {
     primaryTrack,
     Object.hashAll(outputChains),
     allTracksChain,
-    pedalBindings,
     Object.hashAll(tracks),
     Object.hashAll(laneChains),
     Object.hashAll(monitors),
