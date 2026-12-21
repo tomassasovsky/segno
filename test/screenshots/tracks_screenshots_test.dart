@@ -2716,15 +2716,16 @@ void main() {
     }, skip: !rendersScreenshots);
 
     // The old FX features' motion at 60 frames a second, for the review
-    // video: a rack's menu opens and closes, the chain dims off and back,
-    // and a saved sound's menu and the delete question open and close.
+    // video: a rack's menu opens and closes, a block cut by the row's edge
+    // scrolls into view, the chain dims off and back, and a saved sound's
+    // menu and the delete question open and close.
     testWidgets('the FX menus and the chain switch, frame by frame', (
       tester,
     ) async {
       stubWrites();
-      // Three of the rack's modules, so the row fits the panel.
+      // The whole rack and one more effect: longer than the row.
       final effects = [
-        ...leadCrunch().take(3),
+        ...leadCrunch(),
         BuiltInEffect(type: TrackEffectType.delay, slotId: 'd1'),
       ];
       when(() => repository.trackEffects(any())).thenReturn(effects);
@@ -2764,11 +2765,15 @@ void main() {
       await run(24);
       await tester.tapAt(const Offset(1700, 1000));
       await run(20);
+      final row = tester.getRect(find.byKey(const Key('fx_chain_scroll')));
+      await tester.tapAt(Offset(row.right - 40, row.bottom - 48));
+      await run(24);
       changes.add(rig(effects: effects, chainOn: false));
       await run(30);
       changes.add(rig(effects: effects));
       await run(24);
-      await tester.tap(find.byKey(const Key('fx_chain_add')));
+      // + Add is past the row's edge on this long chain.
+      stageEdits.startAdding();
       await tester.pump(const Duration(milliseconds: 400));
       await tester.tap(find.byKey(const Key('fx_add_saved')));
       await run(10);

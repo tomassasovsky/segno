@@ -1138,9 +1138,9 @@ class _SoundMenu extends StatelessWidget {
             border: Border.all(color: StagePalette.popoverEdge, width: 2),
             boxShadow: const [
               BoxShadow(
-                color: StagePalette.popoverShadow,
-                offset: Offset(0, 30),
-                blurRadius: 70,
+                color: StagePalette.softShadow,
+                offset: Offset(0, 8),
+                blurRadius: 48,
               ),
             ],
           ),
@@ -1241,9 +1241,9 @@ class _DeleteSoundAsk extends StatelessWidget {
             border: Border.all(color: StagePalette.popoverEdge, width: 2),
             boxShadow: const [
               BoxShadow(
-                color: StagePalette.askShadow,
-                offset: Offset(0, 30),
-                blurRadius: 80,
+                color: StagePalette.softShadow,
+                offset: Offset(0, 8),
+                blurRadius: 48,
               ),
             ],
           ),

@@ -152,8 +152,9 @@ abstract final class StagePalette {
   /// The shade under a question over the add sheet.
   static const Color askScrim = Color(0x8C050506);
 
-  /// The shadow under a question over the add sheet.
-  static const Color askShadow = Color(0xCC000000);
+  /// The soft shadow under the rack menu, a saved sound's menu and the
+  /// delete question: light, so it lifts them without a dark band.
+  static const Color softShadow = Color(0x40000000);
 
   /// The empty slot a moving block will drop into.
   static const Color skyWash = Color(0x0F38BDF8);

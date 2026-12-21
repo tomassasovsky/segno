@@ -963,6 +963,7 @@ void main() {
     LooperState rig({
       bool chainOn = true,
       List<Lane> lanes = const [Lane(inputChannel: 0)],
+      List<TrackEffect>? effects,
     }) => LooperState(
       tracks: [
         const Track(state: TrackState.playing, lengthFrames: 1000),
@@ -971,7 +972,7 @@ void main() {
           state: TrackState.playing,
           lengthFrames: 1000,
           lanes: lanes,
-          effects: chain,
+          effects: effects ?? chain,
           chainEnabled: chainOn,
         ),
       ],
@@ -985,7 +986,8 @@ void main() {
       registerFallbackValue(const FxAddress(stage: FxStage.track));
       registerFallbackValue(<FxAddress, List<TrackEffect>>{});
       registerFallbackValue(<FxAddress, bool>{});
-      when(() => repository.trackEffects(any())).thenReturn(chain);
+      final effects = state.tracks[1].effects;
+      when(() => repository.trackEffects(any())).thenReturn(effects);
       when(() => repository.laneCount(1))
           .thenReturn(state.tracks[1].lanes.length);
       when(() => repository.trackChainEnabled(any()))
@@ -993,7 +995,7 @@ void main() {
       when(() => repository.allTrackChains()).thenReturn({
         1: FxChainEnvelope(
           chainEnabled: state.tracks[1].chainEnabled,
-          entries: chain,
+          entries: effects,
         ),
       });
       when(() => repository.fxChainHeld(any())).thenReturn(false);
@@ -1156,6 +1158,56 @@ void main() {
       expect(find.byKey(const Key('fx_add_saved')), findsNothing);
       await tester.tap(find.byKey(const Key('fx_add_cancel')));
       await settle(tester);
+      edits.dismiss();
+      await settle(tester);
+    });
+
+    testWidgets('closing the rack menu lets the rack go', (tester) async {
+      final edits = await openOn(tester, rig());
+      await openRackMenu(tester);
+      await tester.tap(find.byKey(const Key('fx_options_scrim')));
+      await settle(tester);
+      expect(find.byKey(const Key('fx_rack_options')), findsNothing);
+      // The ⋯ shows only on the chosen rack's name.
+      expect(find.byKey(const Key('fx_rack_more')), findsNothing);
+      edits.dismiss();
+      await settle(tester);
+    });
+
+    testWidgets('a long chain stops before Placement and routing, and the '
+        'block chosen scrolls into view', (tester) async {
+      const big = FxRack(id: 'r8', name: 'Big rack');
+      final long = <TrackEffect>[
+        for (var i = 0; i < 8; i++)
+          BuiltInEffect(type: TrackEffectType.delay, slotId: 'b$i', rack: big),
+        BuiltInEffect(type: TrackEffectType.reverb, slotId: 'v1'),
+      ];
+      final edits = await openOn(tester, rig(effects: long));
+      final row = tester.getRect(find.byKey(const Key('fx_chain_scroll')));
+      final routing = tester.getRect(find.byKey(const Key('fx_chain_routing')));
+      expect(row.right, lessThanOrEqualTo(routing.left));
+      expect(
+        find.ancestor(
+          of: find.byKey(const Key('fx_chain_scroll')),
+          matching: find.byType(ClipRect),
+        ),
+        findsWidgets,
+      );
+      // The first block cut by the row's right edge.
+      final cut = [for (var i = 0; i < 8; i++) 'b$i']
+          .map((id) => find.byKey(ValueKey('fx_block_$id')))
+          .firstWhere((block) {
+            final rect = tester.getRect(block);
+            return rect.left < row.right && rect.right > row.right;
+          });
+      await tester.tapAt(Offset(row.right - 30, tester.getCenter(cut).dy));
+      // The scroll starts on the frame after the tap and takes 160 ms.
+      await tester.pump();
+      await settle(tester);
+      await settle(tester);
+      final shown = tester.getRect(cut);
+      expect(shown.right, lessThanOrEqualTo(row.right + 0.5));
+      expect(shown.left, greaterThanOrEqualTo(row.left - 0.5));
       edits.dismiss();
       await settle(tester);
     });
