@@ -86,6 +86,10 @@ enum PedalLedState {
 /// tints, which read washed out on an LED. The console board applies gamma.
 const PedalColor ledRed = PedalColor(255, 0, 0);
 
+/// Overdubbing: the redesign's amber (`#FFB020`, SEG-229), so a layer
+/// being added reads apart from a take being recorded.
+const PedalColor ledAmber = PedalColor(255, 176, 32);
+
 /// Playing; Mute mode.
 const PedalColor ledGreen = PedalColor(0, 255, 0);
 
@@ -264,6 +268,7 @@ class PedalLedMap extends Equatable {
     }
     const recPlay = {
       PedalLedState.recording: ledRed,
+      PedalLedState.overdubbing: ledAmber,
       PedalLedState.playing: ledGreen,
       PedalLedState.idle: ledWhite,
       ...pressed,
@@ -275,7 +280,7 @@ class PedalLedMap extends Equatable {
     final tracks = switch (mode) {
       InteractionMode.record => {
         PedalLedState.recording: ledRed,
-        PedalLedState.overdubbing: ledRed,
+        PedalLedState.overdubbing: ledAmber,
         PedalLedState.playing: ledGreen,
         PedalLedState.selected: ledWhite,
         ...pressed,

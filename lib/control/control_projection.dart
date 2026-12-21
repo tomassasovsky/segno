@@ -263,9 +263,10 @@ PedalStateFrame projectFrame(
         customFunctions: customFunctions,
       ),
   ];
-  // global_color carries the ring's activity color: red while recording,
-  // amber while overdubbing, green while a loop plays, off when idle. (The
-  // pedal's Rec/Mute interaction mode is shown separately by the mode LED.)
+  // global_color carries the ring's activity color, in the track states'
+  // code (SEG-229): red while a take records, amber while a loop overdubs,
+  // green while a loop plays, off when idle. (The pedal's Rec/Mute
+  // interaction mode is shown separately by the mode LED.)
   final anyRecording = looper.tracks.any(
     (t) => t.state == TrackState.recording,
   );
@@ -275,9 +276,7 @@ PedalStateFrame projectFrame(
   final anyPlaying = looper.tracks.any(
     (t) => t.state == TrackState.playing && !t.muted,
   );
-  final global = anyRecording && anyPlaying
-      ? GlobalColor.amber
-      : anyRecording
+  final global = anyRecording
       ? GlobalColor.red
       : anyOverdub
       ? GlobalColor.amber
@@ -414,8 +413,8 @@ List<PedalLedState?> projectPedalLights(
   // Rec/Play reports the loop whatever lit it: a take, a playing loop, or
   // nothing running.
   PedalLedState loopState() => switch (global) {
-    // Amber is overdub, or a new take over playing loops: both record.
-    GlobalColor.red || GlobalColor.amber => PedalLedState.recording,
+    GlobalColor.red => PedalLedState.recording,
+    GlobalColor.amber => PedalLedState.overdubbing,
     GlobalColor.green => PedalLedState.playing,
     GlobalColor.blue || GlobalColor.off => PedalLedState.idle,
   };

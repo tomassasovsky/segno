@@ -310,7 +310,7 @@ void main() {
         ).globalColor,
         GlobalColor.green,
       );
-      // Recording while another loop plays: amber (the blend).
+      // Recording while another loop plays: red, the take's own colour.
       expect(
         projectFrame(
           _stateWith(
@@ -321,7 +321,7 @@ void main() {
           ),
           overlay,
         ).globalColor,
-        GlobalColor.amber,
+        GlobalColor.red,
       );
     });
 
