@@ -371,6 +371,7 @@ class SetupBlock extends StatefulWidget {
   const new({
     required this.title,
     this.help,
+    this.helpColor = SetupPalette.muted,
     this.headRight,
     this.children = const [],
     this.gap = 14,
@@ -382,6 +383,9 @@ class SetupBlock extends StatefulWidget {
 
   /// The line under the title.
   final String? help;
+
+  /// The line's colour: muted, or amber or red when it reports an outcome.
+  final Color helpColor;
 
   /// At the head's far end (a switch, a button, a status).
   final Widget? headRight;
@@ -422,7 +426,12 @@ class _SetupBlockState extends State<SetupBlock> {
                       Text(widget.title, style: SetupText.blockTitle),
                       if (help != null) ...[
                         const SizedBox(height: 4),
-                        Text(help, style: SetupText.help),
+                        Text(
+                          help,
+                          style: SetupText.help.copyWith(
+                            color: widget.helpColor,
+                          ),
+                        ),
                       ],
                     ],
                   ),
@@ -1035,7 +1044,8 @@ class SetupLinkRow extends StatelessWidget {
       child: SetupFocusable(
         onActivate: onTap,
         child: Container(
-          constraints: BoxConstraints(minHeight: minHeight),
+          // The board's min-height is the content's; the rule adds to it.
+          constraints: BoxConstraints(minHeight: minHeight + (last ? 0 : 2)),
           decoration: last
               ? null
               : const BoxDecoration(

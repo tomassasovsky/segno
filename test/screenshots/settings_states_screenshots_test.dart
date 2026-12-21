@@ -1011,7 +1011,7 @@ void main() {
     return providers;
   }
 
-  testWidgets('Device page (pen 28/01)', (tester) async {
+  testWidgets('Device page (SetupIO)', (tester) async {
     await pumpAudio(tester);
     await expectLater(
       find.byType(Scaffold),
@@ -1103,6 +1103,20 @@ void main() {
     await expectLater(
       find.byType(Scaffold),
       matchesGoldenFile('goldens/settings_device_refused.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  testWidgets('Device page, a buffer the interface refused (AudioRefused)', (
+    tester,
+  ) async {
+    await pumpAudio(tester);
+    await tester.tap(find.byKey(const Key('device_buffer_64')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('device_apply')));
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(Scaffold),
+      matchesGoldenFile('goldens/settings_device_buffer_refused.png'),
     );
   }, skip: !rendersScreenshots);
 

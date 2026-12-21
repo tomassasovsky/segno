@@ -760,7 +760,6 @@
         }
     },
     "startEngine": "Start engine",
-    "roundTripLatencyLabel": "Round-trip latency",
     "measuringEllipsis": "Measuring…",
     "stopEngine": "Stop engine",
     "setupBlurbEngine": "Pick the resolution and the latency / stability trade-off.",
@@ -803,7 +802,6 @@
             }
         }
     },
-    "maxLoopDefault1m": "Default (1 min)",
     "maxLoopMinutes": "{minutes} min",
     "@maxLoopMinutes": {
         "placeholders": {
@@ -2460,8 +2458,6 @@
     "audioSampleRateCost96": "halves the buffer headroom",
     "audioNoInputs": "This device has no inputs.",
     "audioNoOutputsBanner": "No outputs are enabled — nothing will be heard. Tap a greyed output to turn it back on.",
-    "audioMaxLoopTitle": "Maximum loop length",
-    "audioMaxLoopSubtitle": "A higher cap reserves more memory per track. Changing it reopens the device.",
     "audioRenameInputTitle": "Rename input",
     "inputOrdinal": "input {number}",
     "@inputOrdinal": {
@@ -2473,15 +2469,6 @@
         }
     },
     "a11yInputRenameField": "Input name",
-    "audioRecordOffsetSub": "record offset {frames} frames",
-    "@audioRecordOffsetSub": {
-        "description": "Subtitle of the round-trip latency row. The offset is a CONSEQUENCE of the measurement, not a setting, so it rides the row that measures it rather than taking one of its own.",
-        "placeholders": {
-            "frames": {
-                "type": "int"
-            }
-        }
-    },
     "audioRefusedConfig": "The device could not open at {asked}. Running at {actual}.",
     "@audioRefusedConfig": {
         "description": "Failure banner when the device would not run the requested config. The selection has already snapped to what it did give, so the banner is the only place the request is still named.",
@@ -2589,22 +2576,6 @@
     "@audioCableRetry": {
         "description": "Button that runs the cable test again after no pulse came back."
     },
-    "devicePageTitle": "Audio device",
-    "@devicePageTitle": {
-        "description": "Title of Settings > Device (pen 28/01)."
-    },
-    "deviceInputsOutputs": "{inputs} inputs · {outputs} outputs",
-    "@deviceInputsOutputs": {
-        "description": "The interface's channel counts under its name.",
-        "placeholders": {
-            "inputs": {
-                "type": "int"
-            },
-            "outputs": {
-                "type": "int"
-            }
-        }
-    },
     "deviceConnected": "Connected",
     "@deviceConnected": {
         "description": "Status pill: the interface is open."
@@ -2625,26 +2596,6 @@
     "@deviceBufferSize": {
         "description": "Heading of the buffer chips."
     },
-    "deviceSamples": "samples",
-    "@deviceSamples": {
-        "description": "Unit beside the buffer heading."
-    },
-    "deviceLowerLatency": "Lower latency",
-    "@deviceLowerLatency": {
-        "description": "Under the smallest buffer chip."
-    },
-    "deviceMoreHeadroom": "More headroom",
-    "@deviceMoreHeadroom": {
-        "description": "Under the largest buffer chip."
-    },
-    "deviceMs": "ms",
-    "@deviceMs": {
-        "description": "Milliseconds, after the period figure."
-    },
-    "devicePerBuffer": "per buffer",
-    "@devicePerBuffer": {
-        "description": "After the period figure: how long one buffer lasts."
-    },
     "deviceMeasureNote": "Measure to align new recordings.",
     "@deviceMeasureNote": {
         "description": "Under the latency while nothing is measured."
@@ -2656,30 +2607,6 @@
     "deviceApplyBeforeMeasuring": "Apply audio settings before measuring.",
     "@deviceApplyBeforeMeasuring": {
         "description": "Why Measure is disabled while settings are drafted."
-    },
-    "deviceDropouts": "Audio dropouts",
-    "@deviceDropouts": {
-        "description": "Health row: dropouts since the interface opened."
-    },
-    "deviceEngine": "Audio engine",
-    "@deviceEngine": {
-        "description": "Health row: whether the engine runs."
-    },
-    "deviceEngineRunning": "Running",
-    "@deviceEngineRunning": {
-        "description": "Audio engine state."
-    },
-    "deviceEngineStopped": "Stopped",
-    "@deviceEngineStopped": {
-        "description": "Audio engine state."
-    },
-    "deviceEngineOffline": "Offline",
-    "@deviceEngineOffline": {
-        "description": "Audio engine state: running but the interface is gone."
-    },
-    "deviceApplyNote": "Changes apply together. Your recordings stay intact.",
-    "@deviceApplyNote": {
-        "description": "The Apply row's note while settings are drafted."
     },
     "deviceApply": "Apply",
     "@deviceApply": {
@@ -6030,10 +5957,6 @@
     "@routingNoPortsYet": {
         "description": "Shown on a names page with no device open."
     },
-    "routingRowSubtitle": "Inputs, recording, destinations and output setup",
-    "@routingRowSubtitle": {
-        "description": "What the Audio routing row leads to."
-    },
     "routingInputOrdinalSide": "Input {number} · {side}",
     "@routingInputOrdinalSide": {
         "placeholders": {
@@ -8240,10 +8163,6 @@
                 "type": "String"
             }
         }
-    },
-    "settingsDeviceTitle": "Device",
-    "@settingsDeviceTitle": {
-        "description": "Title of the Device settings page: the audio interface, rate, buffer and latency."
     },
     "settingsNetworkTitle": "Network",
     "@settingsNetworkTitle": {
@@ -11108,5 +11027,129 @@
     "setupUpdateFailed": "Update failed",
     "@setupUpdateFailed": {
         "description": "Setup home: the Updates tile's line when the last check or install failed."
+    },
+    "setupIoInterface": "Audio interface",
+    "@setupIoInterface": {
+        "description": "Setup > Inputs and outputs: the block that names the audio interface."
+    },
+    "setupIoChannels": "{inputs} inputs, {outputs} outputs",
+    "@setupIoChannels": {
+        "description": "The interface's channel counts under its name.",
+        "placeholders": {
+            "inputs": {
+                "type": "int"
+            },
+            "outputs": {
+                "type": "int"
+            }
+        }
+    },
+    "setupIoRateHelp": "Restarts the audio for a moment.",
+    "@setupIoRateHelp": {
+        "description": "Help under Sample rate."
+    },
+    "setupIoDelay": "Delay through the console",
+    "@setupIoDelay": {
+        "description": "Block title: the measured round trip."
+    },
+    "setupIoDelayUnit": "ms there and back",
+    "@setupIoDelayUnit": {
+        "description": "Beside the measured round trip figure."
+    },
+    "setupIoMeasureAgain": "Measure again",
+    "@setupIoMeasureAgain": {
+        "description": "Measures the round trip again after a measurement."
+    },
+    "setupIoDelayNote": "Recordings are moved back by this much so they land in time.",
+    "@setupIoDelayNote": {
+        "description": "Under the measured round trip."
+    },
+    "setupIoDropouts": "{count, plural, =0{No dropouts since start.} =1{1 dropout since start.} other{{count} dropouts since start.}}",
+    "@setupIoDropouts": {
+        "description": "How many audio dropouts since the engine started.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "setupIoBufferHelp": "Samples per block. Smaller is quicker; larger stops clicks on a busy chain.",
+    "@setupIoBufferHelp": {
+        "description": "Help under Buffer size."
+    },
+    "setupIoBufferMs": "{ms} ms",
+    "@setupIoBufferMs": {
+        "description": "One buffer's length in milliseconds, under its size.",
+        "placeholders": {
+            "ms": {
+                "type": "String"
+            }
+        }
+    },
+    "setupIoClickLevel": "Click level",
+    "@setupIoClickLevel": {
+        "description": "Block title: how loud the click is."
+    },
+    "setupIoLongestLoop": "Longest loop",
+    "@setupIoLongestLoop": {
+        "description": "Block title: how long a loop may grow."
+    },
+    "setupIoLongestLoopHelp": "Longer loops reserve more memory for every track. Restarts the audio.",
+    "@setupIoLongestLoopHelp": {
+        "description": "Help under Longest loop."
+    },
+    "setupIoSignal": "Signal",
+    "@setupIoSignal": {
+        "description": "Block title: the ways into input setup, routing and output setup."
+    },
+    "setupIoInputSetupSub": "Gain, 48 V phantom power, stereo pairs, names",
+    "@setupIoInputSetupSub": {
+        "description": "Under the Input setup row."
+    },
+    "setupIoRouting": "Routing",
+    "@setupIoRouting": {
+        "description": "The row that opens what each track records and where it goes."
+    },
+    "setupIoRoutingSub": "What each track records and where it goes",
+    "@setupIoRoutingSub": {
+        "description": "Under the Routing row."
+    },
+    "setupIoOutputSetupSub": "Main and Monitor: stereo or mono, level, balance",
+    "@setupIoOutputSetupSub": {
+        "description": "Under the Output setup row."
+    },
+    "setupIoRefusedBuffer": "{device} could not open at {asked} samples. It is running at {actual}.",
+    "@setupIoRefusedBuffer": {
+        "description": "Beside Buffer size when the interface opened at another buffer.",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            },
+            "asked": {
+                "type": "int"
+            },
+            "actual": {
+                "type": "int"
+            }
+        }
+    },
+    "setupIoRefusedRate": "{device} could not open at {asked}. It is running at {actual}.",
+    "@setupIoRefusedRate": {
+        "description": "Beside Sample rate when the interface opened at another rate.",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            },
+            "asked": {
+                "type": "String"
+            },
+            "actual": {
+                "type": "String"
+            }
+        }
+    },
+    "setupIoApplyNote": "Changes apply together. Your recordings stay as they are.",
+    "@setupIoApplyNote": {
+        "description": "Beside Cancel and Apply while settings are changed but not applied."
     }
 }

@@ -107,16 +107,27 @@ void main() {
   });
 
   group('Device', () {
-    testWidgets('is one page: the interface rows and the loop cap, no tabs; '
-        'what a record press does and how long later tracks record live in '
-        'Loop settings', (tester) async {
+    testWidgets('is the SetupIO board: the interface, its rate and buffer, '
+        'the delay, the click, the longest loop and the Signal rows; what a '
+        'record press does and how long later tracks record live in Loop '
+        'settings', (tester) async {
       await pump(tester);
       unawaited(openDeviceSettings());
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('device_page')), findsOneWidget);
-      expect(find.byKey(const Key('audio_routing_card')), findsOneWidget);
-      expect(find.byKey(const Key('audio_max_loop_row')), findsOneWidget);
-      expect(find.byKey(const Key('device_settings_tabs')), findsNothing);
+      for (final key in [
+        'device_change_interface',
+        'device_rate_48000',
+        'device_buffer_128',
+        'audio_measure',
+        'audio_click_volume',
+        'audio_max_loop_1',
+        'io_input_setup',
+        'audio_routing_row',
+        'io_output_setup',
+      ]) {
+        expect(find.byKey(Key(key)), findsOneWidget, reason: key);
+      }
       expect(find.byKey(const Key('audio_default_length_row')), findsNothing);
       expect(find.byKey(const Key('audio_quantize_row')), findsNothing);
       expect(find.byKey(const Key('audio_rec_dub_row')), findsNothing);
