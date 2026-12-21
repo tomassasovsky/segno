@@ -583,42 +583,30 @@ class LibraryPreviewActions extends StatelessWidget {
     if (backup case final LibraryBackupRunning running when running.id == id) {
       return LibraryBackupProgress(backup: running, savedFirst: isCurrent);
     }
-    final reduced = MediaQuery.disableAnimationsOf(context);
     // A session this build cannot read cannot be loaded either; it can
     // still be renamed, duplicated, moved or deleted.
     final unreadable = context.select<LibraryCubit, bool>(
       (c) => c.state.previewError != null,
     );
+    // One button: Load session turns into Return to tracks when the
+    // selection moves onto the open session, and back.
     final load = unreadable && !isCurrent
         ? const SizedBox.shrink(key: Key('library_load_refused'))
-        : isCurrent
-        ? LibraryButton(
-            key: const Key('library_return_to_tracks'),
-            look: LibraryButtonLook.primary,
-            label: l10n.libraryReturnToTracks,
-            onTap: () => Navigator.popUntil(context, (route) => route.isFirst),
-          )
         : LibraryButton(
-            key: const Key('library_open_session'),
+            key: const Key('library_load'),
+            labelKey: Key(
+              isCurrent ? 'library_return_to_tracks' : 'library_open_session',
+            ),
             look: LibraryButtonLook.primary,
-            label: l10n.libraryLoadSession,
-            onTap: busy || summary == null
+            label: isCurrent
+                ? l10n.libraryReturnToTracks
+                : l10n.libraryLoadSession,
+            onTap: isCurrent
+                ? () => Navigator.popUntil(context, (route) => route.isFirst)
+                : busy || summary == null
                 ? null
                 : () => unawaited(openWithConfirm(context, summary)),
           );
-    // One button turns into the other when the selection moves onto or off
-    // the open session.
-    final switcher = AnimatedSwitcher(
-      duration: const Duration(milliseconds: 160),
-      reverseDuration: const Duration(milliseconds: 120),
-      switchInCurve: Curves.easeOut,
-      switchOutCurve: Curves.easeOut,
-      layoutBuilder: (current, previous) => Stack(
-        alignment: Alignment.centerLeft,
-        children: [...previous, ?current],
-      ),
-      child: load,
-    );
     final enabled = summary != null && !busy;
     return SizedBox(
       height: 64,
@@ -633,16 +621,7 @@ class LibraryPreviewActions extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (reduced)
-                    switcher
-                  else
-                    AnimatedSize(
-                      duration: const Duration(milliseconds: 160),
-                      reverseDuration: const Duration(milliseconds: 120),
-                      curve: Curves.easeOut,
-                      alignment: Alignment.centerLeft,
-                      child: switcher,
-                    ),
+                  load,
                   const SizedBox(width: 12),
                   LibraryButton(
                     key: const Key('library_rename'),

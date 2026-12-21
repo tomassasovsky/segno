@@ -369,6 +369,24 @@ void main() {
     await shot('new_loop_eds_over_budget');
   });
 
+  for (final eds in [false, true]) {
+    scene(
+      'New session in Spanish${eds ? ", Ed's setup over the budget" : ''}',
+      (tester) async {
+        tester.platformDispatcher.localesTestValue = const [Locale('es')];
+        addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+        await pump(tester, fxRoomNs: eds ? 0 : 7192);
+        if (eds) {
+          await chooseEds(tester);
+        } else {
+          await tester.tap(find.byKey(const Key('library_new_loop')));
+          await tester.pumpAndSettle();
+        }
+        await shot(eds ? 'new_loop_es_eds' : 'new_loop_es');
+      },
+    );
+  }
+
   /// Films [count] 60 fps frames of what is on screen into
   /// `goldens/frames/<name>/`, numbered on from [first]; returns the next
   /// number. Runs only with `--dart-define=frames=true`, for the videos the

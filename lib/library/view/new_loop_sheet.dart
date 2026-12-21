@@ -165,6 +165,10 @@ class NewLoopTransition extends StatelessWidget {
   }
 }
 
+/// The height the New session sheet keeps for its lines under the toggle:
+/// one line, then two lines and two lines more, 14 apart, in 22 at 1.35.
+const double kNewLoopLinesHeight = 30 + 14 + 60 + 14 + 60;
+
 /// The New session sheet (LibNewSong): `Start with` Empty tracks or Ed's
 /// setup, whether the effects, tempo and pedal setup stay, and that the
 /// current session stays in the Library. Pops a [NewLoopConfirmation] on
@@ -236,15 +240,28 @@ class NewLoopSheet extends StatelessWidget {
             const SizedBox(height: 28),
             NewLoopKeepToggle(keep: state.keepSetup),
             const SizedBox(height: 28),
-            NewLoopKeptLine(name: currentName, style: muted),
-            if (eds && edsStatus != EdsSetupStatus.ready) ...[
-              const SizedBox(height: 14),
-              NewLoopEdsLine(status: edsStatus, style: muted),
-            ],
-            if (eds) ...[
-              const SizedBox(height: 14),
-              NewLoopNamesLine(trackNames: trackNames, style: muted),
-            ],
+            // The sheet keeps one size whichever start is chosen: the lines
+            // under the toggle have room for their longest case (the kept
+            // line, a two-line Ed's setup status and two lines of names),
+            // and fill it from the top.
+            SizedBox(
+              key: const Key('new_loop_lines'),
+              height: kNewLoopLinesHeight,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  NewLoopKeptLine(name: currentName, style: muted),
+                  if (eds && edsStatus != EdsSetupStatus.ready) ...[
+                    const SizedBox(height: 14),
+                    NewLoopEdsLine(status: edsStatus, style: muted),
+                  ],
+                  if (eds) ...[
+                    const SizedBox(height: 14),
+                    NewLoopNamesLine(trackNames: trackNames, style: muted),
+                  ],
+                ],
+              ),
+            ),
             const SizedBox(height: 28),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
@@ -367,7 +384,13 @@ class NewLoopStartCard extends StatelessWidget {
           child: AnimatedContainer(
             duration: duration,
             curve: Curves.easeOut,
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
+            // The border is inside the card's box, so the chosen card's
+            // wider edge takes its extra pixel from the padding and both
+            // cards keep one size.
+            padding: EdgeInsets.symmetric(
+              horizontal: selected ? 23 : 24,
+              vertical: selected ? 21 : 22,
+            ),
             decoration: BoxDecoration(
               color: selected ? StagePalette.toast : Colors.transparent,
               borderRadius: BorderRadius.circular(16),
@@ -405,11 +428,11 @@ class NewLoopStartCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                // The tick sits 14 from the card's corner, inside its
-                // 22/24 padding.
+                // The tick sits 14 from the card's outer corner, whatever
+                // the edge's width.
                 Positioned(
-                  top: 14 - 22,
-                  right: 14 - 24,
+                  top: 14 - 22 - 2,
+                  right: 14 - 24 - 2,
                   child: AnimatedOpacity(
                     duration: duration,
                     opacity: selected ? 1 : 0,
@@ -552,6 +575,7 @@ class NewLoopEdsLine extends StatelessWidget {
         key: const Key('new_loop_summary'),
         style: refused ? style.copyWith(color: LibraryPalette.failure) : style,
         maxLines: 2,
+        overflow: TextOverflow.ellipsis,
       ),
     );
   }
@@ -589,7 +613,13 @@ class NewLoopNamesLine extends StatelessWidget {
         '${l10n.libraryNewLoopNamesShared} '
             '${l10n.libraryNewLoopNamesReplaced(names.join(', '), last)}',
     };
-    return AppText(line, key: const Key('new_loop_names'), style: style);
+    return AppText(
+      line,
+      key: const Key('new_loop_names'),
+      style: style,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    );
   }
 }
 
@@ -614,6 +644,8 @@ class NewLoopKeptLine extends StatelessWidget {
         l10n.libraryNewLoopStaysUnnamed,
         key: const Key('new_loop_kept'),
         style: style,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
       );
     }
     return LibraryStrongText(

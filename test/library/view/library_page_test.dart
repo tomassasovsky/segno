@@ -361,9 +361,7 @@ void main() {
       await openLibrary(tester);
       final delete = tester.getRect(find.byKey(const Key('library_delete')));
       final track = tester.getRect(find.byKey(const Key('library_track_3')));
-      final load = tester.getRect(
-        find.byKey(const Key('library_return_to_tracks')),
-      );
+      final load = tester.getRect(find.byKey(const Key('library_load')));
       final first = tester.getRect(find.byKey(const Key('library_track_0')));
 
       expect(track.right, delete.right);
@@ -437,6 +435,38 @@ void main() {
       expect(find.byKey(const Key('library_return_to_tracks')), findsNothing);
       verify(() => repository.readPreview('s-gig')).called(1);
       verifyNever(() => session.open(any()));
+    });
+
+    testWidgets('Return to tracks turns into Load session in place: one '
+        'button, the old word gone before the new one shows', (tester) async {
+      await openLibrary(tester);
+      final button = find.byKey(const Key('library_load'));
+      final element = tester.element(button);
+
+      await tester.tap(row('s-gig'));
+      double shown(String key) {
+        final word = find.byKey(Key(key));
+        if (word.evaluate().isEmpty) return 0;
+        return tester
+            .widget<FadeTransition>(
+              find
+                  .ancestor(of: word, matching: find.byType(FadeTransition))
+                  .first,
+            )
+            .opacity
+            .value;
+      }
+
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(microseconds: 16667));
+        final out = shown('library_return_to_tracks');
+        final into = shown('library_open_session');
+        expect(out == 0 || into == 0, isTrue, reason: 'frame $i');
+      }
+      await tester.pumpAndSettle();
+      expect(tester.element(button), same(element));
+      expect(shown('library_open_session'), 1);
+      expect(find.byKey(const Key('library_return_to_tracks')), findsNothing);
     });
 
     testWidgets('Open session opens the selected id once', (tester) async {
@@ -607,9 +637,7 @@ void main() {
 
       expect(
         tester
-            .widget<LibraryButton>(
-              find.byKey(const Key('library_open_session')),
-            )
+            .widget<LibraryButton>(find.byKey(const Key('library_load')))
             .onTap,
         isNull,
       );
@@ -1860,6 +1888,42 @@ void main() {
         expect(find.byKey(const Key('new_loop_sheet')), findsNothing);
         verifyNever(() => session.newLoop(template: any(named: 'template')));
       });
+
+      for (final locale in const [Locale('en'), Locale('es')]) {
+        testWidgets('the sheet keeps one size whatever is chosen and said '
+            '(${locale.languageCode})', (tester) async {
+          tester.platformDispatcher.localesTestValue = [locale];
+          addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+          when(() => looperRepository.fxRoomNs).thenReturn(0);
+          await tapNewLoop(
+            tester,
+            trackNames: [
+              'Lead guitar',
+              'Keys and pads',
+              'Backing vocals',
+              'Percussion',
+              for (var c = 4; c < 8; c++) 'TRACK ${c + 1}',
+            ],
+          );
+          Size sheet() =>
+              tester.getSize(find.byKey(const Key('new_loop_sheet')));
+          final empty = sheet();
+
+          await chooseEds(tester);
+          // Over the budget, with four replaced names: the longest lines.
+          expect(find.byKey(const Key('new_loop_summary')), findsOneWidget);
+          expect(sheet(), empty);
+
+          await tester.tap(find.byKey(const Key('new_loop_keep')));
+          await tester.pumpAndSettle();
+          expect(sheet(), empty);
+
+          await tester.tap(find.byKey(const Key('new_loop_template_empty')));
+          await tester.pumpAndSettle();
+          expect(sheet(), empty);
+          expect(tester.takeException(), isNull);
+        });
+      }
 
       testWidgets("without the setup, Ed's setup over the budget can start, "
           'and the new session drops the effects and tempo', (tester) async {

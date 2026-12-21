@@ -26,6 +26,7 @@ class LibraryButton extends StatelessWidget {
     this.fontSize = 22,
     this.padding,
     this.textColor,
+    this.labelKey,
     super.key,
   });
 
@@ -48,16 +49,69 @@ class LibraryButton extends StatelessWidget {
   /// The word's colour, when the board draws other than the look's.
   final Color? textColor;
 
+  /// A key on the word, for a button whose word changes in place (Load
+  /// session and Return to tracks).
+  final Key? labelKey;
+
   @override
   Widget build(BuildContext context) {
     final primary = look == LibraryButtonLook.primary;
     final enabled = onTap != null;
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    // One button whose word changes (brief rule 7): the width and colours
+    // ease over 160 ms, anchored at the left; the old word fades out over
+    // the first half and the new one in over the second, never both at once.
+    // With reduced motion the words only fade and the width snaps.
+    const duration = Duration(milliseconds: 160);
+    final word = AnimatedSwitcher(
+      duration: duration,
+      switchInCurve: const Interval(0.5, 1, curve: Curves.easeOut),
+      switchOutCurve: const Interval(0.5, 1, curve: Curves.easeOut),
+      // The new word alone sizes the button, so the width eases toward it
+      // from the start; the fading old word does not hold it open.
+      layoutBuilder: (current, previous) => Stack(
+        alignment: Alignment.centerLeft,
+        clipBehavior: Clip.none,
+        children: [
+          for (final word in previous)
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              child: Center(widthFactor: 1, child: word),
+            ),
+          ?current,
+        ],
+      ),
+      child: AppText(
+        label,
+        key: labelKey ?? ValueKey(label),
+        maxLines: 1,
+        style: TextStyle(
+          color: textColor ?? (primary ? StagePalette.band : StagePalette.ink),
+          fontSize: fontSize,
+          fontWeight: primary ? FontWeight.w800 : FontWeight.w700,
+          height: 1,
+        ),
+      ),
+    );
+    final body = SizedBox(
+      height: 64,
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: padding ?? (primary ? 24 : 20),
+        ),
+        child: Center(widthFactor: 1, child: word),
+      ),
+    );
     return Semantics(
       button: true,
       enabled: enabled,
       label: label,
       excludeSemantics: true,
-      child: Opacity(
+      child: AnimatedOpacity(
+        duration: duration,
+        curve: Curves.easeOut,
         opacity: enabled ? 1 : context.surface.disabledOpacity,
         child: LoopFocusable(
           radius: 12,
@@ -65,6 +119,7 @@ class LibraryButton extends StatelessWidget {
           onActivate: () => onTap?.call(),
           child: Material(
             color: primary ? StagePalette.ink : StagePalette.button,
+            animationDuration: duration,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
               side: primary
@@ -75,29 +130,14 @@ class LibraryButton extends StatelessWidget {
             child: InkWell(
               canRequestFocus: false,
               onTap: onTap,
-              child: SizedBox(
-                height: 64,
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: padding ?? (primary ? 24 : 20),
-                  ),
-                  child: Center(
-                    widthFactor: 1,
-                    child: AppText(
-                      label,
-                      maxLines: 1,
-                      style: TextStyle(
-                        color:
-                            textColor ??
-                            (primary ? StagePalette.band : StagePalette.ink),
-                        fontSize: fontSize,
-                        fontWeight: primary ? FontWeight.w800 : FontWeight.w700,
-                        height: 1,
-                      ),
+              child: reduced
+                  ? body
+                  : AnimatedSize(
+                      duration: duration,
+                      curve: Curves.easeOut,
+                      alignment: Alignment.centerLeft,
+                      child: body,
                     ),
-                  ),
-                ),
-              ),
             ),
           ),
         ),
