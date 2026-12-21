@@ -67,4 +67,22 @@ abstract final class SetupPalette {
 
   /// Red: recording.
   static const Color red = Color(0xFFFF3B4E);
+
+  /// A tile picture's empty well (the pedal keys' ground, the storage bar).
+  static const Color artWell = Color(0xFF121216);
+
+  /// A tile picture's unlit key.
+  static const Color artKey = Color(0xFF17171C);
+
+  /// A tile picture's key edge.
+  static const Color artKeyEdge = Color(0xFF3A3A42);
+
+  /// A tile picture's faint line.
+  static const Color artFaint = Color(0xFF1C1C22);
+
+  /// A tile picture's arrow.
+  static const Color artArrow = Color(0xFF5A5A64);
+
+  /// The Loop picture's unplayed ring.
+  static const Color artRingOff = Color(0xFF22322A);
 }

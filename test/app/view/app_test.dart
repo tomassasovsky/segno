@@ -3940,7 +3940,7 @@ void main() {
       expect(noticeUp(tester, AppNoticeId.update), isFalse);
       // Pop so the navigator's open-route guard clears for later tests in
       // this file that also open Settings.
-      await tester.tap(find.byKey(const Key('loop_settings_back')));
+      await tester.tap(find.byKey(const Key('setup_leading')));
       await tester.pumpAndSettle();
     });
 
@@ -3972,7 +3972,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(UpdatesSettingsPage), findsOneWidget);
       expect(noticeSaid(AppNoticeId.update), isFalse);
-      await tester.tap(find.byKey(const Key('loop_settings_back')));
+      await tester.tap(find.byKey(const Key('setup_leading')));
       await tester.pumpAndSettle();
     });
 
@@ -4406,7 +4406,7 @@ void main() {
       expect(find.byType(SetupHomePage), findsOneWidget);
 
       // Close it so the open-route guard resets for the next test.
-      await tester.tap(find.byKey(const Key('loop_settings_back')));
+      await tester.tap(find.byKey(const Key('setup_leading')));
       await tester.pumpAndSettle();
       expect(find.byType(SetupHomePage), findsNothing);
     });

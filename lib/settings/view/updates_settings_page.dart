@@ -102,84 +102,99 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage> {
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (state.supported) ...[
-                      SetupBlock(
-                        key: const Key('updates_automatic'),
-                        title: l10n.setupCheckForUpdates,
-                        help: l10n.setupCheckForUpdatesHelp,
-                        children: [
-                          SetupChoice<bool>(
-                            values: const [true, false],
-                            selected: state.autoCheck,
-                            label: (on) => on
-                                ? l10n.setupAutomatically
-                                : l10n.setupOnlyWhenIAsk,
-                            keyOf: (on) => Key(
-                              on
-                                  ? 'updates_auto_check_on'
-                                  : 'updates_auto_check_off',
-                            ),
-                            onChanged: (on) =>
-                                unawaited(cubit.setAutoCheck(value: on)),
-                          ),
-                        ],
+                // Scrolls only on a screen shorter than the console's.
+                child: LayoutBuilder(
+                  builder: (context, constraints) => SingleChildScrollView(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: constraints.maxHeight,
                       ),
-                      const SizedBox(height: 12),
-                      // Locked mid-install rather than hidden: switching
-                      // would abandon a bundle already half staged.
-                      SetupBlock(
-                        key: const Key('updates_channel'),
-                        title: l10n.setupUpdateChannel,
-                        help: l10n.setupUpdateChannelHelp,
-                        children: [
-                          SetupChoice<bool>(
-                            values: const [false, true],
-                            selected: state.channel == 'experimental',
-                            label: (experimental) => experimental
-                                ? l10n.setupExperimental
-                                : l10n.setupStable,
-                            keyOf: (experimental) => Key(
-                              experimental
-                                  ? 'updates_channel_experimental'
-                                  : 'updates_channel_production',
-                            ),
-                            onChanged: state.installInFlight
-                                ? null
-                                : (experimental) => unawaited(
-                                    cubit.setExperimentalChannel(
-                                      value: experimental,
+                      child: IntrinsicHeight(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (state.supported) ...[
+                              SetupBlock(
+                                key: const Key('updates_automatic'),
+                                title: l10n.setupCheckForUpdates,
+                                help: l10n.setupCheckForUpdatesHelp,
+                                children: [
+                                  SetupChoice<bool>(
+                                    values: const [true, false],
+                                    selected: state.autoCheck,
+                                    label: (on) => on
+                                        ? l10n.setupAutomatically
+                                        : l10n.setupOnlyWhenIAsk,
+                                    keyOf: (on) => Key(
+                                      on
+                                          ? 'updates_auto_check_on'
+                                          : 'updates_auto_check_off',
+                                    ),
+                                    onChanged: (on) => unawaited(
+                                      cubit.setAutoCheck(value: on),
                                     ),
                                   ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                    Expanded(
-                      child: SetupBlock(
-                        key: const Key('updates_console'),
-                        title: l10n.setupThisConsole,
-                        gap: 0,
-                        children: [
-                          SetupLinkRow(
-                            key: const Key('updates_about_row'),
-                            label: l10n.setupAboutSegno,
-                            sub: l10n.setupAboutSegnoSub,
-                            onTap: () => unawaited(openAboutSettings()),
-                          ),
-                          SetupLinkRow(
-                            key: const Key('updates_controller_row'),
-                            label: l10n.setupPedalBoardFirmware,
-                            last: true,
-                            onTap: () => unawaited(openControllerFirmware()),
-                          ),
-                        ],
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              // Locked mid-install rather than hidden:
+                              // switching would abandon a bundle already
+                              // half staged.
+                              SetupBlock(
+                                key: const Key('updates_channel'),
+                                title: l10n.setupUpdateChannel,
+                                help: l10n.setupUpdateChannelHelp,
+                                children: [
+                                  SetupChoice<bool>(
+                                    values: const [false, true],
+                                    selected: state.channel == 'experimental',
+                                    label: (experimental) => experimental
+                                        ? l10n.setupExperimental
+                                        : l10n.setupStable,
+                                    keyOf: (experimental) => Key(
+                                      experimental
+                                          ? 'updates_channel_experimental'
+                                          : 'updates_channel_production',
+                                    ),
+                                    onChanged: state.installInFlight
+                                        ? null
+                                        : (experimental) => unawaited(
+                                            cubit.setExperimentalChannel(
+                                              value: experimental,
+                                            ),
+                                          ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                            ],
+                            Expanded(
+                              child: SetupBlock(
+                                key: const Key('updates_console'),
+                                title: l10n.setupThisConsole,
+                                gap: 0,
+                                children: [
+                                  SetupLinkRow(
+                                    key: const Key('updates_about_row'),
+                                    label: l10n.setupAboutSegno,
+                                    sub: l10n.setupAboutSegnoSub,
+                                    onTap: () => unawaited(openAboutSettings()),
+                                  ),
+                                  SetupLinkRow(
+                                    key: const Key('updates_controller_row'),
+                                    label: l10n.setupPedalBoardFirmware,
+                                    last: true,
+                                    onTap: () =>
+                                        unawaited(openControllerFirmware()),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ],
+                  ),
                 ),
               ),
             ],

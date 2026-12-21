@@ -249,8 +249,13 @@ class SetupFrame extends StatelessWidget {
                     // The button's -12 margin pulls the title with it.
                     const SizedBox(width: 12 - 12),
                     Text(title, style: SetupText.title),
-                    const Spacer(),
-                    ?trailing,
+                    const SizedBox(width: 24),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: trailing,
+                      ),
+                    ),
                   ],
                 ),
               ),

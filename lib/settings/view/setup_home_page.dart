@@ -67,12 +67,16 @@ class _SetupHomePageState extends State<SetupHomePage> {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            l10n.setupHint,
-            style: const TextStyle(
-              fontSize: 22,
-              color: SetupPalette.dim,
-              height: 1.2,
+          Flexible(
+            child: Text(
+              l10n.setupHint,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 22,
+                color: SetupPalette.dim,
+                height: 1.2,
+              ),
             ),
           ),
           if (power) ...[const SizedBox(width: 24), const _PowerButton()],
@@ -196,7 +200,10 @@ class _SetupTileState extends State<SetupTile> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
-                    child: Center(
+                    // Scaled down only on a screen smaller than the
+                    // console's, where the tile is narrower than the art.
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
                       child: ExcludeSemantics(
                         child: SetupTileArt(
                           destination: destination,
@@ -209,6 +216,7 @@ class _SetupTileState extends State<SetupTile> {
                   Text(
                     name,
                     maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 32,
                       fontWeight: FontWeight.w700,

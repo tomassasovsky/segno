@@ -8439,23 +8439,6 @@
     "@controllerSoftwareUpdates": {
         "description": "Controller firmware page button that opens the Updates page."
     },
-    "updatesPageInstalled": "Installed Segno {version}",
-    "@updatesPageInstalled": {
-        "description": "Updates page heading: the running version.",
-        "placeholders": {
-            "version": {
-                "type": "String"
-            }
-        }
-    },
-    "updatesPageCheck": "Check for updates",
-    "@updatesPageCheck": {
-        "description": "Updates page button that runs the read-only check."
-    },
-    "updatesPanelSoftware": "Software updates",
-    "@updatesPanelSoftware": {
-        "description": "Updates page status panel title when nothing is on offer."
-    },
     "updatesPanelAvailable": "Update available",
     "@updatesPanelAvailable": {
         "description": "Updates page status panel title when a newer build is offered."
@@ -8565,34 +8548,6 @@
     "updatesPageDismiss": "Dismiss",
     "@updatesPageDismiss": {
         "description": "Updates page button that dismisses the rollback notice."
-    },
-    "updatesPageAutomaticPanel": "Automatic",
-    "@updatesPageAutomaticPanel": {
-        "description": "Updates page panel heading for the automatic check and the channel."
-    },
-    "updatesPageAutoCheck": "Check automatically",
-    "@updatesPageAutoCheck": {
-        "description": "Updates page row: whether the read-only check runs on its own."
-    },
-    "updatesPageAutoCheckCaption": "Never downloads or installs on its own.",
-    "@updatesPageAutoCheckCaption": {
-        "description": "Updates page caption under Check automatically."
-    },
-    "updatesPageChannel": "Update channel",
-    "@updatesPageChannel": {
-        "description": "Updates page row: which release channel the console follows."
-    },
-    "updatesPageChannelProduction": "Production",
-    "@updatesPageChannelProduction": {
-        "description": "Updates page channel choice: production releases."
-    },
-    "updatesPageChannelExperimental": "Experimental",
-    "@updatesPageChannelExperimental": {
-        "description": "Updates page channel choice: pre-release builds."
-    },
-    "updatesPageConsolePanel": "This console",
-    "@updatesPageConsolePanel": {
-        "description": "Updates page panel heading for the About and Controller firmware links."
     },
     "settingsMidiTitle": "MIDI",
     "@settingsMidiTitle": {
