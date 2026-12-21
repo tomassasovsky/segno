@@ -13,10 +13,15 @@ import 'package:storage_repository/src/write_lease.dart';
 /// [StorageRepository.exportToDrive], so it takes the same lease, refuses the
 /// same way and replaces all or nothing like every other export.
 class DriveTexts {
-  /// Creates the reader and writer over [_storage].
-  const new(this._storage);
+  /// Creates the reader and writer over [_storage]. A write stages its
+  /// files under [stagingRoot], the system's temporary directory unless
+  /// given.
+  new(this._storage, {Directory? stagingRoot})
+    : _stagingRoot = stagingRoot ?? Directory.systemTemp;
 
   final StorageRepository _storage;
+
+  final Directory _stagingRoot;
 
   /// The files in [folder] on the readable drive [generation] whose names end
   /// in [extension], by their name without it. A drive that is gone, a
@@ -49,10 +54,11 @@ class DriveTexts {
           !name.toLowerCase().endsWith(extension)) {
         continue;
       }
+      // A file that cannot be read, or is not text, is left out.
       try {
         found[name.substring(0, name.length - extension.length)] = entity
             .readAsStringSync();
-      } on FileSystemException {
+      } on Object {
         continue;
       }
     }
@@ -70,23 +76,19 @@ class DriveTexts {
     required String extension,
   }) async {
     if (texts.isEmpty) return;
-    final Directory stage;
-    try {
-      stage = await Directory.systemTemp.createTemp('segno-texts-');
-    } on FileSystemException catch (e) {
-      throw StorageFailure.io(e.message);
-    }
+    Directory? stage;
     try {
       final files = <DriveExportFile>[];
-      var i = 0;
-      for (final MapEntry(:key, :value) in texts.entries) {
-        final source = File('${stage.path}/${i++}$extension');
-        try {
+      try {
+        final into = stage = await _stagingRoot.createTemp('segno-texts-');
+        var i = 0;
+        for (final MapEntry(:key, :value) in texts.entries) {
+          final source = File('${into.path}/${i++}$extension');
           await source.writeAsString(value, flush: true);
-        } on FileSystemException catch (e) {
-          throw StorageFailure.io(e.message);
+          files.add(DriveExportFile(source.path, '$key$extension'));
         }
-        files.add(DriveExportFile(source.path, '$key$extension'));
+      } on FileSystemException catch (e) {
+        throw StorageFailure.io(e.message);
       }
       await _storage.exportToDrive(
         // The plan's name keeps no slash: the export stages and sets aside
@@ -102,7 +104,7 @@ class DriveTexts {
         purpose: WritePurpose.copy,
       );
     } finally {
-      await stage.delete(recursive: true).catchError((Object _) => stage);
+      await stage?.delete(recursive: true).catchError((Object _) => stage!);
     }
   }
 }

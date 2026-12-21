@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:storage_repository/src/drive_texts.dart';
+import 'package:storage_repository/storage_repository.dart';
 import 'package:storage_repository/testing.dart';
 
 import 'helpers/harness.dart';
@@ -76,5 +78,37 @@ void main() {
         {'Warm.json', 'Bright.json', 'Kept.json'},
       );
     });
+
+    test('a file that is not text is left out', () {
+      onDrive('$folder/Warm.json', '{}');
+      File('${drive.mount}/$folder/Bad.json').writeAsBytesSync([0xff, 0xfe]);
+      expect(
+        drive.readDriveTexts(drive.generation, folder, extension: '.json'),
+        {'Warm': '{}'},
+      );
+    });
+
+    test('texts that cannot be staged fail as storage, writing nothing', () {
+      final texts = DriveTexts(
+        drive,
+        stagingRoot: Directory('${temp.path}/missing'),
+      );
+      expect(
+        texts.write(drive.generation, folder, {
+          'Warm': '{}',
+        }, extension: '.json'),
+        throwsA(isA<StorageIo>()),
+      );
+    });
+  });
+
+  test('the repository reads and writes them on its drive', () async {
+    final h = Harness();
+    addTearDown(h.dispose);
+    final repo = h.build(initial: [h.record(1)]);
+    addTearDown(repo.dispose);
+    await pumpEventQueue();
+    await repo.writeDriveTexts(1, folder, {'Warm': 'w'}, extension: '.json');
+    expect(repo.readDriveTexts(1, folder, extension: '.json'), {'Warm': 'w'});
   });
 }
