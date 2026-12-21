@@ -7,6 +7,7 @@ import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/looper/view/foot_mode_view.dart' show footModeOnStage;
 import 'package:segno/notices/model/notice.dart';
 import 'package:segno/notices/notice_types.dart';
 import 'package:segno/notices/view/notice_body.dart';
@@ -255,9 +256,13 @@ class _MessageMotionState extends State<_MessageMotion>
 
 /// Which tracks say their own messages on a column on screen: the active
 /// bank's, less a column that gives its place to a queued action's cue.
-/// Shared by the band and the columns, so each message is said in one
-/// place.
+/// None while a foot mode takes the columns' place, so the band says every
+/// track's message and value then. Shared by the band and the columns, so
+/// each message is said in one place.
 bool Function(int channel) stageTrackCards(BuildContext context) {
+  final columns = context.select<ControlCubit, bool>(
+    (cubit) => !footModeOnStage(cubit.state.mode),
+  );
   final bank = context.select<ControlCubit, int>(
     (cubit) => cubit.state.activeBank,
   );
@@ -275,7 +280,7 @@ bool Function(int channel) stageTrackCards(BuildContext context) {
     }
     return mask;
   });
-  return (channel) => mask & (1 << channel) != 0;
+  return (channel) => columns && mask & (1 << channel) != 0;
 }
 
 /// One message in the band.

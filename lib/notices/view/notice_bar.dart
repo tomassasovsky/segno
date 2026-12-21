@@ -28,10 +28,19 @@ const Duration _tintFade = Duration(milliseconds: 240);
 /// one: the stage's, the performance views' and the settings frame's.
 class NoticeBar extends StatelessWidget {
   /// Creates a [NoticeBar] around a top bar's [child].
-  const new({required this.child, this.restingRule, super.key});
+  const new({
+    required this.child,
+    this.restingRule,
+    this.leaves = const {},
+    super.key,
+  });
 
   /// The bar's content.
   final Widget child;
+
+  /// Must-act messages a page shows in its own way, by id: the bar neither
+  /// says them nor takes their tone.
+  final Set<String> leaves;
 
   /// The rule's colour while no must-act message stands; the stage's
   /// [SurfaceTheme.line] when null.
@@ -41,9 +50,10 @@ class NoticeBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final surface = context.surface;
     final theme = context.noticeTheme;
-    final tone = context.selectNotices<NoticeTone?>(
-      (state) => state.banner?.notice.tone,
-    );
+    final tone = context.selectNotices<NoticeTone?>((state) {
+      final banner = state.banner?.notice;
+      return banner == null || leaves.contains(banner.id) ? null : banner.tone;
+    });
     final colors = tone == null ? null : NoticePalette.of(surface, tone);
     return Stack(
       fit: StackFit.passthrough,
@@ -89,7 +99,16 @@ class NoticeBar extends StatelessWidget {
 /// Laid out by `TopBarLayout` at the bar's full height.
 class NoticeBarMessage extends StatelessWidget {
   /// Creates a [NoticeBarMessage].
-  const new({this.fallback, this.trackCards, this.rise = false, super.key});
+  const new({
+    this.fallback,
+    this.trackCards,
+    this.rise = false,
+    this.leaves = const {},
+    super.key,
+  });
+
+  /// Must-act messages a page shows in its own way, by id: left unsaid.
+  final Set<String> leaves;
 
   /// The stage band's motion (SEG-232): a message going fades out in place
   /// over [_bandOut]; the next waits [_bandWait], the band's morph, so a
@@ -116,7 +135,9 @@ class NoticeBarMessage extends StatelessWidget {
     final passing = context.selectNotices<({int? channel, ShownNotice shown})?>(
       (state) => state.passing(onCard: trackCards),
     );
-    final banner = context.selectNotices<ShownNotice?>((state) => state.banner);
+    final banner = context.selectNotices<ShownNotice?>(
+      (state) => leaves.contains(state.banner?.notice.id) ? null : state.banner,
+    );
     final Widget current;
     if (passing case (:final channel, :final shown)) {
       current = _PassingMessage(

@@ -5,21 +5,9 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/notices/model/notice.dart';
 import 'package:segno/notices/notice_types.dart';
 import 'package:segno/notices/view/notice_glyph.dart';
-import 'package:segno/notices/view/notice_palette.dart';
 import 'package:segno/notices/view/select_notices.dart';
 import 'package:segno/notices/view/stage_band_notice.dart';
 import 'package:segno/theme/theme.dart';
-
-/// The ring colour of [channel]'s card while a message it caused is up, or
-/// null when there is none (#1562): the Wave view's rows and the Mixer's
-/// strips, which keep their own ring until their parts redraw them. The
-/// Track view's column rings with [TrackNoticeRing].
-Color? trackNoticeRing(BuildContext context, int channel) {
-  final tone = context.selectNotices<NoticeTone?>(
-    (state) => state.trackMessage(channel)?.notice.tone,
-  );
-  return tone == null ? null : NoticePalette.resolve(context, tone).line;
-}
 
 /// A dashed white ring round [channel]'s column while a message it caused
 /// is up (SEG-230, `Stage notices / Passing`): 3 px, drawn over the
