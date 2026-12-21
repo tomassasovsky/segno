@@ -1,92 +1,99 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/view/library_audio_dialogs.dart';
 import 'package:segno/library/view/library_sessions_tab.dart';
+import 'package:segno/library/view/library_widgets.dart';
+import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
+import 'package:segno/session/session.dart';
+import 'package:segno/storage/view/storage_volume_card.dart';
+import 'package:segno/theme/page_transitions.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 
-/// `Back up to USB` (pen 19/01 `backup:export`, 220 x 64) for the previewed
-/// session.
-class LibraryBackUpButton extends StatelessWidget {
-  /// Creates the button for [summary].
-  const new({required this.summary, super.key});
-
-  /// The previewed session.
-  final SessionSummary summary;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return LoopOutlinedButton(
-      key: const Key('library_back_up'),
-      width: 220,
-      label: l10n.libraryBackUp,
-      onTap: () => unawaited(
-        context.read<LibraryCubit>().backUp(
-          name: summary.name,
-          purpose: l10n.libraryBackupPurpose(summary.name),
-        ),
-      ),
-    );
+/// `Back up to USB` for [summary]. The open session is saved first, so the
+/// drive holds what plays (SEG-177); a save that fails backs nothing up,
+/// and the page's line says why.
+Future<void> backUpLibrarySession(
+  BuildContext context,
+  SessionSummary summary,
+) async {
+  final l10n = context.l10n;
+  final library = context.read<LibraryCubit>();
+  final session = context.read<SessionCubit>();
+  if (summary.id == session.state.currentSessionId) {
+    await session.save();
+    if (session.state.status == SessionStatus.failure) return;
   }
+  await library.backUp(
+    name: summary.name,
+    purpose: l10n.libraryBackupPurpose(summary.name),
+  );
 }
 
-/// Pen 34 `Inline copy progress`: `Backing up <name>…`, the bar and
-/// `Cancel`, in place of the preview's footer.
+/// A running backup in place of the selected session's buttons: `Backing
+/// up Evening loop…` (or `Saving, then backing up Evening loop…` for the
+/// open session), the bar and `Cancel`.
 class LibraryBackupProgress extends StatelessWidget {
   /// Creates the progress of [backup].
-  const new({required this.backup, super.key});
+  const new({required this.backup, this.savedFirst = false, super.key});
 
   /// The running backup.
   final LibraryBackupRunning backup;
 
+  /// Whether the open session was saved before the copy (SEG-177).
+  final bool savedFirst;
+
   @override
   Widget build(BuildContext context) {
-    final surface = context.surface;
     final l10n = context.l10n;
-    return Row(
+    return SizedBox(
       key: const Key('library_backup_progress'),
-      children: [
-        Expanded(
-          child: AppText(
-            l10n.libraryBackingUp(backup.name),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: surface.textSecondary,
-              fontSize: 24,
-              height: 1.15,
+      height: 64,
+      child: Row(
+        children: [
+          Expanded(
+            child: AppText(
+              savedFirst
+                  ? l10n.libraryBackingUpSaved(backup.name)
+                  : l10n.libraryBackingUp(backup.name),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: StagePalette.muted,
+                fontSize: 22,
+                height: 1.2,
+              ),
             ),
           ),
-        ),
-        const SizedBox(width: 27),
-        SizedBox(
-          width: 212,
-          height: 12,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: LinearProgressIndicator(
-              key: const Key('library_backup_bar'),
-              value: backup.fraction,
-              backgroundColor: surface.cardHigh,
-              color: surface.accent,
+          const SizedBox(width: 24),
+          SizedBox(
+            width: 212,
+            height: 6,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: LinearProgressIndicator(
+                key: const Key('library_backup_bar'),
+                value: backup.fraction,
+                backgroundColor: StagePalette.edge,
+                color: StagePalette.ink,
+              ),
             ),
           ),
-        ),
-        const SizedBox(width: 27),
-        LoopOutlinedButton(
-          key: const Key('library_backup_cancel'),
-          width: 125,
-          label: l10n.cancel,
-          onTap: context.read<LibraryCubit>().cancelBackup,
-        ),
-      ],
+          const SizedBox(width: 24),
+          LibraryButton(
+            key: const Key('library_backup_cancel'),
+            label: l10n.cancel,
+            onTap: context.read<LibraryCubit>().cancelBackup,
+          ),
+        ],
+      ),
     );
   }
 }
@@ -173,137 +180,234 @@ Future<void> showLibraryBackupQuestion(
   }
 }
 
-/// Pen 34 `USB session list`: the drive's backups under `Session` /
-/// `Saved`, and `Restore to Library` with "Adds a new session to Library."
-class LibraryBackupList extends StatelessWidget {
-  /// Creates the USB list.
+/// Opens the Backups page over the Library, reading the drive's backups.
+/// Leaving it goes back to the Library's sessions; a restore leaves it with
+/// the restored session selected.
+Future<void> openLibraryBackups(BuildContext context) async {
+  final library = context.read<LibraryCubit>()
+    ..setLocation(LibraryLocation.usb);
+  await Navigator.of(context).push(
+    desktopPageRoute<void>(
+      (_) =>
+          BlocProvider.value(value: library, child: const LibraryBackupsPage()),
+    ),
+  );
+  if (!library.isClosed) library.setLocation(LibraryLocation.internal);
+}
+
+/// The Backups page (SEG-235, `Library: backups on a USB drive`): the
+/// drive's backups in one section, `On <drive> · N backups` with its free
+/// space, a row per backup, and `Restore to Library`, which adds the chosen
+/// backup as a new session and replaces nothing.
+class LibraryBackupsPage extends StatelessWidget {
+  /// Creates the page.
   const new({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final surface = context.surface;
+    final l10n = context.l10n;
+    return BlocListener<LibraryCubit, LibraryState>(
+      // A restore lands in the Library, selected there.
+      listenWhen: (previous, current) =>
+          previous.restoredId != current.restoredId &&
+          current.restoredId != null,
+      listener: (context, _) => Navigator.of(context).pop(),
+      child: Material(
+        type: MaterialType.transparency,
+        child: ColoredBox(
+          color: StagePalette.band,
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: SizedBox.fromSize(
+                key: const Key('library_backups_page'),
+                size: kLoopPenSize,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    LibraryHeader(
+                      leading: LibraryHeaderButton.back(
+                        key: const Key('library_backups_back'),
+                        semanticLabel: l10n.loopSettingsBack,
+                        onTap: () => Navigator.of(context).pop(),
+                      ),
+                      title: Align(
+                        alignment: Alignment.centerLeft,
+                        child: LibraryTitle(l10n.libraryBackupsTitle),
+                      ),
+                    ),
+                    const Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(24, 14, 24, 18),
+                        child: Align(
+                          alignment: Alignment.topCenter,
+                          child: LibraryBackupSection(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The Backups page's one section: radius 18 on the well colour, 18 and 22
+/// in. With a readable drive, its heading, rows and the restore line; else
+/// why there is nothing to show.
+class LibraryBackupSection extends StatelessWidget {
+  /// Creates the section.
+  const new({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final readable = context.select<LibraryCubit, bool>(
+      (c) => c.state.hasReadableVolume,
+    );
+    final unusable = context.select<LibraryCubit, RemovableVolume?>(
+      (c) => c.state.unusableVolume,
+    );
+    return Container(
+      key: const Key('library_backups'),
+      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
+      decoration: BoxDecoration(
+        color: LibraryPalette.well,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: StagePalette.bandRule, width: 2),
+      ),
+      child: switch ((readable, unusable)) {
+        (true, _) => const LibraryBackupList(),
+        (false, final RemovableVolume volume) => LibraryUnusableUsb(
+          volume: volume,
+        ),
+        (false, null) => const LibraryConnectUsb(),
+      },
+    );
+  }
+}
+
+/// The drive's backups: `On <drive> · N backups` and its free space, a row
+/// per backup, 12 apart, and the restore line with `Restore to Library`.
+class LibraryBackupList extends StatelessWidget {
+  /// Creates the list.
+  const new({super.key});
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = context.l10n;
     final state = context.watch<LibraryCubit>().state;
     final cubit = context.read<LibraryCubit>();
-    final heading = TextStyle(
-      color: surface.textSecondary,
-      fontSize: 23,
-      height: 1.15,
-    );
+    final drive = state.volumes.where((v) => v.readable).firstOrNull;
+    final free = state.driveFreeBytes;
+    final restoreLine = switch (state.restoreError) {
+      null => l10n.libraryRestoreAdds,
+      LibraryRestoreError.busy => l10n.operationBusy('sessionWrite'),
+      _ => l10n.libraryRestoreFailed,
+    };
     return Column(
-      key: const Key('library_backups'),
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SizedBox(
-          height: 728,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(color: surface.borderSubtle),
-                  ),
-                ),
-                child: SizedBox(
-                  height: 52,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(28, 4, 27, 0),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: AppText(
-                            l10n.libraryBackupSession,
-                            style: heading,
-                          ),
-                        ),
-                        AppText(l10n.libraryBackupSaved, style: heading),
-                      ],
-                    ),
-                  ),
+        Row(
+          children: [
+            Expanded(
+              child: AppText(
+                l10n.libraryBackupsOn(drive?.label ?? '', state.backups.length),
+                key: const Key('library_backups_heading'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: StagePalette.ink,
+                  fontSize: 26,
+                  fontWeight: FontWeight.w700,
+                  height: 1.2,
                 ),
               ),
-              Expanded(
-                child: state.backups.isEmpty
-                    ? Padding(
-                        padding: const EdgeInsets.only(top: 36, left: 28),
-                        child: AppText(
-                          l10n.libraryBackupsEmpty,
-                          key: const Key('library_backups_empty'),
-                          style: TextStyle(
-                            color: surface.textSecondary,
-                            fontSize: 22,
-                            height: 1,
-                          ),
-                        ),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
-                        itemExtent: 128,
-                        itemCount: state.backups.length,
-                        itemBuilder: (context, i) {
-                          final backup = state.backups[i];
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: LibraryBackupRow(
-                              key: Key('library_backup_${backup.id}'),
-                              backup: backup,
-                              selected: backup.id == state.selectedBackup,
-                              onTap: () => cubit.selectBackup(backup.id),
-                            ),
-                          );
-                        },
-                      ),
+            ),
+            if (free != null)
+              AppText(
+                l10n.storageFreeGigabytes(decimalGigabytes(free)),
+                key: const Key('library_backups_free'),
+                style: const TextStyle(
+                  color: StagePalette.muted,
+                  fontSize: 20,
+                  height: 1.2,
+                ),
               ),
-            ],
-          ),
+          ],
         ),
-        const SizedBox(height: 28),
-        SizedBox(
-          height: 64,
-          child: Row(
-            children: [
-              Expanded(
-                child: AppText(
-                  state.restoreError == null
-                      ? l10n.libraryRestoreAdds
-                      : state.restoreError == LibraryRestoreError.busy
-                      ? l10n.operationBusy('sessionWrite')
-                      : l10n.libraryRestoreFailed,
-                  key: const Key('library_restore_line'),
-                  style: TextStyle(
-                    color: state.restoreError == null
-                        ? surface.textSecondary
-                        : surface.rec,
-                    fontSize: 23,
-                    height: 1.15,
-                  ),
-                ),
-              ),
-              Opacity(
-                opacity: state.selectedBackup == null
-                    ? surface.disabledOpacity
-                    : 1,
-                child: LoopOutlinedButton(
-                  key: const Key('library_restore'),
-                  width: 257,
-                  tone: LoopButtonTone.accent,
-                  label: l10n.libraryRestore,
-                  onTap: state.selectedBackup == null
-                      ? null
-                      : () => unawaited(cubit.restore()),
-                ),
-              ),
-            ],
+        const SizedBox(height: 14),
+        if (state.backups.isEmpty)
+          AppText(
+            l10n.libraryBackupsEmpty,
+            key: const Key('library_backups_empty'),
+            style: const TextStyle(
+              color: StagePalette.muted,
+              fontSize: 22,
+              height: 1.4,
+            ),
+          )
+        else
+          // The rows take what the page leaves and scroll past it.
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 720),
+            child: ListView.separated(
+              shrinkWrap: true,
+              padding: EdgeInsets.zero,
+              itemCount: state.backups.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 12),
+              itemBuilder: (context, i) {
+                final backup = state.backups[i];
+                return LibraryBackupRow(
+                  key: Key('library_backup_${backup.id}'),
+                  backup: backup,
+                  selected: backup.id == state.selectedBackup,
+                  onTap: () => cubit.selectBackup(backup.id),
+                );
+              },
+            ),
           ),
+        const SizedBox(height: 22),
+        Row(
+          children: [
+            Expanded(
+              child: AppText(
+                restoreLine,
+                key: const Key('library_restore_line'),
+                style: TextStyle(
+                  color: state.restoreError == null
+                      ? StagePalette.muted
+                      : LibraryPalette.failure,
+                  fontSize: 22,
+                  height: 1.3,
+                ),
+              ),
+            ),
+            const SizedBox(width: 16),
+            LibraryButton(
+              key: const Key('library_restore'),
+              look: LibraryButtonLook.primary,
+              label: l10n.libraryRestore,
+              fontSize: 23,
+              padding: 26,
+              onTap: state.selectedBackup == null
+                  ? null
+                  : () => unawaited(cubit.restore()),
+            ),
+          ],
         ),
       ],
     );
   }
 }
 
-/// One backup's 120-tall row: its name and facts, and when it was saved.
+/// One backup's row, at least 88 high: its name in 26/700 and `14 Dec ·
+/// 5 tracks · 3 FX` under it. The chosen one is edged in ink on a
+/// lighter fill.
 class LibraryBackupRow extends StatelessWidget {
   /// Creates the row for [backup].
   const new({
@@ -324,80 +428,167 @@ class LibraryBackupRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final surface = context.surface;
     final l10n = context.l10n;
-    final meta = l10n.libraryBackupMeta(
+    final meta = l10n.libraryBackupRowMeta(
+      backupDateLabel(context, backup.modifiedAt),
       l10n.libraryTrackCount(backup.trackCount),
       backup.fxCount,
     );
-    final date = savedDateLabel(context, backup.modifiedAt);
+    final reduced = MediaQuery.disableAnimationsOf(context);
     return Semantics(
       button: true,
       selected: selected,
       label: backup.name,
-      value: [meta, if (date.isNotEmpty) date].join(', '),
+      value: meta,
+      excludeSemantics: true,
       child: LoopFocusable(
+        radius: 14,
         onActivate: onTap,
-        child: Material(
-          color: selected ? surface.accentSurface : Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
-            side: BorderSide(
-              color: selected ? surface.accent : Colors.transparent,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: reduced
+                ? Duration.zero
+                : const Duration(milliseconds: 160),
+            curve: Curves.easeOut,
+            constraints: const BoxConstraints(minHeight: 88),
+            padding: EdgeInsets.symmetric(
+              horizontal: selected ? 23 : 24,
+              vertical: selected ? 9 : 10,
             ),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            canRequestFocus: false,
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(25, 26, 24, 0),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        AppText(
-                          backup.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: surface.textPrimary,
-                            fontSize: 28,
-                            height: 1.2,
-                          ),
-                        ),
-                        const SizedBox(height: 11),
-                        AppText(
-                          meta,
-                          style: TextStyle(
-                            color: surface.textSecondary,
-                            fontSize: 20,
-                            height: 1.15,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 21),
-                    child: AppText(
-                      date,
-                      style: TextStyle(
-                        color: surface.textSecondary,
-                        fontSize: 23,
-                        height: 1.15,
-                      ),
-                    ),
-                  ),
-                ],
+            decoration: BoxDecoration(
+              color: selected ? StagePalette.toast : StagePalette.sheet,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: selected ? StagePalette.ink : StagePalette.edge,
+                width: selected ? 3 : 2,
               ),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 4,
+              children: [
+                AppText(
+                  backup.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: StagePalette.ink,
+                    fontSize: 26,
+                    fontWeight: FontWeight.w700,
+                    height: 1.2,
+                  ),
+                ),
+                AppText(
+                  meta,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: StagePalette.muted,
+                    fontSize: 20,
+                    height: 1.2,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
       ),
     );
   }
+}
+
+/// When a backup was made: `Backed up today, 23:04`, then `Yesterday`, then
+/// the short date; empty when unknown. [now] is the clock (the app's clock
+/// when omitted).
+String backupDateLabel(BuildContext context, DateTime? at, {DateTime? now}) {
+  if (at == null) return '';
+  final l10n = context.l10n;
+  final time = now ?? clock.now();
+  final today = DateTime(time.year, time.month, time.day);
+  final day = DateTime(at.year, at.month, at.day);
+  if (day == today) return l10n.libraryBackedUpToday(libraryClockTime(at));
+  if (day == today.subtract(const Duration(days: 1))) {
+    return l10n.librarySavedYesterday;
+  }
+  return libraryShortDate(context, at);
+}
+
+/// The section without a drive: nothing on a drive can be shown.
+class LibraryConnectUsb extends StatelessWidget {
+  /// Creates the no-drive notice.
+  const new({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return LibraryBackupNotice(
+      key: const Key('library_connect_usb'),
+      title: l10n.libraryConnectUsb,
+      body: l10n.libraryConnectUsbBody,
+    );
+  }
+}
+
+/// The section with a drive that is there but cannot be read: an
+/// unsupported filesystem or a failed mount (#1177's states), worded as the
+/// storage service words it.
+class LibraryUnusableUsb extends StatelessWidget {
+  /// Creates the notice for [volume].
+  const new({required this.volume, super.key});
+
+  /// The drive that cannot be read.
+  final RemovableVolume volume;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return LibraryBackupNotice(
+      key: const Key('library_unusable_usb'),
+      title: l10n.libraryUsbUnusable,
+      body: volume.status == RemovableVolumeStatus.unsupported
+          ? l10n.libraryUsbUnsupported(volume.fsType)
+          : l10n.libraryUsbMountFailed,
+    );
+  }
+}
+
+/// The section's heading and one line when it has no backups to show.
+class LibraryBackupNotice extends StatelessWidget {
+  /// Creates the notice.
+  const new({required this.title, required this.body, super.key});
+
+  /// The heading.
+  final String title;
+
+  /// The line under it.
+  final String body;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 14,
+    children: [
+      AppText(
+        title,
+        style: const TextStyle(
+          color: StagePalette.ink,
+          fontSize: 26,
+          fontWeight: FontWeight.w700,
+          height: 1.2,
+        ),
+      ),
+      AppText(
+        body,
+        style: const TextStyle(
+          color: StagePalette.muted,
+          fontSize: 22,
+          height: 1.4,
+        ),
+      ),
+    ],
+  );
 }

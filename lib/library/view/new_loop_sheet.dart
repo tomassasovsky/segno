@@ -1,14 +1,11 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:looper_repository/looper_repository.dart' show LooperRepository;
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/application/eds_setup.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/cubit/new_loop_cubit.dart';
-import 'package:segno/library/view/library_sessions_tab.dart';
-import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/stored_track_name.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
@@ -35,10 +32,6 @@ Future<void> startNewLoop(BuildContext context) async {
       ),
       child: NewLoopSheet(
         currentName: session.state.currentSessionName,
-        channels: [
-          for (final track in context.read<LooperBloc>().state.tracks)
-            if (track.hasContent) track.channel,
-        ],
         trackNames: context.read<TracksCubit>().state.names,
       ),
     ),
@@ -58,18 +51,10 @@ Future<void> startNewLoop(BuildContext context) async {
 class NewLoopSheet extends StatelessWidget {
   /// Creates the sheet for the current session [currentName], whose tracks
   /// [channels] hold audio and whose tracks are named [trackNames].
-  const new({
-    required this.currentName,
-    required this.channels,
-    required this.trackNames,
-    super.key,
-  });
+  const new({required this.currentName, required this.trackNames, super.key});
 
   /// The current session's name, or null while it has none yet.
   final String? currentName;
-
-  /// The current rig's channels (0-based) holding audio.
-  final List<int> channels;
 
   /// The track names, by channel, which Ed's setup replaces on tracks 1 to 4.
   final List<String> trackNames;
@@ -111,35 +96,6 @@ class NewLoopSheet extends StatelessWidget {
               ),
               const SizedBox(height: 24),
               NewLoopStartPick(selected: state.start, style: body),
-              const SizedBox(height: 24),
-              SizedBox(
-                height: 84,
-                child: Row(
-                  children: [
-                    LibraryTrackStrip(
-                      key: const Key('new_loop_before'),
-                      channels: channels,
-                      size: LibraryTrackStripSize.sheet,
-                    ),
-                    const Spacer(),
-                    Icon(
-                      LucideIcons.chevronRight,
-                      size: 28,
-                      color: surface.textSecondary,
-                    ),
-                    const Spacer(),
-                    LibraryTrackStrip(
-                      key: const Key('new_loop_after'),
-                      channels: const [],
-                      setUp: [
-                        if (eds)
-                          for (final track in edsSetup) track.channel,
-                      ],
-                      size: LibraryTrackStripSize.sheet,
-                    ),
-                  ],
-                ),
-              ),
               const SizedBox(height: 24),
               if (eds) ...[
                 NewLoopEdsLine(status: state.eds, style: body),

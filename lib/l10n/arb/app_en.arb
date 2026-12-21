@@ -3601,6 +3601,173 @@
     "@libraryUsbMountFailed": {
         "description": "Why a plugged-in drive cannot be read: its mount failed."
     },
+    "libraryNewSessionButton": "+ New session",
+    "@libraryNewSessionButton": {
+        "description": "The Sessions header's button that starts a new session (redesign Library board)."
+    },
+    "libraryColumnName": "Name",
+    "@libraryColumnName": {
+        "description": "The Sessions list's first column heading."
+    },
+    "libraryColumnTempo": "Tempo",
+    "@libraryColumnTempo": {
+        "description": "The Sessions list's tempo column heading."
+    },
+    "libraryColumnTracks": "Tracks",
+    "@libraryColumnTracks": {
+        "description": "The Sessions list's track count column heading."
+    },
+    "libraryColumnSaved": "Saved",
+    "@libraryColumnSaved": {
+        "description": "The Sessions list's last-save column heading."
+    },
+    "libraryLoaded": "LOADED",
+    "@libraryLoaded": {
+        "description": "The chip on the Sessions row of the session open on the stage."
+    },
+    "libraryNoTempo": "—",
+    "@libraryNoTempo": {
+        "description": "A Sessions row's tempo when the session has none."
+    },
+    "librarySavedMinutesAgo": "{count} min ago",
+    "@librarySavedMinutesAgo": {
+        "description": "A Sessions row's last save within the hour.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "librarySavedTodayAt": "Today, {time}",
+    "@librarySavedTodayAt": {
+        "description": "A Sessions row's last save earlier today, with its time (21:40).",
+        "placeholders": {
+            "time": {
+                "type": "String"
+            }
+        }
+    },
+    "librarySavedYesterday": "Yesterday",
+    "@librarySavedYesterday": {
+        "description": "A Sessions row's last save yesterday."
+    },
+    "libraryModeFact": "{mode} mode",
+    "@libraryModeFact": {
+        "description": "The selected session's loop mode in its facts row; the mode name is drawn bold.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "librarySavedToday": "Saved today, {time}.",
+    "@librarySavedToday": {
+        "description": "The selected session's line under its tracks: saved earlier today.",
+        "placeholders": {
+            "time": {
+                "type": "String"
+            }
+        }
+    },
+    "librarySavedYesterdayAt": "Saved yesterday, {time}.",
+    "@librarySavedYesterdayAt": {
+        "description": "The selected session's line under its tracks: saved yesterday.",
+        "placeholders": {
+            "time": {
+                "type": "String"
+            }
+        }
+    },
+    "librarySavedOn": "Saved {date}, {time}.",
+    "@librarySavedOn": {
+        "description": "The selected session's line under its tracks: saved on an earlier day (14 Dec).",
+        "placeholders": {
+            "date": {
+                "type": "String"
+            },
+            "time": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryTrackEmpty": "empty",
+    "@libraryTrackEmpty": {
+        "description": "A track card in the selected session that holds no audio."
+    },
+    "libraryLoadSession": "Load session",
+    "@libraryLoadSession": {
+        "description": "Loads the selected session on the stage."
+    },
+    "libraryDeleteSession": "Delete…",
+    "@libraryDeleteSession": {
+        "description": "Deletes the selected session, after asking."
+    },
+    "libraryMore": "More…",
+    "@libraryMore": {
+        "description": "Opens the selected session's other actions: save, folders, the pedal, USB."
+    },
+    "libraryBackupsOpen": "Backups on USB…",
+    "@libraryBackupsOpen": {
+        "description": "Opens the Backups page from the selected session's other actions."
+    },
+    "libraryBackingUpSaved": "Saving, then backing up {name}…",
+    "@libraryBackingUpSaved": {
+        "description": "Backing up the open session: it is saved first, so the drive holds what plays (SEG-177).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "sessionDuplicateName": "{name} copy",
+    "@sessionDuplicateName": {
+        "description": "The name a duplicate starts with on the keyboard sheet.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryBackupsTitle": "Backups",
+    "@libraryBackupsTitle": {
+        "description": "The Backups page's title (redesign LibBackups board)."
+    },
+    "libraryBackupsOn": "On {drive} · {count, plural, =1{1 backup} other{{count} backups}}",
+    "@libraryBackupsOn": {
+        "description": "The Backups page's heading: the drive's label and how many backups it holds.",
+        "placeholders": {
+            "drive": {
+                "type": "String"
+            },
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "libraryBackupRowMeta": "{when} · {tracks} · {fx} FX",
+    "@libraryBackupRowMeta": {
+        "description": "A backup's line under its name: when it was made, its track count (already worded) and its effect count.",
+        "placeholders": {
+            "when": {
+                "type": "String"
+            },
+            "tracks": {
+                "type": "String"
+            },
+            "fx": {
+                "type": "int"
+            }
+        }
+    },
+    "libraryBackedUpToday": "Backed up today, {time}",
+    "@libraryBackedUpToday": {
+        "description": "When a backup made today was made, with its time (23:04).",
+        "placeholders": {
+            "time": {
+                "type": "String"
+            }
+        }
+    },
     "libraryTitle": "Library",
     "@libraryTitle": {
         "description": "Title of the full-screen Library page."
@@ -8908,26 +9075,6 @@
     "@libraryBackupRetry": {
         "description": "Repeats an interrupted backup with the same choices (pen 34)."
     },
-    "libraryBackupSession": "Session",
-    "@libraryBackupSession": {
-        "description": "The USB backup list's name column (pen 34)."
-    },
-    "libraryBackupSaved": "Saved",
-    "@libraryBackupSaved": {
-        "description": "The USB backup list's date column (pen 34)."
-    },
-    "libraryBackupMeta": "{tracks} · {fx} FX",
-    "@libraryBackupMeta": {
-        "description": "A backup row's facts.",
-        "placeholders": {
-            "tracks": {
-                "type": "String"
-            },
-            "fx": {
-                "type": "int"
-            }
-        }
-    },
     "libraryBackupsEmpty": "No sessions are backed up on this drive.",
     "@libraryBackupsEmpty": {
         "description": "The USB list with no backups."
@@ -8936,7 +9083,7 @@
     "@libraryRestore": {
         "description": "Adds the selected backup as a new session (pen 34)."
     },
-    "libraryRestoreAdds": "Adds a new session to Library.",
+    "libraryRestoreAdds": "Restoring adds a new session to your Library. Nothing there is replaced.",
     "@libraryRestoreAdds": {
         "description": "Beside Restore to Library (pen 34)."
     },
