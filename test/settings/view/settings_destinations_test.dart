@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/audio_setup/view/device_page.dart';
-import 'package:segno/l10n/l10n.dart';
 import 'package:segno/settings/settings.dart';
 import 'package:segno/wifi/cubit/wifi_cubit.dart';
 
@@ -31,9 +30,6 @@ void main() {
   Finder back() => find.byKey(const Key('setup_leading')).evaluate().isNotEmpty
       ? find.byKey(const Key('setup_leading'))
       : find.byKey(const Key('loop_settings_back'));
-
-  AppLocalizations l10n(WidgetTester tester) =>
-      AppLocalizations.of(tester.element(find.byType(Scaffold).first));
 
   final opens = <String, (Future<void> Function(), Type)>{
     'Device': (openDeviceSettings, DevicePage),
@@ -83,26 +79,14 @@ void main() {
       await pump(tester);
       unawaited(openUpdateSettings());
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('updates_about_row')));
+      await tester.tap(find.byKey(const Key('updates_controller_row')));
       await tester.pumpAndSettle();
-      expect(find.byType(AboutSettingsPage), findsOneWidget);
+      expect(find.byType(ControllerFirmwarePage), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('loop_settings_stage')));
       await tester.pumpAndSettle();
-      expect(find.byType(AboutSettingsPage), findsNothing);
+      expect(find.byType(ControllerFirmwarePage), findsNothing);
       expect(find.byType(UpdatesSettingsPage), findsNothing);
-    });
-
-    testWidgets('the crumb names the page under SETTINGS', (tester) async {
-      await pump(tester);
-      unawaited(openAboutSettings());
-      await tester.pumpAndSettle();
-      final strings = l10n(tester);
-      expect(
-        find.text(strings.settingsCrumb(strings.settingsAboutTitle)),
-        findsOneWidget,
-      );
-      expect(find.text(strings.settingsAboutTitle), findsOneWidget);
     });
   });
 
@@ -180,9 +164,11 @@ void main() {
       expect(find.byType(AboutSettingsPage), findsOneWidget);
       expect(find.byKey(const Key('about_this_console')), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('loop_settings_stage')));
+      // About is a Setup page: back returns to Updates.
+      await tester.tap(find.byKey(const Key('setup_leading')).last);
       await tester.pumpAndSettle();
-      expect(isSegnoUpdatesSettingsOpen, isFalse);
+      expect(find.byType(AboutSettingsPage), findsNothing);
+      expect(isSegnoUpdatesSettingsOpen, isTrue);
     });
   });
 }

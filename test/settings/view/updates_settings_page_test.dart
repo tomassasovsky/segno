@@ -15,7 +15,7 @@ import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/session/cubit/session_cubit.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/settings/view/updates_settings_page.dart';
-import 'package:segno/settings/view/updates_usb_panel.dart';
+import 'package:segno/settings/view/usb_update_page.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
 import 'package:update_repository/update_repository.dart';
@@ -216,7 +216,7 @@ void main() {
       await tester.pumpAndSettle();
       verifyNever(update.startDownload);
       verifyNever(update.check);
-      expect(find.byType(UpdatesUsbPanel), findsNothing);
+      expect(find.byType(UsbUpdatePage), findsNothing);
 
       // Once RAUC is idle the offer is live again.
       await emit(

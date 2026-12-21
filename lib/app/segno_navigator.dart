@@ -79,7 +79,10 @@ const String segnoSoundsSettingsRouteName = 'segno/settings/sounds';
 /// Route name for the About page, opened from Updates.
 const String segnoAboutSettingsRouteName = 'segno/settings/about';
 
-/// Route name for the Controller firmware page, opened from About.
+/// Route name for Install from USB, opened from Updates.
+const String segnoUsbUpdateRouteName = 'segno/settings/updates/usb';
+
+/// Route name for the Controller firmware page, opened from Updates.
 const String segnoControllerFirmwareRouteName =
     'segno/settings/about/controller';
 
@@ -241,6 +244,13 @@ Future<void> openAboutSettings() => _pushOnce(
   segnoAboutSettingsRouteName,
   () =>
       (_) => const AboutSettingsPage(),
+);
+
+/// Pushes Install from USB.
+Future<void> openUsbUpdate() => _pushOnce(
+  segnoUsbUpdateRouteName,
+  () =>
+      (_) => const UsbUpdatePage(),
 );
 
 /// Pushes the Controller firmware page.

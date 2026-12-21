@@ -8,14 +8,12 @@ import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/audio_setup/cubit/audio_setup_cubit.dart';
 import 'package:segno/audio_setup/view/apply_audio_sheet.dart';
 import 'package:segno/audio_setup/view/audio_device_scan_scope.dart';
+import 'package:segno/audio_setup/view/audio_interface_page.dart';
 import 'package:segno/audio_setup/view/audio_interfaces.dart';
 import 'package:segno/audio_setup/view/console/cable_test_dialog.dart';
-import 'package:segno/audio_setup/view/device_dialog.dart';
-import 'package:segno/common/console_surface.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -359,69 +357,14 @@ class _InterfaceBlock extends StatelessWidget {
     return null;
   }
 
-  /// The interface list as a dialog that follows the host's list while it is
-  /// open: a choice is drafted, not applied.
+  /// The Audio interface page: a choice is drafted, not applied.
   Future<void> _chooseInterface(BuildContext context) async {
     final cubit = context.read<AudioSetupCubit>();
-    final chosen = await showDialog<AudioInterface>(
-      context: context,
-      barrierColor: context.surface.scrim,
-      builder: (_) =>
-          BlocProvider.value(value: cubit, child: const _InterfaceDialog()),
-    );
+    final chosen = await chooseAudioInterface(context);
     if (chosen == null) return;
     cubit.editDevice(
       playbackDeviceId: chosen.playbackId,
       captureDeviceId: chosen.captureId,
-    );
-  }
-}
-
-class _InterfaceDialog extends StatelessWidget {
-  const new();
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final state = context.watch<AudioSetupCubit>().state;
-    final shown = state.shown;
-    final devices = audioInterfacesOf(
-      state,
-      playbackId: shown.playbackDeviceId,
-      captureId: shown.captureDeviceId,
-    );
-    final current = pinnedAudioInterface(
-      devices,
-      playbackId: shown.playbackDeviceId,
-      captureId: shown.captureDeviceId,
-    );
-    return DeviceDialog(
-      key: const Key('device_interface_dialog'),
-      title: l10n.deviceChangeInterface,
-      content: [
-        const SizedBox(height: 24),
-        for (final (index, device) in devices.indexed)
-          ConsolePickRow(
-            key: Key('audio_device_option_$index'),
-            title: device.name,
-            state: device.absent
-                ? l10n.audioDeviceUnplugged
-                : audioChannelCounts(l10n, device),
-            dimmed: device.absent,
-            selected: device == current,
-            showDivider: index < devices.length - 1,
-            onTap: () => Navigator.of(context).pop(device),
-          ),
-      ],
-      actions: [
-        LoopOutlinedButton(
-          key: const Key('device_interface_cancel'),
-          width: 125,
-          label: l10n.cancel,
-          autofocus: true,
-          onTap: () => Navigator.of(context).pop(),
-        ),
-      ],
     );
   }
 }

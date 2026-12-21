@@ -29,6 +29,12 @@ abstract final class SetupPalette {
   /// A block's ground.
   static const Color block = Color(0xFF08080A);
 
+  /// A pick row's edge (an update package, an interface).
+  static const Color pickEdge = Color(0xFF2A2A32);
+
+  /// A tag's ground (IN USE).
+  static const Color tag = Color(0xFF1C1C22);
+
   /// An option's ground.
   static const Color option = Color(0xFF0D0D10);
 
@@ -40,6 +46,9 @@ abstract final class SetupPalette {
 
   /// A slider's filled part.
   static const Color trackFill = Color(0xFF3A3A44);
+
+  /// The chosen loop mode's picture fill, the board's light sky (SetupLoop).
+  static const Color loopModePicture = Color(0xFF7DD3FC);
 
   /// A switch's ground when off.
   static const Color switchOff = Color(0xFF26262C);
