@@ -10,6 +10,8 @@ import 'package:segno/control/model/foot_fade.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/foot_fade_view.dart';
+import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
+import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
@@ -101,13 +103,18 @@ void main() {
     initialState: state,
   );
 
-  Future<void> pump(WidgetTester tester, {bool load = true}) async {
+  Future<void> pump(
+    WidgetTester tester, {
+    bool load = true,
+    AppearanceCubit? appearance,
+  }) async {
     await durations(tester, load: load);
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpApp(
+      appearance: appearance,
       MultiRepositoryProvider(
         providers: [
           RepositoryProvider<FadeSettings>.value(value: settings),
@@ -201,6 +208,49 @@ void main() {
       matching: find.text('Fade time'),
     );
     expect(tester.getCenter(fadeTime.first).dx, closeTo(track.center.dx, 0.5));
+  });
+
+  group('Setup › Appearance › Foot mode colours (SEG-231)', () {
+    BoxDecoration card(WidgetTester tester, String key) =>
+        tester.widget<AnimatedContainer>(find.byKey(Key(key))).decoration!
+            as BoxDecoration;
+
+    testWidgets('Pedal colours fills the cards in the pedal colour', (
+      tester,
+    ) async {
+      given(const ControlState(mode: InteractionMode.fade));
+      await pump(tester);
+      final colour = Color(
+        0xFF000000 | const PedalColours().of(PedalButton.track1)!.rgb,
+      );
+      expect(card(tester, 'foot_card_track1').color, colour);
+      expect(card(tester, 'foot_card_track1').border, isNull);
+    });
+
+    testWidgets('Loop colours makes the cards dark, edged in the pedal '
+        'colour', (tester) async {
+      final appearance = AppearanceCubit(
+        settings: SettingsRepository(store: FakeKeyValueStore()),
+      );
+      addTearDown(appearance.close);
+      await appearance.choose(
+        const AppearanceSettings(footModeColours: FootModeColours.loopColours),
+      );
+      given(const ControlState(mode: InteractionMode.fade));
+      await pump(tester, appearance: appearance);
+      final colour = Color(
+        0xFF000000 | const PedalColours().of(PedalButton.track1)!.rgb,
+      );
+      for (final key in ['foot_card_track1', 'foot_cell_undo']) {
+        final decoration = card(tester, key);
+        expect(decoration.color, StagePalette.cellDark, reason: key);
+        expect(decoration.border, isNotNull, reason: key);
+      }
+      expect(
+        (card(tester, 'foot_card_track1').border! as Border).top.color,
+        colour,
+      );
+    });
   });
 
   testWidgets('a selected track time names its source', (tester) async {

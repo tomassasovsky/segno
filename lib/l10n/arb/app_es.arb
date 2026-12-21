@@ -3375,5 +3375,8 @@
     "pedalColoursWhenNote": "En cada modo de pie, la tarjeta de cada pedal en el escenario muestra su propio color. En el modo Pistas los pedales de pista siguen mostrando su loop: rojo al grabar, ámbar al sobregrabar, verde al reproducir.",
     "a11yPedalColourSwatch": "Color {number}",
     "stagePedalRecord": "Grabar",
-    "stagePedalPlayNext": "Tocar después"
+    "stagePedalPlayNext": "Tocar después",
+    "footMixerPanCentre": "C",
+    "footMixerPanLeft": "I {amount}",
+    "footMixerPanRight": "D {amount}"
 }

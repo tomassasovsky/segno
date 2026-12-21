@@ -223,6 +223,9 @@ void main() {
     );
     // The tray's Signal face reads these through `MonitorCubit`. A bare mock
     // returns null for each and the cubit dies in its constructor.
+    when(() => repository.mixChanges).thenAnswer((_) => const Stream.empty());
+    when(() => repository.trackPans).thenReturn(const {});
+    when(() => repository.inputSetup).thenReturn(const InputSetup.empty());
     when(() => repository.monitorChanges)
         .thenAnswer((_) => const Stream<int>.empty());
     when(() => repository.monitorParamChanges)

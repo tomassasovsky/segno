@@ -14,7 +14,9 @@ import 'package:segno/looper/view/foot_hold_card.dart';
 import 'package:segno/looper/view/live_meter.dart';
 import 'package:segno/looper/view/live_playhead.dart';
 import 'package:segno/looper/view/loop_count_words.dart';
+import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/theme/theme.dart';
+import 'package:settings_repository/settings_repository.dart';
 
 /// How a pedal reads in a foot mode (`Foot modes: the rules`).
 enum FootPedalKind {
@@ -93,6 +95,15 @@ Color footPedalColour(
   if (colour == null) return StagePalette.footMode(mode);
   return Color(0xFF000000 | colour.rgb);
 }
+
+/// Whether Setup › Appearance › Foot mode colours is Loop colours: the
+/// loops keep their state colours and the pedal cards turn dark with an
+/// outline in the pedal's colour (`FootRules`). On Pedal colours, the
+/// default, the loops are grey and the cards are filled.
+bool footLoopColours(BuildContext context) =>
+    context.select<AppearanceCubit, bool>(
+      (cubit) => cubit.state.footModeColours == FootModeColours.loopColours,
+    );
 
 /// How long a pedal's card or cell takes to become its next action: its
 /// colours ease and its label swaps in this time (brief rule 7).
@@ -421,7 +432,7 @@ class FootLoopBar extends StatelessWidget {
     );
     final segments = facts.bars == null || facts.bars! < 1 ? 1 : facts.bars!;
     final Color fill;
-    if (loopColours) {
+    if (loopColours || footLoopColours(context)) {
       fill = facts.muted
           ? StagePalette.mute
           : switch (facts.state) {
@@ -509,7 +520,7 @@ class FootMeter extends StatelessWidget {
       (bloc) => _LoopFacts.of(bloc.state, channel),
     );
     final List<Color> colours;
-    if (loopColours) {
+    if (loopColours || footLoopColours(context)) {
       colours = facts.muted
           ? StagePalette.meterMute
           : facts.state == TrackState.overdubbing
@@ -621,6 +632,7 @@ class FootTrackCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colour = footPedalColour(context, pedal.button, mode);
+    final ringed = !outlined && footLoopColours(context);
     final hold = pedal.hold;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -634,10 +646,12 @@ class FootTrackCard extends StatelessWidget {
           alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: 14),
           decoration: BoxDecoration(
-            color: outlined ? StagePalette.cellDark : colour,
+            color: outlined || ringed ? StagePalette.cellDark : colour,
             borderRadius: BorderRadius.circular(14),
             border: outlined
                 ? Border.all(width: 2, color: footShade(colour, 0.55))
+                : ringed
+                ? Border.all(width: 2, color: colour)
                 : null,
           ),
           child: FootSwap(
@@ -649,7 +663,11 @@ class FootTrackCard extends StatelessWidget {
               style: TextStyle(
                 fontSize: 32,
                 fontWeight: FontWeight.w800,
-                color: outlined ? StagePalette.soft : StagePalette.onCard,
+                color: outlined
+                    ? StagePalette.soft
+                    : ringed
+                    ? StagePalette.ink
+                    : StagePalette.onCard,
               ),
             ),
           ),
@@ -820,7 +838,10 @@ class FootStripCell extends StatelessWidget {
     final lit =
         pedal.kind == FootPedalKind.lit || pedal.button == PedalButton.mode;
     final same = !lit && pedal.kind == FootPedalKind.same;
-    final (Color fg, Color sub, Color edge) = lit
+    final ringed = lit && footLoopColours(context);
+    final (Color fg, Color sub, Color edge) = ringed
+        ? (StagePalette.ink, StagePalette.muted, colour)
+        : lit
         ? (StagePalette.onCard, StagePalette.onCard, colour)
         : same
         ? (StagePalette.soft, StagePalette.muted, footShade(colour, 0.55))
@@ -838,9 +859,9 @@ class FootStripCell extends StatelessWidget {
           curve: Curves.easeOut,
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            color: lit ? colour : StagePalette.cellDark,
+            color: lit && !ringed ? colour : StagePalette.cellDark,
             borderRadius: BorderRadius.circular(12),
-            border: lit ? null : Border.all(width: 2, color: edge),
+            border: lit && !ringed ? null : Border.all(width: 2, color: edge),
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,

@@ -11287,5 +11287,27 @@
                 "type": "int"
             }
         }
+    },
+    "footMixerPanCentre": "C",
+    "@footMixerPanCentre": {
+        "description": "Mixer foot mode: a channel panned to the centre."
+    },
+    "footMixerPanLeft": "L {amount}",
+    "@footMixerPanLeft": {
+        "description": "Mixer foot mode: a channel panned left by amount (1-100).",
+        "placeholders": {
+            "amount": {
+                "type": "int"
+            }
+        }
+    },
+    "footMixerPanRight": "R {amount}",
+    "@footMixerPanRight": {
+        "description": "Mixer foot mode: a channel panned right by amount (1-100).",
+        "placeholders": {
+            "amount": {
+                "type": "int"
+            }
+        }
     }
 }

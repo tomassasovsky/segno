@@ -13,6 +13,8 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/foot_mixer_view.dart';
+import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
+import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
 
@@ -53,6 +55,9 @@ void main() {
     when(() => repository.playhead).thenReturn(const Playhead());
     when(() => repository.playheads)
         .thenAnswer((_) => const Stream<Playhead>.empty());
+    when(() => repository.mixChanges).thenAnswer((_) => const Stream.empty());
+    when(() => repository.trackPans).thenReturn(const {});
+    when(() => repository.inputSetup).thenReturn(const InputSetup.empty());
     when(() => repository.monitorChanges)
         .thenAnswer((_) => const Stream<int>.empty());
     inputs = _Inputs();
@@ -100,12 +105,13 @@ void main() {
     );
   });
 
-  Future<void> pump(WidgetTester tester) async {
+  Future<void> pump(WidgetTester tester, {AppearanceCubit? appearance}) async {
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpApp(
+      appearance: appearance,
       RepositoryProvider<LooperRepository>.value(
         value: repository,
         child: MultiBlocProvider(
@@ -123,6 +129,44 @@ void main() {
 
   Finder pedal(PedalButton button) =>
       find.byKey(Key('foot_pedal_${button.name}'));
+
+  group('Setup › Appearance › Mixer mode (SEG-231)', () {
+    testWidgets('Level and pan shows each pan under the gain', (
+      tester,
+    ) async {
+      when(() => repository.trackPans).thenReturn(const {0: -.3, 2: .5});
+      await pump(tester);
+      expect(find.byKey(const Key('foot_mixer_pan')), findsNWidgets(3));
+      expect(find.text('L 30'), findsOneWidget);
+      expect(find.text('C'), findsOneWidget);
+      expect(find.text('R 50'), findsOneWidget);
+    });
+
+    testWidgets('a pan changed elsewhere shows at once', (tester) async {
+      final changes = StreamController<void>.broadcast();
+      addTearDown(changes.close);
+      when(() => repository.mixChanges).thenAnswer((_) => changes.stream);
+      await pump(tester);
+      expect(find.text('R 40'), findsNothing);
+      when(() => repository.trackPans).thenReturn(const {1: .4});
+      changes.add(null);
+      await tester.pump();
+      expect(find.text('R 40'), findsOneWidget);
+    });
+
+    testWidgets('Level shows the gain alone', (tester) async {
+      final appearance = AppearanceCubit(
+        settings: SettingsRepository(store: FakeKeyValueStore()),
+      );
+      addTearDown(appearance.close);
+      await appearance.choose(
+        const AppearanceSettings(mixerMode: MixerModeShows.level),
+      );
+      await pump(tester, appearance: appearance);
+      expect(find.byKey(const Key('foot_mixer_pan')), findsNothing);
+      expect(find.text('80%'), findsOneWidget);
+    });
+  });
 
   testWidgets('the columns show each gain, the strip its pedals', (
     tester,

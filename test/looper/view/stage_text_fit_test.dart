@@ -117,6 +117,9 @@ void main() {
     when(() => repository.masterGain).thenReturn(1);
     when(() => repository.mixSettingsFailures)
         .thenAnswer((_) => const Stream.empty());
+    when(() => repository.mixChanges).thenAnswer((_) => const Stream.empty());
+    when(() => repository.trackPans).thenReturn(const {});
+    when(() => repository.inputSetup).thenReturn(const InputSetup.empty());
     when(() => repository.monitorChanges)
         .thenAnswer((_) => const Stream<int>.empty());
     when(() => repository.monitorParamChanges)

@@ -7,11 +7,14 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/foot_mixer_monitors_cubit.dart';
+import 'package:segno/looper/cubit/foot_mixer_pans_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/foot_stage.dart';
+import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/theme/theme.dart';
+import 'package:settings_repository/settings_repository.dart';
 
 /// The Mixer foot mode on the stage (`STAGE / Mixer foot mode`): each column
 /// shows its channel's gain, its track pedal selects it and a hold mutes it;
@@ -24,9 +27,18 @@ class FootMixerView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (context) =>
-          FootMixerMonitorsCubit(repository: context.read<LooperRepository>()),
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider(
+          create: (context) => FootMixerMonitorsCubit(
+            repository: context.read<LooperRepository>(),
+          ),
+        ),
+        BlocProvider(
+          create: (context) =>
+              FootMixerPansCubit(repository: context.read<LooperRepository>()),
+        ),
+      ],
       child: const _FootMixerLive(),
     );
   }
@@ -187,6 +199,12 @@ class _MixerColumn extends StatelessWidget {
       if (selected && !isInput) l10n.footMixerPlaybackVolume,
     ].join(' · ');
     final channelNumber = channel.channel < 0 ? slot : channel.channel;
+    // Setup › Appearance › Mixer mode: level only, or level and pan.
+    final showsPan = context.select<AppearanceCubit, bool>(
+      (cubit) => cubit.state.mixerMode == MixerModeShows.levelAndPan,
+    );
+    final pans = context.watch<FootMixerPansCubit>().state;
+    final pan = (isInput ? pans.inputs : pans.tracks)[channel.channel] ?? 0;
     return FootColumn(
       channel: isInput ? slot : channelNumber,
       inputName: isInput ? name : null,
@@ -202,6 +220,7 @@ class _MixerColumn extends StatelessWidget {
               muted: channel.muted,
               selected: selected,
               sub: sub,
+              pan: showsPan ? pan : null,
             )
           : const SizedBox.shrink(),
     );
@@ -216,6 +235,7 @@ class _GainBody extends StatelessWidget {
     required this.muted,
     required this.selected,
     required this.sub,
+    this.pan,
   });
 
   final int percent;
@@ -225,9 +245,14 @@ class _GainBody extends StatelessWidget {
   final bool selected;
   final String sub;
 
+  /// The channel's pan, `-1` .. `1`, or null when the Mixer shows level
+  /// only.
+  final double? pan;
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final pan = this.pan;
     final barColour = selected
         ? StagePalette.ink.withValues(alpha: 0.9)
         : muted
@@ -291,7 +316,95 @@ class _GainBody extends StatelessWidget {
             ),
           ),
         ),
+        if (pan != null) FootPan(pan: pan, muted: muted),
       ],
+    );
+  }
+}
+
+/// A channel's pan under its gain: `L 30`, `C` or `R 30` at the side it
+/// leans to, over a line with a mark where the pan sits.
+class FootPan extends StatelessWidget {
+  /// Creates a [FootPan].
+  const new({required this.pan, this.muted = false, super.key});
+
+  /// `-1` (left) .. `1` (right).
+  final double pan;
+
+  /// Drawn dim, as the muted gain is.
+  final bool muted;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final amount = (pan.abs() * 100).round();
+    final text = amount == 0
+        ? l10n.footMixerPanCentre
+        : pan < 0
+        ? l10n.footMixerPanLeft(amount)
+        : l10n.footMixerPanRight(amount);
+    final colour = muted ? StagePalette.dim : StagePalette.ink;
+    return SizedBox(
+      key: const Key('foot_mixer_pan'),
+      height: 32,
+      child: Row(
+        spacing: 14,
+        children: [
+          SizedBox(
+            width: 92,
+            child: AppText(
+              text,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.w700,
+                color: colour,
+              ),
+            ),
+          ),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final w = constraints.maxWidth;
+                final at = (pan.clamp(-1.0, 1.0) + 1) / 2 * w;
+                return Stack(
+                  alignment: Alignment.centerLeft,
+                  children: [
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      height: 4,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: StagePalette.segment,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: w / 2 - 1,
+                      width: 2,
+                      height: 14,
+                      child: const ColoredBox(color: StagePalette.faint),
+                    ),
+                    Positioned(
+                      left: (at - 3).clamp(0.0, w - 6),
+                      width: 6,
+                      height: 24,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: colour,
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
