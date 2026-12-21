@@ -2,11 +2,18 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/session/session.dart';
 import 'package:segno/settings/settings.dart';
+import 'package:segno/settings/view/setup_tile_art.dart';
+import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
+import 'package:update_repository/update_repository.dart';
+import 'package:wifi_client/wifi_client.dart';
 
 import 'destination_harness.dart';
 
@@ -77,7 +84,13 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.text(strings.setupNotConnected), findsOneWidget);
+      expect(
+        find.descendant(
+          of: tile(SetupDestination.pedals),
+          matching: find.text(strings.setupNotConnected),
+        ),
+        findsOneWidget,
+      );
       expect(find.text(strings.setupSoundsSaved(0)), findsOneWidget);
       final level = harness.brightness.state.levelOf(DisplayRole.main);
       expect(
@@ -139,20 +152,115 @@ void main() {
       expect(focused(SetupDestination.pedals), isTrue);
     });
 
-    testWidgets('Power shows only on the console', (tester) async {
-      await harness.pump(tester);
-      segnoNavigatorKey.currentState!.push<void>(
-        MaterialPageRoute(
-          builder: (_) => const SetupHomePage(powerAvailable: true),
+    testWidgets('the band has no Power; the hint ends at the right edge', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      expect(find.byKey(const Key('setup_power')), findsNothing);
+      expect(
+        tester.getRect(find.text(l10n(tester).setupHint)).right,
+        closeTo(1920 - 24, 1),
+      );
+    });
+
+    testWidgets('every tile has a line, even with nothing known yet', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      final strings = l10n(tester);
+      String line(SetupDestination destination) => tester
+          .widgetList<Text>(
+            find.descendant(of: tile(destination), matching: find.byType(Text)),
+          )
+          .last
+          .data!;
+      expect(line(SetupDestination.appearance), strings.setupAppearanceSummary);
+      expect(line(SetupDestination.io), strings.setupInputsInUse(0));
+      expect(line(SetupDestination.midi), strings.setupNoTempo);
+      expect(line(SetupDestination.network), strings.setupNotConnected);
+      expect(line(SetupDestination.updates), strings.setupNotAvailable);
+      for (final destination in SetupDestination.values) {
+        expect(line(destination), isNotEmpty, reason: destination.name);
+      }
+    });
+
+    testWidgets('the lines and pictures read the console', (tester) async {
+      harness.wifi.reply = const WifiStatus(
+        supported: true,
+        enabled: true,
+        connected: true,
+        ssid: 'Home Wi-Fi',
+      );
+      await harness.pump(
+        tester,
+        looperState: const LooperState(
+          transport: TransportState(
+            tempoBpm: 84,
+            tempoSource: TempoSource.external,
+          ),
+          status: EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            inputChannels: 2,
+          ),
+          tracks: [
+            // Input 0 twice, and one past the interface: one input in use.
+            Track(lanes: [Lane(inputChannel: 0)]),
+            Track(
+              channel: 1,
+              lanes: [Lane(inputChannel: 0), Lane(inputChannel: 5)],
+            ),
+          ],
+        ),
+        sessionState: const SessionState(
+          sessions: [
+            SessionSummary(id: 'a', name: 'A'),
+            SessionSummary(id: 'b', name: 'B'),
+          ],
+        ),
+        updateState: UpdateState(
+          supported: true,
+          phase: UpdatePhase.downloading,
+          progress: 0.42,
+          currentVersion: Version.parse('2.4.0'),
         ),
       );
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('setup_power')), findsOneWidget);
-
-      segnoNavigatorKey.currentState!.pop();
       unawaited(openSegnoSettings());
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('setup_power')), findsNothing);
+      final strings = l10n(tester);
+      expect(find.text(strings.setupInputsInUse(1)), findsOneWidget);
+      expect(find.text(strings.setupTempoFromClock), findsOneWidget);
+      expect(find.text('Home Wi-Fi'), findsOneWidget);
+      expect(find.text(strings.setupUpdateDownloading(42)), findsOneWidget);
+      List<String> art(SetupDestination destination) => tester
+          .widget<SetupTileArt>(
+            find.descendant(
+              of: tile(destination),
+              matching: find.byType(SetupTileArt),
+            ),
+          )
+          .lines;
+      expect(art(SetupDestination.midi), [strings.setupBpmIn(84)]);
+      expect(
+        art(SetupDestination.storage).first,
+        strings.setupSessionsCount(2),
+      );
+      expect(art(SetupDestination.updates), [strings.setupVersion('2.4.0')]);
+    });
+
+    testWidgets('the art sits centred over the name, as the board has it', (
+      tester,
+    ) async {
+      await pumpHome(tester);
+      final art = tester.getRect(
+        find.descendant(
+          of: tile(SetupDestination.loop),
+          matching: find.byType(SetupTileArt),
+        ),
+      );
+      // The board: the Loop picture's box starts at x 452.4.
+      expect(art.left, closeTo(452.4, 0.5));
+      expect(art.width, closeTo(260, 0.01));
     });
   });
 }

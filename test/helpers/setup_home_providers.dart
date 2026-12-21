@@ -9,8 +9,11 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/record_timing_cubit.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
+import 'package:segno/session/session.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:wifi_client/wifi_client.dart';
+import 'package:wifi_repository/wifi_repository.dart';
 
 class _MockConsoleFactsCubit extends MockCubit<ConsoleFactsState>
     implements ConsoleFactsCubit;
@@ -31,9 +34,12 @@ class _MockPedalCubit extends MockCubit<PedalState> implements PedalCubit;
 
 class _MockUpdateCubit extends MockCubit<UpdateState> implements UpdateCubit;
 
+class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
+
 /// A `MaterialApp.builder` that mounts, above the navigator, what the Setup
 /// home's tiles read, for a stage test that opens Setup without the app's
-/// providers. Each is a quiet mock in its first state.
+/// providers. Each is a quiet mock in its first state, and the radio the
+/// home's Network tile reads is unsupported.
 Widget setupHomeBuilder(BuildContext context, Widget? child) {
   final facts = _MockConsoleFactsCubit();
   whenListen(
@@ -78,16 +84,27 @@ Widget setupHomeBuilder(BuildContext context, Widget? child) {
     const Stream<UpdateState>.empty(),
     initialState: const UpdateState(),
   );
-  return MultiBlocProvider(
-    providers: [
-      BlocProvider<ConsoleFactsCubit>.value(value: facts),
-      BlocProvider<DisplayBrightnessCubit>.value(value: brightness),
-      BlocProvider<FxPresetsCubit>.value(value: presets),
-      BlocProvider<RecordTimingCubit>.value(value: timing),
-      BlocProvider<LooperBloc>.value(value: looper),
-      BlocProvider<PedalCubit>.value(value: pedal),
-      BlocProvider<UpdateCubit>.value(value: update),
-    ],
-    child: child!,
+  final session = _MockSessionCubit();
+  whenListen(
+    session,
+    const Stream<SessionState>.empty(),
+    initialState: const SessionState(),
+  );
+  when(session.refreshSessions).thenAnswer((_) async {});
+  return RepositoryProvider.value(
+    value: const WifiRepository(client: UnsupportedWifiClient()),
+    child: MultiBlocProvider(
+      providers: [
+        BlocProvider<ConsoleFactsCubit>.value(value: facts),
+        BlocProvider<DisplayBrightnessCubit>.value(value: brightness),
+        BlocProvider<FxPresetsCubit>.value(value: presets),
+        BlocProvider<RecordTimingCubit>.value(value: timing),
+        BlocProvider<LooperBloc>.value(value: looper),
+        BlocProvider<PedalCubit>.value(value: pedal),
+        BlocProvider<UpdateCubit>.value(value: update),
+        BlocProvider<SessionCubit>.value(value: session),
+      ],
+      child: child!,
+    ),
   );
 }

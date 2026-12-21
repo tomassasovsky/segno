@@ -8532,10 +8532,6 @@
     "@settingsMidiTitle": {
         "description": "The MIDI tile on the Settings page."
     },
-    "settingsPower": "Power",
-    "@settingsPower": {
-        "description": "Accessible name of the Settings page's power button."
-    },
     "bootModeRetiredNotice": "Segno now always starts in Record mode",
     "@bootModeRetiredNotice": {
         "description": "Shown once to an install that used to start in Mute mode, after the start-up mode setting was removed."
@@ -11028,5 +11024,89 @@
                 "type": "String"
             }
         }
+    },
+    "setupAppearanceSummary": "Meters, Setup as a sheet",
+    "@setupAppearanceSummary": {
+        "description": "Setup home: the Appearance tile's line, the board's fixed words until the Appearance settings exist."
+    },
+    "setupInputsInUse": "{count, plural, =0{No inputs in use} =1{1 input in use} other{{count} inputs in use}}",
+    "@setupInputsInUse": {
+        "description": "Setup home: the Inputs and outputs tile's line, how many of the interface's inputs the tracks record.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "setupTempoFromClock": "Tempo from MIDI clock",
+    "@setupTempoFromClock": {
+        "description": "Setup home: the MIDI tile's line while the tempo follows an incoming MIDI clock."
+    },
+    "setupTempoTyped": "Tempo set by hand",
+    "@setupTempoTyped": {
+        "description": "Setup home: the MIDI tile's line while the tempo was typed in."
+    },
+    "setupTempoTapped": "Tempo tapped in",
+    "@setupTempoTapped": {
+        "description": "Setup home: the MIDI tile's line while the tempo was tapped."
+    },
+    "setupTempoFromLoop": "Tempo from the first loop",
+    "@setupTempoFromLoop": {
+        "description": "Setup home: the MIDI tile's line while the tempo comes from the first recorded loop."
+    },
+    "setupNoTempo": "No tempo yet",
+    "@setupNoTempo": {
+        "description": "Setup home: the MIDI tile's line before any tempo is set."
+    },
+    "setupBpmIn": "{bpm} BPM in",
+    "@setupBpmIn": {
+        "description": "Setup home: drawn in the MIDI tile's picture, the tempo of the MIDI clock coming in.",
+        "placeholders": {
+            "bpm": {
+                "type": "int"
+            }
+        }
+    },
+    "setupSessionsCount": "{count, plural, =1{1 session} other{{count} sessions}}",
+    "@setupSessionsCount": {
+        "description": "Setup home: drawn in the Storage tile's picture, how many sessions are saved.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "setupChecking": "Checking…",
+    "@setupChecking": {
+        "description": "Setup home: a tile's line while its value is still being read."
+    },
+    "setupNotAvailable": "Not available",
+    "@setupNotAvailable": {
+        "description": "Setup home: a tile's line when this build or console cannot report it."
+    },
+    "setupNotCheckedYet": "Not checked yet",
+    "@setupNotCheckedYet": {
+        "description": "Setup home: the Updates tile's line before any check has run."
+    },
+    "setupUpdateAvailable": "Update available",
+    "@setupUpdateAvailable": {
+        "description": "Setup home: the Updates tile's line when a newer version is on offer."
+    },
+    "setupUpdateDownloading": "Downloading {percent}%",
+    "@setupUpdateDownloading": {
+        "description": "Setup home: the Updates tile's line while an update downloads.",
+        "placeholders": {
+            "percent": {
+                "type": "int"
+            }
+        }
+    },
+    "setupUpdatePaused": "Update paused",
+    "@setupUpdatePaused": {
+        "description": "Setup home: the Updates tile's line when an install was cut off and waits to be retried."
+    },
+    "setupUpdateFailed": "Update failed",
+    "@setupUpdateFailed": {
+        "description": "Setup home: the Updates tile's line when the last check or install failed."
     }
 }

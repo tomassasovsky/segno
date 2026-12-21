@@ -5,36 +5,34 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
-import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
-import 'package:segno/appliance/power_off/power_host.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/record_timing_cubit.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
+import 'package:segno/session/session.dart';
 import 'package:segno/settings/setup_destination.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/settings/view/setup_tile_art.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:segno/wifi/cubit/wifi_cubit.dart';
 import 'package:settings_repository/settings_repository.dart';
+import 'package:wifi_repository/wifi_repository.dart';
 
 /// The Setup home (SetupHome board): ten category tiles in two rows of
 /// five, each its picture, its name and what it is set to now. A tile opens
 /// its page, whose back comes here with the tile still focused.
-class SetupHomePage extends StatefulWidget {
+///
+/// Owns the [WifiCubit] the Network tile reads, which reads the radio once
+/// when the home opens and follows nothing after.
+class SetupHomePage extends StatelessWidget {
   /// Creates a [SetupHomePage].
-  ///
-  /// [powerAvailable] decides whether the band carries Power; it defaults to
-  /// whether this is the console, the one place a power-off halts anything.
-  const new({this.powerAvailable, super.key});
-
-  /// Whether Power is shown; null reads the [ApplianceHost] the app
-  /// provides.
-  final bool? powerAvailable;
+  const new({super.key});
 
   /// The tiles in a row.
   static const int columns = 5;
@@ -43,44 +41,52 @@ class SetupHomePage extends StatefulWidget {
   static const double gap = 16;
 
   @override
-  State<SetupHomePage> createState() => _SetupHomePageState();
+  Widget build(BuildContext context) => BlocProvider(
+    create: (context) {
+      final wifi = WifiCubit(
+        log: AppLog.sink,
+        repository: context.read<WifiRepository>(),
+      );
+      unawaited(wifi.load());
+      return wifi;
+    },
+    child: const _SetupHomeView(),
+  );
 }
 
-class _SetupHomePageState extends State<SetupHomePage> {
+class _SetupHomeView extends StatefulWidget {
+  const new();
+
+  @override
+  State<_SetupHomeView> createState() => _SetupHomeViewState();
+}
+
+class _SetupHomeViewState extends State<_SetupHomeView> {
   @override
   void initState() {
     super.initState();
-    // The Storage tile's figures are read fresh each visit, as the Storage
-    // page reads them.
+    // The Storage tile's figures and its session count are read fresh each
+    // visit, as the Storage page and the Library read them.
     unawaited(context.read<ConsoleFactsCubit>().load());
+    unawaited(context.read<SessionCubit>().refreshSessions());
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final power =
-        widget.powerAvailable ?? context.read<ApplianceHost>().isConsole;
     return SetupFrame(
       title: l10n.setupTitle,
       leading: SetupLeading.close,
       padding: const EdgeInsets.all(24),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Flexible(
-            child: Text(
-              l10n.setupHint,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 22,
-                color: SetupPalette.dim,
-                height: 1.2,
-              ),
-            ),
-          ),
-          if (power) ...[const SizedBox(width: 24), const _PowerButton()],
-        ],
+      trailing: Text(
+        l10n.setupHint,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(
+          fontSize: 22,
+          color: SetupPalette.dim,
+          height: 1.2,
+        ),
       ),
       body: Column(
         children: [
@@ -112,41 +118,6 @@ class _SetupHomePageState extends State<SetupHomePage> {
       ),
     );
   }
-}
-
-/// Power, kept in the band from the Settings it replaces: a 64 px outlined
-/// button with the power glyph. The board draws no Power; the console needs
-/// one on screen.
-class _PowerButton extends StatelessWidget {
-  const new();
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: context.l10n.settingsPower,
-    excludeSemantics: true,
-    child: SetupFocusable(
-      key: const Key('setup_power'),
-      onActivate: () => requestPower(context),
-      child: Container(
-        width: 64,
-        height: 64,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: SetupPalette.line, width: 2),
-        ),
-        alignment: Alignment.center,
-        child: const CustomPaint(
-          size: Size.square(32),
-          painter: SvgStrokePainter(
-            d: 'M12 3v9M18.4 6.6a9 9 0 1 1-12.8 0',
-            stroke: 2.6,
-            color: SetupPalette.ink,
-          ),
-        ),
-      ),
-    ),
-  );
 }
 
 /// One Setup home tile: the picture centred in the space over the name
@@ -200,14 +171,17 @@ class _SetupTileState extends State<SetupTile> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
-                    // Scaled down only on a screen smaller than the
-                    // console's, where the tile is narrower than the art.
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: ExcludeSemantics(
-                        child: SetupTileArt(
-                          destination: destination,
-                          lines: _artLines(context, destination),
+                    // Centred in the space over the name, as the board
+                    // centres it; scaled down only on a screen smaller than
+                    // the console's, where the tile is narrower than the art.
+                    child: Center(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: ExcludeSemantics(
+                          child: SetupTileArt(
+                            destination: destination,
+                            lines: _artLines(context, destination),
+                          ),
                         ),
                       ),
                     ),
@@ -232,7 +206,8 @@ class _SetupTileState extends State<SetupTile> {
                     style: const TextStyle(
                       fontSize: 21,
                       color: SetupPalette.muted,
-                      height: 1.2,
+                      // The board's normal line height: 25 px.
+                      height: 25 / 21,
                     ),
                   ),
                 ],
@@ -245,12 +220,15 @@ class _SetupTileState extends State<SetupTile> {
   }
 }
 
-/// What a tile's line says the destination is set to now. A destination
-/// with nothing to report from here keeps the line empty, so every name
-/// stays on one baseline.
+/// What a tile's line says the destination is set to now. Every tile has
+/// one, so every name sits on one baseline.
 String _summary(BuildContext context, SetupDestination destination) {
   final l10n = context.l10n;
   switch (destination) {
+    case SetupDestination.appearance:
+      // The board's words: the meter style and how Setup opens are not
+      // settings yet (SEG-229), so the line cannot read them.
+      return l10n.setupAppearanceSummary;
     case SetupDestination.loop:
       final mode = context.select<LooperBloc, LooperMode>(
         (bloc) => bloc.state.transport.looperMode,
@@ -282,38 +260,89 @@ String _summary(BuildContext context, SetupDestination destination) {
         (cubit) => cubit.state.status == PedalLinkStatus.connected,
       );
       return connected ? l10n.setupConnected : l10n.setupNotConnected;
+    case SetupDestination.io:
+      return l10n.setupInputsInUse(
+        context.select<LooperBloc, int>((bloc) => inputsInUse(bloc.state)),
+      );
     case SetupDestination.sounds:
       return l10n.setupSoundsSaved(
         context.select<FxPresetsCubit, int>((cubit) => cubit.state.length),
       );
+    case SetupDestination.midi:
+      final source = context.select<LooperBloc, TempoSource>(
+        (bloc) => bloc.state.transport.tempoSource,
+      );
+      return switch (source) {
+        TempoSource.external => l10n.setupTempoFromClock,
+        TempoSource.manual => l10n.setupTempoTyped,
+        TempoSource.tapped => l10n.setupTempoTapped,
+        TempoSource.derived => l10n.setupTempoFromLoop,
+        TempoSource.none => l10n.setupNoTempo,
+      };
     case SetupDestination.displays:
       final level = context.select<DisplayBrightnessCubit, double>(
         (cubit) => cubit.state.levelOf(DisplayRole.main),
       );
       return l10n.setupBrightnessSummary((level * 100).round());
-    case SetupDestination.storage:
-      final storage = context.select<ConsoleFactsCubit, StorageUsage?>(
-        (cubit) => cubit.state.hasStorage ? cubit.state.storage : null,
-      );
-      if (storage == null) return '';
-      return l10n.setupStorageFree(
-        (storage.freeBytes * 100 / _total(storage)).round(),
-      );
-    case SetupDestination.updates:
-      final phase = context.select<UpdateCubit, UpdatePhase>(
-        (cubit) => cubit.state.phase,
-      );
-      return switch (phase) {
-        UpdatePhase.upToDate => l10n.setupUpToDate,
-        UpdatePhase.available || UpdatePhase.staged => l10n.setupUpdateReady,
-        _ => '',
-      };
-    case SetupDestination.appearance:
-    case SetupDestination.io:
-    case SetupDestination.midi:
     case SetupDestination.network:
-      return '';
+      final ssid = context.select<WifiCubit, String?>(
+        (cubit) =>
+            cubit.state.status.connected && cubit.state.status.ssid.isNotEmpty
+            ? cubit.state.status.ssid
+            : null,
+      );
+      return ssid ?? l10n.setupNotConnected;
+    case SetupDestination.storage:
+      final (storage, reading) = context
+          .select<ConsoleFactsCubit, (StorageUsage?, bool)>(
+            (cubit) => (
+              cubit.state.hasStorage ? cubit.state.storage : null,
+              cubit.state.supported && !cubit.state.settled,
+            ),
+          );
+      if (storage != null) {
+        return l10n.setupStorageFree(
+          (storage.freeBytes * 100 / _total(storage)).round(),
+        );
+      }
+      return reading ? l10n.setupChecking : l10n.setupNotAvailable;
+    case SetupDestination.updates:
+      final (
+        supported,
+        phase,
+        progress,
+      ) = context.select<UpdateCubit, (bool, UpdatePhase, double)>(
+        (cubit) =>
+            (cubit.state.supported, cubit.state.phase, cubit.state.progress),
+      );
+      if (!supported) return l10n.setupNotAvailable;
+      return switch (phase) {
+        UpdatePhase.idle => l10n.setupNotCheckedYet,
+        UpdatePhase.checking => l10n.setupChecking,
+        UpdatePhase.upToDate => l10n.setupUpToDate,
+        UpdatePhase.available => l10n.setupUpdateAvailable,
+        UpdatePhase.downloading => l10n.setupUpdateDownloading(
+          (progress * 100).round(),
+        ),
+        UpdatePhase.staged => l10n.setupUpdateReady,
+        UpdatePhase.interrupted => l10n.setupUpdatePaused,
+        UpdatePhase.error => l10n.setupUpdateFailed,
+      };
   }
+}
+
+/// How many of the open interface's inputs the tracks record: each input a
+/// lane records, counted once. None while no interface is open.
+@visibleForTesting
+int inputsInUse(LooperState state) {
+  final status = state.status;
+  if (!status.isConnected || !status.devicePresent) return 0;
+  return {
+    for (final track in state.tracks)
+      for (final lane in track.lanes)
+        if (lane.inputChannel >= 0 && lane.inputChannel < status.inputChannels)
+          lane.inputChannel,
+  }.length;
 }
 
 /// The disk's whole size: everything on it and what is free.
@@ -331,6 +360,14 @@ List<String> _artLines(BuildContext context, SetupDestination destination) {
     case SetupDestination.loop:
       // The picture's position in the bar, as the board draws it.
       return const ['3.2'];
+    case SetupDestination.midi:
+      // The tempo of the clock coming in; nothing while none is.
+      final clock = context.select<LooperBloc, double?>(
+        (bloc) => bloc.state.transport.tempoSource == TempoSource.external
+            ? bloc.state.transport.tempoBpm
+            : null,
+      );
+      return [if (clock != null) l10n.setupBpmIn(clock.round())];
     case SetupDestination.displays:
       final level = context.select<DisplayBrightnessCubit, double>(
         (cubit) => cubit.state.levelOf(DisplayRole.main),
@@ -340,11 +377,15 @@ List<String> _artLines(BuildContext context, SetupDestination destination) {
       final storage = context.select<ConsoleFactsCubit, StorageUsage?>(
         (cubit) => cubit.state.hasStorage ? cubit.state.storage : null,
       );
-      if (storage == null) return const [];
+      final sessions = context.select<SessionCubit, int>(
+        (cubit) => cubit.state.sessions.length,
+      );
+      final count = l10n.setupSessionsCount(sessions);
+      if (storage == null) return [count];
       final total = _total(storage);
       int gb(int bytes) => (bytes / 1e9).round();
       return [
-        '',
+        count,
         l10n.setupStorageFreeOf(gb(storage.freeBytes), gb(total)),
         '${1 - storage.freeBytes / total}',
       ];
@@ -357,7 +398,6 @@ List<String> _artLines(BuildContext context, SetupDestination destination) {
     case SetupDestination.pedals:
     case SetupDestination.io:
     case SetupDestination.sounds:
-    case SetupDestination.midi:
     case SetupDestination.network:
       return const [];
   }

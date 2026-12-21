@@ -822,6 +822,10 @@ void main() {
         guards: GuardRegistry(),
         engine: FakeAudioEngine(),
         syncDirectory: (_) {},
+        // A root that is never made, so the Setup home's session count lists
+        // nothing.
+        sessionsRoot: () async =>
+            '${Directory.systemTemp.path}/segno-app-test-no-sessions',
       );
       performanceRepository = PerformanceRepository(
         bootId: () => '',

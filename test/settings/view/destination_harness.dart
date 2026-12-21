@@ -35,6 +35,7 @@ import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
+import 'package:segno/session/session.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
@@ -68,6 +69,9 @@ class MockRecordTimingCubit extends MockCubit<RecordTimingState>
     implements RecordTimingCubit;
 
 /// A mock for the destination harness.
+class MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
+
+/// A mock for the destination harness.
 class MockTempoCubit extends MockCubit<TempoState> implements TempoCubit;
 
 /// A mock for the destination harness.
@@ -89,10 +93,14 @@ class MockRefreshRateCubit extends MockCubit<int> implements RefreshRateCubit;
 class CountingWifiClient extends UnsupportedWifiClient {
   int statusReads = 0;
 
+  /// What [status] answers instead of the unsupported radio, when set.
+  WifiStatus? reply;
+
   @override
   Future<WifiStatus> status() {
     statusReads++;
-    return super.status();
+    final reply = this.reply;
+    return reply == null ? super.status() : Future.syncValue(reply);
   }
 }
 
@@ -179,6 +187,8 @@ class DestinationHarness {
     Widget home = const SizedBox.shrink(),
     AudioSetupState audioState = const AudioSetupState(),
     UpdateState updateState = const UpdateState(),
+    LooperState looperState = const LooperState(),
+    SessionState sessionState = const SessionState(),
     ConsoleFactsClient? factsClient,
     PedalLink? pedalLink,
     WaveformWindowState waveformState = const WaveformWindowState(),
@@ -204,8 +214,15 @@ class DestinationHarness {
     whenListen(
       looper,
       const Stream<LooperState>.empty(),
-      initialState: const LooperState(),
+      initialState: looperState,
     );
+    final session = MockSessionCubit();
+    whenListen(
+      session,
+      const Stream<SessionState>.empty(),
+      initialState: sessionState,
+    );
+    when(session.refreshSessions).thenAnswer((_) async {});
     final options = MockRecordOptionsCubit();
     whenListen(
       options,
@@ -279,7 +296,6 @@ class DestinationHarness {
           ),
           RepositoryProvider<GuardRegistry>.value(value: guards),
           RepositoryProvider.value(value: ReadoutRepository(link: link)),
-          // Not the console: Settings shows no Power.
           RepositoryProvider.value(
             value: const ApplianceHost(isConsole: false),
           ),
@@ -289,6 +305,7 @@ class DestinationHarness {
             BlocProvider<AudioSetupCubit>.value(value: audio),
             BlocProvider<InputsCubit>.value(value: inputs),
             BlocProvider<LooperBloc>.value(value: looper),
+            BlocProvider<SessionCubit>.value(value: session),
             BlocProvider<RecordOptionsCubit>.value(value: options),
             BlocProvider<TempoCubit>.value(value: tempo),
             BlocProvider<RecordTimingCubit>.value(value: timing),
