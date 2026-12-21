@@ -26,7 +26,7 @@ class ReadoutLevelsView extends StatelessWidget {
     String outputName(int i) => l10n.outputName(
       {i: levels.outputs[i].name},
       i,
-      channels: levels.outputs.length * 2,
+      channels: levels.outputChannels,
     );
     final clipped = switch (levels.clipped?.split(':')) {
       ['in', final index] when int.parse(index) < levels.inputs.length =>

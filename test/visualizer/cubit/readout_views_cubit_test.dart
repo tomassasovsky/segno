@@ -44,6 +44,20 @@ void main() {
     );
 
     blocTest<ReadoutViewsCubit, ReadoutViewSetup>(
+      'a load that ends after an edit keeps the edit',
+      setUp: () =>
+          when(() => settings.loadReadoutViews())
+              .thenAnswer((_) async => ReadoutViewSetup.defaults),
+      build: build,
+      act: (cubit) async {
+        final loading = cubit.load();
+        await cubit.setView(ReadoutViewChoice.time, on: true);
+        await loading;
+      },
+      expect: () => [timed],
+    );
+
+    blocTest<ReadoutViewsCubit, ReadoutViewSetup>(
       'turns a view on, moves it and starts on it, saving each change',
       build: build,
       act: (cubit) async {

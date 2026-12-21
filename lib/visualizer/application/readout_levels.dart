@@ -94,6 +94,7 @@ class ReadoutLevelsMeter {
     return ReadoutLevels(
       inputs: inputs,
       outputs: outputs,
+      outputChannels: levels.outputPeaks.length,
       clipped: clipped,
       clippedAgo: latest == null ? 0 : now.difference(latest).inSeconds,
     );

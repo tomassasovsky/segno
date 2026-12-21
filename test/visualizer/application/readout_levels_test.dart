@@ -26,6 +26,7 @@ void main() {
       expect([for (final m in levels.outputs) m.name], ['', 'Monitor']);
       // The louder of a pair.
       expect(levels.outputs.first.fill, 90);
+      expect(levels.outputChannels, 4);
     });
 
     test('holds the peak for a second, then lets it fall', () {

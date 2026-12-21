@@ -12,12 +12,16 @@ class ReadoutViewsCubit({required final SettingsRepository _settings})
 
   Future<void>? _loadFuture;
 
-  /// Restores the saved setup.
+  /// Whether the player changed the setup, which a slower [load] then
+  /// leaves alone.
+  var _edited = false;
+
+  /// Restores the saved setup, unless the player changed it first.
   Future<void> load() => _loadFuture ??= _restore();
 
   Future<void> _restore() async {
     final setup = await _settings.loadReadoutViews();
-    if (!isClosed) emit(setup);
+    if (!isClosed && !_edited) emit(setup);
   }
 
   /// Turns [view] on or off.
@@ -35,6 +39,7 @@ class ReadoutViewsCubit({required final SettingsRepository _settings})
 
   Future<void> _save(ReadoutViewSetup next) async {
     if (next == state) return;
+    _edited = true;
     emit(next);
     await _settings.saveReadoutViews(next);
   }

@@ -457,6 +457,27 @@ void main() {
         expect(find.byKey(const Key('readout_levels_clipped')), findsOneWidget);
         expect(find.textContaining('clipped 2 s ago'), findsOneWidget);
       });
+
+      testWidgets('an unnamed odd last jack is one output', (tester) async {
+        await pump(
+          tester,
+          const PerformanceReadout(
+            views: ReadoutViews(
+              shown: [ReadoutView.selectedTrack, ReadoutView.levels],
+            ),
+            levels: ReadoutLevels(
+              outputs: [
+                ReadoutMeter(name: ''),
+                ReadoutMeter(name: ''),
+              ],
+              outputChannels: 3,
+            ),
+          ),
+          view: ReadoutView.levels,
+        );
+        expect(find.text('Outputs 1–2'), findsOneWidget);
+        expect(find.text('Output 3'), findsOneWidget);
+      });
     });
 
     testWidgets('draws on the readout ground', (tester) async {

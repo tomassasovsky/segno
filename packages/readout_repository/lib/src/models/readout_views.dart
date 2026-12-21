@@ -249,6 +249,7 @@ class ReadoutLevels extends Equatable {
   const new({
     this.inputs = const [],
     this.outputs = const [],
+    this.outputChannels = 0,
     this.clipped,
     this.clippedAgo = 0,
   });
@@ -262,9 +263,11 @@ class ReadoutLevels extends Equatable {
     ]);
     final clipped = map['clipped'];
     final ago = map['clippedAgo'];
+    final channels = map['outputChannels'];
     return ReadoutLevels(
       inputs: meters(map['inputs']),
       outputs: meters(map['outputs']),
+      outputChannels: channels is int ? channels : 0,
       clipped: clipped is String ? clipped : null,
       clippedAgo: ago is int ? ago : 0,
     );
@@ -275,6 +278,10 @@ class ReadoutLevels extends Equatable {
 
   /// Each output.
   final List<ReadoutMeter> outputs;
+
+  /// How many output channels the interface has, so an odd last one is
+  /// named as a single output rather than a pair.
+  final int outputChannels;
 
   /// The meter that clipped last, while its clip is still marked: `in:<n>`
   /// or `out:<n>`, the index in [inputs] or [outputs].
@@ -287,12 +294,19 @@ class ReadoutLevels extends Equatable {
   Map<String, Object?> toMap() => {
     'inputs': [for (final meter in inputs) meter.toMap()],
     'outputs': [for (final meter in outputs) meter.toMap()],
+    'outputChannels': outputChannels,
     'clipped': clipped,
     'clippedAgo': clippedAgo,
   };
 
   @override
-  List<Object?> get props => [inputs, outputs, clipped, clippedAgo];
+  List<Object?> get props => [
+    inputs,
+    outputs,
+    outputChannels,
+    clipped,
+    clippedAgo,
+  ];
 }
 
 /// One meter on the Levels view: its name, how full it is and its peak, in

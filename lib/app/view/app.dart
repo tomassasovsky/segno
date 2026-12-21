@@ -925,10 +925,7 @@ class _AppState extends State<App> {
               readout: context.read<ReadoutRepository>(),
               // Below [MaterialApp] nothing is localized yet; the shell
               // pushes the context again once it is.
-              displayContext: _readoutDisplayContext(
-                context,
-                lookupAppLocalizations(PlatformDispatcher.instance.locale),
-              ),
+              displayContext: _readoutDisplayContext(context, _platformL10n()),
             ),
           ),
           BlocProvider(
@@ -997,7 +994,7 @@ class _AppViewState extends State<_AppView> {
     if (localizedContext != null) {
       return localizedContext.l10n;
     }
-    return lookupAppLocalizations(PlatformDispatcher.instance.locale);
+    return _platformL10n();
   }
 
   /// The tuner's readings while the foot mode is Tuner, which the readout
@@ -1765,3 +1762,13 @@ WaveformDisplayContext _readoutDisplayContext(
     outputNames: context.read<OutputsCubit>().state.names,
   );
 }
+
+/// The strings for the platform's locales, resolved the way [MaterialApp]
+/// resolves them, so a locale the app has no strings for falls back rather
+/// than throwing.
+AppLocalizations _platformL10n() => lookupAppLocalizations(
+  basicLocaleListResolution(
+    PlatformDispatcher.instance.locales,
+    AppLocalizations.supportedLocales,
+  ),
+);

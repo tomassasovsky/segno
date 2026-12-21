@@ -233,7 +233,9 @@ void main() {
       test('shows its pedals for 2 s, then the start view', () {
         fakeAsync((async) {
           final cubit = ReadoutScreenCubit(repository: repository);
-          readouts.add(const PerformanceReadout(mode: 'fade', pedals: pedals));
+          readouts
+            ..add(const PerformanceReadout(pedals: pedals))
+            ..add(const PerformanceReadout(mode: 'fade', pedals: pedals));
           expect(cubit.state.footModeChanged, isTrue);
           expect(cubit.state.takeover, ReadoutTakeover.footMode);
           // A finger cannot turn the views under it.
@@ -251,10 +253,25 @@ void main() {
         fakeAsync((async) {
           final cubit = ReadoutScreenCubit(repository: repository);
           readouts
+            ..add(const PerformanceReadout(pedals: pedals))
             ..add(const PerformanceReadout(mode: 'fade', pedals: pedals))
             ..add(const PerformanceReadout(pedals: pedals));
           expect(cubit.state.footModeChanged, isFalse);
           async.elapse(const Duration(seconds: 3));
+          expect(cubit.state.footModeChanged, isFalse);
+          unawaited(cubit.close());
+        });
+      });
+
+      test('the first readout after a blank one is not a change', () {
+        fakeAsync((async) {
+          final cubit = ReadoutScreenCubit(repository: repository);
+          readouts.add(const PerformanceReadout(mode: 'fade', pedals: pedals));
+          expect(cubit.state.footModeChanged, isFalse);
+          // A hide blanks the readout; the next show is not a change either.
+          readouts
+            ..add(const PerformanceReadout())
+            ..add(const PerformanceReadout(mode: 'fx', pedals: pedals));
           expect(cubit.state.footModeChanged, isFalse);
           unawaited(cubit.close());
         });

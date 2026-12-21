@@ -103,10 +103,15 @@ class ReadoutScreenCubit extends Cubit<ReadoutScreenState> {
   /// Follows a new readout. The view goes back to the one it starts on when
   /// the views change, when the foot mode changes, when a take-over ends,
   /// and when the one on is no longer shown. A foot mode change shows its
-  /// pedals for [kReadoutFootModeTakeover].
+  /// pedals for [kReadoutFootModeTakeover]; the first readout after a blank
+  /// one is not a change.
   void _onReadout(PerformanceReadout readout) {
     final before = state;
-    final modeChanged = readout.mode != before.readout.mode;
+    // The blank readout the screen starts from, and goes back to on a hide,
+    // has no foot mode of its own: the first real one is not a change.
+    final modeChanged =
+        before.readout != const PerformanceReadout() &&
+        readout.mode != before.readout.mode;
     var footModeChanged = before.footModeChanged;
     if (modeChanged) {
       _footModeShown?.cancel();

@@ -92,6 +92,7 @@ void main() {
           ReadoutMeter(name: 'Vocal mic', fill: 96, peak: 99, clip: true),
         ],
         outputs: [ReadoutMeter(name: '', fill: 70, peak: 78)],
+        outputChannels: 2,
         clipped: 'in:0',
         clippedAgo: 2,
       );
