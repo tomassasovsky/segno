@@ -39,7 +39,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
 | SEG-225 | Import an audio file into an empty loop track (`docs/plan/2026-12-20-feat-audio-import-into-track-plan.md`): plan written, waiting for the owner's approval of its decisions (formats, Undo and Clear, the empty-rig loop, bars, Adapt range) | plan-review | needs-plan-approval | `docs/audio-import-into-track-plan` |
-| SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, in review; Parts 2-5 (jacks on the map, the External pedals page goes, FX mode controls) to follow | in-review | needs-merge | `feat/one-pedals-screen-p1` |
+| SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, merged; Part 2, the CTRL jacks on the map and the External pedals page removed, in review; Parts 3-5 to follow | in-review | needs-merge | `feat/one-pedals-screen-p2` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
 | SEG-62 | A finished export to a FAT stick is on the device: copies and the export end with a volume sync | in-review | needs-hardware | `claude/usb-export-durable-1797` |
@@ -54,7 +54,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-58, SEG-47 | Recording to USB and long recordings: Parts 1-5 and 11 on master; durability and bounded recovery (Part 8's finalize and recovery, fixes #1078) in build | build | needs-merge | `claude/recording-durability-1198-p*` |
 | SEG-60 | Backing player | plan | needs-merge | `claude/backing-1200-*` |
 | SEG-64 | Shared render recipe, Bounce, Save selected | plan | needs-merge | `claude/render-1202-*` |
-| SEG-66 | MIDI clock | plan | needs-merge | `claude/midi-clock-1228-*` |
+| SEG-66 | MIDI clock (`docs/plan/2026-10-06-feat-midi-clock-plan.md`): Parts 1 and 2 (the input sink, the follower) on master; Part 3a, phase lock by slips and whole-bar takes, in review; Parts 3b to 9c to follow | in-review | needs-merge | `feat/midi-clock-phase-lock-p3a` |
 | SEG-74 | Device and appliance pages (Parts 6, 7, 9, 11, 12 shipped; plan approved 2026-10-26 and refreshed; Q5 answered: refuse an Apply over the effects budget; P1, P2, P3a, P3b, P4 and P5 merged; P8 update from USB in review; all parts built; on-device checks listed on the issue) | build | needs-merge | `claude/device-pages-*1270*` |
 | SEG-30, SEG-43 | Screen audits: every fix is on master; the Penpot writeback listed under each PR's Design writeback is owed (no Penpot tab with the MCP plugin on 2026-11-19) | build | agent-merges | none |
 | SEG-24 | Drive pedals' aliasing at 48 kHz: four kinds oversampled (#1552); the owner's blind pairs decide whether the built-in Drive is oversampled too | build | needs-plan-approval | `claude/drive-alias-1540` |
@@ -63,8 +63,28 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-124 | The Mod's chorus, phaser, flanger and tremolo match the Looper X (`engine_fx_lx_mod.c`); against the rig's captures each mode's mean residual is -97 to -116 dB | build | needs-merge | `feat/fx-mod-looperx-match` |
 | SEG-48 | Effects budget from the app's measured headroom: 10-minute untraced in-app ladder at 48 kHz / 32 (build 279); track job 200 → 300 ns, chains on the callback charged 2.5× (`kFxSerialFactor`); 4 inputs + 7 tracks or + 1 output rack fit | in-review | agent-merges | `claude/fx-headroom-1724-p3` |
 | SEG-22 | Effects on more than one core: plan merged (#1517); part 1 merged (#1521); effects that do not fit switch off at record and when the rig comes up (owner's R1, R2) in review; part 2 (track and lane chains) is #1729 | build | needs-plan-approval | `claude/fx-multicore-1515-p1b` |
+| SEG-126 | Our own footswitch folded from 1.5 mm steel in the WTB-006 envelope (segno-hardware#24) | in-review | needs-hardware | `feat/folded-footswitch` (segno-hardware) |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
 | SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). The main settings of Tension, Collision, Analog, Operator and Meld (#2097). A More settings button shows the rest of a tab, in Tension (#2100), Collision and Analog (#2105). Operator's drawn waves, Meld's modulation, and every other setting of both (#2110). `feat/wavetable-device`: Wavetable presets play with the wavetables a drive brings, with an editor and the modulation panel Meld now shares; next, Simpler, Sampler, Impulse, racks and the effects | build | needs-merge | none |
+
+---
+
+## December 2026 Test an effect before adding it (SEG-217)
+
+- The effect library has a **Test** button beside each factory preset, single
+  effect and saved sound, when it adds to a live input or to a track, part or
+  All tracks that holds audio, and when it adds inside a rack on one of those.
+  Outputs and empty tracks have none.
+- A test plays where Add would put the effect and the library stays open.
+  Testing another takes its place. Stop, Back, Stage and leaving Effects put
+  the chain back. Choosing the tested row keeps the effect that is playing,
+  with no new write to the engine.
+- A test is a real chain edit marked by its slot ids (`FxTrial`, held by
+  `FxChainPersistence`). `project`, which settings and session saves go
+  through, leaves it out, so a save or a power cut during a test keeps the
+  chain from before it. A take recorded during a test keeps what was heard.
+- The status line says why a test is silent: effects off, Hear live off or on
+  Auto, muted in the Mixer, or the track stopped.
 
 ---
 
@@ -93,6 +113,8 @@ guessed it from lengths.
   empty rig that Redo brings the loop back at the tempo in force, as Undo of a
   clear does.
 
+---
+
 ## December 2026 A Bounce that waits for an effect tail keeps what it needs (SEG-213)
 
 A Bounce over a track whose effects still sound waits up to 8 s before it goes
@@ -107,6 +129,8 @@ released its state too early. No app screen calls Bounce yet.
   Bounce's result. It now reads as not ready until the Bounce goes in.
 - **Lane count.** The track's lane count is refused while the Bounce waits, as
   it already was while a lane change was on its way.
+
+---
 
 ## December 2026 Bounce and file renders follow a tempo change (SEG-212)
 
@@ -127,6 +151,8 @@ calls Bounce or Save selected yet.
 - **A Bounce that re-clocks a lone take** makes its length the recorded one. It
   kept the old take's, so after a tempo change and back the result played at
   the wrong speed. Its Undo restores the loop and the recorded tempo.
+
+---
 
 ## December 2026 Loops from two tempos switch between Multi, Sync and Band (SEG-209)
 
@@ -3038,7 +3064,7 @@ a take's chains, where it used to hold each effect as it stood at arm.
   slots (`LooperRepository.setRackEnabled`), so the callback, wet cache,
   fingerprints and performance log see it without knowing racks, and nothing
   native changed.
-- Offered in External pedals Controls, MIDI controls and FX pedal
+- Offered in a CTRL jack's Controls, MIDI controls and FX pedal
   assignments, each rack after its chain and before its own effects. A chain
   that is one rack end to end (`fxSoleRack`) offers that rack in place of
   its "Every effect" row, so the pedal switches what the rack's card

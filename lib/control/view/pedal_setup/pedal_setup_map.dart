@@ -4,6 +4,7 @@ import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/control/binding/pedal_button_legend.dart';
 import 'package:segno/control/view/console_pedal_layout.dart';
 import 'package:segno/control/view/pedal_setup/pedal_hardware_face.dart';
+import 'package:segno/control/view/pedal_setup/pedal_jack_tile.dart';
 import 'package:segno/theme/theme.dart';
 
 /// The plate, to scale, with the switch being edited marked on it.
@@ -26,6 +27,7 @@ class PedalSetupMap extends StatelessWidget {
     this.preview,
     this.physicalLabels = false,
     this.compact = false,
+    this.jacks = const [],
     super.key,
   });
 
@@ -59,6 +61,10 @@ class PedalSetupMap extends StatelessWidget {
   /// the control tiles under it (SEG-197). LED colors keeps the full size.
   final bool compact;
 
+  /// The CTRL jacks' tiles, left to right. The [compact] map puts them on the
+  /// rear row, right of its pedals.
+  final List<PedalJackTile> jacks;
+
   /// The pen's map with its raised row included in the hit-test bounds.
   static const Size penSize = Size(1720, 566);
 
@@ -86,6 +92,11 @@ class PedalSetupMap extends StatelessWidget {
   static const double _compactRearTop = 22;
   static const double _compactFrontTop = 228;
 
+  /// Where the first jack tile starts on the [compact] map, and how far apart
+  /// two of them start.
+  static const double _jacksLeft = 665;
+  static const double _jackPitch = 314;
+
   /// The map's size as drawn.
   Size get size => compact ? compactSize : penSize;
 
@@ -102,6 +113,12 @@ class PedalSetupMap extends StatelessWidget {
           _MapCap(map: this, button: button, rear: true),
         for (final button in ConsolePedalLayout.frontRow)
           _MapCap(map: this, button: button, rear: false),
+        for (final (index, jack) in jacks.indexed)
+          Positioned(
+            left: _jacksLeft + index * _jackPitch,
+            top: _compactRearTop,
+            child: jack,
+          ),
       ],
     ),
   );

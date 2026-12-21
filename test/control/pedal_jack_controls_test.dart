@@ -16,9 +16,8 @@ import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/control/control.dart';
-import 'package:segno/control/view/pedal_setup/control_row_list.dart';
-import 'package:segno/control/view/pedal_setup/external_controls_editor.dart';
-import 'package:segno/control/view/pedal_setup/external_pedal_page.dart';
+import 'package:segno/control/view/pedal_setup/external_control_target_list.dart';
+import 'package:segno/control/view/pedal_setup/pedal_setup_page.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/application/record_settings.dart';
@@ -31,6 +30,7 @@ import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/click_mode.dart';
 import 'package:segno/looper/model/fx_art.dart';
+import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/model/one_shot.dart';
 import 'package:segno/looper/model/overdub_decay.dart';
 import 'package:segno/looper/model/record_start.dart';
@@ -53,8 +53,7 @@ import '../helpers/test_mix_settings.dart';
 
 class _MockLooperRepository extends Mock implements LooperRepository;
 
-/// A button's Controls panel: the effects and parameters it drives beside its
-/// actions.
+/// The effects and parameters a jack's switch drives, under its actions.
 void main() {
   late _MockLooperRepository looper;
   late StreamController<LooperState> looperStates;
@@ -304,52 +303,83 @@ void main() {
     }
 
     await tester.pumpWidget(
-      MaterialApp(
-        localizationsDelegates: appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        theme: ThemeData(
-          extensions: [
-            SurfaceTheme.dark,
-            routingGraphThemeFromSurface(SurfaceTheme.dark),
-            SpacingTheme.standard,
-            NoticeTheme.standard,
-          ],
-        ),
-        home: MultiRepositoryProvider(
+      MultiRepositoryProvider(
+        providers: [
+          RepositoryProvider<LooperRepository>.value(value: looper),
+          RepositoryProvider<FadeSettings>.value(value: fade),
+          RepositoryProvider<PedalRepository>.value(value: pedal),
+        ],
+        child: MultiBlocProvider(
           providers: [
-            RepositoryProvider<LooperRepository>.value(value: looper),
-            RepositoryProvider<FadeSettings>.value(value: fade),
-            RepositoryProvider<PedalRepository>.value(value: pedal),
+            BlocProvider.value(value: control),
+            BlocProvider.value(value: tracks),
+            BlocProvider.value(value: pedalCubit),
+            BlocProvider<FadeDurationsCubit>(
+              create: (_) => FadeDurationsCubit(settings: fade),
+            ),
+            BlocProvider<TempoCubit>(
+              create: (_) => TempoCubit(settings: tempo),
+            ),
+            BlocProvider<PlaybackOptionsCubit>(
+              create: (_) => PlaybackOptionsCubit(settings: playback),
+            ),
+            BlocProvider<RecordOptionsCubit>(
+              create: (_) => RecordOptionsCubit(settings: record),
+            ),
+            BlocProvider<RecordTimingCubit>.value(value: timing),
           ],
-          child: MultiBlocProvider(
-            providers: [
-              BlocProvider.value(value: control),
-              BlocProvider.value(value: tracks),
-              BlocProvider.value(value: pedalCubit),
-              BlocProvider<FadeDurationsCubit>(
-                create: (_) => FadeDurationsCubit(settings: fade),
-              ),
-              BlocProvider<TempoCubit>(
-                create: (_) => TempoCubit(settings: tempo),
-              ),
-              BlocProvider<PlaybackOptionsCubit>(
-                create: (_) => PlaybackOptionsCubit(settings: playback),
-              ),
-              BlocProvider<RecordOptionsCubit>(
-                create: (_) => RecordOptionsCubit(settings: record),
-              ),
-              BlocProvider<RecordTimingCubit>.value(value: timing),
-            ],
-            child: const ExternalPedalPage(),
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: ThemeData(
+              extensions: [
+                SurfaceTheme.dark,
+                routingGraphThemeFromSurface(SurfaceTheme.dark),
+                SpacingTheme.standard,
+                NoticeTheme.standard,
+              ],
+            ),
+            home: const PedalSetupPage(),
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('pedal_setup_jack_ctrl1')));
+    await tester.pumpAndSettle();
   }
 
   Future<void> tap(WidgetTester tester, String key) async {
     await tester.tap(find.byKey(Key(key)), warnIfMissed: false);
+    await tester.pumpAndSettle();
+  }
+
+  /// Closes the open control, if there is one: the dialog covers the page.
+  Future<void> closeControl(WidgetTester tester) async {
+    if (find.byKey(const Key('pedal_control_dialog')).evaluate().isEmpty) {
+      return;
+    }
+    await tester.tap(find.byKey(const Key('pedal_control_done')));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> save(WidgetTester tester) async {
+    await closeControl(tester);
+    await tester.tap(find.byKey(const Key('pedal_setup_save')));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> cancel(WidgetTester tester) async {
+    await closeControl(tester);
+    await tester.tap(find.byKey(const Key('pedal_setup_cancel')));
+    await tester.pumpAndSettle();
+  }
+
+  /// Opens the control on [target].
+  Future<void> openControl(WidgetTester tester, Object target) async {
+    await tester.tap(
+      find.byKey(Key('external_control_${externalControlKey(target)}')),
+    );
     await tester.pumpAndSettle();
   }
 
@@ -372,31 +402,16 @@ void main() {
       .controls;
 
   Future<void> openPicker(WidgetTester tester) async {
-    await tap(tester, 'external_panel_controls');
     await tap(tester, 'external_add_control');
     await tap(tester, 'expression_kind_recordedTrack');
     await tap(tester, 'expression_destination_track:0');
   }
 
-  testWidgets('the tab switches between actions and controls', (tester) async {
-    await pump(tester);
-    expect(find.byKey(const Key('external_press')), findsOneWidget);
-    await tap(tester, 'external_panel_controls');
-    expect(find.byKey(const Key('external_press')), findsNothing);
-    expect(
-      find.byKey(const Key('external_controls_empty')),
-      findsOneWidget,
-      reason: 'a button that drives nothing says so',
-    );
-    await tap(tester, 'external_panel_actions');
-    expect(find.byKey(const Key('external_press')), findsOneWidget);
-  });
-
   testWidgets('an effect is added through its destination, On', (tester) async {
     await pump(tester);
     await openPicker(tester);
     await tap(tester, 'external_pick_${externalControlKey(drive)}');
-    await tap(tester, 'external_save');
+    await save(tester);
     expect(saved().activations.single, const ExternalActivation(target: drive));
   });
 
@@ -410,28 +425,26 @@ void main() {
     rigReplaced.add(null);
     await tester.pump();
     await tap(tester, 'external_pick_${externalControlKey(drive)}');
-    expect(find.byKey(const Key('external_condition_on')), findsNothing);
-    expect(saved().activations, isEmpty);
+    // Refused, so the picker is still open and the switch drives nothing.
+    await tap(tester, 'loop_settings_back');
+    await tap(tester, 'loop_settings_back');
+    expect(find.byKey(const Key('external_controls_empty')), findsOneWidget);
   });
 
-  testWidgets('keyboard opens destination, picks control, and selects row', (
+  testWidgets('keyboard opens a destination, picks a control and opens it', (
     tester,
   ) async {
     await pump(tester);
-    await tap(tester, 'external_panel_controls');
     await tap(tester, 'external_add_control');
     await tap(tester, 'expression_kind_recordedTrack');
     await activate(tester, 'expression_destination_track:0');
     await activate(tester, 'external_pick_${externalControlKey(drive)}');
-    expect(find.byKey(const Key('external_condition_on')), findsOneWidget);
-    final row = 'external_control_value_${externalControlKey(drive)}';
-    final rowTile = find.ancestor(
-      of: find.byKey(Key(row)),
-      matching: find.byType(ControlRowTile),
+    final tile = find.byKey(
+      Key('external_control_${externalControlKey(drive)}'),
     );
     Focus.of(
       tester.element(
-        find.descendant(of: rowTile, matching: find.byType(GestureDetector)),
+        find.descendant(of: tile, matching: find.byType(Material)),
       ),
     ).requestFocus();
     await tester.pump();
@@ -451,9 +464,9 @@ void main() {
         ),
       ),
     );
-    await tap(tester, 'external_panel_controls');
+    await openControl(tester, drive);
     await tap(tester, 'external_condition_released');
-    await tap(tester, 'external_save');
+    await save(tester);
     expect(saved().activations.single.condition, ExternalCondition.released);
   });
 
@@ -469,12 +482,13 @@ void main() {
         ),
       ),
     );
-    await tap(tester, 'external_panel_controls');
+    await openControl(tester, drive);
     await tap(tester, 'external_condition_held');
     // Refused, so there is no edit to save: Save stays inert and the stored
     // condition is still On.
-    await tap(tester, 'external_save');
+    await save(tester);
     expect(saved().activations.single.condition, ExternalCondition.on);
+    await openControl(tester, drive);
     final note = tester.widget<Text>(
       find.descendant(
         of: find.byKey(const Key('external_condition_note')),
@@ -494,7 +508,7 @@ void main() {
       tester,
       'external_pick_${externalControlKey(const TrackVolumeTarget(0))}',
     );
-    await tap(tester, 'external_save');
+    await save(tester);
     final parameter = saved().parameters.single;
     expect(parameter.active, closeTo(mixerTravelFor(0.4), 1e-9));
     expect(parameter.inactive, closeTo(mixerTravelFor(0.4), 1e-9));
@@ -506,7 +520,6 @@ void main() {
       tester,
     ) async {
       await pump(tester, clickVolume: gain);
-      await tap(tester, 'external_panel_controls');
       await tap(tester, 'external_add_control');
       await tap(tester, 'expression_kind_output');
       await tap(tester, 'expression_destination_click');
@@ -514,7 +527,7 @@ void main() {
         tester,
         'external_pick_${externalControlKey(const ClickVolumeTarget())}',
       );
-      await tap(tester, 'external_save');
+      await save(tester);
       final parameter = saved().parameters.single;
       expect(parameter.target, const ClickVolumeTarget());
       expect(parameter.active, endpoint);
@@ -533,7 +546,6 @@ void main() {
         trackOverrides: const {0: 0},
       ),
     );
-    await tap(tester, 'external_panel_controls');
     await tap(tester, 'external_add_control');
     await tap(tester, 'expression_kind_loopControls');
     await tap(tester, 'expression_destination_loop:defaults');
@@ -541,7 +553,7 @@ void main() {
       tester,
       'external_pick_${externalControlKey(const DefaultDecayTarget())}',
     );
-    await tap(tester, 'external_save');
+    await save(tester);
     final parameter = saved().parameters.single;
     expect(parameter.target, const DefaultDecayTarget());
     expect((parameter.active, parameter.inactive), (0.4, 0.4));
@@ -558,7 +570,6 @@ void main() {
         captureLocked: false,
       ),
     );
-    await tap(tester, 'external_panel_controls');
     await tap(tester, 'external_add_control');
     await tap(tester, 'expression_kind_loopControls');
     await tap(tester, 'expression_destination_loop:defaults');
@@ -566,6 +577,7 @@ void main() {
       tester,
       'external_pick_${externalControlKey(const ClickModeValueTarget())}',
     );
+    await openControl(tester, const ClickModeValueTarget());
     expect(
       find.byKey(const Key('external_value_active_recFirst')),
       findsOneWidget,
@@ -573,12 +585,13 @@ void main() {
     await tap(tester, 'external_value_active_playRec');
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
-    await tap(tester, 'external_save');
+    await save(tester);
     var parameter = saved().parameters.single;
     expect(parameter.target, const ClickModeValueTarget());
     expect((parameter.active, parameter.inactive), (1 / 3, 1 / 3));
+    await openControl(tester, const ClickModeValueTarget());
     await tap(tester, 'external_value_active_playRec');
-    await tap(tester, 'external_save');
+    await save(tester);
     parameter = saved().parameters.single;
     expect((parameter.active, parameter.inactive), (1.0, 1 / 3));
     verifyNever(() => tempo.setClickMode(any()));
@@ -595,7 +608,6 @@ void main() {
           captureLocked: false,
         ),
       );
-      await tap(tester, 'external_panel_controls');
       await tap(tester, 'external_add_control');
       await tap(tester, 'expression_kind_loopControls');
       await tap(tester, 'expression_destination_loop:defaults');
@@ -603,15 +615,17 @@ void main() {
         tester,
         'external_pick_${externalControlKey(const CountInValueTarget())}',
       );
+      await openControl(tester, const CountInValueTarget());
       await tap(tester, 'external_value_active_4');
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      await tap(tester, 'external_save');
+      await save(tester);
       var parameter = saved().parameters.single;
       expect(parameter.target, const CountInValueTarget());
       expect((parameter.active, parameter.inactive), (2 / 3, 2 / 3));
+      await openControl(tester, const CountInValueTarget());
       await tap(tester, 'external_value_active_4');
-      await tap(tester, 'external_save');
+      await save(tester);
       parameter = saved().parameters.single;
       expect((parameter.active, parameter.inactive), (1.0, 2 / 3));
       verifyNever(
@@ -648,8 +662,8 @@ void main() {
         ),
       ),
     );
-    await tap(tester, 'external_panel_controls');
     expect(saved().parameters.single.target, const CountInValueTarget());
+    await openControl(tester, const CountInValueTarget());
     expect(
       find.text('Recording start cannot change during capture.'),
       findsWidgets,
@@ -687,8 +701,8 @@ void main() {
         ),
       ),
     );
-    await tap(tester, 'external_panel_controls');
     expect(saved().parameters.single.target, const ClickModeValueTarget());
+    await openControl(tester, const ClickModeValueTarget());
     expect(find.text('Finish recording to change Hear click.'), findsWidgets);
     expect(
       tester
@@ -712,7 +726,6 @@ void main() {
           trackOverrides: const {},
         ),
       );
-      await tap(tester, 'external_panel_controls');
       await tap(tester, 'external_add_control');
       await tap(tester, 'expression_kind_loopControls');
       await tap(tester, 'expression_destination_loop:defaults');
@@ -720,16 +733,17 @@ void main() {
         tester,
         'external_pick_${externalControlKey(const DefaultOneShotTarget())}',
       );
-      await tap(tester, 'external_save');
+      await save(tester);
       final parameter = saved().parameters.single;
       expect(parameter.target, const DefaultOneShotTarget());
       expect((parameter.active, parameter.inactive), once ? (1, 1) : (0, 0));
+      await openControl(tester, const DefaultOneShotTarget());
       await tap(
         tester,
         once ? 'external_value_active_loop' : 'external_value_active_once',
       );
       expect(saved().parameters.single.active, once ? 1 : 0);
-      await tap(tester, 'external_save');
+      await save(tester);
       expect(saved().parameters.single.active, once ? 0 : 1);
       expect(saved().parameters.single.inactive, once ? 1 : 0);
       verifyNever(
@@ -765,7 +779,7 @@ void main() {
         ),
       ),
     );
-    await tap(tester, 'external_panel_controls');
+    await openControl(tester, const DefaultOneShotTarget());
     await tap(tester, 'external_value_active_once');
     expect(saved().parameters.single.active, 0);
     expect(
@@ -787,7 +801,7 @@ void main() {
       isTrue,
     );
     await tap(tester, 'external_value_active_once');
-    await tap(tester, 'external_cancel');
+    await cancel(tester);
     expect(saved().parameters.single.active, 0);
     verifyNever(
       () => looper.setOneShotSnapshot(
@@ -817,8 +831,8 @@ void main() {
         ),
       ),
     );
-    await tap(tester, 'external_panel_controls');
     expect(find.text('Unavailable'), findsOneWidget);
+    await openControl(tester, const DefaultOneShotTarget());
     await tap(tester, 'external_change_control');
     await tap(tester, 'expression_kind_recordedTrack');
     await tap(tester, 'expression_destination_track:0');
@@ -827,7 +841,7 @@ void main() {
       'external_pick_${externalControlKey(const TrackVolumeTarget(0))}',
     );
     expect(saved().parameters.single.target, const DefaultOneShotTarget());
-    await tap(tester, 'external_save');
+    await save(tester);
     final repaired = saved().parameters.single;
     expect(repaired.target, const TrackVolumeTarget(0));
     expect((repaired.active, repaired.inactive), (1, 0));
@@ -837,7 +851,6 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    await tap(tester, 'external_panel_controls');
     await tap(tester, 'external_add_control');
     await tap(tester, 'expression_kind_output');
     await tap(tester, 'expression_destination_click');
@@ -845,7 +858,7 @@ void main() {
       tester,
       'external_pick_${externalControlKey(const ClickVolumeTarget())}',
     );
-    await tap(tester, 'external_cancel');
+    await cancel(tester);
     expect(saved().parameters, isEmpty);
     verifyNever(() => looper.setClickVolume(any()));
   });
@@ -854,7 +867,6 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    await tap(tester, 'external_panel_controls');
     await tap(tester, 'external_add_control');
     await tap(tester, 'expression_kind_output');
     await tap(tester, 'expression_destination_click');
@@ -864,8 +876,10 @@ void main() {
       tester,
       'external_pick_${externalControlKey(const ClickVolumeTarget())}',
     );
-    await tap(tester, 'external_save');
-    expect(saved().parameters, isEmpty);
+    // Refused, so the picker is still open and the switch drives nothing.
+    await tap(tester, 'loop_settings_back');
+    await tap(tester, 'loop_settings_back');
+    expect(find.byKey(const Key('external_controls_empty')), findsOneWidget);
     verifyNever(() => looper.setClickVolume(any()));
   });
 
@@ -889,8 +903,8 @@ void main() {
         ),
       ),
     );
-    await tap(tester, 'external_panel_controls');
     expect(find.text('Unavailable'), findsOneWidget);
+    await openControl(tester, const ClickVolumeTarget());
     expect(find.byKey(const Key('external_change_control')), findsOneWidget);
     expect(saved().parameters.single.target, const ClickVolumeTarget());
     await tap(tester, 'external_change_control');
@@ -901,45 +915,10 @@ void main() {
       'external_pick_${externalControlKey(const TrackVolumeTarget(0))}',
     );
     expect(saved().parameters.single.target, const ClickVolumeTarget());
-    await tap(tester, 'external_save');
+    await save(tester);
     final repaired = saved().parameters.single;
     expect(repaired.target, const TrackVolumeTarget(0));
     expect((repaired.active, repaired.inactive), (0.8, 0.2));
-  });
-
-  testWidgets('a control added past the bottom of the list is in view', (
-    tester,
-  ) async {
-    await pump(
-      tester,
-      jack: ExternalJackSetup(
-        single: ExternalSwitchSetup(
-          controls: ExternalControls(
-            activations: const [
-              ExternalActivation(target: drive),
-              ExternalActivation(
-                target: FxChainTarget(FxAddress(stage: FxStage.track)),
-              ),
-              ExternalActivation(
-                target: FxSlotTarget(
-                  address: FxAddress(stage: FxStage.track),
-                  slotId: 'gone-1',
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    await openPicker(tester);
-    await tap(
-      tester,
-      'external_pick_${externalControlKey(const TrackVolumeTarget(0))}',
-    );
-    // Its two values opened below a list that shrank to make room; the row
-    // they belong to must not be left scrolled out of sight.
-    expect(find.byKey(const Key('external_value_active')), findsOne);
-    expect(find.text('Volume').hitTestable(), findsOne);
   });
 
   testWidgets('moving a value edits the mapping and writes nothing', (
@@ -961,12 +940,12 @@ void main() {
         ),
       ),
     );
-    await tap(tester, 'external_panel_controls');
+    await openControl(tester, const TrackVolumeTarget(0));
     final slider = find.byKey(const Key('external_value_active'));
     await tester.tapAt(tester.getCenter(slider));
     // A single tap lands once no second one came.
     await tester.pump(const Duration(milliseconds: 400));
-    await tap(tester, 'external_save');
+    await save(tester);
     expect(saved().parameters.single.active, closeTo(0.5, 0.02));
     verifyNever(() => looper.setVolume(any(), channel: any(named: 'channel')));
   });
@@ -990,15 +969,18 @@ void main() {
         ),
       ),
     );
-    await tap(tester, 'external_panel_controls');
-    await doubleTap(tester, find.byKey(const Key('external_value_active')));
-    await tap(tester, 'external_save');
     // Track 1's fader, which the rig reports at 40%.
-    expect(
-      saved().parameters.single.active,
-      closeTo(mixerTravelFor(0.4), 1e-9),
-    );
+    final now = closeTo(mixerTravelFor(0.4), 1e-9);
+    await openControl(tester, const TrackVolumeTarget(0));
+    await doubleTap(tester, find.byKey(const Key('external_value_active')));
+    await save(tester);
+    expect(saved().parameters.single.active, now);
     expect(saved().parameters.single.inactive, 0.2);
+
+    await openControl(tester, const TrackVolumeTarget(0));
+    await doubleTap(tester, find.byKey(const Key('external_value_inactive')));
+    await save(tester);
+    expect(saved().parameters.single.inactive, now);
     verifyNever(() => looper.setVolume(any(), channel: any(named: 'channel')));
   });
 
@@ -1021,7 +1003,7 @@ void main() {
         ),
       ),
     );
-    await tap(tester, 'external_panel_controls');
+    await openControl(tester, const TrackVolumeTarget(0));
     final slider = find.byKey(const Key('external_value_active'));
     Focus.of(
       tester.element(
@@ -1038,8 +1020,29 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
     expect(tester.widget<LoopSlider>(slider).value, closeTo(0.4, 1e-9));
-    await tap(tester, 'external_save');
+    await save(tester);
     expect(saved().parameters.single.active, closeTo(0.4, 1e-9));
+  });
+
+  testWidgets('a pan reads as a placement', (tester) async {
+    const target = TrackPanTarget(0);
+    await pump(
+      tester,
+      jack: ExternalJackSetup(
+        single: ExternalSwitchSetup(
+          controls: ExternalControls(
+            parameters: [
+              ExternalParameter(target: target, active: 0.5, inactive: 0),
+            ],
+          ),
+        ),
+      ),
+    );
+    await openControl(tester, target);
+    String label(String key) =>
+        tester.widget<AppText>(find.byKey(Key(key))).data!;
+    expect(label('external_value_active_label'), 'Center');
+    expect(label('external_value_inactive_label'), '100% left');
   });
 
   testWidgets('removing a control drops it', (tester) async {
@@ -1053,9 +1056,9 @@ void main() {
         ),
       ),
     );
-    await tap(tester, 'external_panel_controls');
+    await openControl(tester, drive);
     await tap(tester, 'external_remove_control');
-    await tap(tester, 'external_save');
+    await save(tester);
     expect(saved().isEmpty, isTrue);
   });
 
@@ -1079,7 +1082,6 @@ void main() {
         ),
       ),
     );
-    await tap(tester, 'external_panel_controls');
     final art = find.byKey(const Key('control_row_art'));
     expect(art, findsOne, reason: 'the effect has a picture; the fader not');
     expect(
@@ -1112,7 +1114,6 @@ void main() {
         ),
       ),
     );
-    await tap(tester, 'external_panel_controls');
     expect(find.text('Unavailable'), findsOneWidget);
   });
 
@@ -1137,13 +1138,19 @@ void main() {
         ),
       ),
     );
-    await tap(tester, 'external_panel_controls');
+    await openControl(
+      tester,
+      const FxSlotTarget(
+        address: FxAddress(stage: FxStage.track),
+        slotId: 'vanished',
+      ),
+    );
     expect(find.byKey(const Key('external_change_control')), findsOneWidget);
     await tap(tester, 'external_change_control');
     await tap(tester, 'expression_kind_recordedTrack');
     await tap(tester, 'expression_destination_track:0');
     await tap(tester, 'external_pick_${externalControlKey(drive)}');
-    await tap(tester, 'external_save');
+    await save(tester);
     expect(saved().activations.single.target, drive);
     expect(saved().activations.single.condition, ExternalCondition.off);
   });
@@ -1168,7 +1175,7 @@ void main() {
         ),
       ),
     );
-    await tap(tester, 'external_panel_controls');
+    await openControl(tester, const TrackVolumeTarget(9));
     await tap(tester, 'external_change_control');
     await tap(tester, 'expression_kind_recordedTrack');
     await tap(tester, 'expression_destination_track:0');
@@ -1176,32 +1183,12 @@ void main() {
       tester,
       'external_pick_${externalControlKey(const TrackVolumeTarget(0))}',
     );
-    await tap(tester, 'external_save');
+    await save(tester);
     final repaired = saved().parameters.single;
     expect(repaired.target, const TrackVolumeTarget(0));
     expect(repaired.active, 0.8);
     expect(repaired.inactive, 0.2);
     expect(repaired.condition, ExternalValueCondition.heldReleased);
-  });
-
-  testWidgets('opening the other jack closes the picker', (tester) async {
-    await pump(tester);
-    await openPicker(tester);
-    expect(find.byKey(const Key('external_pick_title')), findsOne);
-    await tap(tester, 'external_jack_ctrl2');
-    expect(
-      find.byKey(const Key('external_pick_title')),
-      findsNothing,
-      reason: 'a control chosen for a button on CTRL 1 is not for CTRL 2',
-    );
-  });
-
-  testWidgets('Cancel in the picker adds nothing', (tester) async {
-    await pump(tester);
-    await openPicker(tester);
-    await tap(tester, 'external_pick_cancel');
-    expect(find.byKey(const Key('external_controls_empty')), findsOneWidget);
-    expect(find.byKey(const Key('external_cancel')), findsOneWidget);
   });
 
   testWidgets('Back steps out of the picker before leaving', (tester) async {
@@ -1213,6 +1200,191 @@ void main() {
     // ...then out of the picker, still on the page and its draft.
     await tap(tester, 'loop_settings_back');
     expect(find.byKey(const Key('external_add_control')), findsOne);
-    expect(find.byKey(const Key('external_pedal_page')), findsOne);
+    expect(find.byKey(const Key('external_controls_empty')), findsOne);
+    expect(find.byKey(const Key('pedal_setup_page')), findsOne);
+  });
+
+  group('the nine places', () {
+    /// A switch that sets [count] track faders.
+    ExternalJackSetup faders(int count) => ExternalJackSetup(
+      single: ExternalSwitchSetup(
+        controls: ExternalControls(
+          parameters: [
+            for (var track = 0; track < count; track++)
+              ExternalParameter(
+                target: TrackVolumeTarget(track),
+                active: 1,
+                inactive: 0,
+              ),
+          ],
+        ),
+      ),
+    );
+
+    Finder fader(int track) {
+      final id = externalControlKey(TrackVolumeTarget(track));
+      return find.byKey(Key('external_control_$id'));
+    }
+
+    /// The tracks whose faders show, in order.
+    List<int> shown(WidgetTester tester) => [
+      for (var track = 0; track < 20; track++)
+        if (fader(track).evaluate().isNotEmpty) track,
+    ];
+
+    final more = find.byKey(const Key('pedal_controls_more'));
+
+    testWidgets('nine controls fill them, with nothing more to show', (
+      tester,
+    ) async {
+      await pump(tester, jack: faders(9));
+      expect(shown(tester), [for (var i = 0; i < 9; i++) i]);
+      expect(more, findsNothing);
+      expect(find.text('Controls · 9', findRichText: true), findsOneWidget);
+    });
+
+    testWidgets('a tenth gives the ninth place to the rest', (tester) async {
+      await pump(tester, jack: faders(10));
+      expect(shown(tester), [for (var i = 0; i < 8; i++) i]);
+      expect(
+        find.descendant(of: more, matching: find.text('2 more')),
+        findsOneWidget,
+      );
+      await tap(tester, 'pedal_controls_more');
+      expect(shown(tester), [8, 9]);
+      expect(
+        find.descendant(of: more, matching: find.text('Back to the first 8')),
+        findsOneWidget,
+      );
+      await tap(tester, 'pedal_controls_more');
+      expect(shown(tester), [for (var i = 0; i < 8; i++) i]);
+    });
+
+    testWidgets('seventeen take three pages', (tester) async {
+      await pump(tester, jack: faders(17));
+      expect(
+        find.descendant(of: more, matching: find.text('9 more')),
+        findsOneWidget,
+      );
+      await tap(tester, 'pedal_controls_more');
+      expect(shown(tester), [for (var i = 8; i < 16; i++) i]);
+      expect(
+        find.descendant(of: more, matching: find.text('1 more')),
+        findsOneWidget,
+      );
+      await tap(tester, 'pedal_controls_more');
+      expect(shown(tester), [16]);
+      await tap(tester, 'pedal_controls_more');
+      expect(shown(tester).first, 0);
+    });
+
+    testWidgets('removing the last one of a page shows the page before', (
+      tester,
+    ) async {
+      await pump(tester, jack: faders(17));
+      await tap(tester, 'pedal_controls_more');
+      await tap(tester, 'pedal_controls_more');
+      await openControl(tester, const TrackVolumeTarget(16));
+      await tap(tester, 'external_remove_control');
+      expect(shown(tester), [for (var i = 8; i < 16; i++) i]);
+    });
+
+    testWidgets('a control just added is among those showing', (tester) async {
+      await pump(
+        tester,
+        jack: ExternalJackSetup(
+          single: ExternalSwitchSetup(
+            controls: ExternalControls(
+              parameters: [
+                for (var track = 1; track < 10; track++)
+                  ExternalParameter(
+                    target: TrackVolumeTarget(track),
+                    active: 1,
+                    inactive: 0,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await openPicker(tester);
+      await tap(
+        tester,
+        'external_pick_${externalControlKey(const TrackVolumeTarget(0))}',
+      );
+      // The tenth: it is on the second page, which is the one showing.
+      expect(shown(tester), [0, 9]);
+    });
+  });
+
+  testWidgets('one Save stores a pedal change and a jack change', (
+    tester,
+  ) async {
+    await pump(tester);
+    await openPicker(tester);
+    await tap(tester, 'external_pick_${externalControlKey(drive)}');
+    await tap(tester, 'pedal_setup_cap_mode');
+    await tap(tester, 'pedal_setup_press');
+    await tap(tester, 'pedal_choice_mode_fx');
+    expect(saved().isEmpty, isTrue);
+
+    await save(tester);
+    expect(control.state.pedalSetup.modePress, InteractionMode.fx);
+    expect(saved().activations.single.target, drive);
+    expect(
+      PedalSetup.decode((await settings.loadPedalSetup())!),
+      control.state.pedalSetup,
+    );
+  });
+
+  testWidgets('one Cancel drops both', (tester) async {
+    await pump(tester);
+    await openPicker(tester);
+    await tap(tester, 'external_pick_${externalControlKey(drive)}');
+    await tap(tester, 'pedal_setup_cap_mode');
+    await tap(tester, 'pedal_setup_press');
+    await tap(tester, 'pedal_choice_mode_fx');
+
+    await cancel(tester);
+    expect(control.state.pedalSetup.modePress, InteractionMode.mute);
+    await tap(tester, 'pedal_setup_jack_ctrl1');
+    expect(find.byKey(const Key('external_controls_empty')), findsOneWidget);
+  });
+
+  testWidgets('a Save over the processing limit says so, keeps the draft', (
+    tester,
+  ) async {
+    await pump(tester);
+    await openPicker(tester);
+    await tap(tester, 'external_pick_${externalControlKey(drive)}');
+    when(() => looper.fxReachFits(any())).thenReturn(false);
+    await save(tester);
+    expect(find.byKey(const Key('pedal_setup_over_budget')), findsOneWidget);
+    expect(saved().isEmpty, isTrue);
+    expect(
+      find.byKey(Key('external_control_${externalControlKey(drive)}')),
+      findsOneWidget,
+    );
+
+    // With room again, the same draft saves.
+    when(() => looper.fxReachFits(any())).thenReturn(true);
+    await save(tester);
+    expect(find.byKey(const Key('pedal_setup_over_budget')), findsNothing);
+    expect(saved().activations.single.target, drive);
+  });
+
+  testWidgets('taking the control off clears the processing limit message', (
+    tester,
+  ) async {
+    await pump(tester);
+    await openPicker(tester);
+    await tap(tester, 'external_pick_${externalControlKey(drive)}');
+    when(() => looper.fxReachFits(any())).thenReturn(false);
+    await save(tester);
+    expect(find.byKey(const Key('pedal_setup_over_budget')), findsOneWidget);
+
+    await tap(tester, 'external_control_${externalControlKey(drive)}');
+    await tap(tester, 'external_remove_control');
+    expect(find.byKey(const Key('pedal_setup_over_budget')), findsNothing);
   });
 }

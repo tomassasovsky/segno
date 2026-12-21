@@ -8,9 +8,8 @@ import 'package:segno/theme/theme.dart';
 /// One row naming a control: where it lives, over what it is, with what it
 /// is doing on the right.
 ///
-/// The one row the External pedals screen lists every kind of control with —
-/// an expression pedal's sweeps, a button's effects and parameters, and the
-/// choices offered when adding either — so the three read as one list.
+/// The row a destination's effects and parameters are offered with when one is
+/// added to a pedal or a MIDI control.
 class ControlRowTile extends StatelessWidget {
   /// Creates a [ControlRowTile].
   const new({
@@ -18,11 +17,7 @@ class ControlRowTile extends StatelessWidget {
     required this.name,
     required this.onTap,
     this.value,
-    this.valueKey,
     this.art,
-    this.artSize = const Size(68, 68),
-    this.selected = false,
-    this.available = true,
     this.taken = false,
     this.enabled = true,
     super.key,
@@ -37,23 +32,12 @@ class ControlRowTile extends StatelessWidget {
   /// What it is doing, on the right — or nothing.
   final String? value;
 
-  /// The key of the value text, for a test to read it by.
-  final Key? valueKey;
-
   /// The pedal or rack picture, or `null` for a row the pen draws without
   /// one.
   final FxArt? art;
 
-  /// The box the picture is fitted into — 68 square in a button's list, 52 by
-  /// 68 in the expression pedal's.
-  final Size artSize;
-
-  /// Whether this row's rule is open.
-  final bool selected;
-
-  /// Whether the rig still has the control. An unavailable row keeps its
-  /// place and dims its value until the performer repairs its target.
-  final bool available;
+  /// The box the picture is fitted into.
+  static const Size _artSize = Size(68, 68);
 
   /// Whether this is an offered choice the list already carries: shown with a
   /// check and refused, not hidden, so a control does not vanish from a rig
@@ -75,7 +59,6 @@ class ControlRowTile extends StatelessWidget {
     final shown = value;
     return Semantics(
       button: true,
-      selected: selected,
       enabled: !taken && enabled,
       label: '$destination $name${shown == null ? '' : ', $shown'}',
       child: LoopFocusable(
@@ -89,11 +72,9 @@ class ControlRowTile extends StatelessWidget {
             opacity: taken || !enabled ? surface.disabledOpacity : 1,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: selected ? surface.accentSurface : surface.card,
+                color: surface.card,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: selected ? surface.accent : surface.borderSubtle,
-                ),
+                border: Border.all(color: surface.borderSubtle),
               ),
               child: SizedBox(
                 height: height,
@@ -104,7 +85,7 @@ class ControlRowTile extends StatelessWidget {
                       children: [
                         if (art case final art?) ...[
                           SizedBox.fromSize(
-                            size: artSize,
+                            size: _artSize,
                             // Silent: the row's text names the effect.
                             child: FxArtView(
                               key: const Key('control_row_art'),
@@ -155,13 +136,10 @@ class ControlRowTile extends StatelessWidget {
                             ),
                             child: AppText(
                               shown,
-                              key: valueKey,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: available
-                                    ? surface.textPrimary
-                                    : surface.textTertiary,
+                                color: surface.textPrimary,
                                 fontSize: 27,
                                 height: 1.15,
                               ),
@@ -187,35 +165,17 @@ class ControlRowTile extends StatelessWidget {
   }
 }
 
-/// A scrolling list of [ControlRowTile]s at the pen's spacing, with the
-/// overflow arrow, keeping the [selectedIndex] row in view.
-///
-/// Keeping it in view is not decoration: the list shrinks when a parameter's
-/// two values open below it, and a selected row left scrolled out of sight
-/// would have its values edited with nothing on screen saying whose they are.
+/// A scrolling list of [ControlRowTile]s at the pen's spacing, with a
+/// scrollbar that always shows.
 class ControlRowList extends StatefulWidget {
   /// Creates a [ControlRowList].
-  const new({
-    required this.itemCount,
-    required this.itemBuilder,
-    this.selectedIndex,
-    super.key,
-  });
+  const new({required this.itemCount, required this.itemBuilder, super.key});
 
   /// How many rows.
   final int itemCount;
 
   /// Builds one row.
   final IndexedWidgetBuilder itemBuilder;
-
-  /// The row to keep in view, or `null`.
-  final int? selectedIndex;
-
-  /// The pen's spacing.
-  static const double gap = 12;
-
-  /// The inset around the rows.
-  static const double padding = 4;
 
   @override
   State<ControlRowList> createState() => _ControlRowListState();
@@ -225,51 +185,9 @@ class _ControlRowListState extends State<ControlRowList> {
   final ScrollController _controller = ScrollController();
 
   @override
-  void initState() {
-    super.initState();
-    _revealSelected();
-  }
-
-  @override
-  void didUpdateWidget(ControlRowList oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // Only when WHICH row is selected, or how many there are, changed. A list
-    // that re-revealed on every rebuild would snap back under a performer
-    // scrolling it — and the expression pedal's list rebuilds each time the
-    // pedal reports a position.
-    if (oldWidget.selectedIndex == widget.selectedIndex &&
-        oldWidget.itemCount == widget.itemCount) {
-      return;
-    }
-    _revealSelected();
-  }
-
-  @override
   void dispose() {
     _controller.dispose();
     super.dispose();
-  }
-
-  /// Scrolls just far enough to show the selected row, after layout — the
-  /// viewport's height is not known before it.
-  void _revealSelected() {
-    final index = widget.selectedIndex;
-    if (index == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_controller.hasClients) return;
-      final position = _controller.position;
-      final top = index * (ControlRowTile.height + ControlRowList.gap);
-      final bottom = top + ControlRowTile.height + ControlRowList.padding * 2;
-      final viewport = position.viewportDimension;
-      final offset = position.pixels;
-      final next = top < offset
-          ? top
-          : bottom > offset + viewport
-          ? bottom - viewport
-          : offset;
-      final clamped = next.clamp(0.0, position.maxScrollExtent);
-      if (clamped != offset) _controller.jumpTo(clamped);
-    });
   }
 
   @override
@@ -281,9 +199,9 @@ class _ControlRowListState extends State<ControlRowList> {
       padding: const EdgeInsets.only(right: 16),
       child: ListView.separated(
         controller: _controller,
-        padding: const EdgeInsets.all(ControlRowList.padding),
+        padding: const EdgeInsets.all(4),
         itemCount: widget.itemCount,
-        separatorBuilder: (_, _) => const SizedBox(height: ControlRowList.gap),
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
         itemBuilder: widget.itemBuilder,
       ),
     ),

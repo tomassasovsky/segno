@@ -37,7 +37,6 @@ ControlState _cleaned(ControlState state, FxAddress address, Set<String> ids) {
       (key) => fxMidiKeyNamesEffect(key, address, ids),
     ),
     globalBindings: state.globalBindings.withoutTargets(names),
-    sessionBindings: state.sessionBindings.withoutTargets(names),
     pedalSetup: state.pedalSetup.copyWith(
       external: state.pedalSetup.external.withoutTargets(names),
     ),
@@ -132,12 +131,6 @@ void main() {
             target: const FxChainTarget(_track).canonicalString(),
           ),
         ]),
-        sessionBindings: PedalBindingSet([
-          PedalBinding(
-            key: const PedalBindingKey(button: PedalButton.track1, bank: 0),
-            target: slotA.canonicalString(),
-          ),
-        ]),
         pedalSetup: PedalSetup(
           external: ExternalPedalSetup(
             jacks: {
@@ -169,10 +162,9 @@ void main() {
         ),
       );
 
-      // MIDI 1, global pedal 1, session pedal 1, external switches 3,
-      // expression 1.
-      expect(fxAssignmentsTo(state, _track, {'a', 'b'}), 7);
-      expect(fxAssignmentsTo(state, _track, {'a'}), 4);
+      // MIDI 1, console pedal 1, external switches 3, expression 1.
+      expect(fxAssignmentsTo(state, _track, {'a', 'b'}), 6);
+      expect(fxAssignmentsTo(state, _track, {'a'}), 3);
       expect(fxAssignmentsTo(state, _other, {'b'}), 1);
 
       // Removing them leaves none, and leaves everything else alone.
@@ -183,7 +175,6 @@ void main() {
       expect(after.globalBindings.bindings.map((b) => b.key.button), [
         PedalButton.track2,
       ]);
-      expect(after.sessionBindings.isEmpty, isTrue);
     });
 
     test('a binding whose press names the effects goes whole, and its '
@@ -588,17 +579,12 @@ void main() {
       });
     });
 
-    test('names only what acts: the bindings in force, the jack type '
-        'plugged in and the mappings switched on', () {
+    test('names only what acts: the jack type plugged in and the mappings '
+        'switched on', () {
       final state = ControlState(
         midiMappings: MidiMappingSet(
           mappings: [midi(21, slotA, enabled: false)],
         ),
-        globalBindings: PedalBindingSet([pedal(PedalButton.stop, slotA)]),
-        // A loaded session's remap replaces the globals.
-        sessionBindings: PedalBindingSet([
-          pedal(PedalButton.clear, slotElsewhere),
-        ]),
         pedalSetup: PedalSetup(
           external: ExternalPedalSetup(
             jacks: {
@@ -613,7 +599,7 @@ void main() {
       );
       expect(fxAssignmentNames(en, state, _track), isEmpty);
       // Each of them is still an assignment the effect's removal takes out.
-      expect(fxAssignmentsTo(state, _track, {'a'}), 3);
+      expect(fxAssignmentsTo(state, _track, {'a'}), 2);
     });
 
     test('names a control once, whatever of the effect it drives', () {

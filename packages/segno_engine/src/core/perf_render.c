@@ -1301,6 +1301,26 @@ static void le_pr_apply_speed(le_pr_track_build* b, uint64_t frame,
                  cmd->speed_log.turn_frames, 0);
 }
 
+/* A clock slip (LE_PLOG_CLOCK_SLIP, #1228 Part 3a) on a track it turned:
+ * the material re-anchors `slip` song frames on, at the head's rate and in
+ * its direction, the old head mixed out over the window as the callback's
+ * le_turn_begin does (none on a loop shorter than two windows; a window
+ * still mixing carried). */
+static void le_pr_apply_slip(le_pr_track_build* b, uint64_t frame,
+                             const le_log_command* cmd) {
+  if (b->segment_count == 0) return;
+  const le_pr_segment* last = &b->segments[b->segment_count - 1];
+  if (last->image == NULL || last->image_len <= 0) return;
+  const double travel = last->rate * (double)cmd->clock_slip_log.slip;
+  const double index =
+      le_head_wrap(le_pr_build_phase_at(b, frame) +
+                       (last->reversed ? -travel : travel),
+                   last->image_len);
+  int32_t turn = cmd->clock_slip_log.turn_frames;
+  if (last->image_len < 2 * turn) turn = 0;
+  le_pr_reanchor(b, frame, last->reversed, index, turn, 0);
+}
+
 /* A span fact (LE_PLOG_HEAD_SPAN, #1179 Part 4a) on this channel: later
  * segments read at speed * image length / span, and content re-anchors at
  * the exact index the callback logged, a window still mixing carried. */
@@ -1337,6 +1357,12 @@ static int le_pr_find_lock(const le_pr_log_entry* log, int log_count,
       *out_frame = log[i].frame;
       *out_base = log[i].cmd.retime_log.length;
       *out_pos = log[i].cmd.retime_log.position;
+      found = 2;
+    } else if (log[i].cmd.code == LE_PLOG_CLOCK_SLIP && found) {
+      /* A clock slip (#1228 Part 3a) moves the running clock too. */
+      *out_frame = log[i].frame;
+      *out_base = log[i].cmd.clock_slip_log.length;
+      *out_pos = log[i].cmd.clock_slip_log.position;
       found = 2;
     }
   }
@@ -2157,6 +2183,10 @@ static le_pr_track_build* le_pr_track_open(const char* dir,
     } else if (e->cmd.code == LE_PLOG_SPEED &&
                e->cmd.speed_log.channel == channel) {
       le_pr_apply_speed(build, e->frame, &e->cmd);
+    } else if (e->cmd.code == LE_PLOG_CLOCK_SLIP && channel >= 0 &&
+               channel < 32 &&
+               (e->cmd.clock_slip_log.turned & (1u << channel))) {
+      le_pr_apply_slip(build, e->frame, &e->cmd);
     } else if (e->cmd.code == LE_PLOG_SOURCE_LEN &&
                e->cmd.lanei.channel == channel) {
       build->next_src_len = e->cmd.lanei.value;
