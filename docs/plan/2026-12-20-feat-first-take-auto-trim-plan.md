@@ -197,7 +197,18 @@ The trim is one history entry above the take, built like a length edit
 
 ## Implementation Tasks
 
-Part 1, engine (`feat/first-take-snap-engine`, `Refs SEG-226`):
+Part 1, engine (`Refs SEG-226`), in two stacked PRs. The engine's switch
+is off until the app turns it on in part 2, so neither PR changes what a
+player hears.
+
+- `feat/first-take-snap-engine-p1`: tasks 1 to 3, 5 and 6.
+- `feat/first-take-snap-engine-p2`: tasks 4 and 7.
+
+Task 1 as built: aubio's beat tracker was not used. The worker finds onsets
+in its own spectral-flux curve, timed to 32-frame energy bins, takes a
+coarse beat from a comb over that curve, and fits a line through the
+onsets (`le_analysis_fit_grid`).
+
 
 1. `le_aubio.c/.h`: the beat flag and position from the tracker step.
 2. `engine_analysis.c/.h`: the beat times, the fit, the three atomics, and
