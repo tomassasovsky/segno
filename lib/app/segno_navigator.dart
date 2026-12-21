@@ -4,7 +4,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/audio_setup/view/device_page.dart';
 import 'package:segno/control/view/midi_controls/midi_controls_page.dart';
-import 'package:segno/control/view/pedal_setup/external_pedal_page.dart';
 import 'package:segno/control/view/pedal_setup/pedal_setup_page.dart';
 import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
@@ -37,9 +36,6 @@ const String segnoFxPedalAssignmentsRouteName = 'segno/fx/pedal-assignments';
 
 /// Route name for the Pedals setup page.
 const String segnoPedalSetupRouteName = 'segno/pedal-setup';
-
-/// The route name of the External pedals subview.
-const String segnoExternalPedalsRouteName = 'segno/external-pedals';
 
 /// Route name for MIDI controls and Learn.
 const String segnoMidiControlsRouteName = 'segno/midi-controls';
@@ -149,18 +145,6 @@ Future<void> openPedalSetup({VoidCallback? onStage}) => _pushOnce(
   segnoPedalSetupRouteName,
   () =>
       (_) => PedalSetupPage(onStage: onStage),
-);
-
-/// Pushes the External pedals subview on top of the Pedals route; guarded
-/// against stacking duplicates like [openPedalSetup].
-///
-/// Its own route rather than a context of the Pedals screen: it has its own
-/// draft and its own Save, and Back has to mean "leave this subview and
-/// discard what it holds" rather than "leave Pedals".
-Future<void> openExternalPedals() => _pushOnce(
-  segnoExternalPedalsRouteName,
-  () =>
-      (_) => const ExternalPedalPage(),
 );
 
 /// Opens the shared MIDI assignment editor without stacking duplicate routes.

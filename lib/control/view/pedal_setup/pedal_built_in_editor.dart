@@ -89,7 +89,7 @@ class PedalBuiltInEditor extends StatelessWidget {
             left: 0,
             top: PedalFieldLabel.band,
             width: _nameWidth,
-            child: _Heading(
+            child: PedalEditorHeading(
               name: pedalSwitchLabel(l10n, selected, bank),
               sub: switch (selected) {
                 PedalButton.mode => l10n.pedalSetupSubRecordMute,
@@ -122,52 +122,6 @@ class PedalBuiltInEditor extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-/// The selected pedal's name, and under it where its settings apply.
-class _Heading extends StatelessWidget {
-  const new({required this.name, required this.sub});
-
-  final String name;
-  final String sub;
-
-  @override
-  Widget build(BuildContext context) {
-    final surface = context.surface;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          height: 42,
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: AppText(
-              name,
-              key: const Key('pedal_setup_selected'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: surface.textPrimary,
-                fontSize: 30,
-                height: 1,
-              ),
-            ),
-          ),
-        ),
-        AppText(
-          sub,
-          key: const Key('pedal_setup_selected_sub'),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: surface.textSecondary,
-            fontSize: 18,
-            height: 24 / 18,
-          ),
-        ),
-      ],
     );
   }
 }
