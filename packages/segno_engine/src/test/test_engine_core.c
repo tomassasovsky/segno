@@ -7058,10 +7058,17 @@ static double ana_grid_of(const float* x, int len, int sr) {
     le_analysis_push(a, x + f, len - f < 512 ? len - f : 512);
     if ((f / 512) % 16 == 15) ana_sleep_us(3000);
   }
+  /* The worker refits as it catches up, and a slow build (a sanitizer)
+   * publishes a grid of the first few beats first: take the grid once it
+   * holds for 200 ms. */
   float period = 0.0f;
-  for (int i = 0; i < 200; ++i) {
+  int held = 0;
+  for (int i = 0; i < 1000 && held < 40; ++i) {
     ana_sleep_us(5000);
-    if (le_analysis_grid(a, &period)) break;
+    float p = 0.0f;
+    if (!le_analysis_grid(a, &p)) p = 0.0f;
+    held = p > 0.0f && p == period ? held + 1 : 0;
+    period = p;
   }
   le_analysis_destroy(a);
   return period;
