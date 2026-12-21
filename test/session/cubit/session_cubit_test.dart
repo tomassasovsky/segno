@@ -3806,36 +3806,33 @@ void main() {
       when(repository.listSessions).thenAnswer((_) async => const []);
     }
 
-    test(
-      'a release that throws writes no mix and applies nothing',
-      () async {
-        stubOpenX();
-        final persistence = _WriteThenThrowPersistence()..failWrite = false;
-        mixPersistence = persistence;
-        mixSettings = MixSettingsCoordinator(
-          log: silentLog,
-          repository: looper,
-          persistence: persistence,
-          device: () => looper.state.status.deviceName,
-        );
-        addTearDown(mixSettings.close);
-        captureSettings = buildCapture();
-        final cubit = build(
-          controls: _controls(release: () => throw StateError('release')),
-        );
-        addTearDown(cubit.close);
+    test('a release that throws writes no mix and applies nothing', () async {
+      stubOpenX();
+      final persistence = _WriteThenThrowPersistence()..failWrite = false;
+      mixPersistence = persistence;
+      mixSettings = MixSettingsCoordinator(
+        log: silentLog,
+        repository: looper,
+        persistence: persistence,
+        device: () => looper.state.status.deviceName,
+      );
+      addTearDown(mixSettings.close);
+      captureSettings = buildCapture();
+      final cubit = build(
+        controls: _controls(release: () => throw StateError('release')),
+      );
+      addTearDown(cubit.close);
 
-        await cubit.open('X');
+      await cubit.open('X');
 
-        expect(cubit.state.status, SessionStatus.failure);
-        expect(cubit.state.errorMessage, contains('release'));
-        // The release comes before anything is written, so there is nothing
-        // to roll back.
-        expect(persistence.restores, 0);
-        expect(persistence.durable, 'previous mix');
-        verifyNever(() => looper.applySession(any()));
-      },
-    );
+      expect(cubit.state.status, SessionStatus.failure);
+      expect(cubit.state.errorMessage, contains('release'));
+      // The release comes before anything is written, so there is nothing
+      // to roll back.
+      expect(persistence.restores, 0);
+      expect(persistence.durable, 'previous mix');
+      verifyNever(() => looper.applySession(any()));
+    });
 
     test(
       'a load signal that throws at boot takes the boot-failed path',

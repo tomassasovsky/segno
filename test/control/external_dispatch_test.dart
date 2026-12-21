@@ -1297,7 +1297,7 @@ void main() {
 
   check(
     "a built-in pedal's Held row is one holder beside MIDI's, as a jack's "
-        'is (SEG-197)',
+    'is (SEG-197)',
     ExternalJackSetup.empty,
     (r) {
       unawaited(
