@@ -553,7 +553,7 @@ rules follow the Looper X.
 - The editor has Sample, Volume, Filter, Pitch, LFO and Voice tabs, and
   Sampler adds the Selector and a Modulation tab listed by source.
 - A preset that slices or warps its sample does not play yet.
-- Checked against Live's renders of 60 presets: most match to -60 dB or
+- Checked against Live's renders of 42 cases: most match to -60 dB or
   better. Those left are presets whose free-running LFO starts at a
   random phase, or that pan at random.
 
