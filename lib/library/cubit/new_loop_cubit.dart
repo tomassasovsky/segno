@@ -51,4 +51,7 @@ class NewLoopCubit({
       ),
     );
   }
+
+  /// Keeps the effects, tempo and pedal setup in the new session, or not.
+  void keepSetup({required bool keep}) => emit(state.copyWith(keepSetup: keep));
 }
