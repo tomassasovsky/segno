@@ -54,6 +54,7 @@ import 'package:settings_repository/settings_repository.dart';
 import '../helpers/helpers.dart';
 import '../helpers/notice_copies.dart';
 import '../helpers/test_log.dart';
+import '../helpers/text_fit.dart' show loadBundledFonts;
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
@@ -2584,80 +2585,88 @@ void main() {
     // Every message the band says, in each language, on the stage at
     // 1920: centred on the band, on one line or two, it is never cut and
     // its button shows (owner, SEG-230).
-    for (final locale in AppLocalizations.supportedLocales) {
-      testWidgets('every band message fits the band whole '
-          '(${locale.languageCode})', (tester) async {
-        await stage(tester, locale: locale);
-        final l10n = lookupAppLocalizations(locale);
-        final cut = <String>[];
-        for (final (index, copy) in noticeCopies.indexed) {
-          final notice = Notice(
-            id: 'copy_$index',
-            tone: copy.tone,
-            title: copy.title,
-            body: copy.body,
-            action: copy.action == null
-                ? null
-                : NoticeAction(label: copy.action!, onPressed: () {}),
-            secondary: copy.secondary == null
-                ? null
-                : NoticeAction(label: copy.secondary!, onPressed: () {}),
-          );
-          if (copy.tone == NoticeTone.critical) {
-            notices.raise(notice);
-          } else {
-            notices.show(notice);
-          }
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 200));
-          final row = find.byKey(Key('notice_bar_copy_$index'));
-          // One line, or two when one does not hold it: neither is cut.
-          final wrapped = find.descendant(
-            of: row,
-            matching: find.byKey(const Key('notice_sentence_wrapped')),
-          );
-          final title = tester.renderObject<RenderParagraph>(
-            find.descendant(
-              of: wrapped.evaluate().isNotEmpty
-                  ? wrapped
-                  : find.descendant(
-                      of: row,
-                      matching: find.byKey(const Key('notice_sentence_title')),
-                    ),
-              matching: find.byType(RichText),
-            ),
-          );
-          final problems = [
-            if (title.didExceedMaxLines) 'title cut',
-            if (copy.action != null &&
-                find
-                    .descendant(
-                      of: row,
-                      matching: find.text(copy.action!(l10n)),
-                    )
-                    .evaluate()
-                    .isEmpty)
-              'button left out',
-          ];
-          final known = stillCut[locale.languageCode]!.any(
-            (entry) =>
-                entry == copy.title(l10n) ||
-                entry == '${copy.name}: ${copy.title(l10n)}',
-          );
-          if (problems.isNotEmpty && !known) {
-            cut.add(
-              '${copy.name}: "${copy.title(l10n)}" ${problems.join(', ')}',
+    // Measured in the faces the app bundles whether or not the scenes
+    // render: the test font's wide squares would cut every message.
+    group('fit', () {
+      setUpAll(loadBundledFonts);
+
+      for (final locale in AppLocalizations.supportedLocales) {
+        testWidgets('every band message fits the band whole '
+            '(${locale.languageCode})', (tester) async {
+          await stage(tester, locale: locale);
+          final l10n = lookupAppLocalizations(locale);
+          final cut = <String>[];
+          for (final (index, copy) in noticeCopies.indexed) {
+            final notice = Notice(
+              id: 'copy_$index',
+              tone: copy.tone,
+              title: copy.title,
+              body: copy.body,
+              action: copy.action == null
+                  ? null
+                  : NoticeAction(label: copy.action!, onPressed: () {}),
+              secondary: copy.secondary == null
+                  ? null
+                  : NoticeAction(label: copy.secondary!, onPressed: () {}),
             );
-          } else if (problems.isEmpty && known) {
-            cut.add('${copy.name}: "${copy.title(l10n)}" fits now');
+            if (copy.tone == NoticeTone.critical) {
+              notices.raise(notice);
+            } else {
+              notices.show(notice);
+            }
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 200));
+            final row = find.byKey(Key('notice_bar_copy_$index'));
+            // One line, or two when one does not hold it: neither is cut.
+            final wrapped = find.descendant(
+              of: row,
+              matching: find.byKey(const Key('notice_sentence_wrapped')),
+            );
+            final title = tester.renderObject<RenderParagraph>(
+              find.descendant(
+                of: wrapped.evaluate().isNotEmpty
+                    ? wrapped
+                    : find.descendant(
+                        of: row,
+                        matching: find.byKey(
+                          const Key('notice_sentence_title'),
+                        ),
+                      ),
+                matching: find.byType(RichText),
+              ),
+            );
+            final problems = [
+              if (title.didExceedMaxLines) 'title cut',
+              if (copy.action != null &&
+                  find
+                      .descendant(
+                        of: row,
+                        matching: find.text(copy.action!(l10n)),
+                      )
+                      .evaluate()
+                      .isEmpty)
+                'button left out',
+            ];
+            final known = stillCut[locale.languageCode]!.any(
+              (entry) =>
+                  entry == copy.title(l10n) ||
+                  entry == '${copy.name}: ${copy.title(l10n)}',
+            );
+            if (problems.isNotEmpty && !known) {
+              cut.add(
+                '${copy.name}: "${copy.title(l10n)}" ${problems.join(', ')}',
+              );
+            } else if (problems.isEmpty && known) {
+              cut.add('${copy.name}: "${copy.title(l10n)}" fits now');
+            }
+            notices.clear(notice.id);
+            await tester.pump(const Duration(milliseconds: 200));
           }
-          notices.clear(notice.id);
-          await tester.pump(const Duration(milliseconds: 200));
-        }
-        await tester.pump(const Duration(seconds: 10));
-        expect(cut, isEmpty, reason: cut.join('\n'));
-      });
-    }
+          await tester.pump(const Duration(seconds: 10));
+          expect(cut, isEmpty, reason: cut.join('\n'));
+        });
+      }
+    });
 
     // The app's own words, as `StandingNotices` raises them.
     Notice lost() => Notice(

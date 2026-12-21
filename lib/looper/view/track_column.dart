@@ -305,7 +305,6 @@ class TrackColumn extends StatelessWidget {
     // A message this track caused rings the column (SEG-230).
     return TrackNoticeRing(
       channel: track.channel,
-      radius: TrackColumn.radius,
       child: TrackColumnFrame(
         key: Key('tracks_column_${track.channel}'),
         state: meterState,
@@ -369,9 +368,9 @@ class TrackColumn extends StatelessWidget {
                           behavior: HitTestBehavior.opaque,
                           onLongPress: () =>
                               bloc.add(LooperStopPressed(track.channel)),
-                          // A message this track caused takes the loop's place
-                          // for as long as it is up (#1562), and steps aside for
-                          // a queued action's cue.
+                          // A message this track caused takes the loop's
+                          // place for as long as it is up (#1562), and steps
+                          // aside for a queued action's cue.
                           child: TrackNotice(
                             channel: track.channel,
                             yields: queued,
