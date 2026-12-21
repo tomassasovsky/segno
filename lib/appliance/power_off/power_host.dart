@@ -34,7 +34,7 @@ PowerSnapshot currentPowerSnapshot(BuildContext context) => powerSnapshotOf(
 /// [backing] is null when no backing player is mounted; the session then
 /// counts as having content.
 ///
-/// Count-in is the looper transport's own flag, not TransportClockState
+/// Count-in is the looper transport's own flag, not the transport
 /// running — that flag is also true while loops play, which is not in-flight.
 PowerSnapshot powerSnapshotOf({
   required LooperState looper,
