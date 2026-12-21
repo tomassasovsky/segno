@@ -7196,6 +7196,111 @@ static void test_analysis_first_take(void) {
   le_engine_destroy(e);
 }
 
+/* SEG-226: a free first take of clicks at [bpm], closed [off] frames after
+ * its 8th beat (before it when negative), with the snap [on]; after the
+ * press, [after] silent frames run. Returns the loop's length; [*pos] is
+ * where it plays then, and [*snaps] the track's snapped closes. */
+static int32_t snap_take(double bpm, int32_t off, int32_t after, int on,
+                         int32_t* pos, uint32_t* snaps) {
+  const int sr = 48000;
+  le_engine* e = tg_make_engine_cap(sr, sr * 20);
+  le_engine_set_take_snap(e, on);
+  int len = 0;
+  float* x = ana_clicks(sr, bpm, 3, &len);
+  const int32_t press = (int32_t)llround(8 * 60.0 * sr / bpm) + off;
+  le_engine_record(e, 0);
+  ana_feed(e, x, press);
+  le_engine_record(e, 0);
+  float zero[512] = {0}, out[512];
+  for (int32_t f = 0; f < after; f += 512) {
+    le_engine_process(e, out, zero,
+                      (uint32_t)(after - f < 512 ? after - f : 512));
+  }
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  *pos = s.master_position_frames;
+  *snaps = s.tracks[0].take_snaps;
+  free(x);
+  le_engine_destroy(e);
+  return s.master_length_frames;
+}
+
+/* SEG-226: a close within a third of a beat (and 300 ms) of a whole beat
+ * lands on it to a millisecond and plays on in time: a late one from the
+ * frames past the line, an early one from the top once the take reaches it.
+ * One outside that stands as pressed, as does every close with the snap
+ * off. */
+static void test_take_snap_window(void) {
+  printf("test_take_snap_window\n");
+  const int sr = 48000;
+  const int32_t seam = sr / 100;
+  const double tempos[] = {70.0, 95.0, 120.0, 140.0, 180.0};
+  const int offs_ms[] = {50, 150, 250};
+  for (size_t c = 0; c < sizeof(tempos) / sizeof(tempos[0]); ++c) {
+    const double beat = 60.0 * sr / tempos[c];
+    double window = beat / 3.0;
+    if (window > 0.3 * sr) window = 0.3 * sr;
+    for (size_t o = 0; o < sizeof(offs_ms) / sizeof(offs_ms[0]); ++o) {
+      for (int sign = -1; sign <= 1; sign += 2) {
+        const int32_t off = sign * offs_ms[o] * sr / 1000;
+        const int32_t press = (int32_t)llround(8 * beat) + off;
+        const int32_t line = (int32_t)llround(llround(press / beat) * beat);
+        const int snapped = fabs((double)(press - line)) <= window;
+        /* Enough frames for an early press to reach its line, and a few
+         * past the close. */
+        const int32_t after = (snapped && line > press ? line - press : 0) +
+                              seam + 64;
+        int32_t pos = 0;
+        uint32_t snaps = 0;
+        const int32_t len = snap_take(tempos[c], off, after, 1, &pos, &snaps);
+        printf("  %.0f BPM, %+d ms: length %d (line %d), at %d, snaps %u\n",
+               tempos[c], sign * offs_ms[o], len, line, pos, snaps);
+        if (snapped) {
+          CHECK(abs(len - line) <= sr / 1000);
+          CHECK(snaps == 1u);
+          /* The clock goes on from the frames the take recorded past its
+           * line and seam, plus one: the seam's last frame ticks it. */
+          CHECK(abs(pos - (1 + press + after - len - seam)) <= 1);
+        } else {
+          CHECK(len == press);
+          CHECK(snaps == 0u);
+        }
+      }
+    }
+  }
+  /* The snap off: the press stands. */
+  int32_t pos = 0;
+  uint32_t snaps = 0;
+  const int32_t loop = (int32_t)llround(8 * 60.0 * sr / 120.0);
+  CHECK(snap_take(120.0, 2400, seam, 0, &pos, &snaps) == loop + 2400);
+  CHECK(snaps == 0u);
+  CHECK(pos == 1);
+}
+
+/* SEG-226: a held tone has no beat to snap to. */
+static void test_take_snap_no_beat(void) {
+  printf("test_take_snap_no_beat\n");
+  const int sr = 48000;
+  le_engine* e = tg_make_engine_cap(sr, sr * 20);
+  le_engine_set_take_snap(e, 1);
+  const int len = sr * 5 + 1200;
+  float* x = (float*)calloc((size_t)len, sizeof(float));
+  for (int i = 0; i < len; ++i) {
+    x[i] = 0.5f * (float)sin(2.0 * 3.14159265358979323846 * 220.0 * i / sr);
+  }
+  le_engine_record(e, 0);
+  ana_feed(e, x, len);
+  le_engine_record(e, 0);
+  float zero[512] = {0}, out[512];
+  le_engine_process(e, out, zero, (uint32_t)(sr / 100));
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.master_length_frames == len);
+  CHECK(s.tracks[0].take_snaps == 0u);
+  free(x);
+  le_engine_destroy(e);
+}
+
 /* A take with a tempo set is never analysed: its bars come from the tempo. */
 static void test_analysis_skips_set_tempo(void) {
   printf("test_analysis_skips_set_tempo\n");
@@ -41643,6 +41748,8 @@ int main(void) {
   SHARD(test_analysis_grid_clicks);
   SHARD(test_analysis_grid_no_beat);
   SHARD(test_analysis_fit_grid);
+  SHARD(test_take_snap_window);
+  SHARD(test_take_snap_no_beat);
   SHARD(test_analysis_first_take);
   SHARD(test_analysis_after_clear);
   SHARD(test_analysis_skips_set_tempo);

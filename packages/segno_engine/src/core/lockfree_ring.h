@@ -37,6 +37,11 @@ typedef struct le_command {
       int32_t arg_i;
       float arg_f;
     };
+    struct { /* LE_PLOG_LOOP_LENGTH_LOCKED: the length (aliases arg_i) and
+              * the position the clock goes on from (SEG-226; 0 but after a
+              * snapped late press). */
+      int32_t len, position;
+    } lock_log;
     struct { /* SET_CLICK_MODE: one callback-confirmed scalar request. */
       int32_t mode;
       uint32_t revision;

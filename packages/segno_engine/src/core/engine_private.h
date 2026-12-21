@@ -1742,6 +1742,9 @@ typedef struct le_track {
   /* Control: Undo/Redo taps on LENGTH entries that did nothing (published as
    * le_track_snapshot.length_history_refusals; never reset). */
   _Atomic uint32_t a_length_history_refusals;
+  /* Audio: free first takes whose close snapped to their own beat (SEG-226;
+   * published as le_track_snapshot.take_snaps; never reset). */
+  _Atomic uint32_t a_take_snaps;
   _Atomic int32_t a_state_acks; /* audio: state-flip commands applied */
   uint32_t dub_generation; /* bumped on clear; audio mirrors it in handle_clear
                             * and tags retire events, so a stale event from
@@ -1939,6 +1942,17 @@ typedef struct le_track {
   int32_t xfade_capture;
   int32_t xfade_len;
   int32_t xfade_end_state;
+  /* A free first take's close snapped to its own beat (SEG-226), audio-
+   * thread-local, all 0 when not. snap_press: the length the press would
+   * have given. snap_end: an early press's beat line, which the take
+   * records up to before it closes, with the end state the press asked
+   * for. snap_phase: where the loop plays from at the finalize, the frames
+   * a late press recorded past its beat line. */
+  int32_t snap_press;
+  int32_t snap_cut; /* the beat line the take closes at */
+  int32_t snap_end;
+  int32_t snap_end_state;
+  int32_t snap_phase;
 
   /* Loop-seam continuity for the takes the deferral above does NOT cover
    * (#728). A NON-defining track (finalize_new_track) gets no crossfade at
@@ -3515,6 +3529,9 @@ struct le_engine {
    * Control-thread default, read on the audio thread via the finalize
    * end-state. */
   int rec_dub;
+  /* SEG-226: a free first take's close snaps to its own beat. Control-
+   * thread default, read on the audio thread at the press. */
+  int take_snap;
 
   /* Loop-viz bucketing (audio-thread-local): peaks accumulate within the
    * current loop bucket and publish when the playhead crosses into the next. */

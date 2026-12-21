@@ -4891,6 +4891,12 @@ int32_t le_engine_set_rec_dub(le_engine* engine, int32_t enabled) {
   return LE_OK;
 }
 
+int32_t le_engine_set_take_snap(le_engine* engine, int32_t enabled) {
+  if (engine == NULL) return LE_ERR_INVALID;
+  engine->take_snap = enabled ? 1 : 0;
+  return LE_OK;
+}
+
 int32_t le_engine_set_master_gain(le_engine* engine, float gain) {
   /* Posted through the ring (drained on the audio thread, which clamps to 0..1
    * and publishes to a_master_gain_bits) so it orders with the rest of the

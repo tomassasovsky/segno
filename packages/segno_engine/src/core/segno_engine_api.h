@@ -1413,6 +1413,10 @@ typedef struct le_track_snapshot {
    * reports that result, so one tap raises one notice. The host reports each
    * increase, so a tap that did nothing is never silent. */
   uint32_t length_history_refusals;
+  /* Free first takes on this track whose close snapped to the take's own
+   * beat (SEG-226), counted since the engine was configured and never reset:
+   * the host says each increase once. */
+  uint32_t take_snaps;
   /* Trailing (#1179 Part 4a): this track's Follow tempo override (-1
    * inherits le_snapshot.follow_tempo, 0 keeps its recorded speed, 1 follows
    * the song tempo). */
@@ -3650,6 +3654,17 @@ LE_EXPORT int32_t le_engine_set_track_length_presets(
  * press) always continues into overdub, so layering stays live rather than
  * auto-stopping to playback the moment the loop completes. */
 LE_EXPORT int32_t le_engine_set_rec_dub(le_engine* engine, int32_t enabled);
+
+/* Whether a free first take's close snaps to the take's own beat (SEG-226,
+ * off by default). The takes are the ones the beat analysis hears: the
+ * defining take in Multi, Sync or Band with no tempo, tempo sync on, no
+ * length preset and no external clock. When the worker has a clear grid and
+ * the press lands within a third of a beat (and 300 ms) of a whole beat
+ * count of at least two, a late press closes the loop on that beat line and
+ * plays on from the frames it passed it by; an early press keeps recording
+ * up to the line and closes there. Any other press closes where it landed.
+ * A track's snapshot counts each snapped close (take_snaps). */
+LE_EXPORT int32_t le_engine_set_take_snap(le_engine* engine, int32_t enabled);
 
 /* Sets the global master output gain (clamped to 0..1), applied post-mix to the
  * final output after all tracks/lanes/monitors have summed in. Unity (1.0) by

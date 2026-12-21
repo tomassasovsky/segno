@@ -63,8 +63,11 @@ typedef enum le_perf_log_code {
                                * (314) instead and never a 301. */
   LE_PLOG_LOOP_LENGTH_LOCKED = 302, /* the master loop length was (re)established
                                      * — first record finalize, or a session
-                                     * commit/import. generic arm: arg_i =
-                                     * length in frames. */
+                                     * commit/import. lock_log arm: len =
+                                     * length in frames (aliases arg_i), and
+                                     * position, where the clock goes on from
+                                     * (events.log version 20, SEG-226; 0 in
+                                     * older files). */
   LE_PLOG_LAYER_RETIRED = 303,      /* a completed overdub pass retired. evt arm:
                                      * channel, slot, generation (mirrors
                                      * LE_EVT_LAYER_RETIRED's payload verbatim). */
@@ -277,6 +280,7 @@ typedef struct le_log_command {
   int32_t code;
   union {
     struct { int32_t arg_i; float arg_f; };
+    struct { int32_t len, position; } lock_log; /* 302, SEG-226 */
     struct { int32_t channel; uint32_t mask; } trackmask;
     struct { int32_t channel, lane, index, type; } fx;
     struct { int32_t channel, lane, count; } fxcount;

@@ -33,7 +33,7 @@ unlike `performance.json`, which is atomically replaced each cycle.
 | Offset | Size | Field         | Notes                                   |
 |--------|------|---------------|------------------------------------------|
 | 0      | 4    | magic         | ASCII `"PLEV"` (Perf Log EVents)          |
-| 4      | 4    | version       | `uint32`, little/native-endian; `19` today — see below |
+| 4      | 4    | version       | `uint32`, little/native-endian; `20` today — see below |
 | 8      | 4    | sample_rate   | `int32`, the session's sample rate        |
 
 #### What `version` means
@@ -63,6 +63,7 @@ when the 28-byte record does.
 | `17`     | Lane count (#1824): `LE_CMD_SET_LANE_COUNT` (74, `lanei` `{channel, 0, count}`) names how many lanes a track mixes, for every track at `PERF_ARM` and at every change that applies (a lane added, or an empty one removed, by a count or a mix). The renderer renders every lane of a track to its own stems, and silences a lane while it is at or past the count: the callback neither mixes it nor runs its chain. A version-16 file has no count, and every lane renders as mixed throughout. |
 | `18`     | The snapshot source's transport (#1170): `323` with image ID zero and state `PLAYING` or `STOPPED` is a Stop or Play of a track sounding the arm snapshot, or a take or layer recorded in the capture. A track stopped at `PERF_ARM` logs its Stop at capture frame 0, an overdub started on a stopped track logs its Play, and a finalize into `STOPPED` logs its Stop. The renderer silences the current material from the fact, with the Stop's fade-out (#1400), and a layer that retires after the Stop stays silent. A version-17 reader keeps such a track sounding to the end of the capture. |
 | `19`     | The chords the Harmonizer's Auto mode sings on (SEG-85): `LE_PLOG_FX_CHORDS` (334, generic, `arg_i`) names them at `PERF_ARM` and at every change. A capture armed on A major logs none then, and a render starts there. Older files hold none: their Auto stays on A major, as it did live. |
+| `20`     | A first take that snapped to its own beat (SEG-226): `LE_PLOG_LOOP_LENGTH_LOCKED` (302) carries, after the length, the position the clock goes on from. It is 0 but after a late press that snapped, where the loop plays on from the frames the take recorded past its beat line. Older files hold 0, as their takes did. |
 
 Neither reader in this repo (`perf_render.c`'s `le_pr_load_log`, the Dart
 `EventLogReader`) gates on the field — both check the magic and skip these four
@@ -243,7 +244,7 @@ control-side-only concepts:
 |----------------------------------|-------|---------|------------------------------------------------------------|
 | `LE_PLOG_RECORD_START`            | 300   | generic | `arg_i` = channel. A track actually began recording — immediate press or a deferred quantized/sound-triggered fire, both logged at the frame it actually happened. |
 | `LE_PLOG_RECORD_END`              | 301   | take    | `{channel, take_id}` — a track left RECORDING **having captured something** (stop, punch-out, or the record/dub toggle into overdub), and `take_id` is the monotonic per-track id of the take that just finalized (from header version 4; before that the arm was generic and carried only the channel). `channel` aliases the generic arm's `arg_i`. The offline renderer matches `take_id` against the disarm manifest's `takeId` to anchor the settled image by identity (#819). A take that captured nothing logs `LE_PLOG_RECORD_ABORT` instead — see 314. In a version-1 file this code carries both meanings. |
-| `LE_PLOG_LOOP_LENGTH_LOCKED`      | 302   | generic | `arg_i` = length in frames. The master loop length was (re-)established — the live-record finalize path or `LE_CMD_COMMIT_SESSION`'s session-import path. |
+| `LE_PLOG_LOOP_LENGTH_LOCKED`      | 302   | lock_log | `{len, position}`: `len` = length in frames (aliases `arg_i`); `position` = where the clock goes on from, 0 but after a snapped late press (from header version 20, SEG-226). The master loop length was (re-)established — the live-record finalize path or `LE_CMD_COMMIT_SESSION`'s session-import path. |
 | `LE_PLOG_LAYER_RETIRED`           | 303   | evt     | `{channel, slot, generation}`, mirroring `LE_EVT_LAYER_RETIRED`'s payload. A completed overdub pass retired: on its last write when it ran a whole loop, or once its remainder drained after a punch-out. The retired image is the loop as it was before the pass, so the offline renderer plays it from where the previous pass was first heard, not from this frame (#1808, the manifest's `layers[]` section). |
 | `LE_PLOG_UNDO`                    | 304   | generic | `arg_i` = channel. Every undo path — the common in-track swap or the to-EMPTY edge case — logs this one code. |
 | `LE_PLOG_REDO`                    | 305   | generic | `arg_i` = channel. Same unification for redo. |

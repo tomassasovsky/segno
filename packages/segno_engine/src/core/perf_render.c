@@ -1328,8 +1328,9 @@ static int le_pr_find_lock(const le_pr_log_entry* log, int log_count,
   for (int i = 0; i < log_count && log[i].frame <= frame; ++i) {
     if (log[i].cmd.code == LE_PLOG_LOOP_LENGTH_LOCKED) {
       *out_frame = log[i].frame;
-      *out_base = log[i].cmd.arg_i;
-      *out_pos = 0;
+      *out_base = log[i].cmd.lock_log.len;
+      /* A snapped late press (SEG-226) goes on past the top. */
+      *out_pos = log[i].cmd.lock_log.position;
       found = 1;
     } else if (log[i].cmd.code == LE_PLOG_RETIME) {
       /* A retime (#1179 Part 4a) re-lengths the running clock, which goes
@@ -1406,7 +1407,8 @@ static uint64_t le_pr_record_end_phase(const le_pr_manifest* m,
                                        &lock_base, &lock_pos);
   /* A retime never lands inside a capture (the callback refuses it then). */
   if (has_lock == 1 && lock_frame >= start_frame) {
-    return (end_frame - lock_frame) % (uint64_t)image_len;
+    return ((uint64_t)lock_pos + (end_frame - lock_frame)) %
+           (uint64_t)image_len;
   }
   uint64_t start_pos = 0;
   if (has_lock && lock_base > 0) {
