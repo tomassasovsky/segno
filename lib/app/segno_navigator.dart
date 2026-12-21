@@ -133,14 +133,16 @@ Future<void> openFxPedalAssignments() => _pushOnce(
 );
 
 /// Pushes the Audio routing route (the accepted input and output setup
-/// tasks) onto the root navigator, opened on [initial]; guarded against
-/// stacking duplicates like [openLoopSettings].
+/// tasks) onto the root navigator, opened on [initial], or on Instruments
+/// when [instruments] is set (the stage menu's Instruments, SEG-228);
+/// guarded against stacking duplicates like [openLoopSettings].
 Future<void> openAudioRouting({
   AudioRoutingTab initial = AudioRoutingTab.setup,
+  bool instruments = false,
 }) => _pushOnce(
   segnoAudioRoutingRouteName,
   () =>
-      (_) => AudioRoutingPage(initial: initial),
+      (_) => AudioRoutingPage(initial: initial, instruments: instruments),
 );
 
 /// Pushes the Pedals setup route (the accepted Layout A) onto the root

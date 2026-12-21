@@ -5,12 +5,13 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:bloc_test/bloc_test.dart';
-import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
@@ -28,6 +29,7 @@ import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/looper.dart';
+import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/shortcuts_help_sheet.dart';
 import 'package:segno/notices/notices.dart';
@@ -56,12 +58,6 @@ class _MockSessionRepository extends Mock implements SessionRepository;
 class _MockPerformanceRecorderCubit extends MockCubit<PerformanceRecorderState>
     implements PerformanceRecorderCubit;
 
-class _MockTransportClockCubit extends MockCubit<TransportClockState>
-    implements TransportClockCubit;
-
-class _MockOutputLevelCubit extends MockCubit<OutputLevelState>
-    implements OutputLevelCubit;
-
 /// A performance repository whose capture status a scene sets, so the
 /// Control owner's armed LED follows the recorder the scene shows.
 class _ScenePerformance extends PerformanceRepository {
@@ -89,6 +85,23 @@ class _MockAudioSetupCubit extends MockCubit<AudioSetupState>
 class _MockTunerCubit extends MockCubit<TunerState> implements TunerCubit;
 
 class _MockTempoCubit extends MockCubit<TempoState> implements TempoCubit;
+
+class _MockRecordTimingCubit extends MockCubit<RecordTimingState>
+    implements RecordTimingCubit;
+
+/// The band's start rule reads the default record timing (SEG-228).
+RecordTimingCubit _recordTiming() {
+  final cubit = _MockRecordTimingCubit();
+  whenListen(
+    cubit,
+    const Stream<RecordTimingState>.empty(),
+    initialState: const RecordTimingState(
+      defaultTiming: RecordTiming.bar,
+      recordTimingReady: true,
+    ),
+  );
+  return cubit;
+}
 
 class _MockInputsCubit extends MockCubit<InputsState> implements InputsCubit;
 
@@ -122,8 +135,6 @@ void main() {
   late SessionRepository sessionRepository;
   late _ScenePerformance performance;
   late PerformanceRecorderCubit performanceRecorder;
-  late TransportClockCubit transportClock;
-  late OutputLevelCubit outputLevel;
   late AudioSetupCubit audioSetup;
   late NoticesCubit notices;
   late FadeSettings fade;
@@ -266,23 +277,6 @@ void main() {
     performanceRecorder = _MockPerformanceRecorderCubit();
     when(() => performanceRecorder.state)
         .thenReturn(const PerformanceRecorderIdle());
-    // The status bar's clock reads elapsed transport time (#678); the pen's
-    // own 0:00:11 figure, so the decal matches the design literally.
-    outputLevel = _MockOutputLevelCubit();
-    whenListen(
-      outputLevel,
-      const Stream<OutputLevelState>.empty(),
-      initialState: const OutputLevelState(),
-    );
-    transportClock = _MockTransportClockCubit();
-    whenListen(
-      transportClock,
-      const Stream<TransportClockState>.empty(),
-      initialState: const TransportClockState(
-        elapsed: Duration(seconds: 11),
-        running: true,
-      ),
-    );
   });
 
   void levels(MeterLevels levels) =>
@@ -296,7 +290,11 @@ void main() {
     rigReplaced.add(null);
   }
 
-  Future<void> pump(WidgetTester tester, {Locale? locale}) async {
+  Future<void> pump(
+    WidgetTester tester, {
+    Locale? locale,
+    bool animations = false,
+  }) async {
     final tuner = _MockTunerCubit();
     whenListen(
       tuner,
@@ -328,11 +326,13 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         // Animations off, so a message is drawn whole and its time-left
-        // line at its full width, the frame the design is checked against.
+        // line at its full width, the frame the design is checked against;
+        // on for the frame-by-frame renders of the motion itself.
         builder: (context, child) => BlocProvider.value(
           value: notices,
           child: MediaQuery(
-            data: MediaQuery.of(context).copyWith(disableAnimations: true),
+            data: MediaQuery.of(context)
+                .copyWith(disableAnimations: !animations),
             child: child!,
           ),
         ),
@@ -343,12 +343,16 @@ void main() {
         supportedLocales: AppLocalizations.supportedLocales,
         home: MultiRepositoryProvider(
           providers: [
+            RepositoryProvider<InstrumentRepository>.value(
+              value: stageMenuInstruments(),
+            ),
+            RepositoryProvider<MidiDeviceRepository>.value(
+              value: stageMenuMidi(),
+            ),
+
             RepositoryProvider<LooperRepository>.value(value: repository),
             RepositoryProvider<PerformanceRepository>.value(value: performance),
             // The top bar's CPU readout (#1307) at a steady figure.
-            RepositoryProvider<CpuLoadRepository>.value(
-              value: const FixedCpuLoadRepository(23),
-            ),
             // Share the fixture the cubits already use so every reader sees
             // the same store.
             RepositoryProvider<SettingsRepository>.value(value: settings),
@@ -369,8 +373,6 @@ void main() {
               BlocProvider<PerformanceRecorderCubit>.value(
                 value: performanceRecorder,
               ),
-              BlocProvider<TransportClockCubit>.value(value: transportClock),
-              BlocProvider<OutputLevelCubit>.value(value: outputLevel),
               // Console mode mounts the tray in the main window, and the tray
               // opens on Signal — whose input cards read both of these. Absent,
               // this whole test throws `ProviderNotFound` before it can draw,
@@ -384,6 +386,7 @@ void main() {
                 ),
               BlocProvider<TunerCubit>.value(value: tuner),
               BlocProvider<TempoCubit>.value(value: tempo),
+              BlocProvider<RecordTimingCubit>.value(value: _recordTiming()),
               BlocProvider<MonitorCubit>(
                 create: (_) => MonitorCubit(
                   fxPersistence: fxPersistence,
@@ -1460,7 +1463,7 @@ void main() {
         tester,
         locale: scene == 'spanish' ? const Locale('es') : null,
       );
-      await tester.tap(find.byKey(const Key('stage_footer_bpm')));
+      await tester.tap(find.byKey(const Key('stage_band_bpm')));
       await tester.pump();
       await tester.pump();
       expect(find.byKey(const Key('stage_tempo_panel')), findsOneWidget);
@@ -1506,6 +1509,118 @@ void main() {
       matchesGoldenFile('goldens/tracks_count_in.png'),
     );
   }, skip: !rendersScreenshots);
+
+  // SEG-228: the band's animations at 60 frames a second, for the review
+  // video: the menu opening (160 ms) and closing (120 ms), locking, a touch
+  // on the locked stage, a hold let go early (the fill empties in 150 ms),
+  // and the one-second hold that unlocks.
+  testWidgets('the stage animations, frame by frame', (tester) async {
+    seed(
+      const LooperState(
+        transport: TransportState(
+          tempoBpm: 84,
+          tempoSource: TempoSource.manual,
+        ),
+        tracks: [
+          Track(state: TrackState.playing, lengthFrames: 96000),
+          Track(channel: 1, state: TrackState.playing, lengthFrames: 96000),
+          Track(channel: 2),
+          Track(channel: 3),
+        ],
+      ),
+    );
+    await pump(tester, animations: true);
+    var index = 0;
+    const tick = Duration(microseconds: 16667);
+    Future<void> frame() => expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile(
+        'goldens/anim/frame_${(index++).toString().padLeft(4, '0')}.png',
+      ),
+    );
+    Future<void> run(int frames) async {
+      for (var i = 0; i < frames; i++) {
+        await tester.pump(tick);
+        await frame();
+      }
+    }
+
+    await run(20);
+    // Open, and rest on it.
+    final menu = await tester.startGesture(
+      tester.getCenter(find.byKey(const Key('stage_menu_button'))),
+    );
+    await run(6);
+    await menu.up();
+    await run(50);
+    // Close with the cross.
+    await tester.tap(find.byKey(const Key('stage_menu_button')));
+    await run(30);
+    // Lock, then touch the stage.
+    await tester.tap(find.byKey(const Key('stage_lock')));
+    await run(30);
+    await tester.tapAt(const Offset(700, 600));
+    await run(60);
+    // A hold let go after half a second.
+    final early = await tester.startGesture(
+      tester.getCenter(find.byKey(const Key('stage_unlock'))),
+    );
+    await run(30);
+    await early.up();
+    await run(30);
+    // The full hold.
+    final hold = await tester.startGesture(
+      tester.getCenter(find.byKey(const Key('stage_unlock'))),
+    );
+    await run(64);
+    await hold.up();
+    await run(40);
+  }, skip: !rendersScreenshots);
+
+  // SEG-228: the menu over the stage and the locked stage (STAGE / Menu,
+  // STAGE / Locked).
+  for (final scene in ['menu', 'locked']) {
+    testWidgets('the stage: $scene', (tester) async {
+      seed(
+        const LooperState(
+          status: EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 2,
+            outputChannels: 2,
+          ),
+          transport: TransportState(
+            tempoBpm: 96,
+            tempoSource: TempoSource.manual,
+          ),
+          tracks: [
+            Track(state: TrackState.playing, lengthFrames: 96000),
+            Track(channel: 1, state: TrackState.playing, lengthFrames: 96000),
+            Track(channel: 2),
+            Track(channel: 3),
+          ],
+        ),
+      );
+      await pump(tester);
+      if (scene == 'menu') {
+        await tester.tap(find.byKey(const Key('stage_menu_button')));
+      } else {
+        await tester.tap(find.byKey(const Key('stage_lock')));
+        await tester.pump();
+        await tester.tapAt(const Offset(900, 700));
+      }
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      // The menu draws in the app's overlay, above the stage.
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/tracks_stage_$scene.png'),
+      );
+      if (scene == 'locked') await tester.pump(const Duration(seconds: 2));
+    }, skip: !rendersScreenshots);
+  }
 
   // #1936: a track that records, or is the empty track Record/Play records
   // next, meters its input (MAIN VIEWS / First recording); an overdubbing
@@ -1849,8 +1964,6 @@ void main() {
       );
       tracks.showView(view);
       await pump(tester, locale: const Locale('es'));
-      await tester.tap(find.byKey(const Key('stage_view_menu')));
-      await tester.pumpAndSettle();
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/tracks_long_counts_es_${view.name}.png'),
@@ -1860,7 +1973,7 @@ void main() {
 
   // The keyboard shortcuts sheet, opened from inside LooperScreenTheme as the
   // `?` key opens it: its title, group headings and key chips are bold Arimo
-  // (#1526). The context comes from the view button, since TracksView sits
+  // (#1526). The context comes from the menu button, since TracksView sits
   // above the theme.
   testWidgets('keyboard shortcuts sheet', (tester) async {
     seed(
@@ -1878,7 +1991,7 @@ void main() {
     await pump(tester);
     unawaited(
       showShortcutsHelp(
-        tester.element(find.byKey(const Key('stage_view_menu'))),
+        tester.element(find.byKey(const Key('stage_menu_button'))),
       ),
     );
     await tester.pump();
@@ -1940,11 +2053,8 @@ void main() {
         ],
       ),
     );
+    tracks.showView(StageView.mixer);
     await pump(tester);
-    await tester.tap(find.byKey(const Key('stage_view_menu')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('stage_view_mixer')));
-    await tester.pumpAndSettle();
     await expectLater(
       find.byType(TracksView),
       matchesGoldenFile('goldens/tracks_mixer_window.png'),

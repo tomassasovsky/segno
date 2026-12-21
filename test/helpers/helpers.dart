@@ -1,5 +1,5 @@
-export 'package:local_storage_client/testing.dart';
 
+export 'package:local_storage_client/testing.dart';
 export 'fake_audio_engine.dart';
 export 'fake_click_mode_control.dart';
 export 'fake_click_volume_control.dart';
@@ -16,6 +16,7 @@ export 'pump_app.dart';
 export 'screenshot_fonts.dart';
 export 'segno_design.dart';
 export 'slot_rects.dart';
+export 'stage_menu_sources.dart';
 export 'test_asset_bundle.dart';
 export 'test_backing.dart';
 export 'test_console_services.dart';
