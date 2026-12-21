@@ -677,6 +677,7 @@ void onPerformanceRecorderState(
     NoticeTone tone = NoticeTone.warning,
     NoticeText? body,
     NoticeAction? action,
+    bool detailed = false,
   }) => context.read<NoticesCubit>().show(
     Notice(
       id: AppNoticeId.performance,
@@ -684,6 +685,7 @@ void onPerformanceRecorderState(
       title: title,
       body: body,
       action: action,
+      detailed: detailed,
     ),
   );
   // A refused arm has to say so. Silently doing nothing is indistinguishable
@@ -779,6 +781,13 @@ void onPerformanceRecorderState(
       label: (l10n) => l10n.stageLibrary,
       onPressed: () => unawaited(openLibrary()),
     ),
+    // Kept until read: an Open or New session's own notice arrives around
+    // the same time and would replace it unread, and a take that did not
+    // come out whole has to be seen.
+    detailed:
+        state.endedBySessionChange ||
+        result is! PerformanceRecordDone ||
+        state.hadGlitch,
   );
 }
 

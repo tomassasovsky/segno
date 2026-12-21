@@ -499,6 +499,10 @@ class _BandLayout extends MultiChildLayoutDelegate {
   /// The narrowest a message lays out: its mark and the start of its words.
   static const double least = 64;
 
+  /// The least room a message keeps on the name's side: its mark and a few
+  /// words on two lines.
+  static const double room = 360;
+
   @override
   void performLayout(Size size) {
     final trailing = layoutChild(_Band.trailing, BoxConstraints.loose(size));
@@ -507,17 +511,27 @@ class _BandLayout extends MultiChildLayoutDelegate {
       _Band.trailing,
       Offset(trailingLeft, (size.height - trailing.height) / 2),
     );
+    final centre = size.width / 2;
+    // A long session name gives way, so a message always keeps [room] on
+    // the name's side of the centre.
     final name = layoutChild(
       _Band.name,
       BoxConstraints.loose(
         Size(
-          math.max(0, trailingLeft - StageTopBar._gap).toDouble(),
+          math.max(
+            0,
+            math.min(
+              trailingLeft - StageTopBar._gap,
+              centre - _clear - room / 2,
+            ),
+          ),
           size.height,
         ),
       ),
     );
     positionChild(_Band.name, Offset(0, (size.height - name.height) / 2));
-    final centre = size.width / 2;
+    // Centred on the band exactly, never moved: the room is twice the
+    // distance from the centre to the nearer neighbour.
     final half = math.max(
       0,
       math.min(centre - name.width - _clear, trailingLeft - _clear - centre),

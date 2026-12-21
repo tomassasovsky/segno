@@ -93,13 +93,10 @@ void main() {
       });
     }
 
-    testWidgets('a take stopped for any other reason also waits for the '
-        'player, and says why (SEG-232)', (tester) async {
+    testWidgets('a take stopped while the player plays (the disk filled) '
+        'is said at once, and says why (SEG-232)', (tester) async {
       await pump(tester);
       states.add(stopped(PerformanceStopReason.diskFull));
-      await tester.pump();
-      expect(said.shown, isEmpty, reason: 'nobody is there yet');
-      idle.activity();
       await tester.pump();
       final en = lookupAppLocalizations(const Locale('en'));
       expect(said.titles, [en.perfStoppedDiskFull]);

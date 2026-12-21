@@ -12,10 +12,10 @@ import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 /// Tells the player, when they come back, why a take stopped on its own
 /// (#1767, SEG-232 `Performance recording: auto-stop`): nothing was played
 /// for the idle period, it reached its longest length, the disk filled, the
-/// drive was unplugged. The passing warning waits for the player's next
-/// touch, key, encoder, pedal or MIDI message ([IdleDimCubit.activities])
-/// and is said in the band then; it is the one message such a take gets. A
-/// new take forgets it.
+/// drive was unplugged. An idle or length-limit stop waits for the
+/// player's next touch, key, encoder, pedal or MIDI message
+/// ([IdleDimCubit.activities]); the others are said at once. It is the one
+/// message such a take gets. A new take forgets a waiting one.
 class PerformanceAutoStopNotice extends StatefulWidget {
   /// Creates a [PerformanceAutoStopNotice] around [child].
   const new({required this.child, super.key});
@@ -37,26 +37,34 @@ class _PerformanceAutoStopNoticeState extends State<PerformanceAutoStopNotice> {
     super.dispose();
   }
 
-  void _sayWhenBack(PerformanceStopReason reason) {
+  /// An idle or length-limit stop happens while no one is there, so it
+  /// waits for the player's next touch, pedal or MIDI. Every other reason
+  /// (the disk filled, the drive went) happens while they play: said now.
+  void _say(PerformanceStopReason reason) {
     unawaited(_back?.cancel());
+    _back = null;
     final notices = context.read<NoticesCubit>();
+    final unattended =
+        reason == PerformanceStopReason.idle ||
+        reason == PerformanceStopReason.lengthLimit;
+    void show() => notices.show(
+      Notice(
+        id: AppNoticeId.performance,
+        tone: NoticeTone.warning,
+        title: (l10n) => perfStoppedTitle(l10n, reason),
+        // The other reasons say themselves what became of the take.
+        body: unattended ? (l10n) => l10n.perfStoppedKept : null,
+        explains: true,
+      ),
+    );
+    if (!unattended) {
+      show();
+      return;
+    }
     _back = context.read<IdleDimCubit>().activities.listen((_) {
       unawaited(_back?.cancel());
       _back = null;
-      notices.show(
-        Notice(
-          id: AppNoticeId.performance,
-          tone: NoticeTone.warning,
-          title: (l10n) => perfStoppedTitle(l10n, reason),
-          // The other reasons say themselves what became of the take.
-          body:
-              reason == PerformanceStopReason.idle ||
-                  reason == PerformanceStopReason.lengthLimit
-              ? (l10n) => l10n.perfStoppedKept
-              : null,
-          explains: true,
-        ),
-      );
+      show();
     });
   }
 
@@ -71,7 +79,7 @@ class _PerformanceAutoStopNoticeState extends State<PerformanceAutoStopNotice> {
               result: PerformanceRecordStoppedEarly(:final reason),
               discarded: false,
             ):
-              _sayWhenBack(reason);
+              _say(reason);
             case PerformanceRecorderArmed():
               unawaited(_back?.cancel());
               _back = null;
