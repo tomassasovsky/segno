@@ -355,15 +355,71 @@ class _StagePanelTapState extends State<StagePanelTap> {
                       border: Border.all(color: StagePalette.ink, width: 2),
                     )
                   : null,
-              child: label == null
-                  ? widget.child
-                  : ExcludeSemantics(child: widget.child),
+              child: StagePressed(
+                enabled: enabled,
+                child: label == null
+                    ? widget.child
+                    : ExcludeSemantics(child: widget.child),
+              ),
             ),
           ),
         ),
       ),
     );
   }
+}
+
+/// Touch feedback without a ripple (brief rule 10): the moment a finger
+/// lands on [child] it dims to 40 %, and when the finger lifts or slides
+/// away it eases back over 150 ms. It does not take the touch: the control
+/// under it still gets the tap.
+class StagePressed extends StatefulWidget {
+  /// Creates a [StagePressed].
+  const new({required this.child, this.enabled = true, super.key});
+
+  /// The control's content.
+  final Widget child;
+
+  /// Whether a touch shows; a control that can't be used does not respond.
+  final bool enabled;
+
+  /// How far it dims while pressed.
+  static const double pressedOpacity = 0.4;
+
+  /// How long it takes to come back.
+  static const Duration release = Duration(milliseconds: 150);
+
+  @override
+  State<StagePressed> createState() => _StagePressedState();
+}
+
+class _StagePressedState extends State<StagePressed> {
+  bool _down = false;
+
+  void _set(bool down) {
+    if (down == _down) return;
+    setState(() => _down = down);
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: widget.enabled ? (_) => _set(true) : null,
+    onPointerMove: (event) {
+      final size = context.size;
+      if (size != null && !(Offset.zero & size).contains(event.localPosition)) {
+        _set(false);
+      }
+    },
+    onPointerUp: (_) => _set(false),
+    onPointerCancel: (_) => _set(false),
+    child: AnimatedOpacity(
+      // At once on the way down, eased on the way back.
+      duration: _down ? Duration.zero : StagePressed.release,
+      curve: Curves.easeOut,
+      opacity: _down ? StagePressed.pressedOpacity : 1,
+      child: widget.child,
+    ),
+  );
 }
 
 /// A panel button (`btn` on the boards): radius 14, `#24242C` with white

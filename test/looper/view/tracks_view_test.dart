@@ -4560,6 +4560,33 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     });
 
+    testWidgets('the saved message stands in the band beside the session '
+        'name, which stays at the edge (SEG-232)', (tester) async {
+      whenListen(
+        performanceRecorder,
+        Stream.fromIterable(const [
+          PerformanceRecorderCompleted(PerformanceRecordDone('/tmp/perf-1')),
+        ]),
+        initialState: const PerformanceRecorderRendering(percent: 100),
+      );
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      final name = tester.getRect(find.byKey(const Key('stage_session_name')));
+      final saved = tester.getRect(find.text('Recording saved'));
+      expect(name.left, StageTopBar.bandInset);
+      expect(saved.left, greaterThan(name.right + 24));
+      expect(
+        saved.right,
+        lessThan(
+          tester.getRect(find.byKey(const Key('stage_band_tempo'))).left,
+        ),
+      );
+      await tester.pump(const Duration(seconds: 10));
+    });
+
     testWidgets('a take that stopped on its own opens no dialog while it '
         'renders or once it is done: nobody is there (#1767)', (tester) async {
       whenListen(

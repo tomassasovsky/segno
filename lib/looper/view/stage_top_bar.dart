@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -85,14 +86,9 @@ class StageTopBar extends StatelessWidget {
                     absorbing: locked,
                     child: const Row(
                       children: [
-                        Expanded(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            spacing: 6,
-                            children: [_StageMessage(), _FootModeChip()],
-                          ),
-                        ),
+                        // The session name at the edge, and a message
+                        // centred on the band beside it (SEG-232).
+                        Expanded(child: _BandLeading()),
                         SizedBox(width: _gap),
                         StageBandStatus(),
                         _TempoBlock(),
@@ -434,7 +430,78 @@ class _BandButtonState extends State<_BandButton> {
   }
 }
 
-/// The bar's centre: the session name, or a message in its place (#1562).
+/// The band's leading area: the session name and the foot mode at the
+/// edge, and a message centred on the band while one is up, kept clear of
+/// the name and of the readouts after it.
+///
+/// Part 3 (SEG-230, `StageNoticeSlot`) lays band messages out the same way
+/// with its own message row; this one goes when that lands.
+class _BandLeading extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) {
+    // The row starts at the band's inset and is laid out at no less than
+    // its narrowest width, so the band's centre is half the row's.
+    final band = MediaQuery.sizeOf(context).width;
+    final centre =
+        math.max(band - 2 * StageTopBar.bandInset, StageTopBar.rowWidth) / 2;
+    return CustomMultiChildLayout(
+      delegate: _LeadingLayout(centre),
+      children: [
+        LayoutId(
+          id: _Leading.name,
+          child: const Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 6,
+            children: [_SessionName(), _FootModeChip()],
+          ),
+        ),
+        LayoutId(id: _Leading.message, child: const _StageMessage()),
+      ],
+    );
+  }
+}
+
+/// Which of [_LeadingLayout]'s children.
+enum _Leading { name, message }
+
+/// The name at the leading edge, centred on the line; the message centred
+/// on [centre] in the room after the name, never closer to it than 24.
+class _LeadingLayout extends MultiChildLayoutDelegate {
+  new(this.centre);
+
+  final double centre;
+
+  static const double _clear = 24;
+
+  @override
+  void performLayout(Size size) {
+    final name = layoutChild(_Leading.name, BoxConstraints.loose(size));
+    positionChild(_Leading.name, Offset(0, (size.height - name.height) / 2));
+    final left = name.width + _clear;
+    final room = math.max(0, size.width - left).toDouble();
+    final message = layoutChild(
+      _Leading.message,
+      BoxConstraints(
+        maxWidth: room,
+        minHeight: size.height,
+        maxHeight: size.height,
+      ),
+    );
+    final x = (centre - message.width / 2 - left)
+        .clamp(0, math.max(0, room - message.width))
+        .toDouble();
+    positionChild(_Leading.message, Offset(left + x, 0));
+  }
+
+  @override
+  bool shouldRelayout(_LeadingLayout oldDelegate) =>
+      oldDelegate.centre != centre;
+}
+
+/// A message on the band (#1562), beside the session name.
 ///
 /// A track's message is said on its card when the card is on screen and
 /// free to say it, and here otherwise: the other bank's tracks, a card the
@@ -467,7 +534,6 @@ class _StageMessage extends StatelessWidget {
       return mask;
     });
     return NoticeBarMessage(
-      fallback: const _SessionName(),
       trackCards: (channel) => cards & (1 << channel) != 0,
     );
   }

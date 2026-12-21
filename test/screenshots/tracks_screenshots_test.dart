@@ -17,6 +17,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
+import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/external_feedback_notices.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
@@ -1570,9 +1571,7 @@ void main() {
     testWidgets('the band: $scene', (tester) async {
       seed(stageWithFour);
       if (scene.startsWith('backing')) {
-        backing = stageBacking(
-          const BackingCubitState(backing: backingFiles),
-        );
+        backing = stageBacking(const BackingCubitState(backing: backingFiles));
         backingMix = stageBackingMix(
           const BackingMixState(
             mix: BackingMix(outputMask: 0x3),
@@ -1605,6 +1604,69 @@ void main() {
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/tracks_band_$scene.png'),
       );
+    }, skip: !rendersScreenshots);
+  }
+
+  // SEG-232: the saved take and a stop on its own, said in the band's
+  // centre with the session name kept at the edge (Performance recording:
+  // saved, auto-stop).
+  for (final scene in const ['saved', 'auto_stop']) {
+    testWidgets('the band: $scene', (tester) async {
+      seed(stageWithFour);
+      final states = StreamController<PerformanceRecorderState>();
+      addTearDown(states.close);
+      whenListen(
+        performanceRecorder,
+        states.stream,
+        initialState: scene == 'saved'
+            ? const PerformanceRecorderRendering(percent: 100)
+            : const PerformanceRecorderIdle(),
+      );
+      await pump(tester);
+      if (scene == 'saved') {
+        states.add(
+          const PerformanceRecorderCompleted(
+            PerformanceRecordDone('/a/take'),
+            duration: Duration(minutes: 6, seconds: 12),
+            tracks: [
+              DawTrack(
+                name: 'T1',
+                group: DawGroup(name: 'Track 1'),
+              ),
+              DawTrack(
+                name: 'T2',
+                group: DawGroup(name: 'Track 2'),
+              ),
+              DawTrack(
+                name: 'T3',
+                group: DawGroup(name: 'Track 3'),
+              ),
+              DawTrack(
+                name: 'T4',
+                group: DawGroup(name: 'Track 4'),
+              ),
+            ],
+          ),
+        );
+      } else {
+        notices.show(
+          Notice(
+            id: AppNoticeId.performance,
+            tone: NoticeTone.warning,
+            title: (l10n) => perfStoppedTitle(l10n, PerformanceStopReason.idle),
+            body: (l10n) => l10n.perfStoppedKept,
+            explains: true,
+          ),
+        );
+      }
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const Key('stage_session_name')), findsOneWidget);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/tracks_band_$scene.png'),
+      );
+      await tester.pump(const Duration(seconds: 12));
     }, skip: !rendersScreenshots);
   }
 
@@ -1681,9 +1743,30 @@ void main() {
         await run(tester, 12);
       }
       states.add(
-        const PerformanceRecorderCompleted(PerformanceRecordDone('/a/take')),
+        const PerformanceRecorderCompleted(
+          PerformanceRecordDone('/a/take'),
+          duration: Duration(minutes: 6, seconds: 12),
+          tracks: [
+            DawTrack(
+              name: 'T1',
+              group: DawGroup(name: 'Track 1'),
+            ),
+            DawTrack(
+              name: 'T2',
+              group: DawGroup(name: 'Track 2'),
+            ),
+            DawTrack(
+              name: 'T3',
+              group: DawGroup(name: 'Track 3'),
+            ),
+            DawTrack(
+              name: 'T4',
+              group: DawGroup(name: 'Track 4'),
+            ),
+          ],
+        ),
       );
-      await run(tester, 30);
+      await run(tester, 60);
       // The saved message's time in the band.
       await tester.pump(const Duration(seconds: 10));
     }, skip: !rendersScreenshots);
