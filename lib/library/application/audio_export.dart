@@ -7,6 +7,9 @@ abstract final class AudioExportFolders {
   /// Session mixdowns, stems and backups: `Segno/Sessions/<name>.wav`,
   /// `Segno/Sessions/<name> stems/` and `Segno/Sessions/<id>/`.
   static const String sessions = 'Segno/Sessions';
+
+  /// Saved sounds, My sounds' copies: `Segno/Sounds/<name>.json`.
+  static const String sounds = 'Segno/Sounds';
 }
 
 /// [name] made safe as a file or directory name on the FAT32 and exFAT drives
