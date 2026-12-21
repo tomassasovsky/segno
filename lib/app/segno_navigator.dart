@@ -144,8 +144,8 @@ Future<void> _pushOnce(
   }
 }
 
-/// Pushes the FX page's pedal assignments: which effect chain each footswitch
-/// drives in FX mode, per bank.
+/// Pushes Pedals in FX mode (`FxPedals`): what each footswitch turns on or
+/// off in FX mode.
 Future<void> openFxPedalAssignments() => _pushOnce(
   segnoFxPedalAssignmentsRouteName,
   () =>

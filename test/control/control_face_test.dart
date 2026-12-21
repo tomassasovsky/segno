@@ -13,7 +13,6 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/audio_setup/cubit/midi_setup_cubit.dart';
-import 'package:segno/common/console_surface.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
@@ -220,139 +219,112 @@ void main() {
   AppLocalizations l10nOf(WidgetTester tester) =>
       AppLocalizations.of(tester.element(find.byType(FxPedalAssignmentsPage)));
 
-  group('FX pedal assignments', () {
-    testWidgets('draws four transport switches and four track switches', (
-      tester,
-    ) async {
+  group('Pedals in FX mode (FxPedals)', () {
+    final chain = const FxChainTarget(_master).canonicalString();
+
+    Future<void> open(WidgetTester tester, PedalButton button) async {
+      await tester.tap(find.byKey(Key('pedal_switch_${button.name}')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the front row holds the track switches and the rear row '
+        'Clear', (tester) async {
       await pump(tester);
       for (final button in [
-        PedalButton.recPlay,
-        PedalButton.stop,
-        PedalButton.undo,
-        PedalButton.clear,
         PedalButton.track1,
         PedalButton.track2,
         PedalButton.track3,
         PedalButton.track4,
       ]) {
         expect(
-          find.byKey(Key('pedal_switch_${button.name}')),
+          find.descendant(
+            of: find.byKey(const Key('fx_pedals_front')),
+            matching: find.byKey(Key('pedal_switch_${button.name}')),
+          ),
           findsOneWidget,
-          reason: '${button.name} should be assignable',
         );
+      }
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('fx_pedals_rear')),
+          matching: find.byKey(const Key('pedal_switch_clear')),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Rec/Play, Stop, Undo, Mode and Bank keep their jobs and are '
+        'not listed', (tester) async {
+      await pump(tester);
+      for (final button in [
+        PedalButton.recPlay,
+        PedalButton.stop,
+        PedalButton.undo,
+        PedalButton.mode,
+        PedalButton.bank,
+      ]) {
+        expect(find.byKey(Key('pedal_switch_${button.name}')), findsNothing);
       }
     });
 
-    testWidgets('offers MODE and Bank nowhere — they can never hold one', (
+    testWidgets('a switch with nothing on it says so', (tester) async {
+      await pump(tester);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('pedal_switch_track1')),
+          matching: find.text(l10nOf(tester).editPanelNothing),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a tap opens the sheet with every chain, rack and effect', (
       tester,
     ) async {
       await pump(tester);
-      expect(find.byKey(const Key('pedal_switch_mode')), findsNothing);
-      expect(find.byKey(const Key('pedal_switch_bank')), findsNothing);
-    });
+      expect(find.byKey(const Key('pedal_assign_sheet')), findsNothing);
+      await open(tester, PedalButton.track1);
 
-    testWidgets('selecting a switch lists what it can drive', (tester) async {
-      await pump(tester);
-      final chain = const FxChainTarget(_master).canonicalString();
-      expect(find.byKey(Key('pedal_target_$chain')), findsNothing);
-
-      await tester.tap(find.byKey(const Key('pedal_switch_recPlay')));
-      await tester.pumpAndSettle();
-
+      expect(find.byKey(const Key('pedal_assign_sheet')), findsOneWidget);
       expect(find.byKey(Key('pedal_target_$chain')), findsOneWidget);
-    });
-
-    testWidgets('chains come first; individual effects are one tap down', (
-      tester,
-    ) async {
-      await pump(tester);
-      await tester.tap(find.byKey(const Key('pedal_switch_recPlay')));
-      await tester.pumpAndSettle();
-
       final slot = const FxSlotTarget(
         address: _master,
         slotId: 'slot-drive',
       ).canonicalString();
-      expect(find.byKey(Key('pedal_target_$slot')), findsNothing);
-
-      // The footer sits under the list, below the fold at full size.
-      await tester.ensureVisible(find.byKey(const Key('pedal_show_effects')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('pedal_show_effects')));
-      await tester.pumpAndSettle();
-
       expect(find.byKey(Key('pedal_target_$slot')), findsOneWidget);
-      expect(find.text('Drive'), findsOneWidget);
-    });
-
-    testWidgets('each rack is listed under its chain, by its own name, and '
-        'a switch bound to it says so (#1711)', (tester) async {
-      const reverb = FxRack(id: 'rack-a', name: 'Reverb + Delay');
-      const chords = FxRack(id: 'rack-b', name: 'Soft Chords');
-      masterChain = [
-        BuiltInEffect(
-          type: TrackEffectType.reverb,
-          slotId: 'slot-reverb',
-          rack: reverb,
-        ),
-        BuiltInEffect(
-          type: TrackEffectType.drive,
-          slotId: 'slot-drive',
-          rack: chords,
-        ),
-      ];
-      await pump(tester);
-      await tester.tap(find.byKey(const Key('pedal_switch_recPlay')));
-      await tester.pumpAndSettle();
-
-      final rack = const FxRackTarget(
-        address: _master,
-        rackId: 'rack-b',
-      ).canonicalString();
-      expect(find.byKey(Key('pedal_target_$rack')), findsOneWidget);
       expect(
         find.descendant(
-          of: find.byKey(Key('pedal_target_$rack')),
-          matching: find.text('Soft Chords'),
-        ),
-        findsOneWidget,
-      );
-
-      await tester.ensureVisible(find.byKey(Key('pedal_target_$rack')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(Key('pedal_target_$rack')));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.byKey(const Key('pedal_switch_recPlay')));
-      await tester.pumpAndSettle();
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('pedal_switch_recPlay')),
-          matching: find.textContaining('Soft Chords'),
+          of: find.byKey(Key('pedal_target_$slot')),
+          matching: find.text('Drive'),
         ),
         findsOneWidget,
       );
     });
 
-    testWidgets('choosing a target assigns it, and choosing it again clears', (
-      tester,
-    ) async {
+    testWidgets('choosing a target assigns it; choosing it again or Nothing '
+        'clears it', (tester) async {
       await pump(tester);
-      await tester.tap(find.byKey(const Key('pedal_switch_recPlay')));
-      await tester.pumpAndSettle();
+      await open(tester, PedalButton.clear);
+      const key = PedalBindingKey(button: PedalButton.clear);
 
-      final chain = const FxChainTarget(_master).canonicalString();
       await tester.tap(find.byKey(Key('pedal_target_$chain')));
       await tester.pumpAndSettle();
-
-      const key = PedalBindingKey(button: PedalButton.recPlay);
       expect(
         control.state.globalBindings.bindings
             .where((b) => b.key == key)
             .map((b) => b.target),
         [chain],
       );
-      // The check IS the row's on-state, so tapping it again turns it off.
       await tester.tap(find.byKey(Key('pedal_target_$chain')));
+      await tester.pumpAndSettle();
+      expect(
+        control.state.globalBindings.bindings.where((b) => b.key == key),
+        isEmpty,
+      );
+
+      await tester.tap(find.byKey(Key('pedal_target_$chain')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('pedal_target_none')));
       await tester.pumpAndSettle();
       expect(
         control.state.globalBindings.bindings.where((b) => b.key == key),
@@ -360,147 +332,111 @@ void main() {
       );
     });
 
-    testWidgets('bank B stays put once picked, so its switches are usable', (
-      tester,
-    ) async {
+    testWidgets('a rack is named by its own name, and its switch says it '
+        'is the whole sound (#1711)', (tester) async {
+      const chords = FxRack(id: 'rack-b', name: 'Soft Chords');
+      masterChain = [
+        BuiltInEffect(
+          type: TrackEffectType.drive,
+          slotId: 'slot-drive',
+          rack: chords,
+        ),
+      ];
       await pump(tester);
-      await tester.tap(find.text('B'));
+      await open(tester, PedalButton.track1);
+      final rack = const FxRackTarget(
+        address: _master,
+        rackId: 'rack-b',
+      ).canonicalString();
+      await tester.tap(find.byKey(Key('pedal_target_$rack')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('pedal_assign_done')));
       await tester.pumpAndSettle();
 
-      // Regression: selecting a switch used to re-seed the bank from the
-      // pedal's own, which snapped the list back to A on the tap and left
-      // bank B's four switches impossible to reach.
-      await tester.tap(find.byKey(const Key('pedal_switch_track2')));
-      await tester.pumpAndSettle();
-
-      // Bank B's caps drive tracks 5-8 — that is what Bank is FOR — so the
-      // second cap is Track 6 here, not a second Track 2.
+      final row = find.byKey(const Key('pedal_switch_track1'));
       expect(
-        find.text(l10nOf(tester).controlAssignGroup('TRACK 6', 'B')),
+        find.descendant(of: row, matching: find.text('Soft Chords')),
         findsOneWidget,
       );
+      expect(
+        find.descendant(
+          of: row,
+          matching: find.textContaining(l10nOf(tester).fxPedalsWholeSound),
+        ),
+        findsOneWidget,
+      );
+    });
 
-      final chain = const FxChainTarget(_master).canonicalString();
+    testWidgets('the front row shows the bank the plate is on, and binds '
+        'that bank', (tester) async {
+      await pump(tester);
+      final l10n = l10nOf(tester);
+      expect(find.text(l10n.controlTrackSwitchLegend(1)), findsOneWidget);
+
+      control.toggleBank();
+      await tester.pumpAndSettle();
+      for (var n = 5; n <= 8; n++) {
+        expect(find.text(l10n.controlTrackSwitchLegend(n)), findsOneWidget);
+      }
+
+      await open(tester, PedalButton.track2);
       await tester.tap(find.byKey(Key('pedal_target_$chain')));
       await tester.pumpAndSettle();
-
       expect(
         control.state.globalBindings.bindings.single.key,
         const PedalBindingKey(button: PedalButton.track2, bank: 1),
       );
     });
 
-    testWidgets('the track rows name the channel their bank drives', (
-      tester,
-    ) async {
+    testWidgets('a binding whose target is gone says so', (tester) async {
       await pump(tester);
-      final l10n = l10nOf(tester);
-      for (var n = 1; n <= 4; n++) {
-        expect(find.text(l10n.controlTrackSwitchName(n)), findsOneWidget);
-      }
-      expect(find.text(l10n.controlTrackSwitchName(5)), findsNothing);
-
-      await tester.tap(find.text('B'));
-      await tester.pumpAndSettle();
-
-      for (var n = 5; n <= 8; n++) {
-        expect(
-          find.text(l10n.controlTrackSwitchName(n)),
-          findsOneWidget,
-          reason: 'bank B drives tracks 5-8, not a second copy of 1-4',
-        );
-      }
-      expect(find.text(l10n.controlTrackSwitchName(1)), findsNothing);
-    });
-
-    testWidgets('a track switch holds a binding per bank', (tester) async {
-      await pump(tester);
-      await tester.tap(find.byKey(const Key('pedal_switch_track1')));
-      await tester.pumpAndSettle();
-
-      final chain = const FxChainTarget(_master).canonicalString();
-      await tester.tap(find.byKey(Key('pedal_target_$chain')));
-      await tester.pumpAndSettle();
-
-      expect(
-        control.state.globalBindings.bindings.single.key,
-        const PedalBindingKey(button: PedalButton.track1, bank: 0),
-      );
-
-      // Bank B is a different key on the same cap, so its row reads back as
-      // unassigned rather than inheriting bank A's binding.
-      await tester.tap(find.text('B'));
-      await tester.pumpAndSettle();
-      expect(find.text(l10nOf(tester).controlUnassigned), findsWidgets);
-    });
-
-    testWidgets('a binding whose target is gone takes the warning tone', (
-      tester,
-    ) async {
-      await pump(tester);
-      final gone = const FxSlotTarget(
-        address: _master,
-        slotId: 'slot-deleted',
-      ).canonicalString();
       await control.setGlobalBindings(
         PedalBindingSet([
           PedalBinding(
             key: const PedalBindingKey(button: PedalButton.track1, bank: 0),
-            target: gone,
+            target: const FxSlotTarget(
+              address: _master,
+              slotId: 'slot-deleted',
+            ).canonicalString(),
           ),
         ]),
       );
       await tester.pumpAndSettle();
-
-      final l10n = l10nOf(tester);
-      final row = tester.widget<ConsoleRow>(
+      expect(
         find.descendant(
           of: find.byKey(const Key('pedal_switch_track1')),
-          matching: find.byType(ConsoleRow),
+          matching: find.text(l10nOf(tester).controlTargetMissing),
         ),
-      );
-      expect(row.value, l10n.controlTargetMissing);
-      expect(
-        row.valueColor,
-        SurfaceTheme.dark.warning,
-        reason: 'a missing target is not the grey of "nobody asked it to"',
+        findsOneWidget,
       );
     });
 
-    testWidgets('the assign list animates open and holds while it closes', (
+    testWidgets('the sheet fades in, and stays drawn while it closes', (
       tester,
     ) async {
       await pump(tester);
-      final chain = const FxChainTarget(_master).canonicalString();
-
-      await tester.tap(find.byKey(const Key('pedal_switch_recPlay')));
-      // Three frames in, the strip is on screen but still growing — goldens
-      // only ever photograph settled states, so the motion needs its own
-      // assertion.
+      await tester.tap(find.byKey(const Key('pedal_switch_track1')));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 30));
-      // The strip itself is measured, not a row inside it: the row keeps its
-      // own 70px whatever the clip is doing, so only the expansion's own box
-      // reports the growth.
-      final growing = tester.getSize(
-        find.byKey(const Key('pedal_assign_slot')),
-      );
-      expect(find.byKey(Key('pedal_target_$chain')), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 60));
+      final opening = tester
+          .widget<Opacity>(
+            find
+                .ancestor(
+                  of: find.byKey(const Key('pedal_assign_sheet')),
+                  matching: find.byType(Opacity),
+                )
+                .first,
+          )
+          .opacity;
+      expect(opening, inExclusiveRange(0, 1));
       await tester.pumpAndSettle();
-      final settled = tester.getSize(
-        find.byKey(const Key('pedal_assign_slot')),
-      );
-      expect(growing.height, lessThan(settled.height));
 
-      await tester.tap(find.byKey(const Key('pedal_switch_recPlay')));
+      await tester.tapAt(const Offset(10, 10));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 30));
-      // Still drawn mid-close: the expansion holds the outgoing child, so the
-      // list travels back up instead of the rows vanishing and a gap
-      // collapsing behind them.
-      expect(find.byKey(Key('pedal_target_$chain')), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(find.byKey(const Key('pedal_assign_sheet')), findsOneWidget);
       await tester.pumpAndSettle();
-      expect(find.byKey(Key('pedal_target_$chain')), findsNothing);
+      expect(find.byKey(const Key('pedal_assign_sheet')), findsNothing);
     });
   });
 }

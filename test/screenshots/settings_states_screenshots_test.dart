@@ -913,34 +913,80 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
-  testWidgets('FX pedal assignments with a switch selected', (tester) async {
+  testWidgets('Pedals in FX mode, and choosing an effect', (tester) async {
     await size(tester);
     final rig = controlProviders(tester);
     await rig.control.setGlobalBindings(
       PedalBindingSet([
         PedalBinding(
-          key: const PedalBindingKey(button: PedalButton.recPlay),
+          key: const PedalBindingKey(button: PedalButton.track1, bank: 0),
+          target: const FxSlotTarget(
+            address: _master,
+            slotId: 'slot-drive',
+          ).canonicalString(),
+        ),
+        PedalBinding(
+          key: const PedalBindingKey(button: PedalButton.track2, bank: 0),
           target: const FxChainTarget(_master).canonicalString(),
+        ),
+        PedalBinding(
+          key: const PedalBindingKey(button: PedalButton.clear),
+          target: const FxSlotTarget(
+            address: _master,
+            slotId: 'slot-reverb',
+          ).canonicalString(),
         ),
       ]),
     );
     await pumpPage(tester, page: const FxPedalAssignmentsPage(), control: rig);
     await tester.pumpAndSettle();
     await tester.pump(const Duration(milliseconds: 500));
-    await tester.tap(find.byKey(const Key('pedal_switch_track1')));
-    await tester.pumpAndSettle();
     await expectLater(
-      find.byType(Scaffold),
+      find.byType(MaterialApp),
       matchesGoldenFile('goldens/fx_pedal_assignments.png'),
     );
 
-    // And again on bank B, where the same four caps drive tracks 5-8.
-    await tester.tap(find.text('B'));
+    await tester.tap(find.byKey(const Key('pedal_switch_track1')));
     await tester.pumpAndSettle();
     await expectLater(
-      find.byType(Scaffold),
-      matchesGoldenFile('goldens/fx_pedal_assignments_bank_b.png'),
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/fx_pedal_assignments_sheet.png'),
     );
+  }, skip: !rendersScreenshots);
+
+  // The sheet's motion at 60 frames a second, for the review video: it
+  // fades in and rises (160 ms), an effect is chosen, and it closes (120 ms).
+  testWidgets('Pedals in FX mode, frame by frame', (tester) async {
+    await size(tester);
+    final rig = controlProviders(tester);
+    await pumpPage(tester, page: const FxPedalAssignmentsPage(), control: rig);
+    await tester.pumpAndSettle();
+    var index = 0;
+    const tick = Duration(microseconds: 16667);
+    Future<void> run(int frames) async {
+      for (var i = 0; i < frames; i++) {
+        await tester.pump(tick);
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile(
+            'goldens/anim_fx_pedals/frame_'
+            '${(index++).toString().padLeft(4, '0')}.png',
+          ),
+        );
+      }
+    }
+
+    await run(10);
+    await tester.tap(find.byKey(const Key('pedal_switch_track1')));
+    await run(30);
+    await tester.tap(
+      find.byKey(
+        Key('pedal_target_${const FxChainTarget(_master).canonicalString()}'),
+      ),
+    );
+    await run(30);
+    await tester.tap(find.byKey(const Key('pedal_assign_done')));
+    await run(30);
   }, skip: !rendersScreenshots);
 
   Future<
