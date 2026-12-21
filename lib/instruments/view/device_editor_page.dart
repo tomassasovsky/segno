@@ -241,7 +241,9 @@ class _Header extends StatelessWidget {
             semanticLabel: l10n.instrumentsBack,
             radius: 14,
             onTap: () => Navigator.of(context).maybePop(),
-            builder: (context, pressed) => Container(
+            builder: (context, pressed) => AnimatedContainer(
+              duration: boardPressEase(pressed),
+              curve: Curves.easeOut,
               width: 64,
               height: 64,
               decoration: BoxDecoration(
@@ -382,7 +384,9 @@ class _TabsState extends State<_Tabs> {
                 radius: 11,
                 onTap: () => widget.onSelected(i),
                 builder: (context, pressed) => AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
+                  duration: pressed
+                      ? Duration.zero
+                      : const Duration(milliseconds: 160),
                   curve: Curves.easeOut,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 22,

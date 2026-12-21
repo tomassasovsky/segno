@@ -730,7 +730,9 @@ class EditorSegment extends StatelessWidget {
                   radius: 9,
                   onTap: () => editorSetMode(cubit, layout, control, i),
                   builder: (context, pressed) => AnimatedContainer(
-                    duration: const Duration(milliseconds: 160),
+                    duration: pressed
+                        ? Duration.zero
+                        : const Duration(milliseconds: 160),
                     curve: Curves.easeOut,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 20,

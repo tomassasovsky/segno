@@ -275,7 +275,7 @@ class _Source extends StatelessWidget {
     selected: selected,
     onTap: onTap,
     builder: (context, pressed) => AnimatedContainer(
-      duration: const Duration(milliseconds: 160),
+      duration: pressed ? Duration.zero : const Duration(milliseconds: 160),
       curve: Curves.easeOut,
       height: 58,
       padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -497,12 +497,22 @@ class _DestinationState extends State<_Destination> {
                       _encoder.release(widget.control.parameter);
                       unawaited(cubit.commit(widget.control.parameter, 0));
                     },
-                    builder: (context, pressed) => BoardText(
-                      l10n.deviceEditorModRemove,
-                      size: 22,
-                      weight: FontWeight.w700,
-                      color: pressed ? StagePalette.ink : StagePalette.muted,
-                    ),
+                    builder: (context, pressed) =>
+                        TweenAnimationBuilder<Color?>(
+                          tween: ColorTween(
+                            end: pressed
+                                ? StagePalette.ink
+                                : StagePalette.muted,
+                          ),
+                          duration: boardPressEase(pressed),
+                          curve: Curves.easeOut,
+                          builder: (context, color, _) => BoardText(
+                            l10n.deviceEditorModRemove,
+                            size: 22,
+                            weight: FontWeight.w700,
+                            color: color!,
+                          ),
+                        ),
                   ),
                 ],
               ),
