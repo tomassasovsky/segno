@@ -257,6 +257,21 @@ class SettingsRepository {
         }
       });
 
+  static const _savedSoundsKey = 'instruments.saved_sounds';
+
+  /// The sounds saved from the instrument editor: the record's exact
+  /// bytes, or null. The record's shape is the instrument repository's.
+  Future<String?> loadSavedSounds() =>
+      _serialize(() => _store.getString(_savedSoundsKey));
+
+  /// Stores the saved sounds' [record] and verifies the write.
+  Future<void> saveSavedSounds(String record) => _serialize(() async {
+    await _store.setString(_savedSoundsKey, record);
+    if (await _store.getString(_savedSoundsKey) != record) {
+      throw StateError('Saved sounds persistence was not confirmed');
+    }
+  });
+
   Future<T> _serialize<T>(Future<T> Function() write) {
     final operation = _serializedWrite.then((_) => write());
     _serializedWrite = operation.then<void>(

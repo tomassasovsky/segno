@@ -519,8 +519,12 @@ class BoardButton extends StatelessWidget {
     this.glyph,
     this.dashed = false,
     this.anchor = AlignmentDirectional.centerStart,
+    this.height = 64,
     super.key,
   });
+
+  /// Its height: 64, or 52 inside a strip (InstrMain's Modulate).
+  final double height;
 
   /// The words.
   final String label;
@@ -556,7 +560,7 @@ class BoardButton extends StatelessWidget {
         // included, eases.
         duration: pressed ? Duration.zero : const Duration(milliseconds: 160),
         curve: Curves.easeOut,
-        height: 64,
+        height: height,
         // A changing label that is wider than the button for a moment stays
         // inside it.
         clipBehavior: Clip.antiAlias,
@@ -582,7 +586,7 @@ class BoardButton extends StatelessWidget {
               BoardGlyphView(glyph: glyph, color: ink),
               const SizedBox(width: 10),
             ],
-            _MorphLabel(
+            BoardMorphLabel(
               label: label,
               anchor: anchor,
               size: 23,
@@ -1104,26 +1108,37 @@ class BoardRow extends StatelessWidget {
 /// fades out over the first half and the new one fades in over the second,
 /// never both at once. With reduced motion the width jumps and only the
 /// fades run.
-class _MorphLabel extends StatefulWidget {
+class BoardMorphLabel extends StatefulWidget {
+  /// Creates a [BoardMorphLabel].
   const new({
     required this.label,
-    required this.anchor,
     required this.size,
     required this.weight,
     required this.color,
+    this.anchor = AlignmentDirectional.centerStart,
+    super.key,
   });
 
+  /// The words.
   final String label;
+
+  /// The side the label sits against.
   final AlignmentDirectional anchor;
+
+  /// The font size.
   final double size;
+
+  /// The weight.
   final FontWeight weight;
+
+  /// The colour.
   final Color color;
 
   @override
-  State<_MorphLabel> createState() => _MorphLabelState();
+  State<BoardMorphLabel> createState() => _BoardMorphLabelState();
 }
 
-class _MorphLabelState extends State<_MorphLabel>
+class _BoardMorphLabelState extends State<BoardMorphLabel>
     with SingleTickerProviderStateMixin {
   static const _duration = Duration(milliseconds: 160);
 
@@ -1137,7 +1152,7 @@ class _MorphLabelState extends State<_MorphLabel>
   String? _old;
 
   @override
-  void didUpdateWidget(_MorphLabel oldWidget) {
+  void didUpdateWidget(BoardMorphLabel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.label == widget.label) return;
     // Mid-change, the label on screen now is the one that fades out.

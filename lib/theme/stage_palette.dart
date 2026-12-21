@@ -92,6 +92,42 @@ abstract final class StagePalette {
   /// The picked-sound panel's edge.
   static const Color detailEdge = Color(0xFF1E1E24);
 
+  /// A sheet over the editor (InstrModulate).
+  static const Color popup = Color(0xFF16161B);
+
+  /// That sheet's edge.
+  static const Color popupEdge = Color(0xFF33333C);
+
+  /// The page under that sheet, dimmed to 45%.
+  static const Color popupScrim = Color(0x73050506);
+
+  /// That sheet's shadow.
+  static const Color popupShadow = Color(0xBF000000);
+
+  /// How far modulation sweeps a control, on its bar: the sky at 28%.
+  static const Color modBand = Color(0x4738BDF8);
+
   /// A full page keyboard's black keys.
   static const Color pageKeyBlack = Color(0xFF141418);
+
+  /// The instrument editor's page under its header.
+  static const Color editor = Color(0xFF0E0E12);
+
+  /// The fill of the control the encoder turns.
+  static const Color focusFill = Color(0xFF08131A);
+
+  /// The encoder ring's track.
+  static const Color focusTrack = Color(0xFF1E3A4A);
+
+  /// A control's bar while another control is turned.
+  static const Color barIdle = Color(0xFF5A5A64);
+
+  /// A drawing's base line.
+  static const Color drawRule = Color(0xFF22222A);
+
+  /// The area under an envelope's line.
+  static const Color drawFill = Color(0x1A38BDF8);
+
+  /// A dashed add row's edge.
+  static const Color addEdge = Color(0xFF3A3A42);
 }

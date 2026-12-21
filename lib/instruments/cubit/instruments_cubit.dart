@@ -25,23 +25,41 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
   }) : _settings = settings,
        _instruments = settings.repository,
        _ableton = ableton,
-       super(_initial(settings.repository, midi.connection, ableton)) {
+       _found = ableton?.library,
+       super(
+         _initial(
+           settings.repository,
+           midi.connection,
+           ableton?.library.withSaved(settings.savedSounds),
+         ),
+       ) {
     _subscriptions.addAll([
       _instruments.states.listen(_onRuntime),
       midi.connections.listen(_onMidi),
-      ?ableton?.libraries.listen(_onAbleton),
+      if (ableton != null) ...[
+        ableton.libraries.listen((library) {
+          _found = library;
+          _onAbleton(library.withSaved(_settings.savedSounds));
+        }),
+        settings.savedSoundsChanges.listen((saved) {
+          if (_found case final found?) _onAbleton(found.withSaved(saved));
+        }),
+      ],
     ]);
   }
+
+  /// The presets the library found, before the saved sounds join them.
+  AbletonLibrary? _found;
 
   static InstrumentsPageState _initial(
     InstrumentRepository repository,
     MidiConnection midi,
-    AbletonLibraryRepository? ableton,
+    AbletonLibrary? ableton,
   ) {
     final sounds = repository.sounds;
     return InstrumentsPageState(
       runtime: repository.state,
-      ableton: ableton?.library,
+      ableton: ableton,
       library: [
         for (final family in SoundFamily.values)
           if (sounds.any((s) => s.family == family))

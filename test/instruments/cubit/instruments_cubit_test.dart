@@ -550,6 +550,31 @@ void main() {
         ..cancelDialog();
     });
 
+    test('a saved sound joins its device in a Saved folder, and is picked '
+        'and heard like a preset', () async {
+      const sound = AbletonSound(
+        device: 'Drift',
+        presetName: 'My pad',
+        values: {},
+      );
+      expect(
+        await rig.settings.saveSound(name: 'My pad', sound: sound),
+        isTrue,
+      );
+      await settle();
+      final saved = ableton.state.ableton!.byDevice('Drift')!.folders.first;
+      expect(saved.saved, isTrue);
+      final entry = saved.presets.single;
+      expect(entry.name, 'My pad');
+      ableton
+        ..openAdd()
+        ..openAbleton()
+        ..browseAbleton(device: 'Drift', folder: saved.name)
+        ..pickPreset(entry.path);
+      expect(ableton.state.dialogSound, entry.sound);
+      ableton.cancelDialog();
+    });
+
     test('device, folder, preset; Listen and Add play the preset', () async {
       expect(ableton.state.ableton!.devices.first.device, 'UltraAnalog');
       ableton
