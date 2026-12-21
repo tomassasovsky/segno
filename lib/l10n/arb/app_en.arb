@@ -10568,30 +10568,6 @@
     }
   },
   "deviceEditorUseDrawnWave": "Use the drawn wave",
-  "deviceEditorModInUse": "In use · {count}",
-  "@deviceEditorModInUse": {
-    "placeholders": {
-      "count": { "type": "int" }
-    }
-  },
-  "deviceEditorModSource": "{source} · {count}",
-  "@deviceEditorModSource": {
-    "placeholders": {
-      "source": { "type": "String" },
-      "count": { "type": "int" }
-    }
-  },
-  "deviceEditorModTitle": "Choose a source",
-  "deviceEditorModBySource": "By source",
-  "deviceEditorModNone": "Nothing is modulated here yet. Use By source to add an amount.",
-  "deviceEditorStepDown": "Decrease",
-    "@deviceEditorStepDown": {
-        "description": "Screen reader name of a device editor stepper's minus button, after the control's name."
-    },
-    "deviceEditorStepUp": "Increase",
-    "@deviceEditorStepUp": {
-        "description": "Screen reader name of a device editor stepper's plus button, after the control's name."
-    },
     "deviceEditorMoreSettings": "More settings",
     "@deviceEditorMoreSettings": {
         "description": "Device editor: shows the settings of the tab that are hidden at first"
@@ -10599,10 +10575,6 @@
     "deviceEditorFewerSettings": "Fewer settings",
     "@deviceEditorFewerSettings": {
         "description": "Device editor: hides the settings More settings showed"
-    },
-    "deviceEditorKeyboard": "Keyboard",
-    "@deviceEditorKeyboard": {
-        "description": "Shows or hides the touch keyboard under the device editor."
     },
     "deviceEditorSubtitle": "{device} · {instrument}",
     "@deviceEditorSubtitle": {
@@ -10616,28 +10588,11 @@
             }
         }
     },
-    "deviceEditorSaved": "Saved",
-    "@deviceEditorSaved": {
-        "description": "The device editor's feedback line once a change is written."
-    },
     "deviceEditorNotSaved": "Not saved · the change plays until you leave",
     "@deviceEditorNotSaved": {
         "description": "The device editor's feedback line when a change could not be written."
     },
-    "deviceEditorChanging": "Changing {control} · heard now",
-    "@deviceEditorChanging": {
-        "description": "The device editor's feedback line while a control moves.",
-        "placeholders": {
-            "control": {
-                "type": "String"
-            }
-        }
-    },
-    "deviceEditorHint": "Moving a control is heard at once. The sound is saved when you let go.",
-    "@deviceEditorHint": {
-        "description": "The device editor's hint at the right of the feedback line."
-    },
-    "deviceEditorTab": "{tab, select, oscillators{Oscillators} mixer{Mixer} filter{Filter} envelopes{Envelopes} lfo{LFO} modMatrix{Mod matrix} voice{Voice} mallet{Mallet} fork{Fork} damperPickup{Damper and pickup} exciter{Exciter} exciters{Exciters} string{String} body{Body} resonator1{Resonator 1} resonator2{Resonator 2} filters{Filters} lfos{LFOs} drawnWave{Drawn wave} modulation{Modulation} sample{Sample} volume{Volume} pitch{Pitch} slots{Slots} global{Global} other{Group}}",
+    "deviceEditorTab": "{tab, select, main{Main} oscillators{Oscillators} mixer{Mixer} filter{Filter} envelopes{Envelopes} lfo{LFO} modMatrix{Mod matrix} voice{Voice} mallet{Mallet} fork{Fork} damperPickup{Damper and pickup} exciter{Exciter} exciters{Exciters} string{String} body{Body} resonator1{Resonator 1} resonator2{Resonator 2} filters{Filters} lfos{LFOs} drawnWave{Drawn wave} modulation{Modulation} sample{Sample} volume{Volume} pitch{Pitch} slots{Slots} global{Global} other{Group}}",
     "@deviceEditorTab": {
         "description": "A tab of the device editor, one per group of the device's controls.",
         "placeholders": {
@@ -11056,5 +11011,153 @@
     "instrumentsEffectsNone": "None",
     "@instrumentsEffectsNone": {
         "description": "The Effects row's value on the Instruments page when the instrument's live chain is empty."
+    },
+    "deviceEditorSectionControl": "{section} · {control}",
+    "@deviceEditorSectionControl": {
+        "description": "A control's name with its section, on a Main tile and the encoder strip.",
+        "placeholders": {
+            "section": {
+                "type": "String"
+            },
+            "control": {
+                "type": "String"
+            }
+        }
+    },
+    "deviceEditorTurnHint": "Turn to change · push to reset",
+    "@deviceEditorTurnHint": {
+        "description": "The encoder strip's hint for a control."
+    },
+    "deviceEditorDragHint": "Turn, or drag {handle} on the drawing",
+    "@deviceEditorDragHint": {
+        "description": "The encoder strip's hint while a drawing's point is turned.",
+        "placeholders": {
+            "handle": {
+                "type": "String"
+            }
+        }
+    },
+    "deviceEditorDragPointHint": "Turn, or drag the point on the drawing",
+    "@deviceEditorDragPointHint": {
+        "description": "The encoder strip's hint while the filter drawing's point is turned."
+    },
+    "deviceEditorEncoder": "Encoder",
+    "@deviceEditorEncoder": {
+        "description": "The encoder strip's first word: the console's knob turns what follows."
+    },
+    "deviceEditorNoTarget": "Touch a control to turn it",
+    "@deviceEditorNoTarget": {
+        "description": "The encoder strip before a control is touched."
+    },
+    "deviceEditorRevert": "Revert",
+    "@deviceEditorRevert": {
+        "description": "Puts the sound back as it was when the editor opened."
+    },
+    "deviceEditorDone": "Done",
+    "@deviceEditorDone": {
+        "description": "Closes the instrument editor; changes are already kept."
+    },
+    "deviceEditorEdited": "{device} · edited",
+    "@deviceEditorEdited": {
+        "description": "The editor's subtitle once the sound differs from when it opened.",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            }
+        }
+    },
+    "deviceEditorDragCaption": "{name} · drag a point",
+    "@deviceEditorDragCaption": {
+        "description": "Caption over an envelope drawing.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "deviceEditorDragPointCaption": "{name} · drag the point",
+    "@deviceEditorDragPointCaption": {
+        "description": "Caption over a filter drawing on its own tab.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "deviceEditorModSources": "Sources",
+    "@deviceEditorModSources": {
+        "description": "Caption of the Modulation tab's list of sources."
+    },
+    "deviceEditorModMoves": "{source} moves",
+    "@deviceEditorModMoves": {
+        "description": "Title over what one modulation source moves.",
+        "placeholders": {
+            "source": {
+                "type": "String"
+            }
+        }
+    },
+    "deviceEditorModAdd": "+ Add a control for {source} to move",
+    "@deviceEditorModAdd": {
+        "description": "Adds a destination to a modulation source.",
+        "placeholders": {
+            "source": {
+                "type": "String"
+            }
+        }
+    },
+    "deviceEditorModRemove": "Remove",
+    "@deviceEditorModRemove": {
+        "description": "Sets a modulation amount back to zero."
+    },
+    "deviceEditorModNothing": "{source} moves nothing yet.",
+    "@deviceEditorModNothing": {
+        "description": "A modulation source with no amounts.",
+        "placeholders": {
+            "source": {
+                "type": "String"
+            }
+        }
+    },
+    "deviceEditorModAddTitle": "What {source} moves",
+    "@deviceEditorModAddTitle": {
+        "description": "Title of the list of controls a modulation source can move.",
+        "placeholders": {
+            "source": {
+                "type": "String"
+            }
+        }
+    },
+    "deviceEditorTheWave": "The wave",
+    "@deviceEditorTheWave": {
+        "description": "Caption over the drawn wave."
+    },
+    "deviceEditorHarmonicsCaption": "Harmonics · drag the bars",
+    "@deviceEditorHarmonicsCaption": {
+        "description": "Caption over the harmonics' bars."
+    },
+    "deviceEditorDrawHint": "Turn to change · drag across the bars to draw",
+    "@deviceEditorDrawHint": {
+        "description": "The encoder strip's hint on the drawn wave."
+    },
+    "deviceEditorOscillator": "Oscillator",
+    "@deviceEditorOscillator": {
+        "description": "Before the drawn wave's oscillator switch."
+    },
+    "deviceEditorModRoute": "{source} → {target}",
+    "@deviceEditorModRoute": {
+        "description": "A modulation amount on the encoder strip: the source and what it moves.",
+        "placeholders": {
+            "source": {
+                "type": "String"
+            },
+            "target": {
+                "type": "String"
+            }
+        }
+    },
+    "deviceEditorZeroHint": "Turn to change · push for 0",
+    "@deviceEditorZeroHint": {
+        "description": "The encoder strip's hint for a modulation amount."
     }
 }

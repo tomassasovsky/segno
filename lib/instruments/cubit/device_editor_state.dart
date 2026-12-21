@@ -2,8 +2,8 @@ import 'package:equatable/equatable.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 
 /// The device editor's state (SEG-109 P6): the instrument being edited, the
-/// values it plays now, the control being moved, and whether the touch
-/// keyboard shows.
+/// values it plays now, the values it had when the editor opened, and the
+/// control being moved.
 class DeviceEditorState extends Equatable {
   /// Creates a [DeviceEditorState].
   const new({
@@ -13,7 +13,7 @@ class DeviceEditorState extends Equatable {
     this.values = const {},
     this.moving,
     this.saveFailed = false,
-    this.keyboard = false,
+    this.opened = const {},
   });
 
   /// The instrument the editor edits.
@@ -37,8 +37,19 @@ class DeviceEditorState extends Equatable {
   /// was not saved.
   final bool saveFailed;
 
-  /// Whether the touch keyboard shows under the panel.
-  final bool keyboard;
+  /// The saved values when the editor opened: what Revert puts back.
+  final Map<String, double> opened;
+
+  /// Whether the sound plays other values than when the editor opened.
+  bool get edited {
+    for (final MapEntry(:key, :value) in values.entries) {
+      if ((opened[key] ?? 0) != value) return true;
+    }
+    for (final MapEntry(:key, :value) in opened.entries) {
+      if ((values[key] ?? 0) != value) return true;
+    }
+    return false;
+  }
 
   /// The device sound the instrument plays, or null.
   AbletonSound? get sound => switch (instrument?.sound) {
@@ -62,7 +73,7 @@ class DeviceEditorState extends Equatable {
     Map<String, double>? values,
     String? Function()? moving,
     bool? saveFailed,
-    bool? keyboard,
+    Map<String, double>? opened,
   }) => DeviceEditorState(
     instrumentId: instrumentId,
     instrument: instrument != null ? instrument() : this.instrument,
@@ -70,7 +81,7 @@ class DeviceEditorState extends Equatable {
     values: values ?? this.values,
     moving: moving != null ? moving() : this.moving,
     saveFailed: saveFailed ?? this.saveFailed,
-    keyboard: keyboard ?? this.keyboard,
+    opened: opened ?? this.opened,
   );
 
   @override
@@ -81,6 +92,6 @@ class DeviceEditorState extends Equatable {
     values,
     moving,
     saveFailed,
-    keyboard,
+    opened,
   ];
 }

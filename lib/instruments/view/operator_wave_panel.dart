@@ -1,41 +1,33 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:segno/common/encoder_intents.dart';
+import 'package:segno/common/board_parts.dart';
 import 'package:segno/instruments/cubit/device_editor_cubit.dart';
 import 'package:segno/instruments/view/device_editor_layout.dart';
-import 'package:segno/instruments/view/device_editor_panel.dart';
-import 'package:segno/instruments/view/instrument_panel_widgets.dart';
+import 'package:segno/instruments/view/editor_controls.dart';
 import 'package:segno/instruments/view/operator_editor_layout.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/theme/theme.dart';
 
 const _names = ['A', 'B', 'C', 'D'];
 
-/// Operator's drawn wave (pen 54 `Operator editor · Drawn wave`): the
-/// harmonics of one oscillator's wave as bars a finger draws across, the
-/// level of the one touched last under them, and Undo.
+/// Operator's drawn wave (InstrDrawWave): on the left the wave the
+/// harmonics make and which oscillator's it is; on the right the harmonics
+/// as bars a finger draws across, the oscillator's wave settings under
+/// them. The encoder turns the bar touched last; Undo sits on its strip.
 class OperatorWavePanel extends StatefulWidget {
   /// Creates an [OperatorWavePanel].
-  const new({
-    required this.layout,
-    required this.state,
-    required this.rows,
-    super.key,
-  });
+  const new({required this.layout, required this.state, super.key});
 
   /// Operator's layout.
   final DeviceEditorLayout layout;
 
   /// What the sound plays.
   final DeviceEditorState state;
-
-  /// How many rows the panel has room for, the bars and the row under them.
-  final int rows;
 
   @override
   State<OperatorWavePanel> createState() => _OperatorWavePanelState();
@@ -45,7 +37,7 @@ class _OperatorWavePanelState extends State<OperatorWavePanel> {
   /// The oscillator shown, 0..3.
   int _oscillator = 0;
 
-  /// The harmonic Level sets.
+  /// The harmonic the encoder turns.
   int _harmonic = 0;
 
   /// What each saved change of an oscillator's harmonics replaced, the last
@@ -57,8 +49,32 @@ class _OperatorWavePanelState extends State<OperatorWavePanel> {
   /// What Undo has just put back: its own save is not a change to undo.
   Map<String, double>? _undone;
 
+  /// Whether Undo has something to put back, for the strip's button.
+  final ValueNotifier<bool> _canUndo = ValueNotifier(false);
+
+  late EditorEncoder _encoder;
+
   /// The most changes Undo goes back through.
   static const _undos = 50;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _encoder = EditorEncoderScope.read(context);
+  }
+
+  @override
+  void dispose() {
+    final encoder = _encoder;
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => encoder.release(_targetId),
+    );
+    _canUndo.dispose();
+    super.dispose();
+  }
+
+  /// The encoder target's id: the wave's own, whichever bar it turns.
+  static const _targetId = 'editor_wave_bars';
 
   @override
   void didUpdateWidget(OperatorWavePanel oldWidget) {
@@ -81,19 +97,30 @@ class _OperatorWavePanelState extends State<OperatorWavePanel> {
       history.add(replaced);
       if (history.length > _undos) history.removeAt(0);
     }
+    // Not while the tree builds: the strip's Undo listens.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _canUndo.value = _history[_oscillator].isNotEmpty && _undone == null;
+      }
+    });
   }
 
   Future<void> _undo() async {
     final cubit = context.read<DeviceEditorCubit>()..dropMove();
-    final undone = _history[_oscillator].removeLast();
-    setState(() => _undone = undone);
+    final history = _history[_oscillator];
+    if (history.isEmpty) return;
+    final undone = history.removeLast();
+    _undone = undone;
+    _canUndo.value = false;
     await cubit.commitAll(
       undone,
       moving: operatorHarmonic(_oscillator, _harmonic),
     );
     // Its save shows by the end of the frame.
     await WidgetsBinding.instance.endOfFrame;
-    if (mounted) setState(() => _undone = null);
+    if (!mounted) return;
+    _undone = null;
+    _canUndo.value = _history[_oscillator].isNotEmpty;
   }
 
   Map<String, double> _named(Map<int, double> levels) => {
@@ -101,150 +128,242 @@ class _OperatorWavePanelState extends State<OperatorWavePanel> {
       operatorHarmonic(_oscillator, key): value,
   };
 
+  int get _count =>
+      16 <<
+      (widget.state.values[operatorHarmonicCount(_oscillator)] ?? 0).round();
+
+  /// Points the encoder at harmonic [k].
+  void _point(int k) {
+    final l10n = context.l10n;
+    final name = operatorHarmonic(_oscillator, k);
+    final control = widget.layout.controls[name]!;
+    final parameter = widget.state.parameter(name);
+    if (parameter == null) return;
+    final target = editorTargetOf(
+      context,
+      control: control,
+      parameter: parameter,
+      section: '',
+      label: l10n.deviceEditorHarmonic(k + 1),
+      hint: l10n.deviceEditorDrawHint,
+      reset: () => unawaited(context.read<DeviceEditorCubit>().commit(name, 0)),
+      action: _UndoButton(canUndo: _canUndo, onUndo: () => unawaited(_undo())),
+    );
+    _encoder.point(
+      EncoderTarget(
+        id: _targetId,
+        label: target.label,
+        hint: target.hint,
+        positionOf: target.positionOf,
+        turn: target.turn,
+        settle: target.settle,
+        reset: target.reset,
+        action: target.action,
+      ),
+    );
+  }
+
+  void _pick(int oscillator) {
+    // A wave being drawn would never be let go.
+    context.read<DeviceEditorCubit>().dropMove();
+    _encoder.release(_targetId);
+    setState(() {
+      _oscillator = oscillator;
+      _harmonic = 0;
+    });
+    _canUndo.value = _history[oscillator].isNotEmpty;
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final cubit = context.read<DeviceEditorCubit>();
     final values = widget.state.values;
-    final count =
-        16 << (values[operatorHarmonicCount(_oscillator)] ?? 0).round();
+    final count = _count;
     final harmonic = math.min(_harmonic, count - 1);
-    final level =
-        widget.layout.controls[operatorHarmonic(_oscillator, harmonic)]!;
+    final focused = EditorEncoderScope.of(context).value?.id == _targetId;
     final waveForm = widget.layout.controls[operatorWaveForm(_oscillator)]!;
     final wave = (values[waveForm.parameter] ?? 0).round();
     final plays = wave == operatorDrawnWave;
     final row = widget.layout.tabs
         .firstWhere((tab) => tab.panel == EditorTabPanel.drawnWave)
         .rows[_oscillator];
-    final barsHeight = (widget.rows - 1) * EditorRows.rowPitch - 56;
-    return Stack(
+    final levels = [
+      for (var k = 0; k < count; k++)
+        values[operatorHarmonic(_oscillator, k)] ?? 0.0,
+    ];
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 18,
       children: [
-        Positioned(
-          right: 0,
-          top: 0,
-          child: Row(
-            spacing: 12,
+        SizedBox(
+          width: 720,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 14,
             children: [
-              PanelButton(
-                key: const Key('editor_wave_undo'),
-                padding: 24,
-                tone: PanelButtonTone.quiet,
-                label: l10n.deviceEditorUndo,
-                onTap: _history[_oscillator].isEmpty || _undone != null
-                    ? null
-                    : () => unawaited(_undo()),
-              ),
-              for (final (i, name) in _names.indexed)
-                PanelButton(
-                  key: Key('editor_wave_$name'),
-                  width: 72,
-                  selected: i == _oscillator,
-                  semanticLabel: l10n.deviceEditorRow('osc$name'),
-                  tone: i == _oscillator
-                      ? PanelButtonTone.selected
-                      : PanelButtonTone.plain,
-                  label: name,
-                  onTap: () {
-                    // A wave being drawn would never be let go.
-                    cubit.dropMove();
-                    setState(() => _oscillator = i);
-                  },
+              Expanded(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: StagePalette.detail,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: StagePalette.detailEdge,
+                      width: 2,
+                    ),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 12,
+                    children: [
+                      EditorCaption(l10n.deviceEditorTheWave),
+                      Expanded(
+                        child: CustomPaint(
+                          key: const Key('editor_wave_shape'),
+                          size: Size.infinite,
+                          painter: _WavePainter(levels),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
+              ),
+              SizedBox(
+                height: 64,
+                child: Row(
+                  spacing: 12,
+                  children: [
+                    BoardText(
+                      l10n.deviceEditorOscillator,
+                      size: 22,
+                      color: StagePalette.muted,
+                    ),
+                    for (final (i, name) in _names.indexed)
+                      Expanded(
+                        child: BoardOption(
+                          key: Key('editor_wave_$name'),
+                          label: name,
+                          selected: i == _oscillator,
+                          onTap: () => _pick(i),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
-        Positioned(
-          left: 0,
-          top: EditorRows.panelTop,
-          child: PanelBox(
-            width: EditorRows.width,
-            height: EditorRows.heightOf(widget.rows),
-            child: Stack(
+        Expanded(
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            curve: Curves.easeOut,
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+            decoration: BoxDecoration(
+              color: StagePalette.detail,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: focused ? StagePalette.hold : StagePalette.detailEdge,
+                width: 2,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 14,
               children: [
-                Positioned(
-                  left: 32,
-                  right: 32,
-                  top: 24,
-                  height: barsHeight,
-                  child: _HarmonicBars(
-                    key: ValueKey(('editor_wave_bars', _oscillator)),
-                    levels: [
-                      for (var k = 0; k < count; k++)
-                        values[operatorHarmonic(_oscillator, k)] ?? 0,
-                    ],
-                    selected: harmonic,
-                    enabled: plays,
-                    label: l10n.deviceEditorTab('drawnWave'),
-                    valueOf: (k, level) =>
-                        '${l10n.deviceEditorHarmonic(k + 1)}, '
-                        '${editorReadout(EditorUnit.percent, level)}',
-                    onStep: (delta) => setState(
-                      () => _harmonic = (math.min(_harmonic, count - 1) + delta)
-                          .clamp(0, count - 1),
-                    ),
-                    onDraw: (levels, at) {
-                      setState(() => _harmonic = at);
-                      cubit.moveAll(
-                        _named(levels),
-                        moving: operatorHarmonic(_oscillator, at),
-                      );
-                    },
-                    onDrawEnd: (level, at) => unawaited(
-                      cubit.commit(operatorHarmonic(_oscillator, at), level),
-                    ),
-                    onDrawCancel: cubit.cancel,
-                  ),
+                EditorCaption(
+                  l10n.deviceEditorHarmonicsCaption,
+                  color: focused ? StagePalette.hold : StagePalette.keyLabel,
                 ),
-                if (!plays)
-                  Positioned(
-                    left: 32,
-                    right: 32,
-                    top: 24,
-                    height: barsHeight,
-                    child: Center(
-                      child: _NotPlayed(
-                        message: l10n.deviceEditorWaveNotPlayed(
-                          _names[_oscillator],
-                          waveForm.options(l10n)[wave],
+                Expanded(
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: _HarmonicBars(
+                          key: ValueKey(('editor_wave_bars', _oscillator)),
+                          levels: levels,
+                          selected: harmonic,
+                          focused: focused,
+                          enabled: plays,
+                          label: l10n.deviceEditorTab('drawnWave'),
+                          valueOf: (k, level) =>
+                              '${l10n.deviceEditorHarmonic(k + 1)}, '
+                              '${editorReadout(EditorUnit.percent, level)}',
+                          onFocus: () =>
+                              _point(math.min(_harmonic, _count - 1)),
+                          onStep: (delta) {
+                            final at = (math.min(_harmonic, _count - 1) + delta)
+                                .clamp(0, _count - 1);
+                            setState(() => _harmonic = at);
+                            _point(at);
+                          },
+                          onDraw: (levels, at) {
+                            if (at != _harmonic || !focused) {
+                              setState(() => _harmonic = at);
+                              _point(at);
+                            }
+                            cubit.moveAll(
+                              _named(levels),
+                              moving: operatorHarmonic(_oscillator, at),
+                            );
+                          },
+                          onDrawEnd: (level, at) => unawaited(
+                            cubit.commit(
+                              operatorHarmonic(_oscillator, at),
+                              level,
+                            ),
+                          ),
+                          onDrawCancel: cubit.cancel,
                         ),
-                        onUse: () => unawaited(
-                          cubit.commit(
-                            waveForm.parameter,
-                            operatorDrawnWave * 1,
+                      ),
+                      if (!plays)
+                        Positioned.fill(
+                          child: Center(
+                            child: _NotPlayed(
+                              message: l10n.deviceEditorWaveNotPlayed(
+                                _names[_oscillator],
+                                waveForm.options(l10n)[wave],
+                              ),
+                              onUse: () => unawaited(
+                                cubit.commit(
+                                  waveForm.parameter,
+                                  operatorDrawnWave * 1,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ),
-                  ),
-                Positioned(
-                  left: 32,
-                  top: 72 + (widget.rows - 1) * EditorRows.rowPitch,
-                  height: LoopSlider.height,
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: PanelText(
-                      l10n.deviceEditorHarmonic(harmonic + 1),
-                      key: const Key('editor_wave_harmonic'),
-                      size: 24,
-                      color: context.surface.panelQuiet,
-                    ),
+                    ],
                   ),
                 ),
-                for (final control in [level, ...row.controls])
-                  if (widget.state.parameter(control.parameter)
-                      case final parameter?)
-                    Positioned(
-                      left: EditorRows.leftOf(control.column),
-                      top: 37 + (widget.rows - 1) * EditorRows.rowPitch,
-                      child: EditorControlView(
-                        key: Key('editor_control_${control.parameter}'),
-                        layout: widget.layout,
-                        control: control,
-                        parameter: parameter,
-                        value: widget.state.valueOf(parameter),
-                      ),
-                    ),
+                Row(
+                  spacing: 14,
+                  children: [
+                    for (final control in row.controls)
+                      if (widget.state.parameter(control.parameter)
+                          case final parameter?)
+                        if (control.kind == EditorControlKind.selector)
+                          EditorSegment(
+                            key: Key('editor_control_${control.parameter}'),
+                            layout: widget.layout,
+                            control: control,
+                            value: widget.state.valueOf(parameter),
+                          )
+                        else
+                          Expanded(
+                            child: SizedBox(
+                              height: 112,
+                              child: EditorTile(
+                                key: Key('editor_control_${control.parameter}'),
+                                layout: widget.layout,
+                                control: control,
+                                parameter: parameter,
+                                value: widget.state.valueOf(parameter),
+                              ),
+                            ),
+                          ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -252,6 +371,24 @@ class _OperatorWavePanelState extends State<OperatorWavePanel> {
       ],
     );
   }
+}
+
+/// The strip's Undo: it goes back through the drawn wave's changes.
+class _UndoButton extends StatelessWidget {
+  const new({required this.canUndo, required this.onUndo});
+
+  final ValueListenable<bool> canUndo;
+  final VoidCallback onUndo;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: canUndo,
+    builder: (context, can, _) => BoardButton(
+      key: const Key('editor_wave_undo'),
+      label: context.l10n.deviceEditorUndo,
+      onTap: can ? onUndo : null,
+    ),
+  );
 }
 
 /// Over the bars of a wave its oscillator does not play.
@@ -262,48 +399,93 @@ class _NotPlayed extends StatelessWidget {
   final VoidCallback onUse;
 
   @override
-  Widget build(BuildContext context) {
-    final surface = context.surface;
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: surface.frameControlFill,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: surface.panelSelectedLine),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 28,
-        children: [
-          Flexible(
-            child: PanelText(
-              message,
-              key: const Key('editor_wave_unheard'),
-              size: 22,
-            ),
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(24),
+    decoration: BoxDecoration(
+      color: StagePalette.sheet,
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: StagePalette.edge, width: 2),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 28,
+      children: [
+        Flexible(
+          child: BoardText(
+            message,
+            key: const Key('editor_wave_unheard'),
+            size: 22,
           ),
-          PanelButton(
-            key: const Key('editor_wave_use'),
-            padding: 24,
-            tone: PanelButtonTone.selected,
-            label: context.l10n.deviceEditorUseDrawnWave,
-            onTap: onUse,
-          ),
-        ],
-      ),
-    );
-  }
+        ),
+        BoardButton(
+          key: const Key('editor_wave_use'),
+          primary: true,
+          label: context.l10n.deviceEditorUseDrawnWave,
+          onTap: onUse,
+        ),
+      ],
+    ),
+  );
 }
 
-/// The bars. A finger sets the level of every bar it crosses; with the
-/// encoder, a press lets a turn choose the bar, and another press ends it.
+/// One cycle of the wave the harmonics make, each a sine at its level,
+/// scaled to fill the box, on a centre rule.
+class _WavePainter extends CustomPainter {
+  const new(this.levels);
+
+  final List<double> levels;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final mid = size.height / 2;
+    canvas.drawLine(
+      Offset(0, mid),
+      Offset(size.width, mid),
+      Paint()
+        ..color = StagePalette.drawRule
+        ..strokeWidth = 2,
+    );
+    const steps = 360;
+    final samples = [
+      for (var i = 0; i <= steps; i++)
+        [
+          for (final (k, level) in levels.indexed)
+            if (level > 0) level * math.sin((k + 1) * 2 * math.pi * i / steps),
+        ].fold<double>(0, (a, b) => a + b),
+    ];
+    final peak = samples.fold<double>(0, (a, b) => math.max(a, b.abs()));
+    if (peak == 0) return;
+    final path = Path();
+    for (final (i, sample) in samples.indexed) {
+      final x = size.width * i / steps;
+      final y = mid - sample / peak * (mid - 4);
+      i == 0 ? path.moveTo(x, y) : path.lineTo(x, y);
+    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = StagePalette.ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_WavePainter old) => !listEquals(old.levels, levels);
+}
+
+/// The bars, numbered under them. A finger sets the level of every bar it
+/// crosses; the arrow keys choose the bar the encoder turns.
 class _HarmonicBars extends StatefulWidget {
   const new({
     required this.levels,
     required this.selected,
+    required this.focused,
     required this.enabled,
     required this.label,
     required this.valueOf,
+    required this.onFocus,
     required this.onStep,
     required this.onDraw,
     required this.onDrawEnd,
@@ -314,8 +496,11 @@ class _HarmonicBars extends StatefulWidget {
   /// Each bar's level, 0..1.
   final List<double> levels;
 
-  /// The chosen bar.
+  /// The bar the encoder turns.
   final int selected;
+
+  /// Whether the encoder turns them.
+  final bool focused;
 
   /// Whether it can be drawn on.
   final bool enabled;
@@ -324,6 +509,9 @@ class _HarmonicBars extends StatefulWidget {
 
   /// How bar `k` at a level reads.
   final String Function(int k, double level) valueOf;
+
+  /// The bars took the focus.
+  final VoidCallback onFocus;
 
   /// Chooses the bar this many to the right, its level unchanged.
   final ValueChanged<int> onStep;
@@ -340,22 +528,31 @@ class _HarmonicBars extends StatefulWidget {
 }
 
 class _HarmonicBarsState extends State<_HarmonicBars> {
+  final _focus = FocusNode(debugLabel: 'editor_wave_bars');
+
   /// The finger drawing; others are ignored.
   int? _pointer;
 
   /// Where it was last: the bar and its level.
   (int, double)? _last;
 
-  /// Whether an encoder turn chooses a bar.
-  bool _choosing = false;
+  /// The room under the bars for their numbers.
+  static const double numbers = 40;
 
-  /// The space around the bars, so a finger reaches 0 and 100%.
-  static const double inset = 4;
+  /// The room over the bars for the chosen bar's knob.
+  static const double head = 20;
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
 
   // Any of these can come after the bars are gone: the finger is still down.
   void _down(PointerDownEvent event) {
     if (_pointer != null) return;
     _pointer = event.pointer;
+    _focus.requestFocus();
     _draw(event.localPosition);
   }
 
@@ -381,10 +578,9 @@ class _HarmonicBarsState extends State<_HarmonicBars> {
   void _draw(Offset position) {
     final size = context.size!;
     final count = widget.levels.length;
-    final at = ((position.dx - inset) / (size.width - inset * 2) * count)
-        .floor()
-        .clamp(0, count - 1);
-    final raw = 1 - (position.dy - inset) / (size.height - inset * 2);
+    final at = (position.dx / size.width * count).floor().clamp(0, count - 1);
+    final height = size.height - numbers - head;
+    final raw = 1 - (position.dy - head) / height;
     final level = (raw.clamp(0.0, 1.0) * 100).round() / 100;
     final (from, start) = _last ?? (at, level);
     if (_last == (at, level)) return;
@@ -399,14 +595,12 @@ class _HarmonicBarsState extends State<_HarmonicBars> {
   }
 
   KeyEventResult _key(FocusNode node, KeyEvent event) {
-    if (!_choosing || event is KeyUpEvent) return KeyEventResult.ignored;
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
     switch (event.logicalKey) {
       case LogicalKeyboardKey.arrowLeft:
         widget.onStep(-1);
       case LogicalKeyboardKey.arrowRight:
         widget.onStep(1);
-      case LogicalKeyboardKey.escape:
-        setState(() => _choosing = false);
       default:
         return KeyEventResult.ignored;
     }
@@ -415,7 +609,6 @@ class _HarmonicBarsState extends State<_HarmonicBars> {
 
   @override
   Widget build(BuildContext context) {
-    final surface = context.surface;
     final selected = widget.selected;
     final last = widget.levels.length - 1;
     String read(int k) {
@@ -423,112 +616,136 @@ class _HarmonicBarsState extends State<_HarmonicBars> {
       return widget.valueOf(at, widget.levels[at]);
     }
 
-    return Actions(
-      actions: {
-        ActivateIntent: CallbackAction<ActivateIntent>(
-          onInvoke: (_) {
-            setState(() => _choosing = !_choosing);
-            return null;
-          },
-        ),
-        EncoderTurnIntent: EncoderDraftAction(
-          isDrafting: () => _choosing,
-          onTurn: (delta) => widget.onStep(delta),
-        ),
+    return Focus(
+      focusNode: _focus,
+      canRequestFocus: widget.enabled,
+      onKeyEvent: _key,
+      onFocusChange: (focused) {
+        if (focused) widget.onFocus();
       },
-      child: Focus(
-        canRequestFocus: widget.enabled,
-        onKeyEvent: _key,
-        onFocusChange: (focused) {
-          if (!focused && _choosing) setState(() => _choosing = false);
-        },
-        child: Builder(
-          builder: (context) {
-            final focused = Focus.of(context).hasFocus;
-            return Semantics(
-              slider: true,
-              enabled: widget.enabled,
-              label: widget.label,
-              value: read(selected),
-              increasedValue: read(selected + 1),
-              decreasedValue: read(selected - 1),
-              onIncrease: widget.enabled && selected < last
-                  ? () => widget.onStep(1)
-                  : null,
-              onDecrease: widget.enabled && selected > 0
-                  ? () => widget.onStep(-1)
-                  : null,
-              child: Listener(
-                behavior: HitTestBehavior.opaque,
-                onPointerDown: widget.enabled ? _down : null,
-                onPointerMove: _move,
-                onPointerUp: _up,
-                onPointerCancel: _cancel,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: surface.panelSliderGround,
-                    borderRadius: BorderRadius.circular(5),
-                    border: Border.all(
-                      color: focused
-                          ? surface.encoderFocus
-                          : surface.menuArtLine,
-                      width: focused ? 3 : 1,
-                    ),
-                  ),
-                  child: Opacity(
-                    opacity: widget.enabled ? 1 : surface.disabledOpacity,
-                    child: CustomPaint(
-                      size: Size.infinite,
-                      painter: _BarsPainter(
-                        levels: widget.levels,
-                        selected: selected,
-                        fill: surface.panelSliderFill,
-                        selectedFill: surface.panelSliderEdge,
-                      ),
-                    ),
-                  ),
-                ),
+      child: Semantics(
+        slider: true,
+        enabled: widget.enabled,
+        label: widget.label,
+        value: read(selected),
+        increasedValue: read(selected + 1),
+        decreasedValue: read(selected - 1),
+        onIncrease: widget.enabled && selected < last
+            ? () => widget.onStep(1)
+            : null,
+        onDecrease: widget.enabled && selected > 0
+            ? () => widget.onStep(-1)
+            : null,
+        child: Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: widget.enabled ? _down : null,
+          onPointerMove: _move,
+          onPointerUp: _up,
+          onPointerCancel: _cancel,
+          child: Opacity(
+            opacity: widget.enabled ? 1 : 0.3,
+            child: CustomPaint(
+              size: Size.infinite,
+              painter: _BarsPainter(
+                levels: widget.levels,
+                selected: selected,
+                focused: widget.focused,
               ),
-            );
-          },
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
+/// The bars (InstrDrawWave): grey, the one the encoder turns sky with its
+/// knob on top, each numbered under it; with 32 or 64 bars every fourth
+/// or eighth number, and the first.
 class _BarsPainter extends CustomPainter {
   const new({
     required this.levels,
     required this.selected,
-    required this.fill,
-    required this.selectedFill,
+    required this.focused,
   });
 
   final List<double> levels;
   final int selected;
-  final Color fill;
-  final Color selectedFill;
+  final bool focused;
 
   /// How tall a silent bar is drawn, so it can be seen and found.
   static const double _foot = 4;
 
   @override
   void paint(Canvas canvas, Size size) {
-    const inset = _HarmonicBarsState.inset;
-    final pitch = (size.width - inset * 2) / levels.length;
-    final height = size.height - inset * 2;
+    const head = _HarmonicBarsState.head;
+    const numbers = _HarmonicBarsState.numbers;
+    final pitch = size.width / levels.length;
+    final double gap = math.min(12, pitch * 0.18);
+    final height = size.height - head - numbers;
+    final every = levels.length ~/ 16;
     for (final (k, level) in levels.indexed) {
       final tall = math.max(_foot, height * level);
-      canvas.drawRect(
-        Rect.fromLTWH(
-          inset + k * pitch + 2,
-          inset + height - tall,
-          pitch - 4,
-          tall,
-        ),
-        Paint()..color = k == selected ? selectedFill : fill,
+      final on = k == selected;
+      final bar = Rect.fromLTWH(
+        k * pitch + gap / 2,
+        head + height - tall,
+        pitch - gap,
+        tall,
       );
+      canvas.drawRRect(
+        RRect.fromRectAndCorners(
+          bar,
+          topLeft: const Radius.circular(3),
+          topRight: const Radius.circular(3),
+        ),
+        Paint()
+          ..color = on && focused ? StagePalette.hold : StagePalette.barIdle,
+      );
+      if (on && focused) {
+        final knob = Offset(bar.center.dx, bar.top);
+        final double radius = math.min(30, pitch / 2);
+        canvas
+          ..save()
+          ..clipRect(Rect.fromLTRB(0, 0, size.width, knob.dy))
+          ..drawCircle(knob, radius, Paint()..color = StagePalette.tag)
+          ..restore()
+          ..save()
+          ..clipRect(Rect.fromLTRB(0, knob.dy, size.width, size.height))
+          ..drawCircle(knob, radius, Paint()..color = StagePalette.sliderFill)
+          ..restore()
+          ..drawCircle(
+            knob,
+            radius,
+            Paint()
+              ..color = StagePalette.ink
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 3,
+          );
+      }
+      if (k == 0 || (k + 1) % every == 0 || on) {
+        final label = TextPainter(
+          text: TextSpan(
+            text: '${k + 1}',
+            style: TextStyle(
+              fontFamily: SurfaceTheme.displayFont,
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: on && focused ? StagePalette.hold : StagePalette.muted,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        label
+          ..paint(
+            canvas,
+            Offset(
+              bar.center.dx - label.width / 2,
+              head + height + numbers / 2 - label.height / 2,
+            ),
+          )
+          ..dispose();
+      }
     }
   }
 

@@ -110,10 +110,6 @@ class InstrumentSettings {
   /// The instruments transaction.
   final SettingsOwner<InstrumentsWorkingCopy, String?> owner;
 
-  /// Whether the device editor shows its touch keyboard: remembered while
-  /// the console is on, never saved (hidden at start).
-  bool editorKeyboard = false;
-
   /// The owners in the registry's fixed order.
   List<SettingsOwner<Object, Object?>> get owners => [owner];
 

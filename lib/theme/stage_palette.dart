@@ -93,4 +93,25 @@ abstract final class StagePalette {
 
   /// A full page keyboard's black keys.
   static const Color pageKeyBlack = Color(0xFF141418);
+
+  /// The instrument editor's page under its header.
+  static const Color editor = Color(0xFF0E0E12);
+
+  /// The fill of the control the encoder turns.
+  static const Color focusFill = Color(0xFF08131A);
+
+  /// The encoder ring's track.
+  static const Color focusTrack = Color(0xFF1E3A4A);
+
+  /// A control's bar while another control is turned.
+  static const Color barIdle = Color(0xFF5A5A64);
+
+  /// A drawing's base line.
+  static const Color drawRule = Color(0xFF22222A);
+
+  /// The area under an envelope's line.
+  static const Color drawFill = Color(0x1A38BDF8);
+
+  /// A dashed add row's edge.
+  static const Color addEdge = Color(0xFF3A3A42);
 }

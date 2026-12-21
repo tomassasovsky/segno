@@ -15,8 +15,7 @@ export 'package:segno/instruments/cubit/device_editor_state.dart';
 /// Drafts go to the instruments repository, which plays them at once and
 /// never saves them; [InstrumentSettings.commitParams] writes them.
 class DeviceEditorCubit extends Cubit<DeviceEditorState> {
-  /// Edits instrument [instrumentId] through [settings]; the keyboard shows
-  /// as it was last left ([InstrumentSettings.editorKeyboard]).
+  /// Edits instrument [instrumentId] through [settings].
   new({required InstrumentSettings settings, required String instrumentId})
     : this._(settings, instrumentId, switch (settings
           .repository
@@ -24,22 +23,22 @@ class DeviceEditorCubit extends Cubit<DeviceEditorState> {
           .workingCopy
           .byId(instrumentId)
           ?.sound) {
-        AbletonSound(:final device) => device,
+        final AbletonSound sound => sound,
         _ => null,
       });
 
-  new _(InstrumentSettings settings, String instrumentId, String? device)
+  new _(InstrumentSettings settings, String instrumentId, AbletonSound? sound)
     : _settings = settings,
-      _device = device,
+      _device = sound?.device,
       super(
         _project(
           DeviceEditorState(
             instrumentId: instrumentId,
-            keyboard: settings.editorKeyboard,
+            opened: sound?.values ?? const {},
           ),
           settings.repository,
           settings.repository.state,
-          device,
+          sound?.device,
         ),
       ) {
     _subscription = settings.repository.states.listen(_onRuntime);
@@ -141,10 +140,19 @@ class DeviceEditorCubit extends Cubit<DeviceEditorState> {
     emit(state.copyWith(moving: () => null));
   }
 
-  /// Shows or hides the touch keyboard, remembered while the console is on.
-  void toggleKeyboard() {
-    _settings.editorKeyboard = !state.keyboard;
-    emit(state.copyWith(keyboard: _settings.editorKeyboard));
+  /// Puts the sound back as it was when the editor opened, and saves it.
+  Future<void> revert() async {
+    final opened = state.opened;
+    if (!state.edited) return;
+    // Every parameter the edit changed goes back, the ones that were not
+    // stored to the value they play by default.
+    final values = {
+      for (final name in {...state.values.keys, ...opened.keys})
+        if ((opened[name] ?? 0) != (state.values[name] ?? 0))
+          name: opened[name] ?? 0,
+    };
+    dropMove();
+    await commitAll(values, moving: '');
   }
 
   @override

@@ -2,12 +2,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/board_parts.dart';
+import 'package:segno/common/encoder_intents.dart';
+import 'package:segno/instruments/view/board_keys.dart';
 import 'package:segno/instruments/view/device_editor_page.dart';
-import 'package:segno/instruments/view/instrument_keyboard.dart';
-import 'package:segno/instruments/view/instrument_panel_widgets.dart';
+import 'package:segno/instruments/view/editor_controls.dart';
 import 'package:segno/instruments/view/operator_editor_layout.dart';
 import 'package:segno/instruments/view/operator_wave_panel.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno_engine/segno_engine.dart' show InstrumentDevice;
 
 import '../helpers/ableton_presets.dart';
@@ -48,14 +49,14 @@ void main() {
     find.descendant(of: find.byKey(Key(key)), matching: find.byType(RichText)),
   ) as RichText).text.toPlainText();
 
-  Future<void> tapKey(WidgetTester tester, String key) =>
-      act(tester, () => tester.tap(find.byKey(Key(key))));
+  Future<void> tapKey(WidgetTester tester, String key) async {
+    await tester.ensureVisible(find.byKey(Key(key)));
+    await tester.pumpAndSettle();
+    await act(tester, () => tester.tap(find.byKey(Key(key))));
+  }
 
-  // The editor's Back is the top one: the page under it has its own.
-  Future<void> tapBack(WidgetTester tester) => act(
-    tester,
-    () => tester.tap(find.byKey(const Key('loop_settings_back')).last),
-  );
+  Future<void> tapBack(WidgetTester tester) =>
+      act(tester, () => tester.tap(find.byKey(const Key('editor_back'))));
 
   double stored(String name) =>
       (rig.stored.instruments.single.sound as AbletonSound).values[name]!;
@@ -69,14 +70,37 @@ void main() {
     expect(find.byType(DeviceEditorPage), findsOneWidget);
   }
 
-  testPage('Edit sound opens the editor on the preset; Back returns', (
-    tester,
-  ) async {
+  /// Drags [parameter]'s tile [dx] to the right, held until [up].
+  Future<TestGesture> drag(
+    WidgetTester tester,
+    String parameter, {
+    double dx = 80,
+  }) async {
+    final gesture = await tester.startGesture(
+      tester.getCenter(control(parameter)),
+    );
+    await gesture.moveBy(Offset(dx / 4, 0));
+    await gesture.moveBy(Offset(dx * 3 / 4, 0));
+    await tester.pump();
+    return gesture;
+  }
+
+  /// Turns the encoder [delta] detents and waits for the save, where the
+  /// rig's futures and the encoder's timer run.
+  Future<void> turn(WidgetTester tester, int delta) => act(tester, () async {
+    final target = FocusManager.instance.primaryFocus!.context!;
+    Actions.invoke(target, EncoderTurnIntent(delta));
+    await Future<void>.delayed(
+      EditorEncoder.settleAfter + const Duration(milliseconds: 50),
+    );
+  });
+
+  testPage('Edit sound opens the editor on Main; Done returns', (tester) async {
     await openEditor(tester);
-    expect(text(tester, 'loop_settings_title'), 'Glass Sub');
+    expect(text(tester, 'editor_title'), 'Glass Sub');
     expect(text(tester, 'editor_subtitle'), 'Drift · Synth bass');
-    expect(find.text('SETTINGS / Instruments'), findsOneWidget);
     for (final tab in [
+      'Main',
       'Oscillators',
       'Mixer',
       'Filter',
@@ -85,65 +109,90 @@ void main() {
       'Mod matrix',
       'Voice',
     ]) {
-      expect(find.text(tab), findsOneWidget);
+      expect(find.text(tab), findsOneWidget, reason: tab);
     }
-    expect(control('Oscillator1_Type'), findsOneWidget);
-    expect(text(tester, 'editor_feedback'), 'Saved');
-    // Why it may be silent comes first, as on the Instruments page.
+    // Main: the filter drawn beside eight tiles, each named by its section.
+    expect(find.byKey(const Key('editor_picture')), findsOneWidget);
+    expect(find.byType(EditorTile), findsNWidgets(8));
+    expect(find.byType(BoardKeys), findsOneWidget);
+    expect(text(tester, 'editor_feedback'), 'Touch a control to turn it');
+    // Why it may be silent shows on the strip until a control is touched.
     expect(text(tester, 'editor_reasons'), 'No controller assigned');
-    await tapBack(tester);
+    expect(
+      tester.widget<BoardButton>(find.byKey(const Key('editor_revert'))).onTap,
+      isNull,
+    );
+    await tapKey(tester, 'editor_done');
     expect(find.byType(DeviceEditorPage), findsNothing);
     expect(find.byKey(const Key('instruments_edit_sound')), findsOneWidget);
+    await tapKey(tester, 'instruments_edit_sound');
+    await tapBack(tester);
+    expect(find.byType(DeviceEditorPage), findsNothing);
   });
 
-  testPage('a slider is heard while it moves and saved when let go', (
+  testPage('a tile is heard while dragged and saved when let go', (
     tester,
   ) async {
     await openEditor(tester);
+    await tapKey(tester, 'editor_tab_oscillators');
     final before = stored('Oscillator1_Shape');
-    final slider = find.descendant(
-      of: control('Oscillator1_Shape'),
-      matching: find.byType(LoopSlider),
-    );
-    final gesture = await tester.startGesture(tester.getCenter(slider));
-    await gesture.moveBy(const Offset(80, 0));
-    await tester.pump();
-    expect(text(tester, 'editor_feedback'), 'Changing Shape · heard now');
+    final gesture = await drag(tester, 'Oscillator1_Shape');
+    expect(text(tester, 'editor_feedback'), 'Oscillator 1 · Shape');
     expect(rig.instruments.state.deviceDrafts, isNotEmpty);
     expect(stored('Oscillator1_Shape'), before);
     await act(tester, gesture.up);
-    expect(text(tester, 'editor_feedback'), 'Saved');
     expect(stored('Oscillator1_Shape'), greaterThan(before));
     expect(rig.instruments.state.deviceDrafts, isEmpty);
+    expect(text(tester, 'editor_subtitle'), 'Drift · edited');
+  });
+
+  testPage('the encoder turns the tile touched last; its push resets it', (
+    tester,
+  ) async {
+    await openEditor(tester);
+    await tapKey(tester, 'editor_tab_oscillators');
+    final parameter = rig.instruments
+        .parametersOfDevice('Drift')
+        .firstWhere((p) => p.name == 'Oscillator1_Shape');
+    final before = stored(parameter.name);
+    await tapKey(tester, 'editor_control_Oscillator1_Shape');
+    expect(text(tester, 'editor_feedback'), 'Oscillator 1 · Shape');
+    expect(text(tester, 'editor_reasons'), 'Turn to change · push to reset');
+    await turn(tester, 3);
+    expect(stored(parameter.name), greaterThan(before));
+    await act(
+      tester,
+      () async => Actions.invoke(
+        FocusManager.instance.primaryFocus!.context!,
+        const ActivateIntent(),
+      ),
+    );
+    expect(stored(parameter.name), parameter.defaultValue);
   });
 
   testPage('a double tap saves the default of the parameter', (tester) async {
     await openEditor(tester);
+    await tapKey(tester, 'editor_tab_oscillators');
     final parameter = rig.instruments
         .parametersOfDevice('Drift')
         .firstWhere((p) => p.name == 'Oscillator1_Shape');
-    expect(parameter.defaultValue, greaterThan(parameter.min));
     expect(stored(parameter.name), isNot(parameter.defaultValue));
-    final slider = find.descendant(
-      of: control(parameter.name),
-      matching: find.byType(LoopSlider),
-    );
-    final rail = tester.getRect(slider);
-    final at = rail.centerLeft + Offset(rail.width * 0.1, 0);
-    await tester.tapAt(at);
+    await tester.tap(control(parameter.name));
     await tester.pump(const Duration(milliseconds: 100));
-    await act(tester, () => tester.tapAt(at));
+    await act(tester, () => tester.tap(control(parameter.name)));
     expect(stored(parameter.name), parameter.defaultValue);
-    expect(
-      tester.widget<LoopSlider>(slider).value,
-      closeTo(
-        (parameter.defaultValue - parameter.min) /
-            (parameter.max - parameter.min),
-        1e-9,
-      ),
-    );
-    expect(text(tester, 'editor_feedback'), 'Saved');
     expect(rig.instruments.state.deviceDrafts, isEmpty);
+  });
+
+  testPage('Revert puts back the sound as the editor opened', (tester) async {
+    await openEditor(tester);
+    await tapKey(tester, 'editor_tab_oscillators');
+    final before = stored('Oscillator1_Shape');
+    await act(tester, (await drag(tester, 'Oscillator1_Shape')).up);
+    expect(stored('Oscillator1_Shape'), isNot(before));
+    await tapKey(tester, 'editor_revert');
+    expect(stored('Oscillator1_Shape'), before);
+    expect(text(tester, 'editor_subtitle'), 'Drift · Synth bass');
   });
 
   testPage('a rate mode shows only its own control', (tester) async {
@@ -188,15 +237,7 @@ void main() {
     await tapKey(tester, 'pedal_choice_2');
     expect(stored('Lfo_Shape'), 2);
     final retrigger = stored('Lfo_Retrigger');
-    await act(
-      tester,
-      () => tester.tap(
-        find.descendant(
-          of: control('Lfo_Retrigger'),
-          matching: find.byType(PanelButton),
-        ),
-      ),
-    );
+    await tapKey(tester, 'editor_control_Lfo_Retrigger');
     expect(stored('Lfo_Retrigger'), 1 - retrigger);
 
     await tapKey(tester, 'editor_tab_voice');
@@ -213,29 +254,9 @@ void main() {
 
     await tapKey(tester, 'editor_tab_oscillators');
     final octave = stored('Oscillator1_Transpose');
-    await act(
-      tester,
-      () => tester.tap(
-        find.descendant(
-          of: control('Oscillator1_Transpose'),
-          matching: find.byKey(const Key('editor_step_up')),
-        ),
-      ),
-    );
+    await tapKey(tester, 'editor_control_Oscillator1_Transpose');
+    await turn(tester, 1);
     expect(stored('Oscillator1_Transpose'), octave + 1);
-  });
-
-  testPage('the keyboard shows on demand, remembered on the way back', (
-    tester,
-  ) async {
-    await openEditor(tester);
-    expect(find.byType(InstrumentKeyboard), findsNothing);
-    await tapKey(tester, 'editor_keyboard');
-    expect(find.byType(InstrumentKeyboard), findsOneWidget);
-    expect(rig.settings.editorKeyboard, isTrue);
-    await tapBack(tester);
-    await tapKey(tester, 'instruments_edit_sound');
-    expect(find.byType(InstrumentKeyboard), findsOneWidget);
   });
 
   testPage('the editor closes once the instrument plays another sound', (
@@ -265,36 +286,22 @@ void main() {
     expect(find.byKey(const Key('instruments_add')), findsOneWidget);
   });
 
-  testPage('a slider dragged when its tab or rate mode changes is dropped', (
+  testPage('a tile dragged when its tab or rate mode changes is dropped', (
     tester,
   ) async {
     await openEditor(tester);
+    await tapKey(tester, 'editor_tab_oscillators');
     final before = stored('Oscillator1_Shape');
-    Future<TestGesture> drag(String parameter) async {
-      final gesture = await tester.startGesture(
-        tester.getCenter(
-          find.descendant(
-            of: control(parameter),
-            matching: find.byType(LoopSlider),
-          ),
-        ),
-      );
-      await gesture.moveBy(const Offset(80, 0));
-      await tester.pump();
-      return gesture;
-    }
-
-    final shape = await drag('Oscillator1_Shape');
+    final shape = await drag(tester, 'Oscillator1_Shape');
     expect(rig.instruments.state.deviceDrafts, isNotEmpty);
     await tapKey(tester, 'editor_tab_mixer');
     expect(rig.instruments.state.deviceDrafts, isEmpty);
-    expect(text(tester, 'editor_feedback'), 'Saved');
     await act(tester, shape.up);
     expect(stored('Oscillator1_Shape'), before);
 
     await tapKey(tester, 'editor_tab_lfo');
     final time = stored('Lfo_Time');
-    final rate = await drag('Lfo_Time');
+    final rate = await drag(tester, 'Lfo_Time');
     await tapKey(tester, 'editor_option_Lfo_Mode_0');
     await act(tester, rate.up);
     expect(stored('Lfo_Mode'), 0);
@@ -303,29 +310,35 @@ void main() {
 
     // A control the new mode keeps goes on moving, and is saved when let go.
     final amount = stored('Lfo_Amount');
-    final kept = await drag('Lfo_Amount');
+    final kept = await drag(tester, 'Lfo_Amount');
     await tapKey(tester, 'editor_option_Lfo_Mode_2');
     expect(stored('Lfo_Mode'), 2);
     await kept.moveBy(const Offset(10, 0));
     await tester.pump();
-    expect(text(tester, 'editor_feedback'), 'Changing Amount · heard now');
     await act(tester, kept.up);
     expect(stored('Lfo_Amount'), isNot(amount));
     expect(rig.instruments.state.deviceDrafts, isEmpty);
   });
 
-  testPage('steppers read as decrease and increase', (tester) async {
+  testPage('a tile reads as a slider that steps both ways', (tester) async {
     final semantics = tester.ensureSemantics();
     await openEditor(tester);
-    await tapKey(tester, 'editor_tab_voice');
-    for (final label in [
-      'Transpose, Decrease',
-      'Transpose, Increase',
-      'Pitch bend range, Decrease',
-      'Pitch bend range, Increase',
-    ]) {
-      expect(find.bySemanticsLabel(label), findsOneWidget, reason: label);
-    }
+    await tapKey(tester, 'editor_tab_oscillators');
+    final node = tester.getSemantics(control('Oscillator1_Shape'));
+    expect(
+      node,
+      matchesSemantics(
+        label: 'Shape',
+        isSlider: true,
+        isFocusable: true,
+        hasIncreaseAction: true,
+        hasDecreaseAction: true,
+        hasFocusAction: true,
+        value: node.value,
+        increasedValue: node.increasedValue,
+        decreasedValue: node.decreasedValue,
+      ),
+    );
     semantics.dispose();
   });
 
@@ -347,8 +360,9 @@ void main() {
       ),
     );
     await openEditor(tester);
-    expect(text(tester, 'loop_settings_title'), 'Soft Tines');
+    expect(text(tester, 'editor_title'), 'Soft Tines');
     expect(text(tester, 'editor_subtitle'), 'Electric · Synth bass');
+    await tapKey(tester, 'editor_tab_mallet');
     expect(control('MalletStiffness'), findsOneWidget);
 
     await tapKey(tester, 'editor_tab_damperPickup');
@@ -359,7 +373,8 @@ void main() {
 
     await tapKey(tester, 'editor_tab_voice');
     expect(find.text('0 st'), findsOneWidget);
-    await tapKey(tester, 'editor_step_up');
+    await tapKey(tester, 'editor_control_KeyboardTranspose');
+    await turn(tester, 1);
     expect(stored('KeyboardTranspose'), 13);
     expect(find.text('+1 st'), findsOneWidget);
     // Two voices at least: the third choice is four.
@@ -377,6 +392,7 @@ void main() {
   ) async {
     await openEditor(tester);
     // Every setting of Drift shows already.
+    await tapKey(tester, 'editor_tab_oscillators');
     expect(find.byKey(const Key('editor_more')), findsNothing);
     await tapBack(tester);
     await act(
@@ -390,50 +406,39 @@ void main() {
       ),
     );
     await openEditor(tester);
+    await tapKey(tester, 'editor_tab_exciter');
     expect(control('ExcitatorStiffnessKbdMod'), findsNothing);
     expect(control('GeoExcitatorAbsolute'), findsNothing);
 
     await tapKey(tester, 'editor_more');
     expect(find.text('Fewer settings'), findsOneWidget);
-    expect(find.text('Exciter by key'), findsOneWidget);
     expect(control('ExcitatorStiffnessKbdMod'), findsOneWidget);
     final fixed = stored('GeoExcitatorAbsolute');
-    await act(
-      tester,
-      () => tester.tap(
-        find.descendant(
-          of: control('GeoExcitatorAbsolute'),
-          matching: find.byType(PanelButton),
-        ),
-      ),
-    );
+    await tester.ensureVisible(control('GeoExcitatorAbsolute'));
+    await tapKey(tester, 'editor_control_GeoExcitatorAbsolute');
     expect(stored('GeoExcitatorAbsolute'), 1 - fixed);
 
     // The body has nothing more; the tab after it is still open.
     await tapKey(tester, 'editor_tab_body');
     expect(find.byKey(const Key('editor_more')), findsNothing);
     await tapKey(tester, 'editor_tab_filter');
+    await tester.ensureVisible(control('FilterQFactorEnvMod'));
+    await tester.pumpAndSettle();
     expect(control('FilterQFactorEnvMod'), findsOneWidget);
 
-    // A slider dragged when Fewer settings hides it is dropped.
+    // A tile dragged when Fewer settings hides it is dropped.
     final before = stored('FilterQFactorEnvMod');
-    final slider = find.descendant(
-      of: control('FilterQFactorEnvMod'),
-      matching: find.byType(LoopSlider),
-    );
-    final drag = await tester.startGesture(tester.getCenter(slider));
-    await drag.moveBy(const Offset(80, 0));
-    await tester.pump();
-    expect(find.textContaining('heard now'), findsOneWidget);
+    final held = await drag(tester, 'FilterQFactorEnvMod');
+    expect(rig.instruments.state.deviceDrafts, isNotEmpty);
     await tapKey(tester, 'editor_more');
-    await drag.up();
+    await held.up();
     await tester.pump();
-    expect(find.textContaining('heard now'), findsNothing);
+    expect(rig.instruments.state.deviceDrafts, isEmpty);
     expect(control('FilterQFactorEnvMod'), findsNothing);
     expect(stored('FilterQFactorEnvMod'), before);
   });
 
-  testPage('More settings scrolls by touch and follows the encoder', (
+  testPage('a long tab scrolls by touch, and focus keeps tiles in sight', (
     tester,
   ) async {
     await act(
@@ -449,28 +454,22 @@ void main() {
     await openEditor(tester);
     await tapKey(tester, 'editor_tab_string');
     await tapKey(tester, 'editor_more');
-    final panel = tester.getRect(find.byType(SingleChildScrollView).last);
+    final panel = tester.getRect(find.byType(EditorScroll).last);
     bool visible(Rect rect) =>
         rect.top >= panel.top - 1 && rect.bottom <= panel.bottom + 1;
     Rect last() => tester.getRect(control('GeoDamperVelModulation'));
     expect(visible(last()), isFalse);
 
-    // A drag up that starts on a slider scrolls and leaves its value.
+    // A drag up that starts on a tile scrolls and leaves its value.
     final decay = stored('StringDecay');
-    await tester.drag(
-      find.descendant(
-        of: control('StringDecay'),
-        matching: find.byType(LoopSlider),
-      ),
-      const Offset(0, -400),
-    );
+    await tester.drag(control('StringDecay'), const Offset(0, -2000));
     await tester.pumpAndSettle();
     expect(visible(last()), isTrue);
     expect(stored('StringDecay'), decay);
     await tapKey(tester, 'editor_tab_filter');
     await tapKey(tester, 'editor_tab_string');
 
-    // The encoder steps through the controls, each in sight when focused.
+    // Moving the focus down the tab brings each tile into sight.
     final focused = <String>{};
     for (var step = 0; step < 60; step++) {
       FocusManager.instance.primaryFocus!.nextFocus();
@@ -488,6 +487,8 @@ void main() {
       if (name == null) continue;
       focused.add(name!);
       expect(visible(tester.getRect(control(name!))), isTrue, reason: name);
+      // The last tile: one more step would go round to the first.
+      if (name == 'GeoDamperVelModulation') break;
     }
     expect(
       focused,
@@ -514,19 +515,19 @@ void main() {
       (rig.stored.instruments.single.sound as AbletonSound).values[name] ?? 0;
 
   group('the drawn wave', () {
-    Finder bars() => find.descendant(
-      of: find.byType(OperatorWavePanel),
-      matching: find.byWidgetPredicate(
-        (w) => w is CustomPaint && w.size == Size.infinite,
-      ),
+    Finder bars() => find.byWidgetPredicate(
+      (w) =>
+          w is CustomPaint &&
+          w.painter.runtimeType.toString() == '_BarsPainter',
     );
 
-    /// The middle of bar [k] of [of], at [level].
+    /// The middle of bar [k] of [of], at [level]: the bars leave 20 px over
+    /// them for the knob and 40 under them for their numbers.
     Offset at(WidgetTester tester, int k, double level, {int of = 32}) {
       final rect = tester.getRect(bars());
       return Offset(
         rect.left + rect.width * (k + 0.5) / of,
-        rect.bottom - rect.height * level,
+        rect.top + 20 + (rect.height - 60) * (1 - level),
       );
     }
 
@@ -540,6 +541,7 @@ void main() {
     ) async {
       await openDevice(tester, 'Operator');
       await tapKey(tester, 'editor_tab_drawnWave');
+      expect(find.byType(OperatorWavePanel), findsOneWidget);
       final before = levels(0);
 
       final gesture = await tester.startGesture(at(tester, 4, 0.2));
@@ -557,7 +559,7 @@ void main() {
             .values[operatorHarmonic(0, 6)],
         closeTo(0.4, 0.02),
       );
-      expect(text(tester, 'editor_wave_harmonic'), 'Harmonic 9');
+      expect(text(tester, 'editor_feedback'), 'Harmonic 9');
       // A second finger draws nothing.
       final other = await tester.startGesture(at(tester, 20, 0.9), pointer: 7);
       await act(tester, other.up);
@@ -579,11 +581,15 @@ void main() {
       await tapKey(tester, 'editor_wave_undo');
       expect(levels(0), before);
       // Nothing is left to undo: the undo is not a change of its own.
-      await tapKey(tester, 'editor_wave_undo');
-      expect(levels(0), before);
+      expect(
+        tester
+            .widget<BoardButton>(find.byKey(const Key('editor_wave_undo')))
+            .onTap,
+        isNull,
+      );
     });
 
-    testPage('Level sets the harmonic touched last, and is undone too', (
+    testPage('the encoder turns the harmonic touched last, and is undone too', (
       tester,
     ) async {
       await openDevice(tester, 'Operator');
@@ -591,16 +597,17 @@ void main() {
       await act(tester, () => tester.tapAt(at(tester, 10, 0.5)));
       final name = operatorHarmonic(0, 10);
       expect(storedOrZero(name), closeTo(0.5, 0.02));
-      await act(
-        tester,
-        () => tester.drag(
-          find.descendant(of: control(name), matching: find.byType(LoopSlider)),
-          const Offset(60, 0),
-        ),
-      );
+      expect(text(tester, 'editor_feedback'), 'Harmonic 11');
+      await turn(tester, 5);
       expect(storedOrZero(name), isNot(closeTo(0.5, 0.02)));
       await tapKey(tester, 'editor_wave_undo');
       expect(storedOrZero(name), closeTo(0.5, 0.02));
+      // The arrow keys choose another bar for it.
+      for (var i = 0; i < 3; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      }
+      await tester.pump();
+      expect(text(tester, 'editor_feedback'), 'Harmonic 14');
     });
 
     testPage('a wave its oscillator does not play says so', (tester) async {
@@ -636,115 +643,86 @@ void main() {
       expect(rig.instruments.state.deviceDrafts, isEmpty);
     });
 
-    testPage('the encoder chooses a harmonic', (tester) async {
-      await openDevice(tester, 'Operator');
-      await tapKey(tester, 'editor_tab_drawnWave');
-      Focus.of(tester.element(bars())).requestFocus();
-      await tester.pump();
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      for (var i = 0; i < 3; i++) {
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      }
-      await tester.pump();
-      expect(text(tester, 'editor_wave_harmonic'), 'Harmonic 4');
-      expect(control(operatorHarmonic(0, 3)), findsOneWidget);
-      // Pressed again, a turn moves on to the next control.
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pump();
-      expect(text(tester, 'editor_wave_harmonic'), 'Harmonic 4');
-    });
-
     testPage('fewer harmonics keep the chosen one among them', (tester) async {
       await openDevice(tester, 'Operator');
       await tapKey(tester, 'editor_tab_drawnWave');
       await act(tester, () => tester.tapAt(at(tester, 30, 0.5)));
       await act(tester, () => tester.tap(find.text('16')));
-      expect(text(tester, 'editor_wave_harmonic'), 'Harmonic 16');
       await act(tester, () => tester.tapAt(at(tester, 15, 0.7, of: 16)));
       expect(levels(0)[15], closeTo(0.7, 0.02));
       expect(levels(0)[30], closeTo(0.5, 0.02));
+      expect(text(tester, 'editor_feedback'), 'Harmonic 16');
     });
   });
 
   group("Meld's modulation", () {
-    testPage('opens on every amount in use, by its source', (tester) async {
-      await openDevice(tester, 'InstrumentMeld');
-      await tapKey(tester, 'editor_tab_modulation');
-      expect(find.text('In use · 11'), findsOneWidget);
-      expect(control(meldAmount('modEnvA', 'filterFrequency')), findsOneWidget);
-      // A sixth amount of a source goes on in a row of its own.
-      expect(control(meldAmount('lfo1A', 'lfo2Rate')), findsOneWidget);
-      expect(control(meldAmount('lfo1A', 'volume')), findsNothing);
-      await tapKey(tester, 'editor_mod_page_engineB');
-      expect(find.text('In use · 0'), findsOneWidget);
-      expect(find.textContaining('Nothing is modulated here'), findsOneWidget);
-    });
-
-    testPage('an amount set to zero stays until the view changes', (
+    testPage('opens on a source in use, and lists what it moves', (
       tester,
     ) async {
       await openDevice(tester, 'InstrumentMeld');
       await tapKey(tester, 'editor_tab_modulation');
-      final pan = meldAmount('lfo1A', 'pan');
-      final slider = find.descendant(
-        of: control(pan),
-        matching: find.byType(LoopSlider),
+      expect(text(tester, 'editor_mod_title'), 'Mod env A moves');
+      expect(control(meldAmount('modEnvA', 'filterFrequency')), findsOneWidget);
+      // Each source says how many controls it moves; MPE is not offered.
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('editor_mod_source_modEnvA')),
+          matching: find.text('2'),
+        ),
+        findsOneWidget,
       );
-      await tester.tap(slider);
-      await tester.pump(const Duration(milliseconds: 60));
-      await act(tester, () => tester.tap(slider));
-      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const Key('editor_mod_source_noteBend')), findsNothing);
+      expect(find.byKey(const Key('editor_mod_source_slide')), findsNothing);
+      await tapKey(tester, 'editor_mod_page_engineB');
+      await tapKey(tester, 'editor_mod_source_modEnvA');
+      expect(find.byKey(const Key('editor_mod_nothing')), findsOneWidget);
+    });
+
+    testPage('Remove sets an amount to zero; it stays until the source '
+        'changes', (tester) async {
+      await openDevice(tester, 'InstrumentMeld');
+      await tapKey(tester, 'editor_tab_modulation');
+      await tapKey(tester, 'editor_mod_source_lfo1A');
+      final pan = meldAmount('lfo1A', 'pan');
+      expect(storedOrZero(pan), isNot(0));
+      await tapKey(tester, 'editor_mod_remove_$pan');
       expect(storedOrZero(pan), 0);
-      expect(find.text('In use · 10'), findsOneWidget);
-      expect(control(pan), findsOneWidget);
-      await tapKey(tester, 'editor_mod_in_use');
+      await tapKey(tester, 'editor_mod_source_modEnvA');
+      await tapKey(tester, 'editor_mod_source_lfo1A');
       expect(control(pan), findsNothing);
     });
 
-    testPage("a source's name opens it, and an amount is added there", (
+    testPage('a control is added for a source to move, then turned', (
       tester,
     ) async {
       await openDevice(tester, 'InstrumentMeld');
       await tapKey(tester, 'editor_tab_modulation');
-      await tapKey(tester, 'editor_row_lfo1A');
-      expect(find.text('LFO 1 A · 6'), findsOneWidget);
-      final volume = meldAmount('lfo1A', 'volume');
-      await act(
-        tester,
-        () => tester.drag(
-          find.descendant(
-            of: control(volume),
-            matching: find.byType(LoopSlider),
-          ),
-          const Offset(60, 0),
+      await tapKey(tester, 'editor_mod_source_random');
+      expect(text(tester, 'editor_mod_title'), 'Random moves');
+      final pitch = meldAmount('random', 'pitch');
+      expect(control(pitch), findsNothing);
+      await tapKey(tester, 'editor_mod_add');
+      await tapKey(tester, 'pedal_choice_$pitch');
+      expect(control(pitch), findsOneWidget);
+      await tapKey(tester, 'editor_control_$pitch');
+      expect(text(tester, 'editor_feedback'), 'Random → Pitch');
+      await turn(tester, 4);
+      expect(storedOrZero(pitch), isNot(0));
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('editor_mod_source_random')),
+          matching: find.text('1'),
         ),
+        findsOneWidget,
       );
-      expect(storedOrZero(volume), isNot(0));
-      expect(find.text('LFO 1 A · 7'), findsOneWidget);
-      await tapKey(tester, 'editor_mod_in_use');
-      expect(control(volume), findsOneWidget);
-    });
-
-    testPage('the source list puts those in use first, without MPE', (
-      tester,
-    ) async {
-      await openDevice(tester, 'InstrumentMeld');
-      await tapKey(tester, 'editor_tab_modulation');
-      await tapKey(tester, 'editor_mod_source');
-      expect(find.text('Mod env A · 2'), findsOneWidget);
-      expect(find.text('Note bend'), findsNothing);
-      expect(find.text('Slide'), findsNothing);
-      await act(tester, () => tester.tap(find.text('Random')));
-      expect(find.text('Random · 0'), findsOneWidget);
-      expect(control(meldAmount('random', 'pitch')), findsOneWidget);
     });
   });
 
   group("Impulse's slots", () {
-    testPage('opens on the first slot; a slot button shows that slot, and '
-        'its settings edit that slot only', (tester) async {
+    testPage('a slot button shows that slot, and its settings edit that slot '
+        'only', (tester) async {
       await openDevice(tester, 'InstrumentImpulse');
+      await tapKey(tester, 'editor_tab_slots');
       expect(find.text('1 · C3'), findsOneWidget);
       expect(find.text('8 · C4'), findsOneWidget);
       expect(control('StartTune.0'), findsOneWidget);
@@ -754,16 +732,7 @@ void main() {
       expect(control('StartTune.0'), findsNothing);
       final before = storedOrZero('StartTune.0');
       final picked = storedOrZero('StartTune.3');
-      await act(
-        tester,
-        () => tester.drag(
-          find.descendant(
-            of: control('StartTune.3'),
-            matching: find.byType(LoopSlider),
-          ),
-          const Offset(60, 0),
-        ),
-      );
+      await act(tester, (await drag(tester, 'StartTune.3')).up);
       expect(storedOrZero('StartTune.3'), isNot(picked));
       expect(storedOrZero('StartTune.0'), before);
       await tapKey(tester, 'editor_tab_global');
