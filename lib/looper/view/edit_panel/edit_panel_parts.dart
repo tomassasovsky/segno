@@ -408,11 +408,16 @@ class EditOptionRow extends StatelessWidget {
     this.trailing,
     this.onTap,
     this.last = false,
+    this.destructive = false,
     super.key,
   });
 
   /// The row's words.
   final String label;
+
+  /// Whether the row deletes or removes something: its words are red, in
+  /// the surface's rec colour.
+  final bool destructive;
 
   /// What sits at the right.
   final Widget? trailing;
@@ -442,8 +447,8 @@ class EditOptionRow extends StatelessWidget {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: StagePalette.ink,
+              style: TextStyle(
+                color: destructive ? context.surface.rec : StagePalette.ink,
                 fontSize: 26,
                 fontWeight: FontWeight.w600,
               ),

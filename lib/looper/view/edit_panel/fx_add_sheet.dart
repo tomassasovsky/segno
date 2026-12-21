@@ -6,6 +6,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/common/console_rename_sheet.dart';
+import 'package:segno/common/console_surface.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
@@ -1139,8 +1140,8 @@ class _SoundMenu extends StatelessWidget {
             boxShadow: const [
               BoxShadow(
                 color: StagePalette.softShadow,
-                offset: Offset(0, 8),
-                blurRadius: 48,
+                offset: Offset(0, 12),
+                blurRadius: 36,
               ),
             ],
           ),
@@ -1156,6 +1157,7 @@ class _SoundMenu extends StatelessWidget {
                 key: const Key('fx_sound_delete'),
                 label: l10n.fxSoundDelete,
                 last: true,
+                destructive: true,
                 onTap: onDelete,
               ),
             ],
@@ -1242,8 +1244,8 @@ class _DeleteSoundAsk extends StatelessWidget {
             boxShadow: const [
               BoxShadow(
                 color: StagePalette.softShadow,
-                offset: Offset(0, 8),
-                blurRadius: 48,
+                offset: Offset(0, 14),
+                blurRadius: 40,
               ),
             ],
           ),
@@ -1274,21 +1276,72 @@ class _DeleteSoundAsk extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.end,
                   spacing: 16,
                   children: [
-                    _SheetButton(
+                    _AskButton(
                       key: const Key('fx_delete_sound_cancel'),
                       label: l10n.cancel,
+                      tone: ConsoleDialogTone.neutral,
                       onTap: () => Navigator.of(context).pop(false),
                     ),
-                    _SheetButton(
+                    _AskButton(
                       key: const Key('fx_delete_sound_confirm'),
                       label: l10n.fxSoundDelete,
-                      primary: true,
+                      tone: ConsoleDialogTone.destructive,
                       onTap: () => Navigator.of(context).pop(true),
                     ),
                   ],
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A button of the delete question, as `FxMySoundsDelete` draws it: 64
+/// high, the way out outlined and the deleting one in the app's destructive
+/// tone (the surface's rec fill, a white label).
+class _AskButton extends StatelessWidget {
+  const new({
+    required this.label,
+    required this.tone,
+    required this.onTap,
+    super.key,
+  });
+
+  final String label;
+
+  /// [ConsoleDialogTone.destructive] for the button that deletes; any other
+  /// tone is drawn as the outlined way out.
+  final ConsoleDialogTone tone;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final surface = context.surface;
+    final destructive = tone == ConsoleDialogTone.destructive;
+    return StageTap(
+      semanticLabel: label,
+      borderRadius: 14,
+      onTap: onTap,
+      child: Container(
+        height: 64,
+        padding: const EdgeInsets.symmetric(horizontal: 30),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: destructive ? surface.rec : StagePalette.clear,
+          borderRadius: BorderRadius.circular(14),
+          border: destructive
+              ? null
+              : Border.all(color: StagePalette.sheetEdge, width: 2),
+        ),
+        child: AppText(
+          label,
+          style: TextStyle(
+            color: destructive ? surface.onAccent : StagePalette.soft,
+            fontSize: 24,
+            fontWeight: destructive ? FontWeight.w800 : FontWeight.w700,
           ),
         ),
       ),

@@ -1266,6 +1266,10 @@ void main() {
       expect(find.text('Add an effect to Lead Crunch'), findsOneWidget);
       expect(find.text('Save Lead Crunch as a sound'), findsOneWidget);
       expect(find.text('Remove Lead Crunch'), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.text('Remove Lead Crunch')).style?.color,
+        tester.element(find.byType(TracksView)).surface.rec,
+      );
       await tester.tap(find.byKey(const Key('fx_rack_option_on')));
       await tester.pump();
       verify(
@@ -1396,9 +1400,36 @@ void main() {
       final edits = await openOn(tester, rig());
       final presets = await withSounds(tester);
       await openSoundMenu(tester, 'Warm');
+      final surface = tester.element(find.byType(TracksView)).surface;
+      Color? ink(Finder text) => tester.widget<AppText>(text).style?.color;
+      // Delete reads red in the menu, in the surface's rec colour.
+      expect(
+        ink(
+          find.descendant(
+            of: find.byKey(const Key('fx_sound_delete')),
+            matching: find.byType(AppText),
+          ),
+        ),
+        surface.rec,
+      );
       await tester.tap(find.byKey(const Key('fx_sound_delete')));
       await tester.pumpAndSettle();
       expect(find.text('Delete Warm?'), findsOneWidget);
+      // The Delete button is in the destructive tone: a rec fill and a
+      // white label.
+      final confirm = find.byKey(const Key('fx_delete_sound_confirm'));
+      final fill = tester
+          .widgetList<Container>(
+            find.descendant(of: confirm, matching: find.byType(Container)),
+          )
+          .map((c) => c.decoration)
+          .whereType<BoxDecoration>()
+          .first;
+      expect(fill.color, surface.rec);
+      expect(
+        ink(find.descendant(of: confirm, matching: find.byType(AppText))),
+        surface.onAccent,
+      );
       await tester.tap(find.byKey(const Key('fx_delete_sound_cancel')));
       await tester.pumpAndSettle();
       expect(presets.state, hasLength(2));

@@ -64,8 +64,8 @@ class FxRackOptions extends StatelessWidget {
             boxShadow: const [
               BoxShadow(
                 color: StagePalette.softShadow,
-                offset: Offset(0, 8),
-                blurRadius: 48,
+                offset: Offset(0, 12),
+                blurRadius: 36,
               ),
             ],
           ),
@@ -113,6 +113,7 @@ class FxRackOptions extends StatelessWidget {
                 key: const Key('fx_rack_option_remove'),
                 label: l10n.fxRemoveEffect(rack.name),
                 last: true,
+                destructive: true,
                 onTap: () async {
                   onClose();
                   final result = await fx.removeRack(address, rack.id);
