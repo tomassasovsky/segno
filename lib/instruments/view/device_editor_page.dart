@@ -175,6 +175,20 @@ class _DeviceEditorPageState extends State<DeviceEditorPage> {
                         unawaited(cubit.saveAsSound());
                       },
                     ),
+                    // Seven tabs do not fit beside the header's buttons at
+                    // the board's type: they take a row of their own, out
+                    // of the controls' room (the keys keep theirs).
+                    if (tabs.length > _Header.maxTabs) ...[
+                      const SizedBox(height: 18),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: _Tabs(
+                          tabs: [for (final tab in tabs) tab.name],
+                          selected: math.min(_tab, tabs.length - 1),
+                          onSelected: _select,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 18),
                     Expanded(
                       child: _Body(
@@ -238,6 +252,10 @@ class _Header extends StatelessWidget {
   final List<String> tabs;
   final int selected;
   final ValueChanged<int> onTab;
+
+  /// The most tabs the header holds beside its buttons (the board's
+  /// strip); more go on their own row under it.
+  static const int maxTabs = 6;
 
   /// Whether More settings is on, or null when the tab has nothing more.
   final bool? more;
@@ -306,13 +324,16 @@ class _Header extends StatelessWidget {
           Expanded(
             child: Row(
               children: [
-                Flexible(
-                  child: _Tabs(
-                    tabs: tabs,
-                    selected: selected,
-                    onSelected: onTab,
+                if (tabs.length > maxTabs)
+                  const Spacer()
+                else
+                  Flexible(
+                    child: _Tabs(
+                      tabs: tabs,
+                      selected: selected,
+                      onSelected: onTab,
+                    ),
                   ),
-                ),
                 if (more != null)
                   Padding(
                     padding: const EdgeInsets.only(left: 18),

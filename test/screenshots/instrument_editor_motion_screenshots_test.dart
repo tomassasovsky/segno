@@ -137,10 +137,16 @@ void main() {
     await unmount(tester);
   }, skip: !rendersScreenshots);
 
-  for (final device in ['InstrumentVector', 'InstrumentMeld', 'UltraAnalog']) {
-    testWidgets('$device oscillators as cards', (tester) async {
+  for (final (device, locale) in const [
+    ('InstrumentVector', Locale('en')),
+    ('InstrumentVector', Locale('es')),
+    ('InstrumentMeld', Locale('en')),
+    ('UltraAnalog', Locale('en')),
+  ]) {
+    final name = locale.languageCode == 'en' ? device : '${device}_es';
+    testWidgets('$name oscillators as cards', (tester) async {
       await seed(tester, device);
-      await pumpInstruments(tester, rig);
+      await pumpInstruments(tester, rig, locale: locale);
       await act(
         tester,
         () => tester.tap(find.byKey(const Key('instruments_edit_sound'))),
@@ -151,7 +157,7 @@ void main() {
       );
       await expectLater(
         find.byType(MaterialApp),
-        matchesGoldenFile('goldens/instrument_editor_osc_$device.png'),
+        matchesGoldenFile('goldens/instrument_editor_osc_$name.png'),
       );
       await unmount(tester);
     }, skip: !rendersScreenshots);

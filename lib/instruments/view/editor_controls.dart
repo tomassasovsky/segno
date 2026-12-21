@@ -622,25 +622,46 @@ class _EditorTileState extends State<EditorTile> {
                               color: StagePalette.muted,
                             ),
                           ),
-                          BoardText(
-                            readout,
-                            size: 30,
-                            weight: FontWeight.w800,
-                            tabular: true,
-                            color: off
-                                ? StagePalette.barIdle
-                                : StagePalette.ink,
-                          ),
-                          Expanded(
-                            child: EditorBar(
-                              position: position,
-                              fromMiddle: fromMiddle,
-                              focused: focused,
-                              sweep: sweep == null
-                                  ? null
-                                  : (position + sweep.$1, position + sweep.$2),
+                          // An option list's value is a name, often longer
+                          // than a number: it takes the bar's room, on up to
+                          // two lines, at the same size.
+                          if (options > 0)
+                            Expanded(
+                              child: BoardText(
+                                readout,
+                                size: 30,
+                                weight: FontWeight.w800,
+                                height: 1,
+                                maxLines: 2,
+                                color: off
+                                    ? StagePalette.barIdle
+                                    : StagePalette.ink,
+                              ),
+                            )
+                          else
+                            BoardText(
+                              readout,
+                              size: 30,
+                              weight: FontWeight.w800,
+                              tabular: true,
+                              color: off
+                                  ? StagePalette.barIdle
+                                  : StagePalette.ink,
                             ),
-                          ),
+                          if (options == 0)
+                            Expanded(
+                              child: EditorBar(
+                                position: position,
+                                fromMiddle: fromMiddle,
+                                focused: focused,
+                                sweep: sweep == null
+                                    ? null
+                                    : (
+                                        position + sweep.$1,
+                                        position + sweep.$2,
+                                      ),
+                              ),
+                            ),
                         ],
                       )
                     : Column(

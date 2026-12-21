@@ -64,8 +64,8 @@ void main() {
   Finder control(String parameter) =>
       find.byKey(Key('editor_control_$parameter'));
 
-  Future<void> openEditor(WidgetTester tester) async {
-    await pumpInstruments(tester, rig);
+  Future<void> openEditor(WidgetTester tester, {Locale? locale}) async {
+    await pumpInstruments(tester, rig, locale: locale);
     await tapKey(tester, 'instruments_edit_sound');
     expect(find.byType(DeviceEditorPage), findsOneWidget);
   }
@@ -500,7 +500,11 @@ void main() {
     );
   });
 
-  Future<void> openDevice(WidgetTester tester, String device) async {
+  Future<void> openDevice(
+    WidgetTester tester,
+    String device, {
+    Locale? locale,
+  }) async {
     await act(
       tester,
       () => rig.settings.chooseAbletonPreset(
@@ -508,7 +512,7 @@ void main() {
         editorSound(device, rig.instruments.parametersOfDevice(device)),
       ),
     );
-    await openEditor(tester);
+    await openEditor(tester, locale: locale);
   }
 
   double storedOrZero(String name) =>
@@ -652,6 +656,60 @@ void main() {
       expect(levels(0)[15], closeTo(0.7, 0.02));
       expect(levels(0)[30], closeTo(0.5, 0.02));
       expect(text(tester, 'editor_feedback'), 'Harmonic 16');
+    });
+  });
+
+  group('the tab strip', () {
+    for (final device in ['InstrumentVector', 'InstrumentMeld']) {
+      for (final locale in const [Locale('en'), Locale('es')]) {
+        testPage('$device ${locale.languageCode}: seven tabs fit on a row '
+            'of their own, nothing scrolled or cut', (tester) async {
+          await openDevice(tester, device, locale: locale);
+          // Oscillators has More settings, so every header button shows.
+          await tapKey(tester, 'editor_tab_oscillators');
+          final tabs = find.byWidgetPredicate(
+            (w) =>
+                w.key is ValueKey<String> &&
+                (w.key! as ValueKey<String>).value.startsWith('editor_tab_'),
+          );
+          expect(tabs, findsNWidgets(7));
+          final strip = tester.state<ScrollableState>(
+            find
+                .ancestor(of: tabs.first, matching: find.byType(Scrollable))
+                .first,
+          );
+          final header = tester.getRect(find.byKey(const Key('editor_back')));
+          for (final more in [false, true]) {
+            if (more) await tapKey(tester, 'editor_more');
+            expect(strip.position.maxScrollExtent, 0);
+            for (final tab in tabs.evaluate()) {
+              final rect = tester.getRect(find.byWidget(tab.widget));
+              expect(rect.top, greaterThan(header.bottom));
+              expect(rect.left, greaterThanOrEqualTo(24));
+              expect(rect.right, lessThanOrEqualTo(1920 - 24));
+            }
+            for (final key in [
+              'editor_more',
+              'editor_revert',
+              'editor_save_as',
+              'editor_done',
+            ]) {
+              final rect = tester.getRect(find.byKey(Key(key)));
+              expect(rect.right, lessThanOrEqualTo(1920 - 24), reason: key);
+              expect(rect.bottom, lessThanOrEqualTo(header.bottom + 1));
+            }
+          }
+        });
+      }
+    }
+
+    testPage('a six-tab instrument keeps the strip in the header', (
+      tester,
+    ) async {
+      await openDevice(tester, 'UltraAnalog');
+      final tab = tester.getRect(find.byKey(const Key('editor_tab_main')));
+      final back = tester.getRect(find.byKey(const Key('editor_back')));
+      expect(tab.top, lessThan(back.bottom));
     });
   });
 
