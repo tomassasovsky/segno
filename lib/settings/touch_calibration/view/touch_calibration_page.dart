@@ -8,16 +8,18 @@ import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/settings/touch_calibration/cubit/touch_calibration_cubit.dart';
 import 'package:segno/settings/touch_calibration/view/calibration_target.dart';
+import 'package:segno/settings/touch_calibration/view/main_calibration_view.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
-/// Settings > Displays > Touch calibration (pen 30): five targets to tap,
-/// then three to try the result on before keeping it.
+/// Touch calibration. The main display is calibrated full screen (the
+/// SysCalibrate and SysCalibrateTest boards): four targets in the corners,
+/// then drawing anywhere to try the result before keeping it.
 ///
-/// The main display is calibrated on this page. The Track display's targets
-/// are drawn on the Track display itself, through the screen link, because
-/// only a tap on that panel can measure it; this page mirrors where the
-/// target is and carries the countdown and the buttons.
+/// The Track display's targets are drawn on the Track display itself,
+/// through the screen link, because only a tap on that panel can measure
+/// it; for it this page mirrors where the target is and carries the
+/// countdown and the buttons, five targets to tap and three to try.
 class TouchCalibrationPage extends StatelessWidget {
   /// Creates a [TouchCalibrationPage] for [screen].
   const new({required this.screen, super.key});
@@ -29,7 +31,17 @@ class TouchCalibrationPage extends StatelessWidget {
   static Route<void> route(TouchScreen screen) =>
       MaterialPageRoute(builder: (_) => TouchCalibrationPage(screen: screen));
 
-  /// Where the capture targets sit, in the calibrated screen's normalized
+  /// Where the main display's targets sit, in its normalized coordinates:
+  /// 120 px in from each corner of the 1920 x 1080 board, clockwise from
+  /// the top left.
+  static const List<TouchPoint> mainTargets = [
+    (x: 120 / 1920, y: 120 / 1080),
+    (x: 1800 / 1920, y: 120 / 1080),
+    (x: 1800 / 1920, y: 960 / 1080),
+    (x: 120 / 1920, y: 960 / 1080),
+  ];
+
+  /// Where the Track display's capture targets sit, in its normalized
   /// coordinates: the four corners pen 30 starts from, and the centre.
   static const List<TouchPoint> captureTargets = [
     (x: 0.12, y: 0.16),
@@ -39,8 +51,8 @@ class TouchCalibrationPage extends StatelessWidget {
     (x: 0.5, y: 0.5),
   ];
 
-  /// Where the test targets sit: away from the capture targets, so a hit
-  /// shows the fit holds between them.
+  /// Where the Track display's test targets sit: away from the capture
+  /// targets, so a hit shows the fit holds between them.
   static const List<TouchPoint> testTargets = [
     (x: 0.28, y: 0.3),
     (x: 0.72, y: 0.7),
@@ -55,8 +67,8 @@ class TouchCalibrationPage extends StatelessWidget {
         calibration: context.read<TouchCalibrationRepository>(),
         guards: context.read<GuardRegistry>(),
         screen: screen,
-        captureTargets: readout ? captureTargets : MainCalibrationArea.toScreen,
-        testTargets: readout ? testTargets : MainCalibrationArea.testToScreen,
+        captureTargets: readout ? captureTargets : mainTargets,
+        testTargets: readout ? testTargets : const [],
         readout: readout ? context.read<ReadoutRepository>() : null,
       )..start(),
       child: TouchCalibrationView(screen: screen),
@@ -64,40 +76,16 @@ class TouchCalibrationPage extends StatelessWidget {
   }
 }
 
-/// The main display's calibration area in pen pixels, and how its targets
-/// convert to the screen's normalized coordinates. The calibration matrix is
-/// in whole-screen terms, so the area's targets and taps are converted before
-/// they reach the cubit.
-abstract final class MainCalibrationArea {
-  /// The area in the 1920 x 1080 pen canvas: the settings frame's content
-  /// box across, at y 276 (#1590 lines it up with the title).
+/// Where the Track display's mirror sits on the page, in the 1920 x 1080
+/// pen canvas: the settings frame's content box across, at y 276 (#1590
+/// lines it up with the title).
+abstract final class TrackMirrorArea {
+  /// The area.
   static final Rect rect = Rect.fromLTWH(
     SpacingTheme.standard.xxl,
     276,
     kLoopPenSize.width - 2 * SpacingTheme.standard.xxl,
     660,
-  );
-
-  /// [TouchCalibrationPage.captureTargets] as screen points.
-  static final List<TouchPoint> toScreen = [
-    for (final t in TouchCalibrationPage.captureTargets) areaToScreen(t),
-  ];
-
-  /// [TouchCalibrationPage.testTargets] as screen points.
-  static final List<TouchPoint> testToScreen = [
-    for (final t in TouchCalibrationPage.testTargets) areaToScreen(t),
-  ];
-
-  /// A point in the area's normalized coordinates, on the screen.
-  static TouchPoint areaToScreen(TouchPoint p) => (
-    x: (rect.left + p.x * rect.width) / kLoopPenSize.width,
-    y: (rect.top + p.y * rect.height) / kLoopPenSize.height,
-  );
-
-  /// A screen point, in the area's normalized coordinates.
-  static TouchPoint screenToArea(TouchPoint p) => (
-    x: (p.x * kLoopPenSize.width - rect.left) / rect.width,
-    y: (p.y * kLoopPenSize.height - rect.top) / rect.height,
   );
 }
 
@@ -160,49 +148,52 @@ class _TouchCalibrationViewState extends State<TouchCalibrationView> {
         bindings: {const SingleActivator(LogicalKeyboardKey.escape): _cancel},
         child: Focus(
           autofocus: true,
-          child: Scaffold(
-            body: LoopSettingsFrame(
-              crumb: l10n.settingsCrumb(l10n.settingsDisplaysTitle),
-              title: l10n.touchCalibrationTitle(display),
-              onBack: _cancel,
-              onStage: _stage,
-              actions: LoopOutlinedButton(
-                key: const Key('touch_calibration_cancel'),
-                width: 125,
-                label: l10n.cancel,
-                onTap: _cancel,
-              ),
-              children: [
-                Positioned(
-                  left: 0,
-                  top: 124,
-                  right: 0,
-                  child: _Instruction(readout: _readout),
-                ),
-                // Placed from the rect the taps are converted with, so the
-                // drawn area and the conversion cannot disagree.
-                Positioned(
-                  left:
-                      MainCalibrationArea.rect.left -
-                      LoopSettingsFrame.insetOf(context) +
-                      (_readout
-                          ? (MainCalibrationArea.rect.width -
+          child: !_readout
+              ? MainCalibrationView(
+                  targets: TouchCalibrationPage.mainTargets,
+                  onCancel: _cancel,
+                )
+              : Scaffold(
+                  body: LoopSettingsFrame(
+                    crumb: l10n.settingsCrumb(l10n.settingsDisplaysTitle),
+                    title: l10n.touchCalibrationTitle(display),
+                    onBack: _cancel,
+                    onStage: _stage,
+                    actions: LoopOutlinedButton(
+                      key: const Key('touch_calibration_cancel'),
+                      width: 125,
+                      label: l10n.cancel,
+                      onTap: _cancel,
+                    ),
+                    children: [
+                      const Positioned(
+                        left: 0,
+                        top: 124,
+                        right: 0,
+                        child: _Instruction(),
+                      ),
+                      // Centred under the instruction, in the frame's
+                      // content box.
+                      Positioned(
+                        left:
+                            TrackMirrorArea.rect.left -
+                            LoopSettingsFrame.insetOf(context) +
+                            (TrackMirrorArea.rect.width -
                                     TouchCalibrationView.trackArea.width) /
-                                2
-                          : 0),
-                  top: MainCalibrationArea.rect.top - kLoopTopBarHeight,
-                  child: _readout ? const _TrackMirror() : const _MainArea(),
+                                2,
+                        top: TrackMirrorArea.rect.top - kLoopTopBarHeight,
+                        child: const _TrackMirror(),
+                      ),
+                      const Positioned(
+                        left: 0,
+                        top: 124 + 740,
+                        right: 0,
+                        height: 76,
+                        child: _Footer(),
+                      ),
+                    ],
+                  ),
                 ),
-                const Positioned(
-                  left: 0,
-                  top: 124 + 740,
-                  right: 0,
-                  height: 76,
-                  child: _Footer(),
-                ),
-              ],
-            ),
-          ),
         ),
       ),
     );
@@ -215,9 +206,7 @@ String _stepLabel(AppLocalizations l10n, TouchCalibrationState state) =>
     : l10n.touchCalibrationStep(state.step + 1, state.steps);
 
 class _Instruction extends StatelessWidget {
-  const new({required this.readout});
-
-  final bool readout;
+  const new();
 
   @override
   Widget build(BuildContext context) {
@@ -230,8 +219,7 @@ class _Instruction extends StatelessWidget {
       .refused => l10n.operationBusy(state.busyKind?.name ?? 'other'),
       .test when state.target == null => l10n.touchCalibrationTestDone,
       .test => l10n.touchCalibrationTestInstruction,
-      _ when readout => l10n.touchCalibrationTrackInstruction,
-      _ => l10n.touchCalibrationInstruction,
+      _ => l10n.touchCalibrationTrackInstruction,
     };
     final showStep =
         state.target != null && (testing || state.phase == .capture);
@@ -261,36 +249,6 @@ class _Instruction extends StatelessWidget {
             ),
           ),
       ],
-    );
-  }
-}
-
-/// The main display's area: the target, and the taps it measures.
-class _MainArea extends StatelessWidget {
-  const new();
-
-  @override
-  Widget build(BuildContext context) {
-    final cubit = context.read<TouchCalibrationCubit>();
-    final target = context.select<TouchCalibrationCubit, TouchPoint?>(
-      (cubit) => cubit.state.target,
-    );
-    final size = MainCalibrationArea.rect.size;
-    return Listener(
-      key: const Key('touch_calibration_area'),
-      behavior: HitTestBehavior.opaque,
-      onPointerDown: (event) => cubit.tap(
-        MainCalibrationArea.areaToScreen((
-          x: event.localPosition.dx / size.width,
-          y: event.localPosition.dy / size.height,
-        )),
-      ),
-      child: _AreaBox(
-        size: size,
-        target: target == null
-            ? null
-            : MainCalibrationArea.screenToArea(target),
-      ),
     );
   }
 }

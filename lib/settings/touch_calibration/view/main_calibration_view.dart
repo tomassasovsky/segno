@@ -1,0 +1,398 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/system_glyphs.dart';
+import 'package:segno/common/system_sheet.dart';
+import 'package:segno/l10n/l10n.dart';
+import 'package:segno/settings/touch_calibration/cubit/touch_calibration_cubit.dart';
+import 'package:segno/theme/theme.dart';
+import 'package:touch_calibration_repository/touch_calibration_repository.dart';
+
+/// The main display's touch calibration, full screen: the corner targets
+/// with the instruction in the middle (SysCalibrate), then drawing anywhere
+/// to try it (SysCalibrateTest).
+class MainCalibrationView extends StatefulWidget {
+  /// Creates a [MainCalibrationView].
+  const new({required this.targets, required this.onCancel, super.key});
+
+  /// The capture targets, in the screen's normalized coordinates.
+  final List<TouchPoint> targets;
+
+  /// Leaves, putting the previous calibration back.
+  final VoidCallback onCancel;
+
+  /// How far apart the dots of a drawn line are.
+  static const double dotSpacing = 32;
+
+  /// How many dots a drawn line keeps.
+  static const int dotTrail = 40;
+
+  @override
+  State<MainCalibrationView> createState() => _MainCalibrationViewState();
+}
+
+class _MainCalibrationViewState extends State<MainCalibrationView> {
+  /// The dots drawn while testing, in screen pixels.
+  final List<Offset> _dots = [];
+
+  void _down(PointerEvent event, Size screen) {
+    final cubit = context.read<TouchCalibrationCubit>();
+    switch (cubit.state.phase) {
+      case .capture:
+        cubit.tap((
+          x: event.position.dx / screen.width,
+          y: event.position.dy / screen.height,
+        ));
+      case .test:
+        setState(() => _dot(event.localPosition, force: true));
+      case .loading ||
+          .applying ||
+          .saving ||
+          .reverting ||
+          .kept ||
+          .reverted ||
+          .failed ||
+          .refused:
+        return;
+    }
+  }
+
+  void _move(PointerEvent event) {
+    if (context.read<TouchCalibrationCubit>().state.phase != .test) return;
+    setState(() => _dot(event.localPosition));
+  }
+
+  /// Adds a dot at [at] when it is a dot's spacing from the last one.
+  void _dot(Offset at, {bool force = false}) {
+    if (!force &&
+        _dots.isNotEmpty &&
+        (_dots.last - at).distance < MainCalibrationView.dotSpacing) {
+      return;
+    }
+    _dots.add(at);
+    if (_dots.length > MainCalibrationView.dotTrail) _dots.removeAt(0);
+  }
+
+  void _startAgain() {
+    setState(_dots.clear);
+    context.read<TouchCalibrationCubit>().restart();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.read<TouchCalibrationCubit>();
+    final state = context.watch<TouchCalibrationCubit>().state;
+    // The test's middle stays through Keep, a revert and the close that
+    // follows: going back to the targets there would look like a new
+    // capture.
+    final testing = switch (state.phase) {
+      .test || .saving || .reverting || .kept || .reverted => true,
+      _ => false,
+    };
+    // A failure or a refusal says so over a clear screen, with no targets.
+    final targeting = switch (state.phase) {
+      .loading || .capture || .applying => true,
+      _ => false,
+    };
+    final targets = widget.targets;
+    return Scaffold(
+      backgroundColor: SystemPalette.ground,
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final screen = constraints.biggest;
+          return Stack(
+            children: [
+              Positioned.fill(
+                child: Listener(
+                  key: const Key('touch_calibration_area'),
+                  behavior: HitTestBehavior.opaque,
+                  onPointerDown: (event) => _down(event, screen),
+                  onPointerMove: _move,
+                ),
+              ),
+              if (testing)
+                for (final dot in _dots)
+                  Positioned(
+                    left: dot.dx - 13,
+                    top: dot.dy - 13,
+                    child: const IgnorePointer(
+                      child: DecoratedBox(
+                        key: Key('touch_calibration_dot'),
+                        decoration: BoxDecoration(
+                          color: SystemPalette.sky,
+                          shape: BoxShape.circle,
+                        ),
+                        child: SizedBox.square(dimension: 26),
+                      ),
+                    ),
+                  )
+              else if (targeting)
+                for (var i = 0; i < targets.length; i++)
+                  Positioned(
+                    left: targets[i].x * screen.width - _Target.span / 2,
+                    top: targets[i].y * screen.height - _Target.span / 2,
+                    child: _Target(
+                      progress: state.phase != .capture
+                          ? i < state.step
+                                ? _TargetProgress.done
+                                : _TargetProgress.todo
+                          : i < state.step
+                          ? _TargetProgress.done
+                          : i == state.step
+                          ? _TargetProgress.now
+                          : _TargetProgress.todo,
+                    ),
+                  ),
+              // The capture's middle fades into the test's (the Setup
+              // motion board's 120 ms page cross-fade).
+              // Keyed: the targets before it come and go, and without a key
+              // the switcher would be rebuilt in a target's place.
+              Positioned.fill(
+                key: const Key('touch_calibration_middle'),
+                child: AnimatedSwitcher(
+                  duration: kSystemPageFade,
+                  switchInCurve: Curves.easeOut,
+                  switchOutCurve: Curves.easeOut,
+                  layoutBuilder: (current, previous) =>
+                      Stack(children: [...previous, ?current]),
+                  child: Padding(
+                    key: ValueKey(testing),
+                    padding: EdgeInsets.only(
+                      top: (testing ? 560 : 400) * screen.height / 1080,
+                    ),
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: testing
+                          ? _TestMiddle(
+                              // Shown while it counts; after Keep or a
+                              // revert there is no time left to tell.
+                              secondsLeft: state.phase == .test
+                                  ? state.secondsLeft
+                                  : null,
+                              onStartAgain: _startAgain,
+                              onKeep: cubit.keep,
+                            )
+                          : _CaptureMiddle(
+                              state: state,
+                              onCancel: widget.onCancel,
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// The instruction, the step and Cancel, while the targets are tapped.
+class _CaptureMiddle extends StatelessWidget {
+  const new({required this.state, required this.onCancel});
+
+  final TouchCalibrationState state;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final heading = switch (state.phase) {
+      .failed => l10n.touchCalibrationFailed,
+      .refused => l10n.operationBusy(state.busyKind?.name ?? 'other'),
+      _ => l10n.touchCalibrationInstruction,
+    };
+    final capturing = state.phase == .capture && state.target != null;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 20,
+      children: [
+        AppText(
+          heading,
+          key: const Key('touch_calibration_heading'),
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            color: StagePalette.ink,
+            fontSize: 48,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        // The step's line keeps its height, so Cancel does not move.
+        Opacity(
+          opacity: capturing ? 1 : 0,
+          child: AppText(
+            l10n.touchCalibrationStep(state.step + 1, state.steps),
+            key: const Key('touch_calibration_step'),
+            style: const TextStyle(color: StagePalette.muted, fontSize: 28),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 40),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SystemButton(
+                key: const Key('touch_calibration_cancel'),
+                label: l10n.cancel,
+                onPressed: onCancel,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The instruction to draw, Start again and Keep calibration, and what
+/// leaving does, while the new calibration is tried.
+class _TestMiddle extends StatelessWidget {
+  const new({
+    required this.secondsLeft,
+    required this.onStartAgain,
+    required this.onKeep,
+  });
+
+  /// Until the old calibration comes back on its own; null hides the line
+  /// and keeps its place.
+  final int? secondsLeft;
+  final VoidCallback onStartAgain;
+  final VoidCallback onKeep;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 20,
+      children: [
+        AppText(
+          l10n.touchCalibrationDrawInstruction,
+          key: const Key('touch_calibration_heading'),
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            color: StagePalette.ink,
+            fontSize: 48,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 30),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 16,
+            children: [
+              SystemButton(
+                key: const Key('touch_calibration_restart'),
+                label: l10n.touchCalibrationRestart,
+                onPressed: onStartAgain,
+              ),
+              SystemButton(
+                key: const Key('touch_calibration_keep'),
+                label: l10n.touchCalibrationKeep,
+                primary: true,
+                onPressed: onKeep,
+              ),
+            ],
+          ),
+        ),
+        Opacity(
+          opacity: secondsLeft == null ? 0 : 1,
+          child: AppText(
+            l10n.touchCalibrationKeepsOldIn(secondsLeft ?? 0),
+            key: const Key('touch_calibration_keeps_old'),
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: SystemPalette.faint, fontSize: 24),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+enum _TargetProgress { done, now, todo }
+
+/// A corner target: a check in an ink disc once tapped, the crosshair while
+/// it is the one to tap, a small idle ring before.
+class _Target extends StatelessWidget {
+  const new({required this.progress});
+
+  /// The crosshair's span; every state is centred in it.
+  static const double span = 200;
+
+  final _TargetProgress progress;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: SizedBox.square(
+        dimension: span,
+        child: Center(
+          child: switch (progress) {
+            _TargetProgress.done => const DecoratedBox(
+              key: Key('touch_calibration_done'),
+              decoration: BoxDecoration(
+                color: StagePalette.ink,
+                shape: BoxShape.circle,
+              ),
+              child: SizedBox.square(
+                dimension: 56,
+                child: Center(
+                  child: SystemGlyphIcon(
+                    SystemGlyph.check,
+                    size: 32,
+                    color: SystemPalette.ground,
+                    stroke: 3,
+                  ),
+                ),
+              ),
+            ),
+            _TargetProgress.now => const CustomPaint(
+              key: Key('touch_calibration_target'),
+              size: Size.square(span),
+              painter: _CrosshairPainter(),
+            ),
+            // The board's 20 px box with a 3 px edge outside it: 26 across,
+            // its corners rounded by 10.
+            _TargetProgress.todo => Container(
+              key: const Key('touch_calibration_todo'),
+              width: 26,
+              height: 26,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: SystemPalette.line, width: 3),
+              ),
+            ),
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// Rings of radius 70 and 34, a dot of 6, and the four arms from the edge to
+/// 64 px of the centre's 100, all 3 px in ink.
+class _CrosshairPainter extends CustomPainter {
+  const new();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 200);
+    final paint = Paint()
+      ..color = StagePalette.ink
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3;
+    const c = Offset(100, 100);
+    canvas
+      ..drawCircle(c, 70, paint)
+      ..drawCircle(c, 34, paint)
+      ..drawCircle(c, 6, Paint()..color = StagePalette.ink)
+      ..drawLine(const Offset(100, 0), const Offset(100, 64), paint)
+      ..drawLine(const Offset(100, 136), const Offset(100, 200), paint)
+      ..drawLine(const Offset(0, 100), const Offset(64, 100), paint)
+      ..drawLine(const Offset(136, 100), const Offset(200, 100), paint);
+  }
+
+  @override
+  bool shouldRepaint(_CrosshairPainter oldDelegate) => false;
+}
