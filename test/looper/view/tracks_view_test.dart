@@ -4903,10 +4903,17 @@ void main() {
         find.text('A very long backing track name for the whole set'),
       );
       expect(name.width, lessThan(StageBackingPill.nameWidth / 2));
-      // The tempo, the mode and the buttons keep their places.
+      // The tempo, the mode and the buttons keep their places at the end,
+      // the backing pill before them, nothing over them.
       expect(
-        tester.getRect(find.byKey(const Key('stage_band_tempo'))).right,
-        closeTo(1337, 0.5),
+        tester.getRect(find.byKey(const Key('stage_menu_button'))).right,
+        lessThanOrEqualTo(1920 - StageTopBar.bandInset),
+      );
+      expect(
+        tester.getRect(find.byKey(const Key('stage_band_tempo'))).left,
+        greaterThanOrEqualTo(
+          tester.getRect(find.byKey(const Key('stage_backing_pill'))).right,
+        ),
       );
       await tester.pump(const Duration(seconds: 10));
     });
