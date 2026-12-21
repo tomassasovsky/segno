@@ -656,7 +656,7 @@ class MonitorCubit({
   }) {
     final current = _repository.monitorEffects(input);
     if (entries.isEmpty || current.length + entries.length > kTrackEffectMax) {
-      return Future<bool>.value(false);
+      return Future<bool>.syncValue(false);
     }
     return setEffectsConfirmed(
       input,

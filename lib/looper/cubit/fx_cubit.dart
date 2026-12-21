@@ -417,7 +417,7 @@ class FxCubit({
   ) {
     final address = destination.address;
     if (address == null) {
-      return Future.value(const FxEditResult(FxEditStatus.refused));
+      return Future.syncValue(const FxEditResult(FxEditStatus.refused));
     }
     return _keepTrial(address, choice) ??
         _editChain(
@@ -519,7 +519,7 @@ class FxCubit({
   ) {
     final address = destination.address;
     if (address == null) {
-      return Future.value(const FxEditResult(FxEditStatus.refused));
+      return Future.syncValue(const FxEditResult(FxEditStatus.refused));
     }
     return _keepTrial(address, choice) ??
         _editChain(
