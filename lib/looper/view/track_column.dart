@@ -647,7 +647,6 @@ class TrackColumnHeader extends StatelessWidget {
           MuteChip(
             key: Key('tracks_mute_$channel'),
             name: name,
-            muted: muted,
             onTap: onToggleMute,
           ),
         if (fx != FxChip.absent)
@@ -657,133 +656,54 @@ class TrackColumnHeader extends StatelessWidget {
   }
 }
 
-/// The 44 px mute button on a column's header: the outlined speaker while
-/// the track sounds (a press mutes), the white speaker-off square while it is
-/// muted (a press unmutes). One button (rule 7): when it changes, its fill
-/// and edge ease over 160 ms, the old glyph fades out over the first half
-/// and the new one fades in over the second.
-class MuteChip extends StatefulWidget {
+/// The 44 px mute button on a muted column's header: the white
+/// speaker-off square, and a press unmutes.
+class MuteChip extends StatelessWidget {
   /// Creates a [MuteChip].
-  const new({required this.name, required this.muted, this.onTap, super.key});
+  const new({required this.name, this.onTap, super.key});
 
   /// The track's name, for the spoken label.
   final String name;
 
-  /// Whether the track is muted.
-  final bool muted;
-
-  /// Toggles the track's mute.
+  /// Unmutes the track.
   final VoidCallback? onTap;
 
-  /// How long a change takes.
-  static const Duration change = Duration(milliseconds: 160);
-
   @override
-  State<MuteChip> createState() => _MuteChipState();
-}
-
-class _MuteChipState extends State<MuteChip>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _change = AnimationController(
-    vsync: this,
-    duration: MuteChip.change,
-    value: 1,
-  );
-
-  @override
-  void didUpdateWidget(MuteChip oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.muted != widget.muted) _change.forward(from: 0);
-  }
-
-  @override
-  void dispose() {
-    _change.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final still = MediaQuery.disableAnimationsOf(context);
-    final muted = widget.muted;
-    return PressDim(
-      child: FocusableTapTarget(
-        semanticLabel: muted
-            ? l10n.a11yUnmuteTrack(widget.name)
-            : l10n.a11yMuteTrack(widget.name),
-        focusColor: StagePalette.focus,
-        borderRadius: 10,
-        onTap: widget.onTap,
-        child: AnimatedBuilder(
-          animation: _change,
-          builder: (context, _) {
-            final t = _change.value;
-            // How far the button has gone toward its new look.
-            final look = still ? 1.0 : Curves.easeOut.transform(t);
-            final toward = muted ? look : 1 - look;
-            final showsMuted = t >= 0.5 ? muted : !muted;
-            final glyph = t >= 0.5
-                ? Curves.easeOut.transform((t - 0.5) * 2)
-                : 1 - Curves.easeOut.transform(t * 2);
-            return Container(
-              width: TrackColumnHeader.boxSize,
-              height: TrackColumnHeader.boxSize,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: Color.lerp(
-                  StagePalette.ink.withValues(alpha: 0),
-                  StagePalette.ink,
-                  toward,
-                ),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: Color.lerp(
-                    StagePalette.inkSoft,
-                    StagePalette.ink,
-                    toward,
-                  )!,
-                  width: 2,
-                ),
-              ),
-              child: Opacity(
-                opacity: _change.isCompleted ? 1 : glyph,
-                child: SizedBox.square(
-                  dimension: 28,
-                  child: CustomPaint(
-                    painter: showsMuted
-                        ? const SpeakerPainter(
-                            colour: StagePalette.ground,
-                            muted: true,
-                          )
-                        : const SpeakerPainter(
-                            colour: StagePalette.inkSoft,
-                            muted: false,
-                          ),
-                  ),
-                ),
-              ),
-            );
-          },
+  Widget build(BuildContext context) => PressDim(
+    child: FocusableTapTarget(
+      semanticLabel: context.l10n.a11yUnmuteTrack(name),
+      focusColor: StagePalette.focus,
+      borderRadius: 10,
+      onTap: onTap,
+      child: Container(
+        width: TrackColumnHeader.boxSize,
+        height: TrackColumnHeader.boxSize,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: StagePalette.ink,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: StagePalette.ink, width: 2),
+        ),
+        child: const SizedBox.square(
+          dimension: 28,
+          child: CustomPaint(
+            painter: SpeakerPainter(colour: StagePalette.ground),
+          ),
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
-/// The board's speaker glyphs in a 24-unit box, 2.4 wide, round caps and
-/// joins: the body `M4 9h4l5-4v14l-5-4H4z`, then the cross
-/// `M17 9l5 6M22 9l-5 6` when [muted], else the two waves
-/// `M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12`.
+/// The board's speaker-off glyph in a 24-unit box, 2.4 wide, round caps
+/// and joins: the body `M4 9h4l5-4v14l-5-4H4z`, then the cross
+/// `M17 9l5 6M22 9l-5 6`.
 class SpeakerPainter extends CustomPainter {
   /// Creates a [SpeakerPainter].
-  const new({required this.colour, required this.muted});
+  const new({required this.colour});
 
   /// The stroke colour.
   final Color colour;
-
-  /// Whether to draw the cross instead of the waves.
-  final bool muted;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -794,42 +714,25 @@ class SpeakerPainter extends CustomPainter {
       ..strokeWidth = 2.4
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
-    canvas.drawPath(
-      Path()
-        ..moveTo(4, 9)
-        ..lineTo(8, 9)
-        ..lineTo(13, 5)
-        ..lineTo(13, 19)
-        ..lineTo(8, 15)
-        ..lineTo(4, 15)
-        ..close(),
-      paint,
-    );
-    if (muted) {
-      canvas
-        ..drawLine(const Offset(17, 9), const Offset(22, 15), paint)
-        ..drawLine(const Offset(22, 9), const Offset(17, 15), paint);
-    } else {
-      canvas.drawPath(
+    canvas
+      ..drawPath(
         Path()
-          ..moveTo(16.5, 8.5)
-          ..arcToPoint(
-            const Offset(16.5, 15.5),
-            radius: const Radius.circular(5),
-          )
-          ..moveTo(19, 6)
-          ..arcToPoint(
-            const Offset(19, 18),
-            radius: const Radius.circular(8.5),
-          ),
+          ..moveTo(4, 9)
+          ..lineTo(8, 9)
+          ..lineTo(13, 5)
+          ..lineTo(13, 19)
+          ..lineTo(8, 15)
+          ..lineTo(4, 15)
+          ..close(),
         paint,
-      );
-    }
+      )
+      ..drawLine(const Offset(17, 9), const Offset(22, 15), paint)
+      ..drawLine(const Offset(22, 9), const Offset(17, 15), paint);
   }
 
   @override
   bool shouldRepaint(SpeakerPainter oldDelegate) =>
-      oldDelegate.colour != colour || oldDelegate.muted != muted;
+      oldDelegate.colour != colour;
 }
 
 /// The FX chip, 56 by 44: drawn while the track's chain is engaged, dimmed

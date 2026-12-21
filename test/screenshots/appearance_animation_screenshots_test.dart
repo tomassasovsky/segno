@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/high_contrast_cubit.dart';
-import 'package:segno/looper/view/track_column.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/settings/appearance/view/appearance_page.dart';
 import 'package:segno/theme/theme.dart';
@@ -80,60 +79,6 @@ void main() {
     await tester.tap(find.byKey(const Key('appearance_motion_reduced')));
     await run(40);
     await tester.tap(find.byKey(const Key('appearance_reset')));
-    await run(40);
-  }, skip: !rendersScreenshots);
-
-  testWidgets('the Mute chip turning to Unmute and back, frame by frame', (
-    tester,
-  ) async {
-    surface(tester, const Size(960, 540));
-    final muted = ValueNotifier<bool>(false);
-    addTearDown(muted.dispose);
-    await tester.pumpWidget(
-      MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.neon,
-        localizationsDelegates: appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Material(
-          color: StagePalette.ground,
-          child: Center(
-            child: SizedBox(
-              width: 456,
-              child: ValueListenableBuilder<bool>(
-                valueListenable: muted,
-                builder: (context, isMuted, _) => TrackColumnHeader(
-                  channel: 0,
-                  name: 'GUITAR',
-                  muted: isMuted,
-                  fx: FxChip.active,
-                  muteChip: true,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    var index = 0;
-    Future<void> run(int frames) async {
-      for (var i = 0; i < frames; i++) {
-        await tester.pump(tick);
-        await expectLater(
-          find.byType(MaterialApp),
-          matchesGoldenFile(
-            'goldens/anim_mute/'
-            'frame_${(index++).toString().padLeft(4, '0')}.png',
-          ),
-        );
-      }
-    }
-
-    await run(20);
-    muted.value = true;
-    await run(40);
-    muted.value = false;
     await run(40);
   }, skip: !rendersScreenshots);
 }
