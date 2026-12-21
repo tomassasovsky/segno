@@ -192,25 +192,42 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
       return;
     }
     _releaseAll();
-    final sound = state.sound(instrument.soundId);
-    final family = sound?.family ?? state.library.first.family;
-    final ableton = switch (instrument.sound) {
-      final AbletonSound preset when state.ableton != null => _browseTo(preset),
-      _ => null,
-    };
+    final ableton = _ownBrowse(instrument);
     emit(
       state.copyWith(
-        dialog: () => SoundDialog(
-          targetId: instrument.id,
-          family: family,
-          choice: sound?.id,
-          ableton: ableton,
-          openedOn: ableton?.pick,
+        dialog: () => _onOwnSound(
+          SoundDialog(
+            targetId: instrument.id,
+            family: state.library.first.family,
+            openedOn: ableton?.pick,
+          ),
+          instrument,
         ),
       ),
     );
     // It opens on the instrument's own sound: the keys play the
     // instrument as it is until another sound is picked.
+  }
+
+  /// Where the Ableton section shows [instrument]'s own sound, or null
+  /// when it plays a built-in sound.
+  AbletonBrowse? _ownBrowse(Instrument instrument) =>
+      switch (instrument.sound) {
+        final AbletonSound preset when state.ableton != null => _browseTo(
+          preset,
+        ),
+        _ => null,
+      };
+
+  /// [dialog] picking [instrument]'s own sound, the one it plays when
+  /// nothing is listened to: its family and sound, or its preset.
+  SoundDialog _onOwnSound(SoundDialog dialog, Instrument instrument) {
+    final sound = state.sound(instrument.soundId);
+    return dialog.copyWith(
+      family: sound?.family ?? dialog.family,
+      choice: () => sound?.id,
+      ableton: () => _ownBrowse(instrument),
+    );
   }
 
   /// Where the Ableton section opens for [sound]: the folder of the listed
@@ -364,6 +381,11 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
     if (sound == null || _pending != null) return;
     if (dialog.targetId case final target?) {
       if (!_instruments.listen(target, sound).isOk) {
+        // The instrument still plays its own sound, so the page shows that
+        // one picked, and the keys or pads that suit it.
+        if (state.runtime.workingCopy.byId(target) case final instrument?) {
+          emit(state.copyWith(dialog: () => _onOwnSound(dialog, instrument)));
+        }
         _tell(InstrumentsNotice.auditionFailed);
         return;
       }
