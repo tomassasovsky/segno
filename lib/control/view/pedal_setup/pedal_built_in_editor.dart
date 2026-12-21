@@ -10,6 +10,8 @@ import 'package:segno/control/binding/pedal_led_map.dart';
 import 'package:segno/control/binding/pedal_setup.dart';
 import 'package:segno/control/binding/pedal_switch_names.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
+import 'package:segno/control/view/pedal_setup/pedal_control.dart';
+import 'package:segno/control/view/pedal_setup/pedal_controls_grid.dart';
 import 'package:segno/control/view/pedal_setup/pedal_field.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
@@ -18,10 +20,10 @@ import 'package:segno/theme/theme.dart';
 /// The editor under the pedal map for one of the console's ten pedals.
 ///
 /// A pedal that Custom mode can assign shows its Press and Hold there, its
-/// two colours, and under its name what it does in Record and Mute: the hold
-/// the track pedals share, REC / PLAY's hold, or that the action is fixed.
-/// MODE shows its two mode actions. BANK shows what it does and nothing to
-/// edit.
+/// two colours, under its name what it does in Record and Mute (the hold the
+/// track pedals share, REC / PLAY's hold, or that the action is fixed), and
+/// to the right of that what it controls in FX mode (SEG-197). MODE shows
+/// its two mode actions. BANK shows what it does and nothing to edit.
 class PedalBuiltInEditor extends StatelessWidget {
   /// Creates a [PedalBuiltInEditor].
   const new({
@@ -35,8 +37,24 @@ class PedalBuiltInEditor extends StatelessWidget {
     required this.onEditTrackHold,
     required this.onEditCustom,
     required this.onEditColor,
+    required this.controlsPage,
+    required this.onAddControl,
+    required this.onOpenControl,
+    required this.onControlsPage,
     super.key,
   });
+
+  /// Which page of the FX mode controls shows.
+  final int controlsPage;
+
+  /// Starts choosing an FX mode control to add.
+  final VoidCallback onAddControl;
+
+  /// Opens one FX mode control.
+  final ValueChanged<PedalControl> onOpenControl;
+
+  /// Shows another page of the FX mode controls.
+  final ValueChanged<int> onControlsPage;
 
   /// The pedal being edited.
   final PedalButton selected;
@@ -68,9 +86,9 @@ class PedalBuiltInEditor extends StatelessWidget {
   /// Opens the colour editor on one state of the selected pedal.
   final ValueChanged<PedalLedState> onEditColor;
 
-  /// The editor's height: the field row, and the Record and Mute field under
-  /// the pedal's name.
-  static const double height = 266;
+  /// The editor's height: the field row, and under it the Record and Mute
+  /// field beside the FX mode controls.
+  static const double height = 126 + PedalControlsGrid.height;
 
   /// Where the fields start. The pedal's name has the column before it.
   static const double fieldsLeft = 332;
@@ -120,6 +138,24 @@ class PedalBuiltInEditor extends StatelessWidget {
               ),
             },
           ),
+          if (selected != PedalButton.mode && selected != PedalButton.bank)
+            Positioned(
+              left: fieldsLeft,
+              right: 0,
+              top: 126,
+              child: PedalControlsGrid(
+                controls: PedalControl.ofControls(
+                  setup.fxControlsFor(selected, bank: bank),
+                ),
+                position: null,
+                emptyNote: l10n.pedalControlsEmptyFx,
+                fxMode: true,
+                page: controlsPage,
+                onAdd: onAddControl,
+                onOpen: onOpenControl,
+                onPage: onControlsPage,
+              ),
+            ),
         ],
       ),
     );

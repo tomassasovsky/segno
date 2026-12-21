@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pedal_repository/pedal_repository.dart';
-import 'package:segno/control/binding/pedal_binding.dart';
+import 'package:segno/control/binding/pedal_binding_key.dart';
 import 'package:segno/control/binding/pedal_led_map.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 

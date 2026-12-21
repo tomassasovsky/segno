@@ -199,6 +199,7 @@ void main() {
     RecordStartSnapshot? recordStartSnapshot,
     DecaySnapshot? decaySnapshot,
     OneShotSnapshot? oneShotSnapshot,
+    String open = 'pedal_setup_jack_ctrl1',
   }) async {
     settings = SettingsRepository(store: FakeKeyValueStore());
     await settings.restoreRecordTimingCheckpoint((
@@ -345,7 +346,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('pedal_setup_jack_ctrl1')));
+    await tester.tap(find.byKey(Key(open)));
     await tester.pumpAndSettle();
   }
 
@@ -1386,5 +1387,72 @@ void main() {
     await tap(tester, 'external_control_${externalControlKey(drive)}');
     await tap(tester, 'external_remove_control');
     expect(find.byKey(const Key('pedal_setup_over_budget')), findsNothing);
+  });
+
+  group("a built-in pedal's FX mode Controls (SEG-197)", () {
+    const stop = PedalBindingKey(button: PedalButton.stop);
+    const track0 = FxChainTarget(FxAddress(stage: FxStage.track));
+
+    String heading(WidgetTester tester) => tester
+        .widget<Text>(
+          find.descendant(
+            of: find.byKey(const Key('pedal_controls_heading')),
+            matching: find.byType(Text),
+          ),
+        )
+        .textSpan!
+        .toPlainText();
+
+    testWidgets("a new console's track pedal shows its own track chain", (
+      tester,
+    ) async {
+      await pump(tester, open: 'pedal_setup_cap_track1');
+      expect(
+        find.byKey(Key('external_control_${externalControlKey(track0)}')),
+        findsOneWidget,
+      );
+      expect(heading(tester), 'Controls · FX mode · 1');
+    });
+
+    testWidgets('Stop starts empty, and its first control is added and '
+        'saved', (tester) async {
+      await pump(tester, open: 'pedal_setup_cap_stop');
+      expect(find.byKey(const Key('external_controls_empty')), findsOneWidget);
+      expect(
+        find.text('Choose what this pedal controls in FX mode.'),
+        findsOneWidget,
+      );
+      expect(heading(tester), 'Controls · FX mode');
+
+      await openPicker(tester);
+      await tap(tester, 'external_pick_${externalControlKey(drive)}');
+      expect(heading(tester), 'Controls · FX mode · 1');
+      await save(tester);
+
+      final saved = control.state.pedalSetup.fxControls[stop];
+      expect(
+        saved?.activations.single,
+        const ExternalActivation(target: drive),
+      );
+      expect(
+        PedalSetup.decode((await settings.loadPedalSetup())!).fxControls[stop],
+        saved,
+      );
+    });
+
+    testWidgets('a control that would not fit is refused at Add, with the '
+        'processing limit message', (tester) async {
+      await pump(tester, open: 'pedal_setup_cap_stop');
+      final before = control.state.pedalSetup;
+      when(() => looper.fxReachFits(any())).thenReturn(false);
+
+      await openPicker(tester);
+      await tap(tester, 'external_pick_${externalControlKey(drive)}');
+
+      expect(find.byKey(const Key('pedal_setup_over_budget')), findsOneWidget);
+      await tap(tester, 'pedal_setup_cap_stop');
+      expect(find.byKey(const Key('external_controls_empty')), findsOneWidget);
+      expect(control.state.pedalSetup, before);
+    });
   });
 }

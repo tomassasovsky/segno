@@ -31,6 +31,7 @@ import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
+import '../helpers/control_owners_scope.dart';
 import '../helpers/fake_audio_engine.dart';
 import '../helpers/fake_click_mode_control.dart';
 import '../helpers/fake_click_volume_control.dart';
@@ -204,7 +205,7 @@ void main() {
               BlocProvider.value(value: pedalCubit),
               BlocProvider.value(value: tracks),
             ],
-            child: PedalSetupPage(onStage: onStage),
+            child: ControlOwnersScope(child: PedalSetupPage(onStage: onStage)),
           ),
         ),
       ),

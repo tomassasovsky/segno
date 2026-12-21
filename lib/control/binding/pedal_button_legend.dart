@@ -1,5 +1,5 @@
 import 'package:pedal_repository/pedal_repository.dart';
-import 'package:segno/control/binding/pedal_binding.dart';
+import 'package:segno/control/binding/pedal_binding_key.dart';
 
 /// The legend on [button]'s cap — the one place the app names a footswitch.
 ///

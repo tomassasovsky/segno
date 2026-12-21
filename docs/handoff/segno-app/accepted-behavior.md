@@ -288,7 +288,8 @@ Sources:
    pedal tapped on it, and every pedal can be tapped. The editor shows what
    that pedal does: an assignable pedal (Rec/Play, Stop, Undo, Clear and the
    four track pedals) has its Custom mode Press and Hold, its Active and
-   Pressed colours, and a Record and Mute place under its name. There the
+   Pressed colours, its Controls for FX mode (Controls · FX mode, with their
+   count; see FX below), and a Record and Mute place under its name. There the
    track pedals share one field for the hold all four do in Record and Mute
    (Arm overdub by default), Rec/Play has a field for its own hold, and Stop,
    Undo and Clear say their action is fixed. MODE has the modes its Press and
@@ -308,8 +309,9 @@ Sources:
    applies: a pedal or jack switch whose Press sounds an instrument While held
    with a Hold beside it, named, which keeps Save off until its Hold is None; a
    Save whose result is not known; a Save refused because the controls are more
-   than the pedals can hold, which keeps the draft and shows until a jack is
-   edited; a Save that failed; a saved setup that cannot be read; or Saved.
+   than the pedals can hold, which keeps the draft and shows until a jack or a
+   pedal's Controls are edited (a control added past that limit is refused at
+   Add with the same message); a Save that failed; a saved setup that cannot be read; or Saved.
    Clear custom assignments covers both banks and gestures, preserves fixed
    controls and LED colors, and offers Restore within the draft. Unrelated
    saves cannot apply unfinished assignments.
@@ -356,7 +358,7 @@ Sources:
 | Function | Accepted behavior |
 | --- | --- |
 | Mute | Stays on the normal track columns. Track pedals mute/unmute without stopping playback; Mode restores normal controls. With Track Hold set to Clear track, holding a track pedal clears it as in Record, and the mute press acts on release instead, cancelled by a clear that fires, so nothing sounds or parks first (#1671); a capturing track is not cleared from Mute. With any other Track Hold the mute stays on contact; Arm overdub runs only in Record. |
-| FX | Four visible logical assignments plus Bank for four more; stateful activation, clear current actions and Exit. |
+| FX | Each assignable pedal (Rec/Play, Stop, Undo, Clear, and the four track pedals in each bank) runs its own Controls list, edited on the Pedals tab as a CTRL jack's switch is: effects switched On/Off or Held/Released, and parameter values (SEG-197). Effects > Pedal assignments is gone; this list is the one place. A press moves every On/Off control to the other side of what the list reads now, taken from its first control the rig has, so a change made by touch is never undone by the next press. Held and Released rows act while the pedal is down or up; what a pedal holds is let go when it comes up, on Exit, on a session load and on a bank change. A console that has never saved a pedal setup gives each track pedal its own track's chain, in both banks, and Rec/Play, Stop, Undo and Clear nothing. An empty list does nothing and its pedal is dimmed; a list naming nothing the rig has is refused with a notice. The face names the list's first control, with "+N more" for the rest, and lights as the list reads. MODE is Exit and Bank switches banks; neither takes a list. Custom mode never runs the lists. A session carries no list. |
 | Transpose | Select tracks across banks; Undo/Clear lower/raise one semitone; hold either resets selection. Range ±12; timing unchanged. Global bypass preserves stored pitches and selection. Exit retains changes. |
 | Mixer by foot | One channel at a time. Tracks controls loop playback level; Inputs controls live monitoring only. Track/channel hold mutes without losing level. Undo/Clear step level; hold resets unity. Bank pages four; hold Bank switches Tracks/Inputs. Eighteen-input paging is supported. |
 | Reverse | Each track pedal immediately toggles direction at its current position. Speed/pitch stay unchanged; stopped stays stopped. LED shows reverse; a small normal-Tracks marker remains after Exit. |

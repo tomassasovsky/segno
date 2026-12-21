@@ -1,10 +1,13 @@
 import 'dart:convert';
 
 import 'package:equatable/equatable.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/binding/control_action.dart';
+import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_pedal.dart';
-import 'package:segno/control/binding/pedal_binding.dart';
+import 'package:segno/control/binding/fx_binding_target.dart';
+import 'package:segno/control/binding/pedal_binding_key.dart';
 import 'package:segno/control/binding/pedal_led_map.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
@@ -125,20 +128,21 @@ class ControlGesturePair extends Equatable {
 
 /// The built-in footswitch setup: everything the accepted Pedals screen edits.
 ///
-/// Two halves, because the accepted screen has two contexts.
+/// **Record and Mute** is the fixed plate, with a few configurable gestures
+/// on it: which mode MODE reaches with a press and with a hold, and what a
+/// hold adds to Record / Play and to a track switch. Everything else there is
+/// fixed — Stop, Undo, Clear and Bank mean one thing, and the design is
+/// explicit that they keep it.
 ///
-/// **Track controls** is the fixed plate, with a few configurable gestures on
-/// it: which mode MODE reaches with a press and with a hold, and what a hold
-/// adds to Record / Play and to a track switch. Everything else there is
-/// fixed and dimmed — Stop, Undo, Clear and Bank mean one thing, and the
-/// design is explicit that they keep it.
+/// **Custom mode** is the free map: eight switches, each with its own Press
+/// and Hold drawn from the shared [ControlAction] catalogue. The four track
+/// switches carry a pair PER BANK ([PedalBindingKey]); the four transport
+/// switches carry one pair whatever the bank, because the accepted design
+/// says shared transport assignments do not duplicate across banks.
 ///
-/// **Custom controls** is the free map: eight switches, each with its own
-/// Press and Hold drawn from the shared [ControlAction] catalogue. The four
-/// track switches carry a pair PER BANK (the same [PedalBindingKey] rule the
-/// FX remap uses); the four transport switches carry one pair whatever the
-/// bank, because the accepted design says shared transport assignments do not
-/// duplicate across banks.
+/// **FX mode** runs the same eight switches' Controls lists ([fxControls]):
+/// the effects each one turns on and off and the values it sets, keyed as
+/// Custom mode is (SEG-197).
 ///
 /// Pure data: no cubit, repository or engine dependency, so the same value is
 /// the settings payload and the thing `ControlCubit` dispatches against.
@@ -154,7 +158,8 @@ class PedalSetup extends Equatable {
     this.trackHold = TrackHold.armOverdub,
     this.leds = const PedalLedMap(),
     this.external = ExternalPedalSetup.empty,
-  }) : custom = const <PedalBindingKey, ControlGesturePair>{};
+  }) : custom = const <PedalBindingKey, ControlGesturePair>{},
+       fxControls = const <PedalBindingKey, ExternalControls>{};
 
   const new _({
     required this.modePress,
@@ -162,6 +167,7 @@ class PedalSetup extends Equatable {
     required this.recordHold,
     required this.trackHold,
     required this.custom,
+    required this.fxControls,
     required this.leds,
     required this.external,
   });
@@ -221,6 +227,36 @@ class PedalSetup extends Equatable {
         custom[key] = pair;
       }
     }
+    // A setup stored before FX mode had lists has no `fx`: its track pedals
+    // keep doing what they did, which is the default. An empty list is a
+    // player who removed every control, and stays empty.
+    final rawFx = raw['fx'];
+    if (raw.containsKey('fx') && rawFx is! List) {
+      throw const FormatException('Invalid FX mode controls');
+    }
+    final fxControls = rawFx is List
+        ? <PedalBindingKey, ExternalControls>{}
+        : defaultFxControls;
+    if (rawFx is List) {
+      for (final entry in rawFx) {
+        if (entry is! Map<String, dynamic>) {
+          throw const FormatException('Invalid FX mode control');
+        }
+        final rawBank = entry['bank'];
+        if (entry.containsKey('bank') && rawBank is! int) {
+          throw const FormatException('Invalid FX mode bank');
+        }
+        final key = PedalBindingKey.fromJson(entry);
+        if (key == null || PedalBindingKey.unbindable.contains(key.button)) {
+          throw const FormatException('Invalid FX mode button');
+        }
+        final controls = ExternalControls.fromJson(entry);
+        if (controls.isEmpty || fxControls.containsKey(key)) {
+          throw const FormatException('Invalid FX mode controls');
+        }
+        fxControls[key] = controls;
+      }
+    }
     String? optionalToken(String key) {
       final value = raw[key];
       if (raw.containsKey(key) && value is! String) {
@@ -244,6 +280,7 @@ class PedalSetup extends Equatable {
       recordHold: RecordHold.fromToken(optionalToken('recordHold')),
       trackHold: TrackHold.fromToken(optionalToken('trackHold')),
       custom: Map.unmodifiable(custom),
+      fxControls: Map.unmodifiable(fxControls),
       leds: leds,
       external: external,
     );
@@ -324,11 +361,41 @@ class PedalSetup extends Equatable {
     ),
   });
 
+  /// The FX mode lists of a console that has never saved them (SEG-197):
+  /// each track pedal turns its own track's effects on and off, in each
+  /// bank. Rec/Play, Stop, Undo and Clear control nothing.
+  static final Map<PedalBindingKey, ExternalControls> defaultFxControls =
+      Map.unmodifiable(<PedalBindingKey, ExternalControls>{
+        for (var bank = 0; bank < PedalBindingKey.bankCount; bank++)
+          for (final (index, button) in _trackPedals.indexed)
+            PedalBindingKey(button: button, bank: bank): ExternalControls(
+              activations: [
+                ExternalActivation(
+                  target: FxChainTarget(
+                    FxAddress(
+                      stage: FxStage.track,
+                      index: bank * _trackPedals.length + index,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+      });
+
+  static const List<PedalButton> _trackPedals = [
+    PedalButton.track1,
+    PedalButton.track2,
+    PedalButton.track3,
+    PedalButton.track4,
+  ];
+
   /// The setup a console with none stored starts with, and stores on that
-  /// boot: the accepted Track controls and [defaultCustom]. `PedalSetup()`
-  /// stays the setup with nothing on Custom, which is what Clear leaves and
-  /// what a stored setup without Custom assignments decodes to.
-  static final PedalSetup fresh = const PedalSetup().withDefaultCustom();
+  /// boot: the accepted Record and Mute gestures, [defaultCustom] and
+  /// [defaultFxControls]. `PedalSetup()` stays the setup with nothing on
+  /// Custom and no FX mode controls, which is what Clear leaves on Custom.
+  static final PedalSetup fresh = const PedalSetup()
+      .withDefaultCustom()
+      .copyWith(fxControls: defaultFxControls);
 
   /// The modes MODE can be assigned to reach.
   ///
@@ -352,8 +419,12 @@ class PedalSetup extends Equatable {
   /// accepted design edits them as one group.
   final TrackHold trackHold;
 
-  /// The Custom-controls map, keyed exactly like the FX remap.
+  /// The Custom-controls map.
   final Map<PedalBindingKey, ControlGesturePair> custom;
+
+  /// What each built-in pedal controls in FX mode. A track pedal is keyed per
+  /// bank, as in [custom]. A pedal with nothing to control has no entry.
+  final Map<PedalBindingKey, ExternalControls> fxControls;
 
   /// The LED colour map: per mode, per group, per state, and per Custom
   /// assignment.
@@ -372,6 +443,40 @@ class PedalSetup extends Equatable {
         bank: PedalBindingKey.isBankKeyed(button) ? bank : null,
       )] ??
       ControlGesturePair.empty;
+
+  /// What [button] controls in FX mode within [bank], or
+  /// [ExternalControls.empty].
+  ///
+  /// [bank] is consulted only for a bank-keyed control, as in [customFor].
+  ExternalControls fxControlsFor(PedalButton button, {required int bank}) =>
+      fxControls[PedalBindingKey(
+        button: button,
+        bank: PedalBindingKey.isBankKeyed(button) ? bank : null,
+      )] ??
+      ExternalControls.empty;
+
+  /// Returns a copy with [controls] as what [key] controls in FX mode. Empty
+  /// [controls] remove the entry; MODE and BANK take none.
+  PedalSetup withFxControls(PedalBindingKey key, ExternalControls controls) {
+    if (PedalBindingKey.unbindable.contains(key.button)) return this;
+    final next = {...fxControls};
+    if (controls.isEmpty) {
+      next.remove(key);
+    } else {
+      next[key] = controls;
+    }
+    return copyWith(fxControls: next);
+  }
+
+  /// Returns a copy without every FX mode control whose target [removes]
+  /// accepts.
+  PedalSetup withoutFxTargets(bool Function(Object target) removes) {
+    var next = this;
+    for (final MapEntry(:key, :value) in fxControls.entries) {
+      next = next.withFxControls(key, value.withoutTargets(removes));
+    }
+    return next;
+  }
 
   /// Whether any Custom control carries an assignment — what enables the
   /// accepted Clear custom assignments action.
@@ -428,6 +533,7 @@ class PedalSetup extends Equatable {
     RecordHold? recordHold,
     TrackHold? trackHold,
     Map<PedalBindingKey, ControlGesturePair>? custom,
+    Map<PedalBindingKey, ExternalControls>? fxControls,
     PedalLedMap? leds,
     ExternalPedalSetup? external,
     bool clearModeHold = false,
@@ -437,13 +543,17 @@ class PedalSetup extends Equatable {
     recordHold: recordHold ?? this.recordHold,
     trackHold: trackHold ?? this.trackHold,
     custom: Map.unmodifiable(custom ?? this.custom),
+    fxControls: fxControls == null
+        ? this.fxControls
+        : Map.unmodifiable(fxControls),
     leds: leds ?? this.leds,
     external: external ?? this.external,
   );
 
-  /// The canonical encoding. Byte-stable for equal setups — the Custom
+  /// The canonical encoding. Byte-stable for equal setups — the Custom and FX
   /// entries are ordered by control, so a map that changed only in iteration
-  /// order never looks like an edit.
+  /// order never looks like an edit. `fx` is always written, empty too: a
+  /// stored setup without it reads as the default lists.
   String encode() => jsonEncode({
     'modePress': ModeAction(modePress).token,
     if (modeHold != null) 'modeHold': ModeAction(modeHold!).token,
@@ -451,21 +561,23 @@ class PedalSetup extends Equatable {
     'trackHold': trackHold.name,
     if (custom.isNotEmpty)
       'custom': [
-        for (final key in _orderedCustomKeys())
+        for (final key in _ordered(custom.keys))
           {...key.toJson(), ...custom[key]!.toJson()},
       ],
+    'fx': [
+      for (final key in _ordered(fxControls.keys))
+        {...key.toJson(), ...fxControls[key]!.toJson()},
+    ],
     if (!leds.isEmpty) 'leds': leds.toJson(),
     if (!external.isEmpty) 'external': external.toJson(),
   });
 
-  List<PedalBindingKey> _orderedCustomKeys() {
-    final keys = custom.keys.toList()
-      ..sort((a, b) {
-        final button = a.button.index.compareTo(b.button.index);
-        if (button != 0) return button;
-        return (a.bank ?? -1).compareTo(b.bank ?? -1);
-      });
-    return keys;
+  static List<PedalBindingKey> _ordered(Iterable<PedalBindingKey> keys) {
+    return keys.toList()..sort((a, b) {
+      final button = a.button.index.compareTo(b.button.index);
+      if (button != 0) return button;
+      return (a.bank ?? -1).compareTo(b.bank ?? -1);
+    });
   }
 
   static InteractionMode? _mode(Object? raw) {
@@ -482,15 +594,17 @@ class PedalSetup extends Equatable {
     trackHold,
     leds,
     external,
-    // An ORDERED flattening of the map, not the map itself: two setups built
-    // in different insertion orders must compare equal, which a Map does not
-    // promise through Equatable. Not the encoding either — this is compared
-    // whenever a fresh setup reaches the state, and encoding JSON to answer
-    // "did it change" is work the answer does not need.
-    for (final key in _orderedCustomKeys()) ...[
+    // An ORDERED flattening of the maps, not the maps themselves: two setups
+    // built in different insertion orders must compare equal, which a Map
+    // does not promise through Equatable. Not the encoding either — this is
+    // compared whenever a fresh setup reaches the state, and encoding JSON to
+    // answer "did it change" is work the answer does not need.
+    for (final key in _ordered(custom.keys)) ...[
       key,
       custom[key]!.press,
       custom[key]!.hold,
     ],
+    #fx,
+    for (final key in _ordered(fxControls.keys)) ...[key, fxControls[key]],
   ];
 }

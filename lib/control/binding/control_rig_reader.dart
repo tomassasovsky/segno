@@ -27,6 +27,10 @@ ControlRig readControlRig(
     for (final (channel, lane) in looper.allLaneChains().keys)
       FxAddress(stage: FxStage.loop, index: channel, lane: lane): looper
           .laneEffects(channel, lane),
+    // Every track has its Track-stage chain, empty until it is edited, as
+    // the repository resolves it.
+    for (var track = 0; track < looper.state.tracks.length; track++)
+      FxAddress(stage: FxStage.track, index: track): const <TrackEffect>[],
     for (final channel in looper.allTrackChains().keys)
       FxAddress(stage: FxStage.track, index: channel): looper.trackEffects(
         channel,

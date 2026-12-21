@@ -51,8 +51,6 @@ class ControlState extends Equatable {
     this.activeBank = 0,
     this.excluded = const <int>{},
     this.parkedResume = const <int>{},
-    this.globalBindings = PedalBindingSet.empty,
-    this.heldMomentary = const <PedalBindingKey>{},
     this.clearAllPulse = 0,
     this.midiMappings = MidiMappingSet.empty,
     this.midiControlEnabled = true,
@@ -222,9 +220,10 @@ class ControlState extends Equatable {
   /// Why the latest refused FX-mode stomp changed nothing.
   final FootFxRefusal footFxRefusal;
 
-  /// What each BOUND switch's target reads in FX mode, the same values the
-  /// LEDs project, published so the FX face cannot disagree with the plate
-  /// (#1229). Empty outside FX mode. Derived by the cubit on every
+  /// How each built-in pedal's FX mode controls read in the bank in force,
+  /// the same values the LEDs project, published so the FX face cannot
+  /// disagree with the plate (#1229, SEG-197). A pedal with no controls has
+  /// no entry. Empty outside FX mode. Derived by the cubit on every
   /// projection, never edited; it rides here only so a surface can render it.
   final Map<PedalButton, FxSwitchReading> fxSwitches;
 
@@ -279,26 +278,6 @@ class ControlState extends Equatable {
   /// on clear-all, mode entry, session load, and consumed by the next resume.
   final Set<int> parkedResume;
 
-  /// The console's pedal remap (part 6b), restored from settings at boot and
-  /// edited by the assignment screen. A session carries none (SEG-197).
-  ///
-  /// Stored intent, so it lives here rather than in a cubit field: the Signal
-  /// surface's stomp chips and the assignment screen both read it through
-  /// `context.watch`, and an edit has to reach them. Invalidation rule: only
-  /// an explicit edit writes it — nothing about engine truth can invalidate a
-  /// binding, since a target that no longer exists goes INERT rather than
-  /// being dropped (R25).
-  final PedalBindingSet globalBindings;
-
-  /// Which controls are currently holding a MOMENTARY binding down.
-  ///
-  /// The captured restore VALUES stay in the cubit — they are a mid-gesture
-  /// implementation detail no surface renders. What is stored here is the set
-  /// a surface needs: the chips mark a chain as held-from-the-pedal, which is
-  /// the one FX state on screen the user cannot undo by clicking. Invalidation
-  /// rule: emptied at the single release-all point (B1) and on each release.
-  final Set<PedalBindingKey> heldMomentary;
-
   /// A monotonic pulse bumped each time a [ControlCubit.clearAll] leaves at
   /// least one track holding a clear restore point. NOT stored intent — an
   /// emitted-once cue a surface listens for (the tracks view's post-clear-all
@@ -307,37 +286,6 @@ class ControlState extends Equatable {
   /// `Track.clearRestore`, so the pulse only needs to say "it happened".
   /// Never invalidated — a sequence number, only ever incremented.
   final int clearAllPulse;
-
-  /// The remap in force: the console's, the only one. A session carries no
-  /// pedal map (SEG-197).
-  PedalBindingSet get bindings => globalBindings;
-
-  /// The binding reaching the chain at [address], if any, and whether a
-  /// momentary is holding it right now — what the Signal surface's stomp chip
-  /// renders (R25).
-  ///
-  /// Matches on the target's CHAIN address, so a binding on one slot inside a
-  /// chain still marks that chain as pedal-reachable: the chip answers "can I
-  /// stomp this from the plate", which a per-slot binding does satisfy. A
-  /// STALE binding never matches — its target does not decode to an address at
-  /// all, so it marks nothing, which is the same silence its unlit LED gives
-  /// the performer.
-  /// When several controls reach one chain, a HELD one wins the report. The
-  /// held marker explains an enabled state the user cannot undo by clicking,
-  /// so answering with a different, unheld binding would leave exactly that
-  /// state unexplained; which control gets named matters less than whether a
-  /// foot is on one.
-  ({PedalBinding binding, bool held})? stompFor(FxAddress address) {
-    PedalBinding? first;
-    for (final binding in bindings.bindings) {
-      if (binding.decodeTarget()?.address != address) continue;
-      if (heldMomentary.contains(binding.key)) {
-        return (binding: binding, held: true);
-      }
-      first ??= binding;
-    }
-    return first == null ? null : (binding: first, held: false);
-  }
 
   /// The first channel of the visible bank (`0` for A, `4` for B).
   int get bankBaseChannel => activeBank * tracksPerBank;
@@ -387,8 +335,6 @@ class ControlState extends Equatable {
     int? activeBank,
     Set<int>? excluded,
     Set<int>? parkedResume,
-    PedalBindingSet? globalBindings,
-    Set<PedalBindingKey>? heldMomentary,
     int? clearAllPulse,
     MidiMappingSet? midiMappings,
     bool? midiControlEnabled,
@@ -444,8 +390,6 @@ class ControlState extends Equatable {
     activeBank: activeBank ?? this.activeBank,
     excluded: excluded ?? this.excluded,
     parkedResume: parkedResume ?? this.parkedResume,
-    globalBindings: globalBindings ?? this.globalBindings,
-    heldMomentary: heldMomentary ?? this.heldMomentary,
     clearAllPulse: clearAllPulse ?? this.clearAllPulse,
     midiMappings: midiMappings ?? this.midiMappings,
     midiControlEnabled: midiControlEnabled ?? this.midiControlEnabled,
@@ -502,8 +446,6 @@ class ControlState extends Equatable {
     activeBank,
     excluded,
     parkedResume,
-    globalBindings,
-    heldMomentary,
     clearAllPulse,
     midiMappings,
     midiControlEnabled,

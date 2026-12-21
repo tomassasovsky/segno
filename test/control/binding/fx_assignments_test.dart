@@ -36,12 +36,42 @@ ControlState _cleaned(ControlState state, FxAddress address, Set<String> ids) {
     midiMappings: state.midiMappings.withoutControls(
       (key) => fxMidiKeyNamesEffect(key, address, ids),
     ),
-    globalBindings: state.globalBindings.withoutTargets(names),
-    pedalSetup: state.pedalSetup.copyWith(
-      external: state.pedalSetup.external.withoutTargets(names),
-    ),
+    pedalSetup: state.pedalSetup
+        .copyWith(external: state.pedalSetup.external.withoutTargets(names))
+        .withoutFxTargets(names),
   );
 }
+
+/// [setup] with each built-in pedal in [targets] controlling its targets in
+/// FX mode: an effect switched on, a parameter set to 1 (0 when off).
+PedalSetup _pedals(
+  Map<PedalBindingKey, List<Object>> targets, {
+  PedalSetup setup = const PedalSetup(),
+}) {
+  var next = setup;
+  for (final MapEntry(:key, value: list) in targets.entries) {
+    next = next.withFxControls(
+      key,
+      ExternalControls(
+        activations: [
+          for (final target in list)
+            if (target is FxBindingTarget) ExternalActivation(target: target),
+        ],
+        parameters: [
+          for (final target in list)
+            if (target is ControlValueTarget)
+              ExternalParameter(target: target, active: 1, inactive: 0),
+        ],
+      ),
+    );
+  }
+  return next;
+}
+
+PedalBindingKey _key(PedalButton button, [int bank = 0]) => PedalBindingKey(
+  button: button,
+  bank: PedalBindingKey.isBankKeyed(button) ? bank : null,
+);
 
 void main() {
   group('fxAssignmentsTo', () {
@@ -50,34 +80,26 @@ void main() {
       const rack = FxRackTarget(address: _track, rackId: 'r1');
       const otherRack = FxRackTarget(address: _track, rackId: 'r2');
       final state = ControlState(
-        globalBindings: PedalBindingSet([
-          PedalBinding(
-            key: const PedalBindingKey(button: PedalButton.track1, bank: 0),
-            target: rack.canonicalString(),
-          ),
-          PedalBinding(
-            key: const PedalBindingKey(button: PedalButton.track2, bank: 0),
-            target: const FxSlotTarget(
-              address: _track,
-              slotId: 'a',
-            ).canonicalString(),
-          ),
-          PedalBinding(
-            key: const PedalBindingKey(button: PedalButton.track3, bank: 0),
-            target: otherRack.canonicalString(),
-          ),
-        ]),
-        pedalSetup: PedalSetup(
-          external: ExternalPedalSetup(
-            jacks: {
-              PedalCtrlJack.ctrl1: ExternalJackSetup(
-                single: ExternalSwitchSetup(
-                  controls: ExternalControls(
-                    activations: const [ExternalActivation(target: rack)],
+        pedalSetup: _pedals(
+          {
+            _key(PedalButton.track1): [rack],
+            _key(PedalButton.track2): [
+              const FxSlotTarget(address: _track, slotId: 'a'),
+            ],
+            _key(PedalButton.track3): [otherRack],
+          },
+          setup: PedalSetup(
+            external: ExternalPedalSetup(
+              jacks: {
+                PedalCtrlJack.ctrl1: ExternalJackSetup(
+                  single: ExternalSwitchSetup(
+                    controls: ExternalControls(
+                      activations: const [ExternalActivation(target: rack)],
+                    ),
                   ),
                 ),
-              ),
-            },
+              },
+            ),
           ),
         ),
       );
@@ -88,16 +110,13 @@ void main() {
       bool names(Object? target) =>
           fxTargetNamesEffect(target, _track, {'a'}, rackIds: {'r1'});
       final cleaned = state.copyWith(
-        globalBindings: state.globalBindings.withoutTargets(names),
-        pedalSetup: state.pedalSetup.copyWith(
-          external: state.pedalSetup.external.withoutTargets(names),
-        ),
+        pedalSetup: state.pedalSetup
+            .copyWith(external: state.pedalSetup.external.withoutTargets(names))
+            .withoutFxTargets(names),
       );
       expect(fxAssignmentsTo(cleaned, _track, {'a'}, rackIds: {'r1'}), 0);
-      // The other rack keeps its binding.
-      expect(cleaned.globalBindings.bindings.map((b) => b.target), [
-        otherRack.canonicalString(),
-      ]);
+      // The other rack keeps its pedal.
+      expect(cleaned.pedalSetup.fxControls.keys, [_key(PedalButton.track3)]);
     });
 
     test('is zero when nothing points at the effects', () {
@@ -120,50 +139,52 @@ void main() {
             ),
           ],
         ),
-        globalBindings: PedalBindingSet([
-          PedalBinding(
-            key: const PedalBindingKey(button: PedalButton.track1, bank: 0),
-            target: slotA.canonicalString(),
-          ),
-          // A whole-chain binding names the chain, not an effect.
-          PedalBinding(
-            key: const PedalBindingKey(button: PedalButton.track2, bank: 0),
-            target: const FxChainTarget(_track).canonicalString(),
-          ),
-        ]),
-        pedalSetup: PedalSetup(
-          external: ExternalPedalSetup(
-            jacks: {
-              PedalCtrlJack.ctrl1: ExternalJackSetup(
-                type: ExternalJackType.dualSwitch,
-                // Stored on a dual jack but not in use: still an assignment.
-                single: ExternalSwitchSetup(
-                  controls: ExternalControls(
-                    activations: const [ExternalActivation(target: slotA)],
+        pedalSetup: _pedals(
+          {
+            _key(PedalButton.track1): [slotA],
+            // A whole-chain control names the chain, not an effect.
+            _key(PedalButton.track2): [const FxChainTarget(_track)],
+            // Bank B counts as well.
+            _key(PedalButton.track3, 1): [paramB],
+          },
+          setup: PedalSetup(
+            external: ExternalPedalSetup(
+              jacks: {
+                PedalCtrlJack.ctrl1: ExternalJackSetup(
+                  type: ExternalJackType.dualSwitch,
+                  // Stored on a dual jack but not in use: still an assignment.
+                  single: ExternalSwitchSetup(
+                    controls: ExternalControls(
+                      activations: const [ExternalActivation(target: slotA)],
+                    ),
+                  ),
+                  dualSecond: ExternalSwitchSetup(
+                    controls: ExternalControls(
+                      activations: const [ExternalActivation(target: slotA)],
+                      parameters: [
+                        ExternalParameter(
+                          target: paramB,
+                          active: 1,
+                          inactive: 0,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                dualSecond: ExternalSwitchSetup(
-                  controls: ExternalControls(
-                    activations: const [ExternalActivation(target: slotA)],
-                    parameters: [
-                      ExternalParameter(target: paramB, active: 1, inactive: 0),
-                    ],
+                PedalCtrlJack.ctrl2: ExternalJackSetup(
+                  type: ExternalJackType.expression,
+                  expression: ExternalExpressionSetup(
+                    mappings: [ExpressionMapping(target: paramB)],
                   ),
                 ),
-              ),
-              PedalCtrlJack.ctrl2: ExternalJackSetup(
-                type: ExternalJackType.expression,
-                expression: ExternalExpressionSetup(
-                  mappings: [ExpressionMapping(target: paramB)],
-                ),
-              ),
-            },
+              },
+            ),
           ),
         ),
       );
 
-      // MIDI 1, console pedal 1, external switches 3, expression 1.
-      expect(fxAssignmentsTo(state, _track, {'a', 'b'}), 6);
+      // MIDI 1, console pedals 2, external switches 3, expression 1.
+      expect(fxAssignmentsTo(state, _track, {'a', 'b'}), 7);
       expect(fxAssignmentsTo(state, _track, {'a'}), 3);
       expect(fxAssignmentsTo(state, _other, {'b'}), 1);
 
@@ -172,50 +193,25 @@ void main() {
       expect(fxAssignmentsTo(after, _track, {'a', 'b'}), 0);
       expect(after.midiMappings.mappings.map((m) => m.id), ['two']);
       expect(fxAssignmentsTo(after, _other, {'b'}), 1);
-      expect(after.globalBindings.bindings.map((b) => b.key.button), [
-        PedalButton.track2,
-      ]);
+      expect(after.pedalSetup.fxControls.keys, [_key(PedalButton.track2)]);
     });
 
-    test('a binding whose press names the effects goes whole, and its '
-        'unrelated hold is counted', () {
+    test("a pedal's controls on other effects stay when the effects go", () {
       const slotA = FxSlotTarget(address: _track, slotId: 'a');
       const elsewhere = FxChainTarget(_other);
       final state = ControlState(
-        globalBindings: PedalBindingSet([
-          PedalBinding(
-            key: const PedalBindingKey(button: PedalButton.track1, bank: 0),
-            target: slotA.canonicalString(),
-            holdTarget: elsewhere.canonicalString(),
-          ),
-        ]),
-      );
-
-      // A binding needs a press, so the hold cannot stay behind: both go,
-      // and the dialog's count says two.
-      expect(fxAssignmentsTo(state, _track, {'a'}), 2);
-      expect(_cleaned(state, _track, {'a'}).globalBindings.isEmpty, isTrue);
-    });
-
-    test('a binding whose hold alone names the effects keeps its press', () {
-      const slotA = FxSlotTarget(address: _track, slotId: 'a');
-      const chain = FxChainTarget(_track);
-      final state = ControlState(
-        globalBindings: PedalBindingSet([
-          PedalBinding(
-            key: const PedalBindingKey(button: PedalButton.track1, bank: 0),
-            target: chain.canonicalString(),
-            holdTarget: slotA.canonicalString(),
-          ),
-        ]),
+        pedalSetup: _pedals({
+          _key(PedalButton.track1): [slotA, elsewhere],
+        }),
       );
 
       expect(fxAssignmentsTo(state, _track, {'a'}), 1);
-      final binding = _cleaned(state, _track, {
-        'a',
-      }).globalBindings.bindings.single;
-      expect(binding.decodeTarget(), chain);
-      expect(binding.hasHold, isFalse);
+      expect(
+        _cleaned(state, _track, {'a'}).pedalSetup.fxControls,
+        _pedals({
+          _key(PedalButton.track1): [elsewhere],
+        }).fxControls,
+      );
     });
   });
 
@@ -266,38 +262,33 @@ void main() {
       });
     });
 
-    test('a console binding reaches its press and its hold, a selected one '
-        'on every track', () {
-      const lane = FxSlotTarget(
-        address: FxAddress(stage: FxStage.loop, lane: 0),
-        slotId: 's',
+    test("a built-in pedal's controls reach in both banks, as a momentary "
+        'switch, and the default lists add nothing (SEG-197)', () {
+      expect(
+        FxReach(fxReachOf(ControlState(pedalSetup: PedalSetup.fresh))),
+        FxReach(fxReachOf(const ControlState())),
       );
       final state = ControlState(
-        globalBindings: PedalBindingSet([
-          PedalBinding(
-            key: const PedalBindingKey(button: PedalButton.track1, bank: 0),
-            target: rackA.canonicalString(),
-            holdTarget: rackB.canonicalString(),
-          ),
-          PedalBinding(
-            key: const PedalBindingKey(button: PedalButton.track2, bank: 0),
-            target: lane.canonicalString(),
-            scope: BindingScope.selected,
-          ),
-        ]),
+        pedalSetup:
+            _pedals({
+              _key(PedalButton.track1): [rackA],
+            }).withFxControls(
+              _key(PedalButton.track1, 1),
+              ExternalControls(
+                activations: const [
+                  ExternalActivation(
+                    target: rackB,
+                    condition: ExternalCondition.held,
+                  ),
+                ],
+              ),
+            ),
       );
       expect(reach(state), [
         FxControlReach(whenOn: {rackA.switchKey}),
+        const FxControlReach(),
+        const FxControlReach(),
         FxControlReach(whenOn: {rackB.switchKey}),
-        FxControlReach(
-          whenOn: {
-            for (var track = 0; track < 8; track++)
-              FxSwitchKey.slot(
-                FxAddress(stage: FxStage.loop, index: track, lane: 0),
-                's',
-              ),
-          },
-        ),
       ]);
     });
 
@@ -493,17 +484,6 @@ void main() {
     const paramA = FxParamTarget(address: _track, slotId: 'a', param: 1);
     const slotElsewhere = FxSlotTarget(address: _other, slotId: 'a');
 
-    PedalBinding pedal(
-      PedalButton button,
-      FxBindingTarget target, {
-      int? bank,
-      FxBindingTarget? hold,
-    }) => PedalBinding(
-      key: PedalBindingKey(button: button, bank: bank),
-      target: target.canonicalString(),
-      holdTarget: hold?.canonicalString(),
-    );
-
     ExternalSwitchSetup onSwitch(FxBindingTarget target) => ExternalSwitchSetup(
       controls: ExternalControls(
         activations: [ExternalActivation(target: target)],
@@ -534,41 +514,43 @@ void main() {
       expect(fxAssignmentNames(en, const ControlState(), _track), isEmpty);
     });
 
-    test('names the console switches, the CTRL jacks and the MIDI controls '
+    test('names the console pedals, the CTRL jacks and the MIDI controls '
         'as the assignment screens do, in that order', () {
       final state = ControlState(
         midiMappings: MidiMappingSet(mappings: [midi(20, slotA, channel: 0)]),
-        globalBindings: PedalBindingSet([
-          // Bank B's third switch drives track 7.
-          pedal(PedalButton.track3, slotA, bank: 1),
-          pedal(PedalButton.track1, slotElsewhere, bank: 0, hold: slotA),
-        ]),
-        pedalSetup: PedalSetup(
-          external: ExternalPedalSetup(
-            jacks: {
-              PedalCtrlJack.ctrl1: ExternalJackSetup(
-                type: ExternalJackType.dualSwitch,
-                dualSecond: onSwitch(slotA),
-              ),
-              PedalCtrlJack.ctrl2: ExternalJackSetup(
-                type: ExternalJackType.expression,
-                expression: ExternalExpressionSetup(
-                  mappings: [ExpressionMapping(target: paramA)],
+        pedalSetup: _pedals(
+          {
+            // Bank B's third pedal is track 7.
+            _key(PedalButton.track3, 1): [slotA],
+            _key(PedalButton.track1): [slotElsewhere, slotA],
+          },
+          setup: PedalSetup(
+            external: ExternalPedalSetup(
+              jacks: {
+                PedalCtrlJack.ctrl1: ExternalJackSetup(
+                  type: ExternalJackType.dualSwitch,
+                  dualSecond: onSwitch(slotA),
                 ),
-              ),
-            },
+                PedalCtrlJack.ctrl2: ExternalJackSetup(
+                  type: ExternalJackType.expression,
+                  expression: ExternalExpressionSetup(
+                    mappings: [ExpressionMapping(target: paramA)],
+                  ),
+                ),
+              },
+            ),
           ),
         ),
       );
       expect(fxAssignmentNames(en, state, _track)['a'], [
-        'Track 1 · Hold',
+        'Track 1',
         'Track 7',
         'CTRL 1 · Button 2',
         'CTRL 2',
         'CC 20 · Ch 1',
       ]);
       expect(fxAssignmentNames(es, state, _track)['a'], [
-        '${es.controlTrackSwitchName(1)} · ${es.pedalSetupHold}',
+        es.controlTrackSwitchName(1),
         es.controlTrackSwitchName(7),
         'CTRL 1 · ${es.externalButton(2)}',
         'CTRL 2',
@@ -630,24 +612,6 @@ void main() {
         midiControlEnabled: false,
       );
       expect(fxAssignmentNames(en, state, _track), isEmpty);
-    });
-
-    test('a binding that follows the selected track names the effect on '
-        'the selected track', () {
-      final state = ControlState(
-        globalBindings: PedalBindingSet([
-          PedalBinding(
-            key: const PedalBindingKey(button: PedalButton.stop),
-            target: slotA.canonicalString(),
-            scope: BindingScope.selected,
-          ),
-        ]),
-        cursor: 1,
-      );
-      expect(fxAssignmentNames(en, state, _track), isEmpty);
-      expect(fxAssignmentNames(en, state, _other), {
-        'a': ['STOP'],
-      });
     });
 
     test('two controls with one name are two controls', () {
@@ -722,18 +686,20 @@ void main() {
       );
     });
 
-    test('names what is bound to a rack itself by the rack id (#1760)', () {
+    test('names what is assigned to a rack itself by the rack id (#1760)', () {
       const rack = FxRackTarget(address: _track, rackId: 'R');
       final state = ControlState(
-        globalBindings: PedalBindingSet([
-          pedal(PedalButton.track2, rack, bank: 0),
-          pedal(PedalButton.track3, slotA, bank: 0),
-        ]),
-        pedalSetup: PedalSetup(
-          external: ExternalPedalSetup(
-            jacks: {
-              PedalCtrlJack.ctrl2: ExternalJackSetup(single: onSwitch(rack)),
-            },
+        pedalSetup: _pedals(
+          {
+            _key(PedalButton.track2): [rack],
+            _key(PedalButton.track3): [slotA],
+          },
+          setup: PedalSetup(
+            external: ExternalPedalSetup(
+              jacks: {
+                PedalCtrlJack.ctrl2: ExternalJackSetup(single: onSwitch(rack)),
+              },
+            ),
           ),
         ),
       );
@@ -744,42 +710,22 @@ void main() {
       expect(fxAssignmentNames(en, state, _other), isEmpty);
     });
 
-    test("a switch's press and hold on the same effect are one control, "
-        'named for its press (#1760)', () {
+    test("a pedal's controls on a rack and on an effect in it are named on "
+        'each (#1760)', () {
+      const rack = FxRackTarget(address: _track, rackId: 'R');
       final state = ControlState(
-        globalBindings: PedalBindingSet([
-          pedal(PedalButton.track1, slotA, bank: 0, hold: slotA),
-        ]),
+        pedalSetup: _pedals({
+          _key(PedalButton.track2): [rack, slotA],
+        }),
       );
       expect(fxAssignmentNames(en, state, _track), {
-        'a': ['Track 1'],
-      });
-    });
-
-    test("a switch's press on a rack and its hold on an effect in it are "
-        'named on each, the rack for the press (#1760)', () {
-      const rack = FxRackTarget(address: _track, rackId: 'R');
-      ControlState bound(FxBindingTarget press, FxBindingTarget hold) =>
-          ControlState(
-            globalBindings: PedalBindingSet([
-              pedal(PedalButton.track2, press, bank: 0, hold: hold),
-            ]),
-          );
-      expect(fxAssignmentNames(en, bound(rack, slotA), _track), {
         'R': ['Track 2'],
-        'a': ['Track 2 · Hold'],
-      });
-      expect(fxAssignmentNames(en, bound(slotA, rack), _track), {
         'a': ['Track 2'],
-        'R': ['Track 2 · Hold'],
-      });
-      expect(fxAssignmentNames(en, bound(rack, rack), _track), {
-        'R': ['Track 2'],
       });
     });
 
-    test("a rack's card gathers what acts on its effects with what is bound "
-        'to the rack (#1760)', () {
+    test("a rack's card gathers what acts on its effects with what is "
+        'assigned to the rack (#1760)', () {
       const rack = FxRackTarget(address: _track, rackId: 'R');
       const inRack = FxRack(id: 'R', name: 'Funk Wah');
       final chain = [
@@ -787,15 +733,13 @@ void main() {
         BuiltInEffect(type: TrackEffectType.echo, slotId: 'b'),
       ];
       final state = ControlState(
-        globalBindings: PedalBindingSet([
-          pedal(PedalButton.track1, slotA, bank: 0),
-          pedal(PedalButton.track2, rack, bank: 0, hold: slotA),
-          pedal(
-            PedalButton.track3,
+        pedalSetup: _pedals({
+          _key(PedalButton.track1): [slotA],
+          _key(PedalButton.track2): [rack, slotA],
+          _key(PedalButton.track3): [
             const FxSlotTarget(address: _track, slotId: 'b'),
-            bank: 0,
-          ),
-        ]),
+          ],
+        }),
       );
       expect(fxAssignmentNames(en, state, _track, chain: chain), {
         'R': ['Track 1', 'Track 2'],

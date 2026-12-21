@@ -36,7 +36,7 @@ final offset = await settings.loadLatencyOffsetFrames(
 ## Notes
 
 - Most values are a `load…`/`save…` pair. Some families are stored as opaque
-  strings whose shape belongs to another layer (pedal setup, pedal bindings,
+  strings whose shape belongs to another layer (pedal setup,
   instruments, MIDI configuration); this package does not parse them.
 - `read…Checkpoint` and `restore…Checkpoint` methods return and restore the
   exact stored record, or its absence. Writes that use them are serialized and

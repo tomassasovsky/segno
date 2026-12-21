@@ -349,10 +349,8 @@ class TracksCommands {
     // Number keys 1–8 select a track (auto-revealing its bank). In mute mode
     // they also toggle mute on that track; in FX mode they are the keyboard
     // twin of the FX face's track switches: key N is switch ((N-1) % 4) + 1
-    // in bank (N-1) ~/ 4, and runs that switch's FX binding there (#1229
-    // review L2). An unbound switch toggles the track's own chain, dispatched
-    // through the bloc so it persists the chain envelope exactly as the FX
-    // dock does.
+    // in bank (N-1) ~/ 4, and does what that pedal does there: its Controls
+    // list, as a whole press and release (#1229 review L2, SEG-197).
     final digit = _digitOf(key);
     if (digit != null) {
       final channel = digit - 1;
@@ -366,16 +364,7 @@ class TracksCommands {
           case InteractionMode.fx:
             final button =
                 PedalButton.values[PedalButton.track1.index + channel % 4];
-            final bank = channel ~/ ControlState.tracksPerBank;
-            if (overlay.state.bindings.lookup(button, bank: bank) != null) {
-              overlay.activateFootFxPedal(button);
-              break;
-            }
-            // The bloc resolves the flip against the repository's remembered
-            // intent — deriving it here from the polled snapshot would read a
-            // missing channel as "off" and dispatch enable forever.
-            announceFxChainToggle(channel);
-            bloc.add(LooperTrackChainToggled(channel));
+            overlay.activateFootFxPedal(button);
           case InteractionMode.mixer:
           case InteractionMode.fade:
           case InteractionMode.reverse:

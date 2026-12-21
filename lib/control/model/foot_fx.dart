@@ -1,18 +1,19 @@
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:pedal_repository/pedal_repository.dart';
-import 'package:segno/control/binding/binding_scope.dart';
+import 'package:segno/control/binding/control_value_target.dart';
+import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
-import 'package:segno/control/binding/pedal_binding.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 
-/// What a BOUND switch's target reads in FX mode: lit as its LED is, or
-/// stale when the binding no longer resolves (R25).
+/// How a built-in pedal's FX mode controls read: lit as its LED is, or
+/// stale when the rig no longer has the first control, the one the face
+/// names (R25).
 typedef FxSwitchReading = ({bool lit, bool stale});
 
 /// Why a refused FX-mode stomp changed nothing.
 enum FootFxRefusal {
-  /// The bound effect or chain is no longer in the rig.
+  /// The rig has none of what the pedal controls.
   unavailable,
 
   /// The rig refused the write.
@@ -21,11 +22,8 @@ enum FootFxRefusal {
 
 /// What one switch does on the FX face (pen 10/03, #1229).
 enum FootFxRole {
-  /// Runs its FX binding for the current bank.
-  binding,
-
-  /// An unbound track switch: toggles its own Track-stage chain.
-  trackChain,
+  /// Runs its Controls list for the current bank (SEG-197).
+  controls,
 
   /// Switches bank (its Hold arms performance recording).
   bank,
@@ -33,7 +31,7 @@ enum FootFxRole {
   /// Back to the mode FX was entered from.
   exit,
 
-  /// Does nothing in FX mode: an unbound Rec/Play, Stop, Undo or Clear.
+  /// Controls nothing in FX mode: its list is empty.
   inert,
 }
 
@@ -43,12 +41,10 @@ class FootFxPedal extends Equatable {
   const new({
     required this.button,
     required this.role,
-    this.binding,
-    this.target,
-    this.channel,
-    this.effects = const [],
-    this.targetEntries,
-    this.holdEntries,
+    this.control,
+    this.more = 0,
+    this.entries,
+    this.momentary = false,
     this.lit = false,
     this.stale = false,
     this.available = true,
@@ -60,47 +56,42 @@ class FootFxPedal extends Equatable {
   /// What it does.
   final FootFxRole role;
 
-  /// The binding a [FootFxRole.binding] switch runs.
-  final PedalBinding? binding;
+  /// The target of the first control in the pedal's list, the one the face
+  /// names: an [FxBindingTarget] or a [ControlValueTarget]. Null unless the
+  /// role is [FootFxRole.controls].
+  final Object? control;
 
-  /// The binding's target as it resolves now (the selected track for a
-  /// selected-scope binding), or null when it does not decode.
-  final FxBindingTarget? target;
+  /// How many more controls the list has after [control] (O6).
+  final int more;
 
-  /// The channel an unbound track switch toggles.
-  final int? channel;
+  /// The chain [control] is in, in signal order, or null when that chain
+  /// does not exist or [control] is not an effect. The face names the pedal
+  /// from it.
+  final List<TrackEffect>? entries;
 
-  /// That channel's Track-stage chain, in signal order; empty otherwise.
-  final List<TrackEffect> effects;
-
-  /// The chain the binding's target reaches, in signal order, or null when
-  /// that chain does not exist. The face names the pedal from it.
-  final List<TrackEffect>? targetEntries;
-
-  /// The chain the binding's Hold target reaches, or null.
-  final List<TrackEffect>? holdEntries;
+  /// Whether the list has only Held and Released rows: the pedal acts while
+  /// it is down, and is lit only then.
+  final bool momentary;
 
   /// Whether its LED is lit; the face's selection bar mirrors it.
   final bool lit;
 
-  /// A binding that no longer resolves: it stays pressable and is refused
-  /// with a notice.
+  /// A list whose first control the rig no longer has: it stays pressable
+  /// and is refused with a notice when the rig has none of the list.
   final bool stale;
 
   /// Whether the switch can act at all. False only when there is nothing
-  /// behind it: an inert switch, or a track the engine does not expose.
+  /// behind it.
   final bool available;
 
   @override
   List<Object?> get props => [
     button,
     role,
-    binding,
-    target,
-    channel,
-    effects,
-    targetEntries,
-    holdEntries,
+    control,
+    more,
+    entries,
+    momentary,
     lit,
     stale,
     available,
@@ -126,26 +117,24 @@ class FootFxProjection extends Equatable {
 /// Reads one FX chain's entries, or null when the chain does not exist.
 typedef FxChainLookup = List<TrackEffect>? Function(FxAddress address);
 
-/// Projects every switch of the FX face from Control's state and the rig.
+/// Projects every switch of the FX face from Control's state.
 ///
-/// Bound switches read [ControlState.fxSwitches], the same values the LEDs
-/// project, so the face and the plate cannot disagree. Pure.
-/// [chainAt] reads the chains a binding reaches (`LooperRepository`'s
-/// `chainEntriesAt`), so the face can name them.
+/// A pedal reads [ControlState.fxSwitches], the same values the LEDs
+/// project, so the face and the plate cannot disagree. Pure. [chainAt]
+/// reads the chain a pedal's first control is in (`LooperRepository`'s
+/// `chainEntriesAt`), so the face can name it.
 FootFxProjection projectFootFx(
-  ControlState control,
-  LooperState looper, {
+  ControlState control, {
   required FxChainLookup chainAt,
 }) => FootFxProjection(
   Map.unmodifiable({
     for (final button in PedalButton.values)
-      button: _project(control, looper, button, chainAt),
+      button: _project(control, button, chainAt),
   }),
 );
 
 FootFxPedal _project(
   ControlState control,
-  LooperState looper,
   PedalButton button,
   FxChainLookup chainAt,
 ) {
@@ -168,41 +157,38 @@ FootFxPedal _project(
         PedalButton.track4:
       break;
   }
-  final binding = control.bindings.lookup(button, bank: control.activeBank);
-  if (binding != null) {
-    final reading = control.fxSwitches[button];
-    final decoded = binding.decodeTarget();
-    final target = decoded == null
-        ? null
-        : resolveBindingTarget(decoded, binding.scope, control.cursor);
-    final hold = binding.decodeHoldTarget();
-    return FootFxPedal(
-      button: button,
-      role: FootFxRole.binding,
-      binding: binding,
-      target: target,
-      targetEntries: target == null ? null : chainAt(target.address),
-      holdEntries: hold == null ? null : chainAt(hold.address),
-      lit: reading?.lit ?? false,
-      stale: reading?.stale ?? decoded == null,
-    );
-  }
-  if (!PedalBindingKey.trackButtons.contains(button)) {
+  final controls = control.pedalSetup.fxControlsFor(
+    button,
+    bank: control.activeBank,
+  );
+  if (controls.isEmpty) {
     return FootFxPedal(
       button: button,
       role: FootFxRole.inert,
       available: false,
     );
   }
-  final channel =
-      control.bankBaseChannel + button.index - PedalButton.track1.index;
-  final track = channel < looper.tracks.length ? looper.tracks[channel] : null;
+  final Object first = controls.activations.isNotEmpty
+      ? controls.activations.first.target
+      : controls.parameters.first.target;
+  final address = switch (first) {
+    FxBindingTarget(:final address) => address,
+    FxParamTarget(:final address) => address,
+    _ => null,
+  };
+  final reading = control.fxSwitches[button];
   return FootFxPedal(
     button: button,
-    role: FootFxRole.trackChain,
-    channel: channel,
-    effects: track?.effects ?? const [],
-    lit: track?.chainEnabled ?? false,
-    available: track != null,
+    role: FootFxRole.controls,
+    control: first,
+    more: controls.activations.length + controls.parameters.length - 1,
+    entries: address == null ? null : chainAt(address),
+    momentary:
+        controls.activations.every((row) => row.condition.readsContact) &&
+        controls.parameters.every(
+          (row) => row.condition == ExternalValueCondition.heldReleased,
+        ),
+    lit: reading?.lit ?? false,
+    stale: reading?.stale ?? false,
   );
 }

@@ -130,13 +130,26 @@ void main() {
       for (final address in const [
         FxAddress(stage: FxStage.loop),
         FxAddress(stage: FxStage.loop, lane: 1),
-        FxAddress(stage: FxStage.track, index: 1),
+        // Past the engine's tracks.
+        FxAddress(stage: FxStage.track, index: 8),
         FxAddress(stage: FxStage.input, index: 1),
         FxAddress(stage: FxStage.allTracks, index: 1),
         FxAddress(stage: FxStage.output, index: 9),
         FxAddress(stage: FxStage.track, index: -1),
       ]) {
         expect(repo.chainEntriesAt(address), isNull);
+      }
+    });
+
+    test("every track's Track-stage chain resolves, empty until edited, as "
+        'setTrackChainEnabled treats it (SEG-197)', () {
+      final repo = start();
+      expect(repo.allTrackChains(), isEmpty);
+      for (var channel = 0; channel < 8; channel++) {
+        expect(
+          repo.chainEntriesAt(FxAddress(stage: FxStage.track, index: channel)),
+          isEmpty,
+        );
       }
     });
 

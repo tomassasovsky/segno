@@ -2110,7 +2110,7 @@ void main() {
             mixPersistence: mixPersistence,
             controls: _controls(
               loaded: onLoaded,
-              release: () => events.add('release'),
+              release: () async => events.add('release'),
             ),
           );
 
@@ -2583,7 +2583,7 @@ void main() {
               },
           controls: _controls(
             loaded: onLoaded,
-            release: () => events.add('release'),
+            release: () async => events.add('release'),
           ),
         );
 
@@ -2642,8 +2642,8 @@ void main() {
         });
 
         test('a template that does not fit applies nothing, names nothing, '
-            'releases no held pedal, and says why, after saving the outgoing '
-            'session', () async {
+            'and says why, after saving the outgoing session without what a '
+            'pedal held (SEG-197)', () async {
           stubNewLoop();
           stubLiveChains();
           // Two racks of one entry: 200, less nothing on tracks 0 and 1 live.
@@ -2663,7 +2663,9 @@ void main() {
           verifyNever(() => looper.applySession(any()));
           verifyNever(repository.newSessionId);
           expect(renamed, isEmpty);
-          expect(events, isNot(contains('release')));
+          // A New session lets go of a held pedal first, before the outgoing
+          // rig is saved.
+          expect(events, contains('release'));
           expect(cubit.state.status, SessionStatus.failure);
           expect(cubit.state.error, SessionError.templateDoesNotFit);
           expect(cubit.state.currentSessionId, 'A');
@@ -3723,7 +3725,7 @@ void main() {
           mixPersistence: mixPersistence,
           controls: _controls(
             loaded: () => order.add('sessionLoaded'),
-            release: () => order.add('releaseHeldBindings'),
+            release: () async => order.add('releaseHeldBindings'),
           ),
         );
         addTearDown(cubit.close);
@@ -3804,34 +3806,33 @@ void main() {
       when(repository.listSessions).thenAnswer((_) async => const []);
     }
 
-    test(
-      'a release that throws rolls the mix back and applies nothing',
-      () async {
-        stubOpenX();
-        final persistence = _WriteThenThrowPersistence()..failWrite = false;
-        mixPersistence = persistence;
-        mixSettings = MixSettingsCoordinator(
-          log: silentLog,
-          repository: looper,
-          persistence: persistence,
-          device: () => looper.state.status.deviceName,
-        );
-        addTearDown(mixSettings.close);
-        captureSettings = buildCapture();
-        final cubit = build(
-          controls: _controls(release: () => throw StateError('release')),
-        );
-        addTearDown(cubit.close);
+    test('a release that throws writes no mix and applies nothing', () async {
+      stubOpenX();
+      final persistence = _WriteThenThrowPersistence()..failWrite = false;
+      mixPersistence = persistence;
+      mixSettings = MixSettingsCoordinator(
+        log: silentLog,
+        repository: looper,
+        persistence: persistence,
+        device: () => looper.state.status.deviceName,
+      );
+      addTearDown(mixSettings.close);
+      captureSettings = buildCapture();
+      final cubit = build(
+        controls: _controls(release: () => throw StateError('release')),
+      );
+      addTearDown(cubit.close);
 
-        await cubit.open('X');
+      await cubit.open('X');
 
-        expect(cubit.state.status, SessionStatus.failure);
-        expect(cubit.state.errorMessage, contains('release'));
-        expect(persistence.restores, 1);
-        expect(persistence.durable, 'previous mix');
-        verifyNever(() => looper.applySession(any()));
-      },
-    );
+      expect(cubit.state.status, SessionStatus.failure);
+      expect(cubit.state.errorMessage, contains('release'));
+      // The release comes before anything is written, so there is nothing
+      // to roll back.
+      expect(persistence.restores, 0);
+      expect(persistence.durable, 'previous mix');
+      verifyNever(() => looper.applySession(any()));
+    });
 
     test(
       'a load signal that throws at boot takes the boot-failed path',
@@ -3864,9 +3865,12 @@ Future<OpenedSession> Function(Invocation) _opened(
 
 /// Session controls following a load with [loaded] and a release with
 /// [release], as the control cubit does.
-SessionControls _controls({void Function()? loaded, void Function()? release}) {
+SessionControls _controls({
+  void Function()? loaded,
+  Future<void> Function()? release,
+}) {
   return SessionControls()
-    ..follow(loaded: loaded ?? () {}, release: release ?? () {});
+    ..follow(loaded: loaded ?? () {}, release: release ?? () async {});
 }
 
 /// The error lines [log] holds.

@@ -20,6 +20,7 @@ import 'package:segno/app/external_feedback_notices.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
+import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/external_feedback.dart';
@@ -1231,32 +1232,39 @@ void main() {
           ],
         ),
       );
-      PedalBinding bind(
-        PedalButton button,
-        int input, {
-        BindingBehavior behavior = BindingBehavior.toggle,
-      }) => PedalBinding(
-        key: PedalBindingKey(button: button, bank: 0),
-        target:
-            (scene.startsWith('pedal') && input == 0
-                    ? FxSlotTarget(
-                        address: FxAddress(stage: FxStage.input, index: input),
-                        slotId: 'lofi-distort',
-                      )
-                    : FxChainTarget(
-                        FxAddress(stage: FxStage.input, index: input),
-                      ))
-                .canonicalString(),
-        behavior: behavior,
+      FxBindingTarget target(int input) =>
+          scene.startsWith('pedal') && input == 0
+          ? FxSlotTarget(
+              address: FxAddress(stage: FxStage.input, index: input),
+              slotId: 'lofi-distort',
+            )
+          : FxChainTarget(FxAddress(stage: FxStage.input, index: input));
+      ExternalControls controls(
+        List<int> inputs, {
+        ExternalCondition condition = ExternalCondition.on,
+      }) => ExternalControls(
+        activations: [
+          for (final input in inputs)
+            ExternalActivation(target: target(input), condition: condition),
+        ],
       );
+      PedalBindingKey key(PedalButton button) =>
+          PedalBindingKey(button: button, bank: 0);
       await tester.runAsync(
-        () => control.setGlobalBindings(
-          PedalBindingSet([
-            bind(PedalButton.track1, 0),
-            bind(PedalButton.track2, 1, behavior: BindingBehavior.momentary),
-            bind(PedalButton.track3, 2, behavior: BindingBehavior.momentary),
-            bind(PedalButton.track4, 3),
-          ]),
+        () => control.setPedalSetup(
+          control.state.pedalSetup
+              .withFxControls(key(PedalButton.track1), controls([0]))
+              .withFxControls(
+                key(PedalButton.track2),
+                controls([1], condition: ExternalCondition.held),
+              )
+              .withFxControls(
+                key(PedalButton.track3),
+                controls([2], condition: ExternalCondition.held),
+              )
+              // Two controls: the face names the first and says "+1 more"
+              // (O6, SEG-197).
+              .withFxControls(key(PedalButton.track4), controls([3, 0])),
         ),
       );
       control.setMode(InteractionMode.fx);
@@ -1275,7 +1283,11 @@ void main() {
           ),
         ).thenAnswer((_) async => EngineResult.ok);
         when(() => repository.monitorChainEnabled(1)).thenReturn(true);
-        control.footFxPressed(PedalButton.track2, contact);
+        // The press's write is queued and saved for real.
+        await tester.runAsync(() async {
+          control.footFxPressed(PedalButton.track2, contact);
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        });
         await tester.pump();
         await tester.pump();
       }
@@ -1285,7 +1297,10 @@ void main() {
         matchesGoldenFile('goldens/foot_fx_$scene.png'),
       );
       if (scene == 'held') {
-        control.footFxReleased(PedalButton.track2, contact);
+        await tester.runAsync(() async {
+          control.footFxReleased(PedalButton.track2, contact);
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        });
         await tester.pump();
       }
     }, skip: !rendersScreenshots);

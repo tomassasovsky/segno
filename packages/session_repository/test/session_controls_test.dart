@@ -3,13 +3,13 @@ import 'package:session_repository/session_repository.dart';
 
 void main() {
   group(SessionControls, () {
-    test('delivers inside the send, in the order sent', () {
+    test('delivers inside the send, in the order sent', () async {
       final controls = SessionControls();
       final heard = <String>[];
       controls
         ..follow(
           loaded: () => heard.add('loaded'),
-          release: () => heard.add('release'),
+          release: () async => heard.add('release'),
         )
         ..commands.listen(
           (command) => heard.add(switch (command) {
@@ -18,8 +18,9 @@ void main() {
             OpenSessionCommand(:final id) => 'open $id',
             RefreshSessionsCommand() => 'refresh',
           }),
-        )
-        ..releaseHeld()
+        );
+      await controls.releaseHeld();
+      controls
         ..sessionLoaded()
         ..command(const NewSessionCommand())
         ..command(const SaveSessionCommand())
@@ -32,9 +33,9 @@ void main() {
     test('a send with no follower does nothing, and is not kept for a '
         'later one', () async {
       final controls = SessionControls();
+      await controls.releaseHeld();
       expect(
         () => controls
-          ..releaseHeld()
           ..sessionLoaded()
           ..command(const SaveSessionCommand()),
         returnsNormally,
@@ -43,25 +44,24 @@ void main() {
       controls
         ..follow(
           loaded: () => heard.add('loaded'),
-          release: () => heard.add('release'),
+          release: () async => heard.add('release'),
         )
         ..commands.listen(heard.add);
       await pumpEventQueue();
       expect(heard, isEmpty);
     });
 
-    test('a follower that stopped hears nothing more', () {
+    test('a follower that stopped hears nothing more', () async {
       final controls = SessionControls();
       final heard = <String>[];
       final unfollow = controls.follow(
         loaded: () => heard.add('loaded'),
-        release: () => heard.add('release'),
+        release: () async => heard.add('release'),
       );
       controls.sessionLoaded();
       unfollow();
-      controls
-        ..sessionLoaded()
-        ..releaseHeld();
+      controls.sessionLoaded();
+      await controls.releaseHeld();
       expect(heard, ['loaded']);
     });
 

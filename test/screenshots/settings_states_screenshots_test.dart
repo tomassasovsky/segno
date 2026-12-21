@@ -33,7 +33,6 @@ import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/looper.dart';
-import 'package:segno/looper/view/fx/fx_pedal_assignments_page.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/settings/settings.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
@@ -126,10 +125,6 @@ const _previewStatus = EngineStatus(
   measuredLatencyMs: 7.42,
   recordOffsetFrames: 64,
 );
-
-/// A rig with a Master insert carrying two effects — enough for the assign
-/// list to have chains, slots and a bound target to draw.
-const _master = FxAddress(stage: FxStage.output);
 
 final _masterChain = <TrackEffect>[
   BuiltInEffect(type: TrackEffectType.drive, slotId: 'slot-drive'),
@@ -910,36 +905,6 @@ void main() {
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/settings_network_wifi_forget.png'),
-    );
-  }, skip: !rendersScreenshots);
-
-  testWidgets('FX pedal assignments with a switch selected', (tester) async {
-    await size(tester);
-    final rig = controlProviders(tester);
-    await rig.control.setGlobalBindings(
-      PedalBindingSet([
-        PedalBinding(
-          key: const PedalBindingKey(button: PedalButton.recPlay),
-          target: const FxChainTarget(_master).canonicalString(),
-        ),
-      ]),
-    );
-    await pumpPage(tester, page: const FxPedalAssignmentsPage(), control: rig);
-    await tester.pumpAndSettle();
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.tap(find.byKey(const Key('pedal_switch_track1')));
-    await tester.pumpAndSettle();
-    await expectLater(
-      find.byType(Scaffold),
-      matchesGoldenFile('goldens/fx_pedal_assignments.png'),
-    );
-
-    // And again on bank B, where the same four caps drive tracks 5-8.
-    await tester.tap(find.text('B'));
-    await tester.pumpAndSettle();
-    await expectLater(
-      find.byType(Scaffold),
-      matchesGoldenFile('goldens/fx_pedal_assignments_bank_b.png'),
     );
   }, skip: !rendersScreenshots);
 

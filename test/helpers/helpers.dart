@@ -1,5 +1,6 @@
 export 'package:local_storage_client/testing.dart';
 
+export 'control_owners_scope.dart';
 export 'fake_audio_engine.dart';
 export 'fake_click_mode_control.dart';
 export 'fake_click_volume_control.dart';

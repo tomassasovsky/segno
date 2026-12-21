@@ -42,13 +42,13 @@ final class RefreshSessionsCommand extends SessionCommand {
 /// - The session commands a control sends ([commands]), which the session
 ///   layer follows.
 ///
-/// A load signal and a release are direct calls into the followers: they
-/// run inside the send, so the control layer has settled a load before the
-/// session says it loaded, a release happens before the session moves on,
-/// and a follower's throw reaches the session, which rolls back or fails the
-/// boot on it. The commands are a synchronous stream: the session runs each
-/// one on its own, and the control does not wait on how it went. A send with
-/// no follower does nothing.
+/// A load signal is a direct call into the followers: it runs inside the
+/// send, so the control layer has settled a load before the session says it
+/// loaded. A release is awaited: the session moves on once every follower
+/// has let go. A follower's throw reaches the session, which rolls back or
+/// fails the boot on it. The commands are a synchronous stream: the session
+/// runs each one on its own, and the control does not wait on how it went.
+/// A send with no follower does nothing.
 class SessionControls {
   final _followers = <_Follower>[];
   final _commands = StreamController<SessionCommand>.broadcast(sync: true);
@@ -59,7 +59,7 @@ class SessionControls {
   /// following.
   void Function() follow({
     required void Function() loaded,
-    required void Function() release,
+    required Future<void> Function() release,
   }) {
     final follower = _Follower(loaded, release);
     _followers.add(follower);
@@ -74,11 +74,11 @@ class SessionControls {
     }
   }
 
-  /// Asks the followers to restore every held momentary. A follower's throw
-  /// reaches the caller.
-  void releaseHeld() {
+  /// Asks the followers to restore every held momentary, and finishes when
+  /// each has. A follower's throw reaches the caller.
+  Future<void> releaseHeld() async {
     for (final follower in [..._followers]) {
-      follower.release();
+      await follower.release();
     }
   }
 
@@ -96,5 +96,5 @@ final class _Follower {
   new(this.loaded, this.release);
 
   final void Function() loaded;
-  final void Function() release;
+  final Future<void> Function() release;
 }

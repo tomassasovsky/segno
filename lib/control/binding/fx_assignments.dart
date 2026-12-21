@@ -1,6 +1,5 @@
 import 'package:controller_repository/controller_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:segno/control/binding/binding_scope.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_pedal.dart';
@@ -54,11 +53,9 @@ bool fxMidiKeyNamesEffect(
 /// out of [control]: the ones `ControlCubit.removeFxAssignments` removes.
 ///
 /// Counts every stored assignment that names one of those effects or one of
-/// their parameters: each MIDI control, each console pedal binding's press
-/// and hold, and each external pedal
-/// activation, parameter and expression mapping, under every type a jack
-/// stores. A console binding cannot keep a hold without a press, so when its
-/// press goes, its hold goes too and is counted whatever it targets.
+/// their parameters: each MIDI control, each FX mode control of a built-in
+/// pedal in either bank, and each external pedal activation, parameter and
+/// expression mapping, under every type a jack stores.
 int fxAssignmentsTo(
   ControlState control,
   FxAddress address,
@@ -77,13 +74,9 @@ int fxAssignmentsTo(
       add(midiKeyTarget(midi.key));
     }
   }
-  for (final binding in control.globalBindings.bindings) {
-    final pressGoes = names(binding.decodeTarget());
-    if (pressGoes) {
-      count += binding.hasHold ? 2 : 1;
-    } else {
-      add(binding.decodeHoldTarget());
-    }
+  for (final controls in control.pedalSetup.fxControls.values) {
+    controls.activations.map((row) => row.target).forEach(add);
+    controls.parameters.map((row) => row.target).forEach(add);
   }
   for (final jack in control.pedalSetup.external.jacks.values) {
     for (final setup in [jack.single, jack.dualFirst, jack.dualSecond]) {
@@ -104,11 +97,10 @@ int fxAssignmentsTo(
 /// What every control in [control] can turn on (#1723): the reach the
 /// effects budget reserves room for (`LooperRepository.setFxReach`).
 ///
-/// - Each console binding in force, its press and its hold, on every track
-///   when it acts on the selected one.
-/// - Every Track-stage chain: an unbound track switch in FX mode, the
-///   keyboard's digit keys and the Track effects on command all switch one
-///   on.
+/// - Each built-in pedal's FX mode controls, in both banks, as for a
+///   momentary external switch (SEG-197).
+/// - Every Track-stage chain: the default FX mode controls and the Track
+///   effects on command switch them on, so the defaults add nothing.
 /// - Each enabled MIDI mapping's effect switches. A button (toggle or
 ///   momentary) alternates the switches it turns on at its top with those it
 ///   turns on at its bottom; a knob or a Program Change may leave any of
@@ -124,20 +116,9 @@ int fxAssignmentsTo(
 ///   switch on (`fxEqSectionsRunning`).
 List<FxControlReach> fxReachOf(ControlState control) {
   const channels = ControlState.tracksPerBank * ControlState.bankCount;
-  Set<FxSwitchKey> keys(FxBindingTarget? target, BindingScope scope) => {
-    if (target != null)
-      for (var cursor = 0; cursor < channels; cursor++)
-        resolveBindingTarget(target, scope, cursor).switchKey,
-  };
-
   return [
-    for (final binding in control.bindings.bindings) ...[
-      FxControlReach(whenOn: keys(binding.decodeTarget(), binding.scope)),
-      if (binding.hasHold)
-        FxControlReach(
-          whenOn: keys(binding.decodeHoldTarget(), binding.holdScope),
-        ),
-    ],
+    for (final controls in control.pedalSetup.fxControls.values)
+      ..._switchReach(controls, momentary: true),
     FxControlReach(
       whenOn: {
         for (var channel = 0; channel < channels; channel++)
@@ -148,24 +129,13 @@ List<FxControlReach> fxReachOf(ControlState control) {
       if (mapping.enabled) _midiReach(mapping),
     for (final jack in control.pedalSetup.external.jacks.values)
       for (var index = 0; index < 2; index++)
-        if (jack.switchAt(index) case final setup?) ...[
-          _externalReach(
+        if (jack.switchAt(index) case final setup?)
+          ..._switchReach(
             setup.controls,
-            ExternalCondition.on,
-            ExternalCondition.off,
+            // A latching switch reports no contact, so its Held and Released
+            // rows never switch anything.
+            momentary: setup.hardware == ExternalSwitchHardware.momentary,
           ),
-          // A latching switch reports no contact, so its Held and Released
-          // rows never switch anything.
-          if (setup.hardware == ExternalSwitchHardware.momentary)
-            _externalReach(
-              setup.controls,
-              ExternalCondition.held,
-              ExternalCondition.released,
-            ),
-          if (_moves([for (final row in setup.controls.parameters) row.target])
-              case final moves when moves.isNotEmpty)
-            FxControlReach(moves: moves),
-        ],
     for (final jack in control.pedalSetup.external.jacks.values)
       if (jack.type == ExternalJackType.expression)
         if (_moves([
@@ -175,6 +145,25 @@ List<FxControlReach> fxReachOf(ControlState control) {
           FxControlReach(moves: moves),
   ];
 }
+
+/// What a switch's [controls] can switch on and move: those active while On
+/// alternate with those active while Off and, on a [momentary] switch, those
+/// active while Held with those active while Released.
+List<FxControlReach> _switchReach(
+  ExternalControls controls, {
+  required bool momentary,
+}) => [
+  _externalReach(controls, ExternalCondition.on, ExternalCondition.off),
+  if (momentary)
+    _externalReach(
+      controls,
+      ExternalCondition.held,
+      ExternalCondition.released,
+    ),
+  if (_moves([for (final row in controls.parameters) row.target])
+      case final moves when moves.isNotEmpty)
+    FxControlReach(moves: moves),
+];
 
 /// The effect settings among [targets].
 Set<FxParamKey> _moves(Iterable<Object?> targets) => {
