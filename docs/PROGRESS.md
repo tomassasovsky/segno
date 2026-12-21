@@ -38,7 +38,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
-| SEG-226 | A free first take stopped a little late or early is trimmed to the loop the player played: brainstorm in review (#2122, `docs/brainstorm/2026-12-20-first-take-auto-trim-brainstorm-doc.md`); the owner chose B, the press snaps to the take's own beat; the plan is next | plan | needs-plan-approval | `docs/first-take-auto-trim-brainstorm` |
+| SEG-226 | A free first take stopped a little late or early is trimmed to the loop the player played: brainstorm in review (#2122, `docs/brainstorm/2026-12-20-first-take-auto-trim-brainstorm-doc.md`); the owner chose B, the press snaps to the take's own beat. Plan in review (`docs/plan/2026-12-20-feat-first-take-auto-trim-plan.md`): an engine part, then an app part after the owner's Penpot design of the switch row and notice | plan | needs-plan-approval | `docs/first-take-auto-trim-plan` |
 | SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, in review; Parts 2-5 (jacks on the map, the External pedals page goes, FX mode controls) to follow | in-review | needs-merge | `feat/one-pedals-screen-p1` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
