@@ -1205,6 +1205,7 @@ static void le_restore_musical_grid(le_engine* e, int32_t beats) {
  * (the A6 fallback for the no-tempo edge case, documented on the header). */
 static void le_arm_length_preset_target(le_engine* e, le_track* t) {
   t->length_preset_target_frames = 0;
+  t->bar_end_state = 0;
   const int32_t bars = load_i32(&t->a_length_preset_bars);
   if (bars <= 0) return; /* AUTO: no target, ever */
   if (!load_i32(&e->a_sync_tempo)) return; /* grid disabled: preset dormant */
@@ -2254,6 +2255,44 @@ static void le_dub_stop_tail(const le_engine* e, le_track* t) {
   t->dub_tail_end = 0;
 }
 
+/* Under an external clock an Auto defining take ends on whole bars counted
+ * from its own start at the master's tempo (#1228 Part 3a, plan D4): a loop
+ * that is not a whole number of bars cannot stay in time with the master,
+ * and a hand-timed take is typically far more off than slips correct. A
+ * press queues the end to the next bar line through the auto-finalize
+ * target, so nothing is cut: the take records up to it. A press on a bar
+ * line, a fixed length (which stays local) and Free and Song end as they
+ * would. Returns 1 when the end was queued. */
+static int le_clock_bar_end(le_engine* e, le_track* t, int32_t end_state) {
+  if (e->clock_source < 0 || e->clock_follow.state != LE_CLOCK_FOLLOW_SYNCED ||
+      load_i32(&t->a_length_preset_bars) > 0 ||
+      load_i32(&e->a_tempo_source) == LE_TEMPO_SOURCE_NONE) {
+    return 0;
+  }
+  const int32_t mode = load_i32(&e->a_looper_mode);
+  if (mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG) return 0;
+  int32_t num = load_i32(&e->a_ts_num);
+  if (num <= 0) num = 4;
+  const le_tempo_grid g = {load_f32(&e->a_tempo_bpm_bits), num,
+                           load_i32(&e->a_ts_den),
+                           e->sample_rate > 0 ? e->sample_rate : 48000};
+  const double fpbar = le_grid_frames_per_bar(&g);
+  if (!(fpbar > 0.0)) return 0;
+  const int32_t len = t->record_pos;
+  /* Half a frame under, so a take ended on its rounded bar line is whole. */
+  double bars = ceil(((double)len - 0.5) / fpbar);
+  if (bars < 1.0) bars = 1.0;
+  const double target = bars * fpbar;
+  /* Within half a frame of the line is on it: the queued end itself lands
+   * there, rounded, and must finalize rather than queue the next bar. */
+  if (!(target > (double)len + 0.5) || target > (double)e->max_loop_frames) {
+    return 0;
+  }
+  t->length_preset_target_frames = (int32_t)llround(target);
+  t->bar_end_state = end_state + 1;
+  return 1;
+}
+
 /* Requests finalize of the *defining master* at its current length. When the
  * loop is long enough and the buffer has room, this defers the finalize: the
  * track keeps RECORDING F more frames so the seam can be crossfaded (see
@@ -2262,6 +2301,7 @@ static void le_dub_stop_tail(const le_engine* e, le_track* t) {
 static void request_master_finalize(le_engine* e, le_track* t,
                                     int32_t end_state, uint64_t frame) {
   if (t->xfade_capture > 0) return; /* already deferring — ignore re-entry */
+  if (le_clock_bar_end(e, t, end_state)) return;
   const int32_t len = t->record_pos;
   const int32_t F = seam_room(e, t, len);
   if (F > 0 && len + F <= e->max_loop_frames) {
@@ -3442,6 +3482,7 @@ static void apply_undo_to_empty(le_engine* e, int32_t ch, uint64_t frame) {
   t->xfade_capture = 0;
   t->seam_capture = 0; /* #728 */
   t->length_preset_target_frames = 0; /* a stale armed target dies with it */
+  t->bar_end_state = 0;
   /* The capture (if any) is gone: a mute deferred during it must not
    * ambush some future capture's end. */
   for (int l = 0; l < LE_MAX_LANES; ++l) {
@@ -4505,6 +4546,7 @@ static void handle_clear(le_engine* e, int32_t ch, int freeze, uint64_t frame) {
    * defining take, so a clear between takes has no reachable window where a
    * stale value would be read, but it costs nothing to reset it here too. */
   t->length_preset_target_frames = 0;
+  t->bar_end_state = 0;
   store_i32(&t->a_pending, 0);
   store_i32(&t->a_state, LE_TRACK_EMPTY);
   le_transform_reset(e, t, frame);
@@ -8169,8 +8211,13 @@ static inline LE_AUDIO_HOT_AT(1) void advance_transport_frame(le_engine* e, int 
          * — the manual's "auto-finishes... and starts overdubbing" is not
          * gated on rec_dub like a manual second press would be. Deferred via
          * request_master_finalize (not a direct finalize_master call) so the
-         * seam gets the same click-free crossfade as a manual press. */
-        request_master_finalize(e, tr, LE_TRACK_OVERDUBBING, frame);
+         * seam gets the same click-free crossfade as a manual press. A
+         * press queued to a bar line under an external clock (#1228 Part
+         * 3a) ends in the state it asked for. */
+        const int32_t end = tr->bar_end_state > 0 ? tr->bar_end_state - 1
+                                                  : LE_TRACK_OVERDUBBING;
+        tr->bar_end_state = 0;
+        request_master_finalize(e, tr, end, frame);
       } else if (tr->record_pos >= e->max_loop_frames) {
         finalize_master(e, tr, LE_TRACK_PLAYING, frame);
       }
@@ -11653,6 +11700,7 @@ static void le_clock_sync_apply(le_engine* e, const le_command* cmd) {
         le_clock_follow_reset(&e->clock_follow, load_i32(&e->a_ts_den));
         e->clock_tempo_pulses = 0;
       }
+      le_clock_lock_reset(e);
       e->clock_source = port;
     }
     e->clock_follow_transport = follow;
@@ -11712,6 +11760,7 @@ static uint32_t le_clock_dispatch(le_engine* e, const le_midi_port_event* ev,
 /* After the drain: loss by silence, the per-beat tempo write, publication. */
 static void le_clock_step(le_engine* e, uint32_t events, uint64_t now_ns) {
   if (e->clock_source < 0) return;
+  e->clock_now_ns = now_ns;
   le_clock_follow* f = &e->clock_follow;
   le_clock_follow_set_den(f, load_i32(&e->a_ts_den));
   events |= le_clock_follow_check(f, now_ns);
@@ -11897,6 +11946,167 @@ static void le_midi_ports_drain(le_engine* e) {
   }
 }
 
+/* ---- MIDI clock phase lock (#1228 Part 3a, plan D4) ----
+ *
+ * Under an external source the session tempo is the master's, but two
+ * crystals tens of ppm apart still drift a loop by milliseconds a minute.
+ * Nothing is resampled: at each loop top the shared position moves by the
+ * frames it has drifted from the master's pulses, at most 2 ms a lap, under
+ * the turn window Reverse and Speed use, so every track on the shared clock
+ * moves with it, nothing changes a take's length, and Overdub stays
+ * available. The reference is the loop's own phase to the master's pulses
+ * when the anchor was taken (a loop started mid-bar keeps its offset); only
+ * drift is removed. A take, an arm, a count-in or a launch defers the slip
+ * to the first loop top after it (a skipped or repeated region would drop
+ * or double input); the error is measured against the anchor, so the
+ * deferred drift is worked off then, 2 ms a lap. */
+
+/* A master tempo this far from the session's for a beat is a real change,
+ * not drift (about 400 ppm at 120 BPM, ten times any crystal's error). */
+#define LE_CLOCK_REAL_CHANGE_BPM 0.05
+/* Drift under this many frames is left for the next lap. */
+#define LE_CLOCK_SLIP_MIN_FRAMES 2
+
+/* The master's pulses per frame at the session tempo, in its unit. */
+static double le_clock_pulses_per_frame(le_engine* e) {
+  int32_t den = load_i32(&e->a_ts_den);
+  if (den <= 0) den = 4;
+  const int32_t sr = e->sample_rate > 0 ? e->sample_rate : 48000;
+  const double quarter_bpm =
+      (double)load_f32(&e->a_tempo_bpm_bits) * 4.0 / (double)den;
+  return quarter_bpm * LE_CLOCK_FOLLOW_PPQN / (60.0 * (double)sr);
+}
+
+/* The shared clock's song frame since the anchor's lap. */
+static int64_t le_clock_song_frame(le_engine* e) {
+  return (int64_t)((e->loop_iteration - e->lock_iter0) *
+                   (uint64_t)e->clock.length) +
+         e->clock.position;
+}
+
+/* Moves the shared clock `s` frames (the position stays within the lap) at
+ * `frame`: every PLAYING track on it re-anchors through the turn window, the
+ * old head reading on from where it was (a window still mixing is carried),
+ * and the slip is logged for the renderer. */
+static void le_clock_slip(le_engine* e, int32_t s, uint64_t frame) {
+  double idx[LE_MAX_TRACKS], prev[LE_MAX_TRACKS];
+  int64_t before[LE_MAX_TRACKS];
+  for (int c = 0; c < e->track_count; ++c) {
+    le_track* t = &e->tracks[c];
+    int32_t len;
+    before[c] = le_track_song_position(e, t, &len);
+    idx[c] = le_head_index(&t->head, before[c], len);
+    prev[c] = le_head_index(&t->prev_head, before[c], len);
+  }
+  e->clock.position += s;
+  store_i32(&e->a_master_pos, e->clock.position);
+  uint32_t turned = 0;
+  for (int c = 0; c < e->track_count; ++c) {
+    le_track* t = &e->tracks[c];
+    int32_t len;
+    const int64_t pos = le_track_song_position(e, t, &len);
+    if (len <= 0 || pos == before[c] ||
+        load_i32(&t->a_state) != LE_TRACK_PLAYING) {
+      continue;
+    }
+    if (t->turn_left > 0) {
+      t->prev_head.origin = le_head_origin(&t->prev_head, prev[c], pos, len);
+    } else if (le_turn_begin(e, t, len) > 0) {
+      t->prev_head.origin = le_head_origin(&t->prev_head, idx[c], pos, len);
+    }
+    turned |= 1u << c;
+  }
+  e->clock_slips++;
+  e->clock_slip_total += s;
+  le_plog_push(e, frame, (le_command){.code = LE_PLOG_CLOCK_SLIP,
+      .clock_slip_log = {(int16_t)s, (uint16_t)seam_xfade_frames(e),
+                         e->clock.position, e->clock.length, turned}});
+}
+
+/* Once a block, after the drain: keeps the anchor and, at the first block
+ * after each loop top, slips the shared clock by its drift. */
+static void le_clock_lock_step(le_engine* e, uint64_t frame) {
+  if (e->clock_source < 0) return;
+  const int32_t sr = e->sample_rate > 0 ? e->sample_rate : 48000;
+  const double t_ns = le_clock_time_update(&e->clock_time, e->frame_clock,
+                                           e->clock_now_ns, sr);
+  const le_clock_follow* f = &e->clock_follow;
+  const int32_t mode = load_i32(&e->a_looper_mode);
+  const int32_t len = e->clock.length;
+  double k = 0.0;
+  if (len <= 0 || mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG ||
+      le_transport_held(e) || !(t_ns > 0.0) ||
+      !le_clock_follow_phase_at(f, (uint64_t)t_ns, &k)) {
+    e->lock_on = 0;
+    e->lock_off = 0;
+    e->clock_tempo_held = 0;
+    return;
+  }
+  /* A real tempo change, held for a beat: the loops keep their tempo and no
+   * slip chases the master (Part 3b retimes them). */
+  const double off = fabs(le_clock_follow_engine_bpm(f) -
+                          (double)load_f32(&e->a_tempo_bpm_bits));
+  if (off > LE_CLOCK_REAL_CHANGE_BPM) {
+    if (!e->lock_off) {
+      e->lock_off = 1;
+      e->lock_off_pulses = f->pulses;
+    }
+    if (f->pulses - e->lock_off_pulses >= (uint64_t)LE_CLOCK_FOLLOW_PPQN) {
+      e->clock_tempo_held = le_tempo_locked(e);
+      e->lock_on = 0;
+      return;
+    }
+  } else {
+    e->lock_off = 0;
+    e->clock_tempo_held = 0;
+  }
+  if (!e->lock_on) e->lock_iter0 = e->loop_iteration;
+  const int64_t song = le_clock_song_frame(e);
+  /* Anything but this many frames of running clock since the last block (a
+   * stop, a relaunch, a retime, a new length) re-anchors. */
+  if (!e->lock_on || len != e->lock_len ||
+      song - e->lock_prev_s != (int64_t)(e->frame_clock - e->lock_prev_frame)) {
+    e->lock_on = 1;
+    e->lock_iter0 = e->loop_iteration;
+    e->lock_len = len;
+    e->lock_s = e->clock.position;
+    e->lock_k = k;
+    e->lock_wrap_iter = e->loop_iteration;
+    e->lock_slip_due = 0;
+    e->lock_prev_s = e->clock.position;
+    e->lock_prev_frame = e->frame_clock;
+    return;
+  }
+  e->lock_prev_s = song;
+  e->lock_prev_frame = e->frame_clock;
+  if (e->loop_iteration != e->lock_wrap_iter) {
+    e->lock_wrap_iter = e->loop_iteration;
+    e->lock_slip_due = 1;
+  }
+  if (!e->lock_slip_due) return;
+  if (!le_speed_change_safe(e)) {
+    e->lock_slip_due = 0; /* deferred to the first loop top after it */
+    return;
+  }
+  const double ppf = le_clock_pulses_per_frame(e);
+  if (!(ppf > 0.0)) return;
+  const double phi =
+      (k - e->lock_k) / ppf - (double)(song - e->lock_s);
+  if (fabs(phi) < (double)LE_CLOCK_SLIP_MIN_FRAMES) {
+    e->lock_slip_due = 0;
+    return;
+  }
+  const int64_t cap = (int64_t)sr * 2 / 1000;
+  int64_t slip = llround(phi);
+  if (slip > cap) slip = cap;
+  if (slip < -cap) slip = -cap;
+  const int64_t to = (int64_t)e->clock.position + slip;
+  if (to < 0 || to >= len) return; /* too near the top: the next block */
+  le_clock_slip(e, (int32_t)slip, frame);
+  e->lock_prev_s += slip;
+  e->lock_slip_due = 0;
+}
+
 #ifndef LE_MIX_HEARD_TU
 /* The end of a heard block's first loop (#1713): the post-pass writes the
  * logged clean-take writes' input chain output and replays the content
@@ -12000,6 +12210,7 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
    * and this block of every instrument's bus, ahead of the frame loop. */
   le_instruments_apply(e);
   le_midi_ports_drain(e);
+  le_clock_lock_step(e, perf_frame_base);
   /* The Harmonizer's chords for this block (SEG-85): the ones heard so far,
    * and MIDI's with the notes just drained. */
   e->fx_chords = le_chords_now(e->chords);

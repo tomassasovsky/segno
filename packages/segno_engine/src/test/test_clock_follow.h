@@ -699,7 +699,59 @@ static void test_clock_follow_gap_counts_hidden_pulses(void) {
   (void)cf_j_none;
 }
 
+/* The phase readout (#1228 Part 3a): the pulse count the line puts at a
+ * time, the next pulse whole, and none before the tempo is ready. */
+static void test_clock_follow_phase_at(void) {
+  printf("test_clock_follow_phase_at\n");
+  le_clock_follow f;
+  le_clock_follow_reset(&f, 4);
+  const double p = 60e9 / (120.0 * LE_CLOCK_FOLLOW_PPQN);
+  double k = -1.0;
+  const uint64_t last = cf_feed(&f, 120.0, 1000000000ull, CF_ACQ_PULSES, NULL);
+  CHECK(!le_clock_follow_phase_at(&f, last, &k) && k == -1.0);
+  cf_feed(&f, 120.0, last + (uint64_t)llround(p), 2 * LE_CLOCK_FOLLOW_PPQN,
+          NULL);
+  const uint64_t n = f.pulses;
+  const double t_last = 1000000000.0 + (double)(n - 1) * p;
+  CHECK(le_clock_follow_phase_at(&f, (uint64_t)llround(t_last), &k));
+  CHECK(fabs(k - (double)(n - 1)) < 1e-3);
+  CHECK(le_clock_follow_phase_at(&f, (uint64_t)llround(t_last + 2.5 * p), &k));
+  CHECK(fabs(k - ((double)(n - 1) + 2.5)) < 1e-3);
+}
+
+/* The block line (#1228 Part 3a): blocks whose start times wobble by +-1 ms
+ * on a converter 30 ppm off read 60 us rms (three frames) and at most
+ * 0.25 ms from their true times once it settles, a clean one exactly, and
+ * a stall
+ * starts it again from the stalled block. */
+static void test_clock_time_filters_wake_jitter(void) {
+  printf("test_clock_time_filters_wake_jitter\n");
+  le_clock_time c;
+  le_clock_time_reset(&c);
+  const double ns_per_block = 512.0 * 1e9 / 48000.0;
+  for (int noisy = 0; noisy <= 1; ++noisy) {
+    le_clock_time_reset(&c);
+    double worst = 0.0, ss = 0.0;
+    for (int b = 0; b < 20000; ++b) {
+      const double truth = 5e9 + b * ns_per_block * (1.0 + 30e-6);
+      const double wake = truth + (noisy ? (cf_urand() - 0.5) * 2e6 : 0.0);
+      const double t =
+          le_clock_time_update(&c, (uint64_t)b * 512u, (uint64_t)wake, 48000);
+      if (b > 4000) {
+        worst = fmax(worst, fabs(t - truth));
+        ss += (t - truth) * (t - truth);
+      }
+    }
+    CHECK(worst < (noisy ? 2.5e5 : 10.0));
+    CHECK(sqrt(ss / 15999.0) < (noisy ? 6e4 : 10.0));
+  }
+  const double t = le_clock_time_update(&c, 20000u * 512u, 9e10, 48000);
+  CHECK(t == 9e10);
+}
+
 static void run_clock_follow_tests(void) {
+  test_clock_follow_phase_at();
+  test_clock_time_filters_wake_jitter();
   test_clock_follow_jitter_models();
   test_clock_follow_tempo_step();
   test_clock_follow_stall_is_not_a_step();

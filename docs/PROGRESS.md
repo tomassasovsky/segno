@@ -53,7 +53,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-58, SEG-47 | Recording to USB and long recordings: Parts 1-5 and 11 on master; durability and bounded recovery (Part 8's finalize and recovery, fixes #1078) in build | build | needs-merge | `claude/recording-durability-1198-p*` |
 | SEG-60 | Backing player | plan | needs-merge | `claude/backing-1200-*` |
 | SEG-64 | Shared render recipe, Bounce, Save selected | plan | needs-merge | `claude/render-1202-*` |
-| SEG-66 | MIDI clock | plan | needs-merge | `claude/midi-clock-1228-*` |
+| SEG-66 | MIDI clock (`docs/plan/2026-10-06-feat-midi-clock-plan.md`): Parts 1 and 2 (the input sink, the follower) on master; Part 3a, phase lock by slips and whole-bar takes, in review; Parts 3b to 9c to follow | in-review | needs-merge | `feat/midi-clock-phase-lock-p3a` |
 | SEG-74 | Device and appliance pages (Parts 6, 7, 9, 11, 12 shipped; plan approved 2026-10-26 and refreshed; Q5 answered: refuse an Apply over the effects budget; P1, P2, P3a, P3b, P4 and P5 merged; P8 update from USB in review; all parts built; on-device checks listed on the issue) | build | needs-merge | `claude/device-pages-*1270*` |
 | SEG-30, SEG-43 | Screen audits: every fix is on master; the Penpot writeback listed under each PR's Design writeback is owed (no Penpot tab with the MCP plugin on 2026-11-19) | build | agent-merges | none |
 | SEG-24 | Drive pedals' aliasing at 48 kHz: four kinds oversampled (#1552); the owner's blind pairs decide whether the built-in Drive is oversampled too | build | needs-plan-approval | `claude/drive-alias-1540` |

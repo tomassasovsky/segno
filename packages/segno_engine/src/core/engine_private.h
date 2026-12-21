@@ -1883,6 +1883,10 @@ typedef struct le_track {
    * no tempo set yet — see the header doc on le_engine_set_track_length_preset
    * for the full matrix). Consumed and reset to 0 by finalize_master. */
   int32_t length_preset_target_frames;
+  /* An Auto defining take under an external clock (#1228 Part 3a): a press
+   * queued its end to the next whole bar (the target above), and this is
+   * the state the press asked for, plus one; 0 when no end is queued. */
+  int32_t bar_end_state;
   int32_t pending_record; /* audio-thread-local: a deferred record is armed. */
   int32_t pending_trigger; /* what fires the pending record: 0 = next base-loop
                             * top (quantize), 1 = input level threshold
@@ -3446,6 +3450,34 @@ struct le_engine {
   int32_t clock_follow_transport;
   int32_t clock_loss_policy;
   uint64_t clock_tempo_pulses;
+  /* Phase lock (#1228 Part 3a, D4): the shared clock follows the master's
+   * pulses through crystal drift by slips at the loop top, never by
+   * resampling. The anchor pairs a song frame of the shared clock (laps
+   * since lock_iter0 times the length, plus the position) with the master's
+   * pulse phase at the same moment; at each later loop top the phase the
+   * anchor predicts at the session tempo is compared with the master's, and
+   * the difference, clamped to 2 ms, moves the shared position under the
+   * turn crossfade. Captures defer it to the first loop top after them.
+   * Audio-thread owned. */
+  le_clock_time clock_time;  /* block start times through a DLL */
+  uint64_t clock_now_ns;     /* this block's start, as the drain read it */
+  int32_t lock_on;
+  int32_t lock_len;          /* the clock length the anchor was taken at */
+  uint64_t lock_iter0;
+  int64_t lock_s;            /* the anchor's song frame */
+  double lock_k;             /* the master's pulse phase there */
+  int64_t lock_prev_s;       /* the song frame at the previous block... */
+  uint64_t lock_prev_frame;  /* ...and that block's frame_clock */
+  uint64_t lock_wrap_iter;   /* the lap the last loop-top check belongs to */
+  int32_t lock_slip_due;     /* a loop top passed: check the phase */
+  int32_t lock_off;          /* the master is off the session tempo... */
+  uint64_t lock_off_pulses;  /* ...since this pulse count */
+  /* The master runs at a tempo the loops do not (more than 0.05 BPM off a
+   * locked session tempo): no slips; the loops keep theirs until pitch/time
+   * retimes them (Part 3b). */
+  int32_t clock_tempo_held;
+  uint32_t clock_slips;      /* slips applied since the source was selected */
+  int64_t clock_slip_total;  /* their frames, signed */
   /* The time base the follower measures pulses against: le_now_ns, or a
    * test clock (le_engine_set_now_fn_for_test). Read only while an external
    * source is selected. */
@@ -4443,5 +4475,16 @@ static inline int32_t le_mode_base_channel(le_engine* e, int32_t mode) {
   return -1;
 }
 
+/* The MIDI clock phase lock starts over (#1228 Part 3a): a new source, a new
+ * session or sample rate. The next tempo-ready block takes a new anchor. */
+static inline void le_clock_lock_reset(le_engine* e) {
+  le_clock_time_reset(&e->clock_time);
+  e->lock_on = 0;
+  e->lock_slip_due = 0;
+  e->lock_off = 0;
+  e->clock_tempo_held = 0;
+  e->clock_slips = 0;
+  e->clock_slip_total = 0;
+}
 
 #endif /* SEGNO_ENGINE_PRIVATE_H */
