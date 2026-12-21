@@ -331,13 +331,10 @@ class _MessageRow extends StatelessWidget {
   final int? channel;
 
   /// On the stage band (SEG-232), where the message keeps the band's centre
-  /// and its room is what that leaves: the words are cut short first, and a
-  /// button goes only when it would leave the words less than [_words].
+  /// and its room is what that leaves: the words go to two smaller lines
+  /// and lose their body before they are cut, and a button goes only when
+  /// it cannot fit at all.
   final bool band;
-
-  /// The least the words keep on the band: the title's start and its
-  /// ellipsis.
-  static const double _words = 64;
 
   @override
   Widget build(BuildContext context) {
@@ -372,9 +369,7 @@ class _MessageRow extends StatelessWidget {
         }
 
         final lead = this.lead == null ? 0.0 : spacing.lg + _leadWidth(theme);
-        final room = band
-            ? constraints.maxWidth - _words
-            : constraints.maxWidth / 2;
+        final room = band ? constraints.maxWidth : constraints.maxWidth / 2;
         var action = notice.action;
         var secondary = notice.secondary;
         if (lead + buttons([action, secondary]) > room) secondary = null;
@@ -393,6 +388,11 @@ class _MessageRow extends StatelessWidget {
               Flexible(
                 child: NoticeSentence(
                   key: const Key('notice_bar_text'),
+                  // The band's rule (part 3): one line at its size, else
+                  // two at 24 px; the body goes before anything is cut.
+                  wraps: band,
+                  maxLines: band ? 2 : null,
+                  wrappedFontSize: band ? 24 : null,
                   title: title,
                   titleStyle: titleStyle,
                   body: body,

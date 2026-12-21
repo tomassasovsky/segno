@@ -776,7 +776,7 @@ void onPerformanceRecorderState(
         ? null
         : (l10n) => perfSavedFacts(l10n, duration, recorded),
     action: NoticeAction(
-      label: (l10n) => l10n.libraryTitle,
+      label: (l10n) => l10n.stageLibrary,
       onPressed: () => unawaited(openLibrary()),
     ),
   );

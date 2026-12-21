@@ -1746,6 +1746,15 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byKey(const Key('stage_session_name')), findsOneWidget);
+      if (scene == 'saved') {
+        // Too long for one line: the facts take a second line, and the
+        // Library button stays (part 3's band rule).
+        expect(
+          find.textContaining('6:12 · 4 tracks', findRichText: true),
+          findsOneWidget,
+        );
+        expect(find.text('Library'), findsOneWidget);
+      }
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/tracks_band_$scene.png'),
