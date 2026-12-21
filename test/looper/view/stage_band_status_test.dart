@@ -121,7 +121,9 @@ void main() {
         ),
       );
       await tester.pump();
-      recorderStates.add(const PerformanceRecorderFinalizing());
+      recorderStates.add(
+        const PerformanceRecorderFinalizing(elapsed: Duration(seconds: 75)),
+      );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(milliseconds: 300));
@@ -148,6 +150,44 @@ void main() {
       expect(find.byKey(const Key('stage_rec_timer')), findsNothing);
     });
 
+    testWidgets('built while the take stops, SAVING still shows the time '
+        'the take ran, never 00:00 (SEG-232)', (tester) async {
+      await pump(tester);
+      recorderStates.add(
+        const PerformanceRecorderFinalizing(
+          elapsed: Duration(minutes: 3, seconds: 42),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('SAVING'), findsOneWidget);
+      expect(find.text('03:42'), findsOneWidget);
+      expect(find.text('00:00'), findsNothing);
+    });
+
+    testWidgets('a take an Open or New session ended shows nothing while it '
+        'stops or is written (SEG-232)', (tester) async {
+      await pump(tester);
+      recorderStates.add(
+        const PerformanceRecorderArmed(
+          elapsed: Duration(seconds: 5),
+          overrun: false,
+        ),
+      );
+      await tester.pump();
+      await tester.pump(StageMorph.duration);
+      recorderStates.add(
+        const PerformanceRecorderFinalizing(
+          elapsed: Duration(seconds: 5),
+          endedBySessionChange: true,
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('SAVING'), findsNothing);
+      expect(find.byKey(const Key('stage_rec_timer')), findsNothing);
+    });
+
     testWidgets('one control: while REC turns to SAVING the old label is '
         'gone before the new one shows', (tester) async {
       await pump(tester);
@@ -159,7 +199,9 @@ void main() {
       );
       await tester.pump();
       await tester.pump(StageMorph.duration);
-      recorderStates.add(const PerformanceRecorderFinalizing());
+      recorderStates.add(
+        const PerformanceRecorderFinalizing(elapsed: Duration(seconds: 5)),
+      );
       await tester.pump();
 
       double opacityOf(String text) {

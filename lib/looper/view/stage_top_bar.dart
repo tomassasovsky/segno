@@ -21,6 +21,7 @@ import 'package:segno/looper/view/stage_band_status.dart';
 import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/looper/view/stage_lock_layer.dart';
 import 'package:segno/looper/view/stage_menu.dart';
+import 'package:segno/looper/view/stage_panel.dart';
 import 'package:segno/looper/view/stage_tempo_panel.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/session/session.dart';
@@ -235,6 +236,7 @@ class _MenuButtonState extends State<_MenuButton> {
       setState(() => _open = false);
       _closeRequests.value++;
     } else if (!_menu.isShowing) {
+      StageLayers.dismissOpen();
       setState(() {
         _open = true;
         _menu.show();
@@ -672,7 +674,10 @@ class _TempoBlockState extends State<_TempoBlock> {
       ),
       child: _BandReadout(
         semanticLabel: l10n.a11yStageTempo(bpm, signature),
-        onTap: _panel.show,
+        onTap: () {
+          StageLayers.dismissOpen();
+          _panel.show();
+        },
         child: Column(
           key: const Key('stage_band_tempo'),
           mainAxisSize: MainAxisSize.min,

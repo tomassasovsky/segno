@@ -31,7 +31,12 @@ class StageBackingPanelHost extends StatefulWidget {
 
   /// Shows the panel of the band on screen; nothing without a band (a
   /// foot mode's surface has none).
-  static void show() => _StageBackingPanelHostState._onScreen?._panel.show();
+  static void show() {
+    final panel = _StageBackingPanelHostState._onScreen?._panel;
+    if (panel == null || panel.isShowing) return;
+    StageLayers.dismissOpen();
+    panel.show();
+  }
 
   @override
   State<StageBackingPanelHost> createState() => _StageBackingPanelHostState();

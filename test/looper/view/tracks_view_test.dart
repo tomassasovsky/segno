@@ -48,6 +48,7 @@ import 'package:segno/looper/view/foot_mixer_view.dart';
 import 'package:segno/looper/view/fx/fx_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/mixer_column.dart';
+import 'package:segno/looper/view/stage_backing_panel.dart';
 import 'package:segno/looper/view/stage_band_status.dart';
 import 'package:segno/looper/view/stage_db_scale.dart';
 import 'package:segno/looper/view/stage_panel.dart';
@@ -2238,6 +2239,33 @@ void main() {
       await tester.tap(key('stage_click_off'), warnIfMissed: false);
       verifyNever(() => tempo.setCountInBars(any()));
       verifyNever(() => tempo.setClickMode(any()));
+    });
+
+    testWidgets('another opener on the band closes it first: one panel or '
+        'menu over the stage at a time (SEG-232)', (tester) async {
+      seed(const LooperState(transport: manual, tracks: [Track()]));
+      await pump(tester);
+      await open(tester);
+      expect(key('stage_tempo_panel'), findsOneWidget);
+
+      // The band stays live under the panel; its menu replaces the panel.
+      await tester.tap(key('stage_menu_button'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(key('stage_tempo_panel'), findsNothing);
+      expect(key('stage_menu'), findsOneWidget);
+
+      // The tempo replaces the menu.
+      await open(tester);
+      expect(key('stage_menu'), findsNothing);
+      expect(key('stage_tempo_panel'), findsOneWidget);
+
+      // The backing panel (its pill, or the menu's card) replaces it too.
+      StageBackingPanelHost.show();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(key('stage_tempo_panel'), findsNothing);
+      expect(key('stage_backing_panel'), findsOneWidget);
     });
 
     testWidgets('Done closes it', (tester) async {

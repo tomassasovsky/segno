@@ -76,6 +76,7 @@ class _StageMenuLayerState extends State<StageMenuLayer>
   void initState() {
     super.initState();
     widget.closeRequests.addListener(_requestClose);
+    StageLayers.open = _dismiss;
     _motion.forward();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _scope.requestFocus();
@@ -87,10 +88,18 @@ class _StageMenuLayerState extends State<StageMenuLayer>
   @override
   void dispose() {
     widget.closeRequests.removeListener(_requestClose);
+    StageLayers.closed(_dismiss);
     _eased.dispose();
     _motion.dispose();
     _scope.dispose();
     super.dispose();
+  }
+
+  /// Another layer opens: the menu goes at once.
+  void _dismiss() {
+    if (_closing || !mounted) return;
+    _closing = true;
+    widget.onClose();
   }
 
   Future<void> _close() async {

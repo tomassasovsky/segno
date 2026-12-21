@@ -515,11 +515,16 @@ class PerformanceRecorderCubit({
             refusal: ++_refusals,
           ),
         );
-      case PerformanceRecorderFinalizing():
+      case PerformanceRecorderFinalizing(
+        :final elapsed,
+        :final endedBySessionChange,
+      ):
         _emit(
           PerformanceRecorderFinalizing(
             refusal: ++_refusals,
             refusedWith: refusal,
+            elapsed: elapsed,
+            endedBySessionChange: endedBySessionChange,
           ),
         );
       case PerformanceRecorderRendering(
@@ -587,7 +592,16 @@ class PerformanceRecorderCubit({
         _armedTicker = null;
         _deliveryHold ??= _performance.holdArm();
         _endedBySessionChange = _performance.endedBySessionChange;
-        _emit(PerformanceRecorderFinalizing(refusal: _refusals));
+        _emit(
+          PerformanceRecorderFinalizing(
+            refusal: _refusals,
+            elapsed: switch (state) {
+              PerformanceRecorderArmed(:final elapsed) => elapsed,
+              _ => Duration.zero,
+            },
+            endedBySessionChange: _endedBySessionChange,
+          ),
+        );
       case PerformanceCaptureStatus.done:
         // One last read, and the only one that can see the whole capture.
         // The armed ticker stopped at `finalizing`, but the drain thread's

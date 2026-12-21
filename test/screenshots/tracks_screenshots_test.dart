@@ -1832,7 +1832,11 @@ void main() {
         );
         await run(tester, second == 0 ? 30 : 20);
       }
-      states.add(const PerformanceRecorderFinalizing());
+      states.add(
+        const PerformanceRecorderFinalizing(
+          elapsed: Duration(minutes: 3, seconds: 42),
+        ),
+      );
       await run(tester, 30);
       for (final percent in [0, 20, 45, 64, 85, 100]) {
         states.add(PerformanceRecorderRendering(percent: percent));
@@ -1841,7 +1845,7 @@ void main() {
       states.add(
         const PerformanceRecorderCompleted(
           PerformanceRecordDone('/a/take'),
-          duration: Duration(minutes: 6, seconds: 12),
+          duration: Duration(minutes: 3, seconds: 42),
           tracks: [
             DawTrack(
               name: 'T1',

@@ -140,13 +140,11 @@ _Rec _recOf(PerformanceRecorderState state) => switch (state) {
     seconds: elapsed.inSeconds,
     percent: 0,
   ),
-  PerformanceRecorderFinalizing() => (
-    face: _RecFace.stopping,
-    seconds: 0,
-    percent: 0,
-  ),
   // A take an Open or a New session ended is not drawn over the new
   // session.
+  PerformanceRecorderFinalizing(:final elapsed, :final endedBySessionChange)
+      when !endedBySessionChange =>
+    (face: _RecFace.stopping, seconds: elapsed.inSeconds, percent: 0),
   PerformanceRecorderRendering(:final endedBySessionChange, :final percent)
       when !endedBySessionChange =>
     (face: _RecFace.saving, seconds: 0, percent: percent),
@@ -158,7 +156,7 @@ _Rec _recOf(PerformanceRecorderState state) => switch (state) {
 /// take is finished, then turns grey and fills as the mixdown and the
 /// tracks are written (`Performance recording: saving`). Each change is one
 /// control changing, with [StageMorph].
-class StageRecTimer extends StatefulWidget {
+class StageRecTimer extends StatelessWidget {
   /// Creates a [StageRecTimer].
   const new({super.key});
 
@@ -170,23 +168,13 @@ class StageRecTimer extends StatefulWidget {
   }
 
   @override
-  State<StageRecTimer> createState() => _StageRecTimerState();
-}
-
-class _StageRecTimerState extends State<StageRecTimer> {
-  /// The time the take ran, which `SAVING` keeps showing while it stops.
-  Duration _ran = Duration.zero;
-
-  @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final rec = context.select<PerformanceRecorderCubit, _Rec>(
       (cubit) => _recOf(cubit.state),
     );
-    if (rec.face == _RecFace.recording) {
-      _ran = Duration(seconds: rec.seconds);
-    }
-    final time = StageRecTimer.clock(_ran);
+    // `SAVING` shows the time the take ran, which the recorder keeps.
+    final time = StageRecTimer.clock(Duration(seconds: rec.seconds));
     return StageMorph(
       gap: StageBandStatus.gap,
       child: switch (rec.face) {

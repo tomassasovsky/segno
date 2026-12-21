@@ -9,6 +9,30 @@ import 'package:segno/looper/view/stage_top_bar.dart';
 import 'package:segno/theme/stage_panel_palette.dart';
 import 'package:segno/theme/theme.dart';
 
+/// The one panel or menu open over the stage. The band stays live under
+/// a layer, so a tap on another of its openers closes the open layer at
+/// once and opens its own in the same place, never one over the other.
+abstract final class StageLayers {
+  static VoidCallback? _dismiss;
+
+  /// The layer that just opened: [dismiss] closes it at once.
+  // A setter only by the lint's rule: it says a layer opened.
+  // ignore: avoid_setters_without_getters
+  static set open(VoidCallback dismiss) => _dismiss = dismiss;
+
+  /// The layer [dismiss] closes is gone.
+  static void closed(VoidCallback dismiss) {
+    if (_dismiss == dismiss) _dismiss = null;
+  }
+
+  /// Closes the open layer, if any, before another opens.
+  static void dismissOpen() {
+    final dismiss = _dismiss;
+    _dismiss = null;
+    dismiss?.call();
+  }
+}
+
 /// A panel that hangs from the top band over the stage (SEG-232, `Tempo:
 /// the tempo panel`, `Backing: the backing panel`): the stage under the
 /// band dims to 40% and keeps playing, and the sheet sits 12 px under the
@@ -83,6 +107,7 @@ class _StagePanelLayerState extends State<StagePanelLayer>
   @override
   void initState() {
     super.initState();
+    StageLayers.open = _dismiss;
     _motion.forward();
     // After the first frame: a scope that is not in the focus tree yet
     // cannot take the focus.
@@ -93,10 +118,18 @@ class _StagePanelLayerState extends State<StagePanelLayer>
 
   @override
   void dispose() {
+    StageLayers.closed(_dismiss);
     _eased.dispose();
     _motion.dispose();
     _scope.dispose();
     super.dispose();
+  }
+
+  /// Another layer opens: this one goes at once.
+  void _dismiss() {
+    if (_closing || !mounted) return;
+    _closing = true;
+    widget.onClose();
   }
 
   Future<void> _close() async {

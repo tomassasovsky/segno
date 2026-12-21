@@ -1009,6 +1009,9 @@ void main() {
       await waitForCompleted(cubit);
       await sub.cancel();
 
+      final finalizing = states.whereType<PerformanceRecorderFinalizing>();
+      expect(finalizing, isNotEmpty);
+      expect(finalizing.every((s) => s.endedBySessionChange), isTrue);
       final rendering = states.whereType<PerformanceRecorderRendering>();
       expect(rendering, isNotEmpty);
       expect(rendering.every((s) => s.endedBySessionChange), isTrue);
@@ -1016,6 +1019,35 @@ void main() {
       expect(completed.result, isA<PerformanceRecordDone>());
       expect(completed.endedBySessionChange, isTrue);
     });
+  });
+
+  test("Finalizing keeps the time the take ran, for the band's SAVING "
+      '(SEG-232)', () async {
+    engine.renderStatuses = const [
+      PerformanceRenderTrackStatus(channel: 0, succeeded: true),
+    ];
+    final cubit = build(armedTickInterval: const Duration(milliseconds: 1));
+    addTearDown(cubit.close);
+    await armWithLog(performance);
+    engine.nextSnapshot = engine.nextSnapshot.copyWith(
+      sampleRate: 48000,
+      perfFrames: 48000 * 75,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    final ran = (cubit.state as PerformanceRecorderArmed).elapsed;
+    expect(ran, const Duration(seconds: 75));
+    clock = clock.add(const Duration(seconds: 5));
+
+    final states = <PerformanceRecorderState>[];
+    final sub = cubit.stream.listen(states.add);
+    await performance.disarmAndFinalize();
+    await waitForCompleted(cubit);
+    await sub.cancel();
+
+    final finalizing = states.whereType<PerformanceRecorderFinalizing>();
+    expect(finalizing, isNotEmpty);
+    expect(finalizing.first.elapsed, ran);
+    expect(finalizing.first.endedBySessionChange, isFalse);
   });
 
   group('glitch flag (#710)', () {
