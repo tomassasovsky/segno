@@ -289,11 +289,12 @@ Future<AutoStartResult> _tryAutoStartEngine({
       laneInputs: savedMix.laneInputs,
       laneOutputs: savedMix.laneOutputs,
       laneCounts: savedMix.laneCounts,
+      // Instruments load centred.
       inputSetup: InputSetup(
         trimDb: savedMix.inputSetup.trimDb,
         pan: savedMix.inputSetup.pan,
         pairs: savedMix.inputSetup.pairs,
-      ),
+      ).withInstrumentsCentred(),
       outputSetup: OutputSetup.fromMaps(
         level: savedMix.outputSetup.level,
         muted: savedMix.outputSetup.muted,
