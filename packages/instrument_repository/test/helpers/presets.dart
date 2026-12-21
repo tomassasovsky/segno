@@ -2,6 +2,9 @@
 // a Live preset, with invented values, gzipped here. No Ableton preset or
 // data is copied into them (SEG-109's boundary).
 
+// The fixtures' markup is split across adjacent strings at tag boundaries.
+// ignore_for_file: missing_whitespace_between_adjacent_strings
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -88,6 +91,39 @@ List<int> devicePreset(String device, Map<String, String> stored) {
   return _gzipped('<$device><LomId Value="0" />${_markup(root)}</$device>');
 }
 
+/// A sample player preset file's bytes: [device] storing [stored] as
+/// [devicePreset] does, and one sample zone for each of [zones], storing its
+/// settings the same way.
+List<int> samplerPreset(
+  String device,
+  Map<String, String> stored,
+  List<Map<String, String>> zones,
+) {
+  Map<String, Object> tree(Map<String, String> values) {
+    final root = <String, Object>{};
+    for (final MapEntry(:key, :value) in values.entries) {
+      final path = key.split('/');
+      var group = root;
+      for (final name in path.take(path.length - 1)) {
+        group = (group[name] ??= <String, Object>{}) as Map<String, Object>;
+      }
+      group[path.last] = value;
+    }
+    return root;
+  }
+
+  final parts = [
+    for (final zone in zones)
+      '<MultiSamplePart Id="0">${_markup(tree(zone))}</MultiSamplePart>',
+  ].join();
+  final body = _markup(tree(stored)).replaceFirst(
+    '<Player>',
+    '<Player><MultiSampleMap><SampleParts>$parts</SampleParts>'
+        '</MultiSampleMap>',
+  );
+  return _gzipped('<$device><LomId Value="0" />$body</$device>');
+}
+
 /// [group]'s elements; a connection is one element name with its target in
 /// an attribute.
 String _markup(Map<String, Object> group, {bool connections = false}) {
@@ -109,6 +145,14 @@ String _markup(Map<String, Object> group, {bool connections = false}) {
 List<int> rackPreset() => _gzipped(
   '<GroupDevicePreset><Device><InstrumentGroupDevice>'
   '<LomId Value="0" /></InstrumentGroupDevice></Device></GroupDevicePreset>',
+);
+
+/// A Simpler preset file's bytes: one zone, playing the sample at [place].
+List<int> simplerPreset(String place) => _gzipped(
+  '<OriginalSimpler><Player><MultiSampleMap><SampleParts>'
+  '<MultiSamplePart Id="0"><SampleRef><FileRef>'
+  '<RelativePath Value="$place" /></FileRef></SampleRef></MultiSamplePart>'
+  '</SampleParts></MultiSampleMap></Player></OriginalSimpler>',
 );
 
 /// Writes [bytes] to [path] under [root], making its folders.

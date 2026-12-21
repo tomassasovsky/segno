@@ -1,15 +1,34 @@
+import 'package:ableton_preset/ableton_preset.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:segno/instruments/view/device_editor_layout.dart';
 import 'package:segno/instruments/view/device_editor_layouts.dart';
+import 'package:segno/instruments/view/simpler_editor_layout.dart';
 import 'package:segno/l10n/gen/app_localizations_en.dart';
 import 'package:segno/l10n/gen/app_localizations_es.dart';
 
 import '../helpers/instruments_rig.dart';
 
+/// Sampler's parts, which Simpler's editor does not show: the sample
+/// selector, LFO 2 and LFO 3,
+/// the oscillator, the shaper, the auxiliary envelope and every modulation
+/// connection.
+final Set<String> _samplerParts = {
+  for (final spec in SamplerSchema(samplerDevices.first).parameters)
+    if (spec.name == 'Player/SampleSelector' ||
+        spec.name.contains('ModConnections.') ||
+        [
+          'AuxLfos.',
+          'Player/SubOsc/',
+          'Shaper/',
+          'AuxEnv/',
+        ].any(spec.name.startsWith))
+      spec.name,
+};
+
 /// The devices with an editor, and the settings each keeps as stored and does
 /// not show.
-const Map<String, Set<String>> _devices = {
+final Map<String, Set<String>> _devices = {
   'Drift': {},
   'LoungeLizard': {'PerNotePitchBendRange'},
   // MPE, stored without effect.
@@ -41,6 +60,20 @@ const Map<String, Set<String>> _devices = {
   // Stored without effect.
   'Operator': {'EnvScale/EnvTimeIncludeAttack'},
   'InstrumentVector': {},
+  // Played one way by this build.
+  for (final device in ['OriginalSimpler', 'MultiSampler'])
+    device: {
+      'Player/Snap',
+      'Player/InterpolationMode',
+      'Globals/ModulationResolution',
+      'Globals/EnvScale/EnvTimeIncludeAttack',
+      // The older filters' type, which sets the filter's level; a preset's
+      // own, not a control.
+      'Filter/Slot/Value/SimplerFilter/LegacyType',
+      // The curve of the zones' crossfades; a preset's own, not a control.
+      'Player/MultiSampleMap/LayerCrossfade',
+      if (device == 'OriginalSimpler') ..._samplerParts,
+    },
   'InstrumentMeld': {
     'MeldVoice_EngineA_Oscillator_UseScale',
     'MeldVoice_EngineB_Oscillator_UseScale',
@@ -59,6 +92,24 @@ List<EditorRow> _rowsOf(EditorTab tab) => [
 ];
 
 void main() {
+  test("Sampler's modulation in use shows each connection's target before "
+      'its amount', () {
+    final matrix = samplerEditorLayout.tabs.last.matrix!;
+    final rows = matrix.where('', (p) => p == 'KeyDst/ModConnections.1/Amount');
+    expect(rows.single.label, 'key');
+    expect(
+      [for (final c in rows.single.controls) (c.parameter, c.kind, c.column)],
+      [
+        ('KeyDst/ModConnections.1/Connection', EditorControlKind.picker, 0),
+        ('KeyDst/ModConnections.1/Amount', EditorControlKind.slider, 1),
+      ],
+    );
+    expect(
+      rows.single.controls.first.options(AppLocalizationsEn()),
+      hasLength(32),
+    );
+  });
+
   late InstrumentsRig rig;
 
   setUp(() async {
@@ -174,6 +225,20 @@ void main() {
     });
   }
 
+  test("a row none of whose controls show in the device's mode is left "
+      'out', () {
+    final sample = deviceEditorLayoutOf('OriginalSimpler')!.tabs.first;
+    List<String> rows(double mode) => [
+      for (final row in sample.shownRows(
+        all: false,
+        values: {'Globals/PlaybackMode': mode},
+      ))
+        row.label,
+    ];
+    expect(rows(0), isNot(contains('oneShot')));
+    expect(rows(1), contains('oneShot'));
+  });
+
   test('a device with no editor has no layout', () {
     expect(deviceEditorLayoutOf('Nope'), isNull);
   });
@@ -249,6 +314,8 @@ void main() {
     expect(editorReadout(EditorUnit.percentPoints, 40), '40%');
     expect(editorReadout(EditorUnit.signedPercentPoints, 40), '+40%');
     expect(editorReadout(EditorUnit.harmonic, 0), '0.5');
+    expect(editorReadout(EditorUnit.harmonic, -1), '0.25');
+    expect(editorReadout(EditorUnit.harmonic, -2), '0.125');
     expect(editorReadout(EditorUnit.harmonic, 3), '3');
   });
 }

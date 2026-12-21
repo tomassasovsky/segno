@@ -92,6 +92,7 @@ typedef struct {
 typedef struct le_circuit {
   int32_t type, circuit, slope, rest;
   double inv_fs, qa, qb, qc, rmax;
+  float level; /* the input level the drive scales; the output undoes it */
   double fc, dfc, r, dr, gin, dgin, gout;
   double wm[3], dwm[3];
   union {
@@ -108,8 +109,11 @@ typedef struct le_circuit {
 /* Builds the circuits' curve tables: once, before the first init. */
 void le_circuit_tables(void);
 /* A circuit of `type` (0 lowpass, 1 highpass, 2 bandpass, 3 notch, 4 morph)
- * and `slope` (0: 12 dB, 1: 24 dB) at rate `fs`. */
-void le_circuit_init(le_circuit* f, double fs, int32_t type, int32_t circuit, int32_t slope);
+ * and `slope` (0: 12 dB, 1: 24 dB) at rate `fs`. `level` is the gain into
+ * the circuit at 0 dB drive (Operator's 0.5, the sample player's 1); the
+ * output divides it back out, so it moves only where the circuit saturates. */
+void le_circuit_init(le_circuit* f, double fs, int32_t type, int32_t circuit, int32_t slope,
+                     float level);
 /* The morph position; `ramp` > 0 moves to it by that fraction a sample. */
 void le_circuit_set_morph(le_circuit* f, float morph, float ramp);
 /* Cutoff (Hz), resonance and drive gain; `ramp` as for the morph. */
