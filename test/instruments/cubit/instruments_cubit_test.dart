@@ -171,6 +171,11 @@ void main() {
     expect(cubit.state.dialog!.listening, isFalse);
     expect(rig.instruments.newAuditionSlot, isNull);
     expect(sounding(), 0);
+    // Picking the same sound again listens again.
+    cubit.pickSound(cubit.state.dialog!.choice!);
+    expect(cubit.state.dialog!.listening, isTrue);
+    cubit.press(2, 60);
+    expect(sounding(), 1);
     cubit.cancelDialog();
   });
 

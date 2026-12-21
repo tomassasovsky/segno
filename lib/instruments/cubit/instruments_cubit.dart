@@ -305,11 +305,14 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
 
   /// Picks the preset at [path] in the open folder and listens to it. A
   /// preset that cannot play is picked too, so its row says why, but it is
-  /// not heard and the confirm stays off.
+  /// not heard and the confirm stays off. Picking it again listens again
+  /// when listening stopped (the app was hidden).
   void pickPreset(String path) {
     final dialog = state.dialog;
     final at = dialog?.ableton;
-    if (dialog == null || at == null || at.folder == null || at.pick == path) {
+    if (dialog == null || at == null || at.folder == null) return;
+    if (at.pick == path) {
+      _listen();
       return;
     }
     _stopListening();
@@ -330,10 +333,15 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
     if (_ableton case final library?) unawaited(library.rescan());
   }
 
-  /// Picks [soundId] and listens to it.
+  /// Picks [soundId] and listens to it. Picking it again listens again
+  /// when listening stopped (the app was hidden).
   void pickSound(String soundId) {
     final dialog = state.dialog;
-    if (dialog == null || dialog.choice == soundId) return;
+    if (dialog == null) return;
+    if (dialog.choice == soundId) {
+      _listen();
+      return;
+    }
     _stopListening();
     emit(
       state.copyWith(
@@ -355,7 +363,10 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
     final sound = state.dialogSound;
     if (sound == null || _pending != null) return;
     if (dialog.targetId case final target?) {
-      if (!_instruments.listen(target, sound).isOk) return;
+      if (!_instruments.listen(target, sound).isOk) {
+        _tell(InstrumentsNotice.auditionFailed);
+        return;
+      }
     } else {
       final refused = switch (_settings.auditionNew(sound)) {
         NewAudition.playing => null,
