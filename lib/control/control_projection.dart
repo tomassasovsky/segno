@@ -547,10 +547,11 @@ List<PedalLedState?> projectPedalLights(
   return [for (final button in PedalButton.values) state(button)];
 }
 
-/// The colour [button] lights in for [lit]: the mode's colour map, or the
-/// pedal's own assignment colour for a Custom-assignable switch in Custom
-/// mode. A dark pedal carries its group's first colour, which the board
-/// does not show.
+/// The colour [button] lights in for [lit]: the pedal's own colour (Setup
+/// › Pedal colours, [PedalLedMap.showsOwnColour]), the mode's colour map,
+/// or the pedal's own assignment colour for a Custom-assignable switch in
+/// Custom mode. A dark pedal carries its group's first colour, which the
+/// board does not show.
 PedalColor _colorOf(
   ControlState overlay,
   PedalButton button,
@@ -576,6 +577,12 @@ PedalColor _colorOf(
     );
   }
   final group = PedalLedMap.groupOf(button);
+  if (mode == null &&
+      state != null &&
+      PedalLedMap.showsOwnColour(overlay.mode, group, state)) {
+    final own = overlay.pedalSetup.colours.of(button);
+    if (own != null) return own;
+  }
   return colors.colorFor(
     map,
     group,

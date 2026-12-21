@@ -26,7 +26,6 @@ void main() {
       ledRed,
       ledGreen,
       ledBlue,
-      ledYellow,
       ledBankB,
       ledWhite,
     ]) {

@@ -2268,7 +2268,7 @@ void main() {
                 InteractionMode.fx,
                 PedalLedGroup.mode,
                 PedalLedState.pressed,
-                ledYellow,
+                ledToolMode,
               ),
             ),
           );

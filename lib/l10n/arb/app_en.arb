@@ -11247,7 +11247,7 @@
     "@pedalColoursModeNote": {
         "description": "Under the pedal board: the Mode pedal has no colour of its own."
     },
-    "pedalColoursPedalNote": "Its card on the stage takes this colour. A colour already used shows that pedal's name under it.",
+    "pedalColoursPedalNote": "Its LED and the bar beside its action on the stage take this colour. A colour already used shows that pedal's name under it.",
     "@pedalColoursPedalNote": {
         "description": "Note under the chosen pedal's name on the Pedal colours page."
     },
@@ -11275,7 +11275,7 @@
     "@pedalColoursWhen": {
         "description": "Heading of the explanation of where pedal colours show."
     },
-    "pedalColoursWhenNote": "In every foot mode, each pedal's card on the stage shows its own colour. In Tracks mode the track pedals keep showing their loop: red recording, amber overdub, green playing.",
+    "pedalColoursWhenNote": "In every foot mode, each pedal lights in its own colour. In Tracks mode the track pedals keep showing their loop: red recording, amber overdub, green playing.",
     "@pedalColoursWhenNote": {
         "description": "Where the pedal colours show."
     },
