@@ -60,6 +60,8 @@ class LibrarySoundsCubit({required final StorageRepository _storage})
     emit(
       state.copyWith(
         drive: drive.generation,
+        // A copy's result belongs to the drive it was written to.
+        copy: drive.generation == state.drive ? null : LibrarySoundsCopy.idle,
         writable: drive.status == RemovableVolumeStatus.mounted,
         onDrive: sounds,
       ),
@@ -75,10 +77,12 @@ class LibrarySoundsCubit({required final StorageRepository _storage})
     emit(state.copyWith(copy: LibrarySoundsCopy.copying));
     var outcome = LibrarySoundsCopy.copied;
     try {
-      await _storage.writeDriveTexts(drive, AudioExportFolders.sounds, {
-        for (final sound in sounds)
-          driveSafeName(sound.name): jsonEncode(sound.toJson()),
-      }, extension: extension);
+      await _storage.writeDriveTexts(
+        drive,
+        AudioExportFolders.sounds,
+        _files(sounds),
+        extension: extension,
+      );
     } on StorageBusy {
       outcome = LibrarySoundsCopy.busy;
     } on StorageFailure {
@@ -89,6 +93,23 @@ class LibrarySoundsCubit({required final StorageRepository _storage})
     if (isClosed) return;
     emit(state.copyWith(copy: outcome));
     readDrive();
+  }
+
+  /// Each of [sounds] under its own file name. Names the drive cannot tell
+  /// apart (`A:B` and `A/B`, or a case difference on FAT) get ` (2)`,
+  /// ` (3)`..., so every sound is written.
+  static Map<String, String> _files(List<FxUserPreset> sounds) {
+    final taken = <String>{};
+    final files = <String, String>{};
+    for (final sound in sounds) {
+      final base = driveSafeName(sound.name);
+      var name = base;
+      for (var n = 2; !taken.add(name.toLowerCase()); n++) {
+        name = '$base ($n)';
+      }
+      files[name] = jsonEncode(sound.toJson());
+    }
+    return files;
   }
 
   @override

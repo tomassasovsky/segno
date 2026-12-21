@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:storage_repository/src/drive_export.dart';
 import 'package:storage_repository/src/models/conflict_policy.dart';
+import 'package:storage_repository/src/models/storage_failure.dart';
 import 'package:storage_repository/src/storage_repository.dart';
 import 'package:storage_repository/src/write_lease.dart';
 
@@ -56,7 +57,8 @@ class DriveTexts {
 
   /// Writes [texts], each under its name with [extension], into [folder] on
   /// drive [generation], replacing files of the same names. Throws what
-  /// [StorageRepository.exportToDrive] throws.
+  /// [StorageRepository.exportToDrive] throws, and a [StorageFailure] when
+  /// the texts cannot be staged.
   Future<void> write(
     int generation,
     String folder,
@@ -64,23 +66,39 @@ class DriveTexts {
     required String extension,
   }) async {
     if (texts.isEmpty) return;
-    final stage = await Directory.systemTemp.createTemp('segno-texts-');
+    final Directory stage;
+    try {
+      stage = await Directory.systemTemp.createTemp('segno-texts-');
+    } on FileSystemException catch (e) {
+      throw StorageFailure.io(e.message);
+    }
     try {
       final files = <DriveExportFile>[];
       var i = 0;
       for (final MapEntry(:key, :value) in texts.entries) {
         final source = File('${stage.path}/${i++}$extension');
-        await source.writeAsString(value, flush: true);
+        try {
+          await source.writeAsString(value, flush: true);
+        } on FileSystemException catch (e) {
+          throw StorageFailure.io(e.message);
+        }
         files.add(DriveExportFile(source.path, '$key$extension'));
       }
       await _storage.exportToDrive(
-        DriveExportPlan(name: folder, folder: folder, files: files),
+        // The plan's name keeps no slash: the export stages and sets aside
+        // its entries as `.segno-export-<name>` beside them, where recovery
+        // after a pulled drive looks for them.
+        DriveExportPlan(
+          name: folder.split('/').last,
+          folder: folder,
+          files: files,
+        ),
         generation: generation,
         policy: ConflictPolicy.replace,
         purpose: WritePurpose.copy,
       );
     } finally {
-      await stage.delete(recursive: true);
+      await stage.delete(recursive: true).catchError((Object _) => stage);
     }
   }
 }

@@ -62,6 +62,15 @@ void main() {
         {'Warm': 'new', 'Bright': 'b', 'Kept': 'kept'},
       );
       expect(drive.files.where((f) => f.contains('.segno-export-')), isEmpty);
+      // The export stages beside the files, where recovery after a pulled
+      // drive looks, and leaves nothing there when it ends.
+      expect(
+        Directory('${drive.mount}/$folder')
+            .listSync()
+            .map((e) => e.uri.pathSegments.where((p) => p.isNotEmpty).last)
+            .toSet(),
+        {'Warm.json', 'Bright.json', 'Kept.json'},
+      );
     });
   });
 }

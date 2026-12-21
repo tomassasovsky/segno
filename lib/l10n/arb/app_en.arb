@@ -11181,6 +11181,10 @@
             }
         }
     },
+    "libraryAddFromUsbFailed": "Could not add the drive’s sounds. My sounds is as it was.",
+    "@libraryAddFromUsbFailed": {
+        "description": "The My sounds line when saving the drive's sounds into My sounds failed."
+    },
     "librarySoundsClashTitle": "{count, plural, other{Already in My sounds}}",
     "@librarySoundsClashTitle": {
         "description": "Title of the sheet that asks before adding the drive's sounds when some names are already saved (LibSoundsClash). count is how many names are.",

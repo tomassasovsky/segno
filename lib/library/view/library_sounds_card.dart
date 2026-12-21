@@ -24,11 +24,22 @@ class LibrarySoundsCard extends StatefulWidget {
 
 class _LibrarySoundsCardState extends State<LibrarySoundsCard> {
   /// How many sounds the last `Add N from USB` added, shown in the line
-  /// until a copy starts.
+  /// until a copy starts; -1 when saving them failed.
   int? _added;
 
-  Future<void> _add(List<FxUserPreset> onDrive) async {
+  /// The drive [_added] is about; another drive shows its own line.
+  int? _addedOn;
+
+  Future<void> _add(List<FxUserPreset> drive) async {
     final presets = context.read<FxPresetsCubit>();
+    // One sound per name, as My sounds keeps them.
+    final seen = <String>{};
+    final onDrive = [
+      for (final sound in drive)
+        if (sound.name.trim().isNotEmpty &&
+            seen.add(sound.name.trim().toLowerCase()))
+          sound,
+    ];
     final clashes = [
       for (final sound in onDrive)
         if (fxPresetNamed(presets.state, sound.name) != null) sound.name,
@@ -46,12 +57,20 @@ class _LibrarySoundsCardState extends State<LibrarySoundsCard> {
       replace = answer;
     }
     final before = presets.state.length;
-    await presets.addFromDrive(onDrive, replaceSameNames: replace);
+    try {
+      await presets.addFromDrive(onDrive, replaceSameNames: replace);
+    } on Object {
+      if (mounted) _show(-1);
+      return;
+    }
     if (!mounted) return;
-    setState(
-      () => _added = replace ? onDrive.length : presets.state.length - before,
-    );
+    _show(replace ? onDrive.length : presets.state.length - before);
   }
+
+  void _show(int added) => setState(() {
+    _added = added;
+    _addedOn = context.read<LibrarySoundsCubit>().state.drive;
+  });
 
   void _copy(List<FxUserPreset> saved) {
     setState(() => _added = null);
@@ -63,6 +82,7 @@ class _LibrarySoundsCardState extends State<LibrarySoundsCard> {
     final l10n = context.l10n;
     final sounds = context.watch<LibrarySoundsCubit>().state;
     if (sounds.drive == null) return const SizedBox.shrink();
+    final added = sounds.drive == _addedOn ? _added : null;
     final saved = context.watch<FxPresetsCubit>().state;
     final drive = context.select<LibraryCubit, String>(
       (c) =>
@@ -73,10 +93,12 @@ class _LibrarySoundsCardState extends State<LibrarySoundsCard> {
     );
     final copying = sounds.copy == LibrarySoundsCopy.copying;
     final failed =
-        _added == null &&
-        (sounds.copy == LibrarySoundsCopy.failed ||
-            sounds.copy == LibrarySoundsCopy.busy);
-    final line = switch ((_added, sounds.copy)) {
+        added == -1 ||
+        added == null &&
+            (sounds.copy == LibrarySoundsCopy.failed ||
+                sounds.copy == LibrarySoundsCopy.busy);
+    final line = switch ((added, sounds.copy)) {
+      (-1, _) => l10n.libraryAddFromUsbFailed,
       (final added?, _) => l10n.libraryAddedFromUsb(added),
       (null, LibrarySoundsCopy.copied) => l10n.libraryCopiedToUsb(saved.length),
       (null, LibrarySoundsCopy.failed) => l10n.libraryCopyToUsbFailed,

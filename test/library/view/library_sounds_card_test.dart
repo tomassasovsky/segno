@@ -51,7 +51,10 @@ void main() {
         ..createSync(recursive: true)
         ..writeAsStringSync(jsonEncode(sound.toJson()));
 
-  Future<void> pump(WidgetTester tester) async {
+  Future<void> pump(
+    WidgetTester tester, {
+    List<String> alsoSaved = const [],
+  }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
       ..devicePixelRatio = 1;
@@ -61,10 +64,12 @@ void main() {
     presets = FxPresetsCubit(
       settings: SettingsRepository(store: FakeKeyValueStore()),
     );
-    await presets.save(
-      name: 'Warm',
-      entries: [BuiltInEffect(type: TrackEffectType.drive)],
-    );
+    for (final name in ['Warm', ...alsoSaved]) {
+      await presets.save(
+        name: name,
+        entries: [BuiltInEffect(type: TrackEffectType.drive)],
+      );
+    }
     final library = _MockLibraryCubit();
     when(() => library.state).thenReturn(LibraryState(volumes: drive.current));
     sounds = LibrarySoundsCubit(storage: drive)..watchDrives();
@@ -113,6 +118,25 @@ void main() {
     expect(written?.name, 'Warm');
     expect(find.text(l10n.libraryCopiedToUsb(1)), findsOneWidget);
     expect(find.text(l10n.libraryAddFromUsb(1)), findsOneWidget);
+  });
+
+  testWidgets('names the drive cannot tell apart are each written', (
+    tester,
+  ) async {
+    await pump(tester, alsoSaved: ['A:B', 'A/B']);
+    await tester.runAsync(() async {
+      final copied = sounds.stream.firstWhere(
+        (s) => s.copy == LibrarySoundsCopy.copied,
+      );
+      await sounds.copyToDrive(presets.state);
+      await copied.timeout(const Duration(seconds: 10));
+    });
+    await tester.pumpAndSettle();
+    expect(sounds.state.onDrive.map((s) => s.name).toSet(), {
+      'Warm',
+      'A:B',
+      'A/B',
+    });
   });
 
   testWidgets('Add N from USB adds new names without asking', (tester) async {
