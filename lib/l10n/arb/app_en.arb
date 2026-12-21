@@ -2514,13 +2514,30 @@
     "@audioApplyTitle": {
         "description": "Title of the confirm shown when an audio setting changes while music plays (pen 28/04)."
     },
-    "audioApplyBody": "Loops and backing audio will stop. Your recordings stay intact.",
+    "audioApplyBody": "Loops and backing audio stop for a moment. Your recordings stay as they are.",
     "@audioApplyBody": {
         "description": "Body of the Apply audio settings confirm (pen 28/04)."
     },
     "audioApplyConfirm": "Stop audio and apply",
     "@audioApplyConfirm": {
         "description": "Confirm button of the Apply audio settings dialog (pen 28/04)."
+    },
+    "audioApplyInterfaceRow": "Audio interface",
+    "@audioApplyInterfaceRow": {
+        "description": "Apply audio settings: the row for a change of audio interface."
+    },
+    "audioApplyLoopRow": "Longest loop",
+    "@audioApplyLoopRow": {
+        "description": "Apply audio settings: the row for a change of the longest loop."
+    },
+    "audioApplySamples": "{frames} samples",
+    "@audioApplySamples": {
+        "description": "Apply audio settings: the new buffer size.",
+        "placeholders": {
+            "frames": {
+                "type": "int"
+            }
+        }
     },
     "audioEffectsOverBudgetRate": "Your effects need more processing than {rate} leaves. Remove some effects first.",
     "@audioEffectsOverBudgetRate": {
@@ -2561,11 +2578,11 @@
     "@audioMeasureUnavailable": {
         "description": "Why Measure is disabled: the interface is not there."
     },
-    "audioCableTitle": "Measure latency",
+    "audioCableTitle": "Measure the delay",
     "@audioCableTitle": {
         "description": "Title of the cable test dialog (pen 28/03)."
     },
-    "audioCableBody": "Automatic measurement unavailable. Connect a spare output to an input with an audio cable.",
+    "audioCableBody": "The interface could not measure itself. Connect a spare output to an input with a cable.",
     "@audioCableBody": {
         "description": "What the cable test needs (pen 28/03)."
     },
@@ -2577,13 +2594,41 @@
     "@audioCableInput": {
         "description": "Label of the input the cable test listens on."
     },
-    "audioCableNote": "The test sends a pulse through the selected output.",
-    "@audioCableNote": {
-        "description": "The cable test's note while nothing plays."
+    "audioCableOut": "Out {jack}",
+    "@audioCableOut": {
+        "description": "The cable test: an output jack by its number.",
+        "placeholders": {
+            "jack": {
+                "type": "int"
+            }
+        }
     },
-    "audioCableNoteStops": "The test stops playback and sends a pulse through the selected output.",
+    "audioCableIn": "In {jack}",
+    "@audioCableIn": {
+        "description": "The cable test: an input jack by its number.",
+        "placeholders": {
+            "jack": {
+                "type": "int"
+            }
+        }
+    },
+    "audioCableNote": "The test sends a short click through {output}.",
+    "@audioCableNote": {
+        "description": "The cable test's note while nothing plays: the output the click goes through.",
+        "placeholders": {
+            "output": {
+                "type": "String"
+            }
+        }
+    },
+    "audioCableNoteStops": "The test stops playback and sends a short click through {output}.",
     "@audioCableNoteStops": {
-        "description": "The cable test's note while the tracks or the backing track play (pen 28/03)."
+        "description": "The cable test's note while the tracks or the backing track play: the output the click goes through.",
+        "placeholders": {
+            "output": {
+                "type": "String"
+            }
+        }
     },
     "audioCableStart": "Start test",
     "@audioCableStart": {
@@ -3241,6 +3286,22 @@
             }
         }
     },
+    "powerSavingThenOff": "Then it switches off.",
+    "@powerSavingThenOff": {
+        "description": "Under the save's steps before a shutdown."
+    },
+    "powerSavingThenRestart": "Then it restarts.",
+    "@powerSavingThenRestart": {
+        "description": "Under the save's steps before a restart."
+    },
+    "startupInterface": "Audio interface",
+    "@startupInterface": {
+        "description": "Startup screen: the audio step, when the interface has no name."
+    },
+    "startupPedals": "Pedals",
+    "@startupPedals": {
+        "description": "Startup screen: the step that waits for the pedal board."
+    },
     "powerStepStopPlayback": "Stopping playback",
     "@powerStepStopPlayback": {
         "description": "Saving step while it runs or is still ahead: the transport stops."
@@ -3277,9 +3338,13 @@
     "@powerSaveFailedTitle": {
         "description": "Title when the save before a restart or shutdown failed. The console does not halt."
     },
-    "powerSaveFailedBody": "Your session could not be saved, so nothing was switched off. Your loops are still here.",
+    "powerSaveFailedBody": "The session could not be saved, so nothing was switched off.",
     "@powerSaveFailedBody": {
         "description": "Body when the save before a restart or shutdown failed. Stay on and Retry are offered."
+    },
+    "powerSaveFailedNote": "Your loops are still here.",
+    "@powerSaveFailedNote": {
+        "description": "Second line of Segno is staying on, under the body."
     },
     "powerStayOn": "Stay on",
     "@powerStayOn": {
@@ -9481,7 +9546,7 @@
             }
         }
     },
-    "touchCalibrationInstruction": "Tap the center of each target",
+    "touchCalibrationInstruction": "Tap the centre of each target",
     "@touchCalibrationInstruction": {
         "description": "Instruction while capturing calibration targets on the main display."
     },
@@ -9521,6 +9586,19 @@
     "@touchCalibrationTestDone": {
         "description": "Shown once every test target was hit."
     },
+    "touchCalibrationDrawInstruction": "Draw anywhere: the dots follow your finger",
+    "@touchCalibrationDrawInstruction": {
+        "description": "While a new main-display touch calibration is tried: dots appear where the finger draws."
+    },
+    "touchCalibrationKeepsOldIn": "Keeps the old one if you leave now, or in {seconds} s.",
+    "@touchCalibrationKeepsOldIn": {
+        "description": "Under the calibration test: the old calibration comes back on leaving, or when the countdown ends.",
+        "placeholders": {
+            "seconds": {
+                "type": "int"
+            }
+        }
+    },
     "touchCalibrationPrevious": "Previous calibration stays available.",
     "@touchCalibrationPrevious": {
         "description": "Footer note: the old calibration comes back unless the new one is kept."
@@ -9534,7 +9612,7 @@
             }
         }
     },
-    "touchCalibrationRestart": "Restart",
+    "touchCalibrationRestart": "Start again",
     "@touchCalibrationRestart": {
         "description": "Button that discards the new calibration and starts over."
     },
