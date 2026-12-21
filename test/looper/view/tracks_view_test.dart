@@ -3422,6 +3422,30 @@ void main() {
       expect(run.top, greaterThan(bar.bottom));
     });
 
+    testWidgets('the band shows no Loop speed at 1x', (tester) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      expect(find.byKey(const Key('stage_band_speed')), findsNothing);
+    });
+
+    testWidgets('the band shows the Loop speed before the tempo while the '
+        'loop plays at another speed', (tester) async {
+      seed(const LooperState(tracks: [Track()], speed: SpeedFactor.twice));
+      await pump(tester);
+      await tester.pumpAndSettle();
+      final marker = find.byKey(const Key('stage_band_speed'));
+      expect(
+        find.descendant(of: marker, matching: find.text('Loop speed')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: marker, matching: find.text('2×')),
+        findsOneWidget,
+      );
+      final mode = tester.getRect(find.byKey(const Key('stage_band_mode')));
+      expect(tester.getRect(marker).right, lessThan(mode.left));
+    });
+
     testWidgets('the shared dBFS scales flank the run and line up with the '
         'meters', (tester) async {
       seed(const LooperState(tracks: [Track()]));

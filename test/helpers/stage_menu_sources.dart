@@ -12,9 +12,8 @@ InstrumentRepository stageMenuInstruments([
   List<Instrument> instruments = const [],
 ]) {
   final repository = _MockInstrumentRepository();
-  when(
-    () => repository.workingCopy,
-  ).thenReturn(InstrumentsWorkingCopy(instruments: instruments));
+  when(() => repository.workingCopy)
+      .thenReturn(InstrumentsWorkingCopy(instruments: instruments));
   when(() => repository.states).thenAnswer((_) => const Stream.empty());
   return repository;
 }
@@ -25,8 +24,7 @@ MidiDeviceRepository stageMenuMidi([
 ]) {
   final repository = _MockMidiDeviceRepository();
   when(() => repository.connection).thenReturn(connection);
-  when(
-    () => repository.connections,
-  ).thenAnswer((_) => Stream.value(connection));
+  when(() => repository.connections)
+      .thenAnswer((_) => Stream.value(connection));
   return repository;
 }
