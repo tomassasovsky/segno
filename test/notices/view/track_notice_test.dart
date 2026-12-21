@@ -2,7 +2,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/notices/notices.dart';
-import 'package:segno/theme/theme.dart';
 
 import '../../helpers/helpers.dart';
 import '../../helpers/text_fit.dart';
