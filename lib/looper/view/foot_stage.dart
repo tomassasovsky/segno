@@ -39,6 +39,7 @@ class FootPedal {
     required this.button,
     required this.press,
     this.hold,
+    this.holdPause = Duration.zero,
     this.kind = FootPedalKind.lit,
     this.enabled = true,
   });
@@ -51,6 +52,10 @@ class FootPedal {
 
   /// What a hold does, or null when it has none.
   final String? hold;
+
+  /// How long the hold waits before its fill starts: a Clear track hold
+  /// fires [ControlCubit.clearTrackPause] after the hold time.
+  final Duration holdPause;
 
   /// How the pedal reads.
   final FootPedalKind kind;
@@ -108,6 +113,15 @@ bool footLoopColours(BuildContext context) =>
     context.select<AppearanceCubit, bool>(
       (cubit) => cubit.state.footModeColours == FootModeColours.loopColours,
     );
+
+/// The colour an overdub is drawn in: amber, or red when Setup › Appearance
+/// › Overdub colour is Red, as the LEDs and the track columns draw it.
+Color footOverdubColour(BuildContext context) =>
+    context.select<AppearanceCubit, bool>(
+      (cubit) => cubit.state.overdubColour == OverdubColour.red,
+    )
+    ? StagePalette.rec
+    : StagePalette.dub;
 
 /// How long a pedal's card or cell takes to become its next action: its
 /// colours ease and its label swaps in this time (brief rule 7).
@@ -437,13 +451,14 @@ class FootLoopBar extends StatelessWidget {
     // One segment a bar, as the track column draws it: a longer loop
     // shares out TrackBarSegments.maxSegments equal segments.
     final segments = (facts.bars ?? 1).clamp(1, TrackBarSegments.maxSegments);
+    final overdub = footOverdubColour(context);
     final Color fill;
     if (loopColours || footLoopColours(context)) {
       fill = facts.muted
           ? StagePalette.mute
           : switch (facts.state) {
               TrackState.recording => StagePalette.rec,
-              TrackState.overdubbing => StagePalette.dub,
+              TrackState.overdubbing => overdub,
               TrackState.playing => StagePalette.play,
               TrackState.stopped => StagePalette.ink,
               TrackState.empty => StagePalette.segmentMuted,
@@ -525,12 +540,15 @@ class FootMeter extends StatelessWidget {
     final facts = context.select<LooperBloc, _LoopFacts>(
       (bloc) => _LoopFacts.of(bloc.state, channel),
     );
+    final dubMeter = footOverdubColour(context) == StagePalette.rec
+        ? StagePalette.meterRec
+        : StagePalette.meterDub;
     final List<Color> colours;
     if (loopColours || footLoopColours(context)) {
       colours = facts.muted
           ? StagePalette.meterMute
           : facts.state == TrackState.overdubbing
-          ? StagePalette.meterDub
+          ? dubMeter
           : StagePalette.meterPlay;
     } else {
       colours = facts.muted
@@ -687,6 +705,7 @@ class FootTrackCard extends StatelessWidget {
                   text: hold,
                   colour: colour,
                   size: FootHoldSize.track,
+                  pause: pedal.holdPause,
                 ),
         ),
       ],
@@ -911,6 +930,7 @@ class FootStripCell extends StatelessWidget {
                   text: hold,
                   colour: edge,
                   size: FootHoldSize.row,
+                  pause: pedal.holdPause,
                   textColour: lit ? StagePalette.ink : StagePalette.soft,
                 ),
         ),

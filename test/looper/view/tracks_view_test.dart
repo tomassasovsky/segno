@@ -1215,6 +1215,56 @@ void main() {
     });
   });
 
+  group("the band's foot mode chip", () {
+    for (final (mode, en, es) in [
+      (InteractionMode.mixer, 'MIXER MODE', 'MODO MEZCLADOR'),
+      (InteractionMode.multiply, 'MULTIPLY MODE', null),
+      (InteractionMode.mute, 'MUTE MODE', null),
+    ]) {
+      testWidgets('names ${mode.name} in words', (tester) async {
+        seed(const LooperState(tracks: [Track()]));
+        await pump(tester);
+        control.setMode(mode);
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('stage_foot_mode')),
+            matching: find.text(en),
+          ),
+          findsOneWidget,
+        );
+        if (es == null) return;
+        await pump(tester, locale: const Locale('es'));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('stage_foot_mode')),
+            matching: find.text(es),
+          ),
+          findsOneWidget,
+        );
+      });
+    }
+
+    for (final mode in [InteractionMode.reverse, InteractionMode.peel]) {
+      testWidgets('a tap leaves ${mode.name} for Tracks, with no pedal '
+          'board plugged in', (tester) async {
+        seed(
+          const LooperState(
+            tracks: [Track(state: TrackState.playing, lengthFrames: 48000)],
+          ),
+        );
+        await pump(tester);
+        control.setMode(mode);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('stage_foot_mode')));
+        await tester.pumpAndSettle();
+        expect(control.state.mode, InteractionMode.record);
+        expect(find.byKey(const Key('stage_foot_mode')), findsNothing);
+      });
+    }
+  });
+
   testWidgets('Peel shows its surface and says why a press peeled nothing', (
     tester,
   ) async {
@@ -4623,6 +4673,17 @@ void main() {
       expect(find.byKey(const Key('tracks_pedal_strip')), findsOneWidget);
       // Track 1 plays: Rec/Play overdubs it.
       expect(find.text('Overdub TRACK 1'), findsOneWidget);
+      Color? overdubColour() => tester
+          .widget<AppText>(find.byKey(const ValueKey('Overdub TRACK 1')))
+          .style
+          ?.color;
+      expect(overdubColour(), StagePalette.dub);
+      // Setup › Appearance › Overdub colour › Red reaches the strip too.
+      await appearance.choose(
+        appearance.state.copyWith(overdubColour: OverdubColour.red),
+      );
+      await tester.pumpAndSettle();
+      expect(overdubColour(), StagePalette.rec);
       expect(find.text('Stop all'), findsOneWidget);
       expect(find.text('Undo TRACK 1'), findsOneWidget);
       expect(find.text('Clear TRACK 1'), findsOneWidget);

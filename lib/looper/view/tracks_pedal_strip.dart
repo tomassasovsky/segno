@@ -40,6 +40,7 @@ class TracksPedalStrip extends StatelessWidget {
       ),
       cursor,
     );
+    final overdub = footOverdubColour(context);
     final (recPlay, recPlayColour) = switch (next) {
       _Next(muted: true) => (l10n.tracksStripUnmute(name), StagePalette.play),
       _Next(state: TrackState.empty) => (
@@ -49,7 +50,7 @@ class TracksPedalStrip extends StatelessWidget {
       _Next(state: TrackState.recording, recDub: true) ||
       _Next(
         state: TrackState.playing,
-      ) => (l10n.tracksStripOverdub(name), StagePalette.dub),
+      ) => (l10n.tracksStripOverdub(name), overdub),
       _Next() => (l10n.tracksStripPlay(name), StagePalette.play),
     };
     return SizedBox(

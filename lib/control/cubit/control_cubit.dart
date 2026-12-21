@@ -1460,7 +1460,7 @@ class ControlCubit({
 
   // One threshold for Undo, Mode, Record/Play, track holds, Stop restore and
   // assigned FX holds. Read at press time; the fresh default is 800 ms. A
-  // Clear track hold waits [_clearTrackPause] longer (#1652).
+  // Clear track hold waits [clearTrackPause] longer (#1652).
   Duration _longPress = const Duration(milliseconds: 800);
   Object _surfaceVisit = Object();
   (int, int)? _footMixerSource;
@@ -1625,7 +1625,7 @@ class ControlCubit({
   // How long a Clear track hold waits before its fill starts (#1652), so a
   // press shows only the track's selection. The fill then runs the whole
   // long-press threshold, and the hold fires at this plus the threshold.
-  static const _clearTrackPause = Duration(milliseconds: 350);
+  static const clearTrackPause = Duration(milliseconds: 350);
 
   // The clear holds still inside their pause, which start their fill when
   // the timer runs out and are dropped when the hold settles first.
@@ -4499,7 +4499,7 @@ class ControlCubit({
       _trackHoldGestures.putIfAbsent(button, _HoldGesture.new),
       cue: button,
       clears: clears,
-      clearPause: clears == null ? Duration.zero : _clearTrackPause,
+      clearPause: clears == null ? Duration.zero : clearTrackPause,
       onTap: pressOnRelease ? press : null,
       onHold: () {
         switch (hold) {

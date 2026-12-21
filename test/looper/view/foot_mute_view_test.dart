@@ -7,6 +7,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/looper/looper.dart';
+import 'package:segno/looper/view/foot_hold_card.dart';
 import 'package:segno/looper/view/foot_mute_view.dart';
 
 import '../../helpers/helpers.dart';
@@ -124,6 +125,15 @@ void main() {
     await pump(tester);
     expect(find.text('Clear TRACK 1'), findsOneWidget);
     expect(find.text('Clear TRACK 2'), findsOneWidget);
+    // The clear fires after its pause and the hold time: the card's fill
+    // waits that pause too, so it is full when the clear fires.
+    final card = tester.widget<FootHoldCard>(
+      find.ancestor(
+        of: find.byKey(const Key('foot_hold_track1')),
+        matching: find.byType(FootHoldCard),
+      ),
+    );
+    expect(card.pause, ControlCubit.clearTrackPause);
   });
 
   testWidgets('a touch on a column is a press of its pedal', (tester) async {

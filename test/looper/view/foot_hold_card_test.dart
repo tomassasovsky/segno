@@ -37,6 +37,20 @@ void main() {
       expect(at(FootHoldPhase.holding, 400).edge, 1);
     });
 
+    test('held after a pause: the fill starts when the pause ends and is '
+        'full when the hold fires', () {
+      FootHoldFrame paused(int ms) => footHoldFrame(
+        phase: FootHoldPhase.holding,
+        elapsed: Duration(milliseconds: ms),
+        threshold: threshold,
+        pause: ControlCubit.clearTrackPause,
+      );
+      final fires = (ControlCubit.clearTrackPause + threshold).inMilliseconds;
+      expect(paused(ControlCubit.clearTrackPause.inMilliseconds).progress, 0);
+      expect(paused(fires - 1).progress, lessThan(1));
+      expect(paused(fires).progress, 1);
+    });
+
     test('fired: pops to 1.08 in 70 ms, settles, flashes, then fades', () {
       expect(at(FootHoldPhase.fired, 0).scale, closeTo(1.03, 1e-9));
       expect(at(FootHoldPhase.fired, 0).flash, closeTo(0.55, 1e-9));

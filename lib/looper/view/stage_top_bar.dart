@@ -6,6 +6,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/common/press_dim.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_speed.dart' show speedFactorLabel;
 import 'package:segno/l10n/l10n.dart';
@@ -212,7 +213,8 @@ class _NarrowScale extends StatelessWidget {
 }
 
 /// Under the session name outside Tracks: the foot mode, outlined in its
-/// colour, `MUTE MODE`.
+/// colour, `MUTE MODE`. A tap goes back to Tracks, so a console with no
+/// pedal board plugged in can always leave a foot mode.
 class _FootModeChip extends StatelessWidget {
   const new();
 
@@ -224,30 +226,52 @@ class _FootModeChip extends StatelessWidget {
     if (mode == InteractionMode.record) return const SizedBox.shrink();
     final l10n = context.l10n;
     final color = StagePalette.footMode(mode);
-    final name = switch (mode) {
-      InteractionMode.mute => l10n.actionModeMute,
-      _ => mode.name,
-    };
-    return Container(
+    final label = l10n.stageFootModeChip(footModeName(l10n, mode));
+    return FocusableTapTarget(
       key: const Key('stage_foot_mode'),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color, width: 2),
-      ),
-      child: AppText(
-        l10n.stageFootModeChip(name).toUpperCase(),
-        maxLines: 1,
-        style: TextStyle(
-          color: color,
-          fontSize: 22,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 0.5,
+      semanticLabel: l10n.stageFootModeChipBack(label),
+      borderRadius: 8,
+      onTap: () => context.read<ControlCubit>().setMode(InteractionMode.record),
+      child: PressDim(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: color, width: 2),
+          ),
+          child: AppText(
+            label.toUpperCase(),
+            maxLines: 1,
+            style: TextStyle(
+              color: color,
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.5,
+            ),
+          ),
         ),
       ),
     );
   }
 }
+
+/// What the band's chip calls a foot mode: `Mute`, `Mixer`, `Multiply`.
+String footModeName(AppLocalizations l10n, InteractionMode mode) =>
+    switch (mode) {
+      InteractionMode.record => l10n.readoutFootModeTracks,
+      InteractionMode.mute => l10n.actionModeMute,
+      InteractionMode.fx => l10n.actionModeFx,
+      InteractionMode.custom => l10n.actionModeCustom,
+      InteractionMode.mixer => l10n.footMixerTitle,
+      InteractionMode.fade => l10n.actionModeFade,
+      InteractionMode.reverse => l10n.actionModeReverse,
+      InteractionMode.speed => l10n.actionModeSpeed,
+      InteractionMode.peel => l10n.actionModePeel,
+      InteractionMode.tuner => l10n.actionModeTuner,
+      InteractionMode.multiply => l10n.actionModeMultiply,
+      InteractionMode.divide => l10n.actionModeDivide,
+      InteractionMode.sessions => l10n.actionModeSessions,
+    };
 
 /// The menu button: three lines, or the close cross on white while the menu
 /// is open (`STAGE / Top band`). It owns the menu's layer, which draws over

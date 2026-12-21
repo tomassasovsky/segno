@@ -146,18 +146,33 @@ class _FxColumn extends StatelessWidget {
           spacing: 10,
           children: [
             FootSoft(l10n.footFxChain, size: 16, colour: StagePalette.faint),
-            for (final effect in effects)
+            // The FootFx board lists at most three effects. A longer chain
+            // shows two and how many more it holds.
+            for (final effect
+                in effects.length > footFxRows
+                    ? effects.take(footFxRows - 1)
+                    : effects)
               _EffectRow(
                 name: fxBlockName(l10n, effect),
                 on: effect.effectiveEnabled,
               ),
-            FootSoft(note, size: 20),
+            if (effects.length > footFxRows)
+              FootSoft(
+                l10n.footFxMore(effects.length - footFxRows + 1),
+                key: const Key('foot_fx_more'),
+                size: 20,
+                maxLines: 1,
+              ),
+            Flexible(child: FootSoft(note, size: 20, maxLines: 3)),
           ],
         ),
       ),
     );
   }
 }
+
+/// The most chain lines an FX column lists, as the FootFx board draws.
+const footFxRows = 3;
 
 /// One effect in a column's chain: a dot, its name, and Off when it is off.
 class _EffectRow extends StatelessWidget {

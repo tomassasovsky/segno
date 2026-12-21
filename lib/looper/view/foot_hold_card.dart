@@ -137,14 +137,15 @@ double _easeOutBack(double x) {
 
 double _ms(Duration duration) => duration.inMicroseconds / 1000;
 
-/// The frame [elapsed] into [phase]. [threshold] is the hold time;
-/// [from] is the progress an early release drains from. With [reduced]
-/// motion the card neither scales nor flashes; the fill still shows the
-/// hold's progress.
+/// The frame [elapsed] into [phase]. [threshold] is the hold time, after
+/// a [pause] in which the fill has not started; [from] is the progress an
+/// early release drains from. With [reduced] motion the card neither scales
+/// nor flashes; the fill still shows the hold's progress.
 FootHoldFrame footHoldFrame({
   required FootHoldPhase phase,
   required Duration elapsed,
   required Duration threshold,
+  Duration pause = Duration.zero,
   double from = 0,
   bool reduced = false,
 }) {
@@ -154,7 +155,10 @@ FootHoldFrame footHoldFrame({
     case FootHoldPhase.idle:
       return FootHoldFrame.idle;
     case FootHoldPhase.holding:
-      final p = (t / math.max(1, _ms(threshold))).clamp(0.0, 1.0);
+      final p = ((t - _ms(pause)) / math.max(1, _ms(threshold))).clamp(
+        0.0,
+        1.0,
+      );
       frame = FootHoldFrame(progress: p, scale: 1 + 0.03 * p, edge: 1);
     case FootHoldPhase.fired:
       final up = _ms(FootHoldTiming.popUp);
@@ -211,6 +215,7 @@ class FootHoldCard extends StatefulWidget {
     required this.colour,
     required this.size,
     this.textColour = StagePalette.ink,
+    this.pause = Duration.zero,
     super.key,
   });
 
@@ -228,6 +233,10 @@ class FootHoldCard extends StatefulWidget {
 
   /// The action's colour before the fill reaches it.
   final Color textColour;
+
+  /// How long a held pedal waits before the fill starts, so the fill ends
+  /// when the hold fires.
+  final Duration pause;
 
   @override
   State<FootHoldCard> createState() => _FootHoldCardState();
@@ -274,6 +283,7 @@ class _FootHoldCardState extends State<FootHoldCard>
       phase: _phase,
       elapsed: _elapsed,
       threshold: _threshold,
+      pause: widget.pause,
     ).progress;
     // A hold that fires is settled just before it says so: wait for that
     // word before draining.
@@ -299,6 +309,7 @@ class _FootHoldCardState extends State<FootHoldCard>
       threshold: context.select<ControlCubit, Duration>(
         (cubit) => cubit.state.holdThreshold,
       ),
+      pause: widget.pause,
       from: _from,
       reduced: reduced,
     );

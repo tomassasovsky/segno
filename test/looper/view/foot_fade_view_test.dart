@@ -253,6 +253,44 @@ void main() {
     });
   });
 
+  for (final (overdub, colour) in [
+    (OverdubColour.amber, StagePalette.dub),
+    (OverdubColour.red, StagePalette.rec),
+  ]) {
+    testWidgets('Loop colours draws an overdubbing loop in the '
+        '${overdub.name} Overdub colour', (tester) async {
+      whenListen(
+        looper,
+        const Stream<LooperState>.empty(),
+        initialState: const LooperState(
+          tracks: [Track(state: TrackState.overdubbing, lengthFrames: 48000)],
+        ),
+      );
+      final appearance = AppearanceCubit(
+        settings: SettingsRepository(store: FakeKeyValueStore()),
+      );
+      addTearDown(appearance.close);
+      await appearance.choose(
+        AppearanceSettings(
+          footModeColours: FootModeColours.loopColours,
+          overdubColour: overdub,
+        ),
+      );
+      given(const ControlState(mode: InteractionMode.fade));
+      await pump(tester, appearance: appearance);
+      Finder filled(Color c) => find.byWidgetPredicate(
+        (widget) => widget is ColoredBox && widget.color == c,
+      );
+      expect(filled(colour), findsWidgets);
+      expect(
+        filled(
+          overdub == OverdubColour.red ? StagePalette.dub : StagePalette.rec,
+        ),
+        findsNothing,
+      );
+    });
+  }
+
   testWidgets('a selected track time names its source', (tester) async {
     given(
       const ControlState(

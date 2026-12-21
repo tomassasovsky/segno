@@ -65,6 +65,7 @@ class FootMuteView extends StatelessWidget {
                 hold: clearHold
                     ? l10n.footMuteClearTrack(name(bank + slot))
                     : null,
+                holdPause: ControlCubit.clearTrackPause,
                 kind: loops.recorded[slot]
                     ? FootPedalKind.lit
                     : FootPedalKind.inert,

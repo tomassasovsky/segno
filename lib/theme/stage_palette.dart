@@ -98,6 +98,10 @@ abstract final class StagePalette {
   /// A playing loop's meter, top and foot.
   static const List<Color> meterPlay = [Color(0xFF5BE85A), Color(0xFF1F7A1E)];
 
+  /// A recording loop's meter, top and foot: an overdub's too when
+  /// Appearance › Overdub colour is Red.
+  static const List<Color> meterRec = [Color(0xFFFF4D5E), Color(0xFF8A0E1D)];
+
   /// An overdubbing loop's meter, top and foot.
   static const List<Color> meterDub = [Color(0xFFFFC24D), Color(0xFF8A5A05)];
 

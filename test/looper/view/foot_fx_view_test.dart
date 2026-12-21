@@ -272,6 +272,50 @@ void main() {
     );
   });
 
+  testWidgets('a chain longer than the board lists two effects and how many '
+      'more it holds', (tester) async {
+    whenListen(
+      looper,
+      const Stream<LooperState>.empty(),
+      initialState: LooperState(
+        tracks: [
+          Track(
+            effects: [
+              BuiltInEffect(type: TrackEffectType.drive),
+              BuiltInEffect(type: TrackEffectType.filter),
+              BuiltInEffect(type: TrackEffectType.delay),
+              BuiltInEffect(type: TrackEffectType.reverb),
+            ],
+          ),
+          Track(
+            channel: 1,
+            effects: [
+              BuiltInEffect(type: TrackEffectType.drive),
+              BuiltInEffect(type: TrackEffectType.filter),
+              BuiltInEffect(type: TrackEffectType.delay),
+            ],
+          ),
+        ],
+      ),
+    );
+    given(const ControlState(mode: InteractionMode.fx));
+    await pump(tester);
+    expect(within(PedalButton.track1, 'Drive'), findsOneWidget);
+    expect(within(PedalButton.track1, 'Filter'), findsOneWidget);
+    expect(within(PedalButton.track1, 'Delay'), findsNothing);
+    expect(within(PedalButton.track1, '+2 more'), findsOneWidget);
+    // Three fit as drawn.
+    expect(within(PedalButton.track2, 'Delay'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: pedal(PedalButton.track2),
+        matching: find.byKey(const Key('foot_fx_more')),
+      ),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('MODE is Exit and the columns follow the bank', (tester) async {
     given(const ControlState(mode: InteractionMode.fx, activeBank: 1));
     await pump(tester);

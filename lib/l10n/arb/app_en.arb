@@ -10331,6 +10331,15 @@
             }
         }
     },
+    "stageFootModeChipBack": "{mode}. Tap to go back to Tracks.",
+    "@stageFootModeChipBack": {
+        "description": "Accessible name of the band's foot-mode chip, which goes back to Tracks when tapped.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
     "footHoldTag": "HOLD",
     "@footHoldTag": {
         "description": "The tag before a pedal's held action on the stage in a foot mode."
@@ -10560,6 +10569,15 @@
     },
     "footFxChain": "Chain",
     "footFxOff": "Off",
+    "footFxMore": "+{count} more",
+    "@footFxMore": {
+        "description": "The last line of an FX column whose chain has more effects than fit: how many are not listed.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
     "footFxNoEffects": "No effects on this track yet.",
     "footFxNotBound": "Not bound: the pedal turns the track's chain on and off.",
     "footFxBoundRack": "Bound to the {name} rack.",
