@@ -2990,10 +2990,15 @@ class ControlCubit({
   /// in any mode.
   Future<void> toggleTrackReverse(int channel) async {
     if (!_reverseAllowed) return;
-    await _toggleReverseChannel(channel);
+    // The Mix tab's Reverse: its refusal is shown whatever mode the foot
+    // is in.
+    await _toggleReverseChannel(channel, anyMode: true);
   }
 
-  Future<void> _toggleReverseChannel(int channel) async {
+  Future<void> _toggleReverseChannel(
+    int channel, {
+    bool anyMode = false,
+  }) async {
     if (!_reverseAllowed || channel < 0 || channel >= 8) return;
     // An empty track has no direction: nothing to report. A recorded track
     // that is busy is refused with the notice, like any other refusal.
@@ -3003,7 +3008,7 @@ class ControlCubit({
     final session = _looper.sessionRevision;
     final result = await _footReverseActions.toggle(channel);
     if (!result.isOk) {
-      _reportReverseFailure(visit, session);
+      _reportReverseFailure(visit, session, anyMode: anyMode);
     }
   }
 

@@ -43,6 +43,7 @@ class EditTileGrid extends StatelessWidget {
     required this.focused,
     required this.onFocus,
     required this.onDrag,
+    this.onTap,
     super.key,
   });
 
@@ -52,8 +53,12 @@ class EditTileGrid extends StatelessWidget {
   /// The tile the encoder turns.
   final int focused;
 
-  /// Focuses tile `index`.
+  /// Focuses tile `index`: a drag's start, and a tap without [onTap].
   final ValueChanged<int> onFocus;
+
+  /// A tap on tile `index`, which may do more than focus it (step a
+  /// focused tile that has no range). Null: a tap focuses.
+  final ValueChanged<int>? onTap;
 
   /// A drag across tile `index` moved it by `delta` of its range.
   final void Function(int index, double delta) onDrag;
@@ -85,7 +90,8 @@ class EditTileGrid extends StatelessWidget {
                     key: ValueKey(('edit_tile', i)),
                     tile: tiles[i],
                     focused: i == focused,
-                    onTap: () => onFocus(i),
+                    onTap: () => (onTap ?? onFocus)(i),
+                    onDragStart: () => onFocus(i),
                     onDrag: (dx) => onDrag(i, dx / width),
                   ),
                 ),
@@ -102,6 +108,7 @@ class _EditTile extends StatelessWidget {
     required this.tile,
     required this.focused,
     required this.onTap,
+    required this.onDragStart,
     required this.onDrag,
     super.key,
   });
@@ -109,11 +116,13 @@ class _EditTile extends StatelessWidget {
   final EditTileData tile;
   final bool focused;
   final VoidCallback onTap;
+  final VoidCallback onDragStart;
   final ValueChanged<double> onDrag;
 
   @override
   Widget build(BuildContext context) => GestureDetector(
-    onHorizontalDragStart: (_) => onTap(),
+    // A drag only focuses: stepping is a tap's.
+    onHorizontalDragStart: (_) => onDragStart(),
     onHorizontalDragUpdate: (details) => onDrag(details.delta.dx),
     child: StageTap(
       semanticLabel: '${tile.name}, ${tile.value}',

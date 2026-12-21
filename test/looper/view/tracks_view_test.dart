@@ -877,6 +877,40 @@ void main() {
       expect(edits.state.open, isFalse);
     });
 
+    testWidgets('an encoder turn or press restarts the wait', (tester) async {
+      final edits = await open(tester);
+      for (final intent in const <Intent>[
+        StageEncoderTurnIntent(1),
+        StageEncoderPressIntent(),
+      ]) {
+        await tester.pump(const Duration(seconds: 6));
+        Actions.invoke(FocusManager.instance.primaryFocus!.context!, intent);
+      }
+      await tester.pump(const Duration(seconds: 6));
+      expect(edits.state.open, isTrue);
+      await tester.pump(const Duration(seconds: 3));
+      await settle(tester);
+      expect(edits.state.open, isFalse);
+    });
+
+    testWidgets('the idle close waits while a page covers the stage', (
+      tester,
+    ) async {
+      final edits = await open(tester);
+      final navigator = Navigator.of(tester.element(find.byType(TracksView)))
+        ..push(MaterialPageRoute<void>(builder: (_) => const SizedBox()));
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 20));
+      expect(edits.state.open, isTrue);
+      navigator.pop();
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 6));
+      expect(edits.state.open, isTrue);
+      await tester.pump(const Duration(seconds: 3));
+      await settle(tester);
+      expect(edits.state.open, isFalse);
+    });
+
     testWidgets('the idle close waits while the add sheet is open', (
       tester,
     ) async {

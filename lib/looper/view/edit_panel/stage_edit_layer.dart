@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
+import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
@@ -177,11 +178,25 @@ class _EditPanelMotionState extends State<_EditPanelMotion>
     if (widget.open) _edits.dismiss();
   }
 
+  /// Whether a page (Sound, Pedals) is pushed over the stage.
+  bool _covered = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The idle count waits while a page covers the stage, and starts again
+    // when the stage is back in front.
+    final covered = !(ModalRoute.of(context)?.isCurrent ?? true);
+    if (covered == _covered) return;
+    _covered = covered;
+    _touched();
+  }
+
   /// Starts the idle count again. The add sheet holds it: a sound being
-  /// chosen is not idle.
+  /// chosen is not idle; so does a held finger and a page over the stage.
   void _touched() {
     _idle?.cancel();
-    if (_edits.state.adding || _pointers > 0) return;
+    if (_edits.state.adding || _pointers > 0 || _covered) return;
     _idle = Timer(idleClose, _close);
   }
 
@@ -213,6 +228,9 @@ class _EditPanelMotionState extends State<_EditPanelMotion>
           SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
         },
         child: Actions(
+          // Sees every encoder turn and press the panel's controls take, so
+          // the encoder keeps the panel open as a touch does.
+          dispatcher: _TouchDispatcher(_touched),
           actions: <Type, Action<Intent>>{
             DismissIntent: CallbackAction<DismissIntent>(
               onInvoke: (_) {
@@ -671,5 +689,25 @@ class _PanelTitle extends StatelessWidget {
       TrackState.empty ||
       null => (l10n.editPanelStateEmpty, StagePalette.faint),
     };
+  }
+}
+
+/// Runs actions as usual and calls [onEncoder] for each encoder turn or
+/// press the stage takes.
+class _TouchDispatcher extends ActionDispatcher {
+  const new(this.onEncoder);
+
+  final VoidCallback onEncoder;
+
+  @override
+  Object? invokeAction(
+    covariant Action<Intent> action,
+    covariant Intent intent, [
+    BuildContext? context,
+  ]) {
+    if (intent is StageEncoderTurnIntent || intent is StageEncoderPressIntent) {
+      onEncoder();
+    }
+    return super.invokeAction(action, intent, context);
   }
 }

@@ -43,11 +43,16 @@ extension _FootReverseControl on ControlCubit {
     return true;
   }
 
-  /// Reports a refusal once, unless the visit it belonged to ended.
-  void _reportReverseFailure(Object visit, int session) {
+  /// Reports a refusal once, unless the visit it belonged to ended. A
+  /// Reverse from the Mix tab ([anyMode]) reports in every mode.
+  void _reportReverseFailure(
+    Object visit,
+    int session, {
+    bool anyMode = false,
+  }) {
     if (isClosed ||
         !identical(visit, _surfaceVisit) ||
-        state.mode != InteractionMode.reverse ||
+        !anyMode && state.mode != InteractionMode.reverse ||
         _looper.sessionRevision != session) {
       return;
     }

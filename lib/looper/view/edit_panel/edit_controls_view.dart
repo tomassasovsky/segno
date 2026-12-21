@@ -59,6 +59,17 @@ class _EditControlsViewState extends State<EditControlsView> {
 
   void _turn(int delta) => widget.controls[_index].onStep(delta);
 
+  /// Focuses tile [index] and does nothing else.
+  void _select(int index) {
+    if (index == _index) return;
+    setState(() {
+      _focused = index;
+      _drag = 0;
+    });
+  }
+
+  /// A tap: focuses tile [index], or steps it when it is focused and has
+  /// no range.
   void _focus(int index) {
     if (index == _index) {
       final control = widget.controls[index];
@@ -107,7 +118,8 @@ class _EditControlsViewState extends State<EditControlsView> {
               child: EditTileGrid(
                 tiles: [for (final c in controls) c.tile],
                 focused: _index,
-                onFocus: _focus,
+                onFocus: _select,
+                onTap: _focus,
                 onDrag: _dragBy,
               ),
             ),
