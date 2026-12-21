@@ -27,7 +27,12 @@ class StageBandStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) => const Row(
     mainAxisSize: MainAxisSize.min,
-    children: [StageCountInBeats(), StageRecTimer(), StageBackingPill()],
+    // Short of room the backing pill gives way: its name is cut short.
+    children: [
+      StageCountInBeats(),
+      StageRecTimer(),
+      Flexible(child: StageBackingPill()),
+    ],
   );
 }
 
@@ -388,6 +393,10 @@ class StageBackingPill extends StatefulWidget {
   /// Creates a [StageBackingPill].
   const new({super.key});
 
+  /// The widest the file's name is drawn; a longer one, or one the band
+  /// has no room for, is cut short with an ellipsis.
+  static const double nameWidth = 360;
+
   @override
   State<StageBackingPill> createState() => _StageBackingPillState();
 }
@@ -435,26 +444,34 @@ class _StageBackingPillState extends State<StageBackingPill> {
                       painter: StageTransportGlyph(playing: backing.playing),
                     ),
                   ),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 360),
-                    child: AppText(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: StagePalette.ink,
-                        fontSize: 24,
-                        fontWeight: FontWeight.w600,
+                  Flexible(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: StageBackingPill.nameWidth,
+                      ),
+                      child: AppText(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: StagePalette.ink,
+                          fontSize: 24,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),
-                  AppText(
-                    '${_time(backing.at)} / ${_time(length)}',
-                    maxLines: 1,
-                    style: const TextStyle(
-                      color: StagePalette.muted,
-                      fontSize: 22,
-                      fontFeatures: [FontFeature.tabularFigures()],
+                  Flexible(
+                    child: AppText(
+                      '${_time(backing.at)} / ${_time(length)}',
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: StagePalette.muted,
+                        fontSize: 22,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
                 ],

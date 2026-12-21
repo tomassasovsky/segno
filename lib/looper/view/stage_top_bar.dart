@@ -50,6 +50,11 @@ class StageTopBar extends StatelessWidget {
   /// The track run's inset from the screen edges: the pen's 60.
   static const double sideInset = 60;
 
+  /// The least room a band message keeps on the centre, whatever the
+  /// session name or the readouts on the right: its mark and a few words
+  /// on two lines.
+  static const double messageRoom = 360;
+
   /// The band's own inset from the screen edges: the board's 24.
   static const double bandInset = 24;
 
@@ -442,6 +447,54 @@ class _BandRow extends StatelessWidget {
           ),
         ),
       ),
+      // The readouts on the right, in three parts so the backing pill can
+      // be given what is left: the Loop speed, a count-in and the REC timer;
+      // the backing pill; the tempo, the mode and the buttons.
+      LayoutId(
+        id: _Band.lead,
+        child: AbsorbPointer(
+          absorbing: locked,
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _LoopSpeed(),
+              SizedBox(width: StageTopBar._gap),
+              StageCountInBeats(),
+              StageRecTimer(),
+            ],
+          ),
+        ),
+      ),
+      LayoutId(
+        id: _Band.backing,
+        child: AbsorbPointer(
+          absorbing: locked,
+          child: const StageBackingPill(),
+        ),
+      ),
+      LayoutId(
+        id: _Band.tail,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AbsorbPointer(
+              absorbing: locked,
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _TempoBlock(),
+                  SizedBox(width: 20),
+                  _LoopModeBlock(),
+                ],
+              ),
+            ),
+            const SizedBox(width: StageTopBar._gap),
+            _TrailingButtons(locked: locked),
+          ],
+        ),
+      ),
+      // Last, so it is drawn over the readouts when they crowd the centre
+      // (a count-in, the REC timer and a backing pill all up).
       LayoutId(
         id: _Band.message,
         // While a status on the right still shrinks away the room can be a
@@ -459,36 +512,12 @@ class _BandRow extends StatelessWidget {
           ),
         ),
       ),
-      LayoutId(
-        id: _Band.trailing,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AbsorbPointer(
-              absorbing: locked,
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _LoopSpeed(),
-                  SizedBox(width: StageTopBar._gap),
-                  StageBandStatus(),
-                  _TempoBlock(),
-                  SizedBox(width: 20),
-                  _LoopModeBlock(),
-                ],
-              ),
-            ),
-            const SizedBox(width: StageTopBar._gap),
-            _TrailingButtons(locked: locked),
-          ],
-        ),
-      ),
     ],
   );
 }
 
 /// Which of [_BandLayout]'s children.
-enum _Band { name, message, trailing }
+enum _Band { name, message, lead, backing, tail }
 
 /// The trailing group at the end and the name at the start, each centred
 /// on the line; the message on the row's centre, which is the band's,
@@ -501,18 +530,37 @@ class _BandLayout extends MultiChildLayoutDelegate {
   /// The narrowest a message lays out: its mark and the start of its words.
   static const double least = 64;
 
-  /// The least room a message keeps on the name's side: its mark and a few
-  /// words on two lines.
-  static const double room = 360;
+  /// The least room a message keeps.
+  static const double room = StageTopBar.messageRoom;
+
+  /// The room a message keeps over readouts that reach past the centre:
+  /// its mark and a word or two on two lines.
+  static const double crowded = 180;
+
+  /// The least the backing pill is given: its edges, its mark and the
+  /// gap after it, with its name and time cut to nothing.
+  static const double _pillLeast = 120;
 
   @override
   void performLayout(Size size) {
-    final trailing = layoutChild(_Band.trailing, BoxConstraints.loose(size));
-    final trailingLeft = size.width - trailing.width;
-    positionChild(
-      _Band.trailing,
-      Offset(trailingLeft, (size.height - trailing.height) / 2),
+    double middle(Size child) => (size.height - child.height) / 2;
+    // The tempo, the mode and the buttons at the end; they never move for
+    // what comes and goes before them.
+    final tail = layoutChild(_Band.tail, BoxConstraints.loose(size));
+    final tailLeft = size.width - tail.width;
+    positionChild(_Band.tail, Offset(tailLeft, middle(tail)));
+    final lead = layoutChild(_Band.lead, BoxConstraints.loose(size));
+    // The backing pill takes what is left short of the message's least
+    // room on this side of the centre: its name is cut short first.
+    final budget = size.width / 2 - _clear - room / 2 - tail.width - lead.width;
+    final backing = layoutChild(
+      _Band.backing,
+      BoxConstraints.loose(Size(math.max(budget, _pillLeast), size.height)),
     );
+    final backingLeft = tailLeft - backing.width;
+    positionChild(_Band.backing, Offset(backingLeft, middle(backing)));
+    final trailingLeft = backingLeft - lead.width;
+    positionChild(_Band.lead, Offset(trailingLeft, middle(lead)));
     final centre = size.width / 2;
     // A long session name gives way, so a message always keeps [room] on
     // the name's side of the centre.
@@ -538,10 +586,13 @@ class _BandLayout extends MultiChildLayoutDelegate {
       0,
       math.min(centre - name.width - _clear, trailingLeft - _clear - centre),
     );
+    // Never nothing: a count-in, the REC timer and a backing pill all up
+    // can reach past the centre. The message then keeps [crowded] there,
+    // drawn over them.
     final message = layoutChild(
       _Band.message,
       BoxConstraints(
-        maxWidth: 2 * half.toDouble(),
+        maxWidth: math.max(2 * half.toDouble(), crowded),
         minHeight: size.height,
         maxHeight: size.height,
       ),
@@ -674,7 +725,12 @@ class _TempoBlockState extends State<_TempoBlock> {
       ),
       child: _BandReadout(
         semanticLabel: l10n.a11yStageTempo(bpm, signature),
+        // A toggle: a tap while its panel is open closes it.
         onTap: () {
+          if (_panel.isShowing) {
+            StageLayers.closeOpen();
+            return;
+          }
           StageLayers.dismissOpen();
           _panel.show();
         },

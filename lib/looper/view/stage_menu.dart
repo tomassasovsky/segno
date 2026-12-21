@@ -76,7 +76,7 @@ class _StageMenuLayerState extends State<StageMenuLayer>
   void initState() {
     super.initState();
     widget.closeRequests.addListener(_requestClose);
-    StageLayers.open = _dismiss;
+    StageLayers.opened(dismiss: _dismiss, close: _requestClose);
     _motion.forward();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _scope.requestFocus();
@@ -254,12 +254,15 @@ class _MenuSheet extends StatelessWidget {
     });
     final instrument = context.watch<StageInstrumentCubit>().state;
     // Agrees with the band's timer (SEG-232): recording, being saved, or
-    // free to start.
+    // free to start. A take an Open or New session ended is not shown over
+    // the new session, here as on the band.
     final recorder = context.select<PerformanceRecorderCubit, Type>(
       (cubit) => switch (cubit.state) {
         PerformanceRecorderArmed() => PerformanceRecorderArmed,
-        PerformanceRecorderFinalizing() ||
-        PerformanceRecorderRendering() => PerformanceRecorderRendering,
+        PerformanceRecorderFinalizing(endedBySessionChange: false) ||
+        PerformanceRecorderRendering(
+          endedBySessionChange: false,
+        ) => PerformanceRecorderRendering,
         _ => PerformanceRecorderIdle,
       },
     );

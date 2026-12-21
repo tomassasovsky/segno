@@ -14,23 +14,34 @@ import 'package:segno/theme/theme.dart';
 /// once and opens its own in the same place, never one over the other.
 abstract final class StageLayers {
   static VoidCallback? _dismiss;
+  static VoidCallback? _close;
 
-  /// The layer that just opened: [dismiss] closes it at once.
-  // A setter only by the lint's rule: it says a layer opened.
-  // ignore: avoid_setters_without_getters
-  static set open(VoidCallback dismiss) => _dismiss = dismiss;
+  /// A layer opened: [dismiss] closes it at once, [close] with its motion.
+  static void opened({
+    required VoidCallback dismiss,
+    required VoidCallback close,
+  }) {
+    _dismiss = dismiss;
+    _close = close;
+  }
 
   /// The layer [dismiss] closes is gone.
   static void closed(VoidCallback dismiss) {
-    if (_dismiss == dismiss) _dismiss = null;
+    if (_dismiss != dismiss) return;
+    _dismiss = null;
+    _close = null;
   }
 
-  /// Closes the open layer, if any, before another opens.
+  /// Closes the open layer at once, if any, before another opens.
   static void dismissOpen() {
     final dismiss = _dismiss;
     _dismiss = null;
+    _close = null;
     dismiss?.call();
   }
+
+  /// Closes the open layer with its motion: its opener tapped again.
+  static void closeOpen() => _close?.call();
 }
 
 /// A panel that hangs from the top band over the stage (SEG-232, `Tempo:
@@ -107,7 +118,7 @@ class _StagePanelLayerState extends State<StagePanelLayer>
   @override
   void initState() {
     super.initState();
-    StageLayers.open = _dismiss;
+    StageLayers.opened(dismiss: _dismiss, close: () => unawaited(_close()));
     _motion.forward();
     // After the first frame: a scope that is not in the focus tree yet
     // cannot take the focus.
@@ -1000,15 +1011,15 @@ class StageMorph extends StatelessWidget {
       transitionBuilder: (child, animation) =>
           FadeTransition(opacity: animation, child: child),
       // Only the new contents size the control, so its width eases
-      // straight to theirs; the old ones fade where they were.
+      // straight to theirs; the old ones fade where they were, at their own
+      // height (pinned to a control going to nothing, 0 high, they would
+      // vanish at once).
       layoutBuilder: (current, previous) => Stack(
         alignment: alignment,
         clipBehavior: Clip.none,
         children: [
           for (final old in previous)
             Positioned(
-              top: 0,
-              bottom: 0,
               left: alignment.x < 0 ? 0 : null,
               right: alignment.x < 0 ? null : 0,
               child: old,

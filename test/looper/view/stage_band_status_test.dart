@@ -228,6 +228,40 @@ void main() {
     });
   });
 
+  group('a pill going away (SEG-232)', () {
+    setUp(() => backingState(const BackingState()));
+
+    testWidgets('fades out at its own height, not at once', (tester) async {
+      await pump(tester);
+      recorderStates.add(
+        const PerformanceRecorderArmed(
+          elapsed: Duration(seconds: 5),
+          overrun: false,
+        ),
+      );
+      await tester.pump();
+      await tester.pump(StageMorph.duration);
+      final height = tester.getSize(find.byKey(const Key('stage_rec_timer')));
+      expect(height.height, greaterThan(40));
+
+      recorderStates.add(const PerformanceRecorderIdle());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      final timer = find.byKey(const Key('stage_rec_timer'));
+      expect(timer, findsOneWidget, reason: 'still fading');
+      expect(tester.getSize(timer), height);
+      final opacity = tester
+          .widgetList<FadeTransition>(
+            find.ancestor(of: timer, matching: find.byType(FadeTransition)),
+          )
+          .fold<double>(1, (value, fade) => value * fade.opacity.value);
+      expect(opacity, inExclusiveRange(0, 1));
+
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(timer, findsNothing);
+    });
+  });
+
   group('the backing pill (SEG-232)', () {
     const song = BackingItem(digest: 'a', name: 'Groove in A');
 

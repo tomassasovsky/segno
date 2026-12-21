@@ -308,8 +308,6 @@ void main() {
     when(() => performanceRecorder.state)
         .thenReturn(const PerformanceRecorderIdle());
     when(performanceRecorder.toggleArm).thenAnswer((_) async {});
-    when(() => performanceRecorder.renameCompletedCapture(any()))
-        .thenAnswer((_) async {});
   });
 
   /// Sets the live levels the meters read: the starting levels for a pump,
@@ -807,6 +805,27 @@ void main() {
       verifyNever(performanceRecorder.toggleArm);
       expect(key('stage_menu'), findsOneWidget);
     });
+
+    for (final ended in const [
+      PerformanceRecorderFinalizing(endedBySessionChange: true),
+      PerformanceRecorderRendering(percent: 30, endedBySessionChange: true),
+    ]) {
+      testWidgets('a take an Open or New session ended shows nothing on '
+          'Record performance, as on the band (${ended.runtimeType}, '
+          'SEG-232)', (tester) async {
+        whenListen(
+          performanceRecorder,
+          const Stream<PerformanceRecorderState>.empty(),
+          initialState: ended,
+        );
+        seed(const LooperState(tracks: [Track()]));
+        await pump(tester);
+        await openMenu(tester);
+        expect(find.text('Saving the take'), findsNothing);
+        expect(find.text('Record performance'), findsOneWidget);
+        expect(find.byKey(const Key('stage_rec_timer')), findsNothing);
+      });
+    }
 
     testWidgets('the sheet is 820 wide, with Record performance and Backing '
         'track as two equal cards under the tiles (SEG-232)', (tester) async {
@@ -2266,6 +2285,26 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       expect(key('stage_tempo_panel'), findsNothing);
       expect(key('stage_backing_panel'), findsOneWidget);
+    });
+
+    testWidgets('a second tap on the tempo closes it, with its motion, and '
+        'it opens and closes again after (SEG-232)', (tester) async {
+      seed(const LooperState(transport: manual, tracks: [Track()]));
+      await pump(tester);
+      await open(tester);
+
+      await tester.tap(key('stage_band_bpm'));
+      await tester.pump();
+      expect(key('stage_tempo_panel'), findsOneWidget, reason: 'closing');
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(key('stage_tempo_panel'), findsNothing);
+
+      await open(tester);
+      expect(key('stage_tempo_panel'), findsOneWidget);
+      await tester.tap(key('stage_tempo_done'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(key('stage_tempo_panel'), findsNothing);
     });
 
     testWidgets('Done closes it', (tester) async {
@@ -4781,6 +4820,96 @@ void main() {
         });
       }
     }
+
+    testWidgets('with every readout on the right up, a must-act message '
+        'still shows on the centre, over them, and the backing name gives '
+        'way first (SEG-232)', (tester) async {
+      backing = stageBacking(
+        const BackingCubitState(
+          backing: BackingState(
+            loaded: BackingItem(
+              digest: 'a',
+              name: 'A very long backing track name for the whole set',
+            ),
+            player: BackingPlayerState(
+              transport: BackingTransport.playing,
+              position: 42 * 48000,
+              frames: 190 * 48000,
+              sampleRate: 48000,
+            ),
+          ),
+        ),
+      );
+      whenListen(
+        performanceRecorder,
+        const Stream<PerformanceRecorderState>.empty(),
+        initialState: const PerformanceRecorderArmed(
+          elapsed: Duration(minutes: 3, seconds: 42),
+          overrun: false,
+        ),
+      );
+      seed(
+        const LooperState(
+          transport: TransportState(
+            tempoBpm: 120,
+            tempoSource: TempoSource.manual,
+            countingIn: true,
+            countInBeatsLeft: 3,
+          ),
+          tracks: [Track()],
+        ),
+      );
+      await pump(tester);
+      notices.raise(
+        Notice(
+          id: 'lost',
+          tone: NoticeTone.critical,
+          title: (_) => 'Audio device lost',
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(tester.takeException(), isNull);
+
+      for (final readout in const [
+        'stage_count_in',
+        'stage_rec_timer',
+        'stage_backing_pill',
+        'stage_band_tempo',
+        'stage_menu_button',
+      ]) {
+        expect(find.byKey(Key(readout)), findsOneWidget, reason: readout);
+      }
+      final group = tester.getRect(messageGroup());
+      expect(group.center.dx, closeTo(960, 0.5));
+      expect(group.width, greaterThan(60));
+      expect(find.text('Audio device lost'), findsOneWidget);
+      // The message is drawn over the readouts that reach past the centre.
+      final message = find.text('Audio device lost');
+      expect(
+        tester
+            .hitTestOnBinding(tester.getCenter(message))
+            .path
+            .any(
+              (entry) =>
+                  entry.target is RenderParagraph &&
+                  (entry.target as RenderParagraph).text.toPlainText() ==
+                      'Audio device lost',
+            ),
+        isTrue,
+      );
+      // The backing name gave way first: cut short to nothing much.
+      final name = tester.getSize(
+        find.text('A very long backing track name for the whole set'),
+      );
+      expect(name.width, lessThan(StageBackingPill.nameWidth / 2));
+      // The tempo, the mode and the buttons keep their places.
+      expect(
+        tester.getRect(find.byKey(const Key('stage_band_tempo'))).right,
+        closeTo(1337, 0.5),
+      );
+      await tester.pump(const Duration(seconds: 10));
+    });
 
     testWidgets('the band’s name, tempo and buttons stay put from REC '
         'through SAVING to the saved message (SEG-232)', (tester) async {
