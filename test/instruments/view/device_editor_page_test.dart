@@ -71,12 +71,16 @@ void main() {
     expect(find.byType(DeviceEditorPage), findsOneWidget);
   }
 
-  /// Drags [parameter]'s tile [dx] to the right, held until [up].
+  /// Drags [parameter]'s tile [dx] to the right, held until [up]. The tile
+  /// is scrolled into sight first: a tile half under the head takes no
+  /// touch at its middle.
   Future<TestGesture> drag(
     WidgetTester tester,
     String parameter, {
     double dx = 80,
   }) async {
+    await tester.ensureVisible(control(parameter));
+    await tester.pumpAndSettle();
     final gesture = await tester.startGesture(
       tester.getCenter(control(parameter)),
     );
