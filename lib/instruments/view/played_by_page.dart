@@ -60,16 +60,21 @@ class PlayedByPage extends StatelessWidget {
             leadingLabel: l10n.instrumentsBack,
             onLeading: () => Navigator.of(context).maybePop(),
           ),
+          // Many assigned controls run past the screen: the blocks scroll
+          // under the header.
           if (instrument != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 14, 24, 18),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 12,
-                children: [
-                  Expanded(child: _MidiInputBlock(instrument: instrument)),
-                  Expanded(child: _ControlsBlock(instrument: instrument)),
-                ],
+            Expanded(
+              child: SingleChildScrollView(
+                key: const Key('instruments_played_by_scroll'),
+                padding: const EdgeInsets.fromLTRB(24, 14, 24, 18),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 12,
+                  children: [
+                    Expanded(child: _MidiInputBlock(instrument: instrument)),
+                    Expanded(child: _ControlsBlock(instrument: instrument)),
+                  ],
+                ),
               ),
             ),
         ],

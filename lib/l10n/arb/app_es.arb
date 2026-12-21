@@ -3156,7 +3156,6 @@
     "instrumentsNoticeCapturing": "Una pista está grabando desde este instrumento",
     "instrumentsNoticeKeepsLabel": "Quitado. Los loops grabados conservan su nombre.",
     "instrumentsNoticeNotCleared": "Quitado, pero no se pudo limpiar todo su ruteo. Al agregar un instrumento se vuelve a intentar.",
-    "instrumentsNoticeAuditionFailed": "No se pudo reproducir este sonido. Vuelve a probar Escuchar.",
     "instrumentsKeyClaimed": "La tecla {key} toca {instrument}, así que no es un atajo de Pistas mientras sus teclas de la computadora estén activas.",
     "instrumentsMidiInputTitle": "Entrada MIDI",
     "instrumentsPortDisconnected": "{name} · Desconectado",
@@ -3344,5 +3343,6 @@
     "instrumentsInUse": "En uso",
     "instrumentsListening": "Escuchando",
     "instrumentsPlayToHear": "Toca las teclas para escucharlo. Nada cambia hasta que lo uses.",
-    "instrumentsEffectsNone": "Ninguno"
+    "instrumentsEffectsNone": "Ninguno",
+    "instrumentsNoticeAuditionFailed": "No se pudo reproducir este sonido. Tócalo de nuevo para volver a intentarlo."
 }

@@ -10273,10 +10273,6 @@
     "@instrumentsNoticeNotCleared": {
         "description": "Removed, but some of its routing stayed."
     },
-    "instrumentsNoticeAuditionFailed": "Could not play this sound. Try Listen again.",
-    "@instrumentsNoticeAuditionFailed": {
-        "description": "Listen in Add instrument could not open the sound's live monitor."
-    },
     "instrumentsKeyClaimed": "The {key} key plays {instrument}, so it is not a Tracks shortcut while its computer keys are on.",
     "@instrumentsKeyClaimed": {
         "description": "Tracks' message the first time a key an instrument plays is pressed there.",
@@ -11261,5 +11257,9 @@
     "instrumentsEffectsNone": "None",
     "@instrumentsEffectsNone": {
         "description": "The Effects row's value on the Instruments page when the instrument's live chain is empty."
+    },
+    "instrumentsNoticeAuditionFailed": "Could not play this sound. Tap it again to try again.",
+    "@instrumentsNoticeAuditionFailed": {
+        "description": "Choose a sound: the picked sound could not be heard on the touch keys."
     }
 }

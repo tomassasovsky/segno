@@ -277,6 +277,8 @@ class _Families extends StatelessWidget {
                 height: 70,
                 selected:
                     dialog.ableton == null && group.family == dialog.family,
+                // The encoder starts on the open family.
+                autofocus: group.family == dialog.family,
                 onTap: () => cubit.pickFamily(group.family),
               ),
             ),
@@ -465,11 +467,14 @@ class _ImportedLevel extends StatelessWidget {
     return ListView(
       padding: EdgeInsets.zero,
       children: [
+        // Each level's first row takes the focus when the level replaces
+        // the one the encoder was on.
         if (device == null)
-          for (final d in library.devices)
+          for (final (i, d) in library.devices.indexed)
             _Spaced(
               child: BoardRow(
                 key: Key('ableton_device_${d.device}'),
+                autofocus: i == 0,
                 name: abletonDeviceName(d.device),
                 sub: d.playable
                     ? l10n.instrumentsAbletonPresetCount(
@@ -485,6 +490,7 @@ class _ImportedLevel extends StatelessWidget {
           _Spaced(
             child: BoardLinkRow(
               key: const Key('ableton_crumb_0'),
+              autofocus: true,
               label: l10n.instrumentsAllDevices,
               onTap: cubit.browseAbleton,
             ),

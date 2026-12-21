@@ -762,6 +762,7 @@ class BoardLinkRow extends StatelessWidget {
     this.value,
     this.sub,
     this.last = false,
+    this.autofocus = false,
     super.key,
   });
 
@@ -780,10 +781,14 @@ class BoardLinkRow extends StatelessWidget {
   /// Whether it is the block's last row (no rule under it).
   final bool last;
 
+  /// Whether it takes focus when it appears (the encoder lands on it).
+  final bool autofocus;
+
   @override
   Widget build(BuildContext context) => BoardTappable(
     semanticLabel: [label, ?value].join(', '),
     radius: 4,
+    autofocus: autofocus,
     onTap: onTap,
     builder: (context, pressed) => AnimatedContainer(
       duration: boardPressEase(pressed),
@@ -1014,6 +1019,7 @@ class BoardRow extends StatelessWidget {
     this.selected = false,
     this.off = false,
     this.height = 88,
+    this.autofocus = false,
     super.key,
   });
 
@@ -1035,6 +1041,9 @@ class BoardRow extends StatelessWidget {
   /// The row's least height.
   final double height;
 
+  /// Whether it takes focus when it appears (the encoder lands on it).
+  final bool autofocus;
+
   /// Picks it.
   final VoidCallback? onTap;
 
@@ -1045,6 +1054,7 @@ class BoardRow extends StatelessWidget {
       semanticLabel: [name, ?sub].join(', '),
       selected: selected,
       radius: 14,
+      autofocus: autofocus,
       onTap: onTap,
       builder: (context, pressed) => AnimatedContainer(
         duration: boardPressEase(pressed),
