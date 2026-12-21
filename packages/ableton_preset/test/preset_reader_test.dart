@@ -52,6 +52,35 @@ void main() {
       expect(preset.folderPath, ['Instruments', 'Drift', 'Bass']);
     });
 
+    test("reads a sample player's zones apart, each in its own map", () {
+      final preset = _decode(
+        samplerPreset('MultiSampler', [
+          samplePart('Samples/A.wav'),
+          samplePart('Samples/B.aif', root: 48),
+        ]),
+      );
+      expect(preset.sampleParts, hasLength(2));
+      expect(preset.sampleParts.first, {
+        'Name': const StoredValue('Zone'),
+        'KeyRange/Min': const StoredValue('0'),
+        'KeyRange/Max': const StoredValue('127'),
+        'RootKey': const StoredValue('60'),
+        'SampleRef/FileRef/RelativePathType': const StoredValue('5'),
+        'SampleRef/FileRef/RelativePath': const StoredValue('Samples/A.wav'),
+      });
+      expect(preset.sampleParts.last['RootKey'], const StoredValue('48'));
+      expect(preset.values, {
+        'On': const StoredValue('true'),
+        'Player/MultiSampleMap/LayerCrossfade': const StoredValue('0'),
+        'Player/Reverse': const StoredValue('false'),
+      });
+      expect(preset.unread, isEmpty);
+      expect(
+        _decode(devicePreset('Drift', [manual('On', true)])).sampleParts,
+        isEmpty,
+      );
+    });
+
     test('reads a Manual value and not its MIDI mapping range', () {
       final preset = _decode(
         devicePreset('Drift', [

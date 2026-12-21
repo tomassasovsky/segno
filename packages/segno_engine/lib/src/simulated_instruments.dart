@@ -12,8 +12,9 @@ import 'package:segno_engine/src/synth_catalogue.dart';
 /// refusals, patch changes ending a slot's voices, one sounding note per
 /// origin (a note-on for an origin still held on the slot replaces it, a
 /// sustained voice rings on) and chords through [instrumentChordOn], release
-/// by origin across every slot, sustain contributors (drums ignore them),
-/// the GM notes a kit plays, the voice limit with stealing, and the synth
+/// by origin across every slot, sustain contributors (drums and the drum
+/// sampler ignore them), the GM notes a kit plays, the voice limit with
+/// stealing, and the synth
 /// epoch. A parity test runs one script through this model and the engine.
 /// It renders nothing, so a released voice stops counting at once instead
 /// of after its release time, and it routes no MIDI: attached captures are
@@ -252,6 +253,56 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     return EngineResult.ok;
   }
 
+  /// The zones each slot's sample player was last handed.
+  final List<List<InstrumentSampleZone>> _sampleZones = List.generate(
+    kMaxInstruments,
+    (_) => const [],
+  );
+
+  /// The zones [slot]'s sample player was last handed.
+  List<InstrumentSampleZone> simulatedSampleZones(int slot) =>
+      _sampleZones[slot];
+
+  @override
+  EngineResult setInstrumentSamples({
+    required int slot,
+    required List<InstrumentSampleZone> zones,
+  }) {
+    instrumentCalls.add('setInstrumentSamples');
+    if (!_validSlot(slot) ||
+        zones.length > kSamplerZonesMax ||
+        zones.any((z) => !z.isValid)) {
+      return EngineResult.invalid;
+    }
+    _sampleZones[slot] = List.unmodifiable(zones);
+    return EngineResult.ok;
+  }
+
+  /// The pad samples each slot's drum sampler was last handed.
+  final List<List<ImpulseSample>> _impulseSamples = List.generate(
+    kMaxInstruments,
+    (_) => const [],
+  );
+
+  /// The pad samples [slot]'s drum sampler was last handed.
+  List<ImpulseSample> simulatedImpulseSamples(int slot) =>
+      _impulseSamples[slot];
+
+  @override
+  EngineResult setImpulseSamples({
+    required int slot,
+    required List<ImpulseSample> samples,
+  }) {
+    instrumentCalls.add('setImpulseSamples');
+    if (!_validSlot(slot) ||
+        samples.length > kImpulsePads ||
+        samples.any((s) => !s.isValid)) {
+      return EngineResult.invalid;
+    }
+    _impulseSamples[slot] = List.unmodifiable(samples);
+    return EngineResult.ok;
+  }
+
   @override
   EngineResult setInstrumentDeviceParams({
     required int slot,
@@ -405,7 +456,9 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     }
     if (!_plays(slot)) return EngineResult.noInstrument;
     final family = simulatedCatalogue.byIndex(_patch[slot])?.family;
-    if (family == SynthFamily.drums || held.contains(origin)) {
+    if (family == SynthFamily.drums ||
+        _device[slot] == InstrumentDevice.impulse ||
+        held.contains(origin)) {
       return EngineResult.ok;
     }
     if (held.length >= 16) {

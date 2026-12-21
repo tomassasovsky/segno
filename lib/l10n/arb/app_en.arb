@@ -112,6 +112,18 @@
     "sessionMenuTooltip": "Session",
     "a11ySessionMenu": "Session menu",
     "sessionSaved": "Session saved",
+    "sessionSavedWithoutAudio": "Session saved without its audio",
+    "@sessionSavedWithoutAudio": {
+        "description": "Stage notice after a Save wrote a rig with no recorded audio over a session that held some, as after a Clear all: the session keeps its settings and its takes are gone from the saved session."
+    },
+    "sessionSavedWithoutAudioUndo": "Undo",
+    "@sessionSavedWithoutAudioUndo": {
+        "description": "Action on the saved-without-audio notice: puts back the takes the Clear all cleared and saves the session again with them."
+    },
+    "sessionAudioNotRestored": "The audio did not come back. The session was not saved again.",
+    "@sessionAudioNotRestored": {
+        "description": "Stage warning when Undo on the saved-without-audio notice could not put the cleared takes back, so the session was not saved again."
+    },
     "sessionOpened": "{name} opened",
     "@sessionOpened": {
         "description": "Stage notice when a session has opened, from the Library or the Sessions face: it names the session, since by foot the name is the confirmation that the right one opened.",
@@ -1564,10 +1576,6 @@
     "countInBarsLabel1": "1 bar",
     "countInBarsLabel2": "2 bars",
     "countInBarsLabel4": "4 bars",
-    "a11yStageRecordIdle": "Not recording",
-    "@a11yStageRecordIdle": {
-        "description": "Announced for the console status bar's performance-record light while no capture is running."
-    },
     "countingInLabel": "Count-in {beats}",
     "@countingInLabel": {
         "description": "Shown in the transport while a count-in is running, with the beat countdown.",
@@ -2489,13 +2497,30 @@
     "@audioApplyTitle": {
         "description": "Title of the confirm shown when an audio setting changes while music plays (pen 28/04)."
     },
-    "audioApplyBody": "Loops and backing audio will stop. Your recordings stay intact.",
+    "audioApplyBody": "Loops and backing audio stop for a moment. Your recordings stay as they are.",
     "@audioApplyBody": {
         "description": "Body of the Apply audio settings confirm (pen 28/04)."
     },
     "audioApplyConfirm": "Stop audio and apply",
     "@audioApplyConfirm": {
         "description": "Confirm button of the Apply audio settings dialog (pen 28/04)."
+    },
+    "audioApplyInterfaceRow": "Audio interface",
+    "@audioApplyInterfaceRow": {
+        "description": "Apply audio settings: the row for a change of audio interface."
+    },
+    "audioApplyLoopRow": "Longest loop",
+    "@audioApplyLoopRow": {
+        "description": "Apply audio settings: the row for a change of the longest loop."
+    },
+    "audioApplySamples": "{frames} samples",
+    "@audioApplySamples": {
+        "description": "Apply audio settings: the new buffer size.",
+        "placeholders": {
+            "frames": {
+                "type": "int"
+            }
+        }
     },
     "audioEffectsOverBudgetRate": "Your effects need more processing than {rate} leaves. Remove some effects first.",
     "@audioEffectsOverBudgetRate": {
@@ -2536,11 +2561,11 @@
     "@audioMeasureUnavailable": {
         "description": "Why Measure is disabled: the interface is not there."
     },
-    "audioCableTitle": "Measure latency",
+    "audioCableTitle": "Measure the delay",
     "@audioCableTitle": {
         "description": "Title of the cable test dialog (pen 28/03)."
     },
-    "audioCableBody": "Automatic measurement unavailable. Connect a spare output to an input with an audio cable.",
+    "audioCableBody": "The interface could not measure itself. Connect a spare output to an input with a cable.",
     "@audioCableBody": {
         "description": "What the cable test needs (pen 28/03)."
     },
@@ -2552,13 +2577,41 @@
     "@audioCableInput": {
         "description": "Label of the input the cable test listens on."
     },
-    "audioCableNote": "The test sends a pulse through the selected output.",
-    "@audioCableNote": {
-        "description": "The cable test's note while nothing plays."
+    "audioCableOut": "Out {jack}",
+    "@audioCableOut": {
+        "description": "The cable test: an output jack by its number.",
+        "placeholders": {
+            "jack": {
+                "type": "int"
+            }
+        }
     },
-    "audioCableNoteStops": "The test stops playback and sends a pulse through the selected output.",
+    "audioCableIn": "In {jack}",
+    "@audioCableIn": {
+        "description": "The cable test: an input jack by its number.",
+        "placeholders": {
+            "jack": {
+                "type": "int"
+            }
+        }
+    },
+    "audioCableNote": "The test sends a short click through {output}.",
+    "@audioCableNote": {
+        "description": "The cable test's note while nothing plays: the output the click goes through.",
+        "placeholders": {
+            "output": {
+                "type": "String"
+            }
+        }
+    },
+    "audioCableNoteStops": "The test stops playback and sends a short click through {output}.",
     "@audioCableNoteStops": {
-        "description": "The cable test's note while the tracks or the backing track play (pen 28/03)."
+        "description": "The cable test's note while the tracks or the backing track play: the output the click goes through.",
+        "placeholders": {
+            "output": {
+                "type": "String"
+            }
+        }
     },
     "audioCableStart": "Start test",
     "@audioCableStart": {
@@ -3123,6 +3176,22 @@
             }
         }
     },
+    "powerSavingThenOff": "Then it switches off.",
+    "@powerSavingThenOff": {
+        "description": "Under the save's steps before a shutdown."
+    },
+    "powerSavingThenRestart": "Then it restarts.",
+    "@powerSavingThenRestart": {
+        "description": "Under the save's steps before a restart."
+    },
+    "startupInterface": "Audio interface",
+    "@startupInterface": {
+        "description": "Startup screen: the audio step, when the interface has no name."
+    },
+    "startupPedals": "Pedals",
+    "@startupPedals": {
+        "description": "Startup screen: the step that waits for the pedal board."
+    },
     "powerStepStopPlayback": "Stopping playback",
     "@powerStepStopPlayback": {
         "description": "Saving step while it runs or is still ahead: the transport stops."
@@ -3159,9 +3228,13 @@
     "@powerSaveFailedTitle": {
         "description": "Title when the save before a restart or shutdown failed. The console does not halt."
     },
-    "powerSaveFailedBody": "Your session could not be saved, so nothing was switched off. Your loops are still here.",
+    "powerSaveFailedBody": "The session could not be saved, so nothing was switched off.",
     "@powerSaveFailedBody": {
         "description": "Body when the save before a restart or shutdown failed. Stay on and Retry are offered."
+    },
+    "powerSaveFailedNote": "Your loops are still here.",
+    "@powerSaveFailedNote": {
+        "description": "Second line of Segno is staying on, under the body."
     },
     "powerStayOn": "Stay on",
     "@powerStayOn": {
@@ -3262,7 +3335,7 @@
     "@libraryNewLoopStaysUnnamed": {
         "description": "The New session sheet when the current session has no name yet: it is saved under the next automatic name if it changed."
     },
-    "libraryNewLoopKeeps": "Keep your effects, tempo and pedal setup.",
+    "libraryNewLoopKeeps": "Keep your effects, tempo and pedal setup",
     "@libraryNewLoopKeeps": {
         "description": "The New session sheet: what a new session keeps from the current one."
     },
@@ -3278,23 +3351,27 @@
     "@libraryNewLoopEmptyTracks": {
         "description": "The New session sheet: start with empty tracks, the plain New session."
     },
-    "libraryNewLoopEdsSetup": "Ed's setup",
+    "libraryNewLoopEdsSetup": "Ed’s setup",
     "@libraryNewLoopEdsSetup": {
         "description": "The New session sheet: start with Ed's setup, four named tracks each with an Ed's Rack sound. A product name, kept as is."
     },
-    "libraryNewLoopEdsSummary": "Tracks 1 to 4 become Guitar, Boom, RC20 and Vox, each with an Ed's Rack sound. Your other effects, tempo and pedal setup stay.",
+    "libraryNewLoopEmptySummary": "Four empty tracks with the names you use now.",
+    "@libraryNewLoopEmptySummary": {
+        "description": "The New session sheet's Empty tracks card (redesign LibNewSong board)."
+    },
+    "libraryNewLoopEdsSummary": "Tracks 1 to 4 become Guitar, Boom, RC20 and Vox, each with an Ed’s Rack sound.",
     "@libraryNewLoopEdsSummary": {
         "description": "The New session sheet with Ed's setup chosen: what it does. Guitar, Boom, RC20 and Vox are the track names it writes, which stay in English."
     },
-    "libraryNewLoopEdsLoading": "Loading the Ed's Rack sounds.",
+    "libraryNewLoopEdsLoading": "Loading the Ed’s Rack sounds.",
     "@libraryNewLoopEdsLoading": {
         "description": "The New session sheet with Ed's setup chosen, while its sounds are read; Start new session waits."
     },
-    "libraryNewLoopEdsMissing": "The Ed's Rack sounds could not be read, so Ed's setup cannot start.",
+    "libraryNewLoopEdsMissing": "The Ed’s Rack sounds could not be read, so Ed’s setup cannot start.",
     "@libraryNewLoopEdsMissing": {
         "description": "The New session sheet with Ed's setup chosen when one of its sounds is missing from this build."
     },
-    "libraryNewLoopEdsOverBudget": "Ed's setup would go over the effects budget. Remove some effects first.",
+    "libraryNewLoopEdsOverBudget": "Ed’s setup would go over the effects budget. Remove some effects first, or start without them.",
     "@libraryNewLoopEdsOverBudget": {
         "description": "The New session sheet with Ed's setup chosen when its four racks do not fit the effects budget."
     },
@@ -3399,10 +3476,6 @@
     "@libraryDeleteFolderBody": {
         "description": "Under the delete-folder question."
     },
-    "libraryManage": "Manage",
-    "@libraryManage": {
-        "description": "Preview action that opens the options for the selected session."
-    },
     "libraryNewFolder": "New folder",
     "@libraryNewFolder": {
         "description": "Library action that creates a folder."
@@ -3411,15 +3484,6 @@
     "@libraryMoveToFolder": {
         "description": "Manage option that moves the session to a folder."
     },
-    "libraryRowOptions": "Options for {name}",
-    "@libraryRowOptions": {
-        "description": "Library (#1921): the accessible name of the three-dot button on a session's row, which opens that session's options.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
     "libraryHideFromPedal": "Hide from pedal",
     "@libraryHideFromPedal": {
         "description": "Library row options (#1921): keeps the session off the list the Sessions pedal function pages through. It stays in the Library."
@@ -3427,10 +3491,6 @@
     "libraryShowOnPedal": "Show on pedal",
     "@libraryShowOnPedal": {
         "description": "Library row options (#1921): puts a hidden session back on the list the Sessions pedal function pages through."
-    },
-    "libraryHiddenFromPedal": "Hidden from pedal",
-    "@libraryHiddenFromPedal": {
-        "description": "Library (#1921): on the row of a session the player keeps off the Sessions pedal function's list, after its date and track count."
     },
     "libraryMoveTitle": "Move to folder",
     "@libraryMoveTitle": {
@@ -3491,9 +3551,166 @@
     "@libraryUsbMountFailed": {
         "description": "Why a plugged-in drive cannot be read: its mount failed."
     },
-    "libraryTitle": "Library",
-    "@libraryTitle": {
-        "description": "Title of the full-screen Library page."
+    "libraryNewSessionButton": "+ New session",
+    "@libraryNewSessionButton": {
+        "description": "The Sessions header's button that starts a new session (redesign Library board)."
+    },
+    "libraryColumnName": "Name",
+    "@libraryColumnName": {
+        "description": "The Sessions list's first column heading."
+    },
+    "libraryColumnTempo": "Tempo",
+    "@libraryColumnTempo": {
+        "description": "The Sessions list's tempo column heading."
+    },
+    "libraryColumnTracks": "Tracks",
+    "@libraryColumnTracks": {
+        "description": "The Sessions list's track count column heading."
+    },
+    "libraryColumnSaved": "Saved",
+    "@libraryColumnSaved": {
+        "description": "The Sessions list's last-save column heading."
+    },
+    "libraryLoaded": "LOADED",
+    "@libraryLoaded": {
+        "description": "The chip on the Sessions row of the session open on the stage."
+    },
+    "libraryNoTempo": "—",
+    "@libraryNoTempo": {
+        "description": "A Sessions row's tempo when the session has none."
+    },
+    "librarySavedMinutesAgo": "{count} min ago",
+    "@librarySavedMinutesAgo": {
+        "description": "A Sessions row's last save within the hour.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "librarySavedTodayAt": "Today, {time}",
+    "@librarySavedTodayAt": {
+        "description": "A Sessions row's last save earlier today, with its time (21:40).",
+        "placeholders": {
+            "time": {
+                "type": "String"
+            }
+        }
+    },
+    "librarySavedYesterday": "Yesterday",
+    "@librarySavedYesterday": {
+        "description": "A Sessions row's last save yesterday."
+    },
+    "libraryModeFact": "{mode} mode",
+    "@libraryModeFact": {
+        "description": "The selected session's loop mode in its facts row; the mode name is drawn bold.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "librarySavedToday": "Saved today, {time}.",
+    "@librarySavedToday": {
+        "description": "The selected session's line under its tracks: saved earlier today.",
+        "placeholders": {
+            "time": {
+                "type": "String"
+            }
+        }
+    },
+    "librarySavedYesterdayAt": "Saved yesterday, {time}.",
+    "@librarySavedYesterdayAt": {
+        "description": "The selected session's line under its tracks: saved yesterday.",
+        "placeholders": {
+            "time": {
+                "type": "String"
+            }
+        }
+    },
+    "librarySavedOn": "Saved {date}, {time}.",
+    "@librarySavedOn": {
+        "description": "The selected session's line under its tracks: saved on an earlier day (14 Dec).",
+        "placeholders": {
+            "date": {
+                "type": "String"
+            },
+            "time": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryTrackEmpty": "empty",
+    "@libraryTrackEmpty": {
+        "description": "A track card in the selected session that holds no audio."
+    },
+    "libraryLoadSession": "Load session",
+    "@libraryLoadSession": {
+        "description": "Loads the selected session on the stage."
+    },
+    "libraryDeleteSession": "Delete…",
+    "@libraryDeleteSession": {
+        "description": "Deletes the selected session, after asking."
+    },
+    "libraryMore": "More…",
+    "@libraryMore": {
+        "description": "Opens the selected session's other actions: save, folders, the pedal, USB."
+    },
+    "libraryBackupsOpen": "Backups on USB…",
+    "@libraryBackupsOpen": {
+        "description": "Opens the Backups page from the selected session's other actions."
+    },
+    "libraryBackingUpSaved": "Saving, then backing up {name}…",
+    "@libraryBackingUpSaved": {
+        "description": "Backing up the open session: it is saved first, so the drive holds what plays (SEG-177).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "sessionDuplicateName": "{name} copy",
+    "@sessionDuplicateName": {
+        "description": "The name a duplicate starts with on the keyboard sheet.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryBackupsTitle": "Backups",
+    "@libraryBackupsTitle": {
+        "description": "The Backups page's title (redesign LibBackups board)."
+    },
+    "libraryBackupsOn": "On {drive} · {count, plural, =1{1 backup} other{{count} backups}}",
+    "@libraryBackupsOn": {
+        "description": "The Backups page's heading: the drive's label and how many backups it holds.",
+        "placeholders": {
+            "drive": {
+                "type": "String"
+            },
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "libraryBackupFx": "{count} FX",
+    "@libraryBackupFx": {
+        "description": "A backup's effect count, in its line on the Backups page (14 Dec · 5 tracks · 3 FX).",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "libraryBackedUpToday": "Backed up today, {time}",
+    "@libraryBackedUpToday": {
+        "description": "When a backup made today was made, with its time (23:04).",
+        "placeholders": {
+            "time": {
+                "type": "String"
+            }
+        }
     },
     "librarySessions": "Sessions",
     "@librarySessions": {
@@ -3502,10 +3719,6 @@
     "libraryInternal": "Internal",
     "@libraryInternal": {
         "description": "Library location: the appliance's own storage."
-    },
-    "libraryUsb": "USB",
-    "@libraryUsb": {
-        "description": "Library location: a removable USB drive."
     },
     "libraryNewLoop": "New session",
     "@libraryNewLoop": {
@@ -3527,18 +3740,6 @@
     "@libraryCurrentSession": {
         "description": "Meta line of the session open on the stage."
     },
-    "librarySessionMeta": "{date} · {tracks}",
-    "@librarySessionMeta": {
-        "description": "Meta line of a saved session row: its saved date and track count.",
-        "placeholders": {
-            "date": {
-                "type": "String"
-            },
-            "tracks": {
-                "type": "String"
-            }
-        }
-    },
     "libraryTrackCount": "{count, plural, =0{no tracks} =1{1 track} other{{count} tracks}}",
     "@libraryTrackCount": {
         "description": "Recorded tracks in a saved session.",
@@ -3557,56 +3758,13 @@
             }
         }
     },
-    "libraryTrackName": "Track {number}",
-    "@libraryTrackName": {
-        "description": "A track in the session preview, numbered from 1.",
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
     "librarySecondsUnit": "sec",
     "@librarySecondsUnit": {
         "description": "Unit after a track length in seconds, when the session has no tempo."
     },
-    "libraryTrackFx": "FX {count}",
-    "@libraryTrackFx": {
-        "description": "Chip with a preview track's effect count.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "libraryFooterFacts": "{fx} FX · {backing}",
-    "@libraryFooterFacts": {
-        "description": "Preview footer: effect count and backing tracks.",
-        "placeholders": {
-            "fx": {
-                "type": "int"
-            },
-            "backing": {
-                "type": "String"
-            }
-        }
-    },
-    "libraryBackingCount": "{count, plural, =1{1 backing track} other{{count} backing tracks}}",
-    "@libraryBackingCount": {
-        "description": "Backing tracks in a saved session.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
     "libraryReturnToTracks": "Return to tracks",
     "@libraryReturnToTracks": {
         "description": "Preview footer action when the current session is selected."
-    },
-    "libraryOpenSession": "Open session",
-    "@libraryOpenSession": {
-        "description": "Preview footer action that opens the selected saved session."
     },
     "libraryConnectUsb": "Connect a USB drive",
     "@libraryConnectUsb": {
@@ -3632,31 +3790,7 @@
     "@libraryPreviewUnreadable": {
         "description": "Preview card when the manifest does not decode."
     },
-    "libraryNoTracks": "No recorded tracks.",
-    "@libraryNoTracks": {
-        "description": "Preview card of a session without recorded audio."
-    },
     "stageSettings": "Settings",
-    "stageViewMenu": "Performance view",
-    "@stageViewMenu": {
-        "description": "Accessible name of the top-bar view icon and its menu."
-    },
-    "stageViewTrack": "Track",
-    "stageViewWave": "Wave",
-    "a11yStageBankButton": "Bank {bank}, tracks {first} to {last}",
-    "@a11yStageBankButton": {
-        "placeholders": {
-            "bank": {
-                "type": "String"
-            },
-            "first": {
-                "type": "int"
-            },
-            "last": {
-                "type": "int"
-            }
-        }
-    },
     "stageBarsUnit": "{count, plural, =1{bar} other{bars}}",
     "@stageBarsUnit": {
         "placeholders": {
@@ -3713,51 +3847,6 @@
     },
     "stageBpmUnit": "BPM",
     "stageDbUnit": "dBFS",
-    "stageOutputLevel": "OUT {db} dBFS",
-    "@stageOutputLevel": {
-        "placeholders": {
-            "db": {
-                "type": "String"
-            }
-        }
-    },
-    "stageOutputClip": "OUT CLIP",
-    "stageCpuLoad": "CPU {percent}%",
-    "@stageCpuLoad": {
-        "description": "Stage top bar: the console's CPU load as a share of the whole machine (all cores = 100).",
-        "placeholders": {
-            "percent": {
-                "type": "int"
-            }
-        }
-    },
-    "stageCpuLoadPending": "CPU —",
-    "a11yStageCpuLoad": "Processor load {percent} percent",
-    "@a11yStageCpuLoad": {
-        "placeholders": {
-            "percent": {
-                "type": "int"
-            }
-        }
-    },
-    "a11yStageCpuLoadPending": "Processor load not measured yet",
-    "a11yStageOutputLevel": "Output level {db} dBFS",
-    "@a11yStageOutputLevel": {
-        "placeholders": {
-            "db": {
-                "type": "String"
-            }
-        }
-    },
-    "a11yStageOutputClip": "Output clipping",
-    "a11yStageElapsed": "Elapsed since first recording, {time}",
-    "@a11yStageElapsed": {
-        "placeholders": {
-            "time": {
-                "type": "String"
-            }
-        }
-    },
     "a11yStageLoopMode": "Loop mode {mode}",
     "@a11yStageLoopMode": {
         "placeholders": {
@@ -3773,28 +3862,6 @@
                 "type": "String"
             },
             "signature": {
-                "type": "String"
-            }
-        }
-    },
-    "stageFooterCountInOff": "Count-in off",
-    "@stageFooterCountInOff": {
-        "description": "Stage footer, beside the tempo: no count-in is set."
-    },
-    "stageFooterCountInBars": "Count-in {bars, plural, =1{1 bar} other{{bars} bars}}",
-    "@stageFooterCountInBars": {
-        "description": "Stage footer, beside the tempo: the count-in length that is set.",
-        "placeholders": {
-            "bars": {
-                "type": "int"
-            }
-        }
-    },
-    "stageFooterClick": "Click: {mode}",
-    "@stageFooterClick": {
-        "description": "Stage footer, beside the tempo: when the click is heard. {mode} is one of the Hear click choices.",
-        "placeholders": {
-            "mode": {
                 "type": "String"
             }
         }
@@ -3846,24 +3913,6 @@
     "readoutStatePlaying": "Playing",
     "readoutStateStopped": "Stopped",
     "readoutStateMuted": "Muted",
-    "readoutFunctionBank": "{function} · Bank {bank}",
-    "@readoutFunctionBank": {
-        "placeholders": {
-            "function": {
-                "type": "String"
-            },
-            "bank": {
-                "type": "String"
-            }
-        }
-    },
-    "readoutFunctionTracks": "Tracks",
-    "readoutFunctionMute": "Mute",
-    "readoutFunctionFx": "FX",
-    "readoutFunctionCustom": "Custom",
-    "@readoutFunctionCustom": {
-        "description": "The 7-inch readout's function word while the custom controls are in force."
-    },
     "a11ySelectedTrackWaveform": "{name} waveform",
     "@a11ySelectedTrackWaveform": {
         "placeholders": {
@@ -4613,7 +4662,7 @@
     "@loopAudioPitchFollows": {
         "description": "Pitch choice."
     },
-    "loopAudioNoteOff": "Keeps its recorded speed, even when the song tempo changes.",
+    "loopAudioNoteOff": "Keeps its recorded speed, even when the session tempo changes.",
     "@loopAudioNoteOff": {
         "description": "Audio note."
     },
@@ -4621,7 +4670,7 @@
     "@loopAudioNotePitchUnchanged": {
         "description": "Audio note."
     },
-    "loopAudioNoteOn": "Recorded audio follows the song tempo.",
+    "loopAudioNoteOn": "Recorded audio follows the session tempo.",
     "@loopAudioNoteOn": {
         "description": "Note under Follow tempo when it is on."
     },
@@ -5980,10 +6029,6 @@
         },
         "description": "Why a track can take no more recording inputs."
     },
-    "stageViewMixer": "Mixer",
-    "@stageViewMixer": {
-        "description": "The third stage view: level, pan and mute per track."
-    },
     "mixerMute": "Mute",
     "@mixerMute": {
         "description": "Silences a track without changing its level."
@@ -5995,14 +6040,6 @@
     "mixerLevel": "Level",
     "@mixerLevel": {
         "description": "A track’s playback level."
-    },
-    "mixerReset": "Reset mixer",
-    "@mixerReset": {
-        "description": "Every level back to unity and every pan to centre."
-    },
-    "mixerResetConfirmBody": "Reset levels and pan for all eight tracks? Mute, Solo, effects and audio stay as they are.",
-    "@mixerResetConfirmBody": {
-        "description": "Confirmation before the atomic eight-track mixer reset."
     },
     "a11yMixerMute": "Mute track {number}",
     "@a11yMixerMute": {
@@ -7810,18 +7847,6 @@
             }
         }
     },
-    "readoutFunctionPage": "{function} · Page {page}",
-    "@readoutFunctionPage": {
-        "description": "The 7-inch readout's footer in a function that pages its own list (Sessions): the function and the page in view, in place of the bank.",
-        "placeholders": {
-            "function": {
-                "type": "String"
-            },
-            "page": {
-                "type": "int"
-            }
-        }
-    },
     "footSessionsOpen": "Open",
     "@footSessionsOpen": {
         "description": "Sessions face: the caption of a track switch with a session above it. The Open is the switch's Hold; a tap previews (#1921)."
@@ -8566,10 +8591,6 @@
     "@libraryAudio": {
         "description": "The Library's Audio crumb tab."
     },
-    "libraryAudioTitle": "Audio library",
-    "@libraryAudioTitle": {
-        "description": "Title of Library > Audio (pen 18/01)."
-    },
     "libraryUsbDrive": "USB drive",
     "@libraryUsbDrive": {
         "description": "Library > Audio's USB location (pen 18/01)."
@@ -8847,26 +8868,6 @@
     "@libraryBackupRetry": {
         "description": "Repeats an interrupted backup with the same choices (pen 34)."
     },
-    "libraryBackupSession": "Session",
-    "@libraryBackupSession": {
-        "description": "The USB backup list's name column (pen 34)."
-    },
-    "libraryBackupSaved": "Saved",
-    "@libraryBackupSaved": {
-        "description": "The USB backup list's date column (pen 34)."
-    },
-    "libraryBackupMeta": "{tracks} · {fx} FX",
-    "@libraryBackupMeta": {
-        "description": "A backup row's facts.",
-        "placeholders": {
-            "tracks": {
-                "type": "String"
-            },
-            "fx": {
-                "type": "int"
-            }
-        }
-    },
     "libraryBackupsEmpty": "No sessions are backed up on this drive.",
     "@libraryBackupsEmpty": {
         "description": "The USB list with no backups."
@@ -8875,7 +8876,7 @@
     "@libraryRestore": {
         "description": "Adds the selected backup as a new session (pen 34)."
     },
-    "libraryRestoreAdds": "Adds a new session to Library.",
+    "libraryRestoreAdds": "Restoring adds a new session to your Library. Nothing there is replaced.",
     "@libraryRestoreAdds": {
         "description": "Beside Restore to Library (pen 34)."
     },
@@ -9390,7 +9391,7 @@
             }
         }
     },
-    "touchCalibrationInstruction": "Tap the center of each target",
+    "touchCalibrationInstruction": "Tap the centre of each target",
     "@touchCalibrationInstruction": {
         "description": "Instruction while capturing calibration targets on the main display."
     },
@@ -9430,6 +9431,19 @@
     "@touchCalibrationTestDone": {
         "description": "Shown once every test target was hit."
     },
+    "touchCalibrationDrawInstruction": "Draw anywhere: the dots follow your finger",
+    "@touchCalibrationDrawInstruction": {
+        "description": "While a new main-display touch calibration is tried: dots appear where the finger draws."
+    },
+    "touchCalibrationKeepsOldIn": "Keeps the old one if you leave now, or in {seconds} s.",
+    "@touchCalibrationKeepsOldIn": {
+        "description": "Under the calibration test: the old calibration comes back on leaving, or when the countdown ends.",
+        "placeholders": {
+            "seconds": {
+                "type": "int"
+            }
+        }
+    },
     "touchCalibrationPrevious": "Previous calibration stays available.",
     "@touchCalibrationPrevious": {
         "description": "Footer note: the old calibration comes back unless the new one is kept."
@@ -9443,7 +9457,7 @@
             }
         }
     },
-    "touchCalibrationRestart": "Restart",
+    "touchCalibrationRestart": "Start again",
     "@touchCalibrationRestart": {
         "description": "Button that discards the new calibration and starts over."
     },
@@ -9716,71 +9730,6 @@
     "@loopTempoEntrySet": {
         "description": "The keypad's action key."
     },
-    "readoutPanelOpen": "Tempo, length and start",
-    "@readoutPanelOpen": {
-        "description": "Announced name of the readout's footer strip, which opens its Loop panel (#1654)."
-    },
-    "readoutPanelTempo": "Tempo",
-    "@readoutPanelTempo": {
-        "description": "Title of the tempo card on the readout's Loop panel."
-    },
-    "readoutPanelTap": "Tap",
-    "@readoutPanelTap": {
-        "description": "Tap tempo button on the readout's Loop panel."
-    },
-    "readoutPanelMore": "More",
-    "@readoutPanelMore": {
-        "description": "Opens every time signature on the readout's Loop panel."
-    },
-    "readoutPanelBack": "Back",
-    "@readoutPanelBack": {
-        "description": "Leaves the time signature list on the readout's Loop panel."
-    },
-    "readoutPanelLength": "Length",
-    "@readoutPanelLength": {
-        "description": "Title of the length row on the readout's Loop panel."
-    },
-    "readoutPanelNextTake": "next take",
-    "@readoutPanelNextTake": {
-        "description": "Says the length applies to the next take, after the Length title."
-    },
-    "readoutPanelStart": "Start",
-    "@readoutPanelStart": {
-        "description": "Title of the record timing choices on the readout's Loop panel."
-    },
-    "readoutPanelRecordTiming": "record timing",
-    "@readoutPanelRecordTiming": {
-        "description": "Names the setting after the Start title."
-    },
-    "readoutPanelShorter": "Shorter",
-    "@readoutPanelShorter": {
-        "description": "Announced name of the length minus button."
-    },
-    "readoutPanelLonger": "Longer",
-    "@readoutPanelLonger": {
-        "description": "Announced name of the length plus button."
-    },
-    "readoutTimingNow": "Now",
-    "@readoutTimingNow": {
-        "description": "Record timing Immediately, short, on the readout."
-    },
-    "readoutTimingLoopTop": "Loop top",
-    "@readoutTimingLoopTop": {
-        "description": "Record timing Loop start, short, on the readout."
-    },
-    "readoutButtonLoopTop": "Loop top",
-    "@readoutButtonLoopTop": {
-        "description": "Record timing Loop start on the readout panel's Start button, the narrowest place it is named (#1672)."
-    },
-    "readoutStripStart": "Start {timing}",
-    "@readoutStripStart": {
-        "description": "The record timing on the readout's footer strip.",
-        "placeholders": {
-            "timing": {
-                "type": "String"
-            }
-        }
-    },
     "readoutPanelRetimes": "Changing the tempo retimes the recorded loops.",
     "@readoutPanelRetimes": {
         "description": "Said on the readout's tempo card while a tempo change retimes the loops."
@@ -9800,39 +9749,6 @@
     "readoutPanelClock": "MIDI clock sets the tempo.",
     "@readoutPanelClock": {
         "description": "Why the tempo is locked: an external MIDI clock sets it."
-    },
-    "readoutPanelSignatureLocked": "Clear all tracks to change it",
-    "@readoutPanelSignatureLocked": {
-        "description": "Why the time signature is locked once loops exist."
-    },
-    "readoutPanelRecording": "Recording: tempo, length and start are locked until the take ends",
-    "@readoutPanelRecording": {
-        "description": "The band on the readout's Loop panel while a take records."
-    },
-    "readoutPanelTrackOwn": "Track {track} uses {value}",
-    "@readoutPanelTrackOwn": {
-        "description": "Says the selected track has its own length or record timing, which the panel does not change.",
-        "placeholders": {
-            "track": {
-                "type": "int"
-            },
-            "value": {
-                "type": "String"
-            }
-        }
-    },
-    "readoutPanelTypeHint": "Tap the figure to type it.",
-    "@readoutPanelTypeHint": {
-        "description": "Says the tempo figure on the readout's Loop panel opens the keypad."
-    },
-    "readoutKeypadSet": "Set {bpm}",
-    "@readoutKeypadSet": {
-        "description": "The readout keypad's Set key once the typed text is a tempo.",
-        "placeholders": {
-            "bpm": {
-                "type": "String"
-            }
-        }
     },
     "instrumentsTitle": "Instruments",
     "@instrumentsTitle": {
@@ -10537,37 +10453,49 @@
         }
     },
     "deviceEditorHarmonic": "Harmonic {number}",
-  "@deviceEditorHarmonic": {
-    "placeholders": {
-      "number": { "type": "int" }
-    }
-  },
-  "deviceEditorUndo": "Undo",
-  "deviceEditorWaveNotPlayed": "Oscillator {name} plays {wave}, so this wave is not heard.",
-  "@deviceEditorWaveNotPlayed": {
-    "placeholders": {
-      "name": { "type": "String" },
-      "wave": { "type": "String" }
-    }
-  },
-  "deviceEditorUseDrawnWave": "Use the drawn wave",
-  "deviceEditorModInUse": "In use · {count}",
-  "@deviceEditorModInUse": {
-    "placeholders": {
-      "count": { "type": "int" }
-    }
-  },
-  "deviceEditorModSource": "{source} · {count}",
-  "@deviceEditorModSource": {
-    "placeholders": {
-      "source": { "type": "String" },
-      "count": { "type": "int" }
-    }
-  },
-  "deviceEditorModTitle": "Choose a source",
-  "deviceEditorModBySource": "By source",
-  "deviceEditorModNone": "Nothing is modulated here yet. Use By source to add an amount.",
-  "deviceEditorStepDown": "Decrease",
+    "@deviceEditorHarmonic": {
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "deviceEditorUndo": "Undo",
+    "deviceEditorWaveNotPlayed": "Oscillator {name} plays {wave}, so this wave is not heard.",
+    "@deviceEditorWaveNotPlayed": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "wave": {
+                "type": "String"
+            }
+        }
+    },
+    "deviceEditorUseDrawnWave": "Use the drawn wave",
+    "deviceEditorModInUse": "In use · {count}",
+    "@deviceEditorModInUse": {
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "deviceEditorModSource": "{source} · {count}",
+    "@deviceEditorModSource": {
+        "placeholders": {
+            "source": {
+                "type": "String"
+            },
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "deviceEditorModTitle": "Choose a source",
+    "deviceEditorModBySource": "By source",
+    "deviceEditorModNone": "Nothing is modulated here yet. Use By source to add an amount.",
+    "deviceEditorStepDown": "Decrease",
     "@deviceEditorStepDown": {
         "description": "Screen reader name of a device editor stepper's minus button, after the control's name."
     },
@@ -10620,7 +10548,7 @@
     "@deviceEditorHint": {
         "description": "The device editor's hint at the right of the feedback line."
     },
-    "deviceEditorTab": "{tab, select, oscillators{Oscillators} mixer{Mixer} filter{Filter} envelopes{Envelopes} lfo{LFO} modMatrix{Mod matrix} voice{Voice} mallet{Mallet} fork{Fork} damperPickup{Damper and pickup} exciter{Exciter} exciters{Exciters} string{String} body{Body} resonator1{Resonator 1} resonator2{Resonator 2} filters{Filters} lfos{LFOs} drawnWave{Drawn wave} modulation{Modulation} other{Group}}",
+    "deviceEditorTab": "{tab, select, oscillators{Oscillators} mixer{Mixer} filter{Filter} envelopes{Envelopes} lfo{LFO} modMatrix{Mod matrix} voice{Voice} mallet{Mallet} fork{Fork} damperPickup{Damper and pickup} exciter{Exciter} exciters{Exciters} string{String} body{Body} resonator1{Resonator 1} resonator2{Resonator 2} filters{Filters} lfos{LFOs} drawnWave{Drawn wave} modulation{Modulation} sample{Sample} volume{Volume} pitch{Pitch} slots{Slots} global{Global} other{Group}}",
     "@deviceEditorTab": {
         "description": "A tab of the device editor, one per group of the device's controls.",
         "placeholders": {
@@ -10629,7 +10557,7 @@
             }
         }
     },
-    "deviceEditorRow": "{row, select, osc1{Oscillator 1} osc2{Oscillator 2} pitchMod{Pitch mod} noise{Noise} lowPass{Low-pass} highPass{High-pass} modulation{Modulation} env1{Envelope 1} env2{Envelope 2} cycling{Cycling envelope} cycleShape{Cycle shape} lfo{LFO} rate{Rate} slot1{Slot 1} slot2{Slot 2} slot3{Slot 3} voices{Voices} depth{Depth} pitchLevel{Pitch and level} engine{Engine} stiffness{Stiffness} force{Force} tine{Tine} tone{Tone bar} release{Release} damper{Damper} pickup{Pickup} pickupLevel{Pickup level} pitch{Pitch} filter{Filter} filter1{Filter 1} filter2{Filter 2} filterA{Filter A} filterB{Filter B} filterEnv1{Filter env 1} filterEnv2{Filter env 2} ampEnv1{Amp env 1} ampEnv2{Amp env 2} ampEnvA{Amp env A} ampEnvB{Amp env B} modEnvA{Mod env A} modEnvB{Mod env B} lfo1{LFO 1} lfo2{LFO 2} lfo1A{LFO 1 A} lfo2A{LFO 2 A} lfo1B{LFO 1 B} lfo2B{LFO 2 B} unison{Unison} glide{Glide} exciter{Exciter} contact{Contact} string{String} finger{Finger} envelope{Envelope} body{Body} cuts{Cuts} mallet{Mallet} noiseEnv{Noise env} resonator{Resonator} ring{Ring} oscA{Oscillator A} oscB{Oscillator B} oscC{Oscillator C} oscD{Oscillator D} envA{Envelope A} envB{Envelope B} envC{Envelope C} envD{Envelope D} pitchEnv{Pitch env} routing{Routing} engineA{Engine A} engineB{Engine B} pitchA{Pitch A} pitchB{Pitch B} output{Output} exciterKey{Exciter by key} exciterVelocity{Exciter by vel.} stringKey{String by key} fingerForce{Finger force} damperKey{Damper by key} damperContact{Damper contact} filterKey{Filter by key} envelopeVelocity{Envelope by vel.} lfoStart{LFO start} vibrato{Vibrato} vibratoStart{Vibrato start} ringKey{Ring by key} ringVelocity{Ring by vel.} bodyKey{Body by key} bodyVelocity{Body by vel.} listening{Listening} lfo1Notes{LFO 1 by note} lfo2Notes{LFO 2 by note} lfo1Targets{LFO 1 targets} lfo2Targets{LFO 2 targets} malletKey{Mallet by key} malletVelocity{Mallet by vel.} noiseKey{Noise by key} noiseVelocity{Noise by vel.} modWheel{Mod wheel} pressure{Pressure} osc1Shape{Osc 1 shape} osc1Pitch{Osc 1 pitch} filter1Amounts{Filter 1 amounts} filter1Drive{Filter 1 drive} amp1{Amp 1} amp1Pan{Amp 1 pan} filterEnv1Loop{Filter env 1 loop} ampEnv1Loop{Amp env 1 loop} osc2Shape{Osc 2 shape} osc2Pitch{Osc 2 pitch} filter2Amounts{Filter 2 amounts} filter2Drive{Filter 2 drive} amp2{Amp 2} amp2Pan{Amp 2 pan} filterEnv2Loop{Filter env 2 loop} ampEnv2Loop{Amp env 2 loop} exponential{Exponential} oscAPitch{Osc A pitch} oscANotes{Osc A notes} envAShape{Envelope A shape} envALoop{Envelope A loop} oscBPitch{Osc B pitch} oscBNotes{Osc B notes} envBShape{Envelope B shape} envBLoop{Envelope B loop} oscCPitch{Osc C pitch} oscCNotes{Osc C notes} envCShape{Envelope C shape} envCLoop{Envelope C loop} oscDPitch{Osc D pitch} oscDNotes{Osc D notes} envDShape{Envelope D shape} envDLoop{Envelope D loop} envTimes{Envelope times} filterCharacter{Filter character} filterNotes{Filter by note} envelopeShape{Envelope shape} envelopeLoop{Envelope loop} shaper{Shaper} lfoTargets{LFO targets} lfoEnv{LFO envelope} lfoEnvShape{LFO env shape} lfoEnvLoop{LFO env loop} pitchEnvTimes{Pitch env times} pitchEnvShape{Pitch env shape} pitchEnvLoop{Pitch env loop} panorama{Pan} velocity{Velocity} key{Key} pitchBend{Pitch bend} noteBend{Note bend} slide{Slide} random{Random} spread{Spread} bothEngines{Both engines} modOscillator{Oscillator} modFilter{Filter, output} modAmpEnv{Amp env} modModEnv{Mod env, LFO 2} ampEnvACurves{Amp env A curves} modEnvACurves{Mod env A curves} modEnvALevels{Mod env A levels} lfo1AStart{LFO 1 A start} lfo1FxA{LFO 1 FX A} ampEnvBCurves{Amp env B curves} modEnvBCurves{Mod env B curves} modEnvBLevels{Mod env B levels} lfo1BStart{LFO 1 B start} lfo1FxB{LFO 1 FX B} osc1Fx{Osc 1 effect} osc2Fx{Osc 2 effect} sub{Sub} filter1Circuit{Filter 1 circuit} filter2Circuit{Filter 2 circuit} ampEnv{Amp env} ampEnvCurves{Amp env curves} env3{Envelope 3} env2Levels{Envelope 2 levels} env3Levels{Envelope 3 levels} env2Curves{Envelope 2 curves} env3Curves{Envelope 3 curves} lfo1Start{LFO 1 start} lfo2Start{LFO 2 start} note{Note} mixer{Mix} global{Global} other{Controls}}",
+    "deviceEditorRow": "{row, select, osc1{Oscillator 1} osc2{Oscillator 2} pitchMod{Pitch mod} noise{Noise} lowPass{Low-pass} highPass{High-pass} modulation{Modulation} env1{Envelope 1} env2{Envelope 2} cycling{Cycling envelope} cycleShape{Cycle shape} lfo{LFO} rate{Rate} slot1{Slot 1} slot2{Slot 2} slot3{Slot 3} voices{Voices} depth{Depth} pitchLevel{Pitch and level} engine{Engine} stiffness{Stiffness} force{Force} tine{Tine} tone{Tone bar} release{Release} damper{Damper} pickup{Pickup} pickupLevel{Pickup level} pitch{Pitch} filter{Filter} filter1{Filter 1} filter2{Filter 2} filterA{Filter A} filterB{Filter B} filterEnv1{Filter env 1} filterEnv2{Filter env 2} ampEnv1{Amp env 1} ampEnv2{Amp env 2} ampEnvA{Amp env A} ampEnvB{Amp env B} modEnvA{Mod env A} modEnvB{Mod env B} lfo1{LFO 1} lfo2{LFO 2} lfo1A{LFO 1 A} lfo2A{LFO 2 A} lfo1B{LFO 1 B} lfo2B{LFO 2 B} unison{Unison} glide{Glide} exciter{Exciter} contact{Contact} string{String} finger{Finger} envelope{Envelope} body{Body} cuts{Cuts} mallet{Mallet} noiseEnv{Noise env} resonator{Resonator} ring{Ring} oscA{Oscillator A} oscB{Oscillator B} oscC{Oscillator C} oscD{Oscillator D} envA{Envelope A} envB{Envelope B} envC{Envelope C} envD{Envelope D} pitchEnv{Pitch env} routing{Routing} engineA{Engine A} engineB{Engine B} pitchA{Pitch A} pitchB{Pitch B} output{Output} exciterKey{Exciter by key} exciterVelocity{Exciter by vel.} stringKey{String by key} fingerForce{Finger force} damperKey{Damper by key} damperContact{Damper contact} filterKey{Filter by key} envelopeVelocity{Envelope by vel.} lfoStart{LFO start} vibrato{Vibrato} vibratoStart{Vibrato start} ringKey{Ring by key} ringVelocity{Ring by vel.} bodyKey{Body by key} bodyVelocity{Body by vel.} listening{Listening} lfo1Notes{LFO 1 by note} lfo2Notes{LFO 2 by note} lfo1Targets{LFO 1 targets} lfo2Targets{LFO 2 targets} malletKey{Mallet by key} malletVelocity{Mallet by vel.} noiseKey{Noise by key} noiseVelocity{Noise by vel.} modWheel{Mod wheel} pressure{Pressure} osc1Shape{Osc 1 shape} osc1Pitch{Osc 1 pitch} filter1Amounts{Filter 1 amounts} filter1Drive{Filter 1 drive} amp1{Amp 1} amp1Pan{Amp 1 pan} filterEnv1Loop{Filter env 1 loop} ampEnv1Loop{Amp env 1 loop} osc2Shape{Osc 2 shape} osc2Pitch{Osc 2 pitch} filter2Amounts{Filter 2 amounts} filter2Drive{Filter 2 drive} amp2{Amp 2} amp2Pan{Amp 2 pan} filterEnv2Loop{Filter env 2 loop} ampEnv2Loop{Amp env 2 loop} exponential{Exponential} oscAPitch{Osc A pitch} oscANotes{Osc A notes} envAShape{Envelope A shape} envALoop{Envelope A loop} oscBPitch{Osc B pitch} oscBNotes{Osc B notes} envBShape{Envelope B shape} envBLoop{Envelope B loop} oscCPitch{Osc C pitch} oscCNotes{Osc C notes} envCShape{Envelope C shape} envCLoop{Envelope C loop} oscDPitch{Osc D pitch} oscDNotes{Osc D notes} envDShape{Envelope D shape} envDLoop{Envelope D loop} envTimes{Envelope times} filterCharacter{Filter character} filterNotes{Filter by note} envelopeShape{Envelope shape} envelopeLoop{Envelope loop} shaper{Shaper} lfoTargets{LFO targets} lfoEnv{LFO envelope} lfoEnvShape{LFO env shape} lfoEnvLoop{LFO env loop} pitchEnvTimes{Pitch env times} pitchEnvShape{Pitch env shape} pitchEnvLoop{Pitch env loop} panorama{Pan} velocity{Velocity} key{Key} pitchBend{Pitch bend} noteBend{Note bend} slide{Slide} random{Random} spread{Spread} bothEngines{Both engines} modOscillator{Oscillator} modFilter{Filter, output} modAmpEnv{Amp env} modModEnv{Mod env, LFO 2} ampEnvACurves{Amp env A curves} modEnvACurves{Mod env A curves} modEnvALevels{Mod env A levels} lfo1AStart{LFO 1 A start} lfo1FxA{LFO 1 FX A} ampEnvBCurves{Amp env B curves} modEnvBCurves{Mod env B curves} modEnvBLevels{Mod env B levels} lfo1BStart{LFO 1 B start} lfo1FxB{LFO 1 FX B} osc1Fx{Osc 1 effect} osc2Fx{Osc 2 effect} sub{Sub} filter1Circuit{Filter 1 circuit} filter2Circuit{Filter 2 circuit} ampEnv{Amp env} ampEnvCurves{Amp env curves} env3{Envelope 3} env2Levels{Envelope 2 levels} env3Levels{Envelope 3 levels} env2Curves{Envelope 2 curves} env3Curves{Envelope 3 curves} lfo1Start{LFO 1 start} lfo2Start{LFO 2 start} note{Note} mixer{Mix} global{Global} playback{Playback} region{Region} loop{Loop} oneShot{One-Shot} ampEnvShape{Env shape} ampEnvLoop{Env loop} filterEnv{Filter envelope} filterEnvTimes{Filter env times} lfoStereo{LFO stereo} stretch{Stretch} saturator{Saturator} other{Controls} selector{Selector} lfo3{LFO 3} auxEnv{Aux env} releaseVelocity{Release velocity} cc4{CC 4} cc74{CC 74} subOsc{Oscillator} subOscTune{Osc tuning} oscEnv{Osc env} oscEnvShape{Osc env shape} oscEnvLoop{Osc env loop} auxEnvTimes{Aux env times} auxEnvShape{Aux env shape} auxEnvLoop{Aux env loop} lfo2Stereo{LFO 2 stereo} lfo3Start{LFO 3 start} lfo3Stereo{LFO 3 stereo}}",
     "@deviceEditorRow": {
         "description": "The name of a row of controls in the device editor.",
         "placeholders": {
@@ -10638,7 +10566,7 @@
             }
         }
     },
-    "deviceEditorControl": "{control, select, wave{Wave} shape{Shape} shapeMod{Shape mod} shapeModSource{Shape mod source} octave{Octave} detune{Detune} source1{Source 1} amount1{Amount 1} source2{Source 2} amount2{Amount 2} enabled{Enabled} level{Level} intoFilter{Into filter} type{Type} frequency{Frequency} resonance{Resonance} keyTracking{Key tracking} attack{Attack} decay{Decay} sustain{Sustain} release{Release} mode{Mode} rateMode{Rate mode} rate{Rate} ratio{Ratio} period{Time} syncedRate{Synced rate} midPoint{Mid point} hold{Hold} amount{Amount} retrigger{Retrigger} source{Source} target{Target} voiceMode{Voice mode} voiceCount{Voice count} glide{Glide} legato{Legato} monoDepth{Mono depth} stereoDepth{Stereo depth} unisonDepth{Unison depth} drift{Drift} transpose{Transpose} pitchBendRange{Pitch bend range} volume{Volume} velocityToVolume{Velocity to volume} resetPhase{Reset oscillator phase} highQuality{High quality} keyboard{Keyboard} velocity{Velocity} pitch{Pitch} color{Color} tone{Tone} pressRelease{Press / release} symmetry{Symmetry} distance{Distance} input{Input} output{Output} stretch{Stretch} semitones{Semitones} envToFrequency{Envelope to freq.} lfoToFrequency{LFO to freq.} strength{Force / mass} stiffness{Stiffness} speed{Speed} position{Position} damping{Damping} releaseRatio{Release ratio} inharmonicity{Inharmonicity} force{Force} fretStiffness{Fret stiffness} mass{Mass} size{Size} mix{Mix} lowCut{Low cut} highCut{High cut} releaseDamping{Release damping} material{Material} brightness{Brightness} radius{Radius} opening{Opening} pan{Pan} noise{Noise} resonators{Resonators} coarse{Coarse} fine{Fine} multiplier{Multiplier} algorithm{Algorithm} spread{Spread} macro1{Macro 1} macro2{Macro 2} unison{Unison} glideA{Glide A} glideB{Glide B} drive{Drive} limiter{Limiter} fixedPosition{Fixed position} positionByKey{Position by key} positionByVelocity{Position by vel.} gated{Gated} envToResonance{Envelope to res.} lfoToResonance{LFO to res.} delay{Delay} fadeIn{Fade-in} notePriority{Note priority} tuningError{Tuning error} constantTime{Constant time} modWheel{Mod wheel} variation{Variation} pitchByKey{Pitch by key} left{Left} right{Right} bleed{Bleed} randomPosition{Random position} modes{Modes} startPhase{Start phase} rateByKey{Rate by key} amountByVelocity{Amount by vel.} pulseWidth{Pulse width} subSync{Sub / sync} subSyncAmount{Sub / sync amount} toFilter1{To filter 1} toFilter2{To filter 2} followFilter1{Follow filter 1} envelopeAmount{Envelope amount} envelopeTime{Envelope time} lfoToPitch{LFO to pitch} lfoToWidth{LFO to width} frequencyByKey{Freq. by key} resonanceByKey{Res. by key} levelByKey{Level by key} lfoToLevel{LFO to level} panByKey{Pan by key} lfoToPan{LFO to pan} envToPan{Envelope to pan} loop{Loop} attackByVelocity{Attack by vel.} freeRun{Free run} sustainTime{Sustain time} glideTime{Glide time} filterEnv1{Filter env 1} ampEnv1{Amp env 1} filterEnv2{Filter env 2} ampEnv2{Amp env 2} fixedFrequency{Fixed frequency} coarseByVelocity{Coarse by vel.} wholeSteps{In whole steps} lfoOn{Follow LFO} pitchEnvOn{Follow pitch env} levelByVelocity{Level by vel.} feedback{Feedback} timesByVelocity{Times by vel.} times{Times} timesByKey{Times by key} startLevel{Start level} peakLevel{Peak level} endLevel{End level} attackCurve{Attack curve} decayCurve{Decay curve} releaseCurve{Release curve} loopTime{Loop time} repeatTime{Repeat every} slope{Slope} circuit{Circuit} morph{Morph} frequencyByVelocity{Freq. by vel.} rateByPitchEnv{Rate by pitch env} toPitchFilter{To pitch, filter} toPitch{To pitch} targetAmount{Target amount} target1{Target 1} target2{Target 2} interpolation{Interpolation} antiAlias{Anti-aliasing} reuseVoice{Reuse note voice} randomPan{Random pan} middleKey{Middle key} harmonicCount{Harmonics} repeatAbove{Repeat above} evenLoudness{Even loudness} harmonicLevel{Level} scaleDegrees{Scale degrees} resetBySpread{Reset by spread} effect1{Effect 1} effect2{Effect 2} effect1Macro{Effect 1 macro} effect2Macro{Effect 2 macro} linkEnvelopes{B follows A} releaseEndsLoop{Release ends loop} glideModeA{Glide mode A} glideModeB{Glide mode B} delayB{Engine B delay} quantizedPitch{Quantized pitch} oscMacro1{Osc macro 1} oscMacro2{Osc macro 2} filterFrequency{Filter freq.} filterMacro1{Filter macro 1} filterMacro2{Filter macro 2} lfo1Rate{LFO 1 rate} lfo1Macro1{LFO 1 macro 1} lfo1Macro2{LFO 1 macro 2} lfo1Effect1{LFO 1 effect 1} lfo1Effect2{LFO 1 effect 2} lfo2Rate{LFO 2 rate} ampAttack{Amp attack} ampDecay{Amp decay} ampSustain{Amp sustain} ampRelease{Amp release} modAttack{Mod attack} modDecay{Mod decay} modSustain{Mod sustain} modRelease{Mod release} effect{Effect} octaveDown{Octaves down} shaping{Shaping} unisonVoices{Voices} modAmount{Mod amount} routing{Routing} osc1Pan{Osc 1 pan} osc2Pan{Osc 2 pan} subTone{Sub tone} subLevel{Sub level} unisonAmount{Unison amount} osc1Pitch{Osc 1 pitch} osc1Position{Osc 1 position} osc1Effect1{Osc 1 effect 1} osc1Effect2{Osc 1 effect 2} osc1Level{Osc 1 level} filter1Frequency{Filter 1 freq.} filter1Resonance{Filter 1 res.} filter1Drive{Filter 1 drive} filter1Morph{Filter 1 morph} osc2Pitch{Osc 2 pitch} osc2Position{Osc 2 position} osc2Effect1{Osc 2 effect 1} osc2Effect2{Osc 2 effect 2} osc2Level{Osc 2 level} filter2Frequency{Filter 2 freq.} filter2Resonance{Filter 2 res.} filter2Drive{Filter 2 drive} filter2Morph{Filter 2 morph} env2Attack{Env 2 attack} env2Decay{Env 2 decay} env2Sustain{Env 2 sustain} env2Release{Env 2 release} env2Start{Env 2 start} env2Peak{Env 2 peak} env2End{Env 2 end} env3Attack{Env 3 attack} env3Decay{Env 3 decay} env3Sustain{Env 3 sustain} env3Release{Env 3 release} env3Start{Env 3 start} env3Peak{Env 3 peak} env3End{Env 3 end} lfo1Amount{LFO 1 amount} lfo1Shaping{LFO 1 shaping} lfo2Amount{LFO 2 amount} lfo2Shaping{LFO 2 shaping} envelopeTimes{Envelope times} other{Control}}",
+    "deviceEditorControl": "{control, select, wave{Wave} shape{Shape} shapeMod{Shape mod} shapeModSource{Shape mod source} octave{Octave} detune{Detune} source1{Source 1} amount1{Amount 1} source2{Source 2} amount2{Amount 2} enabled{Enabled} level{Level} intoFilter{Into filter} type{Type} frequency{Frequency} resonance{Resonance} keyTracking{Key tracking} attack{Attack} decay{Decay} sustain{Sustain} release{Release} mode{Mode} rateMode{Rate mode} rate{Rate} ratio{Ratio} period{Time} syncedRate{Synced rate} midPoint{Mid point} hold{Hold} amount{Amount} retrigger{Retrigger} source{Source} target{Target} voiceMode{Voice mode} voiceCount{Voice count} glide{Glide} legato{Legato} monoDepth{Mono depth} stereoDepth{Stereo depth} unisonDepth{Unison depth} drift{Drift} transpose{Transpose} pitchBendRange{Pitch bend range} volume{Volume} velocityToVolume{Velocity to volume} resetPhase{Reset oscillator phase} highQuality{High quality} keyboard{Keyboard} velocity{Velocity} pitch{Pitch} color{Color} tone{Tone} pressRelease{Press / release} symmetry{Symmetry} distance{Distance} input{Input} output{Output} stretch{Stretch} semitones{Semitones} envToFrequency{Envelope to freq.} lfoToFrequency{LFO to freq.} strength{Force / mass} stiffness{Stiffness} speed{Speed} position{Position} damping{Damping} releaseRatio{Release ratio} inharmonicity{Inharmonicity} force{Force} fretStiffness{Fret stiffness} mass{Mass} size{Size} mix{Mix} lowCut{Low cut} highCut{High cut} releaseDamping{Release damping} material{Material} brightness{Brightness} radius{Radius} opening{Opening} pan{Pan} noise{Noise} resonators{Resonators} coarse{Coarse} fine{Fine} multiplier{Multiplier} algorithm{Algorithm} spread{Spread} macro1{Macro 1} macro2{Macro 2} unison{Unison} glideA{Glide A} glideB{Glide B} drive{Drive} limiter{Limiter} fixedPosition{Fixed position} positionByKey{Position by key} positionByVelocity{Position by vel.} gated{Gated} envToResonance{Envelope to res.} lfoToResonance{LFO to res.} delay{Delay} fadeIn{Fade-in} notePriority{Note priority} tuningError{Tuning error} constantTime{Constant time} modWheel{Mod wheel} variation{Variation} pitchByKey{Pitch by key} left{Left} right{Right} bleed{Bleed} randomPosition{Random position} modes{Modes} startPhase{Start phase} rateByKey{Rate by key} amountByVelocity{Amount by vel.} pulseWidth{Pulse width} subSync{Sub / sync} subSyncAmount{Sub / sync amount} toFilter1{To filter 1} toFilter2{To filter 2} followFilter1{Follow filter 1} envelopeAmount{Envelope amount} envelopeTime{Envelope time} lfoToPitch{LFO to pitch} lfoToWidth{LFO to width} frequencyByKey{Freq. by key} resonanceByKey{Res. by key} levelByKey{Level by key} lfoToLevel{LFO to level} panByKey{Pan by key} lfoToPan{LFO to pan} envToPan{Envelope to pan} loop{Loop} attackByVelocity{Attack by vel.} freeRun{Free run} sustainTime{Sustain time} glideTime{Glide time} filterEnv1{Filter env 1} ampEnv1{Amp env 1} filterEnv2{Filter env 2} ampEnv2{Amp env 2} fixedFrequency{Fixed frequency} coarseByVelocity{Coarse by vel.} wholeSteps{In whole steps} lfoOn{Follow LFO} pitchEnvOn{Follow pitch env} levelByVelocity{Level by vel.} feedback{Feedback} timesByVelocity{Times by vel.} times{Times} timesByKey{Times by key} startLevel{Start level} peakLevel{Peak level} endLevel{End level} attackCurve{Attack curve} decayCurve{Decay curve} releaseCurve{Release curve} loopTime{Loop time} repeatTime{Repeat every} slope{Slope} circuit{Circuit} morph{Morph} frequencyByVelocity{Freq. by vel.} rateByPitchEnv{Rate by pitch env} toPitchFilter{To pitch, filter} toPitch{To pitch} targetAmount{Target amount} target1{Target 1} target2{Target 2} interpolation{Interpolation} antiAlias{Anti-aliasing} reuseVoice{Reuse note voice} randomPan{Random pan} middleKey{Middle key} harmonicCount{Harmonics} repeatAbove{Repeat above} evenLoudness{Even loudness} harmonicLevel{Level} scaleDegrees{Scale degrees} resetBySpread{Reset by spread} effect1{Effect 1} effect2{Effect 2} effect1Macro{Effect 1 macro} effect2Macro{Effect 2 macro} linkEnvelopes{B follows A} releaseEndsLoop{Release ends loop} glideModeA{Glide mode A} glideModeB{Glide mode B} delayB{Engine B delay} quantizedPitch{Quantized pitch} oscMacro1{Osc macro 1} oscMacro2{Osc macro 2} filterFrequency{Filter freq.} filterMacro1{Filter macro 1} filterMacro2{Filter macro 2} lfo1Rate{LFO 1 rate} lfo1Macro1{LFO 1 macro 1} lfo1Macro2{LFO 1 macro 2} lfo1Effect1{LFO 1 effect 1} lfo1Effect2{LFO 1 effect 2} lfo2Rate{LFO 2 rate} ampAttack{Amp attack} ampDecay{Amp decay} ampSustain{Amp sustain} ampRelease{Amp release} modAttack{Mod attack} modDecay{Mod decay} modSustain{Mod sustain} modRelease{Mod release} effect{Effect} octaveDown{Octaves down} shaping{Shaping} unisonVoices{Voices} modAmount{Mod amount} routing{Routing} osc1Pan{Osc 1 pan} osc2Pan{Osc 2 pan} subTone{Sub tone} subLevel{Sub level} unisonAmount{Unison amount} osc1Pitch{Osc 1 pitch} osc1Position{Osc 1 position} osc1Effect1{Osc 1 effect 1} osc1Effect2{Osc 1 effect 2} osc1Level{Osc 1 level} filter1Frequency{Filter 1 freq.} filter1Resonance{Filter 1 res.} filter1Drive{Filter 1 drive} filter1Morph{Filter 1 morph} osc2Pitch{Osc 2 pitch} osc2Position{Osc 2 position} osc2Effect1{Osc 2 effect 1} osc2Effect2{Osc 2 effect 2} osc2Level{Osc 2 level} filter2Frequency{Filter 2 freq.} filter2Resonance{Filter 2 res.} filter2Drive{Filter 2 drive} filter2Morph{Filter 2 morph} env2Attack{Env 2 attack} env2Decay{Env 2 decay} env2Sustain{Env 2 sustain} env2Release{Env 2 release} env2Start{Env 2 start} env2Peak{Env 2 peak} env2End{Env 2 end} env3Attack{Env 3 attack} env3Decay{Env 3 decay} env3Sustain{Env 3 sustain} env3Release{Env 3 release} env3Start{Env 3 start} env3Peak{Env 3 peak} env3End{Env 3 end} lfo1Amount{LFO 1 amount} lfo1Shaping{LFO 1 shaping} lfo2Amount{LFO 2 amount} lfo2Shaping{LFO 2 shaping} envelopeTimes{Envelope times} stereoMode{Stereo} smooth{Smooth} fadeOut{Fade out} reverse{Reverse} spin{Spin} length{Length} includeAttack{Include attack} equalPowerFade{Equal-power fade} start{Start} loopLength{Loop length} loopFade{Loop fade} sustainMode{Note off} zoneShift{Zone shift} stereoPhase{Phase} width{Width} softStart{Soft start} solo{Solo} mute{Mute} random{Random} panByVelocity{Pan by vel.} timeScale{Time} link78{Link 7 and 8} other{Control} selector{Selector}}",
     "@deviceEditorControl": {
         "description": "The name of one control in the device editor.",
         "placeholders": {
@@ -10656,7 +10584,7 @@
             }
         }
     },
-    "deviceEditorOption": "{option, select, sine{Sine} triangle{Triangle} sharkTooth{Shark tooth} saturated{Saturated} saw{Saw} pulse{Pulse} rectangle{Rectangle} env1{Env 1} env2Cyc{Env 2 / Cyc} lfo{LFO} key{Key} velocity{Velocity} modwheel{Modwheel} pressure{Pressure} slide{Slide} none{None} osc1Gain{Osc 1 Gain} osc1Shape{Osc 1 Shape} osc2Gain{Osc 2 Gain} osc2Detune{Osc 2 Detune} noiseGain{Noise Gain} lpFrequency{LP Frequency} lpResonance{LP Resonance} hpFrequency{HP Frequency} lfoRate{LFO Rate} cycEnvRate{Cyc Env Rate} mainVolume{Main Volume} poly{Poly} mono{Mono} stereo{Stereo} unison{Unison} filterOne{I} filterTwo{II} envelope{Envelope} cycling{Cycling} frequency{Frequency} timeMode{Time} ratio{Ratio} sync{Sync} sawUp{Saw up} sawDown{Saw down} square{Square} randomSteps{Random steps} randomSmooth{Random smooth} fallOnce{Fall once} fallOnceCurved{Fall once, curved} electromagnetic{Electromagnetic} electrostatic{Electrostatic} noise{Noise} free{Free} lp12{Low-pass 12} lp24{Low-pass 24} bp6{Band-pass 6} bp12{Band-pass 12} notch2{Notch 2} notch4{Notch 4} hp12{High-pass 12} hp24{High-pass 24} formant6{Formant 6} formant12{Formant 12} bow{Bow} hammer{Hammer} bouncingHammer{Bouncing hammer} plectrum{Plectrum} piano{Piano} guitar{Guitar} violin{Violin} generic{Generic} beam{Beam} marimba{Marimba} string{String} membrane{Membrane} plate{Plate} pipe{Pipe} tube{Tube} lowPass{Low-pass} highPass{High-pass} bandPass{Band-pass} lowHighPass{Low + high-pass} notch{Notch} morph{Morph} sine4{Sine 4-bit} sine8{Sine 8-bit} sawDigital{Saw digital} squareDigital{Square digital} noiseLooped{Noise looped} noiseWhite{Noise white} user{Drawn wave} low{Low} high{High} basicShapes{Basic Shapes} dualBasicShapes{Dual Basic Shapes} noisyShapes{Noisy Shapes} squareSync{Square Sync} squareFifth{Square 5th} sub{Sub} swarmSine{Swarm Sine} swarmTriangle{Swarm Triangle} swarmSaw{Swarm Saw} swarmSquare{Swarm Square} harmonicFm{Harmonic FM} foldFm{Fold FM} squelch{Squelch} simpleFm{Simple FM} chip{Chip} shepard{Shepard} tarp{Tarp} extratone{Extratone} noiseLoop{Noise Loop} filteredNoise{Filtered Noise} bitgrunge{Bitgrunge} crackle{Crackle} rain{Rain} bubble{Bubble} chord{Chord} svf12{SVF 12} svf24{SVF 24} dfm{DFM} srf{SRF} filther{Filther} eqPeak{EQ Peak} eqNotch{EQ Notch} phaser{Phaser} redux{Redux} vowel{Vowel} comb{Comb} combInverted{Comb inverted} ramp{Ramp} wander{Wander} alternate{Alternate} euclid{Euclid} pulsate{Pulsate} random{Random} last{Last} malletStiffness{Mallet stiffness} noiseFrequency{Noise frequency} noiseVolume{Noise volume} res2Input{Res. 2 input} volume{Volume} res1Pitch{Res. 1 pitch} res1Position{Res. 1 position} res1Pan{Res. 1 pan} res1Opening{Res. 1 opening} lfo1Rate{LFO 1 rate} lfo1Amount{LFO 1 amount} res2Pitch{Res. 2 pitch} res2Position{Res. 2 position} res2Pan{Res. 2 pan} res2Opening{Res. 2 opening} lfo2Rate{LFO 2 rate} lfo2Amount{LFO 2 amount} scaled{Scaled} constant{Constant} vibratoAmount{Vibrato amount} vibratoRate{Vibrato rate} unisonDetune{Unison detune} noiseLevel{Noise level} noiseBalance{Noise balance} noiseColor{Noise color} symmetric1{Symmetric 1} asymmetric1{Asymmetric 1} symmetric2{Symmetric 2} asymmetric2{Asymmetric 2} symmetric3{Symmetric 3} asymmetric3{Asymmetric 3} off{Off} loop{Loop} beat{Beat} trigger{Trigger} adLoop{Attack-decay loop} levelA{Osc A level} levelB{Osc B level} levelC{Osc C level} levelD{Osc D level} crossfadeAC{Crossfade A / C} crossfadeBD{Crossfade B / D} feedback{Feedback} fixedFrequency{Fixed frequency} fmDrive{FM drive} filterFrequency{Filter frequency} filterQ{Filter Q (legacy)} filterResonance{Filter resonance} filterMorph{Filter morph} filterDrive{Filter drive} filterEnvelope{Filter env amount} shaperDrive{Shaper drive} lfoAmount{LFO amount} pitchEnvelope{Pitch env amount} pan{Pan} tone{Tone} times{Envelope times} veryBright{Very bright} bright{Bright} medium{Medium} soft{Soft} verySoft{Very soft} hard{Hard} fourBit{4-bit} clean{Clean} osr{OSR} ms2{MS2} smp{SMP} prd{PRD} portamento{Portamento} glissando{Glissando} offset{Offset} attenuverter{Attenuverter} gate{Gate} skewUnipolar{Skew, unipolar} skewBipolar{Skew, bipolar} unipolarizer{Unipolarizer} quantizer{Quantizer} sampleHold{Sample and hold} smoothSampleHold{Smooth sample and hold} clipper{Clipper} fadeIn{Fade-in} fadeOut{Fade-out} slewDown{Slew down} slewUp{Slew up} slewBoth{Slew both} triggerEnvelope{Triggered envelope} comparator{Comparator} scrambler{Scrambler} fm{FM} classic{Classic} modern{Modern} shimmer{Shimmer} phaseSync{Phase sync} positionSpread{Position spread} randomNote{Random note} serial{Serial} parallel{Parallel} split{Split} other{Option}}",
+    "deviceEditorOption": "{option, select, sine{Sine} triangle{Triangle} sharkTooth{Shark tooth} saturated{Saturated} saw{Saw} pulse{Pulse} rectangle{Rectangle} env1{Env 1} env2Cyc{Env 2 / Cyc} lfo{LFO} key{Key} velocity{Velocity} modwheel{Modwheel} pressure{Pressure} slide{Slide} none{None} osc1Gain{Osc 1 Gain} osc1Shape{Osc 1 Shape} osc2Gain{Osc 2 Gain} osc2Detune{Osc 2 Detune} noiseGain{Noise Gain} lpFrequency{LP Frequency} lpResonance{LP Resonance} hpFrequency{HP Frequency} lfoRate{LFO Rate} cycEnvRate{Cyc Env Rate} mainVolume{Main Volume} poly{Poly} mono{Mono} stereo{Stereo} unison{Unison} filterOne{I} filterTwo{II} envelope{Envelope} cycling{Cycling} frequency{Frequency} timeMode{Time} ratio{Ratio} sync{Sync} sawUp{Saw up} sawDown{Saw down} square{Square} randomSteps{Random steps} randomSmooth{Random smooth} fallOnce{Fall once} fallOnceCurved{Fall once, curved} electromagnetic{Electromagnetic} electrostatic{Electrostatic} noise{Noise} free{Free} lp12{Low-pass 12} lp24{Low-pass 24} bp6{Band-pass 6} bp12{Band-pass 12} notch2{Notch 2} notch4{Notch 4} hp12{High-pass 12} hp24{High-pass 24} formant6{Formant 6} formant12{Formant 12} bow{Bow} hammer{Hammer} bouncingHammer{Bouncing hammer} plectrum{Plectrum} piano{Piano} guitar{Guitar} violin{Violin} generic{Generic} beam{Beam} marimba{Marimba} string{String} membrane{Membrane} plate{Plate} pipe{Pipe} tube{Tube} lowPass{Low-pass} highPass{High-pass} bandPass{Band-pass} lowHighPass{Low + high-pass} notch{Notch} morph{Morph} sine4{Sine 4-bit} sine8{Sine 8-bit} sawDigital{Saw digital} squareDigital{Square digital} noiseLooped{Noise looped} noiseWhite{Noise white} user{Drawn wave} low{Low} high{High} basicShapes{Basic Shapes} dualBasicShapes{Dual Basic Shapes} noisyShapes{Noisy Shapes} squareSync{Square Sync} squareFifth{Square 5th} sub{Sub} swarmSine{Swarm Sine} swarmTriangle{Swarm Triangle} swarmSaw{Swarm Saw} swarmSquare{Swarm Square} harmonicFm{Harmonic FM} foldFm{Fold FM} squelch{Squelch} simpleFm{Simple FM} chip{Chip} shepard{Shepard} tarp{Tarp} extratone{Extratone} noiseLoop{Noise Loop} filteredNoise{Filtered Noise} bitgrunge{Bitgrunge} crackle{Crackle} rain{Rain} bubble{Bubble} chord{Chord} svf12{SVF 12} svf24{SVF 24} dfm{DFM} srf{SRF} filther{Filther} eqPeak{EQ Peak} eqNotch{EQ Notch} phaser{Phaser} redux{Redux} vowel{Vowel} comb{Comb} combInverted{Comb inverted} ramp{Ramp} wander{Wander} alternate{Alternate} euclid{Euclid} pulsate{Pulsate} random{Random} last{Last} malletStiffness{Mallet stiffness} noiseFrequency{Noise frequency} noiseVolume{Noise volume} res2Input{Res. 2 input} volume{Volume} res1Pitch{Res. 1 pitch} res1Position{Res. 1 position} res1Pan{Res. 1 pan} res1Opening{Res. 1 opening} lfo1Rate{LFO 1 rate} lfo1Amount{LFO 1 amount} res2Pitch{Res. 2 pitch} res2Position{Res. 2 position} res2Pan{Res. 2 pan} res2Opening{Res. 2 opening} lfo2Rate{LFO 2 rate} lfo2Amount{LFO 2 amount} scaled{Scaled} constant{Constant} vibratoAmount{Vibrato amount} vibratoRate{Vibrato rate} unisonDetune{Unison detune} noiseLevel{Noise level} noiseBalance{Noise balance} noiseColor{Noise color} symmetric1{Symmetric 1} asymmetric1{Asymmetric 1} symmetric2{Symmetric 2} asymmetric2{Asymmetric 2} symmetric3{Symmetric 3} asymmetric3{Asymmetric 3} off{Off} loop{Loop} beat{Beat} trigger{Trigger} adLoop{Attack-decay loop} levelA{Osc A level} levelB{Osc B level} levelC{Osc C level} levelD{Osc D level} crossfadeAC{Crossfade A / C} crossfadeBD{Crossfade B / D} feedback{Feedback} fixedFrequency{Fixed frequency} fmDrive{FM drive} filterFrequency{Filter frequency} filterQ{Filter Q (legacy)} filterResonance{Filter resonance} filterMorph{Filter morph} filterDrive{Filter drive} filterEnvelope{Filter env amount} shaperDrive{Shaper drive} lfoAmount{LFO amount} pitchEnvelope{Pitch env amount} pan{Pan} tone{Tone} times{Envelope times} veryBright{Very bright} bright{Bright} medium{Medium} soft{Soft} verySoft{Very soft} hard{Hard} fourBit{4-bit} clean{Clean} osr{OSR} ms2{MS2} smp{SMP} prd{PRD} portamento{Portamento} glissando{Glissando} offset{Offset} attenuverter{Attenuverter} gate{Gate} skewUnipolar{Skew, unipolar} skewBipolar{Skew, bipolar} unipolarizer{Unipolarizer} quantizer{Quantizer} sampleHold{Sample and hold} smoothSampleHold{Smooth sample and hold} clipper{Clipper} fadeIn{Fade-in} fadeOut{Fade-out} slewDown{Slew down} slewUp{Slew up} slewBoth{Slew both} triggerEnvelope{Triggered envelope} comparator{Comparator} scrambler{Scrambler} fm{FM} classic{Classic} modern{Modern} shimmer{Shimmer} phaseSync{Phase sync} positionSpread{Position spread} randomNote{Random note} serial{Serial} parallel{Parallel} split{Split} spin{Spin} phase{Phase} oneShot{One-Shot} nearest{Nearest} glide{Glide} sinc{Sinc} cubic{Cubic} linear{Linear} modeA{Mode A} modeB{Mode B} other{Option} sampleSelector{Sample selector} sampleOffset{Sample offset} loopStart{Loop start} loopLength{Loop length} releaseLoop{Release loop} pitch{Pitch} pitchSample{Sample pitch} pitchOsc{Osc pitch} oscVolume{Osc volume} shaperAmount{Shaper amount} lfo1Volume{LFO 1 to level} lfo1Pan{LFO 1 to pan} lfo1Filter{LFO 1 to filter} lfo1Pitch{LFO 1 to pitch} lfo2AmountA{LFO 2 amount A} lfo2AmountB{LFO 2 amount B} lfo3Rate{LFO 3 rate} lfo3AmountA{LFO 3 amount A} lfo3AmountB{LFO 3 amount B} amRm{AM/RM} preFilter{Before filter} postFilter{After filter}}",
     "@deviceEditorOption": {
         "description": "One option of a device editor picker or selector, in Segno's words for what the engine does.",
         "placeholders": {
@@ -11241,5 +11169,563 @@
     "setupIoApplyNote": "Changes apply together. Your recordings stay as they are.",
     "@setupIoApplyNote": {
         "description": "Beside Cancel and Apply while settings are changed but not applied."
+    },
+    "stageLock": "Lock",
+    "@stageLock": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageLockedHold": "Hold to unlock",
+    "@stageLockedHold": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuSessionNote": "{name} · {saved}",
+    "@stageMenuSessionNote": {
+        "description": "The Sessions tile's line under its name: the open session and when it was saved.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "saved": {
+                "type": "String"
+            }
+        }
+    },
+    "stageSavedJustNow": "saved just now",
+    "@stageSavedJustNow": {
+        "description": "How long ago the open session was saved, under a minute."
+    },
+    "stageSavedMinutesAgo": "saved {count} min ago",
+    "@stageSavedMinutesAgo": {
+        "description": "How long ago the open session was saved, in minutes.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "stageSavedHoursAgo": "saved {count} h ago",
+    "@stageSavedHoursAgo": {
+        "description": "How long ago the open session was saved, in hours.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "stageSavedDaysAgo": "{count, plural, =1{saved yesterday} other{saved {count} days ago}}",
+    "@stageSavedDaysAgo": {
+        "description": "How long ago the open session was saved, in days.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "stageMenuInstrumentOn": "{instrument} on {device}",
+    "@stageMenuInstrumentOn": {
+        "description": "The Instruments tile's line: an instrument and the MIDI device that plays it, e.g. Warm pad on the USB keyboard.",
+        "placeholders": {
+            "instrument": {
+                "type": "String"
+            },
+            "device": {
+                "type": "String"
+            }
+        }
+    },
+    "stageMenuNoInstruments": "No instruments yet",
+    "@stageMenuNoInstruments": {
+        "description": "The Instruments tile's line when there is no instrument."
+    },
+    "stageLockedHint": "Locked · hold the lock button to unlock",
+    "@stageLockedHint": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "a11yStageUnlock": "Locked. Hold for one second to unlock.",
+    "@a11yStageUnlock": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenu": "Menu",
+    "@stageMenu": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuClose": "Close menu",
+    "@stageMenuClose": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuNote": "The loops keep playing. Tap outside or press the encoder to close.",
+    "@stageMenuNote": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuSessions": "Sessions",
+    "@stageMenuSessions": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuSound": "Sound",
+    "@stageMenuSound": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuSoundNote": "Inputs, effects and outputs",
+    "@stageMenuSoundNote": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuInstruments": "Instruments",
+    "@stageMenuInstruments": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuSetup": "Setup",
+    "@stageMenuSetup": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuSetupNote": "Loop, pedals, audio, displays",
+    "@stageMenuSetupNote": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuRecord": "Record performance",
+    "@stageMenuRecord": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuRecordStop": "Stop recording",
+    "@stageMenuRecordStop": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuRecordNote": "or hold Bank",
+    "@stageMenuRecordNote": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageStartsImmediately": "Starts at once",
+    "@stageStartsImmediately": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageStartsLoopStart": "Starts at loop end",
+    "@stageStartsLoopStart": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageStartsBar": "Starts on the bar",
+    "@stageStartsBar": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageStartsNote": "Starts on the next {note}",
+    "@stageStartsNote": {
+        "description": "The stage's top band, menu and touch lock (SEG-228).",
+        "placeholders": {
+            "note": {
+                "type": "String"
+            }
+        }
+    },
+    "stageFootModeChip": "{mode} mode",
+    "@stageFootModeChip": {
+        "description": "The stage's top band, menu and touch lock (SEG-228).",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "actionModeSpeed": "Speed",
+    "@actionModeSpeed": {
+        "description": "The Speed mode: every recorded track plays at a set factor of its recorded speed, pitch following."
+    },
+    "footSpeedAllRecorded": "All recorded tracks",
+    "@footSpeedAllRecorded": {
+        "description": "Heading of the Speed face: the factor applies to every recorded track."
+    },
+    "footSpeedPitch": "Pitch",
+    "@footSpeedPitch": {
+        "description": "Label before the pitch change the speed factor brings."
+    },
+    "footSpeedLoopDuration": "Loop duration",
+    "@footSpeedLoopDuration": {
+        "description": "Label before how long the loop lasts at the factor, against its recorded length."
+    },
+    "footSpeedNoRecordedAudio": "No recorded audio",
+    "@footSpeedNoRecordedAudio": {
+        "description": "The Speed face with no recorded track."
+    },
+    "footSpeedHalf": "Half speed",
+    "@footSpeedHalf": {
+        "description": "Pedal caption and action: play at half speed."
+    },
+    "footSpeedNormal": "Normal speed",
+    "@footSpeedNormal": {
+        "description": "Pedal caption and action: play at the recorded speed."
+    },
+    "footSpeedDouble": "Double speed",
+    "@footSpeedDouble": {
+        "description": "Pedal caption and action: play at twice the speed."
+    },
+    "footSpeedFourfold": "4 times speed",
+    "@footSpeedFourfold": {
+        "description": "Pedal caption and action: play at four times the speed."
+    },
+    "footSpeedEightfold": "8 times speed",
+    "@footSpeedEightfold": {
+        "description": "Pedal caption and action: play at eight times the speed."
+    },
+    "footSpeedFailure": "The speed did not change. It changes once no track records, is armed or counts in.",
+    "@footSpeedFailure": {
+        "description": "A refused Speed change."
+    },
+    "footSpeedRefusedEmpty": "No track has a recording: there is no speed to change.",
+    "@footSpeedRefusedEmpty": {
+        "description": "An assigned Speed change with no recorded track."
+    },
+    "stageLoopSpeed": "Loop speed",
+    "@stageLoopSpeed": {
+        "description": "The stage's marker while the loop plays at another speed."
+    },
+    "speedRecordRefused": "Recording is unavailable while the loop plays at another speed",
+    "@speedRecordRefused": {
+        "description": "A record or punch-in refused while Speed is not 1x."
+    },
+    "footSpeedBank": "Bank",
+    "@footSpeedBank": {
+        "description": "The Bank switch on the Speed face, inert there: Speed acts on the whole loop."
+    },
+    "readoutTileOverdub": "Overdub",
+    "@readoutTileOverdub": {
+        "description": "A track tile's state word on the readout's Tracks view (SEG-237)."
+    },
+    "readoutTimeBarBeat": "bar . beat",
+    "@readoutTimeBarBeat": {
+        "description": "Under the bar and beat on the readout's Time view, as the board writes it."
+    },
+    "readoutTimeOf": "of",
+    "@readoutTimeOf": {
+        "description": "Before the loop's length on the readout's Time view: 'of 4 bars'."
+    },
+    "readoutSectionBarsLeft": "{count, plural, =1{1 bar left} other{{count} bars left}}",
+    "@readoutSectionBarsLeft": {
+        "description": "The Song section that plays: whole bars it has left.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "readoutSectionNext": "NEXT",
+    "@readoutSectionNext": {
+        "description": "The Song section waiting to start, on the readout's Song view."
+    },
+    "readoutCountdownIn": "in",
+    "@readoutCountdownIn": {
+        "description": "After the two sections on the readout's countdown: 'Verse → Chorus in'."
+    },
+    "readoutCountdownCancel": "{count, plural, =1{beat} other{beats}} · press {pedal} again to cancel",
+    "@readoutCountdownCancel": {
+        "description": "Under the countdown of a waiting Song section: the unit, and the pedal that cancels it.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            },
+            "pedal": {
+                "type": "String"
+            }
+        }
+    },
+    "readoutCountIn": "Count-in",
+    "@readoutCountIn": {
+        "description": "Over the readout's countdown while a count-in runs."
+    },
+    "readoutCountInBeats": "{count, plural, =1{beat} other{beats}}",
+    "@readoutCountInBeats": {
+        "description": "Under the readout's count-in countdown.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "readoutTunerFlat": "{cents} cents · tune up",
+    "@readoutTunerFlat": {
+        "description": "The readout's tuner under a flat note; cents carries a real minus.",
+        "placeholders": {
+            "cents": {
+                "type": "String"
+            }
+        }
+    },
+    "readoutTunerSharp": "{cents} cents · tune down",
+    "@readoutTunerSharp": {
+        "description": "The readout's tuner under a sharp note; cents carries a plus.",
+        "placeholders": {
+            "cents": {
+                "type": "String"
+            }
+        }
+    },
+    "readoutViewsTitle": "Readout views",
+    "@readoutViewsTitle": {
+        "description": "Setup › Displays › Readout views: the page, and the button on Displays that opens it."
+    },
+    "readoutViewsViews": "Views",
+    "@readoutViewsViews": {
+        "description": "The Readout views page's list of views."
+    },
+    "readoutViewsViewsHelp": "Drag to change the order. A swipe on the readout goes to the next view that is on.",
+    "@readoutViewsViewsHelp": {
+        "description": "Under Views."
+    },
+    "readoutViewsAlwaysOn": "Always on",
+    "@readoutViewsAlwaysOn": {
+        "description": "Beside the Selected track view, which cannot be turned off."
+    },
+    "readoutViewsStartsOn": "Starts on",
+    "@readoutViewsStartsOn": {
+        "description": "The Readout views page's choice of the first view."
+    },
+    "readoutViewsStartsOnHelp": "Shown when the console starts and after a take-over ends.",
+    "@readoutViewsStartsOnHelp": {
+        "description": "Under Starts on."
+    },
+    "readoutViewSelectedTrack": "Selected track",
+    "@readoutViewSelectedTrack": {
+        "description": "A readout view."
+    },
+    "readoutViewSelectedTrackSub": "Its name, state and wave",
+    "@readoutViewSelectedTrackSub": {
+        "description": "What the Selected track view shows."
+    },
+    "readoutViewTracks": "Tracks",
+    "@readoutViewTracks": {
+        "description": "A readout view."
+    },
+    "readoutViewTracksSub": "Every track's state at once",
+    "@readoutViewTracksSub": {
+        "description": "What the Tracks view shows."
+    },
+    "readoutViewTime": "Time",
+    "@readoutViewTime": {
+        "description": "A readout view."
+    },
+    "readoutViewTimeSub": "Bar and beat, large",
+    "@readoutViewTimeSub": {
+        "description": "What the Time view shows."
+    },
+    "readoutViewSong": "Song",
+    "@readoutViewSong": {
+        "description": "A readout view."
+    },
+    "readoutViewSongSub": "Sections, in Song mode",
+    "@readoutViewSongSub": {
+        "description": "What the Song view shows."
+    },
+    "readoutViewPedals": "Pedals",
+    "@readoutViewPedals": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutViewPedalsSub": "What each pedal does now",
+    "@readoutViewPedalsSub": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutViewLevels": "Levels",
+    "@readoutViewLevels": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutViewLevelsSub": "Input and output meters",
+    "@readoutViewLevelsSub": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutViewsFootModes": "Foot modes",
+    "@readoutViewsFootModes": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutViewsFollow": "Follow the foot mode",
+    "@readoutViewsFollow": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutViewsFollowHelp": "Shows Pedals in any foot mode but Tracks, and the tuner in Tuner mode.",
+    "@readoutViewsFollowHelp": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutFootModeTitle": "{mode} mode",
+    "@readoutFootModeTitle": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "readoutFootModeTracks": "Tracks",
+    "@readoutFootModeTracks": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalUndo": "Undo",
+    "@readoutPedalUndo": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalClear": "Clear",
+    "@readoutPedalClear": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalMode": "Mode",
+    "@readoutPedalMode": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalBank": "Bank",
+    "@readoutPedalBank": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalModes": "Modes",
+    "@readoutPedalModes": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalMuteTrack": "Mute {name}",
+    "@readoutPedalMuteTrack": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "readoutPedalTrackFx": "{name} FX",
+    "@readoutPedalTrackFx": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "readoutPedalFadeTrack": "Fade {name}",
+    "@readoutPedalFadeTrack": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "readoutPedalReverseTrack": "Reverse {name}",
+    "@readoutPedalReverseTrack": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "readoutPedalPeelTrack": "Peel {name}",
+    "@readoutPedalPeelTrack": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "readoutPedalHelpRecord": "Track pedals select and record. Stop mutes the selected track.",
+    "@readoutPedalHelpRecord": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalHelpMute": "Press a track pedal to mute or unmute that track. Rec/Play and Stop work as usual.",
+    "@readoutPedalHelpMute": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalHelpFx": "Each pedal runs its effect for this bank. Mode goes back.",
+    "@readoutPedalHelpFx": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalHelpCustom": "Each pedal does what Setup › Pedals gave it. Mode goes back.",
+    "@readoutPedalHelpCustom": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalHelpMixer": "Press a track pedal to pick it. Undo and Clear turn it down and up; hold either to reset.",
+    "@readoutPedalHelpMixer": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalHelpFade": "Press a track pedal to fade that track in or out. Rec/Play and Stop work as usual.",
+    "@readoutPedalHelpFade": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalHelpReverse": "Press a track pedal to turn that track around where it plays. Rec/Play and Stop work as usual.",
+    "@readoutPedalHelpReverse": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalHelpSpeed": "Undo plays the loop at its recorded speed; the track pedals play it at ½×, 2×, 4× and 8×.",
+    "@readoutPedalHelpSpeed": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalHelpPeel": "Press a track pedal to take off that track's newest overdub. Rec/Play and Stop work as usual.",
+    "@readoutPedalHelpPeel": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalHelpTuner": "The track pedals pick the input to tune; Stop mutes it.",
+    "@readoutPedalHelpTuner": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalHelpMultiply": "Press a track pedal to pick a track, then Clear doubles its length.",
+    "@readoutPedalHelpMultiply": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalHelpDivide": "Press a track pedal to pick a track. Undo keeps its first half, Clear its last half.",
+    "@readoutPedalHelpDivide": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalHelpSessions": "Press a track pedal to see a session and hold it to open it. Clear and Bank turn the page.",
+    "@readoutPedalHelpSessions": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutLevelsInputs": "INPUTS",
+    "@readoutLevelsInputs": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutLevelsOutputs": "OUTPUTS",
+    "@readoutLevelsOutputs": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutLevelsClip": "CLIP",
+    "@readoutLevelsClip": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutLevelsInputClipped": "{name} clipped {seconds} s ago. Turn its gain knob down.",
+    "@readoutLevelsInputClipped": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "seconds": {
+                "type": "int"
+            }
+        }
+    },
+    "readoutLevelsOutputClipped": "{name} clipped {seconds} s ago. Turn the output down.",
+    "@readoutLevelsOutputClipped": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "seconds": {
+                "type": "int"
+            }
+        }
+    },
+    "readoutPedalRecordTrack": "Record {name}",
+    "@readoutPedalRecordTrack": {
+        "description": "A track pedal's job in Tracks mode on the readout's Pedals view (SEG-237).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "maxLoopDefault1m": "Default (1 min)",
+    "storageFreeGigabytes": "{value} GB free",
+    "@storageFreeGigabytes": {
+        "description": "A volume's free space on the Storage page (pen 31). Decimal gigabytes, one place.",
+        "placeholders": {
+            "value": {
+                "type": "double",
+                "format": "decimalPatternDigits",
+                "optionalParameters": {
+                    "decimalDigits": 1
+                }
+            }
+        }
     }
 }

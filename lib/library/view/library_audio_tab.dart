@@ -9,8 +9,8 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_audio_cubit.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/view/library_audio_dialogs.dart';
-import 'package:segno/library/view/library_preview_card.dart';
-import 'package:segno/library/view/library_sessions_tab.dart';
+import 'package:segno/library/view/library_backup_view.dart';
+import 'package:segno/library/view/library_common.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:storage_repository/storage_repository.dart';
@@ -437,7 +437,7 @@ class LibraryAudioCard extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(37),
         child: item == null
-            ? LibraryPreviewNotice(
+            ? LibraryCentredNotice(
                 l10n.libraryAudioNoSelection,
                 textKey: const Key('library_audio_no_selection'),
               )

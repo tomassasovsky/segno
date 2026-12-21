@@ -269,9 +269,9 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
   /// one chip at the dark flavor's fill while the pill beside it brightened.
   ///
   /// This is the CHROME family, for the surfaces that sit close to the eye.
-  /// The two-metre readouts (`_ModeWord`, the 7" mode chip) deliberately read
-  /// the LED palette instead, so the panel throws the same hues the pedal's
-  /// own MODE LED does — see `console_readout_view.dart` for that reasoning.
+  /// The two-metre readouts (`_ModeWord`) deliberately read the LED palette
+  /// instead, so the panel throws the same hues the pedal's own MODE LED
+  /// does.
   ({Color outline, Color fill}) modePair(InteractionMode mode) =>
       switch (mode) {
         InteractionMode.record => (outline: rec, fill: recSurface),
@@ -283,6 +283,7 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
         InteractionMode.mixer ||
         InteractionMode.fade ||
         InteractionMode.reverse ||
+        InteractionMode.speed ||
         InteractionMode.peel ||
         InteractionMode.tuner => (outline: ledAmber, fill: cardHigh),
         InteractionMode.multiply ||

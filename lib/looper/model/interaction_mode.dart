@@ -49,6 +49,12 @@ enum InteractionMode {
   /// its track around at the current position.
   reverse,
 
+  /// Foot-controlled Speed (#1179, pen 15): Undo plays the loop at its
+  /// recorded speed and the track pedals at ½×, 2×, 4× and 8×, pitch
+  /// following; the factor applies to every recorded track and stays on
+  /// Exit.
+  speed,
+
   /// Foot-controlled Peel: each track pedal removes its track's newest
   /// overdub layer, recoverable through Undo.
   peel,
@@ -80,4 +86,8 @@ enum InteractionMode {
 
   /// Whether this is one of the two length surfaces, Multiply or Divide.
   bool get isLength => this == multiply || this == divide;
+
+  /// Whether this mode replaces the stage, band and all, with its own foot
+  /// view; Record and Mute play on the stage itself.
+  bool get hasFootView => this != record && this != mute;
 }

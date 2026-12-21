@@ -228,13 +228,6 @@ class _RecordingWindowService with LinkStreams implements MainScreenLink {
   @override
   Future<bool> ping() async => false;
 
-  /// Every refusal the app sent back to the readout.
-  final refusals = <ReadoutRefusal>[];
-
-  @override
-  void showRefusal(String refusal) =>
-      refusals.add(ReadoutRefusal.fromName(refusal)!);
-
   @override
   Future<bool> showCalibrationTarget(
     ({double x, double y})? target, {
@@ -1508,6 +1501,8 @@ void main() {
     testWidgets('monitor notice yields to actionable Session boot Retry', (
       tester,
     ) async {
+      // The power sheet is drawn for the console's 1920 x 1080.
+      _console(tester);
       final store = _MonitorRestoreStore();
       settings = SettingsRepository(store: store);
       final bundles = _NoticeSessionRepository();
@@ -1522,7 +1517,9 @@ void main() {
       store
         ..refuseRead = false
         ..refuseBootWrite = true;
-      await tester.tap(find.byKey(const Key('stage_library')));
+      await tester.tap(find.byKey(const Key('stage_menu_button')));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.byKey(const Key('stage_menu_sessions')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('library_page')), findsOneWidget);
       // Catalog refresh is unrelated work; it must not suppress Monitor Retry.
@@ -1641,6 +1638,8 @@ void main() {
     testWidgets(
       'Session projection retires monitor recovery across Power overlay',
       (tester) async {
+        // The power sheet is drawn for the console's 1920 x 1080.
+        _console(tester);
         final store = _MonitorRestoreStore();
         settings = SettingsRepository(store: store);
         await pumpApp(tester, NoopMainScreenLink());
@@ -3367,6 +3366,8 @@ void main() {
     testWidgets(
       'Record timing held memory survives capture and safe power key',
       (tester) async {
+        // The power sheet is drawn for the console's 1920 x 1080.
+        _console(tester);
         final ticker = StreamController<void>.broadcast();
         repository = LooperRepository(engine: engine, ticker: ticker.stream);
         addTearDown(repository.dispose);
@@ -3514,6 +3515,8 @@ void main() {
     testWidgets(
       'Record length release during capture keeps actual power key safe',
       (tester) async {
+        // The power sheet is drawn for the console's 1920 x 1080.
+        _console(tester);
         final ticker = StreamController<void>.broadcast();
         repository = LooperRepository(engine: engine, ticker: ticker.stream);
         addTearDown(repository.dispose);
@@ -3887,6 +3890,8 @@ void main() {
       });
 
       testWidgets('Power off… opens Power options', (tester) async {
+        // The power sheet is drawn for the console's 1920 x 1080.
+        _console(tester);
         final (link, pedal) = await pumpWithPedal(tester);
         await report(tester, link, stale);
         await pressNoticeAction(tester, AppNoticeId.powerCycle);
@@ -4109,7 +4114,9 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
 
-        await tester.tap(find.byKey(const Key('stage_library')));
+        await tester.tap(find.byKey(const Key('stage_menu_button')));
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.tap(find.byKey(const Key('stage_menu_sessions')));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
         expect(find.byKey(const Key('library_page')), findsOneWidget);
@@ -4307,7 +4314,9 @@ void main() {
       });
       await pumpApp(tester, NoopMainScreenLink(), storage: storage);
 
-      await tester.tap(find.byKey(const Key('stage_library')));
+      await tester.tap(find.byKey(const Key('stage_menu_button')));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.byKey(const Key('stage_menu_sessions')));
       await tester.pumpAndSettle();
       final library = tester.element(find.byKey(const Key('library_page')));
 
@@ -5161,80 +5170,6 @@ void main() {
           .browseBank(1);
       await tester.pump(const Duration(milliseconds: 40));
       expect(windowService.readouts.last.activeBank, 1);
-    });
-
-    testWidgets('a change on the readout reaches the rig and comes back in '
-        'the readout (#1654)', (tester) async {
-      // Construct the writer under the widget clock so startup completes here.
-      settings = SettingsRepository(store: FakeKeyValueStore());
-      final windowService = _RecordingWindowService();
-      await pumpApp(tester, windowService);
-      await tester.pump(const Duration(milliseconds: 40));
-      expect(windowService.readouts.last.loop.ready, isTrue);
-
-      windowService.commands.add(const LengthSet(8).toMap());
-      windowService.commands.add(const TimingSet(RecordTiming.half).toMap());
-      windowService.commands.add(const SignatureSet(6, 8).toMap());
-      await tester.pump(const Duration(milliseconds: 40));
-      await tester.pump(const Duration(milliseconds: 40));
-
-      final readout = windowService.readouts.last;
-      expect(readout.loop.lengthBars, 8);
-      expect(readout.loop.timing, RecordTiming.half);
-      // This harness's engine publishes no snapshots, so the signature is
-      // read from the rig rather than from the readout.
-      final transport = repository.sessionTransport;
-      expect((transport.tsNum, transport.tsDen), (6, 8));
-      expect(await settings.loadTimeSignature(), (6, 8));
-    });
-
-    testWidgets('a refused Clear tempo from the readout comes back with the '
-        "main screen's reason (#1654)", (tester) async {
-      settings = SettingsRepository(store: FakeKeyValueStore());
-      final windowService = _RecordingWindowService();
-      await pumpApp(tester, windowService);
-      await tester.pump(const Duration(milliseconds: 40));
-      final tempo = tester
-          .element(find.byType(LooperPage))
-          .read<TempoSettings>();
-      await tempo.setTempo(100);
-
-      // This harness never starts the audio engine, so the clear is
-      // refused as the main screen's is: the interface is stopped.
-      windowService.commands.add(const TempoClear().toMap());
-      await tester.pump(const Duration(milliseconds: 40));
-
-      expect(windowService.refusals, [ReadoutRefusal.tempoClearStopped]);
-      expect(tempo.state.bpm, 100);
-      expect(await settings.loadTempoBpm(), 100);
-    });
-
-    testWidgets('the touch on the readout that wakes the console presses '
-        'nothing, even a button that acts on release (#1654)', (tester) async {
-      settings = SettingsRepository(store: FakeKeyValueStore());
-      final windowService = _RecordingWindowService();
-      await pumpApp(tester, windowService);
-      await tester.pump(const Duration(milliseconds: 40));
-      final record = tester
-          .element(find.byType(LooperPage))
-          .read<RecordSettings>();
-      final before = record.state.defaultLengthBars;
-      final idle = tester.element(find.byType(LooperPage)).read<IdleDimCubit>();
-      await idle.setSeconds(120);
-      await tester.pump(const Duration(seconds: 121));
-
-      // Touch down wakes the console; the release then sends the length.
-      windowService.activity.add(null);
-      windowService.commands.add(LengthSet(before == 8 ? 4 : 8).toMap());
-      await tester.pump(const Duration(milliseconds: 40));
-      expect(record.state.defaultLengthBars, before);
-
-      // A touch after the waking one acts.
-      await tester.pump(const Duration(seconds: 1));
-      windowService.activity.add(null);
-      windowService.commands.add(LengthSet(before == 8 ? 4 : 8).toMap());
-      await tester.pump(const Duration(milliseconds: 40));
-      expect(record.state.defaultLengthBars, before == 8 ? 4 : 8);
     });
 
     testWidgets('the readout knows when the console is dimmed (#1654)', (
@@ -6153,4 +6088,13 @@ Future<void> pressNoticeAction(
   final notice = _noticeLog!.shown.lastWhere((notice) => notice.id == id);
   (secondary ? notice.secondary : notice.action)!.onPressed();
   await tester.pump();
+}
+
+/// Sizes the test view as the console's 1920 x 1080 screen.
+void _console(WidgetTester tester) {
+  tester.view
+    ..physicalSize = const Size(1920, 1080)
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
 }

@@ -50,9 +50,8 @@ class StageTempoPanelLayer extends StatefulWidget {
   /// Closes the panel and opens Loop settings on Tempo & click.
   final VoidCallback onAllSettings;
 
-  /// The panel's bottom edge from the screen's: the footer's 44 with the 22
-  /// above and under it, and 22 clear of it.
-  static const double bottomInset = 110;
+  /// The least room the panel leaves under it.
+  static const double bottomInset = 24;
 
   @override
   State<StageTempoPanelLayer> createState() => _StageTempoPanelLayerState();
@@ -123,20 +122,20 @@ class _StageTempoPanelLayerState extends State<StageTempoPanelLayer> {
                     ),
                   ),
                 ),
-                // On the stage's side inset, where the footer's tempo starts.
+                // Under the band, at its trailing edge where the tempo is.
                 // Scaled down as one piece in a window too small for it.
                 Positioned.fill(
                   child: SafeArea(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(
                         StageTopBar.sideInset,
-                        StageTopBar.height,
+                        StageTopBar.height + 8,
                         StageTopBar.sideInset,
                         StageTempoPanelLayer.bottomInset,
                       ),
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
-                        alignment: AlignmentDirectional.bottomStart,
+                        alignment: AlignmentDirectional.topEnd,
                         child: StageTempoPanel(
                           onDone: widget.onClose,
                           onAllSettings: widget.onAllSettings,

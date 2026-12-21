@@ -2,11 +2,12 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:bloc_test/bloc_test.dart';
-import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
@@ -19,7 +20,9 @@ import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/looper.dart';
+import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
+import 'package:segno/looper/view/stage_lock_layer.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/theme/theme.dart';
@@ -43,18 +46,29 @@ class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
 class _MockPerformanceRecorderCubit extends MockCubit<PerformanceRecorderState>
     implements PerformanceRecorderCubit;
 
-class _MockTransportClockCubit extends MockCubit<TransportClockState>
-    implements TransportClockCubit;
-
-class _MockOutputLevelCubit extends MockCubit<OutputLevelState>
-    implements OutputLevelCubit;
-
 class _MockAudioSetupCubit extends MockCubit<AudioSetupState>
     implements AudioSetupCubit;
 
 class _MockTunerCubit extends MockCubit<TunerState> implements TunerCubit;
 
 class _MockTempoCubit extends MockCubit<TempoState> implements TempoCubit;
+
+class _MockRecordTimingCubit extends MockCubit<RecordTimingState>
+    implements RecordTimingCubit;
+
+/// The band's start rule reads the default record timing (SEG-228).
+RecordTimingCubit _recordTiming() {
+  final cubit = _MockRecordTimingCubit();
+  whenListen(
+    cubit,
+    const Stream<RecordTimingState>.empty(),
+    initialState: const RecordTimingState(
+      defaultTiming: RecordTiming.loopStart,
+      recordTimingReady: true,
+    ),
+  );
+  return cubit;
+}
 
 /// Every text on the stage shows in full on the console's main screen, in
 /// the faces the app bundles (#1524). The test font's square glyphs would
@@ -200,18 +214,6 @@ void main() {
     when(() => session.state).thenReturn(const SessionState());
     final recorder = _MockPerformanceRecorderCubit();
     when(() => recorder.state).thenReturn(const PerformanceRecorderIdle());
-    final clock = _MockTransportClockCubit();
-    whenListen(
-      clock,
-      const Stream<TransportClockState>.empty(),
-      initialState: const TransportClockState(),
-    );
-    final output = _MockOutputLevelCubit();
-    whenListen(
-      output,
-      const Stream<OutputLevelState>.empty(),
-      initialState: const OutputLevelState(),
-    );
     final audioSetup = _MockAudioSetupCubit();
     whenListen(
       audioSetup,
@@ -243,10 +245,14 @@ void main() {
         supportedLocales: AppLocalizations.supportedLocales,
         home: MultiRepositoryProvider(
           providers: [
-            RepositoryProvider<LooperRepository>.value(value: repository),
-            RepositoryProvider<CpuLoadRepository>.value(
-              value: const FixedCpuLoadRepository(23),
+            RepositoryProvider<InstrumentRepository>.value(
+              value: stageMenuInstruments(),
             ),
+            RepositoryProvider<MidiDeviceRepository>.value(
+              value: stageMenuMidi(),
+            ),
+
+            RepositoryProvider<LooperRepository>.value(value: repository),
             RepositoryProvider<SettingsRepository>.value(value: settings),
           ],
           child: MultiBlocProvider(
@@ -256,14 +262,13 @@ void main() {
               BlocProvider<ControlCubit>.value(value: control),
               BlocProvider<SessionCubit>.value(value: session),
               BlocProvider<PerformanceRecorderCubit>.value(value: recorder),
-              BlocProvider<TransportClockCubit>.value(value: clock),
-              BlocProvider<OutputLevelCubit>.value(value: output),
               BlocProvider<InputsCubit>(
                 create: (_) =>
                     InputsCubit(settings: settings, repository: repository),
               ),
               BlocProvider<TunerCubit>.value(value: tuner),
               BlocProvider<TempoCubit>.value(value: tempo),
+              BlocProvider<RecordTimingCubit>.value(value: _recordTiming()),
               BlocProvider<MonitorCubit>(
                 create: (_) => MonitorCubit(
                   fxPersistence: FxChainPersistence(looper: repository),
@@ -306,35 +311,59 @@ void main() {
       );
     }
 
-    // SEG-194: the footer names the count-in and the click beside the
-    // tempo, and the tempo panel opens over the stage.
-    for (final click in ClickMode.values) {
-      testWidgets(
-        'the footer names a four-bar count-in and the ${click.name} click '
-        'in full ($language)',
-        (tester) async {
-          seedLongCounts();
-          await pump(tester, locale, click: click);
-          final footer = find.byKey(const Key('stage_footer'));
-          expect(
-            find.descendant(
-              of: footer,
-              matching: find.byKey(const Key('stage_footer_setup')),
-            ),
-            findsOneWidget,
-          );
-          expect(clippedTexts(tester, within: footer), isEmpty);
-          expect(await unbundledTexts(tester, within: footer), isEmpty);
-        },
+    // SEG-228: the band's tempo and loop mode show in full, the mode with
+    // its longest start rule.
+    testWidgets("the band's tempo and loop mode show in full ($language)", (
+      tester,
+    ) async {
+      seedLongCounts();
+      await pump(tester, locale);
+      for (final key in const ['stage_band_tempo', 'stage_band_mode']) {
+        final within = find.byKey(Key(key));
+        expect(within, findsOneWidget);
+        expect(clippedTexts(tester, within: within), isEmpty);
+        expect(await unbundledTexts(tester, within: within), isEmpty);
+      }
+    });
+
+    // `Top band: icon Lock`: the held pill's words fit its 300 inside the
+    // board's 20 of padding on each side.
+    testWidgets('the held lock button shows its words in full ($language)', (
+      tester,
+    ) async {
+      seedLongCounts();
+      await pump(tester, locale);
+      await tester.tap(find.byKey(const Key('stage_lock')));
+      await tester.pumpAndSettle();
+      final button = find.byKey(const Key('stage_unlock'));
+      final hold = await tester.startGesture(tester.getCenter(button));
+      await tester.pump();
+      await tester.pump(StageLockButton.morph);
+      final label = find.byKey(const Key('stage_unlock_label'));
+      expect(label, findsOneWidget);
+      // English fits the board's 300; Spanish's longer words widen it.
+      expect(
+        tester.getRect(button).width,
+        language == 'en'
+            ? StageLockButton.heldWidth
+            : greaterThanOrEqualTo(StageLockButton.heldWidth),
       );
-    }
+      expect(
+        tester.getRect(label).right,
+        lessThanOrEqualTo(tester.getRect(button).right - 20),
+      );
+      expect(clippedTexts(tester, within: button), isEmpty);
+      expect(await unbundledTexts(tester, within: button), isEmpty);
+      await hold.up();
+      await tester.pumpAndSettle();
+    });
 
     testWidgets('the tempo panel shows every text in full ($language)', (
       tester,
     ) async {
       seedLongCounts();
       await pump(tester, locale);
-      await tester.tap(find.byKey(const Key('stage_footer_bpm')));
+      await tester.tap(find.byKey(const Key('stage_band_bpm')));
       await tester.pump();
       await tester.pump();
       final panel = find.byKey(const Key('stage_tempo_panel'));
@@ -342,24 +371,6 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(clippedTexts(tester, within: panel), isEmpty);
       expect(await unbundledTexts(tester, within: panel), isEmpty);
-    });
-
-    testWidgets('the view menu names every view in a bundled face '
-        '($language)', (tester) async {
-      seedLongCounts();
-      await pump(tester, locale);
-      await tester.tap(find.byKey(const Key('stage_view_menu')));
-      await tester.pumpAndSettle();
-      final l10n = lookupAppLocalizations(locale);
-      for (final label in [
-        l10n.stageViewTrack,
-        l10n.stageViewWave,
-        l10n.stageViewMixer,
-      ]) {
-        expect(find.text(label), findsOneWidget);
-      }
-      expect(clippedTexts(tester), isEmpty);
-      expect(await unbundledTexts(tester), isEmpty);
     });
   }
 }
