@@ -567,11 +567,11 @@ void main() {
     });
 
     test('a sample copied in after its zone was sent is sent once asked '
-        'again; a slot with every sample is not', () async {
+        'again; a slot whose samples are still missing is not', () async {
       final held = <String>{'Samples/A.wav'};
-      final asked = <String>[];
+      final gate = <String, Completer<void>>{};
       final (player, ticks) = await start((place) async {
-        asked.add(place);
+        await gate[place]?.future;
         return held.contains(place)
             ? LiveSample(channels: 1, sampleRate: 44100, int16: Int16List(2))
             : null;
@@ -581,17 +581,39 @@ void main() {
       );
       await settle(ticks);
       expect(engine.simulatedSampleZones(2), hasLength(1));
-      held.add('Samples/B.wav');
-      player.retryMissingSamples();
-      await settle(ticks);
-      expect(engine.simulatedSampleZones(2), hasLength(2));
-      // Nothing is missing now: asking again sends nothing.
+      // B is still missing: nothing is sent, so no note is cut.
       engine.instrumentCalls.clear();
-      player.retryMissingSamples();
+      await player.retryMissingSamples();
       await settle(ticks);
       expect(engine.instrumentCalls, isNot(contains('setInstrumentSamples')));
+      // B arrives while other zones are asked for: those stand.
+      held.add('Samples/B.wav');
+      gate['Samples/B.wav'] = Completer<void>();
+      final retry = player.retryMissingSamples();
+      player.apply(copyOf(sound([zone('Samples/A.wav', root: 50)])));
+      await settle(ticks);
+      gate.remove('Samples/B.wav')!.complete();
+      await retry;
+      await settle(ticks);
+      expect(engine.simulatedSampleZones(2), hasLength(1));
+      // Back to A and B, with B held now: both are sent at once.
+      player.apply(
+        copyOf(sound([zone('Samples/A.wav'), zone('Samples/C.wav')])),
+      );
+      await settle(ticks);
+      held.add('Samples/C.wav');
+      await player.retryMissingSamples();
+      await settle(ticks);
+      expect(engine.simulatedSampleZones(2), hasLength(2));
+      // A repository let go of sends nothing more.
+      held.add('Samples/D.wav');
+      player.apply(
+        copyOf(sound([zone('Samples/A.wav'), zone('Samples/E.wav')])),
+      );
+      await settle(ticks);
+      held.add('Samples/E.wav');
       await player.dispose();
-      player.retryMissingSamples();
+      await player.retryMissingSamples();
     });
 
     test('with no samples given, a sample player plays silence', () async {
