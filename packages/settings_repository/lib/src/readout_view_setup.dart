@@ -14,6 +14,12 @@ enum ReadoutViewChoice {
 
   /// Song mode's sections.
   song,
+
+  /// What each pedal does now.
+  pedals,
+
+  /// Input and output meters.
+  levels,
 }
 
 /// Which readout views are on, their order, and the one the readout starts
@@ -26,6 +32,7 @@ class ReadoutViewSetup {
     this.order = ReadoutViewChoice.values,
     this.enabled = const {ReadoutViewChoice.selectedTrack},
     this.startsOn = ReadoutViewChoice.selectedTrack,
+    this.follow = false,
   });
 
   /// Decodes a stored record. Anything unknown or missing falls back to the
@@ -53,6 +60,7 @@ class ReadoutViewSetup {
       startsOn: start != null && enabled.contains(start)
           ? start
           : ReadoutViewChoice.selectedTrack,
+      follow: value['follow'] == true,
     );
   }
 
@@ -67,6 +75,10 @@ class ReadoutViewSetup {
 
   /// The view shown when the console starts and after a take-over ends.
   final ReadoutViewChoice startsOn;
+
+  /// Whether the readout follows the foot mode: Pedals in any foot mode but
+  /// Tracks, the tuner in Tuner mode.
+  final bool follow;
 
   /// The views that are on, in their order.
   List<ReadoutViewChoice> get shown => [
@@ -86,6 +98,7 @@ class ReadoutViewSetup {
       startsOn: next.contains(startsOn)
           ? startsOn
           : ReadoutViewChoice.selectedTrack,
+      follow: follow,
     );
   }
 
@@ -98,13 +111,27 @@ class ReadoutViewSetup {
       order: List.unmodifiable(next),
       enabled: enabled,
       startsOn: startsOn,
+      follow: follow,
     );
   }
 
   /// This setup starting on [view], when it is on.
   ReadoutViewSetup startingOn(ReadoutViewChoice view) => enabled.contains(view)
-      ? ReadoutViewSetup(order: order, enabled: enabled, startsOn: view)
+      ? ReadoutViewSetup(
+          order: order,
+          enabled: enabled,
+          startsOn: view,
+          follow: follow,
+        )
       : this;
+
+  /// This setup following the foot mode, or not.
+  ReadoutViewSetup following({required bool on}) => ReadoutViewSetup(
+    order: order,
+    enabled: enabled,
+    startsOn: startsOn,
+    follow: on,
+  );
 
   /// The stored record.
   Map<String, dynamic> toJson() => {
@@ -114,6 +141,7 @@ class ReadoutViewSetup {
         if (enabled.contains(view)) view.name,
     ],
     'startsOn': startsOn.name,
+    'follow': follow,
   };
 
   @override
@@ -122,13 +150,15 @@ class ReadoutViewSetup {
       _sameList(other.order, order) &&
       other.enabled.length == enabled.length &&
       other.enabled.containsAll(enabled) &&
-      other.startsOn == startsOn;
+      other.startsOn == startsOn &&
+      other.follow == follow;
 
   @override
   int get hashCode => Object.hash(
     Object.hashAll(order),
     Object.hashAllUnordered(enabled),
     startsOn,
+    follow,
   );
 }
 

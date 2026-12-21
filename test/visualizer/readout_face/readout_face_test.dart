@@ -302,6 +302,135 @@ void main() {
       });
     });
 
+    group('foot modes and levels', () {
+      const fade = ReadoutPedals(
+        title: 'FADE MODE',
+        help: 'Press a track pedal to fade that track in or out.',
+        pedals: [
+          ReadoutPedal(button: 'clear', name: 'Clear', job: 'Time +'),
+          ReadoutPedal(button: 'bank', name: 'Bank', job: 'Next bank'),
+          ReadoutPedal(
+            button: 'undo',
+            name: 'Undo',
+            job: 'Time −',
+            differs: true,
+          ),
+          ReadoutPedal(
+            button: 'mode',
+            name: 'Mode',
+            job: 'Exit',
+            differs: true,
+            exit: true,
+          ),
+          ReadoutPedal(
+            button: 'track1',
+            name: 'Track 1',
+            job: 'Fade Intro',
+            differs: true,
+          ),
+          ReadoutPedal(button: 'track2', name: 'Track 2', job: ''),
+        ],
+      );
+
+      testWidgets('Pedals shows the mode, its line and every pedal', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          const PerformanceReadout(
+            mode: 'fade',
+            pedals: fade,
+            views: ReadoutViews(
+              shown: [ReadoutView.selectedTrack, ReadoutView.pedals],
+            ),
+          ),
+          view: ReadoutView.pedals,
+        );
+        expect(find.text('FADE MODE'), findsOneWidget);
+        expect(find.text(fade.help), findsOneWidget);
+        expect(find.text('Time +'), findsOneWidget);
+        expect(find.text('Fade Intro'), findsOneWidget);
+        // A pedal with nothing to do is faded, with a dash.
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('readout_pedal_track2')),
+            matching: find.text('—'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<Text>(
+                find.descendant(
+                  of: find.byKey(const Key('readout_pedal_mode')),
+                  matching: find.text('Exit'),
+                ),
+              )
+              .style
+              ?.color,
+          ReadoutPalette.footMode,
+        );
+      });
+
+      testWidgets('a foot mode change shows only the pedals that differ, '
+          'over whichever view is on', (tester) async {
+        tester.view
+          ..physicalSize = const Size(1024, 600)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpApp(
+          ReadoutFace(
+            readout: PerformanceReadout(
+              mode: 'fade',
+              pedals: fade,
+              selected: _tracks.first,
+              tracks: _tracks,
+            ),
+            frame: frame,
+            view: ReadoutView.selectedTrack,
+            footModeChanged: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('readout_foot_mode')), findsOneWidget);
+        expect(find.byKey(const Key('readout_changed_undo')), findsOneWidget);
+        expect(find.byKey(const Key('readout_changed_mode')), findsOneWidget);
+        expect(find.byKey(const Key('readout_changed_track1')), findsOneWidget);
+        expect(find.byKey(const Key('readout_changed_clear')), findsNothing);
+        expect(find.byKey(const Key('readout_changed_track2')), findsNothing);
+      });
+
+      testWidgets('Levels shows each meter, CLIP and what clipped', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          const PerformanceReadout(
+            views: ReadoutViews(
+              shown: [ReadoutView.selectedTrack, ReadoutView.levels],
+            ),
+            levels: ReadoutLevels(
+              inputs: [
+                ReadoutMeter(name: 'Guitar', fill: 72, peak: 80),
+                ReadoutMeter(name: '', fill: 96, peak: 99, clip: true),
+              ],
+              outputs: [ReadoutMeter(name: 'Main', fill: 70, peak: 78)],
+              clipped: 'in:1',
+              clippedAgo: 2,
+            ),
+          ),
+          view: ReadoutView.levels,
+        );
+        expect(find.text('INPUTS'), findsOneWidget);
+        expect(find.text('OUTPUTS'), findsOneWidget);
+        expect(find.text('Guitar'), findsOneWidget);
+        expect(find.text('Main'), findsOneWidget);
+        expect(find.text('CLIP'), findsOneWidget);
+        expect(find.byKey(const Key('readout_levels_clipped')), findsOneWidget);
+        expect(find.textContaining('clipped 2 s ago'), findsOneWidget);
+      });
+    });
+
     testWidgets('draws on the readout ground', (tester) async {
       await pump(tester, const PerformanceReadout());
       expect(

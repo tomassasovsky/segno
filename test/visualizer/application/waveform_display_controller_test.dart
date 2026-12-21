@@ -559,6 +559,42 @@ void main() {
     });
   });
 
+  test('the meters ride the wire only while Levels is on, named as '
+      'given', () {
+    when(() => repository.lastState)
+        .thenReturn(const LooperState(tracks: [Track()]));
+    when(() => repository.meters)
+        .thenReturn(const MeterLevels(inputPeaks: [0.1, 1]));
+    fakeAsync((clock) {
+      final display = build()..start(enabled: true);
+      clock
+        ..flushMicrotasks()
+        ..elapse(const Duration(milliseconds: 40));
+      expect(window.readouts.last.levels, isNull);
+      display.updateContext(
+        const WaveformDisplayContext(
+          cursor: 0,
+          name: 'Track 1',
+          defaultName: true,
+          mode: 'record',
+          bank: 0,
+          goodbye: ReadoutGoodbye.none,
+          views: ReadoutViews(
+            shown: [ReadoutView.selectedTrack, ReadoutView.levels],
+          ),
+          inputNames: {0: 'Guitar'},
+        ),
+      );
+      clock.elapse(const Duration(milliseconds: 40));
+      final levels = window.readouts.last.levels!;
+      expect([for (final m in levels.inputs) m.name], ['Guitar', '']);
+      expect(levels.inputs[1].clip, isTrue);
+      expect(levels.clipped, 'in:1');
+      unawaited(display.close());
+      clock.flushMicrotasks();
+    });
+  });
+
   test('a count-in reaches the readout only while it counts', () {
     when(() => repository.lastState).thenReturn(
       const LooperState(

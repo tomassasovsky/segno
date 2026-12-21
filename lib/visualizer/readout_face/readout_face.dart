@@ -5,6 +5,8 @@ import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/theme/readout_palette.dart';
 import 'package:segno/visualizer/application/readout_takeover.dart';
 import 'package:segno/visualizer/readout_face/readout_face_parts.dart';
+import 'package:segno/visualizer/readout_face/readout_levels_view.dart';
+import 'package:segno/visualizer/readout_face/readout_pedals_view.dart';
 import 'package:segno/visualizer/readout_face/readout_selected_track_view.dart';
 import 'package:segno/visualizer/readout_face/readout_song_view.dart';
 import 'package:segno/visualizer/readout_face/readout_takeover_faces.dart';
@@ -31,6 +33,7 @@ class ReadoutFace extends StatefulWidget {
     required this.frame,
     required this.view,
     this.onView,
+    this.footModeChanged = false,
     super.key,
   });
 
@@ -45,6 +48,9 @@ class ReadoutFace extends StatefulWidget {
 
   /// Called with the view a finger settled on; null takes no swipe.
   final ValueChanged<ReadoutView>? onView;
+
+  /// Whether the foot mode just changed, which shows its pedals for 2 s.
+  final bool footModeChanged;
 
   @override
   State<ReadoutFace> createState() => _ReadoutFaceState();
@@ -137,7 +143,10 @@ class _ReadoutFaceState extends State<ReadoutFace> {
   @override
   Widget build(BuildContext context) {
     final readout = widget.readout;
-    final takeover = readoutTakeoverOf(readout);
+    final takeover = readoutTakeoverOf(
+      readout,
+      footModeChanged: widget.footModeChanged,
+    );
     final swipes =
         widget.onView != null &&
         takeover == ReadoutTakeover.none &&
@@ -208,6 +217,8 @@ class _ViewFace extends StatelessWidget {
     ReadoutView.tracks => ReadoutTracksView(readout: readout),
     ReadoutView.time => ReadoutTimeView(readout: readout),
     ReadoutView.song => ReadoutSongView(readout: readout),
+    ReadoutView.pedals => ReadoutPedalsView(readout: readout),
+    ReadoutView.levels => ReadoutLevelsView(readout: readout),
   };
 }
 
@@ -240,6 +251,11 @@ class _TakeoverFader extends StatelessWidget {
         key: const ValueKey(ReadoutTakeover.tuner),
         color: ReadoutPalette.ground,
         child: ReadoutTunerFace(tuner: readout.tuner),
+      ),
+      ReadoutTakeover.footMode => ColoredBox(
+        key: const ValueKey(ReadoutTakeover.footMode),
+        color: ReadoutPalette.ground,
+        child: ReadoutFootModeFace(pedals: readout.pedals),
       ),
     },
   );

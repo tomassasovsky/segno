@@ -60,4 +60,14 @@ abstract final class ReadoutPalette {
 
   /// The selection tick.
   static const Color sky = Color(0xFF38BDF8);
+
+  /// A foot mode's name and its way out on the Pedals view and the foot
+  /// mode take-over.
+  static const Color footMode = Color(0xFF2DD4BF);
+
+  /// A level meter's empty well.
+  static const Color meterWell = Color(0xFF15151A);
+
+  /// A pressed control's highlight on the readout setup page.
+  static const Color pressed = Color(0x1FF3F4F7);
 }

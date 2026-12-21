@@ -10896,5 +10896,208 @@
     "footSpeedBank": "Bank",
     "@footSpeedBank": {
         "description": "The Bank switch on the Speed face, inert there: Speed acts on the whole loop."
+    },
+    "readoutViewPedals": "Pedals",
+    "@readoutViewPedals": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutViewPedalsSub": "What each pedal does now",
+    "@readoutViewPedalsSub": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutViewLevels": "Levels",
+    "@readoutViewLevels": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutViewLevelsSub": "Input and output meters",
+    "@readoutViewLevelsSub": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutViewsFootModes": "Foot modes",
+    "@readoutViewsFootModes": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutViewsFollow": "Follow the foot mode",
+    "@readoutViewsFollow": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutViewsFollowHelp": "Shows Pedals in any foot mode but Tracks, and the tuner in Tuner mode.",
+    "@readoutViewsFollowHelp": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutFootModeTitle": "{mode} mode",
+    "@readoutFootModeTitle": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "readoutFootModeTracks": "Tracks",
+    "@readoutFootModeTracks": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalUndo": "Undo",
+    "@readoutPedalUndo": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalClear": "Clear",
+    "@readoutPedalClear": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalMode": "Mode",
+    "@readoutPedalMode": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalBank": "Bank",
+    "@readoutPedalBank": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalModes": "Modes",
+    "@readoutPedalModes": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalMuteTrack": "Mute {name}",
+    "@readoutPedalMuteTrack": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "readoutPedalTrackFx": "{name} FX",
+    "@readoutPedalTrackFx": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "readoutPedalFadeTrack": "Fade {name}",
+    "@readoutPedalFadeTrack": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "readoutPedalReverseTrack": "Reverse {name}",
+    "@readoutPedalReverseTrack": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "readoutPedalPeelTrack": "Peel {name}",
+    "@readoutPedalPeelTrack": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "readoutPedalHelpRecord": "Track pedals select and record. Stop mutes the selected track.",
+    "@readoutPedalHelpRecord": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalHelpMute": "Press a track pedal to mute or unmute that track. Rec/Play and Stop work as usual.",
+    "@readoutPedalHelpMute": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalHelpFx": "Each pedal runs its effect for this bank. Mode goes back.",
+    "@readoutPedalHelpFx": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalHelpCustom": "Each pedal does what Setup › Pedals gave it. Mode goes back.",
+    "@readoutPedalHelpCustom": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalHelpMixer": "Press a track pedal to pick it. Undo and Clear turn it down and up; hold either to reset.",
+    "@readoutPedalHelpMixer": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalHelpFade": "Press a track pedal to fade that track in or out. Rec/Play and Stop work as usual.",
+    "@readoutPedalHelpFade": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalHelpReverse": "Press a track pedal to turn that track around where it plays. Rec/Play and Stop work as usual.",
+    "@readoutPedalHelpReverse": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalHelpSpeed": "Undo plays the loop at its recorded speed; the track pedals play it at ½×, 2×, 4× and 8×.",
+    "@readoutPedalHelpSpeed": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalHelpPeel": "Press a track pedal to take off that track's newest overdub. Rec/Play and Stop work as usual.",
+    "@readoutPedalHelpPeel": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalHelpTuner": "The track pedals pick the input to tune; Stop mutes it.",
+    "@readoutPedalHelpTuner": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalHelpMultiply": "Press a track pedal to pick a track, then Clear doubles its length.",
+    "@readoutPedalHelpMultiply": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalHelpDivide": "Press a track pedal to pick a track. Undo keeps its first half, Clear its last half.",
+    "@readoutPedalHelpDivide": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutPedalHelpSessions": "Press a track pedal to see a session and hold it to open it. Clear and Bank turn the page.",
+    "@readoutPedalHelpSessions": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutLevelsInputs": "INPUTS",
+    "@readoutLevelsInputs": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutLevelsOutputs": "OUTPUTS",
+    "@readoutLevelsOutputs": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutLevelsClip": "CLIP",
+    "@readoutLevelsClip": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
+    },
+    "readoutLevelsInputClipped": "{name} clipped {seconds} s ago. Turn its gain knob down.",
+    "@readoutLevelsInputClipped": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "seconds": {
+                "type": "int"
+            }
+        }
+    },
+    "readoutLevelsOutputClipped": "{name} clipped {seconds} s ago. Turn the output down.",
+    "@readoutLevelsOutputClipped": {
+        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "seconds": {
+                "type": "int"
+            }
+        }
+    },
+    "readoutPedalRecordTrack": "Record {name}",
+    "@readoutPedalRecordTrack": {
+        "description": "A track pedal's job in Tracks mode on the readout's Pedals view (SEG-237).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
     }
 }

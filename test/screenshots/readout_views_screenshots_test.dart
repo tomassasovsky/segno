@@ -9,6 +9,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/l10n/gen/app_localizations.dart';
+import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/visualizer/application/readout_pedal_facts.dart';
 import 'package:segno/visualizer/waveform_window.dart';
 
 import '../helpers/screenshot_fonts.dart';
@@ -65,6 +68,38 @@ void main() {
     ReadoutTrack(channel: 3, name: 'Track 4', state: 'empty'),
   ];
 
+  final l10n = lookupAppLocalizations(const Locale('en'));
+  ReadoutPedals? pedalsOf(String mode) => readoutPedalsOf(
+    l10n,
+    mode: InteractionMode.values.byName(mode),
+    bank: 0,
+    trackNames: const ['GUITAR', 'BOOM', 'RC20', 'VOX', '', '', '', ''],
+  );
+
+  const all = ReadoutViews(
+    shown: [
+      ReadoutView.selectedTrack,
+      ReadoutView.tracks,
+      ReadoutView.time,
+      ReadoutView.pedals,
+      ReadoutView.levels,
+    ],
+  );
+
+  const levels = ReadoutLevels(
+    inputs: [
+      ReadoutMeter(name: 'Guitar', fill: 72, peak: 80),
+      ReadoutMeter(name: 'Vocal mic', fill: 96, peak: 99, clip: true),
+      ReadoutMeter(name: 'Synth', fill: 58, peak: 66),
+    ],
+    outputs: [
+      ReadoutMeter(name: 'Main', fill: 70, peak: 78),
+      ReadoutMeter(name: 'Monitor', fill: 64, peak: 71),
+    ],
+    clipped: 'in:1',
+    clippedAgo: 2,
+  );
+
   PerformanceReadout readout({
     ReadoutViews views = views,
     bool song = false,
@@ -73,6 +108,7 @@ void main() {
     int countIn = 0,
     String mode = 'record',
     ReadoutTuner? tuner,
+    ReadoutLevels? levels,
   }) => PerformanceReadout(
     selected: tracks.first,
     tracks: tracks,
@@ -88,21 +124,25 @@ void main() {
     mode: mode,
     views: views,
     tuner: tuner,
+    pedals: pedalsOf(mode),
+    levels: levels,
   );
 
   late ValueNotifier<WaveformFrame> frame;
   late ValueNotifier<PerformanceReadout> pushed;
   late ValueNotifier<ReadoutView> on;
+  late ValueNotifier<bool> changed;
 
   /// The readout, turned to the view a finger settles on, as the readout
   /// screen does.
-  Widget app() => ValueListenableBuilder<ReadoutView>(
-    valueListenable: on,
-    builder: (context, view, _) => WaveformWindowApp(
+  Widget app() => ListenableBuilder(
+    listenable: Listenable.merge([on, changed]),
+    builder: (context, _) => WaveformWindowApp(
       frame: frame,
       readout: pushed,
-      view: view,
+      view: on.value,
       onView: (next) => on.value = next,
+      footModeChanged: changed.value,
     ),
   );
 
@@ -111,6 +151,7 @@ void main() {
     PerformanceReadout value, {
     ReadoutView view = ReadoutView.selectedTrack,
     bool animate = false,
+    bool footModeChanged = false,
   }) async {
     tester.view
       ..physicalSize = const Size(1024, 600)
@@ -126,6 +167,8 @@ void main() {
     ));
     pushed = ValueNotifier(value);
     on = ValueNotifier(view);
+    changed = ValueNotifier(footModeChanged);
+    addTearDown(changed.dispose);
     addTearDown(frame.dispose);
     addTearDown(pushed.dispose);
     addTearDown(on.dispose);
@@ -174,7 +217,23 @@ void main() {
       ReadoutView.selectedTrack,
     ),
     'tuner_silent': (readout(mode: 'tuner'), ReadoutView.selectedTrack),
+    'pedals_fade': (readout(views: all, mode: 'fade'), ReadoutView.pedals),
+    'pedals_mixer': (readout(views: all, mode: 'mixer'), ReadoutView.pedals),
+    'pedals_tracks': (readout(views: all), ReadoutView.pedals),
+    'levels': (readout(views: all, levels: levels), ReadoutView.levels),
   };
+
+  for (final mode in ['mixer', 'fade', 'speed']) {
+    testWidgets('foot_mode_$mode', (tester) async {
+      await pump(
+        tester,
+        readout(views: all, mode: mode),
+        view: ReadoutView.time,
+        footModeChanged: true,
+      );
+      await shoot(tester, 'foot_mode_$mode');
+    }, skip: !rendersScreenshots);
+  }
 
   for (final MapEntry(key: name, value: (value, view)) in stills.entries) {
     testWidgets(name, (tester) async {
@@ -199,11 +258,12 @@ void main() {
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/readout_views_setup_default.png'),
     );
-    for (final view in ['tracks', 'time']) {
+    for (final view in ['tracks', 'time', 'pedals']) {
       await tester.tap(find.byKey(Key('readout_views_switch_$view')));
       await tester.pumpAndSettle();
     }
     await tester.tap(find.byKey(const Key('readout_views_start_time')));
+    await tester.tap(find.byKey(const Key('readout_views_follow')));
     await tester.pumpAndSettle();
     await expectLater(
       find.byType(MaterialApp),
@@ -278,6 +338,32 @@ void main() {
         (() async => pushed.value = readout(countIn: 3), 30),
         (() async => pushed.value = readout(), 18),
       ]);
+    }, skip: !rendersScreenshots);
+
+    testWidgets('a foot mode change shows its pedals, then goes', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        readout(views: all),
+        view: ReadoutView.time,
+        animate: true,
+      );
+      await record(
+        tester,
+        find.byType(WaveformWindowApp),
+        'readout-foot-mode',
+        [
+          (
+            () async {
+              pushed.value = readout(views: all, mode: 'mixer');
+              changed.value = true;
+            },
+            30,
+          ),
+          (() async => changed.value = false, 18),
+        ],
+      );
     }, skip: !rendersScreenshots);
 
     testWidgets('a Setup switch slides its knob', (tester) async {

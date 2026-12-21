@@ -49,7 +49,13 @@ class ReadoutViewsPage extends StatelessWidget {
                       spacing: 12,
                       children: [
                         Expanded(child: _ViewsBlock()),
-                        Expanded(child: _StartsOnBlock()),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            spacing: 24,
+                            children: [_StartsOnBlock(), _FootModesBlock()],
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -87,9 +93,9 @@ class _Header extends StatelessWidget {
           child: Semantics(
             button: true,
             label: context.l10n.loopSettingsBack,
-            child: GestureDetector(
+            child: _Pressable(
               key: const Key('readout_views_back'),
-              behavior: HitTestBehavior.opaque,
+              radius: 32,
               onTap: onBack,
               child: const SizedBox.square(
                 dimension: 64,
@@ -208,6 +214,14 @@ TextStyle _text(
   ReadoutViewChoice.song => (
     name: l10n.readoutViewSong,
     sub: l10n.readoutViewSongSub,
+  ),
+  ReadoutViewChoice.pedals => (
+    name: l10n.readoutViewPedals,
+    sub: l10n.readoutViewPedalsSub,
+  ),
+  ReadoutViewChoice.levels => (
+    name: l10n.readoutViewLevels,
+    sub: l10n.readoutViewLevelsSub,
   ),
 };
 
@@ -358,8 +372,8 @@ class _Switch extends StatelessWidget {
       toggled: on,
       label: label,
       onTap: () => onChanged(!on),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: _Pressable(
+        radius: 26,
         onTap: () => onChanged(!on),
         child: AnimatedContainer(
           duration: duration,
@@ -392,6 +406,48 @@ class _Switch extends StatelessWidget {
   }
 }
 
+/// Foot modes: whether the readout follows the foot mode.
+class _FootModesBlock extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final follow = context.select<ReadoutViewsCubit, bool>(
+      (cubit) => cubit.state.follow,
+    );
+    return _Block(
+      title: l10n.readoutViewsFootModes,
+      gap: 10,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
+        children: [
+          Row(
+            spacing: 20,
+            children: [
+              Expanded(
+                child: AppText(l10n.readoutViewsFollow, style: _text(24)),
+              ),
+              _Switch(
+                key: const Key('readout_views_follow'),
+                on: follow,
+                label: l10n.readoutViewsFollow,
+                onChanged: (on) =>
+                    unawaited(context.read<ReadoutViewsCubit>().follow(on: on)),
+              ),
+            ],
+          ),
+          AppText(
+            l10n.readoutViewsFollowHelp,
+            style: _text(20, color: StagePalette.muted, height: 1.3),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Starts on: the views that are on, the one the readout starts on ticked.
 class _StartsOnBlock extends StatelessWidget {
   const new();
@@ -413,9 +469,8 @@ class _StartsOnBlock extends StatelessWidget {
             Semantics(
               button: true,
               selected: view == setup.startsOn,
-              child: GestureDetector(
+              child: _Pressable(
                 key: Key('readout_views_start_${view.name}'),
-                behavior: HitTestBehavior.opaque,
                 onTap: () =>
                     unawaited(context.read<ReadoutViewsCubit>().startOn(view)),
                 child: Container(
@@ -496,4 +551,64 @@ class _GlyphPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_GlyphPainter oldDelegate) => false;
+}
+
+/// A tap target with iOS-like feedback (SEG-227): no ripple; a highlight
+/// shows at once under the finger and fades over 150 ms when it lifts.
+class _Pressable extends StatefulWidget {
+  const new({
+    required this.onTap,
+    required this.child,
+    this.radius = 0,
+    super.key,
+  });
+
+  final VoidCallback onTap;
+  final Widget child;
+
+  /// The highlight's corner radius.
+  final double radius;
+
+  @override
+  State<_Pressable> createState() => _PressableState();
+}
+
+class _PressableState extends State<_Pressable> {
+  bool _pressed = false;
+
+  void _press(bool pressed) {
+    if (pressed != _pressed) setState(() => _pressed = pressed);
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onTapDown: (_) => _press(true),
+    onTapUp: (_) => _press(false),
+    onTapCancel: () => _press(false),
+    onTap: widget.onTap,
+    child: Stack(
+      children: [
+        widget.child,
+        Positioned.fill(
+          child: IgnorePointer(
+            child: AnimatedOpacity(
+              opacity: _pressed ? 1 : 0,
+              // At once on the press; eased away on the lift.
+              duration: _pressed || MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 150),
+              curve: Curves.easeOut,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: ReadoutPalette.pressed,
+                  borderRadius: BorderRadius.circular(widget.radius),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }

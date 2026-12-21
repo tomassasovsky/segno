@@ -74,6 +74,17 @@ void main() {
       expect(harness.readoutViews.state, saved);
     });
 
+    testWidgets('Follow the foot mode turns on and is saved', (tester) async {
+      await openReadoutViews(tester);
+      expect(find.text('Follow the foot mode'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('readout_views_follow')));
+      await tester.pumpAndSettle();
+      expect((await harness.settings.loadReadoutViews()).follow, isTrue);
+      await tester.tap(find.byKey(const Key('readout_views_follow')));
+      await tester.pumpAndSettle();
+      expect((await harness.settings.loadReadoutViews()).follow, isFalse);
+    });
+
     testWidgets('turning off the view it starts on starts it on the '
         'selected track', (tester) async {
       await openReadoutViews(tester);

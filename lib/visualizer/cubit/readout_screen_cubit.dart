@@ -14,6 +14,7 @@ class ReadoutScreenState extends Equatable {
     this.readout = const PerformanceReadout(),
     this.calibration,
     this.view = ReadoutView.selectedTrack,
+    this.footModeChanged = false,
   });
 
   /// Whether the main screen wants the readout drawn. False until it says
@@ -33,6 +34,13 @@ class ReadoutScreenState extends Equatable {
   /// The view on the readout while nothing takes it over (SEG-237).
   final ReadoutView view;
 
+  /// Whether the foot mode changed in the last 2 s, which shows its pedals.
+  final bool footModeChanged;
+
+  /// What takes the readout over now.
+  ReadoutTakeover get takeover =>
+      readoutTakeoverOf(readout, footModeChanged: footModeChanged);
+
   /// A copy with the given fields replaced.
   ReadoutScreenState copyWith({
     bool? visible,
@@ -40,16 +48,25 @@ class ReadoutScreenState extends Equatable {
     PerformanceReadout? readout,
     ReadoutCalibration? Function()? calibration,
     ReadoutView? view,
+    bool? footModeChanged,
   }) => ReadoutScreenState(
     visible: visible ?? this.visible,
     frame: frame ?? this.frame,
     readout: readout ?? this.readout,
     calibration: calibration == null ? this.calibration : calibration(),
     view: view ?? this.view,
+    footModeChanged: footModeChanged ?? this.footModeChanged,
   );
 
   @override
-  List<Object?> get props => [visible, frame, readout, calibration, view];
+  List<Object?> get props => [
+    visible,
+    frame,
+    readout,
+    calibration,
+    view,
+    footModeChanged,
+  ];
 }
 
 /// The readout screen's side of the Track display: what the main screen
@@ -81,30 +98,54 @@ class ReadoutScreenCubit extends Cubit<ReadoutScreenState> {
 
   final ReadoutScreenRepository _repository;
   final _subscriptions = <StreamSubscription<void>>[];
+  Timer? _footModeShown;
 
   /// Follows a new readout. The view goes back to the one it starts on when
-  /// the views change, when a take-over ends, and when the one on is no
-  /// longer shown.
+  /// the views change, when the foot mode changes, when a take-over ends,
+  /// and when the one on is no longer shown. A foot mode change shows its
+  /// pedals for [kReadoutFootModeTakeover].
   void _onReadout(PerformanceReadout readout) {
-    final before = state.readout;
+    final before = state;
+    final modeChanged = readout.mode != before.readout.mode;
+    var footModeChanged = before.footModeChanged;
+    if (modeChanged) {
+      _footModeShown?.cancel();
+      footModeChanged = readoutShowsFootMode(readout);
+      if (footModeChanged) {
+        _footModeShown = Timer(kReadoutFootModeTakeover, _footModeShownEnds);
+      }
+    }
+    _settle(
+      state.copyWith(readout: readout, footModeChanged: footModeChanged),
+      restart:
+          modeChanged ||
+          readout.views != before.readout.views ||
+          !readoutViewsShownOf(readout).contains(state.view),
+    );
+  }
+
+  void _footModeShownEnds() {
+    if (isClosed) return;
+    _settle(state.copyWith(footModeChanged: false));
+  }
+
+  /// Emits [next], on the view it starts on when [restart] or when a
+  /// take-over just ended.
+  void _settle(ReadoutScreenState next, {bool restart = false}) {
     final ended =
-        readoutTakeoverOf(before) != ReadoutTakeover.none &&
-        readoutTakeoverOf(readout) == ReadoutTakeover.none;
-    final restart =
-        ended ||
-        readout.views != before.views ||
-        !readoutViewsShownOf(readout).contains(state.view);
+        state.takeover != ReadoutTakeover.none &&
+        next.takeover == ReadoutTakeover.none;
     emit(
-      restart
-          ? state.copyWith(readout: readout, view: readoutStartViewOf(readout))
-          : state.copyWith(readout: readout),
+      restart || ended
+          ? next.copyWith(view: readoutStartViewOf(next.readout))
+          : next,
     );
   }
 
   /// A finger settled the readout on [view]. A take-over holds the view,
   /// and a view that is not on is not taken.
   void showView(ReadoutView view) {
-    if (readoutTakeoverOf(state.readout) != ReadoutTakeover.none) return;
+    if (state.takeover != ReadoutTakeover.none) return;
     if (!readoutViewsShownOf(state.readout).contains(view)) return;
     emit(state.copyWith(view: view));
   }
@@ -120,6 +161,7 @@ class ReadoutScreenCubit extends Cubit<ReadoutScreenState> {
 
   @override
   Future<void> close() async {
+    _footModeShown?.cancel();
     for (final subscription in _subscriptions) {
       await subscription.cancel();
     }

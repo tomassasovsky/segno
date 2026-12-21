@@ -19,6 +19,7 @@ class WaveformWindowApp extends StatelessWidget {
     this.view = ReadoutView.selectedTrack,
     this.onActivity = _noActivity,
     this.onView,
+    this.footModeChanged = false,
     super.key,
   });
 
@@ -40,6 +41,9 @@ class WaveformWindowApp extends StatelessWidget {
 
   /// Called with the view a finger settled on; null takes no swipe.
   final ValueChanged<ReadoutView>? onView;
+
+  /// Whether the foot mode just changed, which shows its pedals for 2 s.
+  final bool footModeChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -79,6 +83,7 @@ class WaveformWindowApp extends StatelessWidget {
                       frame: frame,
                       view: view,
                       onView: readoutData.dimmed ? null : onView,
+                      footModeChanged: footModeChanged,
                     ),
                   ),
                   ReadoutGoodbyeFace(readout: readoutData),

@@ -202,6 +202,8 @@ class PerformanceReadout extends Equatable {
     this.songBeatsLeft = 0,
     this.views = const ReadoutViews(),
     this.tuner,
+    this.pedals,
+    this.levels,
   });
 
   /// Rebuilds a readout from [map] as pushed across the window channel.
@@ -237,6 +239,8 @@ class PerformanceReadout extends Equatable {
       songBeatsLeft: map['songBeatsLeft'] as int? ?? 0,
       views: ReadoutViews.fromMap(map['views']),
       tuner: ReadoutTuner.fromMap(map['tuner']),
+      pedals: ReadoutPedals.fromMap(map['pedals']),
+      levels: ReadoutLevels.fromMap(map['levels']),
     );
   }
 
@@ -310,6 +314,13 @@ class PerformanceReadout extends Equatable {
   /// The tuner's reading while the foot mode is Tuner and it hears a note.
   final ReadoutTuner? tuner;
 
+  /// What each pedal does in the foot mode that is on; null in Tuner mode,
+  /// which the tuner takes over.
+  final ReadoutPedals? pedals;
+
+  /// The inputs' and outputs' meters, while the Levels view is on.
+  final ReadoutLevels? levels;
+
   /// Channel-encodable form.
   Map<String, Object?> toMap() => {
     'selected': selected?.toMap(),
@@ -333,6 +344,8 @@ class PerformanceReadout extends Equatable {
     'songBeatsLeft': songBeatsLeft,
     'views': views.toMap(),
     'tuner': tuner?.toMap(),
+    'pedals': pedals?.toMap(),
+    'levels': levels?.toMap(),
   };
 
   @override
@@ -358,6 +371,8 @@ class PerformanceReadout extends Equatable {
     songBeatsLeft,
     views,
     tuner,
+    pedals,
+    levels,
   ];
 }
 

@@ -21,7 +21,7 @@ void main() {
 
     test('always shows the selected track and drops unknown views', () {
       final views = ReadoutViews.fromMap(const {
-        'shown': ['time', 'levels'],
+        'shown': ['time', 'meters'],
         'startsOn': 'time',
       });
       expect(views.shown, [ReadoutView.selectedTrack, ReadoutView.time]);
@@ -50,5 +50,62 @@ void main() {
         isNull,
       );
     });
+  });
+
+  group(ReadoutPedals, () {
+    test('round-trips, and drops a pedal it cannot read', () {
+      const pedals = ReadoutPedals(
+        title: 'FADE MODE',
+        help: 'Press a track pedal.',
+        pedals: [
+          ReadoutPedal(
+            button: 'mode',
+            name: 'Mode',
+            job: 'Exit',
+            differs: true,
+            exit: true,
+          ),
+          ReadoutPedal(button: 'undo', name: 'Undo', job: ''),
+        ],
+      );
+      expect(ReadoutPedals.fromMap(pedals.toMap()), pedals);
+      expect(
+        ReadoutPedals.fromMap({
+          'title': 'T',
+          'help': 'H',
+          'pedals': [
+            {'button': 1},
+          ],
+        }),
+        const ReadoutPedals(title: 'T', help: 'H'),
+      );
+      expect(ReadoutPedals.fromMap(null), isNull);
+      expect(ReadoutPedals.fromMap({'title': 'T'}), isNull);
+    });
+  });
+
+  group(ReadoutLevels, () {
+    test('round-trips', () {
+      const levels = ReadoutLevels(
+        inputs: [
+          ReadoutMeter(name: 'Vocal mic', fill: 96, peak: 99, clip: true),
+        ],
+        outputs: [ReadoutMeter(name: '', fill: 70, peak: 78)],
+        clipped: 'in:0',
+        clippedAgo: 2,
+      );
+      expect(ReadoutLevels.fromMap(levels.toMap()), levels);
+      expect(ReadoutLevels.fromMap(null), isNull);
+      expect(ReadoutMeter.fromMap({'name': 'x'}), isNull);
+    });
+  });
+
+  test('a readout carries its pedals, levels and following', () {
+    const readout = PerformanceReadout(
+      views: ReadoutViews(follow: true),
+      pedals: ReadoutPedals(title: 'T', help: 'H'),
+      levels: ReadoutLevels(clippedAgo: 1),
+    );
+    expect(PerformanceReadout.fromMap(readout.toMap()), readout);
   });
 }

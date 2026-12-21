@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:bloc_test/bloc_test.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:readout_repository/readout_repository.dart';
+import 'package:segno/visualizer/application/readout_takeover.dart';
 import 'package:segno/visualizer/cubit/readout_screen_cubit.dart';
 
 class _MockRepository extends Mock implements ReadoutScreenRepository;
@@ -212,6 +214,51 @@ void main() {
           blank.copyWith(readout: plain, view: ReadoutView.time),
         ],
       );
+    });
+
+    group('a foot mode change', () {
+      const pedals = ReadoutPedals(
+        title: 'FADE MODE',
+        help: '',
+        pedals: [
+          ReadoutPedal(
+            button: 'undo',
+            name: 'Undo',
+            job: 'Time −',
+            differs: true,
+          ),
+        ],
+      );
+
+      test('shows its pedals for 2 s, then the start view', () {
+        fakeAsync((async) {
+          final cubit = ReadoutScreenCubit(repository: repository);
+          readouts.add(const PerformanceReadout(mode: 'fade', pedals: pedals));
+          expect(cubit.state.footModeChanged, isTrue);
+          expect(cubit.state.takeover, ReadoutTakeover.footMode);
+          // A finger cannot turn the views under it.
+          cubit.showView(ReadoutView.selectedTrack);
+          async.elapse(const Duration(milliseconds: 1999));
+          expect(cubit.state.footModeChanged, isTrue);
+          async.elapse(const Duration(milliseconds: 1));
+          expect(cubit.state.footModeChanged, isFalse);
+          expect(cubit.state.takeover, ReadoutTakeover.none);
+          unawaited(cubit.close());
+        });
+      });
+
+      test('back to Tracks shows nothing', () {
+        fakeAsync((async) {
+          final cubit = ReadoutScreenCubit(repository: repository);
+          readouts
+            ..add(const PerformanceReadout(mode: 'fade', pedals: pedals))
+            ..add(const PerformanceReadout(pedals: pedals));
+          expect(cubit.state.footModeChanged, isFalse);
+          async.elapse(const Duration(seconds: 3));
+          expect(cubit.state.footModeChanged, isFalse);
+          unawaited(cubit.close());
+        });
+      });
     });
 
     test('close stops following the repository', () async {

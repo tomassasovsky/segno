@@ -67,6 +67,7 @@ import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:segno/visualizer/application/readout_pedal_facts.dart';
 import 'package:segno/visualizer/application/readout_view_facts.dart';
 import 'package:segno/visualizer/application/waveform_display_controller.dart';
 import 'package:segno/visualizer/cubit/readout_display_cubit.dart';
@@ -922,7 +923,12 @@ class _AppState extends State<App> {
               log: AppLog.sink,
               repository: context.read<LooperRepository>(),
               readout: context.read<ReadoutRepository>(),
-              displayContext: _readoutDisplayContext(context),
+              // Below [MaterialApp] nothing is localized yet; the shell
+              // pushes the context again once it is.
+              displayContext: _readoutDisplayContext(
+                context,
+                lookupAppLocalizations(PlatformDispatcher.instance.locale),
+              ),
             ),
           ),
           BlocProvider(
@@ -1128,9 +1134,10 @@ class _AppViewState extends State<_AppView> {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  void _updateDisplayContext() => context
-      .read<ReadoutDisplayCubit>()
-      .updateContext(_readoutDisplayContext(context, tuner: _readoutTuner));
+  void _updateDisplayContext() =>
+      context.read<ReadoutDisplayCubit>().updateContext(
+        _readoutDisplayContext(context, _l10n, tuner: _readoutTuner),
+      );
 
   Future<void> _bootstrapWindow() async {
     await context.read<WaveformWindowCubit>().load();
@@ -1590,6 +1597,14 @@ class _AppViewState extends State<_AppView> {
         BlocListener<TracksCubit, TracksState>(
           listener: (_, _) => _updateDisplayContext(),
         ),
+        BlocListener<InputsCubit, InputsState>(
+          listenWhen: (previous, current) => previous.names != current.names,
+          listener: (_, _) => _updateDisplayContext(),
+        ),
+        BlocListener<OutputsCubit, OutputsState>(
+          listenWhen: (previous, current) => previous.names != current.names,
+          listener: (_, _) => _updateDisplayContext(),
+        ),
         BlocListener<PowerCubit, PowerState>(
           listener: (_, _) => _updateDisplayContext(),
         ),
@@ -1701,7 +1716,8 @@ class _AppViewState extends State<_AppView> {
 
 /// The facts the Track display draws, read from the shell's cubits.
 WaveformDisplayContext _readoutDisplayContext(
-  BuildContext context, {
+  BuildContext context,
+  AppLocalizations l10n, {
   ReadoutTuner? tuner,
 }) {
   final control = context.read<ControlCubit>().state;
@@ -1738,5 +1754,14 @@ WaveformDisplayContext _readoutDisplayContext(
     ],
     views: readoutViewsOf(context.read<ReadoutViewsCubit>().state),
     tuner: tuner,
+    pedals: readoutPedalsOf(
+      l10n,
+      mode: control.mode,
+      bank: control.activeBank,
+      trackNames: tracks.names,
+      pedalSetup: control.pedalSetup,
+    ),
+    inputNames: context.read<InputsCubit>().state.names,
+    outputNames: context.read<OutputsCubit>().state.names,
   );
 }

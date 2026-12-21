@@ -7,6 +7,7 @@ import 'package:settings_repository/settings_repository.dart';
 ReadoutViews readoutViewsOf(ReadoutViewSetup setup) => ReadoutViews(
   shown: [for (final view in setup.shown) _viewOf(view)],
   startsOn: _viewOf(setup.startsOn),
+  follow: setup.follow,
 );
 
 ReadoutView _viewOf(ReadoutViewChoice choice) => switch (choice) {
@@ -14,6 +15,8 @@ ReadoutView _viewOf(ReadoutViewChoice choice) => switch (choice) {
   ReadoutViewChoice.tracks => ReadoutView.tracks,
   ReadoutViewChoice.time => ReadoutView.time,
   ReadoutViewChoice.song => ReadoutView.song,
+  ReadoutViewChoice.pedals => ReadoutView.pedals,
+  ReadoutViewChoice.levels => ReadoutView.levels,
 };
 
 /// The tuner's reading as the readout shows it, or null while it hears no

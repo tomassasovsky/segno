@@ -42,8 +42,10 @@ void main() {
         ReadoutViewChoice.selectedTrack,
         ReadoutViewChoice.tracks,
         ReadoutViewChoice.time,
+        ReadoutViewChoice.pedals,
+        ReadoutViewChoice.levels,
       ]);
-      expect(setup.moved(0, 3).order.last, ReadoutViewChoice.selectedTrack);
+      expect(setup.moved(0, 5).order.last, ReadoutViewChoice.selectedTrack);
     });
 
     test('lists the views that are on in their order', () {
@@ -69,15 +71,17 @@ void main() {
 
     test('a record with unknown or missing views falls back view by view', () {
       final read = ReadoutViewSetup.fromJson(const <String, dynamic>{
-        'order': ['time', 'levels'],
-        'enabled': ['levels', 'time'],
-        'startsOn': 'levels',
+        'order': ['time', 'meters'],
+        'enabled': ['meters', 'time'],
+        'startsOn': 'meters',
       });
       expect(read.order, [
         ReadoutViewChoice.time,
         ReadoutViewChoice.selectedTrack,
         ReadoutViewChoice.tracks,
         ReadoutViewChoice.song,
+        ReadoutViewChoice.pedals,
+        ReadoutViewChoice.levels,
       ]);
       expect(read.shown, [
         ReadoutViewChoice.time,
@@ -85,6 +89,22 @@ void main() {
       ]);
       expect(read.startsOn, ReadoutViewChoice.selectedTrack);
       expect(ReadoutViewSetup.fromJson('time'), setup);
+    });
+
+    test('follows the foot mode only when turned on, and keeps it', () {
+      expect(ReadoutViewSetup.defaults.follow, isFalse);
+      final following = ReadoutViewSetup.defaults.following(on: true);
+      expect(following.follow, isTrue);
+      expect(ReadoutViewSetup.fromJson(following.toJson()), following);
+      expect(
+        following
+            .withView(ReadoutViewChoice.pedals, on: true)
+            .moved(4, 0)
+            .startingOn(ReadoutViewChoice.pedals)
+            .follow,
+        isTrue,
+      );
+      expect(following, isNot(ReadoutViewSetup.defaults));
     });
   });
 }

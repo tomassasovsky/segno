@@ -7,6 +7,7 @@ import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/appliance/power_off/power_step.dart';
 import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/model/capture_count.dart';
+import 'package:segno/visualizer/application/readout_levels.dart';
 
 /// Presentation facts supplied by the main screen, independent of its Cubits.
 class WaveformDisplayContext extends Equatable {
@@ -26,6 +27,9 @@ class WaveformDisplayContext extends Equatable {
     this.defaultNames = const [],
     this.views = const ReadoutViews(),
     this.tuner,
+    this.pedals,
+    this.inputNames = const {},
+    this.outputNames = const {},
   });
 
   /// Selected track channel.
@@ -70,6 +74,15 @@ class WaveformDisplayContext extends Equatable {
   /// The tuner's reading while the foot mode is Tuner.
   final ReadoutTuner? tuner;
 
+  /// What each pedal does in the foot mode that is on.
+  final ReadoutPedals? pedals;
+
+  /// Each input's given name, by channel.
+  final Map<int, String> inputNames;
+
+  /// Each output pair's given name, by pair.
+  final Map<int, String> outputNames;
+
   @override
   List<Object?> get props => [
     cursor,
@@ -86,6 +99,9 @@ class WaveformDisplayContext extends Equatable {
     defaultNames,
     views,
     tuner,
+    pedals,
+    inputNames,
+    outputNames,
   ];
 }
 
@@ -130,6 +146,7 @@ class WaveformDisplayController {
   /// The selected take's capture the latest frame carried (#1936).
   TakeCapture? _sentCapture;
   PerformanceReadout? _lastReadout;
+  final _levels = ReadoutLevelsMeter();
   int _readoutRevision = 0;
   int _intent = 0;
   int _handledIntent = 0;
@@ -386,6 +403,7 @@ class WaveformDisplayController {
     final shown = _context.views.shown;
     final places = shown.contains(ReadoutView.tracks);
     final time = shown.contains(ReadoutView.time);
+    final levels = shown.contains(ReadoutView.levels);
     return PerformanceReadout(
       selected: track == null
           ? null
@@ -445,6 +463,16 @@ class WaveformDisplayController {
           : ((1 - nowAt) * nowBars * transport.tsNum).ceil(),
       views: _context.views,
       tuner: _context.tuner,
+      pedals: _context.pedals,
+      // The meters move every poll: they ride the wire only while Levels
+      // is on.
+      levels: levels
+          ? _levels.read(
+              _repository.meters,
+              inputNames: _context.inputNames,
+              outputNames: _context.outputNames,
+            )
+          : null,
     );
   }
 

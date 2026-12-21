@@ -30,6 +30,9 @@ class ReadoutViewsCubit({required final SettingsRepository _settings})
   /// Starts the readout on [view].
   Future<void> startOn(ReadoutViewChoice view) => _save(state.startingOn(view));
 
+  /// Turns following the foot mode [on] or off.
+  Future<void> follow({required bool on}) => _save(state.following(on: on));
+
   Future<void> _save(ReadoutViewSetup next) async {
     if (next == state) return;
     emit(next);

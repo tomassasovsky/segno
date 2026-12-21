@@ -82,4 +82,91 @@ void main() {
       );
     });
   });
+
+  group('foot modes', () {
+    const fade = ReadoutPedals(
+      title: 'FADE MODE',
+      help: '',
+      pedals: [
+        ReadoutPedal(
+          button: 'undo',
+          name: 'Undo',
+          job: 'Time −',
+          differs: true,
+        ),
+      ],
+    );
+    const same = ReadoutPedals(
+      title: 'TRACKS MODE',
+      help: '',
+      pedals: [ReadoutPedal(button: 'undo', name: 'Undo', job: 'Undo')],
+    );
+    const views = ReadoutViews(
+      shown: [ReadoutView.selectedTrack, ReadoutView.time],
+      startsOn: ReadoutView.time,
+    );
+
+    test('a change to a mode whose pedals differ takes the readout over', () {
+      const readout = PerformanceReadout(mode: 'fade', pedals: fade);
+      expect(
+        readoutTakeoverOf(readout, footModeChanged: true),
+        ReadoutTakeover.footMode,
+      );
+      expect(readoutTakeoverOf(readout), ReadoutTakeover.none);
+      expect(readoutShowsFootMode(readout), isTrue);
+    });
+
+    test('Tracks, Tuner and a mode no different from Tracks show none', () {
+      expect(
+        readoutShowsFootMode(const PerformanceReadout(pedals: same)),
+        isFalse,
+      );
+      expect(
+        readoutShowsFootMode(
+          const PerformanceReadout(mode: 'mute', pedals: same),
+        ),
+        isFalse,
+      );
+      expect(
+        readoutTakeoverOf(
+          const PerformanceReadout(mode: 'tuner'),
+          footModeChanged: true,
+        ),
+        ReadoutTakeover.tuner,
+      );
+    });
+
+    test('following the foot mode adds Pedals and starts on it', () {
+      const following = ReadoutViews(
+        shown: [ReadoutView.selectedTrack, ReadoutView.time],
+        startsOn: ReadoutView.time,
+        follow: true,
+      );
+      const readout = PerformanceReadout(
+        mode: 'fade',
+        pedals: fade,
+        views: following,
+      );
+      expect(readoutViewsShownOf(readout), [
+        ReadoutView.selectedTrack,
+        ReadoutView.time,
+        ReadoutView.pedals,
+      ]);
+      expect(readoutStartViewOf(readout), ReadoutView.pedals);
+      // Back in Tracks it starts on the chosen view.
+      expect(
+        readoutStartViewOf(
+          const PerformanceReadout(pedals: same, views: following),
+        ),
+        ReadoutView.time,
+      );
+      // Not following, a foot mode changes nothing.
+      expect(
+        readoutStartViewOf(
+          const PerformanceReadout(mode: 'fade', pedals: fade, views: views),
+        ),
+        ReadoutView.time,
+      );
+    });
+  });
 }

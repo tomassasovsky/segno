@@ -14,6 +14,12 @@ enum ReadoutView {
 
   /// Song mode's sections: what plays, what is queued, bars left.
   song,
+
+  /// What each pedal does in the foot mode that is on.
+  pedals,
+
+  /// The inputs' and outputs' levels, and the last clip.
+  levels,
 }
 
 /// The views the readout swipes through, in their order, and the one it
@@ -23,6 +29,7 @@ class ReadoutViews extends Equatable {
   const new({
     this.shown = const [ReadoutView.selectedTrack],
     this.startsOn = ReadoutView.selectedTrack,
+    this.follow = false,
   });
 
   /// Rebuilds the views from [map] as pushed across the screen link. An
@@ -43,6 +50,7 @@ class ReadoutViews extends Equatable {
     return ReadoutViews(
       shown: List.unmodifiable(shown.toSet()),
       startsOn: start != null && shown.contains(start) ? start : shown.first,
+      follow: map['follow'] == true,
     );
   }
 
@@ -52,14 +60,19 @@ class ReadoutViews extends Equatable {
   /// The view shown when the console starts and after a take-over ends.
   final ReadoutView startsOn;
 
+  /// Whether the readout follows the foot mode: Pedals in any foot mode but
+  /// Tracks, the tuner in Tuner mode.
+  final bool follow;
+
   /// Channel-encodable form.
   Map<String, Object?> toMap() => {
     'shown': [for (final view in shown) view.name],
     'startsOn': startsOn.name,
+    'follow': follow,
   };
 
   @override
-  List<Object?> get props => [shown, startsOn];
+  List<Object?> get props => [shown, startsOn, follow];
 }
 
 /// The tuner's reading as the readout shows it in Tuner mode (SEG-237): the
@@ -96,4 +109,204 @@ class ReadoutTuner extends Equatable {
 
   @override
   List<Object?> get props => [note, octave, cents];
+}
+
+/// What each pedal does in the foot mode that is on (SEG-237), as the main
+/// screen words it: the Pedals view and the take-over a mode change shows.
+class ReadoutPedals extends Equatable {
+  /// Creates a [ReadoutPedals].
+  const new({required this.title, required this.help, this.pedals = const []});
+
+  /// The pedals in [map], or null when it carries none.
+  static ReadoutPedals? fromMap(Object? map) {
+    if (map is! Map<Object?, Object?>) return null;
+    final title = map['title'];
+    final help = map['help'];
+    final raw = map['pedals'];
+    if (title is! String || help is! String) return null;
+    return ReadoutPedals(
+      title: title,
+      help: help,
+      pedals: List.unmodifiable([
+        if (raw is List<Object?>)
+          for (final pedal in raw) ?ReadoutPedal.fromMap(pedal),
+      ]),
+    );
+  }
+
+  /// The foot mode's name, as its heading.
+  final String title;
+
+  /// One line on what the mode's pedals do.
+  final String help;
+
+  /// Each pedal the views draw, Rec/Play and Stop left out.
+  final List<ReadoutPedal> pedals;
+
+  /// Channel-encodable form.
+  Map<String, Object?> toMap() => {
+    'title': title,
+    'help': help,
+    'pedals': [for (final pedal in pedals) pedal.toMap()],
+  };
+
+  @override
+  List<Object?> get props => [title, help, pedals];
+}
+
+/// One pedal and what it does now.
+class ReadoutPedal extends Equatable {
+  /// Creates a [ReadoutPedal].
+  const new({
+    required this.button,
+    required this.name,
+    required this.job,
+    this.differs = false,
+    this.exit = false,
+  });
+
+  /// The pedal in [map], or null when it is not one.
+  static ReadoutPedal? fromMap(Object? map) {
+    if (map is! Map<Object?, Object?>) return null;
+    final button = map['button'];
+    final name = map['name'];
+    final job = map['job'];
+    if (button is! String || name is! String || job is! String) return null;
+    return ReadoutPedal(
+      button: button,
+      name: name,
+      job: job,
+      differs: map['differs'] == true,
+      exit: map['exit'] == true,
+    );
+  }
+
+  /// The pedal, by its button's name (`undo`, `track1`, ...).
+  final String button;
+
+  /// The pedal's own name, as its caption.
+  final String name;
+
+  /// What it does in this mode; empty when it does nothing.
+  final String job;
+
+  /// Whether it does something other than in Tracks mode.
+  final bool differs;
+
+  /// Whether it is the way out of the mode, drawn in the mode's colour.
+  final bool exit;
+
+  /// Channel-encodable form.
+  Map<String, Object?> toMap() => {
+    'button': button,
+    'name': name,
+    'job': job,
+    'differs': differs,
+    'exit': exit,
+  };
+
+  @override
+  List<Object?> get props => [button, name, job, differs, exit];
+}
+
+/// The Levels view's meters (SEG-237).
+class ReadoutLevels extends Equatable {
+  /// Creates a [ReadoutLevels].
+  const new({
+    this.inputs = const [],
+    this.outputs = const [],
+    this.clipped,
+    this.clippedAgo = 0,
+  });
+
+  /// The levels in [map], or null when it carries none.
+  static ReadoutLevels? fromMap(Object? map) {
+    if (map is! Map<Object?, Object?>) return null;
+    List<ReadoutMeter> meters(Object? raw) => List.unmodifiable([
+      if (raw is List<Object?>)
+        for (final meter in raw) ?ReadoutMeter.fromMap(meter),
+    ]);
+    final clipped = map['clipped'];
+    final ago = map['clippedAgo'];
+    return ReadoutLevels(
+      inputs: meters(map['inputs']),
+      outputs: meters(map['outputs']),
+      clipped: clipped is String ? clipped : null,
+      clippedAgo: ago is int ? ago : 0,
+    );
+  }
+
+  /// Each hardware input.
+  final List<ReadoutMeter> inputs;
+
+  /// Each output.
+  final List<ReadoutMeter> outputs;
+
+  /// The meter that clipped last, while its clip is still marked: `in:<n>`
+  /// or `out:<n>`, the index in [inputs] or [outputs].
+  final String? clipped;
+
+  /// Whole seconds since it clipped.
+  final int clippedAgo;
+
+  /// Channel-encodable form.
+  Map<String, Object?> toMap() => {
+    'inputs': [for (final meter in inputs) meter.toMap()],
+    'outputs': [for (final meter in outputs) meter.toMap()],
+    'clipped': clipped,
+    'clippedAgo': clippedAgo,
+  };
+
+  @override
+  List<Object?> get props => [inputs, outputs, clipped, clippedAgo];
+}
+
+/// One meter on the Levels view: its name, how full it is and its peak, in
+/// whole percent of the meter, and whether a clip is marked on it.
+class ReadoutMeter extends Equatable {
+  /// Creates a [ReadoutMeter].
+  const new({
+    required this.name,
+    this.fill = 0,
+    this.peak = 0,
+    this.clip = false,
+  });
+
+  /// The meter in [map], or null when it is not one.
+  static ReadoutMeter? fromMap(Object? map) {
+    if (map is! Map<Object?, Object?>) return null;
+    final name = map['name'];
+    final fill = map['fill'];
+    final peak = map['peak'];
+    if (name is! String || fill is! int || peak is! int) return null;
+    return ReadoutMeter(
+      name: name,
+      fill: fill,
+      peak: peak,
+      clip: map['clip'] == true,
+    );
+  }
+
+  /// What the meter is called.
+  final String name;
+
+  /// How full it is, `0..100`.
+  final int fill;
+
+  /// Its held peak, `0..100`.
+  final int peak;
+
+  /// Whether it clipped in the last 5 s.
+  final bool clip;
+
+  /// Channel-encodable form.
+  Map<String, Object?> toMap() => {
+    'name': name,
+    'fill': fill,
+    'peak': peak,
+    'clip': clip,
+  };
+
+  @override
+  List<Object?> get props => [name, fill, peak, clip];
 }

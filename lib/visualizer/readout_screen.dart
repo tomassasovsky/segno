@@ -93,7 +93,8 @@ class _ReadoutScreenViewState extends State<ReadoutScreenView> {
         buildWhen: (previous, current) =>
             previous.calibration != current.calibration ||
             previous.visible != current.visible ||
-            previous.view != current.view,
+            previous.view != current.view ||
+            previous.footModeChanged != current.footModeChanged,
         builder: (context, state) {
           final calibration = state.calibration;
           if (calibration != null) {
@@ -109,6 +110,7 @@ class _ReadoutScreenViewState extends State<ReadoutScreenView> {
                   view: state.view,
                   onActivity: cubit.activity,
                   onView: cubit.showView,
+                  footModeChanged: state.footModeChanged,
                 )
               : ColoredBox(color: AppTheme.readout.scaffoldBackgroundColor);
         },
