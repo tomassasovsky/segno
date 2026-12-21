@@ -48,7 +48,6 @@ import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/queued_blink.dart';
 import 'package:segno/looper/view/stage_backing_panel.dart';
 import 'package:segno/looper/view/stage_band_status.dart';
-import 'package:segno/looper/view/stage_lock_layer.dart';
 import 'package:segno/looper/view/stage_panel.dart';
 import 'package:segno/looper/view/stage_top_bar.dart';
 import 'package:segno/looper/view/track_column.dart';
@@ -986,11 +985,12 @@ void main() {
       );
     });
 
-    testWidgets('locked, Menu folds away and Lock is the white square in '
-        'its place', (tester) async {
+    testWidgets('locked, Menu fades where it sits and Lock is the white '
+        'square in its place; the loop mode does not move', (tester) async {
       seed(const LooperState(tracks: [Track()]));
       await pump(tester);
       final before = tester.getRect(key('stage_lock'));
+      final mode = tester.getRect(key('stage_band_mode'));
       await tester.tap(key('stage_lock'));
       await tester.pumpAndSettle();
       expect(tester.getRect(key('stage_unlock')), before);
@@ -999,12 +999,39 @@ void main() {
         findsOneWidget,
       );
       expect(find.semantics.byLabel('Menu'), findsNothing);
-      // The loop mode stands the board's 24 from the square, past its
-      // readout's 6 of press padding.
-      expect(
-        before.left - tester.getRect(key('stage_band_mode')).right,
-        closeTo(24 + 6, 0.01),
+      expect(tester.getRect(key('stage_band_mode')), mode);
+    });
+
+    testWidgets('a hold grows the pill over the loop mode, which fades '
+        'without moving and comes back as the pill closes', (tester) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      final mode = tester.getRect(key('stage_band_mode'));
+      await tester.tap(key('stage_lock'));
+      await tester.pumpAndSettle();
+      double modeOpacity() => tester
+          .widget<Opacity>(
+            find
+                .ancestor(
+                  of: key('stage_band_mode'),
+                  matching: find.byType(Opacity),
+                )
+                .first,
+          )
+          .opacity;
+      expect(modeOpacity(), 1);
+      final hold = await tester.startGesture(
+        tester.getCenter(key('stage_unlock')),
       );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(modeOpacity(), 0);
+      expect(tester.getRect(key('stage_band_mode')), mode);
+      expect(tester.getRect(key('stage_unlock')).left, lessThan(mode.right));
+      await hold.up();
+      await tester.pumpAndSettle();
+      expect(modeOpacity(), 1);
+      expect(tester.getRect(key('stage_band_mode')), mode);
     });
 
     testWidgets('a hold grows the square to its left into the pill; let go '
@@ -1021,11 +1048,10 @@ void main() {
       expect(growing.right, square.right);
       expect(growing.width, greaterThan(64));
       await tester.pump(const Duration(milliseconds: 100));
-      // The test font's wide squares widen the pill past the board's 300;
-      // the fit test measures it in Inter.
+      // The pill fits its words; the fit test measures its padding in Inter.
       final pill = tester.getRect(key('stage_unlock'));
       expect(pill.right, square.right);
-      expect(pill.width, greaterThanOrEqualTo(StageLockButton.heldWidth));
+      expect(pill.width, greaterThan(64));
       expect(growing.width, lessThan(pill.width));
       expect(find.text('Hold to unlock'), findsOneWidget);
 
@@ -1077,10 +1103,7 @@ void main() {
       expect(square.width, 64);
       final hold = await tester.startGesture(square.center);
       await tester.pump();
-      expect(
-        tester.getRect(key('stage_unlock')).width,
-        greaterThanOrEqualTo(StageLockButton.heldWidth),
-      );
+      expect(tester.getRect(key('stage_unlock')).width, greaterThan(64));
       await hold.up();
       await tester.pump();
       expect(tester.getRect(key('stage_unlock')), square);
@@ -3620,15 +3643,9 @@ void main() {
         expect(paragraph.didExceedMaxLines, isTrue);
       });
 
-      testWidgets('band readouts changing move nothing in the band ($at)', (
-        tester,
-      ) async {
-        const keys = [
-          'stage_band_bpm',
-          'stage_band_mode',
-          'stage_menu_button',
-          'stage_lock',
-        ];
+      testWidgets('band readouts changing never move the buttons, and the '
+          'loop mode keeps its right edge ($at)', (tester) async {
+        const keys = ['stage_menu_button', 'stage_lock'];
         final variants = <(LooperState, RecordTiming)>[
           (const LooperState(tracks: [Track()]), RecordTiming.bar),
           (
@@ -3657,6 +3674,7 @@ void main() {
           ),
         ];
         List<Rect>? first;
+        double? modeRight;
         for (final (looper, timing) in variants) {
           seed(looper);
           recordTiming = _recordTiming(timing);
@@ -3665,6 +3683,17 @@ void main() {
           final rects = [for (final key in keys) rectOf(tester, key)];
           first ??= rects;
           expect(rects, first);
+          // The mode is as wide as its words; its right edge stays.
+          final right = rectOf(tester, 'stage_band_mode').right;
+          modeRight ??= right;
+          expect(right, closeTo(modeRight, 0.01));
+          // The tempo sits the board's 20 from the mode's words, past each
+          // readout's 6 of press padding, in the row's scale.
+          expect(
+            rectOf(tester, 'stage_band_mode').left -
+                rectOf(tester, 'stage_band_tempo').right,
+            closeTo((20 + 2 * 6) * StageTopBar.rowScale(size.width), 0.01),
+          );
         }
       });
     }

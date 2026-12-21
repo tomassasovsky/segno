@@ -363,16 +363,12 @@ void main() {
       await tester.pump(StageLockButton.morph);
       final label = find.byKey(const Key('stage_unlock_label'));
       expect(label, findsOneWidget);
-      // English fits the board's 300; Spanish's longer words widen it.
+      // The pill fits its words: the same 20 of padding each side.
+      final pill = tester.getRect(button);
+      final words = tester.getRect(label);
       expect(
-        tester.getRect(button).width,
-        language == 'en'
-            ? StageLockButton.heldWidth
-            : greaterThanOrEqualTo(StageLockButton.heldWidth),
-      );
-      expect(
-        tester.getRect(label).right,
-        lessThanOrEqualTo(tester.getRect(button).right - 20),
+        pill.right - words.right,
+        moreOrLessEquals(StageLockButton.heldPadding, epsilon: 1),
       );
       expect(clippedTexts(tester, within: button), isEmpty);
       expect(await unbundledTexts(tester, within: button), isEmpty);

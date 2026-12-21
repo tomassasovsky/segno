@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -153,8 +152,8 @@ class _UnlockHint extends StatelessWidget {
 ///
 /// - Unlocked: a 64 px icon button like Menu. A tap locks.
 /// - Locked: a white 64 px square with the dark padlock.
-/// - Held: the square grows to its left into a 300 px pill (wider only for
-///   words that need it), `Hold to unlock`
+/// - Held: the square grows to its left into a pill just wide enough for
+///   the padlock and `Hold to unlock`, with 20 of padding each side,
 ///   on the band's button colour with a white edge, in 160 ms. A white fill
 ///   runs left to right over one second, and the padlock and the words turn
 ///   dark where it covers them. A full hold unlocks; letting go early drains
@@ -164,7 +163,11 @@ class _UnlockHint extends StatelessWidget {
 /// still shows the second the hold takes.
 class StageLockButton extends StatefulWidget {
   /// Creates a [StageLockButton].
-  const new({super.key});
+  const new({this.opened, super.key});
+
+  /// Told how far the held pill is open, 0 to 1, as it moves: the band
+  /// fades the loop mode the pill grows over.
+  final ValueNotifier<double>? opened;
 
   /// How long the hold takes.
   static const Duration holdTime = Duration(seconds: 1);
@@ -172,9 +175,8 @@ class StageLockButton extends StatefulWidget {
   /// The button's side, unlocked and locked: the band buttons' 64.
   static const double size = 64;
 
-  /// The pill's width while held: the board's 300, unless its words need
-  /// more.
-  static const double heldWidth = 300;
+  /// The pill's padding each side of the padlock and words: the board's 20.
+  static const double heldPadding = 20;
 
   /// How long a change of shape or colour takes: the band's 160 ms.
   static const Duration morph = Duration(milliseconds: 160);
@@ -224,7 +226,9 @@ class _StageLockButtonState extends State<StageLockButton>
   late final CurvedAnimation _expandCurve = CurvedAnimation(
     parent: _expand,
     curve: Curves.easeOut,
-  );
+  )..addListener(_tellOpened);
+
+  void _tellOpened() => widget.opened?.value = _expandCurve.value;
 
   /// Whether a finger holds the locked button.
   bool _holding = false;
@@ -317,13 +321,15 @@ class _StageLockButtonState extends State<StageLockButton>
       (cubit) => cubit.state.locked,
     );
     final label = l10n.stageLockedHold;
-    // The board's 300, or wider for words that need more inside its 20 of
-    // padding each side (`Mantén para desbloquear`). Measured here, not in
-    // every frame of the motion.
-    final heldWidth = math.max(
-      StageLockButton.heldWidth,
-      20 + 28 + 12 + noticeTextWidth(context, label, _LockFace.labelStyle) + 20,
-    );
+    // Just wide enough for the padlock, its 12 gap and the words, with the
+    // same padding each side. Measured here, not in every frame of the
+    // motion.
+    final heldWidth =
+        StageLockButton.heldPadding +
+        28 +
+        12 +
+        noticeTextWidth(context, label, _LockFace.labelStyle) +
+        StageLockButton.heldPadding;
     final face = AnimatedBuilder(
       animation: Listenable.merge([_locked, _expand, _hold, _pressed]),
       builder: (context, _) => _LockFace(
