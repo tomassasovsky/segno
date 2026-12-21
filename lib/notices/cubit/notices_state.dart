@@ -27,8 +27,12 @@ class ShownNoticeOf<L> extends Equatable {
     return (1 - elapsed / total).clamp(0.0, 1.0);
   }
 
+  /// The same show saying [next]: its place and its time kept.
+  ShownNoticeOf<L> renewed(NoticeOf<L> next) =>
+      ShownNoticeOf<L>(notice: next, serial: serial, age: age);
+
   @override
-  List<Object?> get props => [serial];
+  List<Object?> get props => [serial, notice];
 }
 
 /// Everything the notice surfaces draw (#1562).

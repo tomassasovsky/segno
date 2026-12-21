@@ -37,9 +37,6 @@ abstract final class StagePalette {
   /// The dot on Record performance.
   static const Color record = Color(0xFFFF3B4E);
 
-  /// A track's message over its meter (`Stage notices`).
-  static const Color noticeGround = Color(0xFF08080A);
-
   /// A band message's action edge.
   static const Color noticeEdge = Color(0xFF3A3A44);
 

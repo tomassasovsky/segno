@@ -105,8 +105,8 @@ class _DashedRing extends CustomPainter {
 ///
 /// - A message the track caused takes the meter's place for as long as it
 ///   is up: the mark, the short cause in capitals, the message and what to
-///   do, centred on the board's near-black ground. The meter keeps running
-///   behind it, unseen, and comes back as it was.
+///   do, centred on the column's own background (owner, SEG-230). The
+///   meter keeps running behind it, hidden, and comes back as it was.
 /// - Each value a brief confirmation moved on this track (an expression
 ///   pedal, the encoder), over the top of the meter: `LEVEL` and `74%`.
 ///   No card covers the stage.

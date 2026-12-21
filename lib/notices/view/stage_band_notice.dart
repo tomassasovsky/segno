@@ -179,7 +179,7 @@ class StageNoticeSlot extends StatelessWidget {
             ? slot / 2
             : math.max(band - 2 * _bandInset, _narrowestRow) / 2;
         return CustomMultiChildLayout(
-          delegate: _SlotLayout(),
+          delegate: _SlotLayout(centre),
           children: [
             LayoutId(id: _Slot.leading, child: leading),
             LayoutId(
@@ -210,11 +210,23 @@ enum _Slot { leading, message }
 /// The session name at the leading edge, centred on the line, and the
 /// message's box over the rest of the slot.
 class _SlotLayout extends MultiChildLayoutDelegate {
-  new();
+  new(this.centre);
+
+  /// The band's centre, in the slot.
+  final double centre;
 
   @override
   void performLayout(Size size) {
-    final leading = layoutChild(_Slot.leading, BoxConstraints.loose(size));
+    // The name ends where a message as wide as the room right of the
+    // centre would start, so a long name is cut short rather than leave a
+    // centred message no room.
+    final nameRoom = (centre - (size.width - centre) - _clear)
+        .clamp(0, size.width)
+        .toDouble();
+    final leading = layoutChild(
+      _Slot.leading,
+      BoxConstraints(maxWidth: nameRoom, maxHeight: size.height),
+    );
     positionChild(_Slot.leading, Offset(0, (size.height - leading.height) / 2));
     final left = leading.width + _clear;
     final width = math.max(0, size.width - left).toDouble();
@@ -226,7 +238,7 @@ class _SlotLayout extends MultiChildLayoutDelegate {
   }
 
   @override
-  bool shouldRelayout(_SlotLayout oldDelegate) => false;
+  bool shouldRelayout(_SlotLayout oldDelegate) => oldDelegate.centre != centre;
 }
 
 /// Centres its child on [centre], kept inside the box.
