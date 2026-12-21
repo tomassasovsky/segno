@@ -151,6 +151,9 @@ class _MenuFade extends StatelessWidget {
   final bool locked;
   final Widget child;
 
+  /// Menu's place: 16, Menu's 64 and the 10 before Lock.
+  static const double slot = 16 + StageLockButton.size + 10;
+
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(left: 16, right: 10),
@@ -202,7 +205,25 @@ class _BandTailState extends State<_BandTail> {
               valueListenable: _opened,
               builder: (context, opened, mode) =>
                   Opacity(opacity: 1 - opened, child: mode),
-              child: const _LoopModeBlock(),
+              // At least as wide as the held pill reaches past Menu's
+              // place, so the pill never covers the tempo: only a short
+              // rule under long words (`Empieza al instante`) needs it.
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minWidth: math.max(
+                    0,
+                    StageLockButton.heldWidthOf(context) -
+                        StageLockButton.size -
+                        _MenuFade.slot -
+                        20,
+                  ),
+                ),
+                child: const Align(
+                  alignment: Alignment.centerRight,
+                  widthFactor: 1,
+                  child: _LoopModeBlock(),
+                ),
+              ),
             ),
           ],
         ),

@@ -178,6 +178,19 @@ class StageLockButton extends StatefulWidget {
   /// The pill's padding each side of the padlock and words: the board's 20.
   static const double heldPadding = 20;
 
+  /// The held pill's width: just wide enough for the padlock, its 12 gap
+  /// and the words, with [heldPadding] each side.
+  static double heldWidthOf(BuildContext context) =>
+      heldPadding +
+      28 +
+      12 +
+      noticeTextWidth(
+        context,
+        context.l10n.stageLockedHold,
+        _LockFace.labelStyle,
+      ) +
+      heldPadding;
+
   /// How long a change of shape or colour takes: the band's 160 ms.
   static const Duration morph = Duration(milliseconds: 160);
 
@@ -321,15 +334,8 @@ class _StageLockButtonState extends State<StageLockButton>
       (cubit) => cubit.state.locked,
     );
     final label = l10n.stageLockedHold;
-    // Just wide enough for the padlock, its 12 gap and the words, with the
-    // same padding each side. Measured here, not in every frame of the
-    // motion.
-    final heldWidth =
-        StageLockButton.heldPadding +
-        28 +
-        12 +
-        noticeTextWidth(context, label, _LockFace.labelStyle) +
-        StageLockButton.heldPadding;
+    // Measured here, not in every frame of the motion.
+    final heldWidth = StageLockButton.heldWidthOf(context);
     final face = AnimatedBuilder(
       animation: Listenable.merge([_locked, _expand, _hold, _pressed]),
       builder: (context, _) => _LockFace(
