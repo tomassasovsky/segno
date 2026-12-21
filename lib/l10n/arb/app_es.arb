@@ -2068,7 +2068,7 @@
     "loopAudioPitchFollows": "Sigue la velocidad",
     "loopAudioNoteOff": "Mantiene su velocidad grabada aunque cambie el tempo.",
     "loopAudioNotePitchUnchanged": "El tono no cambia a la velocidad grabada.",
-    "loopAudioNoteOn": "El audio grabado sigue el tempo de la canción.",
+    "loopAudioNoteOn": "El audio grabado sigue el tempo de la sesión.",
     "loopAudioNotePitchKept": "Cambia la velocidad sin cambiar las notas.",
     "loopAudioNotePitchFollows": "Más rápido sube el tono. Más lento lo baja.",
     "loopSettingsRefused": "No se pudo aplicar el cambio",

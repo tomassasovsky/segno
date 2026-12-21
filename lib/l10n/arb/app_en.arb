@@ -4804,7 +4804,7 @@
     "@loopAudioPitchFollows": {
         "description": "Pitch choice."
     },
-    "loopAudioNoteOff": "Keeps its recorded speed, even when the song tempo changes.",
+    "loopAudioNoteOff": "Keeps its recorded speed, even when the session tempo changes.",
     "@loopAudioNoteOff": {
         "description": "Audio note."
     },
@@ -4812,7 +4812,7 @@
     "@loopAudioNotePitchUnchanged": {
         "description": "Audio note."
     },
-    "loopAudioNoteOn": "Recorded audio follows the song tempo.",
+    "loopAudioNoteOn": "Recorded audio follows the session tempo.",
     "@loopAudioNoteOn": {
         "description": "Note under Follow tempo when it is on."
     },
