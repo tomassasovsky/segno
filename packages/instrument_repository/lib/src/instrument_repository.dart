@@ -782,12 +782,17 @@ class InstrumentRepository {
     if (want.device == InstrumentDevice.wavetable) {
       _sendTables(slot, want.saved?.wavetables ?? const []);
     }
-    if (want.device == InstrumentDevice.sampler) {
-      _sendZones(slot, want.saved, _zonesSent);
-    }
-    if (want.device == InstrumentDevice.impulse) {
-      _sendZones(slot, want.saved, _padsSent);
-    }
+    // A slot that plays another device lets its samples go.
+    _sendZones(
+      slot,
+      want.device == InstrumentDevice.sampler ? want.saved : null,
+      _zonesSent,
+    );
+    _sendZones(
+      slot,
+      want.device == InstrumentDevice.impulse ? want.saved : null,
+      _padsSent,
+    );
     final sent = _sent[slot];
     final playing =
         sent != null && sent.patch == want.patch && sent.device == want.device;
@@ -904,7 +909,7 @@ class InstrumentRepository {
   ) {
     final zones = sound?.zones ?? const <SampleZone>[];
     final sent = sentTo[slot];
-    if (sent != null && _listEquals(sent, zones)) return;
+    if (sent == null ? zones.isEmpty : _listEquals(sent, zones)) return;
     sentTo[slot] = zones;
     unawaited(_sendZonesOf(slot, sound, zones, sentTo));
   }
