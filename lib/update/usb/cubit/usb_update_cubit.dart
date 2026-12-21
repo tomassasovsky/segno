@@ -200,7 +200,7 @@ class UsbUpdateCubit({
     if (isClosed) return;
     unawaited(_volumes?.cancel());
     _volumes = null;
-    emit(const UsbUpdateState());
+    emit(state.copyWith(phase: UsbUpdatePhase.staged, progress: 1));
   }
 
   /// Back to the list, read again once the run has ended: the drives may

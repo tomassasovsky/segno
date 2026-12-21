@@ -43,7 +43,7 @@ class UsbUpdateView extends StatefulWidget {
 }
 
 class _UsbUpdateViewState extends State<UsbUpdateView> {
-  /// The package the player picked; null takes the first one that installs.
+  /// The package the player picked; null takes the newest one that installs.
   UsbUpdatePackage? _picked;
 
   @override
@@ -61,14 +61,17 @@ class _UsbUpdateViewState extends State<UsbUpdateView> {
     final working =
         state.phase == UsbUpdatePhase.copying ||
         state.phase == UsbUpdatePhase.installing;
+    final staged = state.phase == UsbUpdatePhase.staged;
+    // From the copy on, the rows hold still and only the chosen one is lit.
+    final locked = working || staged;
     final showsPackages =
         state.packages.isNotEmpty &&
         (state.phase == UsbUpdatePhase.list ||
-            working ||
+            locked ||
             state.phase == UsbUpdatePhase.failed);
     final picked = state.packages.contains(_picked) && installs(_picked!)
         ? _picked
-        : state.packages.where(installs).firstOrNull;
+        : newestUsbPackage(state.packages.where(installs));
 
     final (String line, bool problem) = switch (state.phase) {
       UsbUpdatePhase.noDrive => (l10n.updatesUsbNoDrive, false),
@@ -77,6 +80,7 @@ class _UsbUpdateViewState extends State<UsbUpdateView> {
       UsbUpdatePhase.empty => (l10n.updatesUsbEmpty(state.driveLabel), false),
       UsbUpdatePhase.copying => (l10n.updatesUsbCopying, false),
       UsbUpdatePhase.installing => (l10n.updatesUsbInstalling, false),
+      UsbUpdatePhase.staged => (l10n.updatesPanelReady, false),
       UsbUpdatePhase.failed => (usbUpdateFailure(l10n, state), true),
       UsbUpdatePhase.list => (
         installed == null
@@ -90,16 +94,20 @@ class _UsbUpdateViewState extends State<UsbUpdateView> {
       UsbUpdatePhase.list when picked != null => () => cubit.choose(picked),
       UsbUpdatePhase.copying => cubit.cancel,
       UsbUpdatePhase.failed => cubit.back,
+      // The power flow's restart: refused during a take, and the session is
+      // saved first. A refusal leaves the page here, so a second press can
+      // try again.
+      UsbUpdatePhase.staged => () => requestRestart(context),
       _ => null,
     };
 
     return BlocListener<UsbUpdateCubit, UsbUpdateState>(
-      // A package staged ends the run with the cubit back at closed: the
-      // install is done, and the restart is the power flow's (refused during
-      // a take, the session saved first).
+      // A package staged ends the run in Ready to install: the restart is
+      // asked for at once, and Install and restart asks again if the power
+      // flow refused it (a take running) or the save failed.
       listenWhen: (previous, current) =>
           previous.phase == UsbUpdatePhase.installing &&
-          current.phase == UsbUpdatePhase.closed,
+          current.phase == UsbUpdatePhase.staged,
       listener: (context, _) => requestRestart(context),
       child: SetupFrame(
         title: l10n.setupInstallFromUsb,
@@ -129,10 +137,10 @@ class _UsbUpdateViewState extends State<UsbUpdateView> {
                       color: SetupPalette.muted,
                     ),
                     // While a package copies or installs only it stays lit.
-                    onTap: !installs(package) || (working && package != picked)
+                    onTap: !installs(package) || (locked && package != picked)
                         ? null
                         : () {
-                            if (!working) setState(() => _picked = package);
+                            if (!locked) setState(() => _picked = package);
                           },
                   ),
               Padding(
@@ -193,6 +201,22 @@ class _UsbUpdateViewState extends State<UsbUpdateView> {
       ),
     );
   }
+}
+
+/// The package Install from USB picks before the player does: the highest
+/// version among [packages], with a package that names no version after
+/// every one that does. Ties keep the first, in file-name order.
+UsbUpdatePackage? newestUsbPackage(Iterable<UsbUpdatePackage> packages) {
+  UsbUpdatePackage? newest;
+  for (final package in packages) {
+    final version = package.version;
+    final best = newest?.version;
+    if (newest == null ||
+        (version != null && (best == null || version > best))) {
+      newest = package;
+    }
+  }
+  return newest;
 }
 
 /// A package row's line: its size, or why it does not install.

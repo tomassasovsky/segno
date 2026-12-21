@@ -47,6 +47,19 @@ final _older = UsbUpdatePackage(
   version: Version(0, 9, 0),
 );
 
+final _newest = UsbUpdatePackage(
+  generation: 1,
+  path: '/media/1/segno-1.2.0.raucb',
+  sizeBytes: 1024,
+  version: Version(1, 2, 0),
+);
+
+const _unversioned = UsbUpdatePackage(
+  generation: 1,
+  path: '/media/1/update.raucb',
+  sizeBytes: 1024,
+);
+
 /// Install from USB (SysUsbUpdate): the drive's packages, one picked, and
 /// Install and restart.
 void main() {
@@ -168,6 +181,24 @@ void main() {
     verifyNever(() => usb.choose(_older));
   });
 
+  testWidgets('the highest version is picked first, then one with none', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      UsbUpdateState(
+        phase: UsbUpdatePhase.list,
+        // File-name order: the oldest that installs comes first.
+        packages: [_unversioned, _newer, _newest],
+      ),
+    );
+    await tester.tap(find.byKey(const Key('usb_update_action')));
+    verify(() => usb.choose(_newest)).called(1);
+    expect(newestUsbPackage([_unversioned, _newer]), _newer);
+    expect(newestUsbPackage([_unversioned]), _unversioned);
+    expect(newestUsbPackage(const []), isNull);
+  });
+
   testWidgets('the copy shows progress, and the button turns into Cancel', (
     tester,
   ) async {
@@ -213,7 +244,9 @@ void main() {
       states: states.stream,
     );
     verifyNever(() => power.restart(any(), save: any(named: 'save')));
-    states.add(const UsbUpdateState());
+    states.add(
+      UsbUpdateState(phase: UsbUpdatePhase.staged, packages: [_newer]),
+    );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     verify(
@@ -222,5 +255,20 @@ void main() {
         save: any(named: 'save'),
       ),
     ).called(1);
+  });
+
+  testWidgets('a restart that did not happen leaves Ready to install, and '
+      'Install and restart asks again', (tester) async {
+    final l10n = await pump(
+      tester,
+      UsbUpdateState(phase: UsbUpdatePhase.staged, packages: [_newer]),
+    );
+    expect(find.text(l10n.updatesPanelReady), findsOneWidget);
+    expect(find.text(l10n.updatesPageInstallRestart), findsOneWidget);
+    expect(find.text(l10n.updatesUsbReading), findsNothing);
+    expect(find.byKey(const Key('usb_update_progress')), findsNothing);
+    await tester.tap(find.byKey(const Key('usb_update_action')));
+    await tester.pump();
+    verify(() => power.restart(any(), save: any(named: 'save'))).called(1);
   });
 }

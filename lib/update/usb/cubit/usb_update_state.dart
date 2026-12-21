@@ -23,6 +23,10 @@ enum UsbUpdatePhase {
   /// The helper is verifying and staging it.
   installing,
 
+  /// The package is staged and waits for a restart, as an online update in
+  /// Ready to install. The drives are no longer followed.
+  staged,
+
   /// The last choice failed; see [UsbUpdateState.error].
   failed,
 }
