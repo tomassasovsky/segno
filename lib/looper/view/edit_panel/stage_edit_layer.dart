@@ -737,7 +737,7 @@ class _PanelTitle extends StatelessWidget {
       TrackState.playing => (l10n.editPanelStatePlaying, StagePalette.green),
       TrackState.stopped => (l10n.editPanelStateStopped, StagePalette.dim),
       TrackState.empty ||
-      null => (l10n.editPanelStateEmpty, StagePalette.faint),
+      null => (l10n.editPanelStateEmpty, StagePalette.faintText),
     };
   }
 }

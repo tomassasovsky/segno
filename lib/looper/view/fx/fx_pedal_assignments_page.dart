@@ -371,7 +371,7 @@ class _PedalRow extends StatelessWidget {
                       style: TextStyle(
                         color: missing
                             ? StagePalette.amber
-                            : StagePalette.faint,
+                            : StagePalette.faintText,
                         fontSize: 24,
                       ),
                     )

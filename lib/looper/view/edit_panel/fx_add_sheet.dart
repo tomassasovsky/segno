@@ -715,7 +715,7 @@ class _SoundRow extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: off ? StagePalette.faint : StagePalette.ink,
+                    color: off ? StagePalette.faintText : StagePalette.ink,
                     fontSize: onMore == null ? 28 : 26,
                     fontWeight: FontWeight.w800,
                   ),
@@ -725,7 +725,7 @@ class _SoundRow extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: off ? StagePalette.faint : StagePalette.dim,
+                    color: off ? StagePalette.faintText : StagePalette.dim,
                     fontSize: onMore == null ? 20 : 19,
                   ),
                 ),
@@ -820,7 +820,7 @@ class _SingleColumns extends StatelessWidget {
                       child: AppText(
                         kind.label(l10n).toUpperCase(),
                         style: const TextStyle(
-                          color: StagePalette.faint,
+                          color: StagePalette.faintText,
                           fontSize: 18,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 1.6,

@@ -75,9 +75,6 @@ AppearanceSettings _keepChanges(
   setupOpensAs: after.setupOpensAs != before.setupOpensAs
       ? after.setupOpensAs
       : null,
-  pedalColours: after.pedalColours != before.pedalColours
-      ? after.pedalColours
-      : null,
   footModeColours: after.footModeColours != before.footModeColours
       ? after.footModeColours
       : null,

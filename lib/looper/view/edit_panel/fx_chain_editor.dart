@@ -1116,7 +1116,10 @@ class _PartsRow extends StatelessWidget {
               l10n.fxPartsNote,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: StagePalette.faint, fontSize: 20),
+              style: const TextStyle(
+                color: StagePalette.faintText,
+                fontSize: 20,
+              ),
             ),
           ),
         ],

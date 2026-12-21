@@ -6,7 +6,6 @@ import 'dart:typed_data';
 
 import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc_test/bloc_test.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -251,6 +250,9 @@ void main() {
     );
     // The tray's Signal face reads these through `MonitorCubit`. A bare mock
     // returns null for each and the cubit dies in its constructor.
+    when(() => repository.mixChanges).thenAnswer((_) => const Stream.empty());
+    when(() => repository.trackPans).thenReturn(const {});
+    when(() => repository.inputSetup).thenReturn(const InputSetup.empty());
     when(() => repository.monitorChanges)
         .thenAnswer((_) => const Stream<int>.empty());
     when(() => repository.monitorParamChanges)
@@ -524,31 +526,6 @@ void main() {
       await context.read<InputsCubit>().rename(1, 'Vocal');
       await tester.pump();
       expect(tester.takeException(), isNull);
-      if (scene == 'spanish') {
-        final l10n = context.l10n;
-        for (final hint in [
-          l10n.footMixerLimitReset,
-          l10n.footMixerHoldReset,
-          l10n.footMixerHoldUnmute,
-        ]) {
-          final paragraph = tester.renderObject<RenderParagraph>(
-            find.descendant(
-              of: find.text(hint),
-              matching: find.byType(RichText),
-            ),
-          );
-          expect(paragraph.didExceedMaxLines, isFalse, reason: hint);
-          final boxes = paragraph.getBoxesForSelection(
-            TextSelection(baseOffset: 0, extentOffset: hint.length),
-          );
-          expect(
-            boxes.last.bottom,
-            lessThanOrEqualTo(paragraph.size.height),
-            reason: hint,
-          );
-          expect(paragraph.size.height, lessThanOrEqualTo(56), reason: hint);
-        }
-      }
       await expectLater(
         find.byType(TracksView),
         matchesGoldenFile('goldens/foot_mixer_$scene.png'),
@@ -559,7 +536,13 @@ void main() {
   // The accepted Fade Pen frames (docs/design/fade-previews/pen on the
   // docs/design-program-2026-09 branch of segno-design): shared
   // Default, a track override, Bank B, and the Spanish strings.
-  for (final scene in ['default', 'custom', 'bank', 'spanish']) {
+  for (final scene in [
+    'default',
+    'custom',
+    'bank',
+    'spanish',
+    'loop_colours',
+  ]) {
     testWidgets('Foot Fade $scene accepted scene', (tester) async {
       Track track(int channel, {bool faded = false}) => Track(
         channel: channel,
@@ -597,6 +580,14 @@ void main() {
       control.setMode(InteractionMode.fade);
       if (scene == 'custom') control.selectFootFadeTrackTime(1);
       if (scene == 'bank') control.browseBank(1);
+      // SEG-231: Appearance › Foot mode colours › Loop colours.
+      if (scene == 'loop_colours') {
+        await appearance.choose(
+          appearance.state.copyWith(
+            footModeColours: FootModeColours.loopColours,
+          ),
+        );
+      }
       await pump(
         tester,
         locale: scene == 'spanish' ? const Locale('es') : null,
@@ -1532,6 +1523,44 @@ void main() {
       matchesGoldenFile('goldens/tracks_main_window.png'),
     );
   }, skip: !rendersScreenshots);
+
+  // SEG-231: Appearance › Pedal strip › On, under the Tracks columns.
+  for (final locale in const ['en', 'es']) {
+    testWidgets('the Tracks pedal strip ($locale)', (tester) async {
+      const names = ['GUITAR', 'BOOM', 'RC20', 'VOX'];
+      for (var i = 0; i < names.length; i++) {
+        await tracks.rename(i, names[i]);
+      }
+      seed(
+        const LooperState(
+          status: EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 2,
+            outputChannels: 2,
+          ),
+          tracks: [
+            Track(state: TrackState.playing, lengthFrames: 96000),
+            Track(channel: 1, state: TrackState.stopped, lengthFrames: 96000),
+            Track(channel: 2),
+            Track(channel: 3),
+          ],
+        ),
+      );
+      control.selectTrack(1);
+      await appearance.choose(
+        appearance.state.copyWith(pedalStrip: PedalStripSetting.on),
+      );
+      await pump(tester, locale: Locale(locale));
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(TracksView),
+        matchesGoldenFile('goldens/tracks_pedal_strip_$locale.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
 
   // SEG-229: the header chips (option B) in Mute mode and a stopped well
   // (option 1), in English and Spanish.

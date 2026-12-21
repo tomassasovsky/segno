@@ -22,14 +22,7 @@ void main() {
   );
 
   test('every default LED colour survives the editor untouched', () {
-    for (final entry in [
-      ledRed,
-      ledGreen,
-      ledBlue,
-      ledYellow,
-      ledBankB,
-      ledWhite,
-    ]) {
+    for (final entry in [ledRed, ledGreen, ledBlue, ledBankB, ledWhite]) {
       expect(roundTrip(entry), entry, reason: entry.toString());
     }
   });

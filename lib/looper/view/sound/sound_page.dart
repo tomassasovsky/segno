@@ -461,7 +461,7 @@ class _Section extends StatelessWidget {
         if (note case final note?)
           AppText(
             note,
-            style: const TextStyle(color: StagePalette.faint, fontSize: 17),
+            style: const TextStyle(color: StagePalette.faintText, fontSize: 17),
           ),
         const Spacer(),
         if (action case final action?)
@@ -784,7 +784,7 @@ class _TrackChip extends StatelessWidget {
       child: AppText(
         '$number',
         style: TextStyle(
-          color: on ? StagePalette.band : StagePalette.faint,
+          color: on ? StagePalette.band : StagePalette.faintText,
           fontSize: 22,
           fontWeight: FontWeight.w800,
           height: 1,

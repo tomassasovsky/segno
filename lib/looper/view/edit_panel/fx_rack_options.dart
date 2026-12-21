@@ -47,7 +47,7 @@ class FxRackOptions extends StatelessWidget {
     final rack = group.rack!;
     const chevron = StageGlyphView(
       glyph: StageGlyph.chevron,
-      color: StagePalette.faint,
+      color: StagePalette.faintText,
       size: 24,
     );
     return Stack(

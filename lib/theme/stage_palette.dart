@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/looper/model/interaction_mode.dart';
 
 /// The stage chrome's colours as the redesign boards draw them (SEG-227,
 /// `STAGE / Top band`, `STAGE / Menu open`, `STAGE / Menu and Lock`). The
@@ -52,8 +53,9 @@ abstract final class StagePalette {
   /// Labels and captions a step quieter than [muted].
   static const Color dim = Color(0xFF8C8C96);
 
-  /// The faintest text: an off track chip, a family's count.
-  static const Color faint = Color(0xFF6B6B75);
+  /// The faintest text in the edit panel and Sound: an off track chip, a
+  /// family's count.
+  static const Color faintText = Color(0xFF6B6B75);
 
   /// Light grey text on dark controls.
   static const Color soft = Color(0xFFD4D4DA);
@@ -96,6 +98,105 @@ abstract final class StagePalette {
 
   /// Overdub, and the loud end of a level bar.
   static const Color amber = Color(0xFFFFB020);
+
+  /// A stage column's ground (`FOOT / *`).
+  static const Color column = Color(0xFF0B0B0E);
+
+  /// A bar tile a length change keeps (Multiply, Divide).
+  static const Color tileOn = Color(0xFF2A2A30);
+
+  /// A bar tile a length change would add.
+  static const Color tileOff = Color(0xFF101014);
+
+  /// The beat ticks inside a kept bar tile.
+  static const Color tickOn = Color(0xFF3A3A42);
+
+  /// A loop bar's fill in a foot mode, where the loops go grey.
+  static const Color segmentGrey = Color(0xFF6A6A74);
+
+  /// A muted or empty loop's bar fill in a foot mode.
+  static const Color segmentMuted = Color(0xFF34343C);
+
+  /// A column's number and other faint text.
+  static const Color faint = Color(0xFF5A5A64);
+
+  /// Text on a lit pedal card.
+  static const Color onCard = Color(0xFF050506);
+
+  /// The dark row a held action sits on, under its card.
+  static const Color holdRow = Color(0xFF17171C);
+
+  /// A pedal cell that is not lit.
+  static const Color cellDark = Color(0xFF0D0D10);
+
+  /// The outline of a pedal cell that does nothing.
+  static const Color cellInert = Color(0xFF2A2A30);
+
+  /// A grey loop's meter, top and foot (Foot mode colours = Pedal colours).
+  static const List<Color> meterGrey = [Color(0xFF4A4A52), Color(0xFF222228)];
+
+  /// A muted loop's grey meter, top and foot.
+  static const List<Color> meterGreyMuted = [
+    Color(0xFF34343C),
+    Color(0xFF1A1A1F),
+  ];
+
+  /// A playing loop's meter, top and foot.
+  static const List<Color> meterPlay = [Color(0xFF5BE85A), Color(0xFF1F7A1E)];
+
+  /// A recording loop's meter, top and foot: an overdub's too when
+  /// Appearance › Overdub colour is Red.
+  static const List<Color> meterRec = [Color(0xFFFF4D5E), Color(0xFF8A0E1D)];
+
+  /// An overdubbing loop's meter, top and foot.
+  static const List<Color> meterDub = [Color(0xFFFFC24D), Color(0xFF8A5A05)];
+
+  /// A muted loop's meter, top and foot.
+  static const List<Color> meterMute = [Color(0xFF6B6B75), Color(0xFF2E2E36)];
+
+  /// Playing green: a playing loop's bar, and Mute mode's colour.
+  static const Color play = Color(0xFF4CDA4A);
+
+  /// Overdub amber.
+  static const Color dub = Color(0xFFFFB020);
+
+  /// Recording red.
+  static const Color rec = Color(0xFFFF3B4E);
+
+  /// A muted loop's bar.
+  static const Color mute = Color(0xFF6B6B75);
+
+  /// The Mixer foot mode's colour.
+  static const Color mixerMode = Color(0xFF2DD4BF);
+
+  /// The FX foot mode's colour.
+  static const Color fxMode = Color(0xFFA78BFA);
+
+  /// The Custom foot mode's colour.
+  static const Color customMode = Color(0xFFF472B6);
+
+  /// The colour Fade, Reverse, Speed, Peel, Multiply, Divide, Sessions and
+  /// Tuner share; the band's chip names which.
+  static const Color toolMode = Color(0xFF93C5FD);
+
+  /// [mode]'s colour (`Foot modes: the rules`), shown only on the band's
+  /// chip, the Mode pedal's cell and its LED. Tracks is white.
+  static Color footMode(InteractionMode mode) => switch (mode) {
+    InteractionMode.record => ink,
+    InteractionMode.mute => play,
+    InteractionMode.mixer => mixerMode,
+    InteractionMode.fx => fxMode,
+    InteractionMode.custom => customMode,
+    InteractionMode.fade ||
+    InteractionMode.reverse ||
+    InteractionMode.speed ||
+    InteractionMode.peel ||
+    InteractionMode.multiply ||
+    InteractionMode.divide ||
+    InteractionMode.sessions ||
+    InteractionMode.tuner => toolMode,
+  };
+
   // The track states (`LOOK AND FEEL / Tokens`): one code on the screen, the
   // pedal LEDs and the encoder ring.
 
