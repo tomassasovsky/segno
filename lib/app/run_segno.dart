@@ -179,11 +179,13 @@ Future<void> runSegno(
   // from the capture the controls read, never a second one (#1197 D8).
   final openMidiCaptures = OpenMidiCaptures();
   final keptWavetables = internalWavetablesFolder(defaultPresetsRoot);
+  final keptSamples = internalSamplesFolder(defaultPresetsRoot);
   final instruments = InstrumentRepository(
     engine: audio,
     snapshots: engineSnapshots.stream,
     midiCaptures: openMidiCaptures,
     wavetables: internalWavetables(keptWavetables),
+    samples: internalSamples(keptSamples),
   );
 
   // One native MIDI capture per plugged-in device; null when no MIDI backend
@@ -282,6 +284,11 @@ Future<void> runSegno(
     beginDriveRead: presetDrives.beginDriveRead,
     log: AppLog.warn,
     wavetables: keptWavetables,
+    samples: keptSamples,
+  );
+  // A scan may copy in samples an instrument asked for before it ran.
+  abletonLibrary.libraries.listen(
+    (_) => unawaited(instruments.retryMissingSamples()),
   );
   // Captures every plugged-in MIDI input (hotplug, persistence of the page's
   // controller). Held independent of the engine so MIDI changes never

@@ -321,6 +321,16 @@ void main() {
       'wavetable',
       ['oscillators', 'filters', 'envelopes', 'lfos', 'voice', 'modulation'],
     ),
+    (
+      'OriginalSimpler',
+      'simpler',
+      ['sample', 'volume', 'filter', 'pitch', 'lfo', 'voice'],
+    ),
+    (
+      'MultiSampler',
+      'sampler',
+      ['sample', 'filter', 'pitch', 'lfo', 'modulation'],
+    ),
   ]) {
     for (final tab in tabs) {
       testWidgets('7 $name editor, $tab', (tester) async {
@@ -361,6 +371,12 @@ void main() {
       'wavetable',
       ['oscillators', 'filters', 'envelopes', 'lfos'],
     ),
+    (
+      'OriginalSimpler',
+      'simpler',
+      ['sample', 'volume', 'filter', 'pitch', 'lfo', 'voice'],
+    ),
+    ('MultiSampler', 'sampler', ['pitch', 'lfo']),
   ]) {
     for (final (tab, end) in [
       for (final tab in tabs) ...[(tab, false), (tab, true)],
@@ -423,6 +439,16 @@ void main() {
       'InstrumentMeld',
       'meld_modulation_none',
       ['editor_tab_modulation', 'editor_mod_page_engineB'],
+    ),
+    (
+      'MultiSampler',
+      'sampler_modulation_source',
+      ['editor_tab_modulation', 'editor_row_lfo2'],
+    ),
+    (
+      'MultiSampler',
+      'sampler_modulation_sources',
+      ['editor_tab_modulation', 'editor_mod_source'],
     ),
   ]) {
     testWidgets('9 $shot', (tester) async {

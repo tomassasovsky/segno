@@ -284,6 +284,7 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
         InteractionMode.mixer ||
         InteractionMode.fade ||
         InteractionMode.reverse ||
+        InteractionMode.speed ||
         InteractionMode.peel ||
         InteractionMode.tuner => (outline: ledAmber, fill: cardHigh),
         InteractionMode.multiply ||
