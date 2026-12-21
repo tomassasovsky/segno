@@ -3,10 +3,10 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/system_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/cubit/library_sounds_cubit.dart';
-import 'package:segno/library/view/library_audio_dialogs.dart';
 import 'package:segno/library/view/library_widgets.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/theme/theme.dart';
@@ -29,12 +29,19 @@ class _LibrarySoundsCardState extends State<LibrarySoundsCard> {
 
   Future<void> _add(List<FxUserPreset> onDrive) async {
     final presets = context.read<FxPresetsCubit>();
-    final clashes = onDrive
-        .where((sound) => fxPresetNamed(presets.state, sound.name) != null)
-        .length;
+    final clashes = [
+      for (final sound in onDrive)
+        if (fxPresetNamed(presets.state, sound.name) != null) sound.name,
+    ];
     var replace = false;
-    if (clashes > 0) {
-      final answer = await _askAboutNames(context, clashes);
+    if (clashes.isNotEmpty) {
+      final answer = await showSystemSheet<bool>(
+        context,
+        builder: (_) => LibrarySoundsClashSheet(
+          names: clashes,
+          others: onDrive.length - clashes.length,
+        ),
+      );
       if (answer == null || !mounted) return;
       replace = answer;
     }
@@ -161,42 +168,124 @@ class _LibrarySoundsCardState extends State<LibrarySoundsCard> {
   }
 }
 
-/// Asks what to do with [count] drive sounds whose names are already saved:
-/// true replaces them, false keeps the saved ones, null is Cancel.
-Future<bool?> _askAboutNames(BuildContext context, int count) async {
-  final l10n = context.l10n;
-  final answer = await showDialog<Object>(
-    context: context,
-    barrierColor: context.surface.scrim,
-    builder: (_) => LibraryAudioDialog(
+/// The question before `Add N from USB` when names are already saved
+/// (`LibSoundsClash`): the clashing [names], up to three, and what Replace
+/// and Keep mine do; Keep mine also adds the drive's [others]. Pops true
+/// for Replace, false for Keep mine, null for Cancel.
+///
+/// The list keeps the height of three names, so the sheet is one size
+/// whatever the drive holds: past three it lists two and `and N more`.
+class LibrarySoundsClashSheet extends StatelessWidget {
+  /// Creates the sheet.
+  const new({required this.names, required this.others, super.key});
+
+  /// The drive's sounds whose names are already saved.
+  final List<String> names;
+
+  /// How many of the drive's sounds are new.
+  final int others;
+
+  /// The names the list holds at most.
+  static const int shown = 3;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final listed = names.length > shown ? names.take(shown - 1) : names;
+    final line = others > 0
+        ? '${l10n.librarySoundsClashReplaceLine} '
+              '${l10n.librarySoundsClashKeepLine(others)}'
+        : l10n.librarySoundsClashReplaceLine;
+    const rowStyle = TextStyle(
+      color: StagePalette.ink,
+      fontSize: 26,
+      fontWeight: FontWeight.w700,
+      height: 1.2,
+    );
+    return SystemSheet(
       key: const Key('library_sounds_clash'),
-      panel: LibraryDialogPanel.backup,
-      title: l10n.librarySoundsClashTitle(count),
-      body: l10n.librarySoundsClashBody,
+      width: 1100,
+      title: l10n.librarySoundsClashTitle(names.length),
       actions: [
-        LibraryDialogAction(
+        SystemButton(
           key: const Key('library_sounds_clash_cancel'),
-          role: LibraryDialogRole.cancel,
           label: l10n.cancel,
-          value: 'cancel',
+          onPressed: () => Navigator.of(context).pop(),
         ),
-        LibraryDialogAction(
+        const Spacer(),
+        SystemButton(
           key: const Key('library_sounds_clash_replace'),
-          role: LibraryDialogRole.replaceBackup,
           label: l10n.librarySoundsReplace,
-          value: true,
+          onPressed: () => Navigator.of(context).pop(true),
         ),
-        LibraryDialogAction(
+        SystemButton(
           key: const Key('library_sounds_clash_keep'),
-          role: LibraryDialogRole.keepMine,
           label: l10n.librarySoundsKeepMine,
-          value: false,
+          primary: true,
+          autofocus: true,
+          onPressed: () => Navigator.of(context).pop(false),
         ),
       ],
-    ),
-  );
-  return switch (answer) {
-    final bool replace => replace,
-    _ => null,
-  };
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Three rows of 31 px, 10 apart.
+          SizedBox(
+            height: shown * 31 + (shown - 1) * 10,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 10,
+              children: [
+                for (final name in listed)
+                  Row(
+                    spacing: 14,
+                    children: [
+                      const DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: StagePalette.muted,
+                          shape: BoxShape.circle,
+                        ),
+                        child: SizedBox.square(dimension: 10),
+                      ),
+                      Expanded(
+                        child: AppText(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: rowStyle,
+                        ),
+                      ),
+                    ],
+                  ),
+                if (names.length > shown)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 24),
+                    child: AppText(
+                      l10n.librarySoundsClashMore(names.length - listed.length),
+                      key: const Key('library_sounds_clash_more'),
+                      style: rowStyle.copyWith(color: StagePalette.muted),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 28),
+          // Two lines of 24 px at 1.4, the board's, held when Keep mine's
+          // sentence is not there.
+          SizedBox(
+            height: 2 * 24 * 1.4,
+            child: AppText(
+              line,
+              key: const Key('library_sounds_clash_line'),
+              style: const TextStyle(
+                color: StagePalette.muted,
+                fontSize: 24,
+                height: 1.4,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

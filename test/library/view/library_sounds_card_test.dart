@@ -136,6 +136,14 @@ void main() {
       await tester.tap(find.byKey(const Key('library_sounds_add')));
       await tester.pumpAndSettle();
       expect(find.text(l10n.librarySoundsClashTitle(1)), findsOneWidget);
+      expect(find.text('warm'), findsOneWidget);
+      expect(
+        find.text(
+          '${l10n.librarySoundsClashReplaceLine} '
+          '${l10n.librarySoundsClashKeepLine(1)}',
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.byKey(Key(key)));
       await tester.pumpAndSettle();
     }
@@ -160,5 +168,40 @@ void main() {
       await answer(tester, 'library_sounds_clash_cancel');
       expect(presets.state.map((p) => p.name), ['Warm']);
     });
+  });
+
+  testWidgets('past three names it lists two and "and N more", and with '
+      'nothing new it says only what Replace does', (tester) async {
+    tester.view
+      ..physicalSize = const Size(1920, 1080)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpApp(
+      const Scaffold(
+        body: Center(
+          child: LibrarySoundsClashSheet(
+            names: ['A', 'B', 'C', 'D', 'E'],
+            others: 0,
+          ),
+        ),
+      ),
+    );
+    expect(find.text('A'), findsOneWidget);
+    expect(find.text('B'), findsOneWidget);
+    expect(find.text('C'), findsNothing);
+    expect(find.text(l10n.librarySoundsClashMore(3)), findsOneWidget);
+    expect(find.text(l10n.librarySoundsClashReplaceLine), findsOneWidget);
+    final height = tester.getSize(find.byType(LibrarySoundsClashSheet)).height;
+    await tester.pumpApp(
+      const Scaffold(
+        body: Center(child: LibrarySoundsClashSheet(names: ['A'], others: 2)),
+      ),
+    );
+    expect(
+      tester.getSize(find.byType(LibrarySoundsClashSheet)).height,
+      height,
+      reason: 'one size whatever the drive holds',
+    );
   });
 }

@@ -127,7 +127,7 @@ void main() {
     temp.deleteSync(recursive: true);
   });
 
-  Future<void> openLibrary(WidgetTester tester) async {
+  Future<void> openLibrary(WidgetTester tester, {Locale? locale}) async {
     final looper = _MockLooperBloc();
     whenListen(
       looper,
@@ -161,6 +161,7 @@ void main() {
           child: const LibraryPage(),
         ),
       ),
+      locale: locale,
     );
     await tester.pumpAndSettle();
   }
@@ -213,18 +214,27 @@ void main() {
     await shot('usb_list');
   }, skip: !rendersScreenshots);
 
-  testWidgets('My sounds: a name already there asks first', (tester) async {
-    // Made in the test's own zone, so its writes run on the test's clock.
-    final saved = presets = _presets();
-    for (final name in _saved) {
-      await saved.save(name: name, entries: _sound(name).entries);
-    }
-    await openLibrary(tester);
-    await openBackups(tester);
-    await tester.tap(find.byKey(const Key('library_sounds_add')));
-    await tester.pumpAndSettle();
-    await shot('sounds_clash');
-  }, skip: !rendersScreenshots);
+  // The board's case: one of the drive's three is already saved, so Keep
+  // mine adds the other two. Spanish for its longer line.
+  for (final (locale, name) in const [
+    (Locale('en'), 'sounds_clash'),
+    (Locale('es'), 'sounds_clash_es'),
+  ]) {
+    testWidgets('My sounds: a name already there asks first, $locale', (
+      tester,
+    ) async {
+      // Made in the test's own zone, so its writes run on the test's clock.
+      final saved = presets = _presets();
+      for (final name in _saved) {
+        await saved.save(name: name, entries: _sound(name).entries);
+      }
+      await openLibrary(tester, locale: locale);
+      await openBackups(tester);
+      await tester.tap(find.byKey(const Key('library_sounds_add')));
+      await tester.pumpAndSettle();
+      await shot(name);
+    }, skip: !rendersScreenshots);
+  }
 
   testWidgets('Matching backup name', (tester) async {
     File('${drive.mount}/Segno/Sessions/$_id/session.json')

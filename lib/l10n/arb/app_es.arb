@@ -3323,8 +3323,10 @@
     "libraryCopyToUsbFailed": "No se pudo copiar a la unidad. No se reemplazó nada.",
     "libraryCopyToUsbBusy": "La unidad está ocupada con otra copia. Prueba de nuevo cuando termine.",
     "libraryAddedFromUsb": "{count, plural, =1{Se agregó 1 sonido a Mis sonidos.} other{Se agregaron {count} sonidos a Mis sonidos.}}",
-    "librarySoundsClashTitle": "{count, plural, =1{1 nombre ya está en Mis sonidos} other{{count} nombres ya están en Mis sonidos}}",
-    "librarySoundsClashBody": "Reemplaza esos sonidos por los de la unidad, o quédate con los tuyos y agrega solo los nuevos.",
-    "librarySoundsKeepMine": "Quedarme con los míos",
-    "librarySoundsReplace": "Reemplazar"
+    "librarySoundsClashTitle": "{count, plural, =1{Ya está en Mis sonidos} other{Ya están en Mis sonidos}}",
+    "librarySoundsKeepMine": "Conservar los míos",
+    "librarySoundsReplace": "Reemplazar",
+    "librarySoundsClashMore": "y {count} más",
+    "librarySoundsClashReplaceLine": "Reemplazar pone la versión de la unidad en su lugar.",
+    "librarySoundsClashKeepLine": "Conservar los míos deja los tuyos como están y agrega {count, plural, =1{el otro} other{los otros {count}}}."
 }

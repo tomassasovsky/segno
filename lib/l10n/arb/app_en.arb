@@ -11181,18 +11181,14 @@
             }
         }
     },
-    "librarySoundsClashTitle": "{count, plural, =1{1 name is already in My sounds} other{{count} names are already in My sounds}}",
+    "librarySoundsClashTitle": "{count, plural, other{Already in My sounds}}",
     "@librarySoundsClashTitle": {
-        "description": "Question before adding the drive's sounds when some names are already saved.",
+        "description": "Title of the sheet that asks before adding the drive's sounds when some names are already saved (LibSoundsClash). count is how many names are.",
         "placeholders": {
             "count": {
                 "type": "int"
             }
         }
-    },
-    "librarySoundsClashBody": "Replace those sounds with the drive’s, or keep yours and add only the new ones.",
-    "@librarySoundsClashBody": {
-        "description": "The line under the name question."
     },
     "librarySoundsKeepMine": "Keep mine",
     "@librarySoundsKeepMine": {
@@ -11201,5 +11197,27 @@
     "librarySoundsReplace": "Replace",
     "@librarySoundsReplace": {
         "description": "Replaces the saved sounds with the drive's of the same name."
+    },
+    "librarySoundsClashMore": "and {count} more",
+    "@librarySoundsClashMore": {
+        "description": "Under the clashing names when there are more than the sheet lists.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "librarySoundsClashReplaceLine": "Replace puts the drive’s version in its place.",
+    "@librarySoundsClashReplaceLine": {
+        "description": "The name sheet's line: what Replace does."
+    },
+    "librarySoundsClashKeepLine": "Keep mine leaves yours as it is and adds the other {count}.",
+    "@librarySoundsClashKeepLine": {
+        "description": "The name sheet's line, after the Replace sentence, when the drive has other sounds: what Keep mine does.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
     }
 }
