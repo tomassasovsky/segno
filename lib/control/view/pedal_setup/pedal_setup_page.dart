@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
+import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/control_action_labels.dart';
 import 'package:segno/control/binding/control_value_target.dart';
@@ -494,7 +495,9 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
                       Expanded(
                         child: PedalLightsBlock(
                           leds: setup.leds,
-                          onOpenColours: _openLeds,
+                          colours: setup.colours.set,
+                          onOpenLights: _openLeds,
+                          onOpenColours: () => unawaited(openPedalColours()),
                         ),
                       ),
                       const SizedBox(width: _gap),

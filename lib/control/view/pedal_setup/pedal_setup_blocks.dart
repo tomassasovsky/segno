@@ -6,6 +6,7 @@ import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/control_action_labels.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/binding/pedal_button_legend.dart';
+import 'package:segno/control/binding/pedal_colours.dart';
 import 'package:segno/control/binding/pedal_led_labels.dart';
 import 'package:segno/control/binding/pedal_led_map.dart';
 import 'package:segno/control/binding/pedal_setup.dart';
@@ -285,56 +286,82 @@ class PedalColourSwatch extends StatelessWidget {
   );
 }
 
-/// Pedal lights: the colours a track pedal lights in Tracks, and the way to
-/// the pedal colours.
+/// Pedal lights: the colours a track pedal lights in Tracks, which open the
+/// light colours, and the way to each pedal's own colour.
 class PedalLightsBlock extends StatelessWidget {
   /// Creates a [PedalLightsBlock].
-  const new({required this.leds, required this.onOpenColours, super.key});
+  const new({
+    required this.leds,
+    required this.colours,
+    required this.onOpenLights,
+    required this.onOpenColours,
+    super.key,
+  });
 
-  /// The draft's colours.
+  /// The draft's light colours.
   final PedalLedMap leds;
 
-  /// Opens the pedal colours.
+  /// Which pedal colours are chosen, or null while the pedals' setup is not
+  /// read.
+  final PedalColourSet? colours;
+
+  /// Opens the light colours, from the swatches.
+  final VoidCallback onOpenLights;
+
+  /// Opens Pedal colours.
   final VoidCallback onOpenColours;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final edited = InteractionMode.values.any(leds.isEdited);
     return SetupBlock(
       title: l10n.setupPedalsLightsTitle,
       children: [
-        Row(
-          children: [
-            for (final (i, (state, label)) in [
-              (PedalLedState.recording, l10n.pedalLedStateRecording),
-              (PedalLedState.overdubbing, l10n.setupPedalsLightOverdub),
-              (PedalLedState.playing, l10n.pedalLedStatePlaying),
-              (PedalLedState.selected, l10n.pedalLedStateSelected),
-            ].indexed) ...[
-              if (i > 0) const SizedBox(width: 10),
-              Expanded(
-                child: _LightSwatch(
-                  key: Key('pedal_lights_${state.name}'),
-                  color: leds.colorFor(
-                    InteractionMode.record,
-                    PedalLedGroup.tracks,
-                    state,
+        // The board draws no way into the light colours; the swatches are
+        // that way in.
+        Semantics(
+          button: true,
+          label: l10n.setupPedalsLightsTitle,
+          child: SetupFocusable(
+            // The key the old LED colors tab had, which the swatches replace.
+            key: const Key('pedal_setup_context_leds'),
+            onActivate: onOpenLights,
+            child: Row(
+              children: [
+                for (final (i, (state, label)) in [
+                  (PedalLedState.recording, l10n.pedalLedStateRecording),
+                  (PedalLedState.overdubbing, l10n.setupPedalsLightOverdub),
+                  (PedalLedState.playing, l10n.pedalLedStatePlaying),
+                  (PedalLedState.selected, l10n.pedalLedStateSelected),
+                ].indexed) ...[
+                  if (i > 0) const SizedBox(width: 10),
+                  Expanded(
+                    child: _LightSwatch(
+                      key: Key('pedal_lights_${state.name}'),
+                      color: leds.colorFor(
+                        InteractionMode.record,
+                        PedalLedGroup.tracks,
+                        state,
+                      ),
+                      label: label,
+                    ),
                   ),
-                  label: label,
-                ),
-              ),
-            ],
-          ],
+                ],
+              ],
+            ),
+          ),
         ),
         SetupLinkRow(
-          // The key the old LED colors tab had, which this row replaces.
-          key: const Key('pedal_setup_context_leds'),
+          key: const Key('pedal_setup_colours'),
           label: l10n.setupPedalsColours,
           sub: l10n.setupPedalsColoursSub,
-          value: edited
-              ? l10n.setupPedalsColoursCustom
-              : l10n.setupPedalsColoursDefault,
+          value: switch (colours) {
+            null => null,
+            PedalColourSet.onePerPedal =>
+              l10n.appearancePedalColoursOnePerPedal,
+            PedalColourSet.allWhite => l10n.appearancePedalColoursAllWhite,
+            PedalColourSet.custom => l10n.appearancePedalColoursCustom,
+          },
           last: true,
           onTap: onOpenColours,
         ),

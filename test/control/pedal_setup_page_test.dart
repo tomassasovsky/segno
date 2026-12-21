@@ -13,11 +13,13 @@ import 'package:pedal_repository/testing.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
+import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/binding/pedal_button_legend.dart';
 import 'package:segno/control/binding/pedal_led_labels.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/view/pedal_colours/pedal_colours_page.dart';
 import 'package:segno/control/view/pedal_setup/pedal_setup_map.dart';
 import 'package:segno/control/view/pedal_setup/pedal_setup_page.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -190,27 +192,31 @@ void main() {
     if (preload) await control.load();
     control.setMode(mode);
 
+    resetSegnoNavigatorForTest();
+    // Above the navigator, as the app has them, so a page Pedals opens
+    // reads them too.
     await tester.pumpWidget(
-      MaterialApp(
-        localizationsDelegates: appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        theme: ThemeData(
-          extensions: [
-            SurfaceTheme.dark,
-            routingGraphThemeFromSurface(SurfaceTheme.dark),
-            SpacingTheme.standard,
-            NoticeTheme.standard,
+      RepositoryProvider<LooperRepository>.value(
+        value: looper,
+        child: MultiBlocProvider(
+          providers: [
+            BlocProvider.value(value: control),
+            BlocProvider.value(value: pedalCubit),
+            BlocProvider.value(value: tracks),
           ],
-        ),
-        home: RepositoryProvider<LooperRepository>.value(
-          value: looper,
-          child: MultiBlocProvider(
-            providers: [
-              BlocProvider.value(value: control),
-              BlocProvider.value(value: pedalCubit),
-              BlocProvider.value(value: tracks),
-            ],
-            child: const PedalSetupPage(),
+          child: MaterialApp(
+            navigatorKey: segnoNavigatorKey,
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: ThemeData(
+              extensions: [
+                SurfaceTheme.dark,
+                routingGraphThemeFromSurface(SurfaceTheme.dark),
+                SpacingTheme.standard,
+                NoticeTheme.standard,
+              ],
+            ),
+            home: const PedalSetupPage(),
           ),
         ),
       ),
@@ -281,6 +287,24 @@ void main() {
   const bankRow = Key('pedal_setup_bank_row');
 
   group('the SetupPedals board', () {
+    testWidgets('Pedal colours names the chosen colours and opens them', (
+      tester,
+    ) async {
+      await pump(tester);
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(PedalSetupPage)),
+      );
+      final row = find.byKey(const Key('pedal_setup_colours'));
+      expect(
+        tester.widget<SetupLinkRow>(row).value,
+        l10n.appearancePedalColoursOnePerPedal,
+      );
+      await tester.ensureVisible(row);
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(find.byType(PedalColoursPage), findsOneWidget);
+    });
+
     testWidgets('the pedal board, the selected pedal, Pedal lights and '
         'External pedals', (tester) async {
       await pump(tester);
