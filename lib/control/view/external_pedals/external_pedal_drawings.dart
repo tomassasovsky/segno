@@ -50,11 +50,11 @@ class _ExpressionPainter extends CustomPainter {
     // The base along the bottom.
     canvas
       ..drawRRect(
-      RRect.fromLTRBR(
-        1.5 * unit,
-        size.height - 36 * unit,
-        size.width - 1.5 * unit,
-        size.height - 1.5 * unit,
+        RRect.fromLTRBR(
+          1.5 * unit,
+          size.height - 36 * unit,
+          size.width - 1.5 * unit,
+          size.height - 1.5 * unit,
           Radius.circular(10 * unit),
         ),
         line,
@@ -79,10 +79,10 @@ class _ExpressionPainter extends CustomPainter {
       ..restore()
       // The pivot.
       ..drawCircle(
-      Offset(size.width * 0.52, size.height - 38 * unit),
-      5 * unit,
-      Paint()..color = StagePalette.ink,
-    );
+        Offset(size.width * 0.52, size.height - 38 * unit),
+        5 * unit,
+        Paint()..color = StagePalette.ink,
+      );
   }
 
   @override
@@ -200,13 +200,13 @@ class _FootswitchPainter extends CustomPainter {
       canvas
         ..drawCircle(centre, outer, Paint()..color = StagePalette.ink)
         ..drawCircle(
-        centre,
-        outer * 0.72,
-        Paint()
-          ..color = StagePalette.block
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2,
-      );
+          centre,
+          outer * 0.72,
+          Paint()
+            ..color = StagePalette.block
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2,
+        );
       return;
     }
     canvas

@@ -2,6 +2,7 @@
 // External pedals and Custom setup tests (SEG-238).
 
 import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -35,6 +36,7 @@ import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
+
 import '../../helpers/helpers.dart';
 import '../../helpers/mock_click_tempo_settings.dart';
 import '../../helpers/mock_decay_playback_settings.dart';
@@ -59,138 +61,138 @@ class ExternalHarness {
 
   /// Registers the set-up and tear-down of every test.
   void register() {
-  setUp(() {
-    looper = MockLooperRepository();
-    registerFallbackValue(<FxControlReach>[]);
-    when(() => looper.fxReachFits(any())).thenReturn(true);
-    confirmedTiming = RecordTiming.immediately;
-    rememberedDivision = GridDivision.off;
-    when(() => looper.sessionRevision).thenReturn(0);
-    when(() => looper.mixGeneration).thenReturn(0);
-    when(() => looper.laneCount(any())).thenReturn(1);
-    when(() => looper.inputSetup).thenReturn(const InputSetup.empty());
-    when(() => looper.mixSettingsSnapshot).thenReturn(MixSettingsSnapshot());
-    looperStates = StreamController<LooperState>.broadcast();
-    when(() => looper.looperState).thenAnswer((_) => looperStates.stream);
-    when(() => looper.monitorChanges).thenAnswer((_) => const Stream.empty());
-    when(() => looper.monitorParamChanges)
-        .thenAnswer((_) => const Stream.empty());
-    when(() => looper.rigReplaced).thenAnswer((_) => const Stream.empty());
-    when(() => looper.masterGain).thenReturn(1);
-    when(() => looper.mixSettingsFailures)
-        .thenAnswer((_) => const Stream.empty());
-    when(() => looper.state).thenReturn(
-      LooperState(
-        tracks: [for (var i = 0; i < 8; i++) Track(channel: i)],
-        status: const EngineStatus(sampleRate: 48000),
-      ),
-    );
-    when(() => looper.trackEffects(any())).thenReturn(const []);
-    when(() => looper.monitorEffects(any())).thenReturn(const []);
-    when(() => looper.laneEffects(any(), any())).thenReturn(const []);
-    when(() => looper.outputEffects(any())).thenReturn(const []);
-    when(() => looper.allTracksEffects).thenReturn(const []);
-    when(() => looper.allMonitors()).thenReturn(const {});
-    when(() => looper.allLaneChains()).thenReturn(const {});
-    // One recorded track carries two effects, so the pickers have a chain
-    // to offer and a parameter list to show.
-    when(() => looper.allTrackChains())
-        .thenReturn(const {0: FxChainEnvelope()});
-    // One factory rack, so the rows draw the pictures the Effects page does:
-    // each pedal's own, and the rack's for the chain as a whole.
-    const rack = FxRack(id: 'rack-1', name: 'Clean Rhythm', art: 'guitar');
-    when(() => looper.trackEffects(0)).thenReturn([
-      BuiltInEffect(
-        type: TrackEffectType.drive,
-        slotId: 'drive-1',
-        rack: rack,
-        module: 'Overdrive',
-      ),
-      BuiltInEffect(
-        type: TrackEffectType.reverb,
-        slotId: 'reverb-1',
-        rack: rack,
-        module: 'Reverb',
-      ),
-    ]);
-    when(() => looper.trackChainEnabled(any())).thenReturn(true);
-    when(() => looper.setMasterGain(any())).thenReturn(EngineResult.ok);
-    when(() => looper.lengthSettingsFailures)
-        .thenAnswer((_) => const Stream<EngineResult>.empty());
-    when(() => looper.recordLengthCaptureLocked).thenReturn(false);
-    when(() => looper.recordTimingFailures)
-        .thenAnswer((_) => const Stream<EngineResult>.empty());
-    when(() => looper.recordTimingCaptureLocked).thenReturn(false);
-    when(() => looper.recordTimingSettingsSettled).thenReturn(true);
-    when(() => looper.recordTimingRecoveryRequired).thenReturn(false);
-    when(() => looper.defaultRecordTiming).thenAnswer((_) => confirmedTiming);
-    when(() => looper.trackRecordTimingOverrides).thenReturn(const {});
-    when(() => looper.recordTimingRestartIntent).thenAnswer(
-      (_) => (
-        defaultTiming: confirmedTiming,
-        rememberedDivision: rememberedDivision,
-        trackOverrides: const <int, RecordTiming>{},
-      ),
-    );
-    when(() => looper.settleRecordTimingSettings())
-        .thenAnswer((_) async => EngineResult.ok);
-    when(
-      () => looper.setRecordTimingSettings(
-        defaultTiming: any(named: 'defaultTiming'),
-        rememberedDivision: any(named: 'rememberedDivision'),
-        trackOverrides: any(named: 'trackOverrides'),
-        released: any(named: 'released'),
-        editMask: any(named: 'editMask'),
-      ),
-    ).thenAnswer((call) {
-      confirmedTiming = call.namedArguments[#defaultTiming] as RecordTiming;
-      rememberedDivision =
-          call.namedArguments[#rememberedDivision] as GridDivision;
-      return EngineResult.ok;
+    setUp(() {
+      looper = MockLooperRepository();
+      registerFallbackValue(<FxControlReach>[]);
+      when(() => looper.fxReachFits(any())).thenReturn(true);
+      confirmedTiming = RecordTiming.immediately;
+      rememberedDivision = GridDivision.off;
+      when(() => looper.sessionRevision).thenReturn(0);
+      when(() => looper.mixGeneration).thenReturn(0);
+      when(() => looper.laneCount(any())).thenReturn(1);
+      when(() => looper.inputSetup).thenReturn(const InputSetup.empty());
+      when(() => looper.mixSettingsSnapshot).thenReturn(MixSettingsSnapshot());
+      looperStates = StreamController<LooperState>.broadcast();
+      when(() => looper.looperState).thenAnswer((_) => looperStates.stream);
+      when(() => looper.monitorChanges).thenAnswer((_) => const Stream.empty());
+      when(() => looper.monitorParamChanges)
+          .thenAnswer((_) => const Stream.empty());
+      when(() => looper.rigReplaced).thenAnswer((_) => const Stream.empty());
+      when(() => looper.masterGain).thenReturn(1);
+      when(() => looper.mixSettingsFailures)
+          .thenAnswer((_) => const Stream.empty());
+      when(() => looper.state).thenReturn(
+        LooperState(
+          tracks: [for (var i = 0; i < 8; i++) Track(channel: i)],
+          status: const EngineStatus(sampleRate: 48000),
+        ),
+      );
+      when(() => looper.trackEffects(any())).thenReturn(const []);
+      when(() => looper.monitorEffects(any())).thenReturn(const []);
+      when(() => looper.laneEffects(any(), any())).thenReturn(const []);
+      when(() => looper.outputEffects(any())).thenReturn(const []);
+      when(() => looper.allTracksEffects).thenReturn(const []);
+      when(() => looper.allMonitors()).thenReturn(const {});
+      when(() => looper.allLaneChains()).thenReturn(const {});
+      // One recorded track carries two effects, so the pickers have a chain
+      // to offer and a parameter list to show.
+      when(() => looper.allTrackChains())
+          .thenReturn(const {0: FxChainEnvelope()});
+      // One factory rack, so the rows draw the pictures the Effects page does:
+      // each pedal's own, and the rack's for the chain as a whole.
+      const rack = FxRack(id: 'rack-1', name: 'Clean Rhythm', art: 'guitar');
+      when(() => looper.trackEffects(0)).thenReturn([
+        BuiltInEffect(
+          type: TrackEffectType.drive,
+          slotId: 'drive-1',
+          rack: rack,
+          module: 'Overdrive',
+        ),
+        BuiltInEffect(
+          type: TrackEffectType.reverb,
+          slotId: 'reverb-1',
+          rack: rack,
+          module: 'Reverb',
+        ),
+      ]);
+      when(() => looper.trackChainEnabled(any())).thenReturn(true);
+      when(() => looper.setMasterGain(any())).thenReturn(EngineResult.ok);
+      when(() => looper.lengthSettingsFailures)
+          .thenAnswer((_) => const Stream<EngineResult>.empty());
+      when(() => looper.recordLengthCaptureLocked).thenReturn(false);
+      when(() => looper.recordTimingFailures)
+          .thenAnswer((_) => const Stream<EngineResult>.empty());
+      when(() => looper.recordTimingCaptureLocked).thenReturn(false);
+      when(() => looper.recordTimingSettingsSettled).thenReturn(true);
+      when(() => looper.recordTimingRecoveryRequired).thenReturn(false);
+      when(() => looper.defaultRecordTiming).thenAnswer((_) => confirmedTiming);
+      when(() => looper.trackRecordTimingOverrides).thenReturn(const {});
+      when(() => looper.recordTimingRestartIntent).thenAnswer(
+        (_) => (
+          defaultTiming: confirmedTiming,
+          rememberedDivision: rememberedDivision,
+          trackOverrides: const <int, RecordTiming>{},
+        ),
+      );
+      when(() => looper.settleRecordTimingSettings())
+          .thenAnswer((_) async => EngineResult.ok);
+      when(
+        () => looper.setRecordTimingSettings(
+          defaultTiming: any(named: 'defaultTiming'),
+          rememberedDivision: any(named: 'rememberedDivision'),
+          trackOverrides: any(named: 'trackOverrides'),
+          released: any(named: 'released'),
+          editMask: any(named: 'editMask'),
+        ),
+      ).thenAnswer((call) {
+        confirmedTiming = call.namedArguments[#defaultTiming] as RecordTiming;
+        rememberedDivision =
+            call.namedArguments[#rememberedDivision] as GridDivision;
+        return EngineResult.ok;
+      });
+      when(() => looper.lengthSettingsSettled).thenReturn(true);
+      when(() => looper.lengthRecoveryRequired).thenReturn(false);
+      when(() => looper.trackLengthPresetOverrides).thenReturn(const {});
+      when(() => looper.sessionTransport).thenAnswer(
+        (_) => TransportState(
+          recordTiming: confirmedTiming,
+          quantizeDiv: rememberedDivision,
+        ),
+      );
+      when(() => looper.settleLengthSettings())
+          .thenAnswer((_) async => EngineResult.ok);
+      when(
+        () => looper.setLengthSettings(
+          defaultBars: any(named: 'defaultBars'),
+          overrides: any(named: 'overrides'),
+          released: any(named: 'released'),
+          mode: any(named: 'mode'),
+        ),
+      ).thenReturn(EngineResult.ok);
+      when(() => looper.setRecDub(enabled: any(named: 'enabled')))
+          .thenReturn(EngineResult.ok);
+      when(
+        () => looper.setTrackEffectParam(
+          channel: any(named: 'channel'),
+          index: any(named: 'index'),
+          param: any(named: 'param'),
+          value: any(named: 'value'),
+        ),
+      ).thenReturn(EngineResult.ok);
+      when(() => looper.setVolume(any(), channel: any(named: 'channel')))
+          .thenReturn(EngineResult.ok);
     });
-    when(() => looper.lengthSettingsSettled).thenReturn(true);
-    when(() => looper.lengthRecoveryRequired).thenReturn(false);
-    when(() => looper.trackLengthPresetOverrides).thenReturn(const {});
-    when(() => looper.sessionTransport).thenAnswer(
-      (_) => TransportState(
-        recordTiming: confirmedTiming,
-        quantizeDiv: rememberedDivision,
-      ),
-    );
-    when(() => looper.settleLengthSettings())
-        .thenAnswer((_) async => EngineResult.ok);
-    when(
-      () => looper.setLengthSettings(
-        defaultBars: any(named: 'defaultBars'),
-        overrides: any(named: 'overrides'),
-        released: any(named: 'released'),
-        mode: any(named: 'mode'),
-      ),
-    ).thenReturn(EngineResult.ok);
-    when(() => looper.setRecDub(enabled: any(named: 'enabled')))
-        .thenReturn(EngineResult.ok);
-    when(
-      () => looper.setTrackEffectParam(
-        channel: any(named: 'channel'),
-        index: any(named: 'index'),
-        param: any(named: 'param'),
-        value: any(named: 'value'),
-      ),
-    ).thenReturn(EngineResult.ok);
-    when(() => looper.setVolume(any(), channel: any(named: 'channel')))
-        .thenReturn(EngineResult.ok);
-  });
 
-  setUpAll(() {
-    registerFallbackValue(LooperMode.multi);
-    registerFallbackValue(RecordTiming.immediately);
-    registerFallbackValue(GridDivision.off);
-    registerFallbackValue(<int, RecordTiming>{});
-  });
+    setUpAll(() {
+      registerFallbackValue(LooperMode.multi);
+      registerFallbackValue(RecordTiming.immediately);
+      registerFallbackValue(GridDivision.off);
+      registerFallbackValue(<int, RecordTiming>{});
+    });
 
-  tearDown(() async {
-    await looperStates.close();
-  });
+    tearDown(() async {
+      await looperStates.close();
+    });
   }
 
   Future<void> pump(

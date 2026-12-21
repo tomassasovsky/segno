@@ -447,7 +447,7 @@ class _SwitchBody extends StatelessWidget {
             children: [
               for (final value in ExternalSwitchHardware.values)
                 Expanded(
-                  flex: 3,
+                  flex: 5,
                   child: BoardOption(
                     key: Key('ext_hardware_${jack.name}_${value.name}'),
                     label: switch (value) {
@@ -460,7 +460,7 @@ class _SwitchBody extends StatelessWidget {
                   ),
                 ),
               Expanded(
-                flex: 2,
+                flex: 4,
                 child: _LearnAgainButton(
                   key: Key('ext_learn_${jack.name}'),
                   onTap: onLearn,

@@ -435,70 +435,79 @@ class _PedalTile extends StatelessWidget {
                   ]
                 : null,
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (light && !locked) ...[
-                Container(
-                  width: 36,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    color: _lightOf(button),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-                const SizedBox(height: 18),
-              ] else if (light)
-                const SizedBox(height: 25)
-              else
-                const SizedBox(height: 22),
-              Row(
+          // The tile keeps the board's height; words longer than it runs
+          // are cut at its foot rather than pushing the floor apart.
+          child: ClipRect(
+            child: OverflowBox(
+              alignment: Alignment.topLeft,
+              maxHeight: double.infinity,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: BoardText(
-                      customPedalName(l10n, button),
-                      size: 28,
-                      weight: FontWeight.w800,
-                      color: ink,
+                  if (light && !locked) ...[
+                    Container(
+                      width: 36,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: _lightOf(button),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
                     ),
+                    const SizedBox(height: 18),
+                  ] else if (light)
+                    const SizedBox(height: 25)
+                  else
+                    const SizedBox(height: 22),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: BoardText(
+                          customPedalName(l10n, button),
+                          size: 28,
+                          weight: FontWeight.w800,
+                          color: ink,
+                        ),
+                      ),
+                      if (locked)
+                        const Icon(
+                          Icons.lock_outline_rounded,
+                          color: StagePalette.muted,
+                          size: 24,
+                        ),
+                    ],
                   ),
-                  if (locked)
-                    const Icon(
-                      Icons.lock_outline_rounded,
-                      color: StagePalette.muted,
-                      size: 24,
+                  const SizedBox(height: 10),
+                  BoardCapsTag(l10n.extPressTag),
+                  const SizedBox(height: 2),
+                  BoardText(
+                    _pressText(context, button, bank, pair.press),
+                    size: 26,
+                    weight: FontWeight.w700,
+                    maxLines: 2,
+                    color: locked || (pair.press == null)
+                        ? StagePalette.muted
+                        : StagePalette.ink,
+                  ),
+                  if (rule != _HoldRule.none && !locked) ...[
+                    const SizedBox(height: 10),
+                    BoardCapsTag(l10n.extHoldTag),
+                    const SizedBox(height: 2),
+                    BoardText(
+                      rule == _HoldRule.fixed
+                          ? l10n.customFixed(externalActionLabel(context, hold))
+                          : externalActionLabel(context, hold),
+                      size: 26,
+                      weight: FontWeight.w700,
+                      maxLines: 3,
+                      color: rule == _HoldRule.fixed || hold == null
+                          ? StagePalette.muted
+                          : StagePalette.ink,
                     ),
+                  ],
                 ],
               ),
-              const SizedBox(height: 16),
-              BoardCapsTag(l10n.extPressTag),
-              const SizedBox(height: 2),
-              BoardText(
-                _pressText(context, button, bank, pair.press),
-                size: 26,
-                weight: FontWeight.w700,
-                maxLines: 2,
-                color: locked || (pair.press == null)
-                    ? StagePalette.muted
-                    : StagePalette.ink,
-              ),
-              if (rule != _HoldRule.none && !locked) ...[
-                const SizedBox(height: 16),
-                BoardCapsTag(l10n.extHoldTag),
-                const SizedBox(height: 2),
-                BoardText(
-                  rule == _HoldRule.fixed
-                      ? l10n.customFixed(externalActionLabel(context, hold))
-                      : externalActionLabel(context, hold),
-                  size: 26,
-                  weight: FontWeight.w700,
-                  maxLines: 2,
-                  color: rule == _HoldRule.fixed || hold == null
-                      ? StagePalette.muted
-                      : StagePalette.ink,
-                ),
-              ],
-            ],
+            ),
           ),
         );
         return locked
@@ -670,7 +679,7 @@ class _DetailField extends StatelessWidget {
     builder: (context, pressed) => AnimatedContainer(
       duration: boardPressEase(pressed),
       curve: Curves.easeOut,
-      padding: const EdgeInsets.fromLTRB(20, 14, 18, 12),
+      padding: const EdgeInsets.fromLTRB(20, 8, 18, 8),
       decoration: BoxDecoration(
         color: pressed ? StagePalette.buttonPressed : StagePalette.detail,
         borderRadius: BorderRadius.circular(14),

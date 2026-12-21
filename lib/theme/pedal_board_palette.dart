@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 /// The colours the External pedals and Custom setup boards add to
-/// [StagePalette] (SEG-238 part 11c): the setup sheets, the pedal
+/// `StagePalette` (SEG-238 part 11c): the setup sheets, the pedal
 /// pictures, the value dots and the floor plate.
 abstract final class PedalBoardPalette {
   /// A setup sheet's ground.

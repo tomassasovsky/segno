@@ -365,7 +365,7 @@ class ExpressionValueRow extends StatelessWidget {
               ),
             ),
             SizedBox(
-              width: 58,
+              width: 80,
               child: BoardText(
                 controlValueReadout(l10n, target, mapping.heel),
                 size: 16,
@@ -374,9 +374,9 @@ class ExpressionValueRow extends StatelessWidget {
                 align: TextAlign.end,
               ),
             ),
-            const SizedBox(width: 18),
+            const SizedBox(width: 14),
             SizedBox(
-              width: 376,
+              width: 300,
               height: 24,
               child: CustomPaint(
                 painter: _RangePainter(
@@ -389,7 +389,7 @@ class ExpressionValueRow extends StatelessWidget {
             ),
             const SizedBox(width: 18),
             SizedBox(
-              width: 58,
+              width: 80,
               child: BoardText(
                 controlValueReadout(l10n, target, mapping.toe),
                 size: 16,
@@ -398,13 +398,13 @@ class ExpressionValueRow extends StatelessWidget {
               ),
             ),
             SizedBox(
-              width: 96,
+              width: 124,
               child: BoardText(
                 now == null
                     ? l10n.extNoReading
                     : controlValueReadout(l10n, target, now),
                 key: Key('ext_value_now_${target.canonicalString()}'),
-                size: 29,
+                size: 27,
                 weight: FontWeight.w700,
                 color: colour,
                 align: TextAlign.end,
