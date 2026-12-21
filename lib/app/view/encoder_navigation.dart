@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/appliance/startup/startup_cover.dart';
 import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/pedal/cubit/encoder_cubit.dart';
@@ -41,7 +42,9 @@ class EncoderNavigation extends StatefulWidget {
 
 class _EncoderNavigationState extends State<EncoderNavigation> {
   void _onGesture(EncoderGesture gesture) {
-    if (!mounted) return;
+    // The startup screen hides the stage: a turn or a press there would
+    // change what the player cannot see.
+    if (!mounted || StartupCover.covers(context)) return;
     switch (gesture.delta) {
       case final delta?:
         _turn(delta);
