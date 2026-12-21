@@ -1955,13 +1955,11 @@ typedef struct le_track {
    * thread-local, all 0 when not. snap_press: the length the press would
    * have given. snap_end: an early press's beat line, which the take
    * records up to before it closes, with the end state the press asked
-   * for. snap_phase: where the loop plays from at the finalize, the frames
-   * a late press recorded past its beat line. */
+   * for. */
   int32_t snap_press;
   int32_t snap_cut; /* the beat line the take closes at */
   int32_t snap_end;
   int32_t snap_end_state;
-  int32_t snap_phase;
 
   /* Loop-seam continuity for the takes the deferral above does NOT cover
    * (#728). A NON-defining track (finalize_new_track) gets no crossfade at
