@@ -10,8 +10,10 @@ import 'package:segno/looper/cubit/record_timing_cubit.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:settings_repository/settings_repository.dart';
 import 'package:wifi_client/wifi_client.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
@@ -35,6 +37,9 @@ class _MockPedalCubit extends MockCubit<PedalState> implements PedalCubit;
 class _MockUpdateCubit extends MockCubit<UpdateState> implements UpdateCubit;
 
 class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
+
+class _MockAppearanceCubit extends MockCubit<AppearanceSettings>
+    implements AppearanceCubit;
 
 /// A `MaterialApp.builder` that mounts, above the navigator, what the Setup
 /// home's tiles read, for a stage test that opens Setup without the app's
@@ -91,6 +96,12 @@ Widget setupHomeBuilder(BuildContext context, Widget? child) {
     initialState: const SessionState(),
   );
   when(session.refreshSessions).thenAnswer((_) async {});
+  final appearance = _MockAppearanceCubit();
+  whenListen(
+    appearance,
+    const Stream<AppearanceSettings>.empty(),
+    initialState: const AppearanceSettings(),
+  );
   return RepositoryProvider.value(
     value: const WifiRepository(client: UnsupportedWifiClient()),
     child: MultiBlocProvider(
@@ -103,6 +114,7 @@ Widget setupHomeBuilder(BuildContext context, Widget? child) {
         BlocProvider<PedalCubit>.value(value: pedal),
         BlocProvider<UpdateCubit>.value(value: update),
         BlocProvider<SessionCubit>.value(value: session),
+        BlocProvider<AppearanceCubit>.value(value: appearance),
       ],
       child: child!,
     ),

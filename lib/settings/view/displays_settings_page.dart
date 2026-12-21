@@ -15,7 +15,6 @@ import 'package:segno/console_leds/cubit/console_leds_cubit.dart';
 import 'package:segno/console_leds/view/console_leds_page.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/logging/app_log.dart';
-import 'package:segno/looper/cubit/high_contrast_cubit.dart';
 import 'package:segno/looper/cubit/refresh_rate_cubit.dart';
 import 'package:segno/looper/view/shortcuts_help_sheet.dart';
 import 'package:segno/notices/notices.dart';
@@ -34,10 +33,10 @@ import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 /// its brightness; under them Dim when idle, Console lights and Touch.
 ///
 /// The settings the board does not draw keep their function in the board's
-/// style: the readout window's switch in the Readout block's head, High
-/// contrast, the UI refresh rate and Keyboard shortcuts as rows in the Stage
-/// block, the light sensor's page from the Console lights head, and one
-/// Calibrate row per screen in Touch.
+/// style: the readout window's switch in the Readout block's head, the UI
+/// refresh rate and Keyboard shortcuts as rows in the Stage block (contrast
+/// is in Appearance), the light sensor's page from the Console lights head,
+/// and one Calibrate row per screen in Touch.
 ///
 /// Presence is read while the page is open, so a screen unplugged in front
 /// of the player says so in its block's head.
@@ -234,7 +233,6 @@ class _StageBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final highContrast = context.watch<HighContrastCubit>().state;
     final refreshHz = context.watch<RefreshRateCubit>().state;
     final unplugged = context.select<DisplayPresenceCubit, bool>(
       (cubit) => cubit.state.contains(DisplayRole.main),
@@ -259,17 +257,6 @@ class _StageBlock extends StatelessWidget {
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _SettingRow(
-              label: l10n.highContrastTitle,
-              trailing: SetupSwitch(
-                key: const Key('displays_high_contrast_switch'),
-                on: highContrast,
-                semanticLabel: l10n.highContrastTitle,
-                onChanged: (on) => unawaited(
-                  context.read<HighContrastCubit>().setEnabled(value: on),
-                ),
-              ),
-            ),
             _SettingRow(
               label: l10n.systemRefreshRateTitle,
               trailing: SizedBox(

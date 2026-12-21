@@ -14,6 +14,7 @@ import 'package:segno/looper/cubit/record_timing_cubit.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/settings/setup_destination.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/settings/view/setup_tile_art.dart';
@@ -226,9 +227,18 @@ String _summary(BuildContext context, SetupDestination destination) {
   final l10n = context.l10n;
   switch (destination) {
     case SetupDestination.appearance:
-      // The board's words: the meter style and how Setup opens are not
-      // settings yet (SEG-229), so the line cannot read them.
-      return l10n.setupAppearanceSummary;
+      final appearance = context.watch<AppearanceCubit>().state;
+      return l10n.setupAppearanceSummaryOf(
+        switch (appearance.trackView) {
+          TrackView.meters => l10n.appearanceTrackViewMeters,
+          TrackView.rings => l10n.appearanceTrackViewRings,
+          TrackView.waves => l10n.appearanceTrackViewWaves,
+        },
+        switch (appearance.setupOpensAs) {
+          SetupOpensAs.sheet => l10n.setupAppearanceOpensSheet,
+          SetupOpensAs.fullScreen => l10n.setupAppearanceOpensFull,
+        },
+      );
     case SetupDestination.loop:
       final mode = context.select<LooperBloc, LooperMode>(
         (bloc) => bloc.state.transport.looperMode,

@@ -179,7 +179,13 @@ void main() {
           )
           .last
           .data!;
-      expect(line(SetupDestination.appearance), strings.setupAppearanceSummary);
+      expect(
+        line(SetupDestination.appearance),
+        strings.setupAppearanceSummaryOf(
+          strings.appearanceTrackViewMeters,
+          strings.setupAppearanceOpensSheet,
+        ),
+      );
       expect(line(SetupDestination.io), strings.setupInputsInUse(0));
       expect(line(SetupDestination.midi), strings.setupNoTempo);
       expect(line(SetupDestination.network), strings.setupNotConnected);

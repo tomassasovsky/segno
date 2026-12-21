@@ -62,6 +62,7 @@ import 'package:segno/pedal/cubit/encoder_cubit.dart';
 import 'package:segno/pedal/pedal.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
 import 'package:segno/theme/theme.dart';
@@ -701,6 +702,17 @@ class _AppState extends State<App> {
           BlocProvider(
             create: (context) {
               final cubit = HighContrastCubit(
+                settings: context.read<SettingsRepository>(),
+              );
+              unawaited(cubit.load());
+              return cubit;
+            },
+          ),
+          // Setup › Appearance (SEG-229): the stage's track view, the overdub
+          // colour and motion, read by the theme below and by the stage.
+          BlocProvider(
+            create: (context) {
+              final cubit = AppearanceCubit(
                 settings: context.read<SettingsRepository>(),
               );
               unawaited(cubit.load());
@@ -1458,14 +1470,22 @@ class _AppViewState extends State<_AppView> {
 
   @override
   Widget build(BuildContext context) {
+    final appearance = context.watch<AppearanceCubit>().state;
+    // Setup › Appearance › Overdub colour › Red draws overdub as a take.
+    ThemeData painted(ThemeData theme) =>
+        appearance.overdubColour == OverdubColour.red
+        ? AppTheme.overdubAsRecording(theme)
+        : theme;
     final materialApp = MaterialApp(
       navigatorKey: segnoNavigatorKey,
       // Manual toggle forces high-contrast on every platform;
       // highContrastTheme also honors the OS flag (iOS).
-      theme: context.watch<HighContrastCubit>().state
-          ? AppTheme.highContrast
-          : AppTheme.neon,
-      highContrastTheme: AppTheme.highContrast,
+      theme: painted(
+        context.watch<HighContrastCubit>().state
+            ? AppTheme.highContrast
+            : AppTheme.neon,
+      ),
+      highContrastTheme: painted(AppTheme.highContrast),
       localizationsDelegates: appLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: const LooperPage(),
@@ -1481,7 +1501,20 @@ class _AppViewState extends State<_AppView> {
         final typed = EncoderNavigation(
           child: ComputerKeysHost(
             child: OnScreenKeyboardHost(
-              child: AppTextDefaults(child: child ?? const SizedBox.shrink()),
+              child: AppTextDefaults(
+                // Setup › Appearance › Motion › Reduced: every animation
+                // that honours the platform's reduce-motion flag stills.
+                // Always one MediaQuery, so a change of Motion keeps the
+                // Navigator's focus scope below it.
+                child: MediaQuery(
+                  data: MediaQuery.of(context).copyWith(
+                    disableAnimations:
+                        MediaQuery.disableAnimationsOf(context) ||
+                        appearance.motion == StageMotion.reduced,
+                  ),
+                  child: child ?? const SizedBox.shrink(),
+                ),
+              ),
             ),
           ),
         );
@@ -1584,6 +1617,15 @@ class _AppViewState extends State<_AppView> {
         ),
         BlocListener<TracksCubit, TracksState>(
           listener: (_, _) => _updateDisplayContext(),
+        ),
+        // The pedals and the ring light overdub in the Appearance colour; a
+        // cubit never reads a cubit, so the app hands the choice over.
+        BlocListener<AppearanceCubit, AppearanceSettings>(
+          listenWhen: (previous, current) =>
+              previous.overdubColour != current.overdubColour,
+          listener: (context, state) => context
+              .read<ControlCubit>()
+              .showOverdubInRed(red: state.overdubColour == OverdubColour.red),
         ),
         BlocListener<InputsCubit, InputsState>(
           listenWhen: (previous, current) => previous.names != current.names,

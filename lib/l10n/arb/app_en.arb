@@ -457,7 +457,6 @@
     "toggleOn": "On",
     "toggleOff": "Off",
     "auto": "Auto",
-    "highContrastTitle": "High contrast",
     "refreshRateHz": "{hz} Hz",
     "@refreshRateHz": {
         "placeholders": {
@@ -3767,7 +3766,6 @@
         }
     },
     "stageBpmUnit": "BPM",
-    "stageDbUnit": "dBFS",
     "a11yStageLoopMode": "Loop mode {mode}",
     "@a11yStageLoopMode": {
         "placeholders": {
@@ -6060,33 +6058,9 @@
         },
         "description": "Why a track can take no more recording inputs."
     },
-    "mixerMute": "Mute",
-    "@mixerMute": {
-        "description": "Silences a track without changing its level."
-    },
     "mixerSolo": "Solo",
     "@mixerSolo": {
         "description": "While any track is soloed, only soloed tracks are heard."
-    },
-    "mixerLevel": "Level",
-    "@mixerLevel": {
-        "description": "A track’s playback level."
-    },
-    "a11yMixerMute": "Mute track {number}",
-    "@a11yMixerMute": {
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "a11yMixerUnmute": "Unmute track {number}",
-    "@a11yMixerUnmute": {
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
     },
     "a11yMixerSolo": "Solo track {number}",
     "@a11yMixerSolo": {
@@ -6098,50 +6072,6 @@
     },
     "a11yMixerUnsolo": "Stop soloing track {number}",
     "@a11yMixerUnsolo": {
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "a11yMixerClearSolo": "Clear every solo",
-    "@a11yMixerClearSolo": {
-        "description": "The long press on a Solo button."
-    },
-    "a11yMixerEditFx": "Edit track {number} effects",
-    "@a11yMixerEditFx": {
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "a11yMixerBypassFx": "Bypass track {number} effects",
-    "@a11yMixerBypassFx": {
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "a11yMixerEnableFx": "Enable track {number} effects",
-    "@a11yMixerEnableFx": {
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "a11yMixerPan": "Track {number} pan",
-    "@a11yMixerPan": {
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "a11yMixerLevel": "Track {number} level",
-    "@a11yMixerLevel": {
         "placeholders": {
             "number": {
                 "type": "int"
@@ -8049,19 +7979,6 @@
             }
         }
     },
-    "mixerFading": "Fading",
-    "@mixerFading": {
-        "description": "Foot Fade performance surface."
-    },
-    "mixerFadeLevel": "Fade {value}%",
-    "@mixerFadeLevel": {
-        "description": "Mixer strip caption while a stationary Fade attenuates the track.",
-        "placeholders": {
-            "value": {
-                "type": "int"
-            }
-        }
-    },
     "fadeDurationLabel": "Fade duration",
     "@fadeDurationLabel": {
         "description": "Name of the Fade duration control in MIDI and external mapping pickers and rows."
@@ -8106,14 +8023,6 @@
     "footReverseOverdubRefused": "Overdub is unavailable while the track is reversed",
     "@footReverseOverdubRefused": {
         "description": "Foot Reverse: Record / Play refused an overdub on a reversed track."
-    },
-    "stageReverseMarker": "REV",
-    "@stageReverseMarker": {
-        "description": "Tracks meta row marker: the track plays reversed."
-    },
-    "a11yStageReversed": "Track plays reversed",
-    "@a11yStageReversed": {
-        "description": "Screen-reader label for the Tracks reverse marker."
     },
     "settingsCrumb": "SETTINGS / {page}",
     "@settingsCrumb": {
@@ -11596,10 +11505,6 @@
             }
         }
     },
-    "setupAppearanceSummary": "Meters, Setup as a sheet",
-    "@setupAppearanceSummary": {
-        "description": "Setup home: the Appearance tile's line, the board's fixed words until the Appearance settings exist."
-    },
     "setupInputsInUse": "{count, plural, =0{No inputs in use} =1{1 input in use} other{{count} inputs in use}}",
     "@setupInputsInUse": {
         "description": "Setup home: the Inputs and outputs tile's line, how many of the interface's inputs the tracks record.",
@@ -12405,5 +12310,273 @@
                 "type": "int"
             }
         }
+    },
+    "stageBarsSoFarUnit": "{count, plural, =1{bar so far} other{bars so far}}",
+    "@stageBarsSoFarUnit": {
+        "description": "The unit after a recording track's bar count on its column (SEG-229).",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "stageTrackEmpty": "Empty",
+    "@stageTrackEmpty": {
+        "description": "The hint in an empty track's column (SEG-229)."
+    },
+    "stageTrackClearing": "Clearing {name} · keep holding",
+    "@stageTrackClearing": {
+        "description": "The bar along a track column's foot while a held pedal clears the track (SEG-229).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "stageQueueStartsIn": "{count, plural, =1{starts in 1 beat} other{starts in {count} beats}}",
+    "@stageQueueStartsIn": {
+        "description": "Under a queued action on its column: the beats left before it fires (SEG-229).",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "stageMeterZeroDb": "0 dB",
+    "@stageMeterZeroDb": {
+        "description": "The top mark on a track column's level meter (SEG-229)."
+    },
+    "a11yTrackPedal": "Track pedal {number}",
+    "@a11yTrackPedal": {
+        "description": "The pedal number box on a track column (SEG-229).",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "appearanceTitle": "Appearance",
+    "@appearanceTitle": {
+        "description": "Setup › Appearance page title"
+    },
+    "appearanceBack": "Back to Setup",
+    "@appearanceBack": {
+        "description": "Accessible name of the Appearance page's back button"
+    },
+    "appearanceReset": "Reset to defaults",
+    "@appearanceReset": {
+        "description": "Appearance page button that puts every choice back to its default"
+    },
+    "appearanceTrackView": "Track view",
+    "@appearanceTrackView": {
+        "description": "Appearance section: how the stage's track columns draw"
+    },
+    "appearanceTrackViewMeters": "Meters",
+    "@appearanceTrackViewMeters": {
+        "description": "Track view option: level meters"
+    },
+    "appearanceTrackViewRings": "Rings",
+    "@appearanceTrackViewRings": {
+        "description": "Track view option: loop rings"
+    },
+    "appearanceTrackViewWaves": "Waves",
+    "@appearanceTrackViewWaves": {
+        "description": "Track view option: waveforms"
+    },
+    "appearanceOverdubColour": "Overdub colour",
+    "@appearanceOverdubColour": {
+        "description": "Appearance section: the colour overdub is drawn in"
+    },
+    "appearanceOverdubAmber": "Amber",
+    "@appearanceOverdubAmber": {
+        "description": "Overdub colour option"
+    },
+    "appearanceOverdubRed": "Red",
+    "@appearanceOverdubRed": {
+        "description": "Overdub colour option"
+    },
+    "appearanceTextSize": "Text size",
+    "@appearanceTextSize": {
+        "description": "Appearance section"
+    },
+    "appearanceTextSample": "Aa",
+    "@appearanceTextSample": {
+        "description": "Sample letters on the text size options"
+    },
+    "appearanceTextNormal": "Normal",
+    "@appearanceTextNormal": {
+        "description": "Text size option"
+    },
+    "appearanceTextLarge": "Large",
+    "@appearanceTextLarge": {
+        "description": "Text size option"
+    },
+    "appearanceContrast": "Contrast",
+    "@appearanceContrast": {
+        "description": "Appearance section"
+    },
+    "appearanceContrastStandard": "Standard",
+    "@appearanceContrastStandard": {
+        "description": "Contrast option"
+    },
+    "appearanceContrastHigh": "High",
+    "@appearanceContrastHigh": {
+        "description": "Contrast option"
+    },
+    "appearancePedalStrip": "Pedal strip",
+    "@appearancePedalStrip": {
+        "description": "Appearance section"
+    },
+    "appearancePedalStripNote": "A row at the bottom naming what each pedal does next",
+    "@appearancePedalStripNote": {
+        "description": "Pedal strip section note"
+    },
+    "appearanceOff": "Off",
+    "@appearanceOff": {
+        "description": "Off option"
+    },
+    "appearanceOn": "On",
+    "@appearanceOn": {
+        "description": "On option"
+    },
+    "appearanceMixerMode": "Mixer mode",
+    "@appearanceMixerMode": {
+        "description": "Appearance section"
+    },
+    "appearanceMixerModeNote": "What each track shows when the pedals are in Mixer mode",
+    "@appearanceMixerModeNote": {
+        "description": "Mixer mode section note"
+    },
+    "appearanceMixerLevel": "Level",
+    "@appearanceMixerLevel": {
+        "description": "Mixer mode option"
+    },
+    "appearanceMixerLevelAndPan": "Level and pan",
+    "@appearanceMixerLevelAndPan": {
+        "description": "Mixer mode option"
+    },
+    "appearanceMotion": "Motion",
+    "@appearanceMotion": {
+        "description": "Appearance section"
+    },
+    "appearanceMotionFull": "Full",
+    "@appearanceMotionFull": {
+        "description": "Motion option"
+    },
+    "appearanceMotionReduced": "Reduced",
+    "@appearanceMotionReduced": {
+        "description": "Motion option"
+    },
+    "appearanceSetupOpensAs": "Setup opens as",
+    "@appearanceSetupOpensAs": {
+        "description": "Appearance section"
+    },
+    "appearanceSetupOpensAsNote": "The sheet keeps your tracks in view while you change things",
+    "@appearanceSetupOpensAsNote": {
+        "description": "Setup opens as section note"
+    },
+    "appearanceSetupSheet": "Sheet over the stage",
+    "@appearanceSetupSheet": {
+        "description": "Setup opens as option"
+    },
+    "appearanceSetupFullScreen": "Full screen",
+    "@appearanceSetupFullScreen": {
+        "description": "Setup opens as option"
+    },
+    "appearancePedalColours": "Pedal colours",
+    "@appearancePedalColours": {
+        "description": "Appearance section, and a Foot mode colours option"
+    },
+    "appearancePedalColoursNote": "The LED and the bar beside each action share the pedal's colour",
+    "@appearancePedalColoursNote": {
+        "description": "Pedal colours section note"
+    },
+    "appearancePedalColoursOnePerPedal": "One per pedal",
+    "@appearancePedalColoursOnePerPedal": {
+        "description": "Pedal colours option"
+    },
+    "appearancePedalColoursAllWhite": "All white",
+    "@appearancePedalColoursAllWhite": {
+        "description": "Pedal colours option"
+    },
+    "appearancePedalColoursCustom": "Custom",
+    "@appearancePedalColoursCustom": {
+        "description": "Pedal colours option"
+    },
+    "appearancePedalColoursInPedals": "In Pedals ›",
+    "@appearancePedalColoursInPedals": {
+        "description": "Where custom pedal colours are set"
+    },
+    "appearanceFootModeColours": "Foot mode colours",
+    "@appearanceFootModeColours": {
+        "description": "Appearance section"
+    },
+    "appearanceFootModeColoursNote": "What keeps its colour while the pedals run a foot mode",
+    "@appearanceFootModeColoursNote": {
+        "description": "Foot mode colours section note"
+    },
+    "appearanceFootModeLoopColours": "Loop colours",
+    "@appearanceFootModeLoopColours": {
+        "description": "Foot mode colours option"
+    },
+    "displaysAppearance": "Appearance",
+    "@displaysAppearance": {
+        "description": "Displays page button that opens Setup › Appearance"
+    },
+    "appearanceFootModePedalColours": "Pedal colours",
+    "@appearanceFootModePedalColours": {
+        "description": "Foot mode colours option: the pedals keep their own colours"
+    },
+    "a11yMuteTrack": "Mute {name}",
+    "@a11yMuteTrack": {
+        "description": "The outlined speaker chip on a track column in Mute mode: a press mutes the track (SEG-229).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "a11yUnmuteTrack": "Unmute {name}",
+    "@a11yUnmuteTrack": {
+        "description": "The white speaker-off square on a muted track's column: a press unmutes it (SEG-229).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "stagePedalRecord": "Record",
+    "@stagePedalRecord": {
+        "description": "The chip on an empty Song or Band section's column: its track pedal records it (SEG-229)."
+    },
+    "stagePedalPlayNext": "Play next",
+    "@stagePedalPlayNext": {
+        "description": "The chip on a Song or Band section's column: its track pedal queues it to play after the one sounding (SEG-229)."
+    },
+    "stageTrackStopped": "Stopped",
+    "@stageTrackStopped": {
+        "description": "The word in a stopped track's meter well, under the stop square (SEG-229)."
+    },
+    "setupAppearanceSummaryOf": "{view}, Setup {opens}",
+    "@setupAppearanceSummaryOf": {
+        "description": "The Appearance tile's line on the Setup home: the track view, then how Setup opens.",
+        "placeholders": {
+            "view": {
+                "type": "String"
+            },
+            "opens": {
+                "type": "String"
+            }
+        }
+    },
+    "setupAppearanceOpensSheet": "as a sheet",
+    "@setupAppearanceOpensSheet": {
+        "description": "End of the Appearance tile's line when Setup opens as a sheet over the stage.",
+        "placeholders": {}
+    },
+    "setupAppearanceOpensFull": "full screen",
+    "@setupAppearanceOpensFull": {
+        "description": "End of the Appearance tile's line when Setup opens full screen.",
+        "placeholders": {}
     }
 }

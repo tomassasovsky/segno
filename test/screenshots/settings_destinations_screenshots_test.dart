@@ -38,6 +38,8 @@ void main() {
     'device': openDeviceSettings,
     'network': openNetworkSettings,
     'displays': openDisplaySettings,
+    // Setup > Appearance (SEG-229), the Appearance board.
+    'appearance': openAppearance,
     // Displays > the light sensor (#1564), on a board that reports none.
     'console_leds': () =>
         segnoNavigatorKey.currentState!.push(ConsoleLedsPage.route()),

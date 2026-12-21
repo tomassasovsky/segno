@@ -317,14 +317,10 @@ void main() {
       await openDisplays(tester);
       when(() => harness.waveform.setEnabled(value: any(named: 'value')))
           .thenAnswer((_) async {});
-      when(() => harness.contrast.setEnabled(value: any(named: 'value')))
-          .thenAnswer((_) async {});
       when(() => harness.refresh.setHz(any())).thenAnswer((_) async {});
 
       await tester.tap(find.byKey(const Key('displays_waveform_switch')));
       verify(() => harness.waveform.setEnabled(value: false)).called(1);
-      await tester.tap(find.byKey(const Key('displays_high_contrast_switch')));
-      verify(() => harness.contrast.setEnabled(value: true)).called(1);
 
       await tester.tap(find.byKey(const Key('displays_refresh_rate_30')));
       await tester.pumpAndSettle();
@@ -402,7 +398,6 @@ void main() {
       Key('displays_dim_0'),
       Key('displays_dim_600'),
       Key('displays_waveform_switch'),
-      Key('displays_high_contrast_switch'),
       Key('displays_refresh_rate_120'),
       Key('displays_shortcuts'),
       Key('console_leds_manual'),

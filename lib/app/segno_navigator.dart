@@ -15,6 +15,7 @@ import 'package:segno/looper/view/fx/fx_page.dart';
 import 'package:segno/looper/view/fx/fx_pedal_assignments_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/stage_backing_panel.dart';
+import 'package:segno/settings/appearance/view/appearance_page.dart';
 import 'package:segno/settings/settings.dart';
 import 'package:segno/theme/page_transitions.dart';
 
@@ -67,6 +68,9 @@ const String segnoNetworkSettingsRouteName = 'segno/settings/network';
 
 /// Route name for the Displays settings page.
 const String segnoDisplaySettingsRouteName = 'segno/settings/displays';
+
+/// Route name for the Setup › Appearance page (SEG-229).
+const String segnoAppearanceRouteName = 'segno/settings/appearance';
 
 /// Route name for the Storage settings page.
 const String segnoStorageSettingsRouteName = 'segno/settings/storage';
@@ -232,6 +236,13 @@ Future<void> openSoundsSettings() => _pushOnce(
   segnoSoundsSettingsRouteName,
   () =>
       (_) => const SetupSoundsPage(),
+);
+
+/// Pushes Setup › Appearance.
+Future<void> openAppearance() => _pushOnce(
+  segnoAppearanceRouteName,
+  () =>
+      (_) => const AppearancePage(),
 );
 
 /// Pushes the Storage settings page.

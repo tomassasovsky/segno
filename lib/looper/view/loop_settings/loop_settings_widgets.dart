@@ -6,7 +6,7 @@ import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/theme/theme.dart';
 
 /// A single stop for keyboard and physical encoder focus. Enter, Space and the
-/// encoder press ([ActivateIntent]) activate it; the amber outline is distinct
+/// encoder press ([ActivateIntent]) activate it; the sky outline is distinct
 /// from the blue selection.
 class LoopFocusable extends StatelessWidget {
   /// Creates a focus stop around one actionable control.

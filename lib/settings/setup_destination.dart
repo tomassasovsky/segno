@@ -53,10 +53,9 @@ enum SetupDestination {
     SetupDestination.updates => l10n.settingsUpdatesTitle,
   };
 
-  /// Opens this destination's page over the Setup home, or null where the
-  /// page is not built yet: Appearance comes with SEG-229.
+  /// Opens this destination's page over the Setup home.
   Future<void> Function()? get open => switch (this) {
-    SetupDestination.appearance => null,
+    SetupDestination.appearance => openAppearance,
     SetupDestination.loop => openLoopSettings,
     SetupDestination.pedals => openPedalSetup,
     SetupDestination.io => openDeviceSettings,
