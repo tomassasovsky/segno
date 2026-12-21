@@ -95,6 +95,17 @@ class _FailingFactsClient implements ConsoleFactsClient {
   Future<int> removeCaptures(int days) async => 0;
 }
 
+/// The drive's one button while it reads [label].
+Finder _driveButton(String label) => find.byWidgetPredicate(
+  (widget) => widget is SetupMorphButton && widget.label == label,
+);
+
+/// Eject.
+Finder ejectButton() => _driveButton('Eject');
+
+/// Cancel, the same button while an eject can still be stopped.
+Finder cancelButton() => _driveButton('Cancel');
+
 void main() {
   group(StorageSettingsPage, () {
     late StorageRig rig;
@@ -336,7 +347,7 @@ void main() {
         expect(find.text(l10n.setupStorageNoDrive), findsOneWidget);
         expect(find.text(l10n.setupStorageNoDriveBody), findsOneWidget);
         expect(find.text(l10n.setupStorageUsbHelp), findsOneWidget);
-        expect(find.byKey(const Key('storage_eject')), findsNothing);
+        expect(ejectButton(), findsNothing);
       });
 
       testWidgets('a mounted 32 GB SEGNO USB: 24.2 GB free of 32 GB, and '
@@ -352,11 +363,11 @@ void main() {
         expect(inDrive(1, find.text('SEGNO USB')), findsOneWidget);
         expect(inDrive(1, find.text('24.2 GB free of 32 GB')), findsOneWidget);
         expect(
-          inDrive(1, find.byKey(const Key('storage_eject'))),
+          inDrive(1, ejectButton()),
           findsOneWidget,
         );
         expect(
-          inDrive(2, find.byKey(const Key('storage_eject'))),
+          inDrive(2, ejectButton()),
           findsOneWidget,
         );
       });
@@ -365,15 +376,15 @@ void main() {
           'reassurance', (tester) async {
         final l10n = await pump(tester, volumes: [usbRecord(1)]);
 
-        await tester.tap(find.byKey(const Key('storage_eject')));
+        await tester.tap(ejectButton());
         await tester.pumpAndSettle();
 
         expect(inDrive(1, find.text(l10n.storageUsbEjecting)), findsOneWidget);
         expect(
-          inDrive(1, find.byKey(const Key('storage_eject_cancel'))),
+          inDrive(1, cancelButton()),
           findsOneWidget,
         );
-        expect(find.byKey(const Key('storage_eject')), findsNothing);
+        expect(ejectButton(), findsNothing);
         expect(rig.client.pendingRequests, {'req-1': 1});
 
         rig.client.settleEject('req-1', ok: true);
@@ -387,14 +398,45 @@ void main() {
           inDrive(1, find.text(l10n.storageUsbSafeToRemoveBody)),
           findsOneWidget,
         );
-        expect(find.byKey(const Key('storage_eject_cancel')), findsNothing);
+        expect(cancelButton(), findsNothing);
+      });
+
+      testWidgets('Eject turns into Cancel as one button: the old word goes '
+          'before the new one comes, and the width eases', (tester) async {
+        await pump(tester, volumes: [usbRecord(1)]);
+        final action = find.byKey(const Key('storage_drive_action'));
+        Finder words(String label) =>
+            find.descendant(of: action, matching: find.text(label));
+        double width() => tester
+            .getSize(
+              find.descendant(of: action, matching: find.byType(Container)),
+            )
+            .width;
+        final start = width();
+
+        await tester.tap(action);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 40));
+        expect(words('Eject'), findsOneWidget);
+        expect(words('Cancel'), findsNothing);
+        final middle = width();
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(words('Eject'), findsNothing);
+        expect(words('Cancel'), findsOneWidget);
+        await tester.pumpAndSettle();
+        final end = width();
+        expect(end, greaterThan(start), reason: 'Cancel is the longer word');
+        expect(middle, inExclusiveRange(start, end), reason: 'it eases');
+
+        await tester.tap(action);
+        await tester.pumpAndSettle();
       });
 
       testWidgets('a refused eject says so under the drive, and Eject is '
           'there to try again', (tester) async {
         final l10n = await pump(tester, volumes: [usbRecord(1)]);
 
-        await tester.tap(find.byKey(const Key('storage_eject')));
+        await tester.tap(ejectButton());
         await tester.pumpAndSettle();
         rig.client.settleEject('req-1', ok: false, reason: 'busy');
         await tester.pumpAndSettle();
@@ -405,7 +447,7 @@ void main() {
         );
         expect(find.text(l10n.storageEjectFailed), findsOneWidget);
 
-        await tester.tap(find.byKey(const Key('storage_eject')));
+        await tester.tap(ejectButton());
         await tester.pumpAndSettle();
         expect(rig.client.pendingRequests, {'req-2': 1});
         expect(find.byKey(const Key('storage_eject_failed')), findsNothing);
@@ -418,14 +460,14 @@ void main() {
       ) async {
         await pump(tester, volumes: [usbRecord(1)]);
 
-        await tester.tap(find.byKey(const Key('storage_eject')));
+        await tester.tap(ejectButton());
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('storage_eject_cancel')));
+        await tester.tap(cancelButton());
         await tester.pumpAndSettle();
 
         expect(rig.client.pendingRequests, isEmpty);
         expect(inDrive(1, find.text('SEGNO USB')), findsOneWidget);
-        expect(find.byKey(const Key('storage_eject')), findsOneWidget);
+        expect(ejectButton(), findsOneWidget);
       });
 
       testWidgets('an eject the guard table refuses says what holds the '
@@ -443,7 +485,7 @@ void main() {
           guards: guards,
         );
 
-        await tester.tap(find.byKey(const Key('storage_eject')));
+        await tester.tap(ejectButton());
         await tester.pumpAndSettle();
 
         expect(find.text(l10n.operationBusy('restart')), findsOneWidget);
@@ -454,7 +496,7 @@ void main() {
           'get out: unplug the drive', (tester) async {
         final l10n = await pump(tester, volumes: [usbRecord(1)]);
 
-        await tester.tap(find.byKey(const Key('storage_eject')));
+        await tester.tap(ejectButton());
         await tester.pumpAndSettle();
         rig.client.take('req-1');
         await tester.pump(const Duration(minutes: 3));
@@ -473,13 +515,13 @@ void main() {
           'says the eject cannot be stopped', (tester) async {
         final l10n = await pump(tester, volumes: [usbRecord(1)]);
 
-        await tester.tap(find.byKey(const Key('storage_eject')));
+        await tester.tap(ejectButton());
         await tester.pumpAndSettle();
         rig.client.take('req-1');
-        await tester.tap(find.byKey(const Key('storage_eject_cancel')));
+        await tester.tap(cancelButton());
         await tester.pumpAndSettle();
 
-        expect(find.byKey(const Key('storage_eject_cancel')), findsNothing);
+        expect(cancelButton(), findsNothing);
         expect(find.text(l10n.storageEjectUnderway), findsOneWidget);
 
         rig.client.settleEject('req-1', ok: true);
@@ -517,10 +559,10 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(button(tester, 'storage_eject').onTap, isNull);
+        expect(tester.widget<SetupMorphButton>(ejectButton()).onTap, isNull);
 
         await tester.tap(
-          find.byKey(const Key('storage_eject')),
+          ejectButton(),
           warnIfMissed: false,
         );
         await tester.pumpAndSettle();
@@ -549,7 +591,7 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(button(tester, 'storage_eject').onTap, isNotNull);
+        expect(tester.widget<SetupMorphButton>(ejectButton()).onTap, isNotNull);
         read.release();
       });
 
@@ -610,6 +652,7 @@ void main() {
           inDrive(6, find.text(l10n.storageUsbUnsupported('ZFS'))),
           findsOneWidget,
         );
+        expect(find.byType(SetupMorphButton), findsNothing);
         expect(find.byType(SetupButton), findsOneWidget);
       });
 

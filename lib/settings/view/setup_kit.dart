@@ -1,3 +1,5 @@
+import 'dart:ui' show lerpDouble;
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/common/svg_path.dart';
@@ -785,6 +787,191 @@ class SetupButton extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Which edge of a [SetupMorphButton] stays put while its width changes.
+enum SetupMorphAnchor {
+  /// The leading edge: the button sits against the start of its slot.
+  start,
+
+  /// The trailing edge: the button sits against the end of its slot.
+  end,
+}
+
+/// A [SetupButton] whose label, look ([primary]) and action can change:
+/// one button that turns into the next, not two swapped.
+///
+/// On a change its width, fill, edge and label colour ease over 160 ms
+/// (ease-out) with the [anchor] edge held in place; the old label fades out
+/// over the first 80 ms and the new one fades in over the last 80, never
+/// both at once. With reduced motion it changes at once.
+class SetupMorphButton extends StatefulWidget {
+  /// Creates a [SetupMorphButton].
+  const new({
+    required this.label,
+    required this.onTap,
+    this.primary = false,
+    this.anchor = SetupMorphAnchor.start,
+    this.focusNode,
+    super.key,
+  });
+
+  /// The button's words now.
+  final String label;
+
+  /// What it does now; null shows it disabled.
+  final VoidCallback? onTap;
+
+  /// The white button, for the page's main action.
+  final bool primary;
+
+  /// The edge that stays put while the width changes.
+  final SetupMorphAnchor anchor;
+
+  /// The node the encoder lands on, when the page moves focus itself.
+  final FocusNode? focusNode;
+
+  /// How long a change takes.
+  static const Duration duration = Duration(milliseconds: 160);
+
+  @override
+  State<SetupMorphButton> createState() => _SetupMorphButtonState();
+}
+
+/// What a [SetupMorphButton] looks like at one end of a change.
+typedef _MorphLook = ({String label, bool primary, bool enabled});
+
+class _SetupMorphButtonState extends State<SetupMorphButton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: SetupMorphButton.duration,
+    value: 1,
+  );
+
+  late _MorphLook _from = _look(widget);
+
+  static _MorphLook _look(SetupMorphButton button) => (
+    label: button.label,
+    primary: button.primary,
+    enabled: button.onTap != null,
+  );
+
+  @override
+  void didUpdateWidget(SetupMorphButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final before = _look(oldWidget);
+    if (before == _look(widget)) return;
+    // A change mid-way starts from the look the old one had reached.
+    _from = _controller.value < 0.5 ? _from : before;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.value = 1;
+    } else {
+      _controller.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  static TextStyle _style({required bool primary}) => TextStyle(
+    fontSize: 23,
+    fontWeight: primary ? FontWeight.w800 : FontWeight.w700,
+    height: 1.2,
+  );
+
+  /// The button's width for [look]: its words, the inset and the edge.
+  double _width(BuildContext context, _MorphLook look) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: look.label,
+        style: _style(primary: look.primary),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    // 26 inside a primary, 22 plus the 2 px edge outlined: 24 + 2 a side.
+    return width.ceilToDouble() + 2 * (look.primary ? 26 : 24);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final to = _look(widget);
+    final from = _from;
+    return Semantics(
+      button: true,
+      enabled: widget.onTap != null,
+      label: widget.label,
+      excludeSemantics: true,
+      child: SetupFocusable(
+        focusNode: widget.focusNode,
+        onActivate: widget.onTap,
+        child: Align(
+          alignment: widget.anchor == SetupMorphAnchor.start
+              ? AlignmentDirectional.centerStart
+              : AlignmentDirectional.centerEnd,
+          heightFactor: 1,
+          child: AnimatedBuilder(
+            animation: _controller,
+            builder: (context, _) {
+              final t = Curves.easeOut.transform(_controller.value);
+              Color fill(_MorphLook look) => look.primary
+                  ? SetupPalette.ink
+                  : SetupPalette.ink.withValues(alpha: 0);
+              Color edge(_MorphLook look) =>
+                  look.primary ? SetupPalette.ink : SetupPalette.line;
+              Color ink(_MorphLook look) =>
+                  look.primary ? SetupPalette.ground : SetupPalette.buttonText;
+              double opacity(_MorphLook look) => look.enabled ? 1 : 0.4;
+              // The old words over the first half, the new over the second.
+              final showsNew = _controller.value >= 0.5;
+              final shown = showsNew ? to : from;
+              final half = showsNew
+                  ? (_controller.value - 0.5) * 2
+                  : 1 - _controller.value * 2;
+              return Opacity(
+                opacity: lerpDouble(opacity(from), opacity(to), t)!,
+                child: Container(
+                  width: lerpDouble(
+                    _width(context, from),
+                    _width(context, to),
+                    t,
+                  ),
+                  height: 64,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: Color.lerp(fill(from), fill(to), t),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: Color.lerp(edge(from), edge(to), t)!,
+                      width: 2,
+                    ),
+                  ),
+                  child: Opacity(
+                    opacity: half.clamp(0.0, 1.0),
+                    child: Text(
+                      shown.label,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.visible,
+                      style: _style(primary: shown.primary)
+                          .copyWith(color: Color.lerp(ink(from), ink(to), t)),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// A row that leads somewhere: its label (and sub line), a value, and the

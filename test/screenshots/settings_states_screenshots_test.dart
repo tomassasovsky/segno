@@ -1142,14 +1142,14 @@ void main() {
 
   testWidgets('Storage page, ejecting', (tester) async {
     await pumpSystem(tester, const StorageSettingsPage());
-    await tester.tap(find.byKey(const Key('storage_eject')));
+    await tester.tap(find.byKey(const Key('storage_drive_action')));
     await tester.pumpAndSettle();
     await expectLater(
       find.byType(Scaffold).first,
       matchesGoldenFile('goldens/settings_storage_ejecting.png'),
     );
     // Withdrawn, so the eject's timeout does not outlive the test.
-    await tester.tap(find.byKey(const Key('storage_eject_cancel')));
+    await tester.tap(find.byKey(const Key('storage_drive_action')));
     await tester.pumpAndSettle();
   }, skip: !rendersScreenshots);
 

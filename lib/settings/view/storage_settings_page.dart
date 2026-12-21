@@ -368,7 +368,6 @@ class _UsbBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final state = context.watch<StorageCubit>().state;
-    final reduced = MediaQuery.disableAnimationsOf(context);
     return SetupBlock(
       key: const Key('storage_usb'),
       title: l10n.storageUsbTitle,
@@ -394,7 +393,6 @@ class _UsbBlock extends StatelessWidget {
                             key: Key('storage_drive_${volume.generation}'),
                             volume: volume,
                             state: state,
-                            reduced: reduced,
                           ),
                         ],
                       ],
@@ -496,15 +494,11 @@ class _Drive extends StatelessWidget {
   const new({
     required this.volume,
     required this.state,
-    required this.reduced,
     super.key,
   });
 
   final RemovableVolume volume;
   final StorageState state;
-
-  /// Reduced motion: the buttons fade without resizing.
-  final bool reduced;
 
   /// The names the image's unsupported filesystems are shown by; anything
   /// else is shown as udev names it, upper-cased.
@@ -582,33 +576,17 @@ class _Drive extends StatelessWidget {
     };
     // Eject is unavailable while something writes to the drive; the title
     // names the work.
-    final button = switch (volume.status) {
-      RemovableVolumeStatus.mounted ||
-      RemovableVolumeStatus.readOnly => SetupButton(
-        key: const Key('storage_eject'),
-        label: l10n.storageEject,
-        onTap: holders.isEmpty
-            ? () => unawaited(cubit.eject(generation))
-            : null,
+    final action = switch (volume.status) {
+      RemovableVolumeStatus.mounted || RemovableVolumeStatus.readOnly => (
+        l10n.storageEject,
+        holders.isEmpty ? () => unawaited(cubit.eject(generation)) : null,
       ),
-      RemovableVolumeStatus.ejecting when !state.ejectTaken => SetupButton(
-        key: const Key('storage_eject_cancel'),
-        label: l10n.cancel,
-        onTap: () => unawaited(cubit.cancelEject()),
+      RemovableVolumeStatus.ejecting when !state.ejectTaken => (
+        l10n.cancel,
+        () => unawaited(cubit.cancelEject()),
       ),
       _ => null,
     };
-    final switcher = AnimatedSwitcher(
-      duration: const Duration(milliseconds: 160),
-      reverseDuration: const Duration(milliseconds: 120),
-      switchInCurve: Curves.easeOut,
-      switchOutCurve: Curves.easeOut,
-      layoutBuilder: (current, previous) => Stack(
-        alignment: Alignment.centerLeft,
-        children: [...previous, ?current],
-      ),
-      child: button ?? const SizedBox(key: Key('storage_drive_no_action')),
-    );
     return Row(
       children: [
         const _Stick(dashed: false),
@@ -625,18 +603,15 @@ class _Drive extends StatelessWidget {
                 const SizedBox(height: 6),
                 Text(words, key: key, style: _warning),
               ],
-              const SizedBox(height: 14),
-              // Eject turns into Cancel and back: the old fades out as the
-              // new fades in, and the slot changes width with them.
-              if (reduced)
-                switcher
-              else
-                AnimatedSize(
-                  duration: const Duration(milliseconds: 160),
-                  curve: Curves.easeOut,
-                  alignment: Alignment.centerLeft,
-                  child: switcher,
+              // Eject turns into Cancel and back as one button.
+              if (action case (final label, final onTap)) ...[
+                const SizedBox(height: 14),
+                SetupMorphButton(
+                  key: const Key('storage_drive_action'),
+                  label: label,
+                  onTap: onTap,
                 ),
+              ],
             ],
           ),
         ),
