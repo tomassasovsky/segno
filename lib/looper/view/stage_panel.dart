@@ -686,6 +686,12 @@ class _StagePanelSliderState extends State<StagePanelSlider> {
       enabled: enabled,
       label: widget.semanticLabel ?? widget.label,
       value: readout,
+      increasedValue: widget.readoutOf(
+        (value + StagePanelSlider.step).clamp(0.0, 1.0),
+      ),
+      decreasedValue: widget.readoutOf(
+        (value - StagePanelSlider.step).clamp(0.0, 1.0),
+      ),
       onIncrease: enabled ? () => _step(StagePanelSlider.step) : null,
       onDecrease: enabled ? () => _step(-StagePanelSlider.step) : null,
       child: ExcludeSemantics(
@@ -862,4 +868,65 @@ class _SliderPainter extends CustomPainter {
   @override
   bool shouldRepaint(_SliderPainter old) =>
       old.value != value || old.focused != focused;
+}
+
+/// One control whose contents change (`REC` to `SAVING`, a pill coming
+/// and going): its width eases over 160 ms, anchored at [alignment], the
+/// side it sits against, while the old contents fade out over the first
+/// half and the new ones fade in over the second, never both at once. Key
+/// each [child] by what it says. With reduced motion it only cross-fades,
+/// in the same halves.
+class StageMorph extends StatelessWidget {
+  /// Creates a [StageMorph].
+  const new({
+    required this.child,
+    this.alignment = Alignment.centerRight,
+    super.key,
+  });
+
+  /// The contents now.
+  final Widget child;
+
+  /// The side the control sits against: its left or its right.
+  final Alignment alignment;
+
+  /// The morph's length.
+  static const Duration duration = Duration(milliseconds: 160);
+
+  @override
+  Widget build(BuildContext context) {
+    final switcher = AnimatedSwitcher(
+      duration: duration,
+      switchInCurve: const Interval(0.5, 1, curve: Curves.easeOut),
+      switchOutCurve: const Interval(0.5, 1, curve: Curves.easeOut),
+      transitionBuilder: (child, animation) =>
+          FadeTransition(opacity: animation, child: child),
+      // Only the new contents size the control, so its width eases
+      // straight to theirs; the old ones fade where they were.
+      layoutBuilder: (current, previous) => Stack(
+        alignment: alignment,
+        clipBehavior: Clip.none,
+        children: [
+          for (final old in previous)
+            Positioned(
+              top: 0,
+              bottom: 0,
+              left: alignment.x < 0 ? 0 : null,
+              right: alignment.x < 0 ? null : 0,
+              child: old,
+            ),
+          ?current,
+        ],
+      ),
+      child: child,
+    );
+    if (MediaQuery.disableAnimationsOf(context)) return switcher;
+    return AnimatedSize(
+      duration: duration,
+      curve: Curves.easeOut,
+      alignment: alignment,
+      clipBehavior: Clip.none,
+      child: switcher,
+    );
+  }
 }

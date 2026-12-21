@@ -268,17 +268,12 @@ class _TracksBody extends StatelessWidget {
             listener: showSessionOutcome,
           ),
           BlocListener<PerformanceRecorderCubit, PerformanceRecorderState>(
-            // Fire once on entering `Rendering` (the capture dialog opens on
-            // its rendering face and morphs in place), and once on entering
-            // `Completed` (a rename afterwards re-emits `Completed` with a
-            // different result, which must not reopen the dialog — and the
-            // show function refuses to double-open while it is already up).
-            // Percent ticks are Rendering-to-Rendering and do not re-fire.
-            // Every refused arm fires too: each one is a new idle state
+            // Fire once on entering `Completed`, where the band says the
+            // take was saved (a rename afterwards re-emits `Completed` with a
+            // different result, which says nothing new). Every refused arm
+            // fires too: each one is a new idle state
             // (PerformanceRecorderIdle.refusal), so each press gets a toast.
             listenWhen: (previous, current) =>
-                (current is PerformanceRecorderRendering &&
-                    previous is! PerformanceRecorderRendering) ||
                 (current is PerformanceRecorderCompleted &&
                     previous is! PerformanceRecorderCompleted) ||
                 (current is PerformanceRecorderIdle &&

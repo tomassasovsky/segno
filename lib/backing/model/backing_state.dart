@@ -27,6 +27,7 @@ class BackingState extends Equatable {
     this.selected,
     this.loaded,
     this.missing = const {},
+    this.lengths = const {},
     this.player = const BackingPlayerState(),
     this.failure,
     this.failureCount = 0,
@@ -47,6 +48,10 @@ class BackingState extends Equatable {
   /// Digests of prepared items whose file is missing or unusable: the
   /// `Missing` rows, which cannot be loaded and say so.
   final Set<String> missing;
+
+  /// Each usable prepared file's length, by digest, as the store knows it:
+  /// what the backing panel lists beside a file that is not loaded.
+  final Map<String, Duration> lengths;
 
   /// The voice, as the repository reports it.
   final BackingPlayerState player;
@@ -93,6 +98,7 @@ class BackingState extends Equatable {
     BackingItem? loaded,
     bool clearLoaded = false,
     Set<String>? missing,
+    Map<String, Duration>? lengths,
     BackingPlayerState? player,
     BackingFailure? failure,
     int? failureCount,
@@ -103,6 +109,7 @@ class BackingState extends Equatable {
     selected: clearSelected ? null : selected ?? this.selected,
     loaded: clearLoaded ? null : loaded ?? this.loaded,
     missing: missing ?? this.missing,
+    lengths: lengths ?? this.lengths,
     player: player ?? this.player,
     failure: failure ?? this.failure,
     failureCount: failureCount ?? this.failureCount,
@@ -116,6 +123,7 @@ class BackingState extends Equatable {
     selected,
     loaded,
     missing,
+    lengths,
     player,
     failure,
     failureCount,

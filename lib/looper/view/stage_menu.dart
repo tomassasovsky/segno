@@ -242,9 +242,18 @@ class _MenuSheet extends StatelessWidget {
       return (name: name, saved: saved);
     });
     final instrument = context.watch<StageInstrumentCubit>().state;
-    final recording = context.select<PerformanceRecorderCubit, bool>(
-      (cubit) => cubit.state is PerformanceRecorderArmed,
+    // Agrees with the band's timer (SEG-232): recording, being saved, or
+    // free to start.
+    final recorder = context.select<PerformanceRecorderCubit, Type>(
+      (cubit) => switch (cubit.state) {
+        PerformanceRecorderArmed() => PerformanceRecorderArmed,
+        PerformanceRecorderFinalizing() ||
+        PerformanceRecorderRendering() => PerformanceRecorderRendering,
+        _ => PerformanceRecorderIdle,
+      },
     );
+    final recording = recorder == PerformanceRecorderArmed;
+    final saving = recorder == PerformanceRecorderRendering;
     return DecoratedBox(
       key: const Key('stage_menu'),
       decoration: BoxDecoration(
@@ -331,12 +340,16 @@ class _MenuSheet extends StatelessWidget {
             _RecordRow(
               title: recording
                   ? l10n.stageMenuRecordStop
+                  : saving
+                  ? l10n.stageMenuRecordSaving
                   : l10n.stageMenuRecord,
               note: l10n.stageMenuRecordNote,
-              onTap: () {
-                final recorder = context.read<PerformanceRecorderCubit>();
-                onGo(() => unawaited(recorder.toggleArm()));
-              },
+              onTap: saving
+                  ? null
+                  : () {
+                      final recorder = context.read<PerformanceRecorderCubit>();
+                      onGo(() => unawaited(recorder.toggleArm()));
+                    },
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -422,7 +435,9 @@ class _RecordRow extends StatelessWidget {
 
   final String title;
   final String note;
-  final VoidCallback onTap;
+
+  /// Null while a take is being saved.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) => FocusableTapTarget(
@@ -430,44 +445,48 @@ class _RecordRow extends StatelessWidget {
     semanticLabel: '$title, $note',
     borderRadius: 16,
     onTap: onTap,
-    child: Container(
-      height: 84,
-      padding: const EdgeInsets.symmetric(horizontal: 22),
-      decoration: BoxDecoration(
-        color: StagePalette.tile,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: StagePalette.edge, width: 2),
-      ),
-      child: Row(
-        spacing: 16,
-        children: [
-          const SizedBox.square(
-            dimension: 18,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: StagePalette.record,
-                shape: BoxShape.circle,
+    child: AnimatedOpacity(
+      duration: const Duration(milliseconds: 160),
+      opacity: onTap == null ? 0.4 : 1,
+      child: Container(
+        height: 84,
+        padding: const EdgeInsets.symmetric(horizontal: 22),
+        decoration: BoxDecoration(
+          color: StagePalette.tile,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: StagePalette.edge, width: 2),
+        ),
+        child: Row(
+          spacing: 16,
+          children: [
+            const SizedBox.square(
+              dimension: 18,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: StagePalette.record,
+                  shape: BoxShape.circle,
+                ),
               ),
             ),
-          ),
-          Expanded(
-            child: AppText(
-              title,
+            Expanded(
+              child: AppText(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: StagePalette.ink,
+                  fontSize: 28,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            AppText(
+              note,
               maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: StagePalette.ink,
-                fontSize: 28,
-                fontWeight: FontWeight.w700,
-              ),
+              style: const TextStyle(color: StagePalette.muted, fontSize: 20),
             ),
-          ),
-          AppText(
-            note,
-            maxLines: 1,
-            style: const TextStyle(color: StagePalette.muted, fontSize: 20),
-          ),
-        ],
+          ],
+        ),
       ),
     ),
   );

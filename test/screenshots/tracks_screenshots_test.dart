@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -21,6 +22,10 @@ import 'package:segno/app/external_feedback_notices.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
+import 'package:segno/backing/cubit/backing_cubit.dart';
+import 'package:segno/backing/cubit/backing_mix_cubit.dart';
+import 'package:segno/backing/model/backing_mix.dart';
+import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/external_feedback.dart';
@@ -135,6 +140,8 @@ void main() {
   late SessionRepository sessionRepository;
   late _ScenePerformance performance;
   late PerformanceRecorderCubit performanceRecorder;
+  late BackingCubit backing;
+  late BackingMixCubit backingMix;
   late AudioSetupCubit audioSetup;
   late NoticesCubit notices;
   late FadeSettings fade;
@@ -275,6 +282,8 @@ void main() {
     // The Sessions face's preview (#1921) reads a saved session from here.
     sessionRepository = _MockSessionRepository();
     performanceRecorder = _MockPerformanceRecorderCubit();
+    backing = stageBacking();
+    backingMix = stageBackingMix();
     when(() => performanceRecorder.state)
         .thenReturn(const PerformanceRecorderIdle());
   });
@@ -370,6 +379,8 @@ void main() {
                 create: (_) => FadeDurationsCubit(settings: fade),
               ),
               BlocProvider<SessionCubit>.value(value: session),
+              BlocProvider<BackingCubit>.value(value: backing),
+              BlocProvider<BackingMixCubit>.value(value: backingMix),
               BlocProvider<PerformanceRecorderCubit>.value(
                 value: performanceRecorder,
               ),
@@ -1510,6 +1521,200 @@ void main() {
       matchesGoldenFile('goldens/tracks_count_in.png'),
     );
   }, skip: !rendersScreenshots);
+
+  // SEG-232: what the band says left of the tempo, and the backing panel
+  // (Backing: playing on the stage, Backing: the backing panel, Performance
+  // recording: recording and saving).
+  const groove = BackingItem(digest: 'a', name: 'Groove in A');
+  const backingFiles = BackingState(
+    prepared: [
+      groove,
+      BackingItem(digest: 'b', name: 'Slow blues in E'),
+      BackingItem(digest: 'c', name: 'Old take'),
+    ],
+    loaded: groove,
+    selected: 'b',
+    missing: {'c'},
+    lengths: {'b': Duration(minutes: 4, seconds: 5)},
+    player: BackingPlayerState(
+      transport: BackingTransport.playing,
+      position: 72 * 48000,
+      frames: 220 * 48000,
+      sampleRate: 48000,
+    ),
+  );
+  const stageWithFour = LooperState(
+    status: EngineStatus(
+      isConnected: true,
+      devicePresent: true,
+      deviceName: 'Segno',
+      sampleRate: 48000,
+      inputChannels: 2,
+      outputChannels: 2,
+    ),
+    transport: TransportState(tempoBpm: 84, tempoSource: TempoSource.manual),
+    tracks: [
+      Track(state: TrackState.playing, lengthFrames: 96000),
+      Track(channel: 1),
+      Track(channel: 2),
+      Track(channel: 3),
+    ],
+  );
+  for (final scene in const [
+    'backing',
+    'backing_panel',
+    'backing_panel_es',
+    'rec',
+    'saving',
+  ]) {
+    testWidgets('the band: $scene', (tester) async {
+      seed(stageWithFour);
+      if (scene.startsWith('backing')) {
+        backing = stageBacking(
+          const BackingCubitState(backing: backingFiles),
+        );
+        backingMix = stageBackingMix(
+          const BackingMixState(
+            mix: BackingMix(outputMask: 0x3),
+            mixReady: true,
+          ),
+        );
+      }
+      if (scene == 'rec' || scene == 'saving') {
+        when(() => performanceRecorder.state).thenReturn(
+          scene == 'rec'
+              ? const PerformanceRecorderArmed(
+                  elapsed: Duration(minutes: 3, seconds: 42),
+                  overrun: false,
+                )
+              : const PerformanceRecorderRendering(percent: 64),
+        );
+      }
+      await pump(
+        tester,
+        locale: scene.endsWith('_es') ? const Locale('es') : null,
+      );
+      if (scene.startsWith('backing_panel')) {
+        await tester.tap(find.byKey(const Key('stage_backing_pill')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.byKey(const Key('stage_backing_panel')), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/tracks_band_$scene.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
+  // SEG-232: the part's animations at 60 frames a second, one folder each,
+  // for the review videos: the tempo panel and the backing panel opening
+  // and closing, the REC timer through saving, and a count-in's beats.
+  group('the tempo and recording animations, frame by frame', () {
+    const tick = Duration(microseconds: 16667);
+    late int index;
+    late String folder;
+    Future<void> run(WidgetTester tester, int frames) async {
+      for (var i = 0; i < frames; i++) {
+        await tester.pump(tick);
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile(
+            'goldens/$folder/frame_${(index++).toString().padLeft(4, '0')}'
+            '.png',
+          ),
+        );
+      }
+    }
+
+    setUp(() => index = 0);
+
+    testWidgets('the tempo panel', (tester) async {
+      folder = 'anim_tempo';
+      seed(stageWithFour);
+      await pump(tester, animations: true);
+      await run(tester, 12);
+      await tester.tap(find.byKey(const Key('stage_band_bpm')));
+      await run(tester, 50);
+      await tester.tap(find.byKey(const Key('stage_tempo_done')));
+      await run(tester, 24);
+    }, skip: !rendersScreenshots);
+
+    testWidgets('the backing panel', (tester) async {
+      folder = 'anim_backing';
+      seed(stageWithFour);
+      backing = stageBacking(const BackingCubitState(backing: backingFiles));
+      await pump(tester, animations: true);
+      await run(tester, 12);
+      await tester.tap(find.byKey(const Key('stage_backing_pill')));
+      await run(tester, 40);
+      await tester.tap(find.byKey(const Key('stage_backing_done')));
+      await run(tester, 24);
+    }, skip: !rendersScreenshots);
+
+    testWidgets('the REC timer', (tester) async {
+      folder = 'anim_rec';
+      seed(stageWithFour);
+      final states = StreamController<PerformanceRecorderState>();
+      addTearDown(states.close);
+      whenListen(
+        performanceRecorder,
+        states.stream,
+        initialState: const PerformanceRecorderIdle(),
+      );
+      await pump(tester, animations: true);
+      await run(tester, 12);
+      for (final second in [0, 1, 2]) {
+        states.add(
+          PerformanceRecorderArmed(
+            elapsed: Duration(minutes: 3, seconds: 40 + second),
+            overrun: false,
+          ),
+        );
+        await run(tester, second == 0 ? 30 : 20);
+      }
+      states.add(const PerformanceRecorderFinalizing());
+      await run(tester, 30);
+      for (final percent in [0, 20, 45, 64, 85, 100]) {
+        states.add(PerformanceRecorderRendering(percent: percent));
+        await run(tester, 12);
+      }
+      states.add(
+        const PerformanceRecorderCompleted(PerformanceRecordDone('/a/take')),
+      );
+      await run(tester, 30);
+      // The saved message's time in the band.
+      await tester.pump(const Duration(seconds: 10));
+    }, skip: !rendersScreenshots);
+
+    testWidgets('a count-in', (tester) async {
+      folder = 'anim_count_in';
+      final states = StreamController<LooperState>();
+      addTearDown(states.close);
+      seed(stageWithFour);
+      whenListen(bloc, states.stream, initialState: stageWithFour);
+      await pump(tester, animations: true);
+      await run(tester, 12);
+      for (var left = 8; left >= 1; left--) {
+        states.add(
+          LooperState(
+            status: stageWithFour.status,
+            transport: TransportState(
+              tempoBpm: 84,
+              tempoSource: TempoSource.manual,
+              countingIn: true,
+              countInBeatsLeft: left,
+            ),
+            tracks: stageWithFour.tracks,
+          ),
+        );
+        await run(tester, 12);
+      }
+      states.add(stageWithFour);
+      await run(tester, 24);
+    }, skip: !rendersScreenshots);
+  });
 
   // SEG-228: the band's animations at 60 frames a second, for the review
   // video: the menu opening (160 ms) and closing (120 ms), locking, a touch

@@ -16,6 +16,8 @@ import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
+import 'package:segno/backing/cubit/backing_cubit.dart';
+import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/fade_settings.dart';
@@ -212,6 +214,8 @@ void main() {
     final session = _MockSessionCubit();
     when(() => session.state).thenReturn(const SessionState());
     final recorder = _MockPerformanceRecorderCubit();
+    final backing = stageBacking();
+    final backingMix = stageBackingMix();
     when(() => recorder.state).thenReturn(const PerformanceRecorderIdle());
     final audioSetup = _MockAudioSetupCubit();
     whenListen(
@@ -260,6 +264,8 @@ void main() {
               BlocProvider<TracksCubit>.value(value: tracks),
               BlocProvider<ControlCubit>.value(value: control),
               BlocProvider<SessionCubit>.value(value: session),
+              BlocProvider<BackingCubit>.value(value: backing),
+              BlocProvider<BackingMixCubit>.value(value: backingMix),
               BlocProvider<PerformanceRecorderCubit>.value(value: recorder),
               BlocProvider<InputsCubit>(
                 create: (_) =>
@@ -339,6 +345,5 @@ void main() {
       expect(clippedTexts(tester, within: panel), isEmpty);
       expect(await unbundledTexts(tester, within: panel), isEmpty);
     });
-
   }
 }

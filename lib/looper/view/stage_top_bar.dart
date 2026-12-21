@@ -14,6 +14,7 @@ import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
+import 'package:segno/looper/view/stage_band_status.dart';
 import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/looper/view/stage_lock_layer.dart';
 import 'package:segno/looper/view/stage_menu.dart';
@@ -93,6 +94,7 @@ class StageTopBar extends StatelessWidget {
                           ),
                         ),
                         SizedBox(width: _gap),
+                        StageBandStatus(),
                         _TempoBlock(),
                         SizedBox(width: 20),
                         _LoopModeBlock(),
@@ -464,46 +466,9 @@ class _StageMessage extends StatelessWidget {
       }
       return mask;
     });
-    final countingIn = context.select<LooperBloc, bool>((bloc) {
-      final transport = bloc.state.transport;
-      return transport.countingIn && transport.countInBeatsLeft > 0;
-    });
     return NoticeBarMessage(
-      fallback: const _CountInOrSessionName(),
-      // A count-in shows over a standing must-act message, which comes back
-      // when the take starts: the count is over in a few beats.
-      fallbackOverMustAct: countingIn,
+      fallback: const _SessionName(),
       trackCards: (channel) => cards & (1 << channel) != 0,
-    );
-  }
-}
-
-/// The centre line with no passing message on it: the beats left of a
-/// running count-in (SEG-194), else the session name. The footer names the
-/// count-in that is set, so the running count is here, on the line the
-/// player reads for what the stage is doing now. The count also shows over
-/// a standing must-act message; a passing message takes the line for its
-/// time.
-class _CountInOrSessionName extends StatelessWidget {
-  const new();
-
-  @override
-  Widget build(BuildContext context) {
-    final beatsLeft = context.select<LooperBloc, int>((bloc) {
-      final transport = bloc.state.transport;
-      return transport.countingIn ? transport.countInBeatsLeft : 0;
-    });
-    if (beatsLeft <= 0) return const _SessionName();
-    return AppText(
-      context.l10n.countingInLabel(beatsLeft),
-      key: const Key('stage_count_in'),
-      textAlign: TextAlign.start,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: context.noticeTheme.barTitle.copyWith(
-        color: context.surface.rec,
-        fontFeatures: const [FontFeature.tabularFigures()],
-      ),
     );
   }
 }

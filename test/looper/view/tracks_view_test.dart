@@ -28,6 +28,8 @@ import 'package:segno/app/view/standing_notices.dart';
 import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
+import 'package:segno/backing/cubit/backing_cubit.dart';
+import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/common/console_surface.dart';
 import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/control/control.dart';
@@ -44,6 +46,7 @@ import 'package:segno/looper/view/foot_mixer_view.dart';
 import 'package:segno/looper/view/fx/fx_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/mixer_column.dart';
+import 'package:segno/looper/view/stage_band_status.dart';
 import 'package:segno/looper/view/stage_db_scale.dart';
 import 'package:segno/looper/view/stage_panel.dart';
 import 'package:segno/looper/view/stage_top_bar.dart';
@@ -138,6 +141,8 @@ void main() {
   // The free room an assigned Record performance sees; null is unknown.
   int? freeBytes;
   late PerformanceRecorderCubit performanceRecorder;
+  late BackingCubit backing;
+  late BackingMixCubit backingMix;
   late StreamController<MeterLevels> meterLevels;
   late AudioSetupCubit audioSetup;
   late TempoCubit tempo;
@@ -295,6 +300,8 @@ void main() {
     when(session.refreshSessions).thenAnswer((_) async {});
     when(() => session.saveAs(any())).thenAnswer((_) async {});
     performanceRecorder = _MockPerformanceRecorderCubit();
+    backing = stageBacking();
+    backingMix = stageBackingMix();
     when(() => performanceRecorder.state)
         .thenReturn(const PerformanceRecorderIdle());
     when(performanceRecorder.toggleArm).thenAnswer((_) async {});
@@ -338,12 +345,8 @@ void main() {
     // dialog's route reads it.
     MultiRepositoryProvider(
       providers: [
-        RepositoryProvider<InstrumentRepository>.value(
-          value: instruments,
-        ),
-        RepositoryProvider<MidiDeviceRepository>.value(
-          value: midi,
-        ),
+        RepositoryProvider<InstrumentRepository>.value(value: instruments),
+        RepositoryProvider<MidiDeviceRepository>.value(value: midi),
 
         RepositoryProvider<PedalRepository>.value(value: pedalRepo),
         // Not the console: Settings shows no Power.
@@ -369,9 +372,7 @@ void main() {
               RepositoryProvider<InstrumentRepository>.value(
                 value: instruments,
               ),
-              RepositoryProvider<MidiDeviceRepository>.value(
-                value: midi,
-              ),
+              RepositoryProvider<MidiDeviceRepository>.value(value: midi),
 
               RepositoryProvider<LooperRepository>.value(value: repository),
               RepositoryProvider<PerformanceRepository>.value(
@@ -392,6 +393,8 @@ void main() {
                 BlocProvider<TracksCubit>.value(value: tracks),
                 BlocProvider<ControlCubit>.value(value: control),
                 BlocProvider<SessionCubit>.value(value: session),
+                BlocProvider<BackingCubit>.value(value: backing),
+                BlocProvider<BackingMixCubit>.value(value: backingMix),
                 BlocProvider<PerformanceRecorderCubit>.value(
                   value: performanceRecorder,
                 ),
@@ -782,6 +785,23 @@ void main() {
       await tester.pumpAndSettle();
       verify(performanceRecorder.toggleArm).called(1);
       expect(key('stage_menu'), findsNothing);
+    });
+
+    testWidgets('while a take is saved Record performance says so and starts '
+        'nothing, as the band does (SEG-232)', (tester) async {
+      whenListen(
+        performanceRecorder,
+        const Stream<PerformanceRecorderState>.empty(),
+        initialState: const PerformanceRecorderRendering(percent: 30),
+      );
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      await openMenu(tester);
+      expect(find.text('Saving the recording'), findsOneWidget);
+      await tester.tap(key('stage_menu_record'));
+      await tester.pump();
+      verifyNever(performanceRecorder.toggleArm);
+      expect(key('stage_menu'), findsOneWidget);
     });
 
     testWidgets('a tap on the scrim closes it', (tester) async {
@@ -1815,20 +1835,21 @@ void main() {
     /// used.
     StagePanelButton button(WidgetTester tester, String name) =>
         tester.widget<StagePanelButton>(
-          find.descendant(
-            of: key(name),
-            matching: find.byType(StagePanelButton),
-            matchRoot: true,
-          ).first,
+          find
+              .descendant(
+                of: key(name),
+                matching: find.byType(StagePanelButton),
+                matchRoot: true,
+              )
+              .first,
         );
 
     /// The focus node of the panel control under [name].
     FocusNode focusOf(WidgetTester tester, String name) => Focus.of(
       tester.element(
-        find.descendant(
-          of: key(name),
-          matching: find.byType(GestureDetector),
-        ).first,
+        find
+            .descendant(of: key(name), matching: find.byType(GestureDetector))
+            .first,
       ),
     );
 
@@ -1962,12 +1983,7 @@ void main() {
         tester.widget<StagePanelTap>(key('stage_click_rec')).selected,
         isTrue,
       );
-      for (final name in [
-        'Off',
-        'Recording',
-        'First take',
-        'Always',
-      ]) {
+      for (final name in ['Off', 'Recording', 'First take', 'Always']) {
         expect(
           find.descendant(
             of: key('stage_tempo_panel'),
@@ -2498,9 +2514,7 @@ void main() {
               RepositoryProvider<InstrumentRepository>.value(
                 value: instruments,
               ),
-              RepositoryProvider<MidiDeviceRepository>.value(
-                value: midi,
-              ),
+              RepositoryProvider<MidiDeviceRepository>.value(value: midi),
 
               RepositoryProvider<LooperRepository>.value(value: repository),
             ],
@@ -3903,8 +3917,8 @@ void main() {
       expect(find.text('Starts on the bar'), findsOneWidget);
     });
 
-    testWidgets('the top bar counts a count-in down in place of the '
-        'session name, and the band keeps the signature (SEG-194)', (
+    testWidgets("a count-in shows the bar's beats left of the tempo, the "
+        'one sounding lit, and the session name stays (SEG-232)', (
       tester,
     ) async {
       seed(
@@ -3920,25 +3934,39 @@ void main() {
       );
       await pump(tester);
 
-      final count = tester.widget<AppText>(
-        find.byKey(const Key('stage_count_in')),
-      );
-      expect(count.data, 'Count-in 3');
+      final beats = find.byKey(const Key('stage_count_in'));
       expect(
         find.descendant(
           of: find.byKey(const Key('stage_top_bar')),
-          matching: find.byKey(const Key('stage_count_in')),
+          matching: beats,
         ),
         findsOneWidget,
       );
-      expect(find.byKey(const Key('stage_session_name')), findsNothing);
+      expect(
+        find.descendant(of: beats, matching: find.text('COUNT-IN')),
+        findsOneWidget,
+      );
+      expect(
+        tester.getRect(beats).right,
+        lessThan(
+          tester.getRect(find.byKey(const Key('stage_band_tempo'))).left,
+        ),
+      );
+      expect(find.byKey(const Key('stage_session_name')), findsOneWidget);
       expect(find.text('BPM · 4/4'), findsOneWidget);
     });
 
-    testWidgets('a count-in shows over a standing must-act message, and a '
-        'passing message takes the line for its time (SEG-194)', (
-      tester,
-    ) async {
+    test("the lit beat is the one sounding: the count ends on the bar's "
+        'last beat', () {
+      expect(StageCountInBeats.litBeat(4, 4), 0);
+      expect(StageCountInBeats.litBeat(3, 4), 1);
+      expect(StageCountInBeats.litBeat(1, 4), 3);
+      expect(StageCountInBeats.litBeat(8, 4), 0);
+      expect(StageCountInBeats.litBeat(2, 3), 1);
+    });
+
+    testWidgets('a count-in keeps counting beside a standing must-act '
+        'message (SEG-232)', (tester) async {
       seed(
         const LooperState(
           transport: TransportState(
@@ -3961,21 +3989,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       expect(find.byKey(const Key('stage_count_in')), findsOneWidget);
-      expect(find.text('Audio device lost'), findsNothing);
-
-      notices.show(
-        Notice(id: 'saved', tone: NoticeTone.success, title: (_) => 'Saved'),
-      );
-      // One pump delivers the cubit's state; the next two run the fade.
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('Saved'), findsOneWidget);
-      expect(find.byKey(const Key('stage_count_in')), findsNothing);
-      // Let the message run out, so no timer outlives the test.
-      await tester.pump(const Duration(seconds: 10));
-      await tester.pump(const Duration(seconds: 1));
-      expect(find.byKey(const Key('stage_count_in')), findsOneWidget);
+      expect(find.text('Audio device lost'), findsOneWidget);
       notices.clear('lost');
       await tester.pump(const Duration(seconds: 1));
     });
@@ -4504,13 +4518,31 @@ void main() {
       },
     );
 
-    testWidgets('a completed capture opens the completion sheet', (
+    testWidgets('a saved take says so in the band, with its length, its '
+        'tracks and the way to the Library; nothing opens (SEG-232)', (
       tester,
     ) async {
       whenListen(
         performanceRecorder,
         Stream.fromIterable(const [
-          PerformanceRecorderCompleted(PerformanceRecordDone('/tmp/perf-1')),
+          PerformanceRecorderCompleted(
+            PerformanceRecordDone('/tmp/perf-1'),
+            duration: Duration(minutes: 6, seconds: 12),
+            tracks: [
+              DawTrack(
+                name: 'T1',
+                group: DawGroup(name: 'Track 1'),
+              ),
+              DawTrack(
+                name: 'T1 B',
+                group: DawGroup(name: 'Track 1'),
+              ),
+              DawTrack(
+                name: 'T2',
+                group: DawGroup(name: 'Track 2'),
+              ),
+            ],
+          ),
         ]),
         initialState: const PerformanceRecorderRendering(percent: 100),
       );
@@ -4518,7 +4550,14 @@ void main() {
       await pump(tester);
       await tester.pump();
 
-      expect(find.byKey(const Key('perfCompletion_sheet')), findsOneWidget);
+      final l10n = await AppLocalizations.delegate.load(const Locale('en'));
+      expect(find.byType(ConsoleDialogShell), findsNothing);
+      expect(said.titles, ['Recording saved']);
+      final saved = said.shown.single;
+      expect(saved.tone, NoticeTone.success);
+      expect(saved.body!(l10n), '6:12 · 2 tracks');
+      expect(saved.action!.label(l10n), 'Library');
+      await tester.pump(const Duration(seconds: 10));
     });
 
     testWidgets('a take that stopped on its own opens no dialog while it '
@@ -4542,6 +4581,8 @@ void main() {
       await tester.pump();
 
       expect(find.byType(ConsoleDialogShell), findsNothing);
+      // PerformanceAutoStopNotice says why when the player is back.
+      expect(said.titles, isEmpty);
     });
 
     testWidgets('a take a session change ended opens no dialog over the new '
@@ -4564,13 +4605,13 @@ void main() {
 
       final l10n = await AppLocalizations.delegate.load(const Locale('en'));
       expect(find.byType(ConsoleDialogShell), findsNothing);
-      expect(said.titles, [l10n.perfSavedBySessionChange]);
+      expect(said.titles, [l10n.perfSaved]);
       expect(said.shown.single.tone, NoticeTone.success);
       await tester.pump(const Duration(seconds: 10));
     });
 
-    testWidgets('a take a session change ended that dropped frames still '
-        'opens the completion sheet, which says so', (tester) async {
+    testWidgets('a take that dropped frames says so in the band in place of '
+        'saved (SEG-232)', (tester) async {
       whenListen(
         performanceRecorder,
         Stream.fromIterable(const [
@@ -4588,12 +4629,14 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(find.byKey(const Key('perfCompletion_sheet')), findsOneWidget);
-      expect(said.titles, isEmpty);
+      final l10n = await AppLocalizations.delegate.load(const Locale('en'));
+      expect(said.titles, [l10n.perfCaptureGlitch]);
+      expect(said.shown.single.tone, NoticeTone.warning);
+      await tester.pump(const Duration(seconds: 10));
     });
 
-    testWidgets('a take a session change ended that did not come out whole '
-        'still opens the completion sheet', (tester) async {
+    testWidgets('a take that did not come out whole says so in the band '
+        '(SEG-232)', (tester) async {
       whenListen(
         performanceRecorder,
         Stream.fromIterable(const [
@@ -4610,11 +4653,15 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(find.byKey(const Key('perfCompletion_sheet')), findsOneWidget);
+      final l10n = await AppLocalizations.delegate.load(const Locale('en'));
+      expect(said.titles, [l10n.perfPartial]);
+      expect(said.shown.single.tone, NoticeTone.warning);
+      await tester.pump(const Duration(seconds: 10));
     });
 
-    testWidgets('a short-capture auto-discard is said in the top bar, not the '
-        'completion sheet', (tester) async {
+    testWidgets('a short-capture auto-discard is said in the band', (
+      tester,
+    ) async {
       whenListen(
         performanceRecorder,
         Stream.fromIterable(const [
@@ -4628,7 +4675,6 @@ void main() {
 
       final l10n = await AppLocalizations.delegate.load(const Locale('en'));
       expect(said.titles, [l10n.perfDiscarded]);
-      expect(find.byKey(const Key('perfCompletion_sheet')), findsNothing);
       await tester.pump(const Duration(seconds: 4));
     });
 
@@ -4784,43 +4830,33 @@ void main() {
       await tester.pump(const Duration(seconds: 6));
     });
 
-    testWidgets(
-      'renaming (re-emitting Completed with a different path) does not '
-      'reopen the completion sheet once dismissed',
-      (tester) async {
-        final controller = StreamController<PerformanceRecorderState>();
-        addTearDown(controller.close);
-        whenListen(
-          performanceRecorder,
-          controller.stream,
-          initialState: const PerformanceRecorderRendering(percent: 100),
-        );
-        seed(const LooperState(tracks: [Track()]));
-        await pump(tester);
+    testWidgets('renaming (re-emitting Completed with a different path) '
+        'says nothing new', (tester) async {
+      final controller = StreamController<PerformanceRecorderState>();
+      addTearDown(controller.close);
+      whenListen(
+        performanceRecorder,
+        controller.stream,
+        initialState: const PerformanceRecorderRendering(percent: 100),
+      );
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
 
-        controller.add(
-          const PerformanceRecorderCompleted(
-            PerformanceRecordDone('/tmp/perf-1'),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(find.byKey(const Key('perfCompletion_sheet')), findsOneWidget);
-
-        await tester.tap(find.byKey(const Key('perfCompletion_close')));
-        await tester.pumpAndSettle();
-        expect(find.byKey(const Key('perfCompletion_sheet')), findsNothing);
-
-        // The "rename" — a second Completed with a different path — must not
-        // reopen the sheet the user already dismissed.
-        controller.add(
-          const PerformanceRecorderCompleted(
-            PerformanceRecordDone('/tmp/renamed'),
-          ),
-        );
-        await tester.pump();
-        expect(find.byKey(const Key('perfCompletion_sheet')), findsNothing);
-      },
-    );
+      controller.add(
+        const PerformanceRecorderCompleted(
+          PerformanceRecordDone('/tmp/perf-1'),
+        ),
+      );
+      await tester.pump();
+      controller.add(
+        const PerformanceRecorderCompleted(
+          PerformanceRecordDone('/tmp/renamed'),
+        ),
+      );
+      await tester.pump();
+      expect(said.titles, ['Recording saved']);
+      await tester.pump(const Duration(seconds: 10));
+    });
   });
 
   group('keyboard refactor parity', () {
