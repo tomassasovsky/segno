@@ -1501,8 +1501,6 @@
     "updatesUsbNoSpace": "No hay espacio para este paquete. Necesita {size} libres.",
     "updatesUsbFailed": "No se pudo instalar el paquete. No se cambió nada.",
     "updatesUsbBack": "Volver",
-    "systemThisConsoleGroup": "ESTA CONSOLA",
-    "systemHousekeepingGroup": "MANTENIMIENTO",
     "systemHardwareGroup": "HARDWARE",
     "systemLegalGroup": "LEGAL",
     "systemRefreshRateTitle": "Frecuencia de refresco",
@@ -1510,18 +1508,7 @@
     "updatesUnsupportedBanner": "Las actualizaciones desde la app solo están disponibles en la consola Segno.",
     "storageSessionsTitle": "Sesiones y tomas",
     "storageCapturesTitle": "Capturas",
-    "storageCapturesSubtitle": "exportaciones y pistas",
-    "storagePluginsTitle": "Plugins",
-    "storagePluginsSubtitle": "{count, plural, =1{1 instalado} other{{count} instalados}}",
-    "@storagePluginsSubtitle": {
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
     "storageSystemTitle": "Sistema y actualizaciones",
-    "storageSystemSubtitle": "incluye el sistema de reserva",
     "storageGigabytes": "{value} GB",
     "@storageGigabytes": {
         "placeholders": {
@@ -1536,14 +1523,6 @@
     },
     "storageUnknown": "Esta versión no puede leer el disco de la consola.",
     "storageDeleteCapturesTitle": "Borrar capturas antiguas",
-    "storageDeleteCapturesSubtitle": "Capturas de más de {days} días",
-    "@storageDeleteCapturesSubtitle": {
-        "placeholders": {
-            "days": {
-                "type": "int"
-            }
-        }
-    },
     "storageDeleteCapturesConfirmBody": "Se borran permanentemente todas las capturas de más de {days} días. Las sesiones y tomas no se tocan.",
     "@storageDeleteCapturesConfirmBody": {
         "placeholders": {
@@ -2927,20 +2906,9 @@
     "perfTakesRecovering": "{count, plural, =1{Recuperando la toma.} other{Recuperando {count} tomas.}}",
     "perfTakesRecovered": "{count, plural, =1{Se recuperó la toma.} other{Se recuperaron las tomas.}}",
     "storageInternalTitle": "Interno",
-    "storageInternalSubtitle": "Sesiones y audio",
-    "storageOpenLibrary": "Abrir biblioteca",
-    "storageFreeGigabytes": "{value} GB libres",
-    "storageOfGigabytes": "de {value} GB",
     "storageCapacityUnavailable": "Capacidad no disponible",
-    "storageRecordingRemaining": "Quedan {hours} h {minutes} min de grabación · estimado",
-    "storageNoRecordingSpace": "No hay espacio para grabar",
-    "storageRecordingTimeUnavailable": "Tiempo restante no disponible",
-    "storageRecordingFormat": "{rate} kHz · 24 bits · Estéreo",
-    "storageReserveNote": "Almacenamiento interno · {reserve} GB reservados. Las grabaciones extra y el audio de Deshacer ocupan más espacio.",
     "storageLowInternal": "El almacenamiento interno está casi lleno.",
     "storageUsbTitle": "Unidad USB",
-    "storageUsbNotConnected": "Sin conectar",
-    "storageUsbConnectHint": "Conecta una unidad para importar o exportar audio.",
     "storageUsbUnnamed": "Unidad sin nombre",
     "storageUsbEjecting": "Expulsando…",
     "storageUsbSafeToRemove": "Ya puedes retirarla",
@@ -3304,5 +3272,23 @@
     "setupThisConsole": "Esta consola",
     "setupAboutSegno": "Acerca de Segno",
     "setupAboutSegnoSub": "Versiones, licencias, número de serie",
-    "setupPedalBoardFirmware": "Firmware de la pedalera"
+    "setupPedalBoardFirmware": "Firmware de la pedalera",
+    "setupStorageGb": "{value} GB",
+    "setupStorageInternal": "Almacenamiento interno",
+    "setupStorageFreeOfTotal": "libres de {total}.",
+    "setupStorageHours": "{hours, plural, =1{Una hora} other{Unas {hours} horas}} de grabación estéreo.",
+    "setupStorageMinutes": "{minutes, plural, =1{Un minuto} other{Unos {minutes} minutos}} de grabación estéreo.",
+    "setupStorageNoRecording": "No queda espacio para grabar.",
+    "setupStoragePlugins": "Plug-ins",
+    "setupStorageFreeLegend": "Libre",
+    "setupStorageUsbHelp": "Solo se ofrece USB si la unidad es lo bastante rápida.",
+    "setupStorageNoDrive": "No hay ninguna unidad conectada",
+    "setupStorageNoDriveBody": "Conecta una para traer audio o para copiar sesiones, tomas y sonidos.",
+    "setupStorageSaveTo": "Las grabaciones de actuación se guardan en",
+    "setupStorageFreeUp": "Liberar espacio",
+    "setupStorageCaptures": "Las capturas son exportaciones y stems. Ocupan {size} en total.",
+    "setupStorageCapturesPlain": "Las capturas son exportaciones y stems.",
+    "setupStorageDeleteCaptures": "Borrar capturas de más de {days} días",
+    "setupStorageSessionsSub": "Abre la Biblioteca para borrar o mover sesiones",
+    "setupStorageDriveSpace": "{free} libres de {total}"
 }

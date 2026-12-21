@@ -85,4 +85,16 @@ abstract final class SetupPalette {
 
   /// The Loop picture's unplayed ring.
   static const Color artRingOff = Color(0xFF22322A);
+
+  /// The storage bar's sessions and takes.
+  static const Color storageSessions = Color(0xFF7DD3FC);
+
+  /// The storage bar's captures.
+  static const Color storageCaptures = Color(0xFFA78BFA);
+
+  /// The storage bar's plug-ins.
+  static const Color storagePlugins = Color(0xFF2DD4BF);
+
+  /// The storage bar's system and updates (the off knob's grey).
+  static const Color storageSystem = knobOff;
 }

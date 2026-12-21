@@ -35,6 +35,8 @@ import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/fx/fx_pedal_assignments_page.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
+import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
+import 'package:segno/performance/cubit/recording_destination_cubit.dart';
 import 'package:segno/settings/settings.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
@@ -66,6 +68,9 @@ class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
 class _MockMidiDevices extends Mock implements MidiDeviceRepository;
 
 class _MockUpdateCubit extends MockCubit<UpdateState> implements UpdateCubit;
+
+class _MockRecorder extends MockCubit<PerformanceRecorderState>
+    implements PerformanceRecorderCubit;
 
 /// What the appliance reports about its own build. A real [UpdateCubit] over
 /// the unsupported backend knows neither its version nor its channel, and the
@@ -556,6 +561,8 @@ void main() {
     RefreshRateCubit refresh,
     ConsoleFactsCubit facts,
     StorageCubit storage,
+    RecordingDestinationCubit destination,
+    PerformanceRecorderCubit recorder,
     PedalCubit pedal,
     UpdateCubit update,
     DisplayBrightnessCubit brightness,
@@ -626,6 +633,17 @@ void main() {
     addTearDown(() => unawaited(refresh.close()));
     addTearDown(() => unawaited(facts.close()));
     addTearDown(() => unawaited(storage.close()));
+    final destination = RecordingDestinationCubit(
+      repository: storageRepository,
+      looper: looper,
+    );
+    addTearDown(() => unawaited(destination.close()));
+    final recorder = _MockRecorder();
+    whenListen(
+      recorder,
+      const Stream<PerformanceRecorderState>.empty(),
+      initialState: const PerformanceRecorderIdle(),
+    );
     addTearDown(() => unawaited(storageRepository.dispose()));
     addTearDown(() => unawaited(pedal.close()));
     final brightness = DisplayBrightnessCubit(
@@ -644,6 +662,8 @@ void main() {
       refresh: refresh,
       facts: facts,
       storage: storage,
+      destination: destination,
+      recorder: recorder,
       pedal: pedal,
       update: update,
     );
@@ -659,6 +679,8 @@ void main() {
       RefreshRateCubit refresh,
       ConsoleFactsCubit facts,
       StorageCubit storage,
+      RecordingDestinationCubit destination,
+      PerformanceRecorderCubit recorder,
       PedalCubit pedal,
       UpdateCubit update,
       DisplayBrightnessCubit brightness,
@@ -737,6 +759,10 @@ void main() {
                 BlocProvider.value(value: s.refresh),
                 BlocProvider.value(value: s.facts),
                 BlocProvider.value(value: s.storage),
+                BlocProvider.value(value: s.destination),
+                BlocProvider<PerformanceRecorderCubit>.value(
+                  value: s.recorder,
+                ),
                 BlocProvider.value(value: s.pedal),
                 BlocProvider.value(value: s.update),
                 BlocProvider.value(value: s.brightness),
@@ -1104,6 +1130,27 @@ void main() {
       find.byType(Scaffold),
       matchesGoldenFile('goldens/settings_displays_waveform_failed.png'),
     );
+  }, skip: !rendersScreenshots);
+
+  testWidgets('Storage page, a drive plugged in', (tester) async {
+    await pumpSystem(tester, const StorageSettingsPage());
+    await expectLater(
+      find.byType(Scaffold).first,
+      matchesGoldenFile('goldens/settings_storage_drive.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  testWidgets('Storage page, ejecting', (tester) async {
+    await pumpSystem(tester, const StorageSettingsPage());
+    await tester.tap(find.byKey(const Key('storage_eject')));
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(Scaffold).first,
+      matchesGoldenFile('goldens/settings_storage_ejecting.png'),
+    );
+    // Withdrawn, so the eject's timeout does not outlive the test.
+    await tester.tap(find.byKey(const Key('storage_eject_cancel')));
+    await tester.pumpAndSettle();
   }, skip: !rendersScreenshots);
 
   testWidgets('Updates page, software updates', (tester) async {

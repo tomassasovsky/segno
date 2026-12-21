@@ -2764,8 +2764,6 @@
     "@updatesUsbBack": {
         "description": "Leaves a USB failure for the package list."
     },
-    "systemThisConsoleGroup": "THIS CONSOLE",
-    "systemHousekeepingGroup": "HOUSEKEEPING",
     "systemHardwareGroup": "HARDWARE",
     "systemLegalGroup": "LEGAL",
     "systemRefreshRateTitle": "UI refresh rate",
@@ -2779,18 +2777,7 @@
     },
     "storageSessionsTitle": "Sessions and takes",
     "storageCapturesTitle": "Captures",
-    "storageCapturesSubtitle": "exports and stems",
-    "storagePluginsTitle": "Plugins",
-    "storagePluginsSubtitle": "{count, plural, =1{1 installed} other{{count} installed}}",
-    "@storagePluginsSubtitle": {
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
     "storageSystemTitle": "System and updates",
-    "storageSystemSubtitle": "includes the standby system",
     "storageGigabytes": "{value} GB",
     "@storageGigabytes": {
         "description": "One figure of the disk breakdown. Formatted rather than pre-printed, so the decimal separator is the locale's — the sample rate beside it in About already is.",
@@ -2809,14 +2796,6 @@
         "description": "Replaces the whole breakdown when the disk cannot be read. Zeroes drawn as facts would be worse than saying nothing."
     },
     "storageDeleteCapturesTitle": "Delete old captures",
-    "storageDeleteCapturesSubtitle": "Captures older than {days} days",
-    "@storageDeleteCapturesSubtitle": {
-        "placeholders": {
-            "days": {
-                "type": "int"
-            }
-        }
-    },
     "storageDeleteCapturesConfirmBody": "Every capture older than {days} days is permanently deleted. Sessions and takes are untouched.",
     "@storageDeleteCapturesConfirmBody": {
         "placeholders": {
@@ -9059,76 +9038,12 @@
         }
     },
     "storageInternalTitle": "Internal",
-    "storageInternalSubtitle": "Sessions and audio",
-    "storageOpenLibrary": "Open library",
-    "storageFreeGigabytes": "{value} GB free",
-    "@storageFreeGigabytes": {
-        "description": "A volume's free space on the Storage page (pen 31). Decimal gigabytes, one place.",
-        "placeholders": {
-            "value": {
-                "type": "double",
-                "format": "decimalPatternDigits",
-                "optionalParameters": {
-                    "decimalDigits": 1
-                }
-            }
-        }
-    },
-    "storageOfGigabytes": "of {value} GB",
-    "@storageOfGigabytes": {
-        "description": "A volume's size beside its free space, in whole decimal gigabytes.",
-        "placeholders": {
-            "value": {
-                "type": "int"
-            }
-        }
-    },
     "storageCapacityUnavailable": "Capacity unavailable",
     "@storageCapacityUnavailable": {
         "description": "Where the free figure would be, when the volume cannot be measured (pen 47 T8ACW)."
     },
-    "storageRecordingRemaining": "{hours} hr {minutes} min recording remaining · estimated",
-    "@storageRecordingRemaining": {
-        "placeholders": {
-            "hours": {
-                "type": "int"
-            },
-            "minutes": {
-                "type": "int"
-            }
-        }
-    },
-    "storageNoRecordingSpace": "No recording space",
-    "storageRecordingTimeUnavailable": "Remaining time unavailable",
-    "@storageRecordingTimeUnavailable": {
-        "description": "Unknown capacity cannot claim available time (accepted behaviour 6.7)."
-    },
-    "storageRecordingFormat": "{rate} kHz · 24-bit · Stereo",
-    "@storageRecordingFormat": {
-        "description": "The format the recording estimate is made at: the applied rate, stereo 24-bit PCM.",
-        "placeholders": {
-            "rate": {
-                "type": "double",
-                "format": "decimalPattern"
-            }
-        }
-    },
-    "storageReserveNote": "Internal storage · {reserve} GB reserved. Extra recordings and Undo audio use more space.",
-    "@storageReserveNote": {
-        "placeholders": {
-            "reserve": {
-                "type": "double",
-                "format": "decimalPatternDigits",
-                "optionalParameters": {
-                    "decimalDigits": 1
-                }
-            }
-        }
-    },
     "storageLowInternal": "Internal storage is nearly full.",
     "storageUsbTitle": "USB drive",
-    "storageUsbNotConnected": "Not connected",
-    "storageUsbConnectHint": "Connect a drive to import or export audio.",
     "storageUsbUnnamed": "Unnamed drive",
     "@storageUsbUnnamed": {
         "description": "Stands in for a USB drive's label when it has none."
@@ -10985,5 +10900,115 @@
     "setupPedalBoardFirmware": "Pedal board firmware",
     "@setupPedalBoardFirmware": {
         "description": "Setup > Updates: row that opens the controller's firmware page."
+    },
+    "setupStorageGb": "{value} GB",
+    "@setupStorageGb": {
+        "description": "A whole number of gigabytes: the Storage page's free figure and a drive's size.",
+        "placeholders": {
+            "value": {
+                "type": "int"
+            }
+        }
+    },
+    "setupStorageInternal": "Internal storage",
+    "@setupStorageInternal": {
+        "description": "The Storage page's first block."
+    },
+    "setupStorageFreeOfTotal": "free of {total}.",
+    "@setupStorageFreeOfTotal": {
+        "description": "After the big free figure: the disk's size, already worded (\"59 GB\").",
+        "placeholders": {
+            "total": {
+                "type": "String"
+            }
+        }
+    },
+    "setupStorageHours": "About {hours, plural, =1{1 hour} other{{hours} hours}} of stereo recording.",
+    "@setupStorageHours": {
+        "description": "How long a stereo recording still fits on Internal, in whole hours.",
+        "placeholders": {
+            "hours": {
+                "type": "int"
+            }
+        }
+    },
+    "setupStorageMinutes": "About {minutes, plural, =1{1 minute} other{{minutes} minutes}} of stereo recording.",
+    "@setupStorageMinutes": {
+        "description": "How long a stereo recording still fits on Internal, under an hour.",
+        "placeholders": {
+            "minutes": {
+                "type": "int"
+            }
+        }
+    },
+    "setupStorageNoRecording": "No room left to record.",
+    "@setupStorageNoRecording": {
+        "description": "Internal has no recording time left after its reserve."
+    },
+    "setupStoragePlugins": "Plug-ins",
+    "@setupStoragePlugins": {
+        "description": "The storage legend's plug-in bundles."
+    },
+    "setupStorageFreeLegend": "Free",
+    "@setupStorageFreeLegend": {
+        "description": "The storage legend's free space."
+    },
+    "setupStorageUsbHelp": "USB is offered only for a drive fast enough to keep up.",
+    "@setupStorageUsbHelp": {
+        "description": "The USB drive block's help."
+    },
+    "setupStorageNoDrive": "No drive plugged in",
+    "@setupStorageNoDrive": {
+        "description": "The USB drive block with no drive."
+    },
+    "setupStorageNoDriveBody": "Plug one in to bring audio in or to copy sessions, takes and sounds out.",
+    "@setupStorageNoDriveBody": {
+        "description": "Under No drive plugged in."
+    },
+    "setupStorageSaveTo": "Performance recordings save to",
+    "@setupStorageSaveTo": {
+        "description": "The heading over the performance recorder's destination choice."
+    },
+    "setupStorageFreeUp": "Free up space",
+    "@setupStorageFreeUp": {
+        "description": "The Storage page's housekeeping block."
+    },
+    "setupStorageCaptures": "Captures are exports and stems. They take {size} in all.",
+    "@setupStorageCaptures": {
+        "description": "What captures are, and their size, already worded (\"6.2 GB\").",
+        "placeholders": {
+            "size": {
+                "type": "String"
+            }
+        }
+    },
+    "setupStorageCapturesPlain": "Captures are exports and stems.",
+    "@setupStorageCapturesPlain": {
+        "description": "What captures are, while their size is being read."
+    },
+    "setupStorageDeleteCaptures": "Delete captures over {days} days",
+    "@setupStorageDeleteCaptures": {
+        "description": "The housekeeping button.",
+        "placeholders": {
+            "days": {
+                "type": "int"
+            }
+        }
+    },
+    "setupStorageSessionsSub": "Open the Library to delete or move sessions",
+    "@setupStorageSessionsSub": {
+        "description": "Under Sessions and takes, the row that opens the Library."
+    },
+    "setupStorageDriveSpace": "{free} free of {total}",
+    "@setupStorageDriveSpace": {
+        "description": "A USB drive's space, both already worded (\"24.2 GB\", \"32 GB\").",
+        "placeholders": {
+            "free": {
+                "type": "String"
+            },
+            "total": {
+                "type": "String"
+            }
+        }
     }
 }

@@ -55,12 +55,14 @@ void main() {
         unawaited(open());
         await tester.pumpAndSettle();
         expect(find.byType(page), findsOneWidget);
-        // About, Device, Network, Displays and Updates have their accepted
-        // pages; the others still host a tray body on the interim panel.
+        // About, Device, Network, Displays, Storage and Updates have their
+        // accepted pages; the others still host a tray body on the interim
+        // panel.
         if (page != AboutSettingsPage &&
             page != DevicePage &&
             page != NetworkSettingsPage &&
             page != DisplaysSettingsPage &&
+            page != StorageSettingsPage &&
             page != UpdatesSettingsPage) {
           expect(find.byKey(const Key('settings_destination_panel')), findsOne);
         }
@@ -144,11 +146,13 @@ void main() {
   });
 
   group('Storage and Updates', () {
-    testWidgets('Storage hosts the storage face', (tester) async {
+    testWidgets('Storage is the SetupStorage page', (tester) async {
       await pump(tester);
       unawaited(openStorageSettings());
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('system_storage_tab')), findsOneWidget);
+      expect(find.byKey(const Key('storage_internal')), findsOneWidget);
+      expect(find.byKey(const Key('storage_usb')), findsOneWidget);
+      expect(find.byKey(const Key('storage_free_up')), findsOneWidget);
     });
 
     testWidgets('Updates is the accepted page and leads to About', (
