@@ -701,9 +701,12 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
       initial: read((_draft ?? liveAtOpen).leds),
       defaultColor: read(const PedalLedMap()),
     );
-    if (chosen == null || !mounted || control.state.pedalSetup != liveAtOpen) {
-      return;
-    }
+    if (chosen == null || !mounted) return;
+    // A setup replaced while the dialog was open is not brought back. A press
+    // that only turned a CTRL switch on or off did not replace it.
+    final live = control.state.pedalSetup;
+    final external = live.external.withConfigurationFrom(liveAtOpen.external);
+    if (live != liveAtOpen.copyWith(external: external)) return;
     setState(() {
       final latest = _draft ?? control.state.pedalSetup;
       _draft = latest.copyWith(leds: write(latest.leds, chosen));

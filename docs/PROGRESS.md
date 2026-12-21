@@ -39,7 +39,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
 | SEG-225 | Import an audio file into an empty loop track (`docs/plan/2026-12-20-feat-audio-import-into-track-plan.md`): plan written, waiting for the owner's approval of its decisions (formats, Undo and Clear, the empty-rig loop, bars, Adapt range) | plan-review | needs-plan-approval | `docs/audio-import-into-track-plan` |
-| SEG-226 | A free first take stopped a little late or early is trimmed to the loop the player played: brainstorm in review (#2122, `docs/brainstorm/2026-12-20-first-take-auto-trim-brainstorm-doc.md`); the owner chose B, the press snaps to the take's own beat; the plan is next | plan | needs-plan-approval | `docs/first-take-auto-trim-brainstorm` |
+| SEG-226 | A free first take stopped a little late or early is trimmed to the loop the player played: brainstorm in review (#2122, `docs/brainstorm/2026-12-20-first-take-auto-trim-brainstorm-doc.md`); the owner chose B, the press snaps to the take's own beat. Plan in review (`docs/plan/2026-12-20-feat-first-take-auto-trim-plan.md`): an engine part, then an app part after the owner's Penpot design of the switch row and notice | plan | needs-plan-approval | `docs/first-take-auto-trim-plan` |
 | SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, merged; Part 2, the CTRL jacks on the map and the External pedals page removed, in review; Parts 3-5 to follow | in-review | needs-merge | `feat/one-pedals-screen-p2` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
@@ -50,7 +50,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-80 | Song and Band: one section at a time | in-review | needs-merge | `claude/song-one-section-1323` |
 | SEG-50 | Replay audio-history changes in performance stems | build | needs-merge | `claude/stem-history-replay-1143` |
 | SEG-53 | Appliance USB storage service | build | needs-merge | `claude/usb-storage-1177-*` |
-| SEG-56 | Pitch and time DSP core | build | needs-merge | `claude/pitch-time-1179-*` |
+| SEG-56 | Pitch and time DSP core: Part 6a foot Speed face in review; next 6b Transpose face, Part 5 session save | build | needs-merge | `feat/foot-speed-face-p6a` |
 | SEG-57 | Instruments: every part of the build is on master, Part 8's pedal and MIDI targets included. Left, on the hardware: the Pi 5 bench gate from Part 1, Part 7b's appliance check, and Part 8's assignments on the pedals | build | needs-hardware | none |
 | SEG-58, SEG-47 | Recording to USB and long recordings: Parts 1-5 and 11 on master; durability and bounded recovery (Part 8's finalize and recovery, fixes #1078) in build | build | needs-merge | `claude/recording-durability-1198-p*` |
 | SEG-60 | Backing player | plan | needs-merge | `claude/backing-1200-*` |
@@ -86,6 +86,34 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   chain from before it. A take recorded during a test keeps what was heard.
 - The status line says why a test is silent: effects off, Hear live off or on
   Auto, muted in the Mixer, or the track stopped.
+
+---
+
+## December 2026 Speed from the footswitches (SEG-56, Part 6a)
+
+The pitch and time core could change a loop's speed, but only the app's
+settings reached it. Part 6a gives it a foot face, following the design's
+"15 Performance · Speed" screens.
+
+- **The Speed face.** A new `InteractionMode.speed`, opened from a Custom
+  pedal, CTRL or MIDI (`mode:speed`). Track pedals 1 to 4 set ½×, 2×, 4× and
+  8×; Undo sets 1×; Mode exits and keeps the speed; Rec/Play and Stop keep
+  their jobs; Clear and Bank do nothing. The overview names the factor, its
+  pitch in semitones and the loop's duration, over a five-step scale.
+- **On an empty rig** the factor pedals are disabled and the overview says
+  there is no recorded audio. A speed change the engine refuses is reported
+  once as a notice.
+- **Assignable actions.** `speed:half`, `speed:normal`, `speed:double`,
+  `speed:fourfold` and `speed:eightfold` work from any Custom pedal, CTRL
+  input or MIDI message, in the All tracks group.
+- **The LEDs** light the pedal of the current factor. The face maps to the
+  wire's custom mode, so the firmware is unchanged.
+- **The stage footer** shows "Loop speed 2×" before the loop mode while the
+  loop plays at another speed.
+- **Recording at another speed is still refused** by the engine. The refusal
+  now shows a notice saying why. The owner's decision to allow tape-style
+  recording at any speed (#1179, 2026-11-03, Q2a) needs a native change and is
+  still to be built.
 
 ---
 
