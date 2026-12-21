@@ -1468,7 +1468,7 @@ class _AppViewState extends State<_AppView> {
               previous.softwareOf(DisplayRole.main) !=
               current.softwareOf(DisplayRole.main),
           builder: (context, brightness) {
-            final dimmed = SoftwareBrightness(
+            final stage = SoftwareBrightness(
               brightness: brightness.softwareOf(DisplayRole.main),
               child: IdleDimHost(
                 child: PerformanceAutoStopNotice(
@@ -1484,12 +1484,13 @@ class _AppViewState extends State<_AppView> {
                 return Stack(
                   fit: StackFit.expand,
                   children: [
-                    dimmed,
-                    const OffscreenPassWarmup(),
                     // The console's startup screen, over the stage until it
                     // is ready; a desktop build starts straight on it.
                     if (context.read<ApplianceHost>().isConsole)
-                      const StartupCover(),
+                      StartupCover(child: stage)
+                    else
+                      stage,
+                    const OffscreenPassWarmup(),
                     PowerGoodbye(
                       state: power,
                       stagedUpdate: context.select<UpdateCubit, String?>(

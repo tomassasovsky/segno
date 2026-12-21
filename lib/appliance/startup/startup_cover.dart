@@ -11,8 +11,9 @@ import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/theme/theme.dart';
 
 /// The console's startup screen (SysStartup): the word, the bar and the
-/// steps, drawn over the stage from the first frame until the stage is
-/// ready, then faded out.
+/// steps, drawn over [child] (the stage) from the first frame until the
+/// stage is ready, then faded out. While it covers, taps stop at it and
+/// [covers] tells the encoder to wait.
 ///
 /// The audio interface opens before the first frame (`runSegno` starts the
 /// engine before it runs the app), so its step is already done when this
@@ -21,7 +22,18 @@ import 'package:segno/theme/theme.dart';
 /// session reopens at boot, so the board's "Opening …" step is not drawn.
 class StartupCover extends StatefulWidget {
   /// Creates a [StartupCover].
-  const new({this.pedalTimeout = const Duration(seconds: 4), super.key});
+  const new({
+    required this.child,
+    this.pedalTimeout = const Duration(seconds: 4),
+    super.key,
+  });
+
+  /// The app it covers. It stays mounted while the cover comes and goes.
+  final Widget child;
+
+  /// Whether a startup cover above [context] still covers the stage.
+  static bool covers(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_Covering>()?.covering ?? false;
 
   /// How long the cover waits for a pedal board that does not answer.
   final Duration pedalTimeout;
@@ -73,7 +85,6 @@ class _StartupCoverState extends State<StartupCover> {
 
   @override
   Widget build(BuildContext context) {
-    if (_gone) return const SizedBox.shrink();
     final l10n = context.l10n;
     final pedals = context.select<PedalCubit, PedalLinkStatus>(
       (cubit) => cubit.state.status,
@@ -93,7 +104,7 @@ class _StartupCoverState extends State<StartupCover> {
       ),
     ];
     final done = steps.where((s) => s.progress == .done).length;
-    return BlocListener<PedalCubit, PedalState>(
+    final cover = BlocListener<PedalCubit, PedalState>(
       listenWhen: (previous, current) =>
           !_pedalsReady(previous.status) && _pedalsReady(current.status),
       listener: (_, _) => _ready(),
@@ -145,5 +156,23 @@ class _StartupCoverState extends State<StartupCover> {
         ),
       ),
     );
+    return _Covering(
+      covering: !_gone,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [widget.child, if (!_gone) cover],
+      ),
+    );
   }
+}
+
+/// What [StartupCover.covers] reads.
+class _Covering extends InheritedWidget {
+  const new({required this.covering, required super.child});
+
+  final bool covering;
+
+  @override
+  bool updateShouldNotify(_Covering oldWidget) =>
+      covering != oldWidget.covering;
 }

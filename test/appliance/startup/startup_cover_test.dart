@@ -51,7 +51,7 @@ void main() {
         child: const MaterialApp(
           localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: Stack(children: [Text('stage'), StartupCover()]),
+          home: StartupCover(child: Text('stage')),
         ),
       ),
     );

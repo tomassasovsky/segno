@@ -853,6 +853,9 @@ void main() {
         await tester.pump();
         // Out 5 is chosen, so the row shows Out 5 to Out 8.
         expect(find.byKey(const Key('cable_test_output_1')), findsNothing);
+        await tester.pump();
+        // The encoder follows the step onto Out 5, not into nothing.
+        expect(focused(const Key('cable_test_output_5')), isTrue);
         expect(find.byKey(const Key('cable_test_output_8')), findsOneWidget);
         expect(
           find.text(l10nOf(tester).audioCableNote('Out 5')),

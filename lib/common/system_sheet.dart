@@ -102,7 +102,7 @@ class SystemSheetRoute<T> extends PopupRoute<T> {
 
 /// The dimmed screen under the band and [child] centred at 56% of the
 /// height, both following [animation].
-class SystemSheetLayer extends StatelessWidget {
+class SystemSheetLayer extends StatefulWidget {
   /// Creates a [SystemSheetLayer].
   const new({
     required this.animation,
@@ -123,13 +123,41 @@ class SystemSheetLayer extends StatelessWidget {
   final Widget child;
 
   @override
+  State<SystemSheetLayer> createState() => _SystemSheetLayerState();
+}
+
+class _SystemSheetLayerState extends State<SystemSheetLayer> {
+  // One curve for the layer's life: a new one on each build would add a
+  // listener to the route's animation every time.
+  late CurvedAnimation _eased = _curve(widget.animation);
+
+  static CurvedAnimation _curve(Animation<double> parent) => CurvedAnimation(
+    parent: parent,
+    curve: Curves.easeOut,
+    reverseCurve: Curves.easeOut.flipped,
+  );
+
+  @override
+  void didUpdateWidget(SystemSheetLayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.animation != widget.animation) {
+      _eased.dispose();
+      _eased = _curve(widget.animation);
+    }
+  }
+
+  @override
+  void dispose() {
+    _eased.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final reduced = MediaQuery.disableAnimationsOf(context);
-    final eased = CurvedAnimation(
-      parent: animation,
-      curve: Curves.easeOut,
-      reverseCurve: Curves.easeOut.flipped,
-    );
+    final eased = _eased;
+    final overStage = widget.overStage;
+    final child = widget.child;
     return LayoutBuilder(
       builder: (context, constraints) => Stack(
         children: [

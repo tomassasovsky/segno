@@ -239,7 +239,11 @@ class _JackGrid extends StatelessWidget {
                         key: Key('${row.rowKey}_$jack'),
                         label: row.name(jack),
                         chosen: jack == row.chosen,
-                        autofocus: index == 0 && jack == row.chosen,
+                        // The chosen jack takes the encoder when nothing
+                        // has it: on opening (outputs first), and when a
+                        // step past the fourth swaps the row and drops the
+                        // focused chip.
+                        autofocus: jack == row.chosen,
                         onTap: row.onChoose == null
                             ? null
                             : () => row.onChoose!(jack),

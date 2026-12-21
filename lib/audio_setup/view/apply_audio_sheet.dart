@@ -21,14 +21,16 @@ List<AudioSettingChange> audioSettingChanges(
   final draft = state.draft;
   if (draft == null) return const [];
   final running = AudioDraft.of(state);
-  final devices = audioInterfacesOf(
-    state,
-    playbackId: draft.playbackDeviceId,
-    captureId: draft.captureDeviceId,
-  );
+  // Each side's own list: an absent pin gets its stand-in only in the list
+  // built for its ids, so the running interface keeps its name after it
+  // stops being reported.
   String interface(AudioDraft side) =>
       pinnedAudioInterface(
-        devices,
+        audioInterfacesOf(
+          state,
+          playbackId: side.playbackDeviceId,
+          captureId: side.captureDeviceId,
+        ),
         playbackId: side.playbackDeviceId,
         captureId: side.captureDeviceId,
       )?.name ??
@@ -148,6 +150,8 @@ class _ChangeRow extends StatelessWidget {
 
   final AudioSettingChange change;
 
+  static const _valueWidth = 340.0;
+
   @override
   Widget build(BuildContext context) {
     const bold = TextStyle(
@@ -165,10 +169,25 @@ class _ChangeRow extends StatelessWidget {
       child: Row(
         spacing: 20,
         children: [
-          Expanded(child: AppText(change.label, style: bold)),
-          AppText(
-            change.was,
-            style: const TextStyle(color: SystemPalette.faint, fontSize: 26),
+          Expanded(
+            child: AppText(
+              change.label,
+              style: bold,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          // Each value stops at a third of the row's 1076 px and ends in an
+          // ellipsis, so two long interface names cannot push the row past
+          // the sheet.
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: _valueWidth),
+            child: AppText(
+              change.was,
+              style: const TextStyle(color: SystemPalette.faint, fontSize: 26),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
           const SystemGlyphIcon(
             SystemGlyph.arrow,
@@ -176,8 +195,16 @@ class _ChangeRow extends StatelessWidget {
             color: StagePalette.muted,
           ),
           ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 150),
-            child: AppText(change.now, style: bold),
+            constraints: const BoxConstraints(
+              minWidth: 150,
+              maxWidth: _valueWidth,
+            ),
+            child: AppText(
+              change.now,
+              style: bold,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
         ],
       ),

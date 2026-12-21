@@ -9,12 +9,20 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:pedal_repository/testing.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/app/view/encoder_navigation.dart';
+import 'package:segno/appliance/startup/startup_cover.dart';
+import 'package:segno/audio_setup/cubit/audio_setup_cubit.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/pedal/cubit/encoder_cubit.dart';
+import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/theme/theme.dart';
 
 class _MockControl extends MockCubit<ControlState> implements ControlCubit;
+
+class _MockPedal extends MockCubit<PedalState> implements PedalCubit;
+
+class _MockAudio extends MockCubit<AudioSetupState> implements AudioSetupCubit;
 
 void main() {
   late FakePedalLink link;
@@ -28,26 +36,52 @@ void main() {
     stagePresses = 0;
   });
 
-  Future<void> pump(WidgetTester tester) async {
+  /// [covered]: under the console's startup screen, which waits on a pedal
+  /// board that never answers.
+  Future<void> pump(WidgetTester tester, {bool covered = false}) async {
     // Inside the test's zone, so the link's events are delivered by pump.
     link = FakePedalLink();
     pedal = PedalRepository(link);
     link.hello();
     await tester.pump();
+    final pedalCubit = _MockPedal();
+    final audio = _MockAudio();
+    whenListen(
+      pedalCubit,
+      const Stream<PedalState>.empty(),
+      initialState: const PedalState(),
+    );
+    whenListen(
+      audio,
+      const Stream<AudioSetupState>.empty(),
+      initialState: const AudioSetupState(),
+    );
     await tester.pumpWidget(
-      BlocProvider(
-        create: (_) => EncoderCubit(pedal: pedal),
-        child: BlocProvider<ControlCubit>.value(
-          value: control,
-          child: MaterialApp(
-            navigatorKey: segnoNavigatorKey,
-            theme: AppTheme.neon,
-            builder: (context, child) => EncoderNavigation(
+      MultiBlocProvider(
+        providers: [
+          BlocProvider(create: (_) => EncoderCubit(pedal: pedal)),
+          BlocProvider<ControlCubit>.value(value: control),
+          BlocProvider<PedalCubit>.value(value: pedalCubit),
+          BlocProvider<AudioSetupCubit>.value(value: audio),
+        ],
+        child: MaterialApp(
+          navigatorKey: segnoNavigatorKey,
+          theme: AppTheme.neon,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) {
+            final stage = EncoderNavigation(
               onStagePress: () async => stagePresses++,
               child: child!,
-            ),
-            home: const Scaffold(body: Text('stage')),
-          ),
+            );
+            return covered
+                ? StartupCover(
+                    pedalTimeout: const Duration(milliseconds: 100),
+                    child: stage,
+                  )
+                : stage;
+          },
+          home: const Scaffold(body: Text('stage')),
         ),
       ),
     );
@@ -109,6 +143,21 @@ void main() {
       await press(tester);
       expect(stagePresses, 1);
       verifyNever(() => control.encoderTurned(any()));
+      await finish(tester);
+    });
+
+    testWidgets('the encoder waits while the startup screen covers the '
+        'stage', (tester) async {
+      await pump(tester, covered: true);
+      await turn(tester, 3);
+      await press(tester);
+      verifyNever(() => control.encoderTurned(any()));
+      expect(stagePresses, 0);
+      // No pedal board answers: the cover goes after its timeout.
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpAndSettle();
+      await turn(tester, 2);
+      verify(() => control.encoderTurned(2)).called(1);
       await finish(tester);
     });
   });
