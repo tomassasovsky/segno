@@ -18,7 +18,8 @@ import 'package:segno/control/binding/external_expression.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/control/control.dart';
-import 'package:segno/control/view/pedal_setup/external_pedal_page.dart';
+import 'package:segno/control/view/pedal_setup/external_control_target_list.dart';
+import 'package:segno/control/view/pedal_setup/pedal_setup_page.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/application/record_settings.dart';
@@ -50,7 +51,7 @@ import '../helpers/test_mix_settings.dart';
 
 class _MockLooperRepository extends Mock implements LooperRepository;
 
-/// The accepted expression half of External pedals: what the pedal is doing,
+/// An expression pedal on a CTRL jack: what the pedal is doing,
 /// what it was taught, and what it sweeps.
 void main() {
   setUpAll(() => registerFallbackValue(MixSettingsSnapshot()));
@@ -332,52 +333,83 @@ void main() {
     );
 
     await tester.pumpWidget(
-      MaterialApp(
-        localizationsDelegates: appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        theme: ThemeData(
-          extensions: [
-            SurfaceTheme.dark,
-            routingGraphThemeFromSurface(SurfaceTheme.dark),
-            SpacingTheme.standard,
-            NoticeTheme.standard,
-          ],
-        ),
-        home: MultiRepositoryProvider(
+      MultiRepositoryProvider(
+        providers: [
+          RepositoryProvider<LooperRepository>.value(value: looper),
+          RepositoryProvider<FadeSettings>.value(value: fade),
+          RepositoryProvider<PedalRepository>.value(value: pedal),
+        ],
+        child: MultiBlocProvider(
           providers: [
-            RepositoryProvider<LooperRepository>.value(value: looper),
-            RepositoryProvider<FadeSettings>.value(value: fade),
-            RepositoryProvider<PedalRepository>.value(value: pedal),
+            BlocProvider.value(value: control),
+            BlocProvider.value(value: tracks),
+            BlocProvider.value(value: pedalCubit),
+            BlocProvider<FadeDurationsCubit>(
+              create: (_) => FadeDurationsCubit(settings: fade),
+            ),
+            BlocProvider<TempoCubit>(
+              create: (_) => TempoCubit(settings: tempo),
+            ),
+            BlocProvider<PlaybackOptionsCubit>(
+              create: (_) => PlaybackOptionsCubit(settings: playback),
+            ),
+            BlocProvider<RecordOptionsCubit>(
+              create: (_) => RecordOptionsCubit(settings: record),
+            ),
+            BlocProvider<RecordTimingCubit>.value(value: timing),
           ],
-          child: MultiBlocProvider(
-            providers: [
-              BlocProvider.value(value: control),
-              BlocProvider.value(value: tracks),
-              BlocProvider.value(value: pedalCubit),
-              BlocProvider<FadeDurationsCubit>(
-                create: (_) => FadeDurationsCubit(settings: fade),
-              ),
-              BlocProvider<TempoCubit>(
-                create: (_) => TempoCubit(settings: tempo),
-              ),
-              BlocProvider<PlaybackOptionsCubit>(
-                create: (_) => PlaybackOptionsCubit(settings: playback),
-              ),
-              BlocProvider<RecordOptionsCubit>(
-                create: (_) => RecordOptionsCubit(settings: record),
-              ),
-              BlocProvider<RecordTimingCubit>.value(value: timing),
-            ],
-            child: const ExternalPedalPage(),
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: ThemeData(
+              extensions: [
+                SurfaceTheme.dark,
+                routingGraphThemeFromSurface(SurfaceTheme.dark),
+                SpacingTheme.standard,
+                NoticeTheme.standard,
+              ],
+            ),
+            home: PedalSetupPage(key: UniqueKey()),
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('pedal_setup_jack_ctrl1')));
+    await tester.pumpAndSettle();
   }
 
   Future<void> tap(WidgetTester tester, String key) async {
     await tester.tap(find.byKey(Key(key)), warnIfMissed: false);
+    await tester.pumpAndSettle();
+  }
+
+  /// Closes the open control, if there is one: the dialog covers the page.
+  Future<void> closeControl(WidgetTester tester) async {
+    if (find.byKey(const Key('pedal_control_dialog')).evaluate().isEmpty) {
+      return;
+    }
+    await tester.tap(find.byKey(const Key('pedal_control_done')));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> save(WidgetTester tester) async {
+    await closeControl(tester);
+    await tester.tap(find.byKey(const Key('pedal_setup_save')));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> cancel(WidgetTester tester) async {
+    await closeControl(tester);
+    await tester.tap(find.byKey(const Key('pedal_setup_cancel')));
+    await tester.pumpAndSettle();
+  }
+
+  /// Opens the control on [target].
+  Future<void> openControl(WidgetTester tester, Object target) async {
+    await tester.tap(
+      find.byKey(Key('external_control_${externalControlKey(target)}')),
+    );
     await tester.pumpAndSettle();
   }
 
@@ -482,7 +514,7 @@ void main() {
 
       // Staged into the draft, not saved: Save is what commits it.
       expect(find.byKey(const Key('expression_status')), findsNothing);
-      await tap(tester, 'external_save');
+      await save(tester);
       final saved = control.state.pedalSetup.external
           .forJack(PedalCtrlJack.ctrl1)
           .expression
@@ -502,7 +534,7 @@ void main() {
       await sweep(tester, 10);
       await tap(tester, 'expression_capture_toe');
       await tap(tester, 'expression_calibrate_use');
-      await tap(tester, 'external_save');
+      await save(tester);
 
       final saved = control.state.pedalSetup.external
           .forJack(PedalCtrlJack.ctrl1)
@@ -599,15 +631,15 @@ void main() {
     ) async {
       await pump(tester);
       expect(
-        textOf('expression_empty'),
+        textOf('external_controls_empty'),
         'Give this pedal something to control.',
       );
 
-      await tap(tester, 'expression_add');
+      await tap(tester, 'external_add_control');
       await tap(tester, 'expression_kind_recordedTrack');
       await tap(tester, 'expression_destination_track:1');
       await tap(tester, targetKey(const TrackVolumeTarget(1)));
-      await tap(tester, 'external_save');
+      await save(tester);
 
       expect(
         control.state.pedalSetup.external
@@ -624,13 +656,14 @@ void main() {
       'Click appears under Outputs and keeps the normal full range on Save',
       (tester) async {
         await pump(tester);
-        await tap(tester, 'expression_add');
+        await tap(tester, 'external_add_control');
         await tap(tester, 'expression_kind_output');
         await tap(tester, 'expression_destination_click');
         await tap(tester, targetKey(const ClickVolumeTarget()));
-        expect(textOf('expression_endpoint_heel_value'), '0%');
-        expect(textOf('expression_endpoint_toe_value'), '200%');
-        await tap(tester, 'external_save');
+        await openControl(tester, const ClickVolumeTarget());
+        expect(textOf('expression_endpoint_heel_label'), '0%');
+        expect(textOf('expression_endpoint_toe_label'), '200%');
+        await save(tester);
         final mapping = control.state.pedalSetup.external
             .forJack(PedalCtrlJack.ctrl1)
             .expression
@@ -652,18 +685,19 @@ void main() {
             trackOverrides: const {},
           ),
         );
-        await tap(tester, 'expression_add');
+        await tap(tester, 'external_add_control');
         await tap(tester, 'expression_kind_loopControls');
         await tap(tester, 'expression_destination_loop:defaults');
         await tap(tester, targetKey(const DefaultOneShotTarget()));
-        expect(textOf('expression_endpoint_heel_value'), 'Loop');
-        expect(textOf('expression_endpoint_toe_value'), 'Once');
+        await openControl(tester, const DefaultOneShotTarget());
+        expect(textOf('expression_endpoint_heel_label'), 'Loop');
+        expect(textOf('expression_endpoint_toe_label'), 'Once');
         await tap(tester, 'expression_endpoint_heel_once');
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
-        expect(textOf('expression_endpoint_heel_value'), 'Loop');
+        expect(textOf('expression_endpoint_heel_label'), 'Loop');
         await tap(tester, 'expression_endpoint_heel_once');
-        await tap(tester, 'external_save');
+        await save(tester);
         final saved = control.state.pedalSetup.external
             .forJack(PedalCtrlJack.ctrl1)
             .expression
@@ -671,8 +705,9 @@ void main() {
             .single;
         expect(saved.target, const DefaultOneShotTarget());
         expect((saved.heel, saved.toe), (1, 1));
+        await openControl(tester, const DefaultOneShotTarget());
         await tap(tester, 'expression_endpoint_heel_loop');
-        await tap(tester, 'external_cancel');
+        await cancel(tester);
         final afterCancel = control.state.pedalSetup.external
             .forJack(PedalCtrlJack.ctrl1)
             .expression
@@ -694,13 +729,14 @@ void main() {
       (tester) async {
         await pump(tester);
         clearInteractions(looper);
-        await tap(tester, 'expression_add');
+        await tap(tester, 'external_add_control');
         await tap(tester, 'expression_kind_loopControls');
         await tap(tester, 'expression_destination_loop:defaults');
         await tap(tester, targetKey(const DefaultRecordLengthTarget()));
-        expect(textOf('expression_endpoint_heel_value'), 'Auto');
-        expect(textOf('expression_endpoint_toe_value'), '64 bars');
-        await tap(tester, 'external_save');
+        await openControl(tester, const DefaultRecordLengthTarget());
+        expect(textOf('expression_endpoint_heel_label'), 'Auto');
+        expect(textOf('expression_endpoint_toe_label'), '64 bars');
+        await save(tester);
         final mapping = control.state.pedalSetup.external
             .forJack(PedalCtrlJack.ctrl1)
             .expression
@@ -725,13 +761,14 @@ void main() {
         await pump(tester);
         expect(timing.state.recordTimingReady, isTrue);
         clearInteractions(looper);
-        await tap(tester, 'expression_add');
+        await tap(tester, 'external_add_control');
         await tap(tester, 'expression_kind_loopControls');
         await tap(tester, 'expression_destination_loop:defaults');
         await tap(tester, targetKey(const DefaultRecordTimingTarget()));
-        expect(textOf('expression_endpoint_heel_value'), 'Immediately');
-        expect(textOf('expression_endpoint_toe_value'), '1/16 note');
-        await tap(tester, 'external_save');
+        await openControl(tester, const DefaultRecordTimingTarget());
+        expect(textOf('expression_endpoint_heel_label'), 'Immediately');
+        expect(textOf('expression_endpoint_toe_label'), '1/16 note');
+        await save(tester);
         final mapping = control.state.pedalSetup.external
             .forJack(PedalCtrlJack.ctrl1)
             .expression
@@ -761,13 +798,14 @@ void main() {
             captureLocked: false,
           ),
         );
-        await tap(tester, 'expression_add');
+        await tap(tester, 'external_add_control');
         await tap(tester, 'expression_kind_loopControls');
         await tap(tester, 'expression_destination_loop:defaults');
         await tap(tester, targetKey(const ClickModeValueTarget()));
-        expect(textOf('expression_endpoint_heel_value'), 'Off');
-        expect(textOf('expression_endpoint_toe_value'), 'Play & record');
-        await tap(tester, 'external_save');
+        await openControl(tester, const ClickModeValueTarget());
+        expect(textOf('expression_endpoint_heel_label'), 'Off');
+        expect(textOf('expression_endpoint_toe_label'), 'Play & record');
+        await save(tester);
         final mapping = control.state.pedalSetup.external
             .forJack(PedalCtrlJack.ctrl1)
             .expression
@@ -802,14 +840,16 @@ void main() {
             ),
           ),
         );
-        await tap(tester, 'expression_change');
+        await openControl(tester, const TrackVolumeTarget(0));
+        await tap(tester, 'external_change_control');
         await tap(tester, 'expression_kind_loopControls');
         await tap(tester, 'expression_destination_loop:defaults');
         await tap(tester, targetKey(const ClickModeValueTarget()));
+        await openControl(tester, const ClickModeValueTarget());
         await tap(tester, 'expression_endpoint_heel_playRec');
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
-        await tap(tester, 'external_save');
+        await save(tester);
         final mapping = control.state.pedalSetup.external
             .forJack(PedalCtrlJack.ctrl1)
             .expression
@@ -831,13 +871,14 @@ void main() {
             captureLocked: false,
           ),
         );
-        await tap(tester, 'expression_add');
+        await tap(tester, 'external_add_control');
         await tap(tester, 'expression_kind_loopControls');
         await tap(tester, 'expression_destination_loop:defaults');
         await tap(tester, targetKey(const CountInValueTarget()));
-        expect(textOf('expression_endpoint_heel_value'), 'Off');
-        expect(textOf('expression_endpoint_toe_value'), '4 bars');
-        await tap(tester, 'external_save');
+        await openControl(tester, const CountInValueTarget());
+        expect(textOf('expression_endpoint_heel_label'), 'Off');
+        expect(textOf('expression_endpoint_toe_label'), '4 bars');
+        await save(tester);
         final mapping = control.state.pedalSetup.external
             .forJack(PedalCtrlJack.ctrl1)
             .expression
@@ -878,14 +919,16 @@ void main() {
             ),
           ),
         );
-        await tap(tester, 'expression_change');
+        await openControl(tester, const TrackVolumeTarget(0));
+        await tap(tester, 'external_change_control');
         await tap(tester, 'expression_kind_loopControls');
         await tap(tester, 'expression_destination_loop:defaults');
         await tap(tester, targetKey(const CountInValueTarget()));
+        await openControl(tester, const CountInValueTarget());
         await tap(tester, 'expression_endpoint_heel_4');
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
-        await tap(tester, 'external_save');
+        await save(tester);
         final mapping = control.state.pedalSetup.external
             .forJack(PedalCtrlJack.ctrl1)
             .expression
@@ -901,10 +944,11 @@ void main() {
     ) async {
       const target = TrackRecordTimingTarget(0);
       await pump(tester);
-      await tap(tester, 'expression_add');
+      await tap(tester, 'external_add_control');
       await tap(tester, 'expression_kind_recordedTrack');
       await tap(tester, 'expression_destination_track:0');
       await tap(tester, targetKey(target));
+      await openControl(tester, target);
       expect(
         tester
             .widget<LoopSlider>(
@@ -913,7 +957,7 @@ void main() {
             .enabled,
         isTrue,
       );
-      await tap(tester, 'external_save');
+      await save(tester);
       expect(
         control.state.pedalSetup.external
             .forJack(PedalCtrlJack.ctrl1)
@@ -942,8 +986,9 @@ void main() {
           ),
         );
         expect(timing.state.recordTimingReady, isTrue);
+        await openControl(tester, target);
         expect(
-          textOf('expression_range_title'),
+          textOf('pedal_control_label'),
           'Finish recording to change record timing.',
         );
         expect(
@@ -979,8 +1024,9 @@ void main() {
             ),
           ),
         );
+        await openControl(tester, target);
         expect(
-          textOf('expression_range_title'),
+          textOf('pedal_control_label'),
           'Track length follows Loop defaults in Multi.',
         );
         expect(
@@ -1014,10 +1060,11 @@ void main() {
           ),
         ),
       );
+      await openControl(tester, target);
       for (final id in ['heel', 'toe']) {
         await doubleTap(tester, find.byKey(Key('expression_endpoint_$id')));
       }
-      await tap(tester, 'external_save');
+      await save(tester);
       final saved = control.state.pedalSetup.external
           .forJack(PedalCtrlJack.ctrl1)
           .expression
@@ -1030,14 +1077,15 @@ void main() {
       tester,
     ) async {
       await pump(tester, jack: taught);
+      await openControl(tester, const TrackVolumeTarget(0));
       // Drag the heel slider to its middle.
       final slider = find.byKey(const Key('expression_endpoint_heel'));
       await tester.tapAt(tester.getCenter(slider));
       // A single tap lands once no second one came.
       await tester.pump(const Duration(milliseconds: 400));
-      expect(textOf('expression_endpoint_heel_value'), '−27.0 dB');
+      expect(textOf('expression_endpoint_heel_label'), '−27.0 dB');
 
-      await tap(tester, 'external_save');
+      await save(tester);
       await sweep(tester, 0);
       await sweep(tester, 1);
       final written =
@@ -1071,6 +1119,7 @@ void main() {
               ),
             ),
           );
+          await openControl(tester, target);
           for (final id in ['heel', 'toe']) {
             final slider = find.byKey(Key('expression_endpoint_$id'));
             expect(
@@ -1093,7 +1142,7 @@ void main() {
             await tester.pumpAndSettle();
             expect(tester.widget<LoopSlider>(slider).value, max);
           }
-          await tap(tester, 'external_save');
+          await save(tester);
           final saved = control.state.pedalSetup.external
               .forJack(PedalCtrlJack.ctrl1)
               .expression
@@ -1108,6 +1157,7 @@ void main() {
       'Escape cancels a heel edit and Enter keeps the next',
       (tester) async {
         await pump(tester, jack: taught);
+        await openControl(tester, const TrackVolumeTarget(0));
         final slider = find.byKey(const Key('expression_endpoint_heel'));
         Focus.of(
           tester.element(
@@ -1131,7 +1181,7 @@ void main() {
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         await tester.pump();
         expect(tester.widget<LoopSlider>(slider).value, closeTo(0.01, 1e-9));
-        await tap(tester, 'external_save');
+        await save(tester);
         expect(
           control.state.pedalSetup.external
               .forJack(PedalCtrlJack.ctrl1)
@@ -1148,6 +1198,7 @@ void main() {
       tester,
     ) async {
       await pump(tester, jack: taught);
+      await openControl(tester, const TrackVolumeTarget(0));
       final slider = find.byKey(const Key('expression_endpoint_heel'));
       Focus.of(
         tester.element(
@@ -1164,7 +1215,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       expect(tester.widget<LoopSlider>(slider).value, 0);
-      await tap(tester, 'external_save');
+      await save(tester);
       expect(
         control.state.pedalSetup.external
             .forJack(PedalCtrlJack.ctrl1)
@@ -1176,50 +1227,12 @@ void main() {
       );
     });
 
-    expressionTestWidgets(
-      'a performer scrolling the list is not snapped back',
-      (tester) async {
-        // Four sweeps: more than the list shows, with the first one open.
-        await pump(
-          tester,
-          jack: ExternalJackSetup(
-            type: ExternalJackType.expression,
-            expression: ExternalExpressionSetup(
-              calibration: ExpressionCalibration(heel: 0, toe: 255),
-              mappings: [
-                ExpressionMapping(target: const TrackVolumeTarget(0)),
-                ExpressionMapping(target: const TrackVolumeTarget(1)),
-                ExpressionMapping(target: const MasterGainTarget()),
-                ExpressionMapping(
-                  target: const FxParamTarget(
-                    address: FxAddress(stage: FxStage.track),
-                    slotId: 'vanished',
-                    param: 0,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-        final last = find.text('vanished · #0');
-        expect(last.hitTestable(), findsNothing, reason: 'below the fold');
-        await tester.drag(find.text('Gain'), const Offset(0, -300));
-        await tester.pumpAndSettle();
-        expect(last.hitTestable(), findsOne);
-
-        // The pedal moving rebuilds the list. The first row is still the open
-        // one; the performer's scroll stays where they put it.
-        await sweep(tester, 100);
-        expect(last.hitTestable(), findsOne);
-      },
-    );
-
     expressionTestWidgets('a row shows what it is writing right now', (
       tester,
     ) async {
       await pump(tester, jack: taught);
       final key =
-          'expression_value_'
+          'external_control_value_p'
           '${const TrackVolumeTarget(0).canonicalString()}';
       expect(textOf(key), '—', reason: 'nothing has reported a position');
       await sweep(tester, 127);
@@ -1249,10 +1262,15 @@ void main() {
           ),
         );
         await sweep(tester, 127);
-        expect(
-          textOf('expression_range_title'),
-          contains('no longer available'),
+        await openControl(
+          tester,
+          const FxParamTarget(
+            address: FxAddress(stage: FxStage.track),
+            slotId: 'vanished',
+            param: 0,
+          ),
         );
+        expect(textOf('pedal_control_label'), contains('no longer available'));
         // Shown, never repointed at whatever replaced it.
         expect(find.text('Unavailable'), findsOneWidget);
       },
@@ -1260,8 +1278,9 @@ void main() {
 
     expressionTestWidgets('removing a control drops it', (tester) async {
       await pump(tester, jack: taught);
-      await tap(tester, 'expression_remove');
-      await tap(tester, 'external_save');
+      await openControl(tester, const TrackVolumeTarget(0));
+      await tap(tester, 'external_remove_control');
+      await save(tester);
       expect(
         control.state.pedalSetup.external
             .forJack(PedalCtrlJack.ctrl1)
@@ -1286,11 +1305,12 @@ void main() {
             ),
           ),
         );
-        await tap(tester, 'expression_change');
+        await openControl(tester, const TrackVolumeTarget(0));
+        await tap(tester, 'external_change_control');
         await tap(tester, 'expression_kind_recordedTrack');
         await tap(tester, 'expression_destination_track:0');
         await tap(tester, targetKey(const TrackVolumeTarget(0)));
-        await tap(tester, 'external_save');
+        await save(tester);
 
         expect(
           control.state.pedalSetup.external
@@ -1322,11 +1342,12 @@ void main() {
           ),
         ),
       );
-      await tap(tester, 'expression_change');
+      await openControl(tester, const TrackVolumeTarget(0));
+      await tap(tester, 'external_change_control');
       await tap(tester, 'expression_kind_recordedTrack');
       await tap(tester, 'expression_destination_track:1');
       await tap(tester, targetKey(const TrackVolumeTarget(1)));
-      await tap(tester, 'external_save');
+      await save(tester);
 
       final mapping = control.state.pedalSetup.external
           .forJack(PedalCtrlJack.ctrl1)
@@ -1357,10 +1378,12 @@ void main() {
           ),
         );
         clearInteractions(looper);
-        await tap(tester, 'expression_change');
+        await openControl(tester, const TrackVolumeTarget(0));
+        await tap(tester, 'external_change_control');
         await tap(tester, 'expression_kind_loopControls');
         await tap(tester, 'expression_destination_loop:defaults');
         await tap(tester, targetKey(const DefaultRecordLengthTarget()));
+        await openControl(tester, const DefaultRecordLengthTarget());
         final slider = find.byKey(const Key('expression_endpoint_heel'));
         Focus.of(
           tester.element(
@@ -1375,7 +1398,7 @@ void main() {
         await tester.pump();
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
-        await tap(tester, 'external_save');
+        await save(tester);
         final mapping = control.state.pedalSetup.external
             .forJack(PedalCtrlJack.ctrl1)
             .expression
@@ -1413,10 +1436,12 @@ void main() {
           ),
         );
         clearInteractions(looper);
-        await tap(tester, 'expression_change');
+        await openControl(tester, const TrackVolumeTarget(0));
+        await tap(tester, 'external_change_control');
         await tap(tester, 'expression_kind_loopControls');
         await tap(tester, 'expression_destination_loop:defaults');
         await tap(tester, targetKey(const DefaultRecordTimingTarget()));
+        await openControl(tester, const DefaultRecordTimingTarget());
         final slider = find.byKey(const Key('expression_endpoint_heel'));
         Focus.of(
           tester.element(
@@ -1431,7 +1456,7 @@ void main() {
         await tester.pump();
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
-        await tap(tester, 'external_save');
+        await save(tester);
         final mapping = control.state.pedalSetup.external
             .forJack(PedalCtrlJack.ctrl1)
             .expression
@@ -1450,5 +1475,72 @@ void main() {
         );
       },
     );
+
+    expressionTestWidgets('a level reads in dB, to a screen reader too', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      const target = TrackVolumeTarget(0);
+      await pump(
+        tester,
+        jack: ExternalJackSetup(
+          type: ExternalJackType.expression,
+          expression: ExternalExpressionSetup(
+            mappings: [ExpressionMapping(target: target, heel: 0.5)],
+          ),
+        ),
+      );
+      await openControl(tester, target);
+      expect(textOf('expression_endpoint_heel_label'), '−27.0 dB');
+      // A new level mapping tops out at unity, not the fader's +6 dB.
+      expect(textOf('expression_endpoint_toe_label'), '0.0 dB');
+
+      final slider = find.byKey(const Key('expression_endpoint_heel'));
+      expect(tester.getSemantics(slider).value, '−27.0 dB');
+      Focus.of(
+        tester.element(
+          find
+              .descendant(of: slider, matching: find.byType(GestureDetector))
+              .first,
+        ),
+      ).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(tester.getSemantics(slider).value, '−26.3 dB');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(tester.getSemantics(slider).value, '−27.0 dB');
+      semantics.dispose();
+    });
+
+    expressionTestWidgets('Click reads in percent of unity', (tester) async {
+      final semantics = tester.ensureSemantics();
+      const target = ClickVolumeTarget();
+      await pump(
+        tester,
+        jack: ExternalJackSetup(
+          type: ExternalJackType.expression,
+          expression: ExternalExpressionSetup(
+            mappings: [ExpressionMapping(target: target, heel: 0.5)],
+          ),
+        ),
+      );
+      await openControl(tester, target);
+      expect(
+        tester
+            .getSemantics(find.byKey(const Key('expression_endpoint_heel')))
+            .value,
+        '100%',
+      );
+      expect(
+        tester
+            .getSemantics(find.byKey(const Key('expression_endpoint_toe')))
+            .value,
+        '200%',
+      );
+      semantics.dispose();
+    });
   });
 }

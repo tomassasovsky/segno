@@ -790,3 +790,45 @@ double le_clock_follow_engine_bpm(const le_clock_follow* f) {
   if (f == NULL) return 0.0;
   return le_clock_follow_quarter_bpm(f) * (double)le_cf_den(f->ts_den) / 4.0;
 }
+
+int le_clock_follow_phase_at(const le_clock_follow* f, uint64_t t_ns,
+                             double* out) {
+  if (!le_clock_follow_tempo_ready(f) || !(f->period > 0.0)) return 0;
+  const double next = (double)f->pulses - (f->deferred ? 1.0 : 0.0);
+  *out = next + ((double)t_ns - f->pred) / f->period;
+  return 1;
+}
+
+/* The block line's bandwidth: a thousandth of the block rate, so a
+ * millisecond of wake jitter reaches the line as tens of microseconds; a
+ * second-order loop still follows a converter's constant offset from the
+ * monotonic clock with no error once settled (about 20 s). */
+#define LE_CT_BANDWIDTH_HZ 0.1
+#define LE_CT_RESET_NS 20e6
+
+void le_clock_time_reset(le_clock_time* c) {
+  if (c != NULL) memset(c, 0, sizeof(*c));
+}
+
+double le_clock_time_update(le_clock_time* c, uint64_t frame, uint64_t now_ns,
+                            int32_t sr) {
+  const double nominal = LE_CF_NS / (double)(sr > 0 ? sr : 48000);
+  if (c->have && frame > c->frame) {
+    const double dt = (double)(frame - c->frame);
+    const double pred = c->t + dt * c->ns_per_frame;
+    const double e = (double)now_ns - pred;
+    if (fabs(e) < LE_CT_RESET_NS) {
+      const double omega = LE_CF_TWO_PI * LE_CT_BANDWIDTH_HZ * dt * nominal /
+                           LE_CF_NS;
+      c->t = pred + 1.4142135623730951 * omega * e;
+      c->ns_per_frame += omega * omega * e / dt;
+      c->frame = frame;
+      return c->t;
+    }
+  }
+  c->have = 1;
+  c->frame = frame;
+  c->t = (double)now_ns;
+  c->ns_per_frame = nominal;
+  return c->t;
+}

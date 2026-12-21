@@ -1159,15 +1159,16 @@ static void prdhp_rest(le_circ_prdhp* s, double x) {
 
 /* ---- the filter: ramps, the cutoff-dependent q, circuits ---- */
 
-void le_circuit_init(le_circuit* f, double fs, int32_t type, int32_t circuit, int32_t slope) {
+void le_circuit_init(le_circuit* f, double fs, int32_t type, int32_t circuit, int32_t slope,
+                     float level) {
   memset(f, 0, sizeof *f);
-  f->type = type; f->circuit = circuit; f->slope = slope;
+  f->type = type; f->circuit = circuit; f->slope = slope; f->level = level;
   f->inv_fs = 1.0 / fs;
   f->qa = f->inv_fs;
   f->qb = fmin(f->inv_fs * 10000.0 + 0.25, 0.5);
   f->qc = 1.0 / (f->qb * f->qb * f->qb);
   f->rmax = 2.0;
-  f->gout = circuit == LE_CIRC_PRD ? (double)(1.0f / 0.5f) / 0.275 : (double)(1.0f / 0.5f);
+  f->gout = circuit == LE_CIRC_PRD ? (double)(1.0f / level) / 0.275 : (double)(1.0f / level);
   for (int32_t i = 0; i < 2; ++i) {
     switch (circuit) {
       case LE_CIRC_OSR: {
@@ -1210,7 +1211,7 @@ void le_circuit_set_morph(le_circuit* f, float morph, float ramp) {
 }
 
 void le_circuit_set(le_circuit* f, float fc, float r, float drive, float ramp) {
-  const double gin = f->circuit == LE_CIRC_PRD ? (double)(0.5f * drive) * 0.275 : (f->circuit == LE_CIRC_OSR && f->type == 4) ? 0.5 : (double)(0.5f * drive);
+  const double gin = f->circuit == LE_CIRC_PRD ? (double)(f->level * drive) * 0.275 : (f->circuit == LE_CIRC_OSR && f->type == 4) ? (double)f->level : (double)(f->level * drive);
   if (ramp > 0.0f) {
     f->dfc = ((double)fc - f->fc) * (double)ramp;
     f->dr = ((double)r - f->r) * (double)ramp;
