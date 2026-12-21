@@ -10,6 +10,7 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/cubit/stage_lock_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/foot_custom_view.dart';
@@ -23,7 +24,8 @@ import 'package:segno/looper/view/foot_sessions_view.dart';
 import 'package:segno/looper/view/foot_speed_view.dart';
 import 'package:segno/looper/view/mixer_column.dart';
 import 'package:segno/looper/view/stage_db_scale.dart';
-import 'package:segno/looper/view/stage_footer.dart';
+import 'package:segno/looper/view/stage_lock_layer.dart';
+import 'package:segno/looper/view/stage_menu.dart';
 import 'package:segno/looper/view/stage_top_bar.dart';
 import 'package:segno/looper/view/track_column.dart';
 import 'package:segno/looper/view/track_meters.dart';
@@ -37,10 +39,10 @@ import 'package:segno/tuner/view/foot_tuner_view.dart';
 
 /// The main display's Tracks view (the accepted stage): the top bar, then
 /// the active bank's four tracks — tall level columns between the shared dBFS
-/// scales, or one waveform row each in the Wave view — and the session strip
-/// under them. The smaller display follows the selected track on its own.
+/// scales, or one waveform row each in the Wave view. The smaller display
+/// follows the selected track on its own.
 ///
-/// The chrome ([StageTopBar], [StageFooter]) and each
+/// The chrome ([StageTopBar], [StageMenuLayer], [StageLockLayer]) and each
 /// [TrackColumn] / [WaveTrackRow] are their own widgets; the tracks keyboard
 /// map and the shared dispatch/announce helpers live in [TracksCommands]. This
 /// view is just the layout that wires them together.
@@ -94,7 +96,13 @@ class _TracksViewState extends State<TracksView> {
 
   @override
   Widget build(BuildContext context) {
-    return _TracksBody(onRefused: _refused, onUndoClearAll: _showUndoClearAll);
+    return BlocProvider(
+      create: (_) => StageLockCubit(),
+      child: _TracksBody(
+        onRefused: _refused,
+        onUndoClearAll: _showUndoClearAll,
+      ),
+    );
   }
 }
 
@@ -563,12 +571,14 @@ class _TracksBody extends StatelessWidget {
                                       },
                                     ),
                                   ),
-                                  const StageFooter(),
-                                  const SizedBox(height: 22),
+                                  const SizedBox(height: 24),
                                 ],
                               ),
                       ),
                       const NoticeDetailCard(),
+                      // Over everything, so a locked stage takes no touch in
+                      // any foot mode either (SEG-228).
+                      const StageLockLayer(),
                     ],
                   ),
                 ),
