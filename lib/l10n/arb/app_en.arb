@@ -1578,10 +1578,6 @@
     "countInBarsLabel1": "1 bar",
     "countInBarsLabel2": "2 bars",
     "countInBarsLabel4": "4 bars",
-    "a11yStageRecordIdle": "Not recording",
-    "@a11yStageRecordIdle": {
-        "description": "Announced for the console status bar's performance-record light while no capture is running."
-    },
     "countingInLabel": "Count-in {beats}",
     "@countingInLabel": {
         "description": "Shown in the transport while a count-in is running, with the beat countdown.",
@@ -3840,26 +3836,6 @@
         "description": "Preview card when the manifest does not decode."
     },
     "stageSettings": "Settings",
-    "stageViewMenu": "Performance view",
-    "@stageViewMenu": {
-        "description": "Accessible name of the top-bar view icon and its menu."
-    },
-    "stageViewTrack": "Track",
-    "stageViewWave": "Wave",
-    "a11yStageBankButton": "Bank {bank}, tracks {first} to {last}",
-    "@a11yStageBankButton": {
-        "placeholders": {
-            "bank": {
-                "type": "String"
-            },
-            "first": {
-                "type": "int"
-            },
-            "last": {
-                "type": "int"
-            }
-        }
-    },
     "stageBarsUnit": "{count, plural, =1{bar} other{bars}}",
     "@stageBarsUnit": {
         "placeholders": {
@@ -3916,51 +3892,6 @@
     },
     "stageBpmUnit": "BPM",
     "stageDbUnit": "dBFS",
-    "stageOutputLevel": "OUT {db} dBFS",
-    "@stageOutputLevel": {
-        "placeholders": {
-            "db": {
-                "type": "String"
-            }
-        }
-    },
-    "stageOutputClip": "OUT CLIP",
-    "stageCpuLoad": "CPU {percent}%",
-    "@stageCpuLoad": {
-        "description": "Stage top bar: the console's CPU load as a share of the whole machine (all cores = 100).",
-        "placeholders": {
-            "percent": {
-                "type": "int"
-            }
-        }
-    },
-    "stageCpuLoadPending": "CPU —",
-    "a11yStageCpuLoad": "Processor load {percent} percent",
-    "@a11yStageCpuLoad": {
-        "placeholders": {
-            "percent": {
-                "type": "int"
-            }
-        }
-    },
-    "a11yStageCpuLoadPending": "Processor load not measured yet",
-    "a11yStageOutputLevel": "Output level {db} dBFS",
-    "@a11yStageOutputLevel": {
-        "placeholders": {
-            "db": {
-                "type": "String"
-            }
-        }
-    },
-    "a11yStageOutputClip": "Output clipping",
-    "a11yStageElapsed": "Elapsed since first recording, {time}",
-    "@a11yStageElapsed": {
-        "placeholders": {
-            "time": {
-                "type": "String"
-            }
-        }
-    },
     "a11yStageLoopMode": "Loop mode {mode}",
     "@a11yStageLoopMode": {
         "placeholders": {
@@ -3976,28 +3907,6 @@
                 "type": "String"
             },
             "signature": {
-                "type": "String"
-            }
-        }
-    },
-    "stageFooterCountInOff": "Count-in off",
-    "@stageFooterCountInOff": {
-        "description": "Stage footer, beside the tempo: no count-in is set."
-    },
-    "stageFooterCountInBars": "Count-in {bars, plural, =1{1 bar} other{{bars} bars}}",
-    "@stageFooterCountInBars": {
-        "description": "Stage footer, beside the tempo: the count-in length that is set.",
-        "placeholders": {
-            "bars": {
-                "type": "int"
-            }
-        }
-    },
-    "stageFooterClick": "Click: {mode}",
-    "@stageFooterClick": {
-        "description": "Stage footer, beside the tempo: when the click is heard. {mode} is one of the Hear click choices.",
-        "placeholders": {
-            "mode": {
                 "type": "String"
             }
         }
@@ -6169,10 +6078,6 @@
         },
         "description": "Why a track can take no more recording inputs."
     },
-    "stageViewMixer": "Mixer",
-    "@stageViewMixer": {
-        "description": "The third stage view: level, pan and mute per track."
-    },
     "mixerMute": "Mute",
     "@mixerMute": {
         "description": "Silences a track without changing its level."
@@ -6184,14 +6089,6 @@
     "mixerLevel": "Level",
     "@mixerLevel": {
         "description": "A track’s playback level."
-    },
-    "mixerReset": "Reset mixer",
-    "@mixerReset": {
-        "description": "Every level back to unity and every pan to centre."
-    },
-    "mixerResetConfirmBody": "Reset levels and pan for all eight tracks? Mute, Solo, effects and audio stay as they are.",
-    "@mixerResetConfirmBody": {
-        "description": "Confirmation before the atomic eight-track mixer reset."
     },
     "a11yMixerMute": "Mute track {number}",
     "@a11yMixerMute": {
@@ -10603,37 +10500,49 @@
         }
     },
     "deviceEditorHarmonic": "Harmonic {number}",
-  "@deviceEditorHarmonic": {
-    "placeholders": {
-      "number": { "type": "int" }
-    }
-  },
-  "deviceEditorUndo": "Undo",
-  "deviceEditorWaveNotPlayed": "Oscillator {name} plays {wave}, so this wave is not heard.",
-  "@deviceEditorWaveNotPlayed": {
-    "placeholders": {
-      "name": { "type": "String" },
-      "wave": { "type": "String" }
-    }
-  },
-  "deviceEditorUseDrawnWave": "Use the drawn wave",
-  "deviceEditorModInUse": "In use · {count}",
-  "@deviceEditorModInUse": {
-    "placeholders": {
-      "count": { "type": "int" }
-    }
-  },
-  "deviceEditorModSource": "{source} · {count}",
-  "@deviceEditorModSource": {
-    "placeholders": {
-      "source": { "type": "String" },
-      "count": { "type": "int" }
-    }
-  },
-  "deviceEditorModTitle": "Choose a source",
-  "deviceEditorModBySource": "By source",
-  "deviceEditorModNone": "Nothing is modulated here yet. Use By source to add an amount.",
-  "deviceEditorStepDown": "Decrease",
+    "@deviceEditorHarmonic": {
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "deviceEditorUndo": "Undo",
+    "deviceEditorWaveNotPlayed": "Oscillator {name} plays {wave}, so this wave is not heard.",
+    "@deviceEditorWaveNotPlayed": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "wave": {
+                "type": "String"
+            }
+        }
+    },
+    "deviceEditorUseDrawnWave": "Use the drawn wave",
+    "deviceEditorModInUse": "In use · {count}",
+    "@deviceEditorModInUse": {
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "deviceEditorModSource": "{source} · {count}",
+    "@deviceEditorModSource": {
+        "placeholders": {
+            "source": {
+                "type": "String"
+            },
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "deviceEditorModTitle": "Choose a source",
+    "deviceEditorModBySource": "By source",
+    "deviceEditorModNone": "Nothing is modulated here yet. Use By source to add an amount.",
+    "deviceEditorStepDown": "Decrease",
     "@deviceEditorStepDown": {
         "description": "Screen reader name of a device editor stepper's minus button, after the control's name."
     },
@@ -10778,6 +10687,227 @@
             }
         }
     },
+    "stageLock": "Lock",
+    "@stageLock": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "a11yStageLock": "Lock the touchscreen. The pedals keep working.",
+    "@a11yStageLock": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageLockedHold": "Locked · hold to unlock",
+    "@stageLockedHold": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageLockedKeepHolding": "Keep holding",
+    "@stageLockedKeepHolding": {
+        "description": "Shown on the lock button while a finger holds it, before the one-second hold unlocks the stage."
+    },
+    "stageMenuSessionNote": "{name} · {saved}",
+    "@stageMenuSessionNote": {
+        "description": "The Sessions tile's line under its name: the open session and when it was saved.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "saved": {
+                "type": "String"
+            }
+        }
+    },
+    "stageSavedJustNow": "saved just now",
+    "@stageSavedJustNow": {
+        "description": "How long ago the open session was saved, under a minute."
+    },
+    "stageSavedMinutesAgo": "saved {count} min ago",
+    "@stageSavedMinutesAgo": {
+        "description": "How long ago the open session was saved, in minutes.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "stageSavedHoursAgo": "saved {count} h ago",
+    "@stageSavedHoursAgo": {
+        "description": "How long ago the open session was saved, in hours.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "stageSavedDaysAgo": "{count, plural, =1{saved yesterday} other{saved {count} days ago}}",
+    "@stageSavedDaysAgo": {
+        "description": "How long ago the open session was saved, in days.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "stageMenuInstrumentOn": "{instrument} on {device}",
+    "@stageMenuInstrumentOn": {
+        "description": "The Instruments tile's line: an instrument and the MIDI device that plays it, e.g. Warm pad on the USB keyboard.",
+        "placeholders": {
+            "instrument": {
+                "type": "String"
+            },
+            "device": {
+                "type": "String"
+            }
+        }
+    },
+    "stageMenuNoInstruments": "No instruments yet",
+    "@stageMenuNoInstruments": {
+        "description": "The Instruments tile's line when there is no instrument."
+    },
+    "stageLockedHint": "Locked · hold the lock button to unlock",
+    "@stageLockedHint": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "a11yStageUnlock": "Locked. Hold for one second to unlock.",
+    "@a11yStageUnlock": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenu": "Menu",
+    "@stageMenu": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuClose": "Close menu",
+    "@stageMenuClose": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuNote": "The loops keep playing. Tap outside or press the encoder to close.",
+    "@stageMenuNote": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuSessions": "Sessions",
+    "@stageMenuSessions": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuSound": "Sound",
+    "@stageMenuSound": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuSoundNote": "Inputs, effects and outputs",
+    "@stageMenuSoundNote": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuInstruments": "Instruments",
+    "@stageMenuInstruments": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuSetup": "Setup",
+    "@stageMenuSetup": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuSetupNote": "Loop, pedals, audio, displays",
+    "@stageMenuSetupNote": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuRecord": "Record performance",
+    "@stageMenuRecord": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuRecordStop": "Stop recording",
+    "@stageMenuRecordStop": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuRecordNote": "or hold Bank",
+    "@stageMenuRecordNote": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageStartsImmediately": "Starts at once",
+    "@stageStartsImmediately": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageStartsLoopStart": "Starts at loop end",
+    "@stageStartsLoopStart": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageStartsBar": "Starts on the bar",
+    "@stageStartsBar": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageStartsNote": "Starts on the next {note}",
+    "@stageStartsNote": {
+        "description": "The stage's top band, menu and touch lock (SEG-228).",
+        "placeholders": {
+            "note": {
+                "type": "String"
+            }
+        }
+    },
+    "stageFootModeChip": "{mode} mode",
+    "@stageFootModeChip": {
+        "description": "The stage's top band, menu and touch lock (SEG-228).",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "actionModeSpeed": "Speed",
+    "@actionModeSpeed": {
+        "description": "The Speed mode: every recorded track plays at a set factor of its recorded speed, pitch following."
+    },
+    "footSpeedAllRecorded": "All recorded tracks",
+    "@footSpeedAllRecorded": {
+        "description": "Heading of the Speed face: the factor applies to every recorded track."
+    },
+    "footSpeedPitch": "Pitch",
+    "@footSpeedPitch": {
+        "description": "Label before the pitch change the speed factor brings."
+    },
+    "footSpeedLoopDuration": "Loop duration",
+    "@footSpeedLoopDuration": {
+        "description": "Label before how long the loop lasts at the factor, against its recorded length."
+    },
+    "footSpeedNoRecordedAudio": "No recorded audio",
+    "@footSpeedNoRecordedAudio": {
+        "description": "The Speed face with no recorded track."
+    },
+    "footSpeedHalf": "Half speed",
+    "@footSpeedHalf": {
+        "description": "Pedal caption and action: play at half speed."
+    },
+    "footSpeedNormal": "Normal speed",
+    "@footSpeedNormal": {
+        "description": "Pedal caption and action: play at the recorded speed."
+    },
+    "footSpeedDouble": "Double speed",
+    "@footSpeedDouble": {
+        "description": "Pedal caption and action: play at twice the speed."
+    },
+    "footSpeedFourfold": "4 times speed",
+    "@footSpeedFourfold": {
+        "description": "Pedal caption and action: play at four times the speed."
+    },
+    "footSpeedEightfold": "8 times speed",
+    "@footSpeedEightfold": {
+        "description": "Pedal caption and action: play at eight times the speed."
+    },
+    "footSpeedFailure": "The speed did not change. It changes once no track records, is armed or counts in.",
+    "@footSpeedFailure": {
+        "description": "A refused Speed change."
+    },
+    "footSpeedRefusedEmpty": "No track has a recording: there is no speed to change.",
+    "@footSpeedRefusedEmpty": {
+        "description": "An assigned Speed change with no recorded track."
+    },
+    "stageLoopSpeed": "Loop speed",
+    "@stageLoopSpeed": {
+        "description": "The stage's marker while the loop plays at another speed."
+    },
+    "speedRecordRefused": "Recording is unavailable while the loop plays at another speed",
+    "@speedRecordRefused": {
+        "description": "A record or punch-in refused while Speed is not 1x."
+    },
+    "footSpeedBank": "Bank",
+    "@footSpeedBank": {
+        "description": "The Bank switch on the Speed face, inert there: Speed acts on the whole loop."
+    },
     "readoutTileOverdub": "Overdub",
     "@readoutTileOverdub": {
         "description": "A track tile's state word on the readout's Tracks view (SEG-237)."
@@ -10905,66 +11035,6 @@
     "readoutViewSongSub": "Sections, in Song mode",
     "@readoutViewSongSub": {
         "description": "What the Song view shows."
-    },
-    "actionModeSpeed": "Speed",
-    "@actionModeSpeed": {
-        "description": "The Speed mode: every recorded track plays at a set factor of its recorded speed, pitch following."
-    },
-    "footSpeedAllRecorded": "All recorded tracks",
-    "@footSpeedAllRecorded": {
-        "description": "Heading of the Speed face: the factor applies to every recorded track."
-    },
-    "footSpeedPitch": "Pitch",
-    "@footSpeedPitch": {
-        "description": "Label before the pitch change the speed factor brings."
-    },
-    "footSpeedLoopDuration": "Loop duration",
-    "@footSpeedLoopDuration": {
-        "description": "Label before how long the loop lasts at the factor, against its recorded length."
-    },
-    "footSpeedNoRecordedAudio": "No recorded audio",
-    "@footSpeedNoRecordedAudio": {
-        "description": "The Speed face with no recorded track."
-    },
-    "footSpeedHalf": "Half speed",
-    "@footSpeedHalf": {
-        "description": "Pedal caption and action: play at half speed."
-    },
-    "footSpeedNormal": "Normal speed",
-    "@footSpeedNormal": {
-        "description": "Pedal caption and action: play at the recorded speed."
-    },
-    "footSpeedDouble": "Double speed",
-    "@footSpeedDouble": {
-        "description": "Pedal caption and action: play at twice the speed."
-    },
-    "footSpeedFourfold": "4 times speed",
-    "@footSpeedFourfold": {
-        "description": "Pedal caption and action: play at four times the speed."
-    },
-    "footSpeedEightfold": "8 times speed",
-    "@footSpeedEightfold": {
-        "description": "Pedal caption and action: play at eight times the speed."
-    },
-    "footSpeedFailure": "The speed did not change. It changes once no track records, is armed or counts in.",
-    "@footSpeedFailure": {
-        "description": "A refused Speed change."
-    },
-    "footSpeedRefusedEmpty": "No track has a recording: there is no speed to change.",
-    "@footSpeedRefusedEmpty": {
-        "description": "An assigned Speed change with no recorded track."
-    },
-    "stageLoopSpeed": "Loop speed",
-    "@stageLoopSpeed": {
-        "description": "The stage's marker while the loop plays at another speed."
-    },
-    "speedRecordRefused": "Recording is unavailable while the loop plays at another speed",
-    "@speedRecordRefused": {
-        "description": "A record or punch-in refused while Speed is not 1x."
-    },
-    "footSpeedBank": "Bank",
-    "@footSpeedBank": {
-        "description": "The Bank switch on the Speed face, inert there: Speed acts on the whole loop."
     },
     "readoutViewPedals": "Pedals",
     "@readoutViewPedals": {

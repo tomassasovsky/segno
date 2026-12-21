@@ -9,6 +9,7 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:pedal_repository/testing.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/app/view/encoder_navigation.dart';
+import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/pedal/cubit/encoder_cubit.dart';
@@ -108,6 +109,43 @@ void main() {
       await pump(tester);
       await press(tester);
       expect(stagePresses, 1);
+      verifyNever(() => control.encoderTurned(any()));
+      await finish(tester);
+    });
+  });
+
+  group('a layer over the stage that holds focus', () {
+    testWidgets('takes the press and the turn before the stage', (
+      tester,
+    ) async {
+      await pump(tester);
+      var presses = 0;
+      final turns = <int>[];
+      final focus = FocusNode();
+      addTearDown(focus.dispose);
+      segnoNavigatorKey.currentState!.overlay!.insert(
+        OverlayEntry(
+          builder: (_) => Actions(
+            actions: <Type, Action<Intent>>{
+              StageEncoderPressIntent: CallbackAction<StageEncoderPressIntent>(
+                onInvoke: (_) => presses++,
+              ),
+              StageEncoderTurnIntent: CallbackAction<StageEncoderTurnIntent>(
+                onInvoke: (intent) => turns.add(intent.delta),
+              ),
+            },
+            child: Focus(focusNode: focus, child: const SizedBox()),
+          ),
+        ),
+      );
+      await tester.pump();
+      focus.requestFocus();
+      await tester.pump();
+      await press(tester);
+      await turn(tester, 2);
+      expect(presses, 1);
+      expect(turns, [2]);
+      expect(stagePresses, 0);
       verifyNever(() => control.encoderTurned(any()));
       await finish(tester);
     });
