@@ -3,19 +3,12 @@ import 'package:session_repository/session_repository.dart';
 
 void main() {
   group(SessionControls, () {
-    test('holds the bindings in force, empty until set', () {
-      final controls = SessionControls();
-      expect(controls.bindingsInForce, isEmpty);
-      controls.setBindingsInForce('remap');
-      expect(controls.bindingsInForce, 'remap');
-    });
-
     test('delivers inside the send, in the order sent', () {
       final controls = SessionControls();
       final heard = <String>[];
       controls
         ..follow(
-          loadedBindings: (encoded) => heard.add('bindings $encoded'),
+          loaded: () => heard.add('loaded'),
           release: () => heard.add('release'),
         )
         ..commands.listen(
@@ -27,20 +20,13 @@ void main() {
           }),
         )
         ..releaseHeld()
-        ..loadBindings('remap')
+        ..sessionLoaded()
         ..command(const NewSessionCommand())
         ..command(const SaveSessionCommand())
         ..command(const OpenSessionCommand('a'))
         ..command(const RefreshSessionsCommand());
 
-      expect(heard, [
-        'release',
-        'bindings remap',
-        'new',
-        'save',
-        'open a',
-        'refresh',
-      ]);
+      expect(heard, ['release', 'loaded', 'new', 'save', 'open a', 'refresh']);
     });
 
     test('a send with no follower does nothing, and is not kept for a '
@@ -49,13 +35,16 @@ void main() {
       expect(
         () => controls
           ..releaseHeld()
-          ..loadBindings('remap')
+          ..sessionLoaded()
           ..command(const SaveSessionCommand()),
         returnsNormally,
       );
       final heard = <Object?>[];
       controls
-        ..follow(loadedBindings: heard.add, release: () => heard.add(null))
+        ..follow(
+          loaded: () => heard.add('loaded'),
+          release: () => heard.add('release'),
+        )
         ..commands.listen(heard.add);
       await pumpEventQueue();
       expect(heard, isEmpty);
@@ -65,27 +54,27 @@ void main() {
       final controls = SessionControls();
       final heard = <String>[];
       final unfollow = controls.follow(
-        loadedBindings: heard.add,
+        loaded: () => heard.add('loaded'),
         release: () => heard.add('release'),
       );
-      controls.loadBindings('first');
+      controls.sessionLoaded();
       unfollow();
       controls
-        ..loadBindings('second')
+        ..sessionLoaded()
         ..releaseHeld();
-      expect(heard, ['first']);
+      expect(heard, ['loaded']);
     });
 
     test("a follower's throw reaches the sender", () {
       final controls = SessionControls()
         ..follow(
-          loadedBindings: (_) => throw StateError('bindings'),
+          loaded: () => throw StateError('loaded'),
           release: () => throw StateError('release'),
         );
       expect(
-        () => controls.loadBindings('remap'),
+        controls.sessionLoaded,
         throwsA(
-          isA<StateError>().having((e) => e.message, 'message', 'bindings'),
+          isA<StateError>().having((e) => e.message, 'message', 'loaded'),
         ),
       );
       expect(

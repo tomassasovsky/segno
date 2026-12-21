@@ -293,24 +293,18 @@ class _AssignSection extends StatelessWidget {
           );
     final legend = pedalSwitchLegend(l10n, button, bank);
 
-    // Edit the set IN FORCE, not the globals: a loaded session's remap
-    // overrides the globals wholesale (A12), so editing globals while one is
-    // active would write to a set that never dispatches.
+    // The console's set is the only one (SEG-197): this edits it.
     final editing = state.bindings;
     final binding = key == null
         ? null
         : editing.bindings.where((b) => b.key == key).firstOrNull;
     final current = binding?.decodeTarget();
 
-    // ...and write it back through the GLOBAL set, always, PROMOTING a session
-    // remap in the process. That is the full-screen plate's existing rule, and
-    // two surfaces editing one binding must not disagree about where the edit
-    // lands.
     // A binding whose effects would not fit the budget is refused, and the
     // notice says why (#1723).
     Future<void> write(PedalBindingSet next) async {
       try {
-        await cubit.setGlobalBindings(next, promote: true);
+        await cubit.setGlobalBindings(next);
       } on FxReachOverBudget {
         if (!context.mounted) return;
         context.read<NoticesCubit>().show(

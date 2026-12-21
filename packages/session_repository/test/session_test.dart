@@ -111,12 +111,6 @@ void main() {
     syncTempo: false,
     recDub: true,
     autoRecord: true,
-    // The pedal remap (schema v6) — opaque here exactly like the chain
-    // strings above; a binding-set shape stands in for the real
-    // `PedalBindingSet.encode()` output the control layer produces.
-    pedalBindings:
-        r'[{"button":"stop","target":"{\"stage\":\"track\",'
-        r'\"index\":5}","behavior":"momentary"}]',
   );
 
   group('SessionTrack Fade amount', () {
@@ -496,10 +490,10 @@ void main() {
       );
     });
 
-    test('serializes the manifest version (v22) and the grid in beats', () {
+    test('serializes the manifest version (v23) and the grid in beats', () {
       final json = session.toJson();
       expect(json['version'], Session.formatVersion);
-      expect(json['version'], 22);
+      expect(json['version'], 23);
       // Constructed with bars only, the beats are the bars' (#1168).
       expect(json['loopBeats'], session.loopBars * session.tsNum);
       expect(json['baseLengthFrames'], 96000);
@@ -1163,42 +1157,8 @@ void main() {
       });
     });
 
-    group('pedal remap blob (schema 9)', () {
-      test('round-trips byte-intact — the control layer compares these '
-          'strings for equality, so a single character of drift would look '
-          'like an edit', () {
-        final json = jsonDecode(jsonEncode(session.toJson()));
-        final loaded = Session.fromJson(json as Map<String, dynamic>);
-        expect(loaded.pedalBindings, session.pedalBindings);
-        expect(loaded, session);
-      });
-
-      test('is opaque to this package — a payload it cannot interpret still '
-          'survives a round-trip', () {
-        const opaque = Session(
-          sampleRate: 48000,
-          channels: 1,
-          baseLengthFrames: 0,
-          tracks: [],
-          pedalBindings: 'not-json-at-all',
-        );
-        final json = jsonDecode(jsonEncode(opaque.toJson()));
-        expect(
-          Session.fromJson(json as Map<String, dynamic>).pedalBindings,
-          'not-json-at-all',
-        );
-      });
-
-      test('a missing required remap field is corrupt schema 9', () {
-        final json = session.toJson()..remove('pedalBindings');
-        expect(() => Session.fromJson(json), throwsA(isA<TypeError>()));
-      });
-
-      test('participates in equality — two sessions differing only in their '
-          'remap are not the same session', () {
-        final json = session.toJson()..['pedalBindings'] = '[]';
-        expect(Session.fromJson(json), isNot(session));
-      });
+    test('writes no pedal map: the console owns the pedal map (SEG-197)', () {
+      expect(session.toJson(), isNot(contains('pedalBindings')));
     });
 
     test('rejects malformed and duplicate output destinations', () {
@@ -1888,7 +1848,6 @@ void main() {
         'tempoBpm': 96,
         'tempoSource': 'manual',
         'countInBars': 2,
-        'pedalBindings': 'remap',
         'instruments': const {
           'definitions': <Object>[],
           'tombstones': [

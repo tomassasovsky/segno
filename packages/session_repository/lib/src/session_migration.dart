@@ -14,8 +14,7 @@ const int oldestConvertibleSessionVersion = 1;
 
 /// An audible change a conversion made, which the player is told about.
 enum SessionConversionChange {
-  /// A schema-7-or-older Master insert now runs on the All tracks stage, and
-  /// pedals bound to it follow it there.
+  /// A schema-7-or-older Master insert now runs on the All tracks stage.
   masterEffectsMoved,
 
   /// A live input above unity was lowered to unity.
@@ -92,6 +91,7 @@ const Map<int, SessionMigrationStep> sessionMigrationSteps = {
   19: _addInstruments,
   20: _addDeviceSounds,
   21: _addButtonNotes,
+  22: _dropPedalMap,
 };
 
 /// A manifest written by an older schema, converted in memory: the exact
@@ -296,7 +296,8 @@ void _v4ToV5(Map<String, dynamic> m, SessionMigrationContext c) {
   _fill(m, c, 'masterChain', '');
 }
 
-/// 5 → 6: no session pedal remap; the global bindings apply.
+/// 5 → 6: no session pedal remap; the global bindings apply. From 23 on a
+/// session carries none at all.
 void _v5ToV6(Map<String, dynamic> m, SessionMigrationContext c) {
   _fill(m, c, 'pedalBindings', '');
 }
@@ -330,18 +331,12 @@ void _v7ToV8(Map<String, dynamic> m, SessionMigrationContext c) {
     c.note('trackOneShotOverrides', 'moved from the One Shot channels');
   }
   // Master's Master insert ran on the summed tracks before live monitoring
-  // joined the mix: the stage the current schema calls All tracks. Pedals
-  // bound to it follow it there.
+  // joined the mix: the stage the current schema calls All tracks.
   final master = m.remove('masterChain');
   if (master is String && master.isNotEmpty) {
     m['allTracksChain'] = master;
     c
       ..note('masterChain', 'moved to allTracksChain')
-      ..change(SessionConversionChange.masterEffectsMoved);
-  }
-  if (_retargetMasterBindings(m, 'allTracks')) {
-    c
-      ..note('pedalBindings', 'Master bindings moved to All tracks')
       ..change(SessionConversionChange.masterEffectsMoved);
   }
   _fillSessionSettings(m, c);
@@ -570,6 +565,15 @@ void _addButtonNotes(Map<String, dynamic> m, SessionMigrationContext c) {
   }
 }
 
+/// 22 → 23: a session no longer carries its own pedal map (SEG-197): the
+/// console's map is the only one. A saved map is dropped, not applied.
+void _dropPedalMap(Map<String, dynamic> m, SessionMigrationContext c) {
+  final map = m.remove('pedalBindings');
+  if (map is String && map.isNotEmpty) {
+    c.note('pedalBindings', "dropped; the console's pedal map applies");
+  }
+}
+
 // ---- shared pieces ----
 
 /// The settings schema 8 made session-owned. Those master kept as global
@@ -622,50 +626,6 @@ void _settleBusChains(Map<String, dynamic> m, SessionMigrationContext c) {
     outputs.insert(0, {'bus': 0, 'encoded': master});
     c.note('masterChain', 'moved to output bus 0');
   }
-  if (_retargetMasterBindings(m, 'output')) {
-    c.note('pedalBindings', 'Master bindings moved to output bus 0');
-  }
-}
-
-/// Points every pedal binding on the retired Master stage at [stage] (index
-/// 0), where the chain moved, keeping its slot. Returns whether any moved.
-/// An unparseable blob is left as it is: the binding decoder already drops
-/// what it cannot read.
-bool _retargetMasterBindings(Map<String, dynamic> m, String stage) {
-  final blob = m['pedalBindings'];
-  if (blob is! String || blob.isEmpty) return false;
-  final Object? bindings;
-  try {
-    bindings = jsonDecode(blob);
-  } on FormatException {
-    return false;
-  }
-  if (bindings is! List) return false;
-  var moved = false;
-  for (final binding in bindings) {
-    if (binding is! Map<String, dynamic>) continue;
-    final target = binding['target'];
-    if (target is! String) continue;
-    final Object? address;
-    try {
-      address = jsonDecode(target);
-    } on FormatException {
-      continue;
-    }
-    if (address is! Map<String, dynamic> || address['stage'] != 'master') {
-      continue;
-    }
-    binding['target'] = jsonEncode({
-      'stage': stage,
-      'index': 0,
-      for (final entry in address.entries)
-        if (!const {'stage', 'index', 'lane'}.contains(entry.key))
-          entry.key: entry.value,
-    });
-    moved = true;
-  }
-  if (moved) m['pedalBindings'] = jsonEncode(bindings);
-  return moved;
 }
 
 /// The engine's tempo for a loop of [frames] defining the grid

@@ -11,6 +11,7 @@ class FxState extends Equatable {
     this.output = 0,
     this.part = FxTrackPart.whole,
     this.fitsRoom = const {},
+    this.trying,
   });
 
   /// An [FxState] pointed at [destination], with the other strips at their
@@ -50,6 +51,10 @@ class FxState extends Equatable {
   /// ([FxCubit.weighAdditions]).
   final Map<String, bool> fitsRoom;
 
+  /// The library choice playing as a trial, or null when none is
+  /// ([FxCubit.tryChoice]).
+  final FxLibraryChoice? trying;
+
   /// The selected source within the current kind.
   int get index => switch (kind) {
     FxDestinationKind.liveInput => input,
@@ -83,9 +88,29 @@ class FxState extends Equatable {
           : output,
       part: part ?? this.part,
       fitsRoom: fitsRoom ?? this.fitsRoom,
+      trying: trying,
     );
   }
 
+  /// A copy whose trial is [choice], or that has none.
+  FxState withTrying(FxLibraryChoice? choice) => FxState(
+    kind: kind,
+    input: input,
+    track: track,
+    output: output,
+    part: part,
+    fitsRoom: fitsRoom,
+    trying: choice,
+  );
+
   @override
-  List<Object?> get props => [kind, input, track, output, part, fitsRoom];
+  List<Object?> get props => [
+    kind,
+    input,
+    track,
+    output,
+    part,
+    fitsRoom,
+    trying,
+  ];
 }
