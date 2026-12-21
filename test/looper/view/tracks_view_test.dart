@@ -35,13 +35,13 @@ import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/instruments/cubit/computer_keys_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
+import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/cubit/stage_lock_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/foot_mixer_view.dart';
-import 'package:segno/looper/view/fx/fx_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/looper/view/mixer_column.dart';
@@ -353,6 +353,8 @@ void main() {
           create: (_) =>
               FxCatalogueCubit(repository: TestFxCatalogue(), log: silentLog),
         ),
+        // The edit panel over the stage, which openFx opens.
+        BlocProvider(create: (_) => StageEditCubit()),
       ],
       child: BlocProvider<NoticesCubit>.value(
         value: notices,
@@ -755,7 +757,7 @@ void main() {
     });
 
     testWidgets('Sound opens the effects', (tester) async {
-      expect(await pushedBy(tester, 'stage_menu_sound'), segnoFxRouteName);
+      expect(await pushedBy(tester, 'stage_menu_sound'), segnoSoundRouteName);
     });
 
     testWidgets('Instruments opens the audio routing page', (tester) async {
@@ -1654,7 +1656,7 @@ void main() {
     expect(find.byKey(const Key('settingsTray_handle')), findsNothing);
   });
 
-  testWidgets('G reaches the Effects route', (tester) async {
+  testWidgets('G reaches Sound', (tester) async {
     seed(const LooperState(tracks: [Track()]));
     final pushed = <Route<dynamic>>[];
     await pump(tester, navigatorObservers: [_PushObserver(pushed.add)]);
@@ -1664,7 +1666,7 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(pushed, hasLength(1));
-    expect(pushed.single.settings.name, segnoFxRouteName);
+    expect(pushed.single.settings.name, segnoSoundRouteName);
     // The editor itself is covered by its own tests; take the route down
     // before it builds against this test's providers.
     segnoNavigatorKey.currentState!.removeRoute(pushed.single);
@@ -3423,7 +3425,7 @@ void main() {
       expect(dim('mixer_fx_edit_1'), findsNothing, reason: 'edit is always on');
     });
 
-    testWidgets('FX opens the Effects editor at that track', (tester) async {
+    testWidgets('FX opens the edit panel on that track', (tester) async {
       seed(
         const LooperState(
           tracks: [
@@ -3438,19 +3440,16 @@ void main() {
       pushed.clear();
 
       await tester.tap(find.byKey(const Key('mixer_fx_edit_1')));
-      expect(pushed, hasLength(1));
-      final route = pushed.single as PageRouteBuilder<void>;
-      expect(route.settings.name, segnoFxRouteName);
-      final page = route.pageBuilder(
-        tester.element(find.byType(TracksView)),
-        kAlwaysCompleteAnimation,
-        kAlwaysCompleteAnimation,
-      ) as FxPage;
-      expect(page.initial, const FxDestination.recordedTrack(1));
-      // The editor itself is covered by its own tests; take the route down
-      // before it builds against this test's providers.
-      segnoNavigatorKey.currentState!.removeRoute(route);
       await tester.pumpAndSettle();
+      expect(pushed, isEmpty);
+      expect(
+        tester
+            .element(find.byType(TracksView))
+            .read<StageEditCubit>()
+            .state
+            .destination,
+        const FxDestination.recordedTrack(1),
+      );
     });
 
     testWidgets('the pan bar previews under the finger and commits once, and '

@@ -56,6 +56,7 @@ import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/looper_notices_cubit.dart';
+import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/looper/model/record_options_view_state.dart';
@@ -643,6 +644,9 @@ class _AppState extends State<App> {
           BlocProvider<BackingCubit>.value(value: _runtime.backingView),
           BlocProvider<BackingMixCubit>.value(value: _runtime.backingMixView),
           BlocProvider<TracksCubit>.value(value: _runtime.tracks),
+          // The edit panel over the stage (SEG-233): opened from the stage,
+          // from Sound above it and from the keyboard, so it is held here.
+          BlocProvider(create: (_) => StageEditCubit()),
           // The player's saved sounds. Three FX surfaces touch the same list —
           // the two editors save into it, the library recalls from it, and My
           // presets renames and deletes in it — so it is owned once, here,

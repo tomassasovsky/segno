@@ -307,7 +307,7 @@ class TracksCommands {
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.keyG) {
-      unawaited(openFx());
+      unawaited(openSound());
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.space) {

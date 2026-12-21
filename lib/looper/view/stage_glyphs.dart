@@ -30,6 +30,19 @@ enum StageGlyph {
   /// Setup: two sliders, `M4 7h10M18 7h2M4 17h4M12 17h8` with knobs at
   /// (16, 7) and (10, 17).
   setup,
+
+  /// A tick, `M5 12l5 5 9-10` (SEG-233, `Sound`).
+  check,
+
+  /// A speaker with a cross, `M4 9v6h4l5 4V5L8 9z` and `M16 9l5 6M21 9l-5 6`
+  /// (SEG-233, `Sound`'s Mute).
+  speakerOff,
+
+  /// Back, `M15 5l-7 7 7 7` (SEG-233, `FxPedals`).
+  back,
+
+  /// More, `M9 6l6 6-6 6` (SEG-233, `FxPedals`).
+  chevron,
 }
 
 /// Draws a [StageGlyph] scaled to its box, with the board's stroke.
@@ -117,6 +130,44 @@ class StageGlyphPainter extends CustomPainter {
           line(x, 5, x, 13);
           line(x, 13, x, 19);
         }
+      case StageGlyph.check:
+        canvas.drawPath(
+          Path()
+            ..moveTo(5, 12)
+            ..lineTo(10, 17)
+            ..lineTo(19, 7),
+          paint,
+        );
+      case StageGlyph.speakerOff:
+        canvas.drawPath(
+          Path()
+            ..moveTo(4, 9)
+            ..lineTo(4, 15)
+            ..lineTo(8, 15)
+            ..lineTo(13, 19)
+            ..lineTo(13, 5)
+            ..lineTo(8, 9)
+            ..close(),
+          paint,
+        );
+        line(16, 9, 21, 15);
+        line(21, 9, 16, 15);
+      case StageGlyph.back:
+        canvas.drawPath(
+          Path()
+            ..moveTo(15, 5)
+            ..lineTo(8, 12)
+            ..lineTo(15, 19),
+          paint,
+        );
+      case StageGlyph.chevron:
+        canvas.drawPath(
+          Path()
+            ..moveTo(9, 6)
+            ..lineTo(15, 12)
+            ..lineTo(9, 18),
+          paint,
+        );
       case StageGlyph.setup:
         line(4, 7, 14, 7);
         line(18, 7, 20, 7);

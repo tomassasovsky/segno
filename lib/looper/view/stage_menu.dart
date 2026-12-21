@@ -285,7 +285,7 @@ class _MenuSheet extends StatelessWidget {
                     glyph: StageGlyph.sound,
                     title: l10n.stageMenuSound,
                     note: l10n.stageMenuSoundNote,
-                    onTap: () => onGo(() => unawaited(openFx())),
+                    onTap: () => onGo(() => unawaited(openSound())),
                   ),
                 ),
               ],
