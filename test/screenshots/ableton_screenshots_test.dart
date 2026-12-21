@@ -6,7 +6,6 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 
 import '../helpers/screenshot_fonts.dart';
 import '../instruments/helpers/ableton_presets.dart';
@@ -139,8 +138,11 @@ void main() {
     await unmount(tester);
   }
 
-  Future<void> tapKey(WidgetTester tester, String key) =>
-      act(tester, () => tester.tap(find.byKey(Key(key))));
+  Future<void> tapKey(WidgetTester tester, String key) async {
+    await tester.ensureVisible(find.byKey(Key(key)));
+    await tester.pumpAndSettle();
+    await act(tester, () => tester.tap(find.byKey(Key(key))));
+  }
 
   /// Lists [presets]; with [scanning] the drive's read never ends.
   Future<void> listPresets(
@@ -244,6 +246,7 @@ void main() {
   }, skip: !rendersScreenshots);
 
   for (final (card, tab) in const [
+    ('4', 'main'),
     ('4a', 'oscillators'),
     ('4b', 'mixer'),
     ('4c', 'filter'),
@@ -417,40 +420,38 @@ void main() {
       ['editor_tab_drawnWave', 'editor_wave_B'],
     ),
     (
-      'Operator',
-      'operator_drawnWave_keyboard',
-      ['editor_tab_drawnWave', 'editor_keyboard'],
-    ),
-    (
       'InstrumentMeld',
       'meld_modulation_source',
-      ['editor_tab_modulation', 'editor_row_lfo1A'],
+      ['editor_tab_modulation', 'editor_mod_source_lfo1A'],
     ),
     (
       'InstrumentMeld',
-      'meld_modulation_sources',
-      ['editor_tab_modulation', 'editor_mod_source'],
+      'meld_modulation_add',
+      ['editor_tab_modulation', 'editor_mod_source_random', 'editor_mod_add'],
     ),
     (
       'InstrumentVector',
       'wavetable_modulation_source',
-      ['editor_tab_modulation', 'editor_row_env2'],
+      ['editor_tab_modulation', 'editor_mod_source_env2'],
     ),
     (
       'InstrumentMeld',
       'meld_modulation_none',
-      ['editor_tab_modulation', 'editor_mod_page_engineB'],
+      [
+        'editor_tab_modulation',
+        'editor_mod_page_engineB',
+        'editor_mod_source_modEnvA',
+      ],
     ),
-    ('InstrumentImpulse', 'impulse_slot_8', ['editor_slot_7']),
+    (
+      'InstrumentImpulse',
+      'impulse_slot_8',
+      ['editor_tab_slots', 'editor_slot_7'],
+    ),
     (
       'MultiSampler',
       'sampler_modulation_source',
-      ['editor_tab_modulation', 'editor_row_lfo2'],
-    ),
-    (
-      'MultiSampler',
-      'sampler_modulation_sources',
-      ['editor_tab_modulation', 'editor_mod_source'],
+      ['editor_tab_modulation', 'editor_mod_source_lfo2'],
     ),
   ]) {
     testWidgets('9 $shot', (tester) async {
@@ -473,24 +474,42 @@ void main() {
     }, skip: !rendersScreenshots);
   }
 
-  testWidgets('5 Drift editor, keyboard shown, a control moving', (
-    tester,
-  ) async {
+  testWidgets('5 Drift editor, a filter control turned', (tester) async {
     await seedDrift(tester);
     await pumpInstruments(tester, rig);
     await tapKey(tester, 'instruments_edit_sound');
-    await tapKey(tester, 'editor_keyboard');
     await tapKey(tester, 'editor_tab_filter');
-    final slider = find.descendant(
-      of: find.byKey(const Key('editor_control_Filter_Frequency')),
-      matching: find.byType(LoopSlider),
+    final gesture = await tester.startGesture(
+      tester.getCenter(
+        find.byKey(const Key('editor_control_Filter_Frequency')),
+      ),
     );
-    final gesture = await tester.startGesture(tester.getCenter(slider));
+    await gesture.moveBy(const Offset(12, 0));
     await gesture.moveBy(const Offset(24, 0));
     await tester.pump();
     await expectLater(
       find.byType(MaterialApp),
-      matchesGoldenFile('goldens/ableton_editor_keyboard.png'),
+      matchesGoldenFile('goldens/ableton_editor_turned.png'),
+    );
+    await act(tester, gesture.up);
+    await unmount(tester);
+  }, skip: !rendersScreenshots);
+
+  testWidgets('5b Drift editor, an envelope point dragged', (tester) async {
+    await seedDrift(tester);
+    await pumpInstruments(tester, rig);
+    await tapKey(tester, 'instruments_edit_sound');
+    await tapKey(tester, 'editor_tab_envelopes');
+    final picture = tester.getRect(find.byKey(const Key('editor_picture')));
+    // The release point sits on the baseline, right of the sustain.
+    final gesture = await tester.startGesture(
+      Offset(picture.left + picture.width * 0.7, picture.bottom - 48),
+    );
+    await gesture.moveBy(const Offset(20, 0));
+    await tester.pump();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/ableton_editor_envelope.png'),
     );
     await act(tester, gesture.up);
     await unmount(tester);

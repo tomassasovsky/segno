@@ -53,6 +53,10 @@ abstract final class StagePalette {
   /// The lock's hint.
   static const Color toast = Color(0xFF17171C);
 
+  /// The blue that marks what sounds: the Listening tag and a played
+  /// range's cells.
+  static const Color accent = Color(0xFF38BDF8);
+
   /// The stage under the menu, dimmed to 40%.
   static const Color scrim = Color(0x99050506);
 
@@ -288,4 +292,82 @@ abstract final class StagePalette {
     Color(0xFFFB923C),
     Color(0xFF818CF8),
   ];
+
+  // The Setup-style pages of the redesign (SEG-238: Instruments, Choose a
+  // sound, Played by), drawn with the boards' shared page parts.
+
+  /// A page block's ground.
+  static const Color block = Color(0xFF08080A);
+
+  /// An outlined button's label.
+  static const Color buttonInk = Color(0xFFD4D4DA);
+
+  /// A slider's filled part.
+  static const Color sliderFill = Color(0xFF3A3A44);
+
+  /// Sounding: the dot beside what is playing.
+  static const Color live = Color(0xFF4CDA4A);
+
+  /// A focused block's glow: the sky at 25%.
+  static const Color focusGlow = Color(0x4038BDF8);
+
+  /// A white key.
+  static const Color keyWhite = Color(0xFFE8E8EC);
+
+  /// A key's C label.
+  static const Color keyLabel = Color(0xFF6B6B75);
+
+  /// A small tag's ground (`IN USE`, `MIDI`).
+  static const Color tag = Color(0xFF1C1C22);
+
+  /// An off switch's ground.
+  static const Color toggleOff = Color(0xFF26262C);
+
+  /// A note-range cell outside the range.
+  static const Color rangeOff = Color(0xFF2A2A32);
+
+  /// Choose a sound's picked-sound panel.
+  static const Color detail = Color(0xFF0B0B0E);
+
+  /// The picked-sound panel's edge.
+  static const Color detailEdge = Color(0xFF1E1E24);
+
+  /// A sheet over the editor (InstrModulate).
+  static const Color popup = Color(0xFF16161B);
+
+  /// That sheet's edge.
+  static const Color popupEdge = Color(0xFF33333C);
+
+  /// The page under that sheet, dimmed to 45%.
+  static const Color popupScrim = Color(0x73050506);
+
+  /// That sheet's shadow.
+  static const Color popupShadow = Color(0xBF000000);
+
+  /// How far modulation sweeps a control, on its bar: the sky at 28%.
+  static const Color modBand = Color(0x4738BDF8);
+
+  /// A full page keyboard's black keys.
+  static const Color pageKeyBlack = Color(0xFF141418);
+
+  /// The instrument editor's page under its header.
+  static const Color editor = Color(0xFF0E0E12);
+
+  /// The fill of the control the encoder turns.
+  static const Color focusFill = Color(0xFF08131A);
+
+  /// The encoder ring's track.
+  static const Color focusTrack = Color(0xFF1E3A4A);
+
+  /// A control's bar while another control is turned.
+  static const Color barIdle = Color(0xFF5A5A64);
+
+  /// A drawing's base line.
+  static const Color drawRule = Color(0xFF22222A);
+
+  /// The area under an envelope's line.
+  static const Color drawFill = Color(0x1A38BDF8);
+
+  /// A dashed add row's edge.
+  static const Color addEdge = Color(0xFF3A3A42);
 }

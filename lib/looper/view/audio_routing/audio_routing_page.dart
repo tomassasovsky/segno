@@ -78,11 +78,17 @@ class _AudioRoutingPageState extends State<AudioRoutingPage> {
     AudioRoutingTab.outputSetup => RoutingNames.outputs,
   };
 
-  void _back() {
-    if (_instruments) {
-      setState(() => _instruments = false);
+  /// Closes Instruments: back to the task it was opened over, or out of
+  /// the route when the route was opened on it.
+  void _closeInstruments() {
+    if (widget.instruments) {
+      Navigator.maybePop(context);
       return;
     }
+    setState(() => _instruments = false);
+  }
+
+  void _back() {
     if (_names != null) {
       setState(() => _names = null);
       return;
@@ -102,32 +108,27 @@ class _AudioRoutingPageState extends State<AudioRoutingPage> {
     // Instruments need their settings, which a build without instruments
     // (and a test that gives none) does not provide.
     final instruments = context.read<InstrumentSettings?>() != null;
+    // The redesigned Instruments page (board `Instruments`) is drawn on its
+    // own, under its own header, rather than in the settings frame.
+    if (_instruments) {
+      return Scaffold(
+        body: InstrumentsPage(
+          onClose: _closeInstruments,
+          onOutputs: () => _openTab(AudioRoutingTab.outputs),
+        ),
+      );
+    }
     return Scaffold(
       body: LoopSettingsFrame(
-        crumb: _instruments
-            ? l10n.settingsCrumb(l10n.routingTitle)
-            : l10n.loopSettingsCrumb,
-        title: _instruments
-            ? l10n.instrumentsTitle
-            : switch (names) {
-                null => l10n.routingTitle,
-                RoutingNames.inputs => l10n.routingInputNames,
-                RoutingNames.outputs => l10n.routingOutputNames,
-              },
-        // The Instruments page puts its strip in the title row.
-        titleRight: _instruments ? 1856 - 250 : 0,
+        crumb: l10n.loopSettingsCrumb,
+        title: switch (names) {
+          null => l10n.routingTitle,
+          RoutingNames.inputs => l10n.routingInputNames,
+          RoutingNames.outputs => l10n.routingOutputNames,
+        },
         onBack: _back,
         onStage: _stage,
-        children: _instruments
-            ? [
-                Positioned.fill(
-                  child: InstrumentsPage(
-                    onOutputs: () => _openTab(AudioRoutingTab.outputs),
-                    onRecordingInputs: () => _openTab(AudioRoutingTab.record),
-                  ),
-                ),
-              ]
-            : names != null
+        children: names != null
             ? [RoutingNamesList(side: names)]
             : [
                 Positioned(

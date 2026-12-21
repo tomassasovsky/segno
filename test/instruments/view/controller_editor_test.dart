@@ -36,10 +36,20 @@ void main() {
 
   String keysId() => rig.settings.confirmed.instruments.first.id;
 
-  Finder row(String played) => find.descendant(
-    of: find.byKey(Key('instruments_played_by_$played')),
-    matching: find.byKey(const Key('instruments_source_edit')),
-  );
+  /// Opens Played by, then the [played] source's editor there.
+  Future<void> openRow(WidgetTester tester, String played) async {
+    await tester.tap(find.byKey(const Key('instruments_played_by_midi')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(
+        Key(
+          played == 'midi'
+              ? 'instruments_midi_device'
+              : 'instruments_keys_mappings',
+        ),
+      ),
+    );
+  }
 
   Future<void> tap(WidgetTester tester, String key) async {
     await tester.tap(find.byKey(Key(key)));
@@ -85,10 +95,11 @@ void main() {
       await act(tester, () => seedPenInstruments(rig));
       rig.connectDevice('MIDI In', 'MIDI In');
       await pumpInstruments(tester, rig);
-      await tester.tap(row('midi'));
+      await openRow(tester, 'midi');
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('instruments_midi_input_sheet')), findsOne);
-      expect(find.text('MIDI input'), findsOneWidget);
+      // The sheet's title over Played by's MIDI input block.
+      expect(find.text('MIDI input'), findsNWidgets(2));
       expect(
         find.text(
           'Incoming pitch and velocity pass through the full selected range.',
@@ -129,7 +140,7 @@ void main() {
     testPage('Cancel saves nothing, nested edits included', (tester) async {
       await act(tester, () => seedPenInstruments(rig));
       await pumpInstruments(tester, rig);
-      await tester.tap(row('midi'));
+      await openRow(tester, 'midi');
       await tester.pumpAndSettle();
       await tap(tester, 'instruments_midi_remapping');
       expect(find.text('MIDI note mappings'), findsOneWidget);
@@ -170,7 +181,7 @@ void main() {
         'limits, and Done saves them', (tester) async {
       await act(tester, () => seedPenInstruments(rig));
       await pumpInstruments(tester, rig);
-      await tester.tap(row('midi'));
+      await openRow(tester, 'midi');
       await tester.pumpAndSettle();
       const channel = 'instruments_midi_channel_stepper';
       const low = 'instruments_midi_low_stepper';
@@ -202,7 +213,7 @@ void main() {
     testPage('the channel steps up to 16 and stops', (tester) async {
       await act(tester, () => seedPenInstruments(rig));
       await pumpInstruments(tester, rig);
-      await tester.tap(row('midi'));
+      await openRow(tester, 'midi');
       await tester.pumpAndSettle();
       const channel = 'instruments_midi_channel_stepper';
       await type(tester, 'instruments_midi_channel', '15');
@@ -216,7 +227,7 @@ void main() {
         'highest, and Cancel drops them', (tester) async {
       await act(tester, () => seedPenInstruments(rig));
       await pumpInstruments(tester, rig);
-      await tester.tap(row('midi'));
+      await openRow(tester, 'midi');
       await tester.pumpAndSettle();
       const low = 'instruments_midi_low_stepper';
       const high = 'instruments_midi_high_stepper';
@@ -247,7 +258,7 @@ void main() {
     testPage('a step replaces an open draft', (tester) async {
       await act(tester, () => seedPenInstruments(rig));
       await pumpInstruments(tester, rig);
-      await tester.tap(row('midi'));
+      await openRow(tester, 'midi');
       await tester.pumpAndSettle();
       // A tap on the field opens a draft; the encoder moves it to 3.
       await tap(tester, 'instruments_midi_low');
@@ -271,7 +282,7 @@ void main() {
     ) async {
       await act(tester, () => seedPenInstruments(rig));
       await pumpInstruments(tester, rig);
-      await tester.tap(row('midi'));
+      await openRow(tester, 'midi');
       await tester.pumpAndSettle();
       await tap(tester, 'instruments_midi_remapping');
       await tap(tester, 'instruments_mapping_add');
@@ -292,7 +303,7 @@ void main() {
     testPage('Back on a nested page goes back one page', (tester) async {
       await act(tester, () => seedPenInstruments(rig));
       await pumpInstruments(tester, rig);
-      await tester.tap(row('midi'));
+      await openRow(tester, 'midi');
       await tester.pumpAndSettle();
       await tap(tester, 'instruments_midi_remapping');
       await tap(tester, 'instruments_mapping_add');
@@ -301,7 +312,7 @@ void main() {
       expect(find.text('MIDI note mappings'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      expect(find.text('MIDI input'), findsOneWidget);
+      expect(find.text('MIDI input'), findsNWidgets(2));
     });
   });
 
@@ -310,7 +321,7 @@ void main() {
         'and Done saves', (tester) async {
       await act(tester, () => seedPenInstruments(rig));
       await pumpInstruments(tester, rig);
-      await tester.tap(row('keys'));
+      await openRow(tester, 'keys');
       await tester.pumpAndSettle();
       expect(find.text('Computer key mappings'), findsOneWidget);
       final rows = rig.stored.byId(keysId())!.keys.mappings;
@@ -353,7 +364,7 @@ void main() {
     ) async {
       await act(tester, () => seedPenInstruments(rig));
       await pumpInstruments(tester, rig, computerKeys: true);
-      await tester.tap(row('keys'));
+      await openRow(tester, 'keys');
       await tester.pumpAndSettle();
       await tap(tester, 'instruments_mapping_edit_0');
       await tester.sendKeyDownEvent(LogicalKeyboardKey.keyS);
@@ -377,9 +388,9 @@ void main() {
       await act(tester, () => seedPenInstruments(rig));
       await pumpInstruments(tester, rig, appliance: true);
       expect(find.byKey(const Key('instruments_played_by_keys')), findsNothing);
-      await tester.tap(row('midi'));
+      await openRow(tester, 'midi');
       await tester.pumpAndSettle();
-      expect(find.text('MIDI input'), findsOneWidget);
+      expect(find.text('MIDI input'), findsWidgets);
     });
   });
 
@@ -388,7 +399,7 @@ void main() {
   ) async {
     await act(tester, () => seedPenInstruments(rig));
     await pumpInstruments(tester, rig);
-    await tester.tap(row('midi'));
+    await openRow(tester, 'midi');
     await tester.pumpAndSettle();
     rig.store.gate = Completer<void>();
     await tap(tester, 'instruments_midi_channel');
@@ -425,7 +436,7 @@ void main() {
       tester.element(find.byType(AudioRoutingPage)).read<NoticesCubit>(),
     );
     addTearDown(said.close);
-    await tester.tap(row('keys'));
+    await openRow(tester, 'keys');
     await tester.pumpAndSettle();
     await act(
       tester,
@@ -460,7 +471,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const Key('instruments_activity')),
-        matching: find.text('Sustain'),
+        matching: find.text('Sustain held'),
       ),
       findsOneWidget,
     );
@@ -471,7 +482,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const Key('instruments_activity')),
-        matching: find.text('Sustain'),
+        matching: find.text('Sustain held'),
       ),
       findsNothing,
     );
