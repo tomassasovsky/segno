@@ -85,4 +85,60 @@ void main() {
       await finger.up();
     });
   });
+
+  group('SetupSlider', () {
+    late List<String> calls;
+
+    setUp(() => calls = []);
+
+    Widget slider({Key? key}) => MaterialApp(
+      home: Scaffold(
+        body: Center(
+          child: SizedBox(
+            width: 600,
+            child: SetupSlider(
+              key: key,
+              value: 0.5,
+              label: 'half',
+              onChanged: (v) => calls.add('changed'),
+              onChangeEnd: (v) => calls.add('end'),
+              onChangeCancel: () => calls.add('cancel'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    testWidgets('a drag that ends says end, not cancel', (tester) async {
+      await tester.pumpWidget(slider());
+      await tester.drag(find.byType(SetupSliderTrack), const Offset(100, 0));
+      await tester.pump();
+      expect(calls.last, 'end');
+      expect(calls, isNot(contains('cancel')));
+    });
+
+    testWidgets('a slider taken away mid-drag says cancel', (tester) async {
+      await tester.pumpWidget(slider());
+      final finger = await tester.startGesture(
+        tester.getCenter(find.byType(SetupSliderTrack)),
+      );
+      await finger.moveBy(const Offset(60, 0));
+      await tester.pump();
+      expect(calls, contains('changed'));
+      await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+      await tester.pump();
+      expect(calls.last, 'cancel');
+      expect(calls, isNot(contains('end')));
+      await finger.up();
+    });
+
+    testWidgets('a slider taken away with no drag says nothing', (
+      tester,
+    ) async {
+      await tester.pumpWidget(slider());
+      await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+      await tester.pump();
+      expect(calls, isEmpty);
+    });
+  });
 }

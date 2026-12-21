@@ -22,8 +22,11 @@ Future<T?> showKeyboardPanel<T>(
   // Material caps a bottom sheet at 640 wide; the panel sets its own width.
   constraints: const BoxConstraints(),
   isScrollControlled: true,
+  // The sheet is only as big as the panel, so a touch anywhere else lands
+  // on the scrim and puts the panel away.
   builder: (context) => Align(
-    alignment: Alignment.bottomCenter,
+    widthFactor: 1,
+    heightFactor: 1,
     // A window shorter than the panel (a desktop build) scrolls it.
     child: SingleChildScrollView(child: builder(context)),
   ),

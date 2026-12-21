@@ -411,6 +411,34 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
     });
 
+    testWidgets('after a drag cut short, the next drag still writes', (
+      tester,
+    ) async {
+      await pump(tester);
+      await open(tester, 0);
+      final slider = key('routing_trim_slider');
+      final first = await tester.startGesture(
+        tester.getTopLeft(slider) + const Offset(600, 20),
+      );
+      await first.moveTo(tester.getTopLeft(slider) + const Offset(100, 20));
+      await tester.pump();
+      await push(tester, _withSetup(InputSetup(trimDb: const {0: -6})));
+      await first.cancel();
+      await tester.pump(const Duration(milliseconds: 400));
+      verifyNever(() => bloc.add(any(that: isA<LooperInputTrimChanged>())));
+
+      final second = await tester.startGesture(
+        tester.getTopLeft(slider) + const Offset(600, 20),
+      );
+      await second.moveTo(tester.getTopLeft(slider) + const Offset(100, 20));
+      await tester.pump();
+      await second.up();
+      await tester.pump();
+      verify(() => bloc.add(any(that: isA<LooperInputTrimChanged>())))
+          .called(1);
+      await tester.pump(const Duration(milliseconds: 400));
+    });
+
     testWidgets('a clipping input says so, and the meter reads CLIP', (
       tester,
     ) async {

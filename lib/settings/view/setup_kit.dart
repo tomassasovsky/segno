@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/services.dart';
@@ -1391,13 +1392,17 @@ class SetupTag extends StatelessWidget {
 /// the edge, the value's words beside it, and the ends' names under it.
 ///
 /// Drag or tap sets it; the encoder's left and right step it by [step].
-class SetupSlider extends StatelessWidget {
+/// A drag that never ends, because the gesture was cancelled or the slider
+/// went away under the finger, tells [onChangeCancel] instead of
+/// [onChangeEnd], so a caller can drop the value it was previewing.
+class SetupSlider extends StatefulWidget {
   /// Creates a [SetupSlider].
   const new({
     required this.value,
     required this.label,
     required this.onChanged,
     this.onChangeEnd,
+    this.onChangeCancel,
     this.low,
     this.high,
     this.step = 0.05,
@@ -1418,6 +1423,10 @@ class SetupSlider extends StatelessWidget {
 
   /// Told when a drag ends.
   final ValueChanged<double>? onChangeEnd;
+
+  /// Told when a drag stops without ending: the gesture was cancelled, or
+  /// the slider was taken away while the finger was still on it.
+  final VoidCallback? onChangeCancel;
 
   /// The left end's name.
   final String? low;
@@ -1440,11 +1449,33 @@ class SetupSlider extends StatelessWidget {
   final VoidCallback? onDoubleTap;
 
   @override
+  State<SetupSlider> createState() => _SetupSliderState();
+}
+
+class _SetupSliderState extends State<SetupSlider> {
+  /// Whether a drag has started and not yet ended.
+  bool _dragging = false;
+
+  @override
+  void dispose() {
+    final cancel = widget.onChangeCancel;
+    // Told after the frame, since the tree is being taken down now and the
+    // caller may change state others are listening to.
+    if (_dragging && cancel != null) scheduleMicrotask(cancel);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final onChanged = this.onChanged;
+    final value = widget.value;
+    final label = widget.label;
+    final onChangeEnd = widget.onChangeEnd;
+    final onDoubleTap = widget.onDoubleTap;
+    final labelOf = widget.labelOf;
+    final onChanged = widget.onChanged;
     void set(double to) => onChanged?.call(to.clamp(0, 1));
-    final low = this.low;
-    final high = this.high;
+    final low = widget.low;
+    final high = widget.high;
     final stepped = onChanged == null ? null : labelOf;
     void step(double by) {
       set(value + by);
@@ -1454,16 +1485,16 @@ class SetupSlider extends StatelessWidget {
     return Semantics(
       container: true,
       slider: true,
-      label: semanticLabel,
+      label: widget.semanticLabel,
       value: label,
       increasedValue: stepped == null
           ? null
-          : stepped((value + this.step).clamp(0, 1)),
+          : stepped((value + widget.step).clamp(0, 1)),
       decreasedValue: stepped == null
           ? null
-          : stepped((value - this.step).clamp(0, 1)),
-      onIncrease: stepped == null ? null : () => step(this.step),
-      onDecrease: stepped == null ? null : () => step(-this.step),
+          : stepped((value - widget.step).clamp(0, 1)),
+      onIncrease: stepped == null ? null : () => step(widget.step),
+      onDecrease: stepped == null ? null : () => step(-widget.step),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1478,11 +1509,11 @@ class SetupSlider extends StatelessWidget {
                       return KeyEventResult.ignored;
                     }
                     if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-                      step(-this.step);
+                      step(-widget.step);
                       return KeyEventResult.handled;
                     }
                     if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-                      step(this.step);
+                      step(widget.step);
                       return KeyEventResult.handled;
                     }
                     return KeyEventResult.ignored;
@@ -1501,12 +1532,20 @@ class SetupSlider extends StatelessWidget {
                             at(details.localPosition).clamp(0, 1),
                           );
                         },
-                        onHorizontalDragStart: (details) =>
-                            set(at(details.localPosition)),
+                        onHorizontalDragStart: (details) {
+                          _dragging = true;
+                          set(at(details.localPosition));
+                        },
                         onHorizontalDragUpdate: (details) =>
                             set(at(details.localPosition)),
-                        onHorizontalDragEnd: (_) =>
-                            onChangeEnd?.call(value.clamp(0, 1)),
+                        onHorizontalDragEnd: (_) {
+                          _dragging = false;
+                          onChangeEnd?.call(widget.value.clamp(0, 1));
+                        },
+                        onHorizontalDragCancel: () {
+                          _dragging = false;
+                          widget.onChangeCancel?.call();
+                        },
                         child: SetupSliderTrack(value: value),
                       );
                     },

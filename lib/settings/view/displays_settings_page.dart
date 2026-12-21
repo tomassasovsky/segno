@@ -773,6 +773,8 @@ class _LightsBlock extends StatelessWidget {
                 ? cubit.setOffset(offsetAt(travel))
                 : cubit.setBrightness(brightnessAt(travel)),
           ),
+          // A drag that never ended leaves the lights as they were saved.
+          onChangeCancel: context.read<ConsoleLedsCubit>().cancelDraft,
           onDoubleTap: () => _editLights(
             context,
             (cubit) => offsetSlider

@@ -270,6 +270,13 @@ class _InputDetailState extends State<InputDetail> {
                               : LooperInputPanChanged(_input, pan: 0),
                         );
                       },
+                      // A drag that never ended drops its preview and lets
+                      // the next touch write again.
+                      onChangeCancel: () => setState(() {
+                        _dragPlacement = null;
+                        _placementBase = null;
+                        _placementCancelled = false;
+                      }),
                       onChangeEnd: (v) {
                         if (_placementCancelled) {
                           _placementCancelled = false;
@@ -316,6 +323,11 @@ class _InputDetailState extends State<InputDetail> {
                     _trimBase ??= setup.trimDbOf(_input);
                     _dragTrim = db;
                   }),
+                  onCancel: () => setState(() {
+                    _dragTrim = null;
+                    _trimBase = null;
+                    _trimCancelled = false;
+                  }),
                   onCommit: (db) {
                     if (_trimCancelled) {
                       _trimCancelled = false;
@@ -352,6 +364,7 @@ class _TrimBlock extends StatelessWidget {
     required this.clipping,
     required this.onChanged,
     required this.onCommit,
+    required this.onCancel,
   });
 
   final int input;
@@ -362,6 +375,9 @@ class _TrimBlock extends StatelessWidget {
   final bool clipping;
   final ValueChanged<double> onChanged;
   final ValueChanged<double> onCommit;
+
+  /// Told when a drag stops without ending.
+  final VoidCallback onCancel;
 
   static double _fraction(double db) =>
       (db - kMinInputTrimDb) / (kMaxInputTrimDb - kMinInputTrimDb);
@@ -389,6 +405,7 @@ class _TrimBlock extends StatelessWidget {
           step: kInputTrimStepDb / (kMaxInputTrimDb - kMinInputTrimDb),
           onChanged: (v) => onChanged(_dbOf(v)),
           onChangeEnd: (v) => onCommit(_dbOf(v)),
+          onChangeCancel: onCancel,
           onDoubleTap: () => onCommit(0),
         ),
         // The meter reads the input before the trim, so it is where the

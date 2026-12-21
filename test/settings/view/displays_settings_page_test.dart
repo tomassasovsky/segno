@@ -436,4 +436,30 @@ void main() {
     }
     expect(reached, containsAll(wanted));
   });
+
+  testWidgets('a console lights drag cut short leaves the lights as saved', (
+    tester,
+  ) async {
+    await openDisplays(tester);
+    final saved = harness.leds.state.settings;
+    final track = find.descendant(
+      of: find.byKey(const Key('console_leds_brightness')),
+      matching: find.byType(SetupSliderTrack),
+    );
+    await tester.ensureVisible(track);
+    await tester.pumpAndSettle();
+    final finger = await tester.startGesture(tester.getCenter(track));
+    await finger.moveBy(const Offset(-120, 0));
+    await tester.pump();
+    expect(harness.leds.state.draft, isNotNull);
+
+    // The page goes away under the finger.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(harness.leds.state.draft, isNull);
+    expect(harness.leds.state.shown, saved);
+    await finger.cancel();
+    // Lets the double-tap window close.
+    await tester.pump(const Duration(seconds: 1));
+  });
 }
