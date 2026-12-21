@@ -1,6 +1,8 @@
 @Tags(['screenshots'])
 library;
 
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -62,23 +64,55 @@ void main() {
     markHold: Duration.zero,
   );
 
-  testWidgets('Power options, with a staged update', (tester) async {
-    final power = cubit()..press(_snapshot());
-    addTearDown(power.close);
+  /// Pumps the console's ground and opens the power sheet over it, as the
+  /// host does: SysPower and SysSaveFailed draw the whole screen.
+  Future<void> openSheet(
+    WidgetTester tester,
+    PowerCubit power, {
+    String? stagedUpdate,
+  }) async {
     await pumpFace(
       tester,
       BlocProvider.value(
         value: power,
-        child: PowerDialog(
-          snapshot: _snapshot,
-          save: () async {},
-          stagedUpdate: '1.1.0',
+        child: const ColoredBox(
+          key: Key('power_ground'),
+          color: SystemPalette.ground,
+          child: SizedBox.expand(),
         ),
       ),
     );
+    unawaited(
+      showPowerDialog(
+        tester.element(find.byKey(const Key('power_ground'))),
+        snapshot: _snapshot,
+        save: () async {},
+        stagedUpdate: stagedUpdate,
+      ),
+    );
+  }
+
+  testWidgets('Power options', (tester) async {
+    final power = cubit()..press(_snapshot());
+    addTearDown(power.close);
+    await openSheet(tester, power);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     await expectLater(
-      find.byType(PowerDialog),
+      find.byType(MaterialApp),
       matchesGoldenFile('goldens/power_options.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  testWidgets('Power options, with a staged update', (tester) async {
+    final power = cubit()..press(_snapshot());
+    addTearDown(power.close);
+    await openSheet(tester, power, stagedUpdate: '1.1.0');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/power_options_staged_update.png'),
     );
   }, skip: !rendersScreenshots);
 
@@ -86,19 +120,84 @@ void main() {
     final power = cubit()
       ..shutDown(_snapshot(), save: () async => throw StateError('disk full'));
     addTearDown(power.close);
+    await openSheet(tester, power);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(power.state.phase, PowerPhase.saveFailed);
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/power_save_failed.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  // SEG-236: the power sheet opening (160 ms) and closing (120 ms), and the
+  // running step's ring on Saving, at 60 frames a second for the review
+  // videos.
+  testWidgets('the power sheet, frame by frame', (tester) async {
+    final power = cubit()..press(_snapshot());
+    addTearDown(power.close);
     await pumpFace(
       tester,
       BlocProvider.value(
         value: power,
-        child: PowerDialog(snapshot: _snapshot, save: () async {}),
+        child: const ColoredBox(
+          key: Key('power_ground'),
+          color: SystemPalette.ground,
+          child: SizedBox.expand(),
+        ),
       ),
     );
-    await tester.pump();
-    expect(power.state.phase, PowerPhase.saveFailed);
-    await expectLater(
-      find.byType(PowerDialog),
-      matchesGoldenFile('goldens/power_save_failed.png'),
+    var index = 0;
+    Future<void> run(int frames) async {
+      for (var i = 0; i < frames; i++) {
+        await tester.pump(const Duration(microseconds: 16667));
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile(
+            'goldens/anim/power_sheet/frame_${(index++).toString().padLeft(4, '0')}.png',
+          ),
+        );
+      }
+    }
+
+    await run(10);
+    final navigator = Navigator.of(
+      tester.element(find.byKey(const Key('power_ground'))),
     );
+    unawaited(
+      showPowerDialog(
+        tester.element(find.byKey(const Key('power_ground'))),
+        snapshot: _snapshot,
+        save: () async {},
+      ),
+    );
+    await run(50);
+    navigator.pop();
+    await run(30);
+  }, skip: !rendersScreenshots);
+
+  testWidgets('the saving ring, frame by frame', (tester) async {
+    await pumpFace(
+      tester,
+      const PowerGoodbye(
+        state: PowerState(
+          phase: PowerPhase.saving,
+          action: PowerAction.shutDown,
+          step: PowerStep.writeSession,
+          session: 'friday-set',
+          slow: true,
+        ),
+      ),
+    );
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(microseconds: 16667));
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile(
+          'goldens/anim/power_saving/frame_${i.toString().padLeft(4, '0')}.png',
+        ),
+      );
+    }
   }, skip: !rendersScreenshots);
 
   final savedAt = DateTime(2026, 11, 2, 21, 47);
