@@ -10957,5 +10957,78 @@
                 "type": "String"
             }
         }
+    },
+    "setupThisVersion": "This version",
+    "@setupThisVersion": {
+        "description": "Setup > Updates: the block with the running version."
+    },
+    "setupSegnoVersion": "Segno {version}",
+    "@setupSegnoVersion": {
+        "description": "Setup > Updates: the running version, large.",
+        "placeholders": {
+            "version": {
+                "type": "String"
+            }
+        }
+    },
+    "setupUpToDateSentence": "Up to date.",
+    "@setupUpToDateSentence": {
+        "description": "Setup > Updates: the sentence under the version when no newer one exists."
+    },
+    "setupCheckNow": "Check now",
+    "@setupCheckNow": {
+        "description": "Setup > Updates: looks for a newer version."
+    },
+    "setupInstallFromUsb": "Install from USB",
+    "@setupInstallFromUsb": {
+        "description": "Setup > Updates: opens the USB install panel."
+    },
+    "setupCheckForUpdates": "Check for updates",
+    "@setupCheckForUpdates": {
+        "description": "Setup > Updates: block title for the automatic check."
+    },
+    "setupCheckForUpdatesHelp": "Never downloads or installs by itself. It asks first.",
+    "@setupCheckForUpdatesHelp": {
+        "description": "Setup > Updates: help under Check for updates."
+    },
+    "setupAutomatically": "Automatically",
+    "@setupAutomatically": {
+        "description": "Setup > Updates: check for updates on its own."
+    },
+    "setupOnlyWhenIAsk": "Only when I ask",
+    "@setupOnlyWhenIAsk": {
+        "description": "Setup > Updates: check only when asked."
+    },
+    "setupUpdateChannel": "Update channel",
+    "@setupUpdateChannel": {
+        "description": "Setup > Updates: block title for the channel."
+    },
+    "setupUpdateChannelHelp": "Experimental gets new features first and may have bugs.",
+    "@setupUpdateChannelHelp": {
+        "description": "Setup > Updates: help under Update channel."
+    },
+    "setupStable": "Stable",
+    "@setupStable": {
+        "description": "Setup > Updates: the production channel."
+    },
+    "setupExperimental": "Experimental",
+    "@setupExperimental": {
+        "description": "Setup > Updates: the experimental channel."
+    },
+    "setupThisConsole": "This console",
+    "@setupThisConsole": {
+        "description": "Setup > Updates: block with About and the pedal board firmware."
+    },
+    "setupAboutSegno": "About Segno",
+    "@setupAboutSegno": {
+        "description": "Setup > Updates: row that opens About."
+    },
+    "setupAboutSegnoSub": "Versions, licences, serial number",
+    "@setupAboutSegnoSub": {
+        "description": "Setup > Updates: the line under About Segno."
+    },
+    "setupPedalBoardFirmware": "Pedal board firmware",
+    "@setupPedalBoardFirmware": {
+        "description": "Setup > Updates: row that opens the controller's firmware page."
     }
 }

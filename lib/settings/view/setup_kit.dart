@@ -28,7 +28,13 @@ enum SetupGlyph {
   arrow('M5 12h14M13 6l6 6-6 6'),
 
   /// A secured network's lock.
-  lock('M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6z');
+  lock('M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6z'),
+
+  /// Updates' download mark: a newer version is on offer or on its way.
+  download('M12 4v12M6 11l6 6 6-6M5 20h14'),
+
+  /// Updates' failure mark.
+  alert('M12 6v8M12 18v.01');
 
   new(this.d);
 
@@ -304,8 +310,12 @@ class SetupFocusable extends StatelessWidget {
     required this.child,
     required this.onActivate,
     this.autofocus = false,
+    this.focusNode,
     super.key,
   });
+
+  /// The node the encoder lands on, when the page moves focus itself.
+  final FocusNode? focusNode;
 
   /// The control.
   final Widget child;
@@ -320,6 +330,7 @@ class SetupFocusable extends StatelessWidget {
   Widget build(BuildContext context) {
     final activate = onActivate;
     return Focus(
+      focusNode: focusNode,
       canRequestFocus: activate != null,
       skipTraversal: activate == null,
       autofocus: autofocus,
@@ -538,9 +549,7 @@ class SetupOption extends StatelessWidget {
             curve: Curves.easeOut,
             constraints: BoxConstraints(minHeight: minHeight),
             decoration: BoxDecoration(
-              color: selected
-                  ? SetupPalette.optionChosen
-                  : SetupPalette.option,
+              color: selected ? SetupPalette.optionChosen : SetupPalette.option,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
                 color: selected ? SetupPalette.ink : SetupPalette.line,
@@ -638,6 +647,7 @@ class SetupChoice<T> extends StatelessWidget {
     this.size = 23,
     this.flex,
     this.enabled,
+    this.keyOf,
     super.key,
   });
 
@@ -671,31 +681,39 @@ class SetupChoice<T> extends StatelessWidget {
   /// Whether one option can be chosen; all are when null.
   final bool Function(T value)? enabled;
 
+  /// Each option's key; `setup_option_<value>` when null.
+  final Key Function(T value)? keyOf;
+
   @override
   Widget build(BuildContext context) {
     final onChanged = this.onChanged;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final (i, value) in values.indexed) ...[
-          if (i > 0) const SizedBox(width: 10),
-          Expanded(
-            flex: flex?.call(value) ?? 1,
-            child: SetupOption(
-              key: Key('setup_option_${value is Enum ? value.name : value}'),
-              label: label(value),
-              sub: sub?.call(value),
-              picture: picture?.call(value, selected: value == selected),
-              selected: value == selected,
-              minHeight: minHeight,
-              size: size,
-              onTap: onChanged == null || !(enabled?.call(value) ?? true)
-                  ? null
-                  : () => onChanged(value),
+    // Each option as tall as the tallest, in a block of any height.
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (i, value) in values.indexed) ...[
+            if (i > 0) const SizedBox(width: 10),
+            Expanded(
+              flex: flex?.call(value) ?? 1,
+              child: SetupOption(
+                key:
+                    keyOf?.call(value) ??
+                    Key('setup_option_${value is Enum ? value.name : value}'),
+                label: label(value),
+                sub: sub?.call(value),
+                picture: picture?.call(value, selected: value == selected),
+                selected: value == selected,
+                minHeight: minHeight,
+                size: size,
+                onTap: onChanged == null || !(enabled?.call(value) ?? true)
+                    ? null
+                    : () => onChanged(value),
+              ),
             ),
-          ),
+          ],
         ],
-      ],
+      ),
     );
   }
 }
@@ -707,8 +725,12 @@ class SetupButton extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.primary = false,
+    this.focusNode,
     super.key,
   });
+
+  /// The node the encoder lands on, when the page moves focus itself.
+  final FocusNode? focusNode;
 
   /// The button's words.
   final String label;
@@ -726,6 +748,7 @@ class SetupButton extends StatelessWidget {
     label: label,
     excludeSemantics: true,
     child: SetupFocusable(
+      focusNode: focusNode,
       onActivate: onTap,
       child: Opacity(
         opacity: onTap == null ? 0.4 : 1,
@@ -739,15 +762,18 @@ class SetupButton extends StatelessWidget {
                 ? null
                 : Border.all(color: SetupPalette.line, width: 2),
           ),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            maxLines: 1,
-            style: TextStyle(
-              fontSize: 23,
-              fontWeight: primary ? FontWeight.w800 : FontWeight.w700,
-              color: primary ? SetupPalette.ground : SetupPalette.buttonText,
-              height: 1.2,
+          // As wide as its words, wherever it sits.
+          child: Center(
+            widthFactor: 1,
+            child: Text(
+              label,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 23,
+                fontWeight: primary ? FontWeight.w800 : FontWeight.w700,
+                color: primary ? SetupPalette.ground : SetupPalette.buttonText,
+                height: 1.2,
+              ),
             ),
           ),
         ),

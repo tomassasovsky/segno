@@ -26,6 +26,12 @@ void main() {
     AudioSetupState audioState = const AudioSetupState(),
   }) => harness.pump(tester, home: home, audioState: audioState);
 
+  /// The page's way back: a Setup page's back arrow, or the older pages'
+  /// Back.
+  Finder back() => find.byKey(const Key('setup_leading')).evaluate().isNotEmpty
+      ? find.byKey(const Key('setup_leading'))
+      : find.byKey(const Key('loop_settings_back'));
+
   AppLocalizations l10n(WidgetTester tester) =>
       AppLocalizations.of(tester.element(find.byType(Scaffold).first));
 
@@ -59,7 +65,7 @@ void main() {
           expect(find.byKey(const Key('settings_destination_panel')), findsOne);
         }
 
-        await tester.tap(find.byKey(const Key('loop_settings_back')));
+        await tester.tap(back());
         await tester.pumpAndSettle();
         expect(find.byType(page), findsNothing);
 
@@ -131,7 +137,7 @@ void main() {
         tester.element(find.byKey(const Key('network_connection_card'))),
       );
 
-      await tester.tap(find.byKey(const Key('loop_settings_back')));
+      await tester.tap(back());
       await tester.pumpAndSettle();
       expect(cubit.isClosed, isTrue);
     });

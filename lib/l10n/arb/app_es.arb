@@ -3297,5 +3297,22 @@
     "setupStorageFreeOf": "{free} GB libres de {total} GB",
     "setupUpToDate": "Al día",
     "setupUpdateReady": "Actualización lista",
-    "setupVersion": "Versión {version}"
+    "setupVersion": "Versión {version}",
+    "setupThisVersion": "Esta versión",
+    "setupSegnoVersion": "Segno {version}",
+    "setupUpToDateSentence": "Al día.",
+    "setupCheckNow": "Buscar ahora",
+    "setupInstallFromUsb": "Instalar desde USB",
+    "setupCheckForUpdates": "Buscar actualizaciones",
+    "setupCheckForUpdatesHelp": "Nunca descarga ni instala sola. Primero pregunta.",
+    "setupAutomatically": "Automáticamente",
+    "setupOnlyWhenIAsk": "Solo cuando lo pido",
+    "setupUpdateChannel": "Canal de actualizaciones",
+    "setupUpdateChannelHelp": "Experimental recibe las novedades primero y puede tener errores.",
+    "setupStable": "Estable",
+    "setupExperimental": "Experimental",
+    "setupThisConsole": "Esta consola",
+    "setupAboutSegno": "Acerca de Segno",
+    "setupAboutSegnoSub": "Versiones, licencias, número de serie",
+    "setupPedalBoardFirmware": "Firmware de la pedalera"
 }
