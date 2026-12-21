@@ -118,9 +118,6 @@ abstract final class StagePalette {
   /// A list row's edge in the add sheet.
   static const Color listEdge = Color(0xFF22222A);
 
-  /// A toggle's track when off.
-  static const Color toggleOff = Color(0xFF2A2A32);
-
   /// The stage under a sheet, dimmed.
   static const Color sheetScrim = Color(0x9E050506);
 

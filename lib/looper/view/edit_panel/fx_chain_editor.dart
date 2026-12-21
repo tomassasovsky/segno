@@ -967,7 +967,7 @@ class _ChainSwitch extends StatelessWidget {
           key: const Key('fx_chain_switch'),
           semanticLabel: l10n.fxChainSwitch,
           selected: on,
-          borderRadius: 21,
+          borderRadius: 26,
           onTap: onTap,
           child: EditToggle(on: on),
         ),

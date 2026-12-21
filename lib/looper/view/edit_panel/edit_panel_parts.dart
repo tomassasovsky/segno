@@ -469,7 +469,9 @@ class EditOptionRow extends StatelessWidget {
   }
 }
 
-/// A switch: a 76 × 42 track, sky when on, with a 34 knob that slides.
+/// A switch, the app's one switch (Setup's): a 96 × 52 track, white when
+/// on with its dark 40 knob at the right, dark when off with a grey knob at
+/// the left. It moves over 160 ms.
 class EditToggle extends StatelessWidget {
   /// Creates an [EditToggle].
   const new({required this.on, super.key});
@@ -478,25 +480,34 @@ class EditToggle extends StatelessWidget {
   final bool on;
 
   @override
-  Widget build(BuildContext context) => AnimatedContainer(
-    duration: const Duration(milliseconds: 160),
-    curve: Curves.easeOut,
-    width: 76,
-    height: 42,
-    padding: const EdgeInsets.all(4),
-    alignment: on ? Alignment.centerRight : Alignment.centerLeft,
-    decoration: BoxDecoration(
-      color: on ? StagePalette.sky : StagePalette.toggleOff,
-      borderRadius: BorderRadius.circular(21),
-    ),
-    child: const SizedBox.square(
-      dimension: 34,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: StagePalette.ink,
-          shape: BoxShape.circle,
+  Widget build(BuildContext context) {
+    final surface = context.surface;
+    const duration = Duration(milliseconds: 160);
+    return AnimatedContainer(
+      duration: duration,
+      curve: Curves.easeOut,
+      width: 96,
+      height: 52,
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(
+        color: on ? surface.textPrimary : surface.control,
+        borderRadius: BorderRadius.circular(26),
+      ),
+      child: AnimatedAlign(
+        duration: duration,
+        curve: Curves.easeOut,
+        alignment: on ? Alignment.centerRight : Alignment.centerLeft,
+        child: AnimatedContainer(
+          duration: duration,
+          curve: Curves.easeOut,
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: on ? surface.background : surface.textTertiary,
+            shape: BoxShape.circle,
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
