@@ -125,6 +125,19 @@ void main() {
     expect((await settings.loadAppearance()).trackView, TrackView.rings);
   });
 
+  testWidgets('Custom pedal colours are made in Pedals, not chosen here', (
+    tester,
+  ) async {
+    await pump(tester);
+    await tester.tap(find.byKey(const Key('appearance_pedal_colours_custom')));
+    await tester.pumpAndSettle();
+    expect(appearance.state.pedalColours, PedalColours.onePerPedal);
+    expect(
+      (await settings.loadAppearance()).pedalColours,
+      PedalColours.onePerPedal,
+    );
+  });
+
   testWidgets('Contrast drives the high-contrast theme', (tester) async {
     await pump(tester);
     await tester.tap(find.byKey(const Key('appearance_contrast_high')));

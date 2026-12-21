@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
+import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/common/press_dim.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/high_contrast_cubit.dart';
@@ -284,10 +285,15 @@ class AppearancePage extends StatelessWidget {
                                       l10n.appearancePedalColoursCustom,
                                   },
                                   chosen: appearance.pedalColours == colours,
-                                  onTap: () => choose(
-                                    (current) =>
-                                        current.copyWith(pedalColours: colours),
-                                  ),
+                                  // Custom is made in Pedals ›: picking a
+                                  // colour there makes the set Custom.
+                                  onTap: colours == PedalColours.custom
+                                      ? () => unawaited(openPedalSetup())
+                                      : () => choose(
+                                          (current) => current.copyWith(
+                                            pedalColours: colours,
+                                          ),
+                                        ),
                                   roomy: colours != PedalColours.custom,
                                   preview: switch (colours) {
                                     PedalColours.onePerPedal =>
