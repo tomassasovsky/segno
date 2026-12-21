@@ -176,7 +176,7 @@ class _Key extends StatelessWidget {
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: lit
-                ? StagePalette.hold
+                ? StagePalette.accent
                 : black
                 ? look.black
                 : StagePalette.keyWhite,
@@ -278,7 +278,7 @@ class _Pad extends StatelessWidget {
         alignment: Alignment.bottomLeft,
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: lit ? StagePalette.hold : StagePalette.keyWhite,
+          color: lit ? StagePalette.accent : StagePalette.keyWhite,
           borderRadius: BorderRadius.circular(6),
         ),
         child: BoardText(

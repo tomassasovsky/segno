@@ -18,9 +18,6 @@ class _Link implements MainScreenLink {
   final ready = StreamController<void>.broadcast(sync: true);
   final activity = StreamController<void>.broadcast(sync: true);
   final taps = StreamController<({double x, double y})>.broadcast(sync: true);
-  final commands = StreamController<Map<Object?, Object?>>.broadcast(
-    sync: true,
-  );
 
   @override
   Stream<void> get windowReady => ready.stream;
@@ -30,9 +27,6 @@ class _Link implements MainScreenLink {
 
   @override
   Stream<({double x, double y})> get calibrationTaps => taps.stream;
-
-  @override
-  Stream<Map<Object?, Object?>> get readoutCommands => commands.stream;
 
   @override
   Future<bool> open() async {
@@ -53,9 +47,6 @@ class _Link implements MainScreenLink {
   @override
   Future<void> pushReadout(Map<String, Object?> readout) async =>
       calls.add('readout ${readout['tsNum']}');
-
-  @override
-  void showRefusal(String refusal) => calls.add(refusal);
 
   @override
   Future<bool> showCalibrationTarget(
@@ -105,12 +96,6 @@ void main() {
           listened: (l) => l.taps.hasListener,
           fire: (l) => l.taps.add((x: .25, y: .75)),
         ),
-        (
-          name: 'commands',
-          stream: (r) => r.commands,
-          listened: (l) => l.commands.hasListener,
-          fire: (l) => l.commands.add(const LengthSet(8).toMap()),
-        ),
       ];
 
   for (final s in streams) {
@@ -158,26 +143,11 @@ void main() {
     });
   }
 
-  test('carries the tap and the command the link reports', () async {
+  test('carries the tap the link reports', () async {
     final taps = <({double x, double y})>[];
-    final commands = <ReadoutCommand>[];
-    final tapSubscription = repository.calibrationTaps.listen(taps.add);
-    final commandSubscription = repository.commands.listen(commands.add);
+    final subscription = repository.calibrationTaps.listen(taps.add);
     link.taps.add((x: .25, y: .75));
-    link.commands.add(const LengthSet(8).toMap());
     expect(taps, [(x: .25, y: .75)]);
-    expect(commands, [const LengthSet(8)]);
-    await tapSubscription.cancel();
-    await commandSubscription.cancel();
-  });
-
-  test('drops a command map it cannot read', () async {
-    final commands = <ReadoutCommand>[];
-    final subscription = repository.commands.listen(commands.add);
-    link.commands
-      ..add({'kind': 'length.set', 'bars': 'eight'})
-      ..add({'kind': 'nothing.we.know'});
-    expect(commands, isEmpty);
     await subscription.cancel();
   });
 
@@ -185,7 +155,6 @@ void main() {
     expect(await repository.open(), isTrue);
     await repository.pushWaveform(Float32List(2), .5, 'Track 1');
     await repository.pushReadout(const PerformanceReadout(tsNum: 7));
-    repository.showRefusal(ReadoutRefusal.tempoClearLocked);
     expect(
       await repository.showCalibrationTarget((x: .5, y: .5), label: '1 of 5'),
       isTrue,
@@ -197,7 +166,6 @@ void main() {
       'open',
       'waveform 2 0.5 Track 1',
       'readout 7',
-      'tempoClearLocked',
       'target (x: 0.5, y: 0.5) 1 of 5',
       'target null ',
       'ping',

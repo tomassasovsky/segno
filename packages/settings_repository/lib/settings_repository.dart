@@ -7,6 +7,7 @@ export 'package:local_storage_client/local_storage_client.dart'
 export 'src/console_led_settings.dart';
 export 'src/display_role.dart';
 export 'src/fade_durations.dart';
+export 'src/readout_view_setup.dart';
 export 'src/settings_repository.dart'
     show
         MidiSettingsSaveException,

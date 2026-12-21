@@ -22,6 +22,7 @@ import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
+import 'package:segno/looper/view/stage_lock_layer.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/theme/theme.dart';
@@ -323,6 +324,38 @@ void main() {
         expect(clippedTexts(tester, within: within), isEmpty);
         expect(await unbundledTexts(tester, within: within), isEmpty);
       }
+    });
+
+    // `Top band: icon Lock`: the held pill's words fit its 300 inside the
+    // board's 20 of padding on each side.
+    testWidgets('the held lock button shows its words in full ($language)', (
+      tester,
+    ) async {
+      seedLongCounts();
+      await pump(tester, locale);
+      await tester.tap(find.byKey(const Key('stage_lock')));
+      await tester.pumpAndSettle();
+      final button = find.byKey(const Key('stage_unlock'));
+      final hold = await tester.startGesture(tester.getCenter(button));
+      await tester.pump();
+      await tester.pump(StageLockButton.morph);
+      final label = find.byKey(const Key('stage_unlock_label'));
+      expect(label, findsOneWidget);
+      // English fits the board's 300; Spanish's longer words widen it.
+      expect(
+        tester.getRect(button).width,
+        language == 'en'
+            ? StageLockButton.heldWidth
+            : greaterThanOrEqualTo(StageLockButton.heldWidth),
+      );
+      expect(
+        tester.getRect(label).right,
+        lessThanOrEqualTo(tester.getRect(button).right - 20),
+      );
+      expect(clippedTexts(tester, within: button), isEmpty);
+      expect(await unbundledTexts(tester, within: button), isEmpty);
+      await hold.up();
+      await tester.pumpAndSettle();
     });
 
     testWidgets('the tempo panel shows every text in full ($language)', (

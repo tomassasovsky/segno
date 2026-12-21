@@ -76,14 +76,18 @@ void main() {
       expect(app.frame.value, frame);
       expect(app.readout.value.tsNum, 7);
 
-      final refused = <ReadoutRefusal>[];
-      final subscription = app.refusals.listen(refused.add);
-      addTearDown(subscription.cancel);
       states.add(
-        shown.copyWith(refusals: 1, refusal: ReadoutRefusal.tempoClearLocked),
+        shown.copyWith(
+          frame: frame,
+          readout: const PerformanceReadout(tsNum: 7),
+          view: ReadoutView.time,
+        ),
       );
       await tester.pump();
-      expect(refused, [ReadoutRefusal.tempoClearLocked]);
+      final turned = tester.widget<WaveformWindowApp>(
+        find.byType(WaveformWindowApp),
+      );
+      expect(turned.view, ReadoutView.time);
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
