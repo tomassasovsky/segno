@@ -7195,8 +7195,9 @@ static void test_analysis_first_take(void) {
   le_engine_process(e, out, zero, (uint32_t)(sr / 100));
   le_engine_get_snapshot(e, &s);
   CHECK(s.master_length_frames == len);
-  CHECK(s.tempo_settling == 1);
-  CHECK(s.loop_bars == 4); /* the length's reading, until the answer */
+  /* The length's reading, until the answer. A worker that kept up with the
+   * take may have answered already. */
+  if (s.tempo_settling) CHECK(s.loop_bars == 4);
   CHECK(ana_wait_settled(e, 2000));
   le_engine_get_snapshot(e, &s);
   CHECK(s.loop_bars == 2);
@@ -7589,8 +7590,6 @@ static void test_analysis_after_clear(void) {
   ana_feed(e, x, len);
   le_engine_record(e, 0);
   le_engine_process(e, out, zero, (uint32_t)(sr / 100));
-  le_engine_get_snapshot(e, &s);
-  CHECK(s.tempo_settling == 1); /* analysed */
   CHECK(ana_wait_settled(e, 2000));
   le_engine_get_snapshot(e, &s);
   CHECK(s.loop_bars == 4);
