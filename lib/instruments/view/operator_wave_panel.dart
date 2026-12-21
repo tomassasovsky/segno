@@ -265,7 +265,7 @@ class _OperatorWavePanelState extends State<OperatorWavePanel> {
               color: StagePalette.detail,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
-                color: focused ? StagePalette.hold : StagePalette.detailEdge,
+                color: focused ? StagePalette.accent : StagePalette.detailEdge,
                 width: 2,
               ),
             ),
@@ -275,7 +275,7 @@ class _OperatorWavePanelState extends State<OperatorWavePanel> {
               children: [
                 EditorCaption(
                   l10n.deviceEditorHarmonicsCaption,
-                  color: focused ? StagePalette.hold : StagePalette.keyLabel,
+                  color: focused ? StagePalette.accent : StagePalette.keyLabel,
                 ),
                 Expanded(
                   child: Stack(
@@ -702,7 +702,7 @@ class _BarsPainter extends CustomPainter {
           topRight: const Radius.circular(3),
         ),
         Paint()
-          ..color = on && focused ? StagePalette.hold : StagePalette.barIdle,
+          ..color = on && focused ? StagePalette.accent : StagePalette.barIdle,
       );
       if (on && focused) {
         final knob = Offset(bar.center.dx, bar.top);
@@ -733,7 +733,7 @@ class _BarsPainter extends CustomPainter {
               fontFamily: SurfaceTheme.displayFont,
               fontSize: 18,
               fontWeight: FontWeight.w700,
-              color: on && focused ? StagePalette.hold : StagePalette.muted,
+              color: on && focused ? StagePalette.accent : StagePalette.muted,
             ),
           ),
           textDirection: TextDirection.ltr,

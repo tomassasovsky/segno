@@ -451,7 +451,7 @@ class BoardBlock extends StatelessWidget {
       color: StagePalette.block,
       borderRadius: BorderRadius.circular(18),
       border: Border.all(
-        color: focus ? StagePalette.hold : StagePalette.bandRule,
+        color: focus ? StagePalette.accent : StagePalette.bandRule,
         width: focus ? 3 : 2,
       ),
       boxShadow: focus

@@ -329,7 +329,7 @@ class _CardSwitch extends StatelessWidget {
             height: 36,
             padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
-              color: value ? StagePalette.hold : StagePalette.toggleOff,
+              color: value ? StagePalette.accent : StagePalette.toggleOff,
               borderRadius: BorderRadius.circular(18),
             ),
             child: AnimatedAlign(

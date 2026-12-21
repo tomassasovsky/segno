@@ -1,4 +1,3 @@
-import 'package:audio_values/audio_values.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:test/test.dart';
 
@@ -11,12 +10,25 @@ void main() {
       primary: true,
       bars: 4,
     ),
-    tempoBpm: 128,
-    hasTempo: true,
     tsNum: 3,
-    tsDen: 8,
     mode: 'fx',
     activeBank: 1,
+    tracks: [
+      ReadoutTrack(channel: 0, name: 'Gtr', state: 'playing', progress: 0.25),
+    ],
+    beat: 2,
+    loopBar: 3,
+    loopBars: 4,
+    song: true,
+    songNow: 0,
+    songNext: 1,
+    songBarsLeft: 2,
+    songBeatsLeft: 6,
+    views: ReadoutViews(
+      shown: [ReadoutView.selectedTrack, ReadoutView.time],
+      startsOn: ReadoutView.time,
+    ),
+    tuner: ReadoutTuner(note: 'A', octave: 4, cents: -3),
   );
 
   group('PerformanceReadout wire format', () {
@@ -38,21 +50,15 @@ void main() {
     });
 
     test('defaults every fact on a partial payload', () {
-      // An older sender never wrote these keys: the decode must fall back to
-      // quiet defaults, and hasTempo must fall back to the old "tempo > 0"
-      // reading rather than hiding the tempo.
-      final decoded = PerformanceReadout.fromMap(const {
-        'tempoBpm': 120.0,
-        'mode': 'mute',
-      });
-      expect(decoded.hasTempo, isTrue);
+      final decoded = PerformanceReadout.fromMap(const {'mode': 'mute'});
       expect(decoded.selected, isNull);
       expect(decoded.activeBank, 0);
       expect(decoded.goodbye, ReadoutGoodbye.none);
-      expect(
-        PerformanceReadout.fromMap(const {'tempoBpm': 0.0}).hasTempo,
-        isFalse,
-      );
+      expect(decoded.tracks, isEmpty);
+      expect(decoded.songNow, -1);
+      expect(decoded.songNext, -1);
+      expect(decoded.views, const ReadoutViews());
+      expect(decoded.tuner, isNull);
     });
 
     test('a garbled selected track decodes to none, never throws', () {
@@ -124,72 +130,19 @@ void main() {
       );
     });
 
-    test('the Loop panel facts cross the channel (#1654)', () {
-      const panel = PerformanceReadout(
-        tempoFollow: ReadoutTempoFollow.retimes,
-        clockOwnsTempo: true,
-        loop: ReadoutLoopSettings(
-          lengthBars: 4,
-          trackLengthBars: 8,
-          timing: RecordTiming.bar,
-          trackTiming: RecordTiming.eighth,
-          captureLocked: true,
-          ready: true,
-        ),
-        dimmed: true,
-      );
-      expect(PerformanceReadout.fromMap(panel.toMap()), panel);
-      final none = PerformanceReadout.fromMap(const {});
-      expect(none.tempoFollow, ReadoutTempoFollow.free);
-      expect(none.clockOwnsTempo, isFalse);
-      expect(none.loop, const ReadoutLoopSettings());
-      expect(none.loop.editable, isFalse);
-      expect(none.dimmed, isFalse);
+    test('a garbled dim reads as none', () {
+      expect(PerformanceReadout.fromMap(const {'dimmed': 1}).dimmed, isFalse);
     });
 
-    test('an unknown tempo follow reads as locked, never as free', () {
-      expect(
-        PerformanceReadout.fromMap(const {'tempoFollow': 'later'}).tempoFollow,
-        ReadoutTempoFollow.busy,
-      );
-    });
-
-    test('a garbled clock or dim reads as none', () {
+    test('garbled tracks are left out, never thrown', () {
       final decoded = PerformanceReadout.fromMap(const {
-        'clockOwnsTempo': 'yes',
-        'dimmed': 1,
+        'tracks': [
+          'Gtr',
+          {'channel': 1, 'name': 'Bass', 'state': 'playing'},
+        ],
       });
-      expect(decoded.clockOwnsTempo, isFalse);
-      expect(decoded.dimmed, isFalse);
-    });
-
-    test('garbled loop facts read as the defaults, not ready', () {
-      final loop = PerformanceReadout.fromMap(const {
-        'loop': {
-          'lengthBars': '4',
-          'trackLengthBars': 2.0,
-          'timing': 'beat',
-          'captureLocked': 1,
-          'ready': true,
-        },
-      }).loop;
-      expect(loop.lengthBars, 0);
-      expect(loop.trackLengthBars, isNull);
-      expect(loop.timing, RecordTiming.immediately);
-      expect(loop.captureLocked, isFalse);
-      expect(loop.ready, isFalse);
-      expect(
-        PerformanceReadout.fromMap(const {'loop': 'Auto'}).loop,
-        const ReadoutLoopSettings(),
-      );
-    });
-
-    test('loop settings are editable when ready and no take holds them', () {
-      expect(const ReadoutLoopSettings(ready: true).editable, isTrue);
-      expect(
-        const ReadoutLoopSettings(ready: true, captureLocked: true).editable,
-        isFalse,
-      );
+      expect(decoded.tracks.map((track) => track.name), ['Bass']);
+      expect(PerformanceReadout.fromMap(const {'tracks': 3}).tracks, isEmpty);
     });
   });
 }

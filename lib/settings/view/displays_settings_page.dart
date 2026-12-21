@@ -23,6 +23,7 @@ import 'package:segno/looper/view/shortcuts_help_sheet.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/settings/touch_calibration/cubit/touch_calibration_support_cubit.dart';
 import 'package:segno/settings/touch_calibration/view/touch_calibration_page.dart';
+import 'package:segno/settings/view/readout_views_page.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/visualizer/cubit/waveform_window_cubit.dart';
 import 'package:settings_repository/settings_repository.dart';
@@ -95,16 +96,32 @@ class _DisplaysSettingsPageState extends State<DisplaysSettingsPage> {
                 title: l10n.settingsDisplaysTitle,
                 onBack: _back,
                 onStage: _stage,
-                // The console's pills and ring (#1564): light output like
-                // the panels, on a page of their own.
-                actions: LoopOutlinedButton(
-                  key: const Key('displays_console_leds'),
-                  width: 280,
-                  label: l10n.consoleLedsTitle,
-                  onTap: () {
-                    _edits.cancel();
-                    Navigator.push(context, ConsoleLedsPage.route());
-                  },
+                // The readout's views (SEG-237), here until the Setup pages
+                // are rebuilt; and the console's pills and ring (#1564),
+                // light output like the panels, each on a page of its own.
+                actions: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 16,
+                  children: [
+                    LoopOutlinedButton(
+                      key: const Key('displays_readout_views'),
+                      width: 280,
+                      label: l10n.readoutViewsTitle,
+                      onTap: () {
+                        _edits.cancel();
+                        Navigator.push(context, ReadoutViewsPage.route());
+                      },
+                    ),
+                    LoopOutlinedButton(
+                      key: const Key('displays_console_leds'),
+                      width: 280,
+                      label: l10n.consoleLedsTitle,
+                      onTap: () {
+                        _edits.cancel();
+                        Navigator.push(context, ConsoleLedsPage.route());
+                      },
+                    ),
+                  ],
                 ),
                 children: const [
                   Positioned(

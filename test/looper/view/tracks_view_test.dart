@@ -46,6 +46,7 @@ import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/looper/view/mixer_column.dart';
 import 'package:segno/looper/view/stage_db_scale.dart';
+import 'package:segno/looper/view/stage_lock_layer.dart';
 import 'package:segno/looper/view/stage_top_bar.dart';
 import 'package:segno/looper/view/track_column.dart';
 import 'package:segno/looper/view/track_meters.dart';
@@ -818,12 +819,11 @@ void main() {
 
       await tester.tap(key('stage_lock'));
       await tester.pump();
-      // Menu and Lock turn into the unlock button.
+      // Lock turns into the unlock square; Menu folds away.
       await tester.pump(const Duration(milliseconds: 200));
       expect(key('stage_lock_shield'), findsOneWidget);
       expect(key('stage_unlock'), findsOneWidget);
       expect(key('stage_lock'), findsNothing);
-      expect(key('stage_menu_button'), findsNothing);
       expect(hint(), 0);
 
       final cursor = control.state.cursor;
@@ -864,6 +864,143 @@ void main() {
       await tester.pumpAndSettle();
       expect(key('stage_lock_shield'), findsNothing);
       expect(key('stage_menu_button'), findsOneWidget);
+    });
+
+    testWidgets('Lock is a 64 px icon button named Lock beside Menu', (
+      tester,
+    ) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      final lock = tester.getRect(key('stage_lock'));
+      expect(lock.size, const Size(64, 64));
+      expect(
+        find.descendant(of: key('stage_lock'), matching: find.byType(Text)),
+        findsNothing,
+      );
+      expect(tester.getRect(key('stage_menu_button')).right, lock.left - 10);
+      expect(
+        tester.getSemantics(
+          find.descendant(
+            of: key('stage_lock'),
+            matching: find.byType(FocusableTapTarget),
+          ),
+        ),
+        isSemantics(label: 'Lock', isButton: true, hasTapAction: true),
+      );
+    });
+
+    testWidgets('the loop mode and its rule stand right-aligned, 16 from '
+        'Menu', (tester) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      final box = tester.getRect(key('stage_band_mode'));
+      expect(tester.getRect(key('stage_band_mode_name')).right, box.right);
+      expect(tester.getRect(key('stage_band_start_rule')).right, box.right);
+      // The board's 24 less 8, past the readout's 6 of press padding.
+      expect(
+        tester.getRect(key('stage_menu_button')).left - box.right,
+        closeTo(16 + 6, 0.01),
+      );
+    });
+
+    testWidgets('locked, Menu folds away and Lock is the white square in '
+        'its place', (tester) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      final before = tester.getRect(key('stage_lock'));
+      await tester.tap(key('stage_lock'));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(key('stage_unlock')), before);
+      expect(
+        find.bySemanticsLabel('Locked. Hold for one second to unlock.'),
+        findsOneWidget,
+      );
+      expect(find.semantics.byLabel('Menu'), findsNothing);
+      // The loop mode stands the board's 24 from the square, past its
+      // readout's 6 of press padding.
+      expect(
+        before.left - tester.getRect(key('stage_band_mode')).right,
+        closeTo(24 + 6, 0.01),
+      );
+    });
+
+    testWidgets('a hold grows the square to its left into the pill; let go '
+        'early, it drains and shrinks back', (tester) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      await tester.tap(key('stage_lock'));
+      await tester.pumpAndSettle();
+      final square = tester.getRect(key('stage_unlock'));
+      final hold = await tester.startGesture(square.center);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      final growing = tester.getRect(key('stage_unlock'));
+      expect(growing.right, square.right);
+      expect(growing.width, greaterThan(64));
+      await tester.pump(const Duration(milliseconds: 100));
+      // The test font's wide squares widen the pill past the board's 300;
+      // the fit test measures it in Inter.
+      final pill = tester.getRect(key('stage_unlock'));
+      expect(pill.right, square.right);
+      expect(pill.width, greaterThanOrEqualTo(StageLockButton.heldWidth));
+      expect(growing.width, lessThan(pill.width));
+      expect(find.text('Hold to unlock'), findsOneWidget);
+
+      await hold.up();
+      // The fill drains first, in 150 ms; the pill keeps its width.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.getRect(key('stage_unlock')).width, pill.width);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(key('stage_unlock')), square);
+      expect(find.text('Hold to unlock'), findsNothing);
+      expect(key('stage_lock_shield'), findsOneWidget);
+    });
+
+    testWidgets('over a foot view, the lift after a full hold does nothing', (
+      tester,
+    ) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      await tester.tap(key('stage_lock'));
+      await tester.pumpAndSettle();
+      control.setMode(InteractionMode.mixer);
+      await tester.pumpAndSettle();
+      final hold = await tester.startGesture(
+        tester.getCenter(key('stage_unlock')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1100));
+      expect(key('stage_lock_shield'), findsNothing);
+      await hold.up();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('with reduced motion the pill opens and closes at once', (
+      tester,
+    ) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await tester.pump();
+      await tester.tap(key('stage_lock'));
+      await tester.pump();
+      final square = tester.getRect(key('stage_unlock'));
+      expect(square.width, 64);
+      final hold = await tester.startGesture(square.center);
+      await tester.pump();
+      expect(
+        tester.getRect(key('stage_unlock')).width,
+        greaterThanOrEqualTo(StageLockButton.heldWidth),
+      );
+      await hold.up();
+      await tester.pump();
+      expect(tester.getRect(key('stage_unlock')), square);
     });
 
     testWidgets('locking closes an open menu', (tester) async {

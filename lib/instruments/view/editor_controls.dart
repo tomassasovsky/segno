@@ -595,7 +595,9 @@ class _EditorTileState extends State<EditorTile> {
                       : StagePalette.sheet,
                   borderRadius: BorderRadius.circular(row ? 12 : 14),
                   border: Border.all(
-                    color: focused ? StagePalette.hold : StagePalette.toggleOff,
+                    color: focused
+                        ? StagePalette.accent
+                        : StagePalette.toggleOff,
                     width: 2,
                   ),
                   boxShadow: focused && !row
@@ -663,7 +665,7 @@ class _EditorTileState extends State<EditorTile> {
                                   size: 17,
                                   weight: FontWeight.w800,
                                   spacing: 1.2,
-                                  color: StagePalette.hold,
+                                  color: StagePalette.accent,
                                 ),
                             ],
                           ),
@@ -755,7 +757,7 @@ class EditorBar extends StatelessWidget {
         painter: _BarPainter(
           position: position,
           fromMiddle: fromMiddle,
-          fill: focused ? StagePalette.hold : StagePalette.barIdle,
+          fill: focused ? StagePalette.accent : StagePalette.barIdle,
           sweep: sweep,
         ),
       ),

@@ -460,7 +460,7 @@ class _DestinationState extends State<_Destination> {
                 color: focused ? StagePalette.focusFill : StagePalette.sheet,
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
-                  color: focused ? StagePalette.hold : StagePalette.toggleOff,
+                  color: focused ? StagePalette.accent : StagePalette.toggleOff,
                   width: 2,
                 ),
               ),
@@ -487,7 +487,7 @@ class _DestinationState extends State<_Destination> {
                       weight: FontWeight.w700,
                       tabular: true,
                       align: TextAlign.end,
-                      color: focused ? StagePalette.hold : StagePalette.ink,
+                      color: focused ? StagePalette.accent : StagePalette.ink,
                     ),
                   ),
                   BoardTappable(

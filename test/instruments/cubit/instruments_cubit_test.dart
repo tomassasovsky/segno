@@ -611,6 +611,30 @@ void main() {
       expect(added.name, 'Glass Sub');
     });
 
+    test('a refused Listen on an instrument goes back to the sound it '
+        'plays', () async {
+      final id = await addKeys();
+      ableton
+        ..select(id)
+        ..openChooseSound()
+        ..openAbleton()
+        ..browseAbleton(device: 'Drift', folder: 'Bass');
+      rig.instruments.refuseListen = true;
+      ableton.pickPreset(path('Glass Sub'));
+      expect(ableton.state.notice, InstrumentsNotice.auditionFailed);
+      expect(rig.instruments.state.auditions, isEmpty);
+      // The page shows the instrument's own sound picked again, so the
+      // keys it draws suit what still plays.
+      expect(ableton.state.dialog!.ableton, isNull);
+      expect(ableton.state.dialog!.choice, 'keys');
+      expect(
+        ableton.state.dialogSound,
+        PatchSound(id: 'keys', params: rig.instruments.soundDefaults('keys')!),
+      );
+      rig.instruments.refuseListen = false;
+      ableton.cancelDialog();
+    });
+
     test('an unplayable preset can be picked, but not heard or added', () {
       ableton
         ..openAdd()

@@ -6,6 +6,7 @@ import 'package:pub_semver/pub_semver.dart';
 import 'package:settings_repository/src/console_led_settings.dart';
 import 'package:settings_repository/src/display_role.dart';
 import 'package:settings_repository/src/fade_durations.dart';
+import 'package:settings_repository/src/readout_view_setup.dart';
 
 /// Exact recording timing scalars. Missing tracks inherit; zero does not.
 typedef RecordTimingCheckpoint = ({
@@ -692,6 +693,25 @@ class SettingsRepository {
   /// Saves whether the secondary output-waveform window should open.
   Future<void> saveShowWaveformWindow({required bool value}) =>
       _store.setBool(_showWaveformWindowKey, value: value);
+
+  static const String _readoutViewsKey = 'ui.readout_views';
+
+  /// Which readout views are on, their order and the one the readout starts
+  /// on (SEG-237). A missing or unreadable record reads as the defaults:
+  /// the selected track alone.
+  Future<ReadoutViewSetup> loadReadoutViews() async {
+    final raw = await _store.getString(_readoutViewsKey);
+    if (raw == null) return ReadoutViewSetup.defaults;
+    try {
+      return ReadoutViewSetup.fromJson(jsonDecode(raw));
+    } on FormatException {
+      return ReadoutViewSetup.defaults;
+    }
+  }
+
+  /// Saves the readout views.
+  Future<void> saveReadoutViews(ReadoutViewSetup setup) =>
+      _store.setString(_readoutViewsKey, jsonEncode(setup.toJson()));
 
   static const String _fxStopNoticeKey = 'fx.stop_change_notice_shown';
 

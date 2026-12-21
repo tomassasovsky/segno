@@ -342,7 +342,7 @@ class _PicturePainter extends CustomPainter {
     canvas.drawPath(
       path,
       Paint()
-        ..color = StagePalette.hold
+        ..color = StagePalette.accent
         ..style = PaintingStyle.stroke
         ..strokeWidth = 4
         ..strokeJoin = StrokeJoin.round,
@@ -354,7 +354,7 @@ class _PicturePainter extends CustomPainter {
         point,
         14,
         Paint()
-          ..color = StagePalette.hold
+          ..color = StagePalette.accent
           ..style = PaintingStyle.stroke
           ..strokeWidth = 4,
       );
@@ -398,13 +398,13 @@ class _PicturePainter extends CustomPainter {
         ..drawCircle(
           at,
           on ? 14 : 10,
-          Paint()..color = on ? StagePalette.hold : StagePalette.detail,
+          Paint()..color = on ? StagePalette.accent : StagePalette.detail,
         )
         ..drawCircle(
           at,
           on ? 14 : 10,
           Paint()
-            ..color = on ? StagePalette.hold : StagePalette.ink
+            ..color = on ? StagePalette.accent : StagePalette.ink
             ..style = PaintingStyle.stroke
             ..strokeWidth = 3,
         );
@@ -412,7 +412,7 @@ class _PicturePainter extends CustomPainter {
         canvas,
         _handles[role]!,
         at - const Offset(0, 24),
-        on ? StagePalette.hold : StagePalette.muted,
+        on ? StagePalette.accent : StagePalette.muted,
         20,
         centre: true,
       );

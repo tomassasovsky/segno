@@ -341,14 +341,14 @@ class _Listening extends StatelessWidget {
     children: [
       const BoardGlyphView(
         glyph: BoardGlyph.speaker,
-        color: StagePalette.hold,
+        color: StagePalette.accent,
         stroke: 2.2,
       ),
       BoardText(
         context.l10n.instrumentsListening,
         size: 20,
         weight: FontWeight.w700,
-        color: StagePalette.hold,
+        color: StagePalette.accent,
       ),
     ],
   );

@@ -618,7 +618,7 @@ class _EncoderStrip extends StatelessWidget {
       decoration: BoxDecoration(
         color: StagePalette.focusFill,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: StagePalette.hold, width: 2),
+        border: Border.all(color: StagePalette.accent, width: 2),
       ),
       child: Row(
         spacing: 18,
@@ -694,7 +694,7 @@ class _RingPainter extends CustomPainter {
       2 * math.pi * position.clamp(0.0, 1.0),
       false,
       Paint()
-        ..color = StagePalette.hold
+        ..color = StagePalette.accent
         ..style = PaintingStyle.stroke
         ..strokeWidth = 6
         ..strokeCap = StrokeCap.round,

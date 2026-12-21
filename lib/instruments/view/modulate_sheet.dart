@@ -401,7 +401,7 @@ class _SourceRowState extends State<_SourceRow> {
                     tabular: true,
                     align: TextAlign.end,
                     color: focused
-                        ? StagePalette.hold
+                        ? StagePalette.accent
                         : value == 0
                         ? StagePalette.keyLabel
                         : StagePalette.ink,
@@ -444,7 +444,7 @@ class _AmountPainter extends CustomPainter {
           at < middle ? middle : at,
           bar.bottom,
         ),
-        Paint()..color = StagePalette.hold,
+        Paint()..color = StagePalette.accent,
       );
     }
     canvas
