@@ -5,9 +5,12 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
+import 'package:segno/library/cubit/library_sounds_cubit.dart';
 import 'package:segno/library/view/library_audio_dialogs.dart';
 import 'package:segno/library/view/library_sessions_tab.dart';
+import 'package:segno/library/view/library_sounds_card.dart';
 import 'package:segno/library/view/library_widgets.dart';
+import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/session/session.dart';
@@ -185,10 +188,21 @@ Future<void> showLibraryBackupQuestion(
 Future<void> openLibraryBackups(BuildContext context) async {
   final library = context.read<LibraryCubit>()
     ..setLocation(LibraryLocation.usb);
+  final presets = context.read<FxPresetsCubit>();
   await Navigator.of(context).push(
     desktopPageRoute<void>(
-      (_) =>
-          BlocProvider.value(value: library, child: const LibraryBackupsPage()),
+      (_) => MultiBlocProvider(
+        providers: [
+          BlocProvider.value(value: library),
+          BlocProvider.value(value: presets),
+          BlocProvider(
+            create: (_) =>
+                LibrarySoundsCubit(storage: context.read<StorageRepository>())
+                  ..watchDrives(),
+          ),
+        ],
+        child: const LibraryBackupsPage(),
+      ),
     ),
   );
   if (!library.isClosed) library.setLocation(LibraryLocation.internal);
@@ -238,9 +252,14 @@ class LibraryBackupsPage extends StatelessWidget {
                     const Expanded(
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(24, 14, 24, 18),
-                        child: Align(
-                          alignment: Alignment.topCenter,
-                          child: LibraryBackupSection(),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: 14,
+                          children: [
+                            Flexible(child: LibraryBackupSection()),
+                            LibrarySoundsCard(),
+                          ],
                         ),
                       ),
                     ),
@@ -355,22 +374,24 @@ class LibraryBackupList extends StatelessWidget {
           )
         else
           // The rows take what the page leaves and scroll past it.
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 720),
-            child: ListView.separated(
-              shrinkWrap: true,
-              padding: EdgeInsets.zero,
-              itemCount: state.backups.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 12),
-              itemBuilder: (context, i) {
-                final backup = state.backups[i];
-                return LibraryBackupRow(
-                  key: Key('library_backup_${backup.id}'),
-                  backup: backup,
-                  selected: backup.id == state.selectedBackup,
-                  onTap: () => cubit.selectBackup(backup.id),
-                );
-              },
+          Flexible(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 720),
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: EdgeInsets.zero,
+                itemCount: state.backups.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 12),
+                itemBuilder: (context, i) {
+                  final backup = state.backups[i];
+                  return LibraryBackupRow(
+                    key: Key('library_backup_${backup.id}'),
+                    backup: backup,
+                    selected: backup.id == state.selectedBackup,
+                    onTap: () => cubit.selectBackup(backup.id),
+                  );
+                },
+              ),
             ),
           ),
         const SizedBox(height: 22),
