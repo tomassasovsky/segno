@@ -7277,6 +7277,61 @@ static void test_take_snap_window(void) {
   CHECK(pos == 1);
 }
 
+/* SEG-226: presses while an early press waits for its beat line. A Stop
+ * still stops the loop when it closes on the line; a Clear drops the wait,
+ * and the next take closes where it is pressed. */
+static void test_take_snap_wait_presses(void) {
+  printf("test_take_snap_wait_presses\n");
+  const int sr = 48000;
+  const int32_t seam = sr / 100;
+  const int32_t loop = (int32_t)llround(8 * 60.0 * sr / 120.0);
+  const int32_t early = sr / 10; /* 100 ms before beat 8 */
+  float zero[512] = {0}, out[512];
+  le_snapshot s;
+  for (int clear = 0; clear <= 1; ++clear) {
+    le_engine* e = tg_make_engine_cap(sr, sr * 20);
+    le_engine_set_take_snap(e, 1);
+    int len = 0;
+    float* x = ana_clicks(sr, 120.0, 3, &len);
+    le_engine_record(e, 0);
+    ana_feed(e, x, loop - early);
+    le_engine_record(e, 0); /* early: records on to the line */
+    le_engine_process(e, out, zero, 512);
+    if (clear) {
+      le_engine_clear(e, 0);
+    } else {
+      le_engine_stop_track(e, 0);
+    }
+    for (int32_t f = 0; f < early + seam + 1024; f += 512) {
+      le_engine_process(e, out, zero, 512);
+    }
+    le_engine_get_snapshot(e, &s);
+    if (clear) {
+      CHECK(s.tracks[0].state == LE_TRACK_EMPTY);
+      CHECK(s.master_length_frames == 0);
+      /* A take with no beat after the clear closes as pressed. */
+      le_engine_record(e, 0);
+      for (int32_t f = 0; f < sr; f += 512) {
+        le_engine_process(e, out, zero, 512);
+      }
+      le_engine_record(e, 0);
+      for (int32_t f = 0; f < seam + 1024; f += 512) {
+        le_engine_process(e, out, zero, 512);
+      }
+      le_engine_get_snapshot(e, &s);
+      CHECK(s.tracks[0].state == LE_TRACK_PLAYING);
+      CHECK(abs(s.master_length_frames - sr) <= 1024);
+      CHECK(s.tracks[0].take_snaps == 0u);
+    } else {
+      CHECK(s.tracks[0].state == LE_TRACK_STOPPED);
+      CHECK(abs(s.master_length_frames - loop) <= sr / 1000);
+      CHECK(s.tracks[0].take_snaps == 1u);
+    }
+    free(x);
+    le_engine_destroy(e);
+  }
+}
+
 /* SEG-226: a held tone has no beat to snap to. */
 static void test_take_snap_no_beat(void) {
   printf("test_take_snap_no_beat\n");
@@ -41750,6 +41805,7 @@ int main(void) {
   SHARD(test_analysis_fit_grid);
   SHARD(test_take_snap_window);
   SHARD(test_take_snap_no_beat);
+  SHARD(test_take_snap_wait_presses);
   SHARD(test_analysis_first_take);
   SHARD(test_analysis_after_clear);
   SHARD(test_analysis_skips_set_tempo);

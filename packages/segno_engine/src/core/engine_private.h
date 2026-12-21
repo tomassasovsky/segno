@@ -3531,7 +3531,7 @@ struct le_engine {
   int rec_dub;
   /* SEG-226: a free first take's close snaps to its own beat. Control-
    * thread default, read on the audio thread at the press. */
-  int take_snap;
+  _Atomic int32_t a_take_snap;
 
   /* Loop-viz bucketing (audio-thread-local): peaks accumulate within the
    * current loop bucket and publish when the playhead crosses into the next. */

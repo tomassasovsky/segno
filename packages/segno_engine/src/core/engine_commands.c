@@ -4893,7 +4893,7 @@ int32_t le_engine_set_rec_dub(le_engine* engine, int32_t enabled) {
 
 int32_t le_engine_set_take_snap(le_engine* engine, int32_t enabled) {
   if (engine == NULL) return LE_ERR_INVALID;
-  engine->take_snap = enabled ? 1 : 0;
+  store_i32(&engine->a_take_snap, enabled ? 1 : 0);
   return LE_OK;
 }
 

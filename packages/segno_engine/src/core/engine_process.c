@@ -2307,7 +2307,7 @@ static void request_master_finalize(le_engine* e, le_track* t,
  * third of a beat and 300 ms of a whole beat count of at least two, which
  * has room for the seam after it. */
 static int32_t le_take_snap_len(le_engine* e, le_track* t, int32_t ch) {
-  if (!e->take_snap || !e->ana_on || e->ana_track != ch ||
+  if (!load_i32(&e->a_take_snap) || !e->ana_on || e->ana_track != ch ||
       !le_analysis_wanted(e, ch)) {
     return 0;
   }
@@ -2327,12 +2327,17 @@ static int32_t le_take_snap_len(le_engine* e, le_track* t, int32_t ch) {
 }
 
 /* SEG-226: a close press on a free first take. Returns 1 when the take
- * keeps recording, because it is already closing on the beat or the press
- * came early and now records up to its line; 0 when the caller closes it
+ * keeps recording, because it is already closing on the beat (a Stop then
+ * makes it close stopped) or the press came early and now records up to
+ * its line; 0 when the caller closes it
  * now (at the line a late press passed, through snap_cut, or as pressed). */
 static int le_take_snap_press(le_engine* e, le_track* t, int32_t ch,
                               int32_t end_state) {
-  if (t->snap_end > 0) return 1;
+  if (t->snap_end > 0) {
+    /* Waiting for the line: a Stop still stops the loop when it closes. */
+    if (end_state == LE_TRACK_STOPPED) t->snap_end_state = LE_TRACK_STOPPED;
+    return 1;
+  }
   if (t->xfade_capture > 0) return 0;
   const int32_t line = le_take_snap_len(e, t, ch);
   if (line <= 0) return 0;
