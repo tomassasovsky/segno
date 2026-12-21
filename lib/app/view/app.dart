@@ -21,6 +21,7 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/application/app_runtime.dart';
+import 'package:segno/app/backup_notices.dart';
 import 'package:segno/app/cubit/bluetooth_retired_cubit.dart';
 import 'package:segno/app/cubit/settings_recovery_cubit.dart';
 import 'package:segno/app/external_feedback_notices.dart';
@@ -235,6 +236,7 @@ class _AppState extends State<App> {
   late final TempoCubit _tempoView;
   StreamSubscription<LooperNotice?>? _looperNoticeSubscription;
   late final ExternalFeedbackNotices _externalFeedback;
+  late final BackupNotices _backupNotices;
   late final PlaybackOptionsCubit _playbackView;
   late final RecordTimingCubit _timingView;
   late final FadeDurationsCubit _fadeView;
@@ -283,6 +285,11 @@ class _AppState extends State<App> {
       trackNames: () => _runtime.tracks.state.names,
       rig: () => _runtime.control.state.rig,
     );
+    // A backup to USB, in the band for as long as it copies (SEG-230).
+    _backupNotices = BackupNotices(
+      exports: _storage.exports,
+      notices: _notices,
+    );
     _playbackView = PlaybackOptionsCubit(settings: _runtime.playback);
     _recordView = RecordOptionsCubit(settings: _runtime.record);
     _timingView = RecordTimingCubit(settings: _runtime.timing);
@@ -302,6 +309,7 @@ class _AppState extends State<App> {
     unawaited(_settingsRecoverySubscription?.cancel());
     unawaited(_looperNoticeSubscription?.cancel());
     unawaited(_externalFeedback.close());
+    unawaited(_backupNotices.close());
     unawaited(_notices.close());
     unawaited(
       _closeControlOwners().catchError((Object error, StackTrace stack) {

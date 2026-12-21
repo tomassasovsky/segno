@@ -270,16 +270,14 @@ class TrackColumn extends StatelessWidget {
         ? _FxMarker.active
         : _FxMarker.bypassed;
 
-    // A message this track caused rings the card in its tone (#1562).
-    final noticeRing = trackNoticeRing(context, track.channel);
-    return Container(
+    final column = Container(
       decoration: BoxDecoration(
         color: looper.tileBackground,
         borderRadius: BorderRadius.circular(17),
         // 2px ring: white when selected (onAccent), otherwise the pen's
         // card stroke (the `card` token) — not borderless.
         border: Border.all(
-          color: noticeRing ?? (selected ? surface.onAccent : surface.card),
+          color: selected ? surface.onAccent : surface.card,
           width: border,
         ),
       ),
@@ -427,6 +425,8 @@ class TrackColumn extends StatelessWidget {
         ],
       ),
     );
+    // A message this track caused rings the column (SEG-230).
+    return TrackNoticeRing(channel: track.channel, child: column);
   }
 }
 

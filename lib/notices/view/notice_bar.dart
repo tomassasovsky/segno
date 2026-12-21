@@ -112,7 +112,7 @@ class NoticeBarMessage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final passing = context.selectNotices<({int? channel, ShownNotice shown})?>(
-      (state) => state.passing(onCard: trackCards, includeDetailCards: false),
+      (state) => state.passing(onCard: trackCards),
     );
     final banner = context.selectNotices<ShownNotice?>((state) => state.banner);
     final Widget current;

@@ -88,6 +88,7 @@ abstract final class AppNoticeId {
   static const brightnessSave = 'brightnessSave';
   static const idleDimSave = 'idleDimSave';
   static const consoleLedsSave = 'consoleLedsSave';
+  static const backup = 'backup';
 }
 
 /// Retry on the must-act recovery [id]: [retry] runs it, and the owner ends

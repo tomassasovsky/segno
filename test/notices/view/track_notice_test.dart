@@ -24,28 +24,21 @@ class _Area extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Builder(
-    builder: (context) => DecoratedBox(
-      key: Key('card_$channel'),
-      decoration: BoxDecoration(
-        border: Border.all(
-          color: trackNoticeRing(context, channel) ?? context.surface.card,
-          width: 2,
-        ),
-      ),
-      child: SizedBox.fromSize(
-        key: Key('area_$channel'),
-        size: size,
-        child: GestureDetector(
-          key: Key('control_$channel'),
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: TrackNotice(
-            channel: channel,
-            child: const ColoredBox(
-              key: Key('content'),
-              color: Colors.transparent,
-            ),
+  Widget build(BuildContext context) => TrackNoticeRing(
+    key: Key('card_$channel'),
+    channel: channel,
+    child: SizedBox.fromSize(
+      key: Key('area_$channel'),
+      size: size,
+      child: GestureDetector(
+        key: Key('control_$channel'),
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: TrackNotice(
+          channel: channel,
+          child: const ColoredBox(
+            key: Key('content'),
+            color: Colors.transparent,
           ),
         ),
       ),
@@ -89,6 +82,16 @@ void main() {
     );
   }
 
+  /// Lets a message's 160 ms fade run its course.
+  Future<void> settle(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+  }
+
+  double ringOpacity(WidgetTester tester, int channel) => tester
+      .widget<AnimatedOpacity>(find.byKey(Key('track_notice_ring_$channel')))
+      .opacity;
+
   double fontSizeOf(WidgetTester tester, String key) => tester
       .renderObject<RenderParagraph>(
         find.descendant(
@@ -105,41 +108,67 @@ void main() {
   ) async {
     await pumpCards(tester);
     expect(find.byKey(const Key('track_notice_0')), findsNothing);
-    final ring = tester.widget<DecoratedBox>(find.byKey(const Key('card_0')));
-    expect(
-      (ring.decoration as BoxDecoration).border!.top.color,
-      SurfaceTheme.dark.card,
-    );
+    expect(ringOpacity(tester, 0), 0);
   });
 
-  testWidgets("the message is on its own track's card only, ringed in its "
-      'tone, and goes by itself', (tester) async {
+  testWidgets("the message is on its own track's card only, ringed, and "
+      'goes by itself', (tester) async {
     await pumpCards(tester);
     notices.showOnTrack(0, _refused());
-    await tester.pump();
+    await settle(tester);
     expect(find.byKey(const Key('track_notice_0')), findsOneWidget);
     expect(find.byKey(const Key('track_notice_1')), findsNothing);
     expect(find.text('REC REFUSED'), findsOneWidget);
     expect(find.text('Recording did not start'), findsOneWidget);
     expect(find.text('Press Record again'), findsOneWidget);
-    final ring = tester.widget<DecoratedBox>(find.byKey(const Key('card_0')));
-    expect(
-      (ring.decoration as BoxDecoration).border!.top.color,
-      SurfaceTheme.dark.warning,
-    );
+    expect(find.byKey(const Key('notice_glyph')), findsOneWidget);
+    expect(ringOpacity(tester, 0), 1);
+    expect(ringOpacity(tester, 1), 0);
 
     await tester.pump(const Duration(seconds: 6));
+    await settle(tester);
     expect(find.byKey(const Key('track_notice_0')), findsNothing);
+    expect(ringOpacity(tester, 0), 0);
+  });
+
+  testWidgets("a brief confirmation's value shows on its track's column", (
+    tester,
+  ) async {
+    await pumpCards(tester);
+    notices.show(
+      Notice(
+        id: 'pedal',
+        tone: NoticeTone.success,
+        brief: true,
+        title: (_) => '2 targets changed',
+        detailRows: [
+          NoticeDetailRow(
+            label: (_) => 'GUITAR · Volume',
+            value: (_) => '−6.0 dB',
+            channel: 0,
+            short: (_) => 'Volume',
+          ),
+          NoticeDetailRow(label: (_) => 'Master', value: (_) => '80%'),
+        ],
+      ),
+    );
+    await settle(tester);
+    expect(find.byKey(const Key('track_notice_values_0')), findsOneWidget);
+    expect(find.text('VOLUME'), findsOneWidget);
+    expect(find.text('−6.0 dB'), findsOneWidget);
+    expect(find.byKey(const Key('track_notice_values_1')), findsNothing);
+    expect(find.text('80%'), findsNothing);
+    // The meter stays in view under the value.
+    expect(find.byKey(const Key('content')).hitTestable(), findsNWidgets(2));
+    await tester.pump(const Duration(seconds: 6));
   });
 
   testWidgets("the message is centred in the card's free area", (tester) async {
     await pumpCards(tester);
     notices.showOnTrack(0, _refused());
-    await tester.pump();
+    await settle(tester);
     final area = tester.getRect(find.byKey(const Key('area_0')));
-    final top = tester.getRect(
-      find.byKey(const Key('track_notice_overline_0')),
-    );
+    final top = tester.getRect(find.byKey(const Key('notice_glyph')));
     final bottom = tester.getRect(find.byKey(const Key('track_notice_body_0')));
     final block = Rect.fromLTRB(area.left, top.top, area.right, bottom.bottom);
     expect(block.center.dy, moreOrLessEquals(area.center.dy, epsilon: 0.5));
@@ -164,7 +193,7 @@ void main() {
     notices
       ..showOnTrack(0, _refused())
       ..showOnTrack(1, _refused());
-    await tester.pump();
+    await settle(tester);
     for (final part in const ['overline', 'title', 'body']) {
       expect(
         fontSizeOf(tester, 'track_notice_${part}_0'),
@@ -172,35 +201,21 @@ void main() {
         reason: part,
       );
     }
-    expect(
-      fontSizeOf(tester, 'track_notice_title_0'),
-      NoticeTheme.standard.trackTitle.fontSize,
-    );
-    // The short Wave row still shows all of it.
+    expect(fontSizeOf(tester, 'track_notice_title_0'), 30);
+    // The short Wave row still shows all of its words, without the mark.
     expect(
       clippedTexts(tester, within: find.byKey(const Key('area_1'))),
       isEmpty,
     );
+    expect(find.byKey(const Key('notice_glyph')), findsOneWidget);
     await tester.pump(const Duration(seconds: 6));
-  });
-
-  testWidgets("the message takes the content's place and gives it back", (
-    tester,
-  ) async {
-    await pumpCards(tester);
-    expect(find.byKey(const Key('content')).hitTestable(), findsNWidgets(2));
-    notices.showOnTrack(0, _refused());
-    await tester.pump();
-    expect(find.byKey(const Key('content')).hitTestable(), findsOneWidget);
-    await tester.pump(const Duration(seconds: 6));
-    expect(find.byKey(const Key('content')).hitTestable(), findsNWidgets(2));
   });
 
   testWidgets('a tap on the card still reaches it', (tester) async {
     var taps = 0;
     await pumpCards(tester, onTap: () => taps++);
     notices.showOnTrack(0, _refused());
-    await tester.pump();
+    await settle(tester);
     await tester.tap(find.byKey(const Key('area_0')));
     expect(taps, 1);
     await tester.pump(const Duration(seconds: 6));

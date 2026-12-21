@@ -2118,9 +2118,11 @@ void main() {
     }
 
     Future<void> shoot(WidgetTester tester, String name) async {
-      // One pump delivers the cubit's state, the next draws it.
+      // One pump delivers the cubit's state, the next draws it; reduced
+      // motion still fades a message in, over 160 ms (SEG-230).
       await tester.pump();
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
       expect(tester.takeException(), isNull);
       await expectLater(
         find.byType(TracksView),

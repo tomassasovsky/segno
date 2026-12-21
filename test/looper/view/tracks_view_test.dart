@@ -338,12 +338,8 @@ void main() {
     // dialog's route reads it.
     MultiRepositoryProvider(
       providers: [
-        RepositoryProvider<InstrumentRepository>.value(
-          value: instruments,
-        ),
-        RepositoryProvider<MidiDeviceRepository>.value(
-          value: midi,
-        ),
+        RepositoryProvider<InstrumentRepository>.value(value: instruments),
+        RepositoryProvider<MidiDeviceRepository>.value(value: midi),
 
         RepositoryProvider<PedalRepository>.value(value: pedalRepo),
         // Not the console: Settings shows no Power.
@@ -369,9 +365,7 @@ void main() {
               RepositoryProvider<InstrumentRepository>.value(
                 value: instruments,
               ),
-              RepositoryProvider<MidiDeviceRepository>.value(
-                value: midi,
-              ),
+              RepositoryProvider<MidiDeviceRepository>.value(value: midi),
 
               RepositoryProvider<LooperRepository>.value(value: repository),
               RepositoryProvider<PerformanceRepository>.value(
@@ -2482,9 +2476,7 @@ void main() {
               RepositoryProvider<InstrumentRepository>.value(
                 value: instruments,
               ),
-              RepositoryProvider<MidiDeviceRepository>.value(
-                value: midi,
-              ),
+              RepositoryProvider<MidiDeviceRepository>.value(value: midi),
 
               RepositoryProvider<LooperRepository>.value(value: repository),
             ],
@@ -3919,10 +3911,8 @@ void main() {
       expect(find.text('BPM · 4/4'), findsOneWidget);
     });
 
-    testWidgets('a count-in shows over a standing must-act message, and a '
-        'passing message takes the line for its time (SEG-194)', (
-      tester,
-    ) async {
+    testWidgets('a count-in keeps the leading line while a message shows '
+        'beside it, centred on the band (SEG-194, SEG-230)', (tester) async {
       seed(
         const LooperState(
           transport: TransportState(
@@ -3945,7 +3935,10 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       expect(find.byKey(const Key('stage_count_in')), findsOneWidget);
-      expect(find.text('Audio device lost'), findsNothing);
+      expect(find.text('Audio device lost'), findsOneWidget);
+      final count = tester.getRect(find.byKey(const Key('stage_count_in')));
+      final message = tester.getRect(find.byKey(const Key('notice_bar_lost')));
+      expect(message.left, greaterThan(count.right));
 
       notices.show(
         Notice(id: 'saved', tone: NoticeTone.success, title: (_) => 'Saved'),
@@ -3955,11 +3948,12 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.text('Saved'), findsOneWidget);
-      expect(find.byKey(const Key('stage_count_in')), findsNothing);
+      expect(find.text('Audio device lost'), findsNothing);
+      expect(find.byKey(const Key('stage_count_in')), findsOneWidget);
       // Let the message run out, so no timer outlives the test.
       await tester.pump(const Duration(seconds: 10));
       await tester.pump(const Duration(seconds: 1));
-      expect(find.byKey(const Key('stage_count_in')), findsOneWidget);
+      expect(find.text('Audio device lost'), findsOneWidget);
       notices.clear('lost');
       await tester.pump(const Duration(seconds: 1));
     });

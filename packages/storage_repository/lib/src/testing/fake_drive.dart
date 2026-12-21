@@ -221,6 +221,10 @@ class FakeDrive implements StorageRepository {
     onSwapStep: onSwapStep,
   );
 
+  /// No titled export is reported.
+  @override
+  Stream<DriveExportProgress> get exports => const Stream.empty();
+
   /// Closes the change stream.
   Future<void> close() => _changes.close();
 
@@ -232,6 +236,9 @@ class FakeDrive implements StorageRepository {
 
 /// The storage of a console with no drive plugged in.
 class NoDrive implements StorageRepository {
+  @override
+  Stream<DriveExportProgress> get exports => const Stream.empty();
+
   @override
   List<RemovableVolume> get current => const [];
 

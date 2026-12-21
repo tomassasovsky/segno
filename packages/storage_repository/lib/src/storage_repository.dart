@@ -135,6 +135,7 @@ class StorageRepository implements ActiveOperationSource {
   final _volumeListeners = <StreamController<List<RemovableVolume>>>{};
   final _phaseListeners = <StreamController<EjectPhase>>{};
   final _readerListeners = <StreamController<Map<int, Set<ReadPurpose>>>>{};
+  final _exports = StreamController<DriveExportProgress>.broadcast(sync: true);
   final _leases = <HeldLease>[];
   final _readers = <YieldingRead>[];
 
@@ -929,15 +930,45 @@ class StorageRepository implements ActiveOperationSource {
     void Function(double fraction)? onProgress,
     bool Function()? cancelled,
     @visibleForTesting void Function(String step)? onSwapStep,
-  }) => DriveExport(this, _storageIo).run(
-    plan,
-    generation: generation,
-    policy: policy,
-    purpose: purpose,
-    onProgress: onProgress,
-    cancelled: cancelled,
-    onSwapStep: onSwapStep,
-  );
+  }) async {
+    final title = plan.title;
+    void report(double fraction, {bool ended = false}) {
+      if (title == null || _exports.isClosed) return;
+      _exports.add(
+        DriveExportProgress(
+          title: title,
+          purpose: purpose,
+          fraction: fraction,
+          ended: ended,
+        ),
+      );
+    }
+
+    var last = 0.0;
+    report(0);
+    try {
+      return await DriveExport(this, _storageIo).run(
+        plan,
+        generation: generation,
+        policy: policy,
+        purpose: purpose,
+        onProgress: (fraction) {
+          last = fraction;
+          report(fraction);
+          onProgress?.call(fraction);
+        },
+        cancelled: cancelled,
+        onSwapStep: onSwapStep,
+      );
+    } finally {
+      report(last, ended: true);
+    }
+  }
+
+  /// Every titled export to a drive ([DriveExportPlan.title]) as it goes,
+  /// whoever started it: the stage's band says a backup that outlives the
+  /// page that started it (SEG-230).
+  Stream<DriveExportProgress> get exports => _exports.stream;
 
   /// The paths [plan] takes on a drive under [name], relative to its root:
   /// the package directory, or each file.
@@ -1256,6 +1287,7 @@ class StorageRepository implements ActiveOperationSource {
   /// left to their holders.
   Future<void> dispose() async {
     await _subscription.cancel();
+    await _exports.close();
     for (final listener in [
       ..._volumeListeners,
       ..._phaseListeners,

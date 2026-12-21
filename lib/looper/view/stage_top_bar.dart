@@ -10,7 +10,6 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/record_timing_cubit.dart';
 import 'package:segno/looper/cubit/stage_lock_cubit.dart';
-import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
@@ -73,7 +72,7 @@ class StageTopBar extends StatelessWidget {
           bottom: BorderSide(color: StagePalette.bandRule, width: 2),
         ),
       ),
-      child: NoticeBar(
+      child: StageNoticeBand(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: bandInset),
           child: _NarrowScale(
@@ -85,11 +84,18 @@ class StageTopBar extends StatelessWidget {
                     child: const Row(
                       children: [
                         Expanded(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            spacing: 6,
-                            children: [_StageMessage(), _FootModeChip()],
+                          // A message centres on the band beside the name
+                          // (SEG-230).
+                          child: StageNoticeSlot(
+                            leading: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: 6,
+                              children: [
+                                _CountInOrSessionName(),
+                                _FootModeChip(),
+                              ],
+                            ),
                           ),
                         ),
                         SizedBox(width: _gap),
@@ -432,58 +438,10 @@ class _BandButtonState extends State<_BandButton> {
   }
 }
 
-/// The bar's centre: the session name, or a message in its place (#1562).
-///
-/// A track's message is said on its card when the card is on screen and
-/// free to say it, and here otherwise: the other bank's tracks, a card the
-/// Track view gives to a queued action's cue, and every track on the
-/// Mixer, whose strips are all controls and only ring.
-class _StageMessage extends StatelessWidget {
-  const new();
-
-  @override
-  Widget build(BuildContext context) {
-    final view = context.select<TracksCubit, StageView>(
-      (cubit) => cubit.state.stageView,
-    );
-    final bank = context.select<ControlCubit, int>(
-      (cubit) => cubit.state.activeBank,
-    );
-    // One bit per channel whose card says its own message: an int, so a
-    // meter tick that changes none of them rebuilds nothing.
-    final cards = context.select<LooperBloc, int>((bloc) {
-      if (view == StageView.mixer) return 0;
-      final looper = bloc.state;
-      var mask = 0;
-      for (final track in looper.tracks) {
-        final channel = track.channel;
-        if (channel ~/ ControlState.tracksPerBank != bank) continue;
-        final cue = track.pending || looper.songWaitingSection == channel;
-        if (view == StageView.track && cue) continue;
-        mask |= 1 << channel;
-      }
-      return mask;
-    });
-    final countingIn = context.select<LooperBloc, bool>((bloc) {
-      final transport = bloc.state.transport;
-      return transport.countingIn && transport.countInBeatsLeft > 0;
-    });
-    return NoticeBarMessage(
-      fallback: const _CountInOrSessionName(),
-      // A count-in shows over a standing must-act message, which comes back
-      // when the take starts: the count is over in a few beats.
-      fallbackOverMustAct: countingIn,
-      trackCards: (channel) => cards & (1 << channel) != 0,
-    );
-  }
-}
-
-/// The centre line with no passing message on it: the beats left of a
-/// running count-in (SEG-194), else the session name. The footer names the
-/// count-in that is set, so the running count is here, on the line the
-/// player reads for what the stage is doing now. The count also shows over
-/// a standing must-act message; a passing message takes the line for its
-/// time.
+/// The band's leading line: the beats left of a running count-in (SEG-194),
+/// else the session name. The running count is here, on the line the
+/// player reads for what the stage is doing now. A message shows beside it,
+/// centred on the band (SEG-230).
 class _CountInOrSessionName extends StatelessWidget {
   const new();
 

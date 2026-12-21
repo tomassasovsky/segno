@@ -11,7 +11,7 @@
     "updateBannerNotNow": "Ahora no",
     "audioDeviceFallbackName": "Dispositivo de audio",
     "deviceLostNamedBanner": "{device} desconectado. No se oye nada.",
-    "deviceLostBannerAction": "Configurar",
+    "deviceLostBannerAction": "Configuración",
     "deviceRestoredClearedBanner": "El dispositivo volvió a {sampleRate} Hz, no a {previousRate} Hz",
     "deviceRestoredClearedTitle": "Se borraron los loops",
     "deviceRestoredClearedCapBanner": "El dispositivo volvió con otro límite de duración de loop",
@@ -2453,7 +2453,6 @@
     "externalFeedbackMore": "+{count}",
     "externalFeedbackBatchTitle": "{count} destinos modificados",
     "externalFeedbackBatchWithAction": "{action} · {count} destinos modificados",
-    "externalFeedbackMoreTargets": "+{count} más",
     "externalConditionHeld": "Pulsado",
     "externalConditionReleased": "Suelto",
     "externalConditionLatchingNote": "Pulsado y Suelto necesitan un interruptor momentáneo.",
@@ -3265,5 +3264,6 @@
     "stageStartsLoopStart": "Empieza al final del loop",
     "stageStartsBar": "Empieza en el compás",
     "stageStartsNote": "Empieza en la próxima {note}",
-    "stageFootModeChip": "Modo {mode}"
+    "stageFootModeChip": "Modo {mode}",
+    "backupBandTitle": "Haciendo una copia de {name}"
 }

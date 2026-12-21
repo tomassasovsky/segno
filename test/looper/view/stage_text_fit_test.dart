@@ -339,6 +339,5 @@ void main() {
       expect(clippedTexts(tester, within: panel), isEmpty);
       expect(await unbundledTexts(tester, within: panel), isEmpty);
     });
-
   }
 }

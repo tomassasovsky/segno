@@ -87,6 +87,57 @@ void main() {
     expect(h.volumeSyncs, isNotEmpty);
   });
 
+  test('reports a titled export on exports as it goes and once when it '
+      'ends (SEG-230)', () async {
+    final first = h.source('a.wav', 3000);
+    final second = h.source('b.wav', 1000);
+    repo = h.build(initial: [h.record(1)]);
+    await pumpEventQueue();
+    final seen = <DriveExportProgress>[];
+    final subscription = repo.exports.listen(seen.add);
+    addTearDown(subscription.cancel);
+
+    await repo.exportToDrive(
+      DriveExportPlan(
+        name: 'session-1',
+        title: 'Evening loop',
+        folder: folder,
+        package: true,
+        files: [
+          DriveExportFile(first.path, 'a.wav'),
+          DriveExportFile(second.path, 'b.wav'),
+        ],
+      ),
+      generation: 1,
+      policy: ConflictPolicy.ask,
+      purpose: WritePurpose.backup,
+    );
+
+    expect(seen.map((p) => p.title).toSet(), {'Evening loop'});
+    expect(seen.map((p) => p.purpose).toSet(), {WritePurpose.backup});
+    expect(seen.map((p) => p.fraction), [0, 0.75, 1, 1]);
+    expect(seen.map((p) => p.ended), [false, false, false, true]);
+  });
+
+  test('an export with no title is not reported', () async {
+    final first = h.source('a.wav', 3000);
+    repo = h.build(initial: [h.record(1)]);
+    await pumpEventQueue();
+    final seen = <DriveExportProgress>[];
+    final subscription = repo.exports.listen(seen.add);
+    addTearDown(subscription.cancel);
+
+    await export(
+      DriveExportPlan(
+        name: 'Evening loop',
+        folder: folder,
+        files: [DriveExportFile(first.path, '{name}.wav')],
+      ),
+    );
+
+    expect(seen, isEmpty);
+  });
+
   test('puts a package in place as one directory, with its empty '
       'folders', () async {
     final master = h.source('master-001.wav', 3000);

@@ -469,6 +469,7 @@ class LibraryCubit({
       await _storage.exportToDrive(
         DriveExportPlan(
           name: id,
+          title: name,
           folder: AudioExportFolders.sessions,
           package: true,
           files: [for (final f in files) DriveExportFile('$bundle/$f', f)],

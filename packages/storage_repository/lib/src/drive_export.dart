@@ -35,7 +35,12 @@ class DriveExportPlan {
     this.package = false,
     this.folders = const [],
     this.earlier,
+    this.title,
   });
+
+  /// What the player calls the export, for [StorageRepository.exports]:
+  /// a session's name. An export with none is not reported there.
+  final String? title;
 
   /// The export's name; `Keep both` makes it `<name> (2)`, `<name> (3)`...
   final String name;
@@ -58,6 +63,31 @@ class DriveExportPlan {
   /// before as three parts leaves no `Part 003` beside a new two-part
   /// export. Null when nothing but the targets themselves is replaced.
   final RegExp? earlier;
+}
+
+/// How far one export to a drive has gone (SEG-230): reported on
+/// [StorageRepository.exports] after every file, and once more when it ends,
+/// however it ends.
+class DriveExportProgress {
+  /// Creates a [DriveExportProgress].
+  const new({
+    required this.title,
+    required this.purpose,
+    required this.fraction,
+    this.ended = false,
+  });
+
+  /// The plan's [DriveExportPlan.title].
+  final String title;
+
+  /// What the write is for.
+  final WritePurpose purpose;
+
+  /// The share of its bytes copied, from 0 to 1.
+  final double fraction;
+
+  /// Whether it is over: placed, cancelled or failed.
+  final bool ended;
 }
 
 /// An export the player cancelled; whatever it had placed is removed.

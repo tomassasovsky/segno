@@ -43,9 +43,9 @@
             }
         }
     },
-    "deviceLostBannerAction": "Open setup",
+    "deviceLostBannerAction": "Setup",
     "@deviceLostBannerAction": {
-        "description": "Inline action on the device-lost banner — opens the tray's Audio domain on the Device tab."
+        "description": "Inline action on the device-lost message — opens the tray's Audio domain on the Device tab."
     },
     "deviceRestoredClearedBanner": "The device came back at {sampleRate} Hz, not {previousRate} Hz",
     "@deviceRestoredClearedBanner": {
@@ -6767,15 +6767,6 @@
             }
         }
     },
-    "externalFeedbackMoreTargets": "+{count} more",
-    "@externalFeedbackMoreTargets": {
-        "description": "Compact overflow row in the multi-target external feedback card (SEG-116).",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
     "externalConditionHeld": "Held",
     "@externalConditionHeld": {
         "description": "Condition: while a foot is on the button."
@@ -10813,6 +10804,15 @@
         "description": "The stage's top band, menu and touch lock (SEG-228).",
         "placeholders": {
             "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "backupBandTitle": "Backing up {name}",
+    "@backupBandTitle": {
+        "description": "The stage band while a session is copied to a USB drive (SEG-230); name is the session.",
+        "placeholders": {
+            "name": {
                 "type": "String"
             }
         }
