@@ -66,7 +66,7 @@ typedef enum le_perf_log_code {
                                      * commit/import. lock_log arm: len =
                                      * length in frames (aliases arg_i), and
                                      * position, where the clock goes on from
-                                     * (events.log version 20, SEG-226; 0 in
+                                     * (events.log version 21, SEG-226; 0 in
                                      * older files). */
   LE_PLOG_LAYER_RETIRED = 303,      /* a completed overdub pass retired. evt arm:
                                      * channel, slot, generation (mirrors

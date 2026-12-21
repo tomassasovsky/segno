@@ -1666,7 +1666,6 @@ static inline void le_take_snap_reset(le_track* t) {
   t->snap_cut = 0;
   t->snap_end = 0;
   t->snap_end_state = 0;
-  t->snap_phase = 0;
 }
 
 static void finalize_master(le_engine* e, le_track* t, int32_t end_state,
@@ -1676,10 +1675,13 @@ static void finalize_master(le_engine* e, le_track* t, int32_t end_state,
   end_state = le_consume_pending_mutes(e, t, end_state, 1, frame);
   const int32_t len = t->record_pos > 0 ? t->record_pos : 1;
   /* A close that snapped to the take's beat (SEG-226) plays on from the
-   * frames a late press recorded past the line: always less than the loop,
-   * which holds at least two beats and the press at most a third of one. */
-  int32_t phase = t->snap_phase;
-  if (phase < 0 || phase >= len) phase = 0;
+   * frames a late press recorded past the line, however the close came
+   * (deferred for the seam, or cut short by a hand-off or a freeze): always
+   * less than the loop, which holds at least two beats and the press at
+   * most a third of one. */
+  int32_t phase = 0;
+  if (t->snap_press > len && len == t->snap_cut) phase = t->snap_press - len;
+  if (phase >= len) phase = 0;
   if (t->snap_press > 0 && len == t->snap_cut && len != t->snap_press) {
     atomic_fetch_add_explicit(&t->a_take_snaps, 1u, memory_order_relaxed);
   }
@@ -2335,7 +2337,6 @@ static void request_master_finalize(le_engine* e, le_track* t,
     t->xfade_end_state = end_state;
     t->xfade_capture = F; /* stay RECORDING; the per-frame advance counts down */
   } else {
-    t->snap_phase = t->record_pos - len;
     t->record_pos = len;
     finalize_master(e, t, end_state, frame);
   }
@@ -4752,10 +4753,6 @@ static void finalize_master_xfade(le_engine* e, le_track* t, uint64_t frame) {
   const int32_t len = t->xfade_len;
   le_seam_fold(t, len, seam_xfade_frames(e));
   le_heard_seam_fold(e, t, len, seam_xfade_frames(e), 0);
-  /* The loop plays from 0 here, F frames past the press, as every deferred
-   * close does; a late press that snapped (SEG-226) also passed its line by
-   * the frames it recorded beyond it. */
-  t->snap_phase = t->record_pos - len - seam_xfade_frames(e);
   t->record_pos = len; /* finalize at the intended length, not len+F */
   t->xfade_capture = 0;
   finalize_master(e, t, t->xfade_end_state, frame);
