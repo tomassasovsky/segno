@@ -335,11 +335,6 @@ final _messages = <_Copy>[
   _copy('fx over budget', (l) => l.fxOverBudget),
   _copy('storage', (l) => l.storageActionFailed),
   _copy(
-    'rack removed',
-    (l) => l.fxRackRemoved('Funk Wah'),
-    tone: NoticeTone.success,
-  ),
-  _copy(
     'preset saved',
     (l) => l.fxPresetSaved('Clean shimmer'),
     tone: NoticeTone.success,

@@ -5503,15 +5503,6 @@
             }
         }
     },
-    "fxRackRemoved": "Removed {name}",
-    "@fxRackRemoved": {
-        "description": "Confirms a rack left the chain.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
     "routingHearLive": "Hear live",
     "@routingHearLive": {
         "description": "Heading over the live-monitoring choice."

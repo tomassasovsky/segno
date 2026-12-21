@@ -57,6 +57,7 @@ class FxBlockOptions extends StatelessWidget {
     final fx = context.read<FxCubit>();
     final name = fxBlockName(l10n, entry);
     final slot = entry.slotId;
+    final rack = entry.rack;
     final group = fxChainGroups(chain)
         .firstWhere((g) => g.entries.any((e) => e.slotId == slot));
     final assigned = context.select<ControlCubit, bool>(
@@ -180,23 +181,30 @@ class FxBlockOptions extends StatelessWidget {
                   );
                 },
               ),
-              EditOptionRow(
-                key: const Key('fx_option_remove'),
-                label: l10n.fxRemoveEffect(name),
-                last: true,
-                onTap: slot == null
-                    ? null
-                    : () async {
-                        onClose();
-                        final rack = entry.rack;
-                        final result = rack != null
-                            ? await fx.removeRackModule(address, rack.id, slot)
-                            : await fx.removeEffect(address, slot);
-                        if (context.mounted) {
-                          notifyFxEditResult(context, result);
-                        }
-                      },
-              ),
+              // A module of a rack of two or more is removed on its own; a
+              // rack's last module goes with its rack.
+              if (rack == null || group.entries.length > 1)
+                EditOptionRow(
+                  key: const Key('fx_option_remove'),
+                  label: l10n.fxRemoveEffect(name),
+                  last: rack == null,
+                  onTap: slot == null
+                      ? null
+                      : () => _remove(
+                          context,
+                          rack != null
+                              ? fx.removeRackModule(address, rack.id, slot)
+                              : fx.removeEffect(address, slot),
+                        ),
+                ),
+              if (rack != null)
+                EditOptionRow(
+                  key: const Key('fx_option_remove_rack'),
+                  label: l10n.fxRemoveEffect(rack.name),
+                  last: true,
+                  onTap: () =>
+                      _remove(context, fx.removeRack(address, rack.id)),
+                ),
             ],
           ),
         ),
@@ -221,5 +229,15 @@ class FxBlockOptions extends StatelessWidget {
         ),
       ],
     );
+  }
+
+  /// Closes the popover, then reports how [removal] went.
+  Future<void> _remove(
+    BuildContext context,
+    Future<FxEditResult> removal,
+  ) async {
+    onClose();
+    final result = await removal;
+    if (context.mounted) notifyFxEditResult(context, result);
   }
 }
