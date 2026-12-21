@@ -1317,13 +1317,12 @@ class _AppViewState extends State<_AppView> {
       _notices.clear(AppNoticeId.powerCycle);
       return;
     }
-    final offered = wattsText(supply.offeredWatts);
     _notices.raise(
       Notice(
         id: AppNoticeId.powerCycle,
         tone: NoticeTone.warning,
         icon: NoticeIcon.plugZap,
-        title: (l10n) => l10n.powerCycleBannerTitle(offered),
+        title: (l10n) => l10n.powerCycleBannerTitle,
         action: NoticeAction(
           id: AppNoticeId.powerCycleDismiss,
           label: (l10n) => l10n.powerCycleBannerDismiss,

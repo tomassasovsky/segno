@@ -34,7 +34,7 @@
         "description": "Puts the update offer off for this version: it is not said again until a newer one."
     },
     "audioDeviceFallbackName": "Audio interface",
-    "deviceLostNamedBanner": "{device} disconnected. Nothing is heard.",
+    "deviceLostNamedBanner": "{device} unplugged",
     "@deviceLostNamedBanner": {
         "description": "Standing red banner on the stage, and its echo on the 7\" readout, while the pinned audio interface is absent and its name is known; audio restarts on its own when it returns (#1270 Part 5).",
         "placeholders": {
@@ -9524,14 +9524,9 @@
     "@controllerPowerWeak": {
         "description": "Caption under Power supply when the charger offers less than the console wants."
     },
-    "powerCycleBannerTitle": "Unplug for 5 seconds to get the full {offered} W",
+    "powerCycleBannerTitle": "Unplug for 5 s",
     "@powerCycleBannerTitle": {
-        "description": "Must-act message when a power cycle would raise the USB-C contract (#1352, #1562).",
-        "placeholders": {
-            "offered": {
-                "type": "String"
-            }
-        }
+        "description": "Must-act message when a power cycle would raise the USB-C contract (#1352, #1562). Short: the plug mark beside it says what to unplug (SEG-230)."
     },
     "powerCycleBannerDismiss": "Not now",
     "@powerCycleBannerDismiss": {
@@ -10915,9 +10910,9 @@
             }
         }
     },
-    "audioPluggedTitle": "{name} plugged in",
+    "audioPluggedTitle": "{name}",
     "@audioPluggedTitle": {
-        "description": "The stage band when another audio interface is plugged in (SEG-230); name is the interface.",
+        "description": "The stage band when another audio interface is plugged in (SEG-230): just its name; the plug mark beside it says it was plugged in.",
         "placeholders": {
             "name": {
                 "type": "String"

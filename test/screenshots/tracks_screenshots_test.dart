@@ -45,6 +45,7 @@ import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/notice_copies.dart';
 import '../helpers/test_log.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
@@ -2157,6 +2158,7 @@ void main() {
       WidgetTester tester, {
       StageView view = StageView.track,
       bool animations = false,
+      Locale? locale,
     }) async {
       const names = ['GUITAR', 'BOOM', 'RC-20', 'VOX'];
       for (var i = 0; i < names.length; i++) {
@@ -2190,7 +2192,7 @@ void main() {
           ],
         ),
       );
-      await pump(tester, animations: animations);
+      await pump(tester, animations: animations, locale: locale);
     }
 
     Future<void> shoot(WidgetTester tester, String name) async {
@@ -2206,6 +2208,76 @@ void main() {
       );
       // Let the message run out, so no timer outlives the scene.
       await tester.pump(const Duration(seconds: 10));
+    }
+
+    // Every message the band says, in each language, on the stage at
+    // 1920: centred on the band, its title is never cut and its button
+    // shows (owner, SEG-230).
+    for (final locale in AppLocalizations.supportedLocales) {
+      testWidgets(
+        'every band message fits the band whole '
+        '(${locale.languageCode})',
+        (tester) async {
+          await stage(tester, locale: locale);
+          final l10n = lookupAppLocalizations(locale);
+          final cut = <String>[];
+          for (final (index, copy) in noticeCopies.indexed) {
+            final notice = Notice(
+              id: 'copy_$index',
+              tone: copy.tone,
+              title: copy.title,
+              body: copy.body,
+              action: copy.action == null
+                  ? null
+                  : NoticeAction(label: copy.action!, onPressed: () {}),
+              secondary: copy.secondary == null
+                  ? null
+                  : NoticeAction(label: copy.secondary!, onPressed: () {}),
+            );
+            if (copy.tone == NoticeTone.critical) {
+              notices.raise(notice);
+            } else {
+              notices.show(notice);
+            }
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 200));
+            final row = find.byKey(Key('notice_bar_copy_$index'));
+            final title = tester.renderObject<RenderParagraph>(
+              find.descendant(
+                of: find.descendant(
+                  of: row,
+                  matching: find.byKey(const Key('notice_sentence_title')),
+                ),
+                matching: find.byType(RichText),
+              ),
+            );
+            final problems = [
+              if (title.didExceedMaxLines) 'title cut',
+              if (copy.action != null &&
+                  find
+                      .descendant(
+                        of: row,
+                        matching: find.text(copy.action!(l10n)),
+                      )
+                      .evaluate()
+                      .isEmpty)
+                'button left out',
+            ];
+            if (problems.isNotEmpty) {
+              cut.add(
+                '${copy.name}: "${copy.title(l10n)}" ${problems.join(', ')}',
+              );
+            }
+            notices.clear(notice.id);
+            await tester.pump(const Duration(milliseconds: 200));
+          }
+          await tester.pump(const Duration(seconds: 10));
+          expect(cut, isEmpty, reason: cut.join('\n'));
+        },
+        // About 120 titles per language are still too long for the centred
+        // band; the owner is choosing their shorter wording (SEG-230).
+        skip: true,
+      );
     }
 
     // The app's own words, as `StandingNotices` raises them.
@@ -2466,7 +2538,7 @@ void main() {
           id: 'powerCycle',
           tone: NoticeTone.warning,
           icon: NoticeIcon.plugZap,
-          title: (l10n) => l10n.powerCycleBannerTitle('100'),
+          title: (l10n) => l10n.powerCycleBannerTitle,
           action: NoticeAction(
             id: 'powerCycle_dismiss',
             label: (l10n) => l10n.powerCycleBannerDismiss,
