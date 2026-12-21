@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/app_notices.dart';
+import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
 import 'package:segno/appliance/cubit/display_presence_cubit.dart';
 import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
@@ -13,7 +14,6 @@ import 'package:segno/appliance/display_brightness_levels.dart';
 import 'package:segno/console_leds/view/console_leds_page.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/logging/app_log.dart';
-import 'package:segno/looper/cubit/high_contrast_cubit.dart';
 import 'package:segno/looper/cubit/refresh_rate_cubit.dart';
 import 'package:segno/looper/view/loop_settings/loop_edit_scope.dart';
 import 'package:segno/looper/view/loop_settings/loop_select.dart';
@@ -480,7 +480,6 @@ class _DisplayOptions extends StatelessWidget {
     final l10n = context.l10n;
     final surface = context.surface;
     final waveform = context.watch<WaveformWindowCubit>().state;
-    final highContrast = context.watch<HighContrastCubit>().state;
     final refreshHz = context.watch<RefreshRateCubit>().state;
     return SizedBox(
       width: LoopSettingsFrame.contentWidthOf(context),
@@ -530,13 +529,15 @@ class _DisplayOptions extends StatelessWidget {
                       context.read<WaveformWindowCubit>().setEnabled(value: on),
                     ),
                   ),
-                  second: LoopSwitch(
-                    key: const Key('displays_high_contrast_switch'),
-                    label: l10n.highContrastTitle,
-                    semanticLabel: l10n.highContrastTitle,
-                    value: highContrast,
-                    onChanged: (on) => unawaited(
-                      context.read<HighContrastCubit>().setEnabled(value: on),
+                  // Contrast, the track view and the rest of the look live
+                  // in Setup › Appearance (SEG-229).
+                  second: Padding(
+                    padding: const EdgeInsets.only(left: 12),
+                    child: LoopOutlinedButton(
+                      key: const Key('displays_appearance'),
+                      width: 360,
+                      label: l10n.displaysAppearance,
+                      onTap: () => unawaited(openAppearance()),
                     ),
                   ),
                 ),

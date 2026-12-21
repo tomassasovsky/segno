@@ -56,23 +56,9 @@ class TrackRingBody extends StatelessWidget {
           )
         : null;
     final ticks = empty || recording ? 0 : math.max(bars ?? 0, 0);
-    Widget ring(double progress) => CustomPaint(
-      size: const Size.square(size),
-      painter: TrackRingPainter(
-        colour: colour,
-        progress: switch (state) {
-          LooperMeterState.empty => 0,
-          LooperMeterState.stopped => 1,
-          _ => progress,
-        },
-        ticks: ticks,
-        empty: empty,
-        stopped: state == LooperMeterState.stopped,
-      ),
-    );
     final Widget live;
     if (empty || state == LooperMeterState.stopped) {
-      live = ring(0);
+      live = _RingFace(colour: colour, state: state, progress: 0, ticks: ticks);
     } else if (recording) {
       live = LivePlayhead<double>(
         key: ValueKey(('take', channel, framesPerBar)),
@@ -82,13 +68,23 @@ class TrackRingBody extends StatelessWidget {
           const cycle = TrackBarSegments.takeSegments;
           return (barsSoFar % cycle) / cycle;
         },
-        builder: (context, progress) => ring(progress),
+        builder: (context, progress) => _RingFace(
+          colour: colour,
+          state: state,
+          progress: progress,
+          ticks: ticks,
+        ),
       );
     } else {
       live = LivePlayhead<double>(
         key: ValueKey(channel),
         select: (playhead) => playhead.track(channel),
-        builder: (context, progress) => ring(progress),
+        builder: (context, progress) => _RingFace(
+          colour: colour,
+          state: state,
+          progress: progress,
+          ticks: ticks,
+        ),
       );
     }
     return Stack(
@@ -106,7 +102,7 @@ class TrackRingBody extends StatelessWidget {
             child: Center(
               child: empty
                   ? const TrackEmptyHint()
-                  : _RingCount(
+                  : RingCount(
                       channel: channel,
                       recording: recording,
                       muted: state == LooperMeterState.muted,
@@ -125,7 +121,8 @@ class TrackRingBody extends StatelessWidget {
 
 /// The figure inside the ring: the loop's bars (or the take's bars so far)
 /// over `bars · 3 layers`.
-class _RingCount extends StatelessWidget {
+class RingCount extends StatelessWidget {
+  /// Creates a [RingCount].
   const new({
     required this.channel,
     required this.recording,
@@ -134,20 +131,117 @@ class _RingCount extends StatelessWidget {
     required this.beats,
     required this.layers,
     required this.framesPerBar,
+    super.key,
   });
 
+  /// The track's channel.
   final int channel;
+
+  /// Whether the track records a take: the figure counts it as it goes.
   final bool recording;
+
+  /// Whether the track is muted: the figure dims.
   final bool muted;
+
+  /// The loop's bars, or null.
   final int? bars;
+
+  /// The loop's beats when its bars are not whole, or null.
   final int? beats;
+
+  /// The track's layers.
   final int layers;
+
+  /// Frames per bar, to count a take; null when nothing counts it.
   final double? framesPerBar;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    Widget count(String figure, String unit) => Column(
+    if (recording) {
+      return LivePlayhead<int>(
+        key: ValueKey(('ring_take', channel, framesPerBar)),
+        select: (playhead) {
+          final perBar = framesPerBar;
+          if (perBar == null || perBar <= 0) return 0;
+          return captureCountOf(
+            playhead.capture(channel),
+            framesPerBar: perBar,
+            sampleRate: 1,
+          ).bar;
+        },
+        builder: (context, sofar) => _RingFigure(
+          channel: channel,
+          figure: sofar > 0 ? '$sofar' : l10n.stageNoBars,
+          unit: l10n.stageBarsSoFarUnit(math.max(sofar, 1)),
+          layers: layers,
+          muted: muted,
+        ),
+      );
+    }
+    final words = loopCountWords(l10n, bars: bars, beats: beats);
+    return _RingFigure(
+      channel: channel,
+      figure: words.figure,
+      unit: words.unit,
+      layers: layers,
+      muted: muted,
+    );
+  }
+}
+
+/// The ring itself at [progress]: an empty ring sits at the start and a
+/// stopped one is drawn full.
+class _RingFace extends StatelessWidget {
+  const new({
+    required this.colour,
+    required this.state,
+    required this.progress,
+    required this.ticks,
+  });
+
+  final Color colour;
+  final LooperMeterState state;
+  final double progress;
+  final int ticks;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: const Size.square(TrackRingBody.size),
+    painter: TrackRingPainter(
+      colour: colour,
+      progress: switch (state) {
+        LooperMeterState.empty => 0,
+        LooperMeterState.stopped => 1,
+        _ => progress,
+      },
+      ticks: ticks,
+      empty: state == LooperMeterState.empty,
+      stopped: state == LooperMeterState.stopped,
+    ),
+  );
+}
+
+/// The figure in the ring and its unit line with the layers.
+class _RingFigure extends StatelessWidget {
+  const new({
+    required this.channel,
+    required this.figure,
+    required this.unit,
+    required this.layers,
+    required this.muted,
+  });
+
+  final int channel;
+  final String figure;
+  final String unit;
+  final int layers;
+  final bool muted;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         AppText(
@@ -178,26 +272,6 @@ class _RingCount extends StatelessWidget {
         ),
       ],
     );
-    if (recording) {
-      return LivePlayhead<int>(
-        key: ValueKey(('ring_take', channel, framesPerBar)),
-        select: (playhead) {
-          final perBar = framesPerBar;
-          if (perBar == null || perBar <= 0) return 0;
-          return captureCountOf(
-            playhead.capture(channel),
-            framesPerBar: perBar,
-            sampleRate: 1,
-          ).bar;
-        },
-        builder: (context, sofar) => count(
-          sofar > 0 ? '$sofar' : l10n.stageNoBars,
-          l10n.stageBarsSoFarUnit(math.max(sofar, 1)),
-        ),
-      );
-    }
-    final words = loopCountWords(l10n, bars: bars, beats: beats);
-    return count(words.figure, words.unit);
   }
 }
 

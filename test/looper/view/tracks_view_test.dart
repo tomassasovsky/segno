@@ -41,6 +41,7 @@ import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/foot_mixer_view.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
+import 'package:segno/looper/view/queued_blink.dart';
 import 'package:segno/looper/view/stage_top_bar.dart';
 import 'package:segno/looper/view/track_column.dart';
 import 'package:segno/looper/view/track_meters.dart';
@@ -334,12 +335,8 @@ void main() {
     // dialog's route reads it.
     MultiRepositoryProvider(
       providers: [
-        RepositoryProvider<InstrumentRepository>.value(
-          value: instruments,
-        ),
-        RepositoryProvider<MidiDeviceRepository>.value(
-          value: midi,
-        ),
+        RepositoryProvider<InstrumentRepository>.value(value: instruments),
+        RepositoryProvider<MidiDeviceRepository>.value(value: midi),
 
         RepositoryProvider<PedalRepository>.value(value: pedalRepo),
         // Not the console: Settings shows no Power.
@@ -365,9 +362,7 @@ void main() {
               RepositoryProvider<InstrumentRepository>.value(
                 value: instruments,
               ),
-              RepositoryProvider<MidiDeviceRepository>.value(
-                value: midi,
-              ),
+              RepositoryProvider<MidiDeviceRepository>.value(value: midi),
 
               RepositoryProvider<LooperRepository>.value(value: repository),
               RepositoryProvider<PerformanceRepository>.value(
@@ -509,39 +504,38 @@ void main() {
     handle.dispose();
   });
 
-  testWidgets(
-    'Foot Mixer replaces the track run and pages all inputs',
-    (tester) async {
-      seed(
-        const LooperState(
-          status: EngineStatus(inputChannels: 18),
-          tracks: [
-            Track(state: TrackState.playing, lengthFrames: 48000),
-            Track(channel: 1),
-          ],
-        ),
-      );
-      await pump(tester);
-      control.setMode(InteractionMode.mixer);
+  testWidgets('Foot Mixer replaces the track run and pages all inputs', (
+    tester,
+  ) async {
+    seed(
+      const LooperState(
+        status: EngineStatus(inputChannels: 18),
+        tracks: [
+          Track(state: TrackState.playing, lengthFrames: 48000),
+          Track(channel: 1),
+        ],
+      ),
+    );
+    await pump(tester);
+    control.setMode(InteractionMode.mixer);
+    await tester.pump();
+    expect(find.byType(FootMixerView), findsOneWidget);
+    expect(find.byKey(const Key('stage_track_run')), findsNothing);
+    await tester.tap(find.text('Inputs'));
+    await tester.pump();
+    for (var page = 0; page < 4; page++) {
+      await tester.tap(find.byKey(const Key('foot_mixer_pedal_bank')));
       await tester.pump();
-      expect(find.byType(FootMixerView), findsOneWidget);
-      expect(find.byKey(const Key('stage_track_run')), findsNothing);
-      await tester.tap(find.text('Inputs'));
-      await tester.pump();
-      for (var page = 0; page < 4; page++) {
-        await tester.tap(find.byKey(const Key('foot_mixer_pedal_bank')));
-        await tester.pump();
-      }
-      expect(find.text('Inputs 17–18'), findsOneWidget);
-      expect(control.state.activeBank, 0);
-      expect(control.state.cursor, 0);
-      expect(control.state.footMixer.domain, FootMixerDomain.inputs);
-      await tester.tap(find.byKey(const Key('foot_mixer_exit')));
-      await tester.pump();
-      expect(find.byType(FootMixerView), findsNothing);
-      expect(find.byKey(const Key('stage_track_run')), findsOneWidget);
-    },
-  );
+    }
+    expect(find.text('Inputs 17–18'), findsOneWidget);
+    expect(control.state.activeBank, 0);
+    expect(control.state.cursor, 0);
+    expect(control.state.footMixer.domain, FootMixerDomain.inputs);
+    await tester.tap(find.byKey(const Key('foot_mixer_exit')));
+    await tester.pump();
+    expect(find.byType(FootMixerView), findsNothing);
+    expect(find.byKey(const Key('stage_track_run')), findsOneWidget);
+  });
 
   group("a track's message (#1562)", () {
     Notice refused() => Notice(
@@ -2183,9 +2177,7 @@ void main() {
               RepositoryProvider<InstrumentRepository>.value(
                 value: instruments,
               ),
-              RepositoryProvider<MidiDeviceRepository>.value(
-                value: midi,
-              ),
+              RepositoryProvider<MidiDeviceRepository>.value(value: midi),
 
               RepositoryProvider<LooperRepository>.value(value: repository),
             ],
@@ -2397,6 +2389,78 @@ void main() {
   });
 
   group('queued cue', () {
+    LooperState counting({
+      GridDivision quantize = GridDivision.bar,
+      int beat = 1,
+    }) => LooperState(
+      transport: TransportState(
+        tempoSource: TempoSource.manual,
+        tempoBpm: 120,
+        masterLengthFrames: 96000,
+        loopBeats: 8,
+        primaryTrack: 0,
+        currentBeat: beat,
+        quantizeDiv: quantize,
+      ),
+      status: const EngineStatus(sampleRate: 48000),
+      tracks: const [
+        Track(state: TrackState.playing, lengthFrames: 96000),
+        Track(channel: 1, pending: true),
+      ],
+    );
+
+    testWidgets('names the beats left to the next bar (TrackMeter)', (
+      tester,
+    ) async {
+      seed(counting());
+      await pump(tester);
+      expect(find.text('Record'), findsOneWidget);
+      expect(find.text('starts in 3 beats'), findsOneWidget);
+    });
+
+    testWidgets('names the beats left to the loop start', (tester) async {
+      when(() => repository.playhead)
+          .thenReturn(const Playhead(tracks: [0.75]));
+      seed(counting(quantize: GridDivision.off));
+      await pump(tester);
+      expect(find.text('starts in 2 beats'), findsOneWidget);
+    });
+
+    double wordOpacity(WidgetTester tester) => tester
+        .widget<Opacity>(
+          find.descendant(
+            of: find.byType(QueuedBlink),
+            matching: find.byType(Opacity),
+          ),
+        )
+        .opacity;
+
+    testWidgets('the action blinks on the beat: on for its first half, a '
+        'quarter for its second', (tester) async {
+      seed(counting());
+      await pump(tester);
+      // 120 BPM: a 500 ms beat. The pump left the blink part way in.
+      final start = wordOpacity(tester);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect({start, wordOpacity(tester)}, {1.0, QueuedBlink.offOpacity});
+    });
+
+    testWidgets('holds still with reduced motion', (tester) async {
+      // Setup › Appearance › Motion › Reduced reaches the stage as the
+      // platform's reduce-motion flag does: MediaQuery.disableAnimations.
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      seed(counting());
+      await pump(tester);
+      for (var i = 0; i < 4; i++) {
+        expect(wordOpacity(tester), 1);
+        await tester.pump(const Duration(milliseconds: 130));
+      }
+    });
+
     testWidgets('a waiting Song section reads Play · Loop start (#1077)', (
       tester,
     ) async {
@@ -2613,7 +2677,11 @@ void main() {
       );
       await pump(tester);
 
-      await tester.tap(find.byKey(const Key('tracks_queued_1')));
+      // The cue ignores the pointer, so the hit lands on the tile.
+      await tester.tap(
+        find.byKey(const Key('tracks_queued_1')),
+        warnIfMissed: false,
+      );
       // The tap reaches the tile underneath, which selects; it never records.
       expect(control.state.cursor, 1);
       verifyNever(() => bloc.add(const LooperRecordPressed(1)));
@@ -2754,7 +2822,7 @@ void main() {
         )
         .heightFactor!;
 
-    testWidgets('a stopped loaded track freezes its last meter level', (
+    testWidgets('a stopped loaded track empties its well (TrackMeter)', (
       tester,
     ) async {
       const playing = LooperState(
@@ -2774,14 +2842,13 @@ void main() {
       final live = fillOf(tester, 0);
       expect(live, greaterThan(0));
 
-      // Stop: the track reports peak 0, but the bar holds its last live fill
-      // instead of collapsing.
+      // Stop: the track reports peak 0 and the bar follows it down.
       current = stopped;
       controller.add(stopped);
       setLevels(const MeterLevels(tracks: [TrackLevels.silent]));
       await tester.pump();
       await tester.pump();
-      expect(fillOf(tester, 0), live);
+      expect(fillOf(tester, 0), 0);
     });
 
     testWidgets('a rising level moves the bar', (tester) async {
@@ -3043,7 +3110,6 @@ void main() {
       notices.clear('lost');
       await tester.pump(const Duration(seconds: 1));
     });
-
   });
 
   group('fixed slot geometry (#1308)', () {
@@ -3148,7 +3214,6 @@ void main() {
           expect(rects, first);
         }
       });
-
     }
   });
 
@@ -4267,6 +4332,100 @@ void main() {
         isFalse,
         reason: 'the selector swallowed a structural change',
       );
+    });
+  });
+
+  group('track views (SEG-229)', () {
+    const rig = LooperState(
+      tracks: [
+        Track(state: TrackState.playing, lengthFrames: 48000),
+        Track(channel: 1, state: TrackState.overdubbing, lengthFrames: 48000),
+        Track(channel: 2),
+        Track(channel: 3, state: TrackState.stopped, lengthFrames: 48000),
+      ],
+    );
+
+    testWidgets('Meters is the default: segments, counts and the well', (
+      tester,
+    ) async {
+      seed(rig);
+      await pump(tester);
+      expect(find.byType(TrackBarSegments), findsNWidgets(4));
+      expect(find.byType(TrackPeakMeter), findsNWidgets(4));
+      expect(find.byKey(const Key('tracks_ring_0')), findsNothing);
+      // An empty track says so in its well.
+      expect(find.text('Empty'), findsOneWidget);
+    });
+
+    testWidgets('Rings draws a ring per track and no meter', (tester) async {
+      seed(rig);
+      await appearance.choose(
+        appearance.state.copyWith(trackView: TrackView.rings),
+      );
+      await pump(tester);
+      for (var channel = 0; channel < 4; channel++) {
+        expect(find.byKey(Key('tracks_ring_$channel')), findsOneWidget);
+      }
+      expect(find.byType(TrackPeakMeter), findsNothing);
+    });
+
+    testWidgets('Waves draws the waveform of each recorded track', (
+      tester,
+    ) async {
+      seed(rig);
+      await appearance.choose(
+        appearance.state.copyWith(trackView: TrackView.waves),
+      );
+      await pump(tester);
+      expect(find.byKey(const Key('wave_waveform_0')), findsOneWidget);
+      expect(find.byKey(const Key('wave_waveform_2')), findsNothing);
+      expect(find.byType(TrackPeakMeter), findsNothing);
+    });
+
+    testWidgets('a Song names the pedal action on a column that is not '
+        'select', (tester) async {
+      seed(
+        const LooperState(
+          transport: TransportState(looperMode: LooperMode.song),
+          tracks: [
+            Track(state: TrackState.playing, lengthFrames: 48000),
+            Track(channel: 1, state: TrackState.stopped, lengthFrames: 48000),
+            Track(channel: 2),
+          ],
+        ),
+      );
+      await pump(tester);
+      expect(find.byKey(const Key('tracks_verb_0')), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('tracks_verb_1')),
+          matching: find.text('Play next'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('tracks_verb_2')),
+          matching: find.text('Record'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('an overdubbing column takes the amber edge', (tester) async {
+      seed(rig);
+      await pump(tester);
+      final frame = tester.widget<Container>(
+        find
+            .descendant(
+              of: find.byKey(const Key('tracks_column_1')),
+              matching: find.byType(Container),
+            )
+            .first,
+      );
+      final edge = (frame.decoration! as BoxDecoration).border! as Border;
+      expect(edge.top.color, StagePalette.overdub);
+      expect(edge.top.width, 3);
     });
   });
 }

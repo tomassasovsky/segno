@@ -104,22 +104,35 @@ class CountFigure extends StatelessWidget {
   final TextStyle unitStyle;
 
   @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.baseline,
-    textBaseline: TextBaseline.alphabetic,
-    children: [
-      AppText(figure, maxLines: 1, style: figureStyle),
-      if (unit.isNotEmpty)
-        Flexible(
+  Widget build(BuildContext context) => LayoutBuilder(
+    // Both parts give way on a column too narrow for them, the unit first,
+    // rather than overflow.
+    builder: (context, constraints) => Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: [
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: constraints.maxWidth),
           child: AppText(
-            ' $unit',
+            figure,
             maxLines: 1,
             softWrap: false,
             overflow: TextOverflow.ellipsis,
-            style: unitStyle,
+            style: figureStyle,
           ),
         ),
-    ],
+        if (unit.isNotEmpty)
+          Flexible(
+            child: AppText(
+              ' $unit',
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              style: unitStyle,
+            ),
+          ),
+      ],
+    ),
   );
 }

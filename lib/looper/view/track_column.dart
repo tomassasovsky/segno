@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
+import 'package:segno/common/morphing_label.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
@@ -743,9 +744,10 @@ class _PedalVerbChip extends StatelessWidget {
       borderRadius: BorderRadius.circular(10),
       border: Border.all(color: StagePalette.inkSoft, width: 2),
     ),
-    child: AppText(
-      verb,
-      maxLines: 1,
+    // Mute turns to Unmute in place: one chip whose width eases and whose
+    // words hand over (brief rule 7).
+    child: MorphingLabel(
+      text: verb,
       style: const TextStyle(
         fontFamily: SurfaceTheme.displayFont,
         color: StagePalette.inkSoft,
@@ -883,14 +885,15 @@ class TrackMeterBody extends StatelessWidget {
                     color: gradient.top,
                     bottomColor: gradient.bottom,
                     hasContent: track.hasContent,
-                    // A stopped track holds its last level rather than
-                    // dropping it.
-                    frozen: track.state == TrackState.stopped,
+                    // A stopped track's well is empty on the board
+                    // (`TrackMeter`: no level while stopped), so the level
+                    // falls with the engine's instead of holding.
+                    frozen: false,
                     clipColor: looper.recordColor,
                     source: source,
                     scale: stageMeterFill,
                   ),
-                  const _MeterMarks(),
+                  const MeterMarks(),
                   if (empty && source == MeterSource.playback)
                     _EmptyHint(text: l10n.stageTrackEmpty),
                 ],
@@ -905,8 +908,9 @@ class TrackMeterBody extends StatelessWidget {
 
 /// The meter's dB marks: a dark line across the well at each, its figure
 /// above the line at the right.
-class _MeterMarks extends StatelessWidget {
-  const new();
+class MeterMarks extends StatelessWidget {
+  /// Creates the [MeterMarks].
+  const new({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -1045,34 +1049,41 @@ class TrackCountRow extends StatelessWidget {
     final count = loopCountWords(l10n, bars: bars, beats: beats);
     // Read out with the column's own name (see [TrackColumn]).
     return ExcludeSemantics(
-      child: Row(
-        children: [
-          Expanded(
-            child: recording
-                ? TrackCaptureCount(
-                    channel: channel,
-                    figureStyle: figureStyle,
-                    unitStyle: unitStyle,
-                  )
-                : Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: CountFigure(
-                      key: Key('tracks_bars_$channel'),
-                      figure: count.figure,
-                      unit: count.unit,
+      child: LayoutBuilder(
+        builder: (context, constraints) => Row(
+          children: [
+            Expanded(
+              child: recording
+                  ? TrackCaptureCount(
+                      channel: channel,
                       figureStyle: figureStyle,
                       unitStyle: unitStyle,
+                    )
+                  : Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: CountFigure(
+                        key: Key('tracks_bars_$channel'),
+                        figure: count.figure,
+                        unit: count.unit,
+                        figureStyle: figureStyle,
+                        unitStyle: unitStyle,
+                      ),
                     ),
-                  ),
-          ),
-          CountFigure(
-            key: Key('tracks_layers_$channel'),
-            figure: '$layers',
-            unit: l10n.stageLayersUnit(layers),
-            figureStyle: figureStyle,
-            unitStyle: unitStyle,
-          ),
-        ],
+            ),
+            // The layers take what they need, up to half a narrow column;
+            // the bars take the rest.
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth / 2),
+              child: CountFigure(
+                key: Key('tracks_layers_$channel'),
+                figure: '$layers',
+                unit: l10n.stageLayersUnit(layers),
+                figureStyle: figureStyle,
+                unitStyle: unitStyle,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1125,7 +1136,7 @@ class TrackBarSegments extends StatelessWidget {
       _ => math.min(math.max(bars ?? 1, 1), maxSegments),
     };
     if (state == LooperMeterState.empty || state == LooperMeterState.stopped) {
-      return _Segments(
+      return BarSegmentRow(
         count: count,
         progress: state == LooperMeterState.stopped ? 1 : 0,
         colour: state == LooperMeterState.stopped
@@ -1150,7 +1161,7 @@ class TrackBarSegments extends StatelessWidget {
           // The cycle of four the take is in, as a fraction of it.
           return (barsSoFar % takeSegments) / takeSegments;
         },
-        builder: (context, progress) => _Segments(
+        builder: (context, progress) => BarSegmentRow(
           count: count,
           progress: progress,
           colour: colour,
@@ -1161,7 +1172,7 @@ class TrackBarSegments extends StatelessWidget {
     return LivePlayhead<double>(
       key: ValueKey(channel),
       select: (playhead) => playhead.track(channel),
-      builder: (context, progress) => _Segments(
+      builder: (context, progress) => BarSegmentRow(
         count: count,
         progress: progress,
         colour: colour,
@@ -1171,17 +1182,28 @@ class TrackBarSegments extends StatelessWidget {
   }
 }
 
-class _Segments extends StatelessWidget {
+/// A row of [count] bar segments, filled to [progress] of the whole: the
+/// bars behind the playhead full, the one under it part-filled.
+class BarSegmentRow extends StatelessWidget {
+  /// Creates a [BarSegmentRow].
   const new({
     required this.count,
     required this.progress,
     required this.colour,
     required this.ground,
+    super.key,
   });
 
+  /// The segments.
   final int count;
+
+  /// How far along the whole row the fill reaches (`0..1`).
   final double progress;
+
+  /// The fill's colour.
   final Color colour;
+
+  /// The segments' ground.
   final Color ground;
 
   @override
@@ -1332,7 +1354,7 @@ class _QueuedWhen extends StatelessWidget {
     switch (timing) {
       case QueueTiming.bar when tsNum > 0:
         return builder(l10n.stageQueueStartsIn(tsNum - beat));
-      case QueueTiming.loopStart when loopBeats > 0:
+      case QueueTiming.loopStart when loopBeats > 0 && primary >= 0:
         return LivePlayhead<int>(
           key: ValueKey((primary, loopBeats)),
           select: (playhead) =>

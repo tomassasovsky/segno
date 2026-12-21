@@ -276,6 +276,32 @@ void main() {
       expect(modes.values.toSet(), hasLength(4)); // no two modes collide
     });
 
+    test('overdub in red (Setup › Appearance) lights the ring and the '
+        'Rec/Play pedal red (SEG-229)', () {
+      final frame = projectFrame(
+        _stateWith(
+          _tracksWith(const [
+            Track(state: TrackState.overdubbing, lengthFrames: 48000),
+          ]),
+        ),
+        const ControlState(),
+        overdubRed: true,
+      );
+      expect(frame.globalColor, GlobalColor.red);
+      final amber = projectFrame(
+        _stateWith(
+          _tracksWith(const [
+            Track(state: TrackState.overdubbing, lengthFrames: 48000),
+          ]),
+        ),
+        const ControlState(),
+      );
+      expect(
+        frame.pedalColors[PedalButton.recPlay.index],
+        isNot(amber.pedalColors[PedalButton.recPlay.index]),
+      );
+    });
+
     test('global color: recording red, overdub amber, playing green', () {
       const overlay = ControlState();
       expect(

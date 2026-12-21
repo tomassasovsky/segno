@@ -146,4 +146,35 @@ abstract final class StagePalette {
   /// The playhead: the Waves line and the Rings dot (`TrackCol`,
   /// `TrackRing`).
   static const Color playhead = Color(0xFFFFFFFF);
+
+  /// A Setup section's edge (`SETUP / Appearance`).
+  static const Color sectionEdge = Color(0xFF1A1A1F);
+
+  /// An unchosen option's edge, and the Reset button's.
+  static const Color optionEdge = Color(0xFF2E2E36);
+
+  /// A chosen option's ground.
+  static const Color optionChosen = Color(0xFF17171C);
+
+  /// A preview tile's ground in an option.
+  static const Color previewTile = Color(0xFF0B0B0E);
+
+  /// The neutral meter a foot-mode preview draws: top, then foot.
+  static const List<Color> previewNeutral = [
+    Color(0xFF4A4A52),
+    Color(0xFF222228),
+  ];
+
+  /// The pedal colours an Appearance preview shows, one per pedal.
+  static const List<Color> previewPedals = [
+    Color(0xFF3B82F6),
+    Color(0xFFE879F9),
+    Color(0xFFFACC15),
+    Color(0xFF22D3EE),
+    Color(0xFFFB7185),
+    Color(0xFFF3F4F7),
+    Color(0xFFA3E635),
+    Color(0xFFFB923C),
+    Color(0xFF818CF8),
+  ];
 }

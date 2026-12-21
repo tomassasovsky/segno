@@ -1504,6 +1504,36 @@ void main() {
     });
   });
 
+  group('appearance (SEG-229)', () {
+    test('reads the board defaults when nothing was saved', () async {
+      expect(await repository.loadAppearance(), const AppearanceSettings());
+    });
+
+    test('round-trips every choice', () async {
+      const chosen = AppearanceSettings(
+        trackView: TrackView.rings,
+        overdubColour: OverdubColour.red,
+        textSize: StageTextSize.large,
+        pedalStrip: PedalStripSetting.on,
+        mixerMode: MixerModeShows.level,
+        motion: StageMotion.reduced,
+        setupOpensAs: SetupOpensAs.fullScreen,
+        pedalColours: PedalColours.custom,
+        footModeColours: FootModeColours.loopColours,
+      );
+      await repository.saveAppearance(chosen);
+      expect(await repository.loadAppearance(), chosen);
+    });
+
+    test('an unknown stored name reads as the default', () async {
+      await store.setString('ui.appearance.trackView', 'mixer');
+      expect(
+        (await repository.loadAppearance()).trackView,
+        TrackView.meters,
+      );
+    });
+  });
+
   group('high contrast', () {
     test('defaults to off when unset', () async {
       expect(await repository.loadHighContrast(), isFalse);
