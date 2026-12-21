@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/looper/view/live_meter.dart';
-import 'package:segno/looper/view/live_playhead.dart';
 import 'package:segno/theme/theme.dart';
 
 /// What a track's tile meter follows (#1936, #1955).
@@ -47,8 +46,13 @@ class TrackPeakMeter extends StatelessWidget {
     this.bottomColor,
     this.clipColor,
     this.source = MeterSource.playback,
+    this.scale = peakMeterFill,
     super.key,
   });
+
+  /// How a peak maps to the bar's fill: dB-linear by default, the track
+  /// column's marks with [stageMeterFill].
+  final double Function(double peak) scale;
 
   /// The channel whose level this bar follows.
   final int channel;
@@ -95,135 +99,7 @@ class TrackPeakMeter extends StatelessWidget {
         hasContent: source != MeterSource.playback || hasContent,
         frozen: source == MeterSource.playback && frozen,
         clipColor: clipColor,
-      ),
-    );
-  }
-}
-
-/// One track's two-lane level meter, following [channel]'s own per-side peaks
-/// ([TrackLevels.peakL] / [TrackLevels.peakR]) — the Mixer's meter.
-///
-/// Its own leaf on the live values, for the reason [TrackPeakMeter] is one:
-/// a level tick must redraw two bars, not the strip around them.
-///
-/// The sides are the peaks AFTER volume, pan and the track's chain, which is
-/// what makes the pan audible on the meter and the level's own marker
-/// meaningful over it.
-class TrackStereoMeter extends StatelessWidget {
-  /// Creates a [TrackStereoMeter].
-  const new({
-    required this.channel,
-    required this.color,
-    required this.hasContent,
-    required this.frozen,
-    this.clipColor,
-    this.gap = 8,
-    super.key,
-  });
-
-  /// The channel whose levels these bars follow.
-  final int channel;
-
-  /// The bar fill colour (the track's meter-state colour).
-  final Color color;
-
-  /// Whether the track holds recorded audio (an empty track shows no bars).
-  final bool hasContent;
-
-  /// Whether the track is stopped, so the last live fills are held.
-  final bool frozen;
-
-  /// The clip cap's colour; `null` draws no cap.
-  final Color? clipColor;
-
-  /// The pen's gutter between the two lanes.
-  final double gap;
-
-  @override
-  Widget build(BuildContext context) {
-    // A record, so one cubit delivers both sides: following them separately
-    // would rebuild each lane on the other's tick.
-    return LiveMeter<({double left, double right})>(
-      key: ValueKey(channel),
-      select: (levels) {
-        final track = levels.track(channel);
-        return (left: meterPeak(track.peakL), right: meterPeak(track.peakR));
-      },
-      builder: (context, peaks) => Row(
-        children: [
-          Expanded(
-            child: PeakMeterBar(
-              key: Key('mixer_meter_l_$channel'),
-              peak: peaks.left,
-              color: color,
-              hasContent: hasContent,
-              frozen: frozen,
-              clipColor: clipColor,
-            ),
-          ),
-          SizedBox(width: gap),
-          Expanded(
-            child: PeakMeterBar(
-              key: Key('mixer_meter_r_$channel'),
-              peak: peaks.right,
-              color: color,
-              hasContent: hasContent,
-              frozen: frozen,
-              clipColor: clipColor,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// One track's thin bottom progress bar, following [channel]'s own playhead
-/// from `LooperRepository.playheads` (#1563) — the second moving value a
-/// playing track publishes, followed in its own leaf for the reason
-/// [TrackPeakMeter] follows the level: a playhead tick redraws six pixels,
-/// not the tile.
-class TrackProgressBar extends StatelessWidget {
-  /// Creates a [TrackProgressBar].
-  const new({required this.channel, required this.color, super.key});
-
-  /// The channel whose playhead this bar follows.
-  final int channel;
-
-  /// The fill colour (the track's meter-state colour).
-  final Color color;
-
-  /// The bar's height — the pen's 6.
-  static const double height = 6;
-
-  @override
-  Widget build(BuildContext context) {
-    final looper = Theme.of(context).extension<LooperTheme>()!;
-    return LivePlayhead<double>(
-      key: ValueKey(channel),
-      select: (playhead) => playhead.track(channel),
-      builder: (context, progress) => Semantics(
-        label: '${(progress * 100).round()}%',
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(2),
-          child: ColoredBox(
-            color: looper.tileBorder,
-            child: SizedBox(
-              height: height,
-              width: double.infinity,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                // heightFactor: the Align hands down a loose height, and a
-                // childless ColoredBox sizes to its minimum, 0 (#1570).
-                child: FractionallySizedBox(
-                  widthFactor: progress,
-                  heightFactor: 1,
-                  child: ColoredBox(color: color),
-                ),
-              ),
-            ),
-          ),
-        ),
+        scale: scale,
       ),
     );
   }
@@ -265,8 +141,12 @@ class PeakMeterBar extends StatefulWidget {
     required this.frozen,
     this.bottomColor,
     this.clipColor,
+    this.scale = peakMeterFill,
     super.key,
   });
+
+  /// How a peak maps to the bar's fill.
+  final double Function(double peak) scale;
 
   /// The track's current peak level (`0..1`).
   final double peak;
@@ -349,7 +229,7 @@ class _PeakMeterBarState extends State<PeakMeterBar> {
       _fill = 0;
       _dropClip();
     } else if (!widget.frozen) {
-      _fill = peakMeterFill(widget.peak);
+      _fill = widget.scale(widget.peak);
       if (widget.peak >= kClipPeak) _holdClip();
     }
   }

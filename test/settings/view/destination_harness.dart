@@ -32,6 +32,7 @@ import 'package:segno/looper/model/record_options_view_state.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
+import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
@@ -74,6 +75,9 @@ class MockWaveformWindowCubit extends MockCubit<WaveformWindowState>
 /// A mock for the destination harness.
 class MockHighContrastCubit extends MockCubit<bool>
     implements HighContrastCubit;
+
+class MockAppearanceCubit extends MockCubit<AppearanceSettings>
+    implements AppearanceCubit;
 
 /// A mock for the destination harness.
 class MockRefreshRateCubit extends MockCubit<int> implements RefreshRateCubit;
@@ -162,6 +166,9 @@ class DestinationHarness {
   /// The high-contrast preference the Displays page shows.
   late MockHighContrastCubit contrast;
 
+  /// The Setup › Appearance choices Displays links to.
+  late MockAppearanceCubit appearance;
+
   /// The refresh rate the Displays page shows.
   late MockRefreshRateCubit refresh;
 
@@ -226,6 +233,12 @@ class DestinationHarness {
     );
     contrast = MockHighContrastCubit();
     whenListen(contrast, const Stream<bool>.empty(), initialState: false);
+    appearance = MockAppearanceCubit();
+    whenListen(
+      appearance,
+      const Stream<AppearanceSettings>.empty(),
+      initialState: const AppearanceSettings(),
+    );
     refresh = MockRefreshRateCubit();
     whenListen(refresh, const Stream<int>.empty(), initialState: 60);
     brightness = DisplayBrightnessCubit(
@@ -282,6 +295,7 @@ class DestinationHarness {
             BlocProvider<UpdateCubit>.value(value: update),
             BlocProvider<WaveformWindowCubit>.value(value: waveform),
             BlocProvider<HighContrastCubit>.value(value: contrast),
+            BlocProvider<AppearanceCubit>.value(value: appearance),
             BlocProvider<RefreshRateCubit>.value(value: refresh),
             BlocProvider.value(value: brightness),
             BlocProvider.value(value: idle),

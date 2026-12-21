@@ -162,7 +162,7 @@ void main() {
       final frame = projectFrame(looper, overlay);
       expect(frame.colorFor(PedalButton.track1), ledRed);
       expect(frame.colorFor(PedalButton.track2), ledWhite);
-      expect(frame.colorFor(PedalButton.track3), ledRed);
+      expect(frame.colorFor(PedalButton.track3), ledAmber);
       expect(frame.colorFor(PedalButton.recPlay), ledRed);
       expect(frame.colorFor(PedalButton.mode), ledRed);
       expect(frame.colorFor(PedalButton.clear), ledRed);

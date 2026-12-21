@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:local_storage_client/local_storage_client.dart';
 import 'package:meta/meta.dart';
 import 'package:pub_semver/pub_semver.dart';
+import 'package:settings_repository/src/appearance_settings.dart';
 import 'package:settings_repository/src/console_led_settings.dart';
 import 'package:settings_repository/src/display_role.dart';
 import 'package:settings_repository/src/fade_durations.dart';
@@ -708,6 +709,83 @@ class SettingsRepository {
   /// Records that the FX Stop change notice has been shown.
   Future<void> saveFxStopChangeNoticeShown() =>
       _store.setBool(_fxStopNoticeKey, value: true);
+
+  static const String _appearanceKey = 'ui.appearance';
+
+  /// The Setup › Appearance choices (SEG-229). A choice never saved, or one
+  /// this build does not know, reads as its default.
+  Future<AppearanceSettings> loadAppearance() async {
+    Future<T> read<T extends Enum>(
+      List<T> values,
+      String name,
+      T fallback,
+    ) async {
+      final saved = await _store.getString('$_appearanceKey.$name');
+      for (final value in values) {
+        if (value.name == saved) return value;
+      }
+      return fallback;
+    }
+
+    const d = AppearanceSettings();
+    return AppearanceSettings(
+      trackView: await read(TrackView.values, 'trackView', d.trackView),
+      overdubColour: await read(
+        OverdubColour.values,
+        'overdubColour',
+        d.overdubColour,
+      ),
+      textSize: await read(StageTextSize.values, 'textSize', d.textSize),
+      pedalStrip: await read(
+        PedalStripSetting.values,
+        'pedalStrip',
+        d.pedalStrip,
+      ),
+      mixerMode: await read(MixerModeShows.values, 'mixerMode', d.mixerMode),
+      motion: await read(StageMotion.values, 'motion', d.motion),
+      setupOpensAs: await read(
+        SetupOpensAs.values,
+        'setupOpensAs',
+        d.setupOpensAs,
+      ),
+      pedalColours: await read(
+        PedalColours.values,
+        'pedalColours',
+        d.pedalColours,
+      ),
+      footModeColours: await read(
+        FootModeColours.values,
+        'footModeColours',
+        d.footModeColours,
+      ),
+    );
+  }
+
+  /// Saves the Setup › Appearance choices. Given [previous], writes only the
+  /// choices that differ from it, so a choice made before the saved ones
+  /// were read never writes defaults over the others.
+  Future<void> saveAppearance(
+    AppearanceSettings value, {
+    AppearanceSettings? previous,
+  }) async {
+    final before = previous == null ? null : _appearanceNames(previous);
+    for (final MapEntry(:key, :value) in _appearanceNames(value).entries) {
+      if (before?[key] == value) continue;
+      await _store.setString('$_appearanceKey.$key', value);
+    }
+  }
+
+  static Map<String, String> _appearanceNames(AppearanceSettings value) => {
+    'trackView': value.trackView.name,
+    'overdubColour': value.overdubColour.name,
+    'textSize': value.textSize.name,
+    'pedalStrip': value.pedalStrip.name,
+    'mixerMode': value.mixerMode.name,
+    'motion': value.motion.name,
+    'setupOpensAs': value.setupOpensAs.name,
+    'pedalColours': value.pedalColours.name,
+    'footModeColours': value.footModeColours.name,
+  };
 
   static const String _highContrastKey = 'ui.high_contrast';
 
