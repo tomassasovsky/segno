@@ -6,17 +6,14 @@ import 'package:segno/looper/cubit/stage_instrument_cubit.dart';
 
 import '../../helpers/helpers.dart';
 
-Instrument _instrument(
-  String name, {
-  required int slot,
-  String? device,
-}) => Instrument(
-  id: name,
-  slot: slot,
-  name: name,
-  sound: const PatchSound(id: 'piano', params: [50, 50, 50]),
-  midi: MidiNoteInput(enabled: device != null, deviceId: device),
-);
+Instrument _instrument(String name, {required int slot, String? device}) =>
+    Instrument(
+      id: name,
+      slot: slot,
+      name: name,
+      sound: const PatchSound(id: 'piano', params: [50, 50, 50]),
+      midi: MidiNoteInput(enabled: device != null, deviceId: device),
+    );
 
 void main() {
   group(StageInstrumentCubit, () {

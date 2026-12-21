@@ -338,12 +338,8 @@ void main() {
     // dialog's route reads it.
     MultiRepositoryProvider(
       providers: [
-        RepositoryProvider<InstrumentRepository>.value(
-          value: instruments,
-        ),
-        RepositoryProvider<MidiDeviceRepository>.value(
-          value: midi,
-        ),
+        RepositoryProvider<InstrumentRepository>.value(value: instruments),
+        RepositoryProvider<MidiDeviceRepository>.value(value: midi),
 
         RepositoryProvider<PedalRepository>.value(value: pedalRepo),
         // Not the console: Settings shows no Power.
@@ -369,9 +365,7 @@ void main() {
               RepositoryProvider<InstrumentRepository>.value(
                 value: instruments,
               ),
-              RepositoryProvider<MidiDeviceRepository>.value(
-                value: midi,
-              ),
+              RepositoryProvider<MidiDeviceRepository>.value(value: midi),
 
               RepositoryProvider<LooperRepository>.value(value: repository),
               RepositoryProvider<PerformanceRepository>.value(
@@ -2482,9 +2476,7 @@ void main() {
               RepositoryProvider<InstrumentRepository>.value(
                 value: instruments,
               ),
-              RepositoryProvider<MidiDeviceRepository>.value(
-                value: midi,
-              ),
+              RepositoryProvider<MidiDeviceRepository>.value(value: midi),
 
               RepositoryProvider<LooperRepository>.value(value: repository),
             ],
@@ -3323,6 +3315,30 @@ void main() {
       expect(bar.top, stageTop);
       expect(bar.height, StageTopBar.height);
       expect(run.top, greaterThan(bar.bottom));
+    });
+
+    testWidgets('the band shows no Loop speed at 1x', (tester) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      expect(find.byKey(const Key('stage_band_speed')), findsNothing);
+    });
+
+    testWidgets('the band shows the Loop speed before the tempo while the '
+        'loop plays at another speed', (tester) async {
+      seed(const LooperState(tracks: [Track()], speed: SpeedFactor.twice));
+      await pump(tester);
+      await tester.pumpAndSettle();
+      final marker = find.byKey(const Key('stage_band_speed'));
+      expect(
+        find.descendant(of: marker, matching: find.text('Loop speed')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: marker, matching: find.text('2×')),
+        findsOneWidget,
+      );
+      final mode = tester.getRect(find.byKey(const Key('stage_band_mode')));
+      expect(tester.getRect(marker).right, lessThan(mode.left));
     });
 
     testWidgets('the shared dBFS scales flank the run and line up with the '

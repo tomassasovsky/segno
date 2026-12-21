@@ -14,8 +14,8 @@ import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/control.dart';
-import 'package:segno/control/view/pedal_setup/external_controls_editor.dart';
-import 'package:segno/control/view/pedal_setup/external_pedal_page.dart';
+import 'package:segno/control/view/pedal_setup/external_control_target_list.dart';
+import 'package:segno/control/view/pedal_setup/pedal_setup_page.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/application/record_settings.dart';
@@ -56,7 +56,8 @@ class _ControlledStore extends FakeKeyValueStore {
   }
 }
 
-/// The accepted External pedals screen: two jacks, one draft, one Save.
+/// A CTRL jack on the Pedals page: what is plugged into it, and what its
+/// switches do.
 void main() {
   late _MockLooperRepository looper;
   late StreamController<LooperState> looperStates;
@@ -282,54 +283,84 @@ void main() {
     final tempoOwner = MockClickTempoSettings();
     addTearDown(() => unawaited(tempoOwner.close()));
     await tester.pumpWidget(
-      MaterialApp(
-        localizationsDelegates: appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        theme: ThemeData(
-          extensions: [
-            SurfaceTheme.dark,
-            routingGraphThemeFromSurface(SurfaceTheme.dark),
-            SpacingTheme.standard,
-            NoticeTheme.standard,
-          ],
-        ),
-        home: MultiRepositoryProvider(
+      MultiRepositoryProvider(
+        providers: [
+          RepositoryProvider<LooperRepository>.value(value: looper),
+          RepositoryProvider<FadeSettings>.value(value: fade),
+          // The map's indicators read the frame the app last handed the
+          // pedal.
+          RepositoryProvider<PedalRepository>.value(value: pedal),
+        ],
+        child: MultiBlocProvider(
           providers: [
-            RepositoryProvider<LooperRepository>.value(value: looper),
-            RepositoryProvider<FadeSettings>.value(value: fade),
-            // The map's indicators read the frame the app last handed the
-            // pedal.
-            RepositoryProvider<PedalRepository>.value(value: pedal),
+            BlocProvider.value(value: control),
+            BlocProvider.value(value: tracks),
+            BlocProvider.value(value: pedalCubit),
+            BlocProvider<FadeDurationsCubit>(
+              create: (_) => FadeDurationsCubit(settings: fade),
+            ),
+            BlocProvider<TempoCubit>(
+              create: (_) => TempoCubit(settings: tempoOwner),
+            ),
+            BlocProvider<PlaybackOptionsCubit>(
+              create: (_) => PlaybackOptionsCubit(settings: playback),
+            ),
+            BlocProvider<RecordOptionsCubit>(
+              create: (_) => RecordOptionsCubit(settings: record),
+            ),
+            BlocProvider<RecordTimingCubit>.value(value: timing),
           ],
-          child: MultiBlocProvider(
-            providers: [
-              BlocProvider.value(value: control),
-              BlocProvider.value(value: tracks),
-              BlocProvider.value(value: pedalCubit),
-              BlocProvider<FadeDurationsCubit>(
-                create: (_) => FadeDurationsCubit(settings: fade),
-              ),
-              BlocProvider<TempoCubit>(
-                create: (_) => TempoCubit(settings: tempoOwner),
-              ),
-              BlocProvider<PlaybackOptionsCubit>(
-                create: (_) => PlaybackOptionsCubit(settings: playback),
-              ),
-              BlocProvider<RecordOptionsCubit>(
-                create: (_) => RecordOptionsCubit(settings: record),
-              ),
-              BlocProvider<RecordTimingCubit>.value(value: timing),
-            ],
-            child: const ExternalPedalPage(),
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: ThemeData(
+              extensions: [
+                SurfaceTheme.dark,
+                routingGraphThemeFromSurface(SurfaceTheme.dark),
+                SpacingTheme.standard,
+                NoticeTheme.standard,
+              ],
+            ),
+            home: const PedalSetupPage(),
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('pedal_setup_jack_ctrl1')));
+    await tester.pumpAndSettle();
   }
 
   Future<void> tap(WidgetTester tester, String key) async {
     await tester.tap(find.byKey(Key(key)));
+    await tester.pumpAndSettle();
+  }
+
+  /// Closes the open control, if there is one: the dialog covers the page.
+  Future<void> closeControl(WidgetTester tester) async {
+    if (find.byKey(const Key('pedal_control_dialog')).evaluate().isEmpty) {
+      return;
+    }
+    await tester.tap(find.byKey(const Key('pedal_control_done')));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> save(WidgetTester tester) async {
+    await closeControl(tester);
+    await tester.tap(find.byKey(const Key('pedal_setup_save')));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> cancel(WidgetTester tester) async {
+    await closeControl(tester);
+    await tester.tap(find.byKey(const Key('pedal_setup_cancel')));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> pickType(WidgetTester tester, String choice) async {
+    await tester.tap(find.byKey(const Key('external_type')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('pedal_choice_$choice')));
     await tester.pumpAndSettle();
   }
 
@@ -349,27 +380,36 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  String? selectedButton(WidgetTester tester) =>
-      tester.widget<AppText>(find.byKey(const Key('external_selected'))).data;
+  /// The label of the chosen button chip, or `null` without chips.
+  String? selectedButton(WidgetTester tester) => tester
+      .widgetList<LoopChoiceButton>(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is LoopChoiceButton &&
+              '${widget.key}'.contains('external_button_'),
+        ),
+      )
+      .where((button) => button.selected)
+      .firstOrNull
+      ?.label;
 
   ExternalJackSetup saved(PedalCtrlJack jack) =>
       control.state.pedalSetup.external.forJack(jack);
 
-  group('External pedals', () {
+  group('a CTRL jack', () {
     testWidgets('new timing button keeps the accepted choice on both ends', (
       tester,
     ) async {
       await pump(tester, currentTiming: RecordTiming.bar);
       expect(timing.state.recordTimingReady, isTrue);
       clearInteractions(looper);
-      await tap(tester, 'external_panel_controls');
       await tap(tester, 'external_add_control');
       await tap(tester, 'expression_kind_loopControls');
       await tap(tester, 'expression_destination_loop:defaults');
       final key = externalControlKey(const DefaultRecordTimingTarget());
       await tap(tester, 'external_pick_$key');
       expect(saved(PedalCtrlJack.ctrl1).single.controls.parameters, isEmpty);
-      await tap(tester, 'external_save');
+      await save(tester);
       final parameter = saved(PedalCtrlJack.ctrl1)
           .single
           .controls
@@ -394,14 +434,13 @@ void main() {
     ) async {
       await pump(tester, currentBars: 4);
       clearInteractions(looper);
-      await tap(tester, 'external_panel_controls');
       await tap(tester, 'external_add_control');
       await tap(tester, 'expression_kind_loopControls');
       await tap(tester, 'expression_destination_loop:defaults');
       final key = externalControlKey(const DefaultRecordLengthTarget());
       await tap(tester, 'external_pick_$key');
       expect(saved(PedalCtrlJack.ctrl1).single.controls.parameters, isEmpty);
-      await tap(tester, 'external_save');
+      await save(tester);
       final parameter = saved(PedalCtrlJack.ctrl1)
           .single
           .controls
@@ -418,17 +457,13 @@ void main() {
         ),
       );
     });
-    testWidgets('opens on CTRL 1 as a single switch, editing Button 1', (
+    testWidgets('a single switch has nothing to choose between', (
       tester,
     ) async {
       await pump(tester);
-      final l10n = AppLocalizations.of(
-        tester.element(find.byType(ExternalPedalPage)),
-      );
-      expect(selectedButton(tester), l10n.externalButton(1));
-      expect(find.byKey(const Key('external_switch_0')), findsOneWidget);
-      // A single switch has exactly one.
-      expect(find.byKey(const Key('external_switch_1')), findsNothing);
+      expect(selectedButton(tester), isNull);
+      expect(find.byKey(const Key('external_button_0')), findsNothing);
+      expect(find.byKey(const Key('external_button_1')), findsNothing);
       expect(find.byKey(const Key('external_press')), findsOneWidget);
       expect(find.byKey(const Key('external_hold')), findsOneWidget);
     });
@@ -438,53 +473,39 @@ void main() {
     ) async {
       await pump(tester);
       final l10n = AppLocalizations.of(
-        tester.element(find.byType(ExternalPedalPage)),
+        tester.element(find.byType(PedalSetupPage)),
       );
-      await tap(tester, 'external_type_dualSwitch');
-      expect(find.byKey(const Key('external_switch_1')), findsOneWidget);
+      await pickType(tester, 'type_dualSwitch');
+      expect(find.byKey(const Key('external_button_1')), findsOneWidget);
 
-      await tap(tester, 'external_switch_1');
+      await tap(tester, 'external_button_1');
       expect(selectedButton(tester), l10n.externalButton(2));
     });
 
     testWidgets('keyboard activation selects Dual Button 2', (tester) async {
       await pump(tester);
-      await tap(tester, 'external_type_dualSwitch');
+      await pickType(tester, 'type_dualSwitch');
       final target = find.descendant(
-        of: find.byKey(const Key('external_switch_1')),
-        matching: find.byType(GestureDetector),
+        of: find.byKey(const Key('external_button_1')),
+        matching: find.byType(Material),
       );
       Focus.of(tester.element(target)).requestFocus();
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pump();
       final l10n = AppLocalizations.of(
-        tester.element(find.byType(ExternalPedalPage)),
+        tester.element(find.byType(PedalSetupPage)),
       );
       expect(selectedButton(tester), l10n.externalButton(2));
-    });
-
-    testWidgets('Press and Hold sit a spacing token apart (#1590 PED-3)', (
-      tester,
-    ) async {
-      await pump(tester);
-      expect(
-        tester.getTopLeft(find.byKey(const Key('external_hold'))).dx -
-            tester.getTopRight(find.byKey(const Key('external_press'))).dx,
-        SpacingTheme.standard.xl,
-      );
     });
 
     testWidgets('going back to a single switch cannot leave the second '
         'button selected', (tester) async {
       await pump(tester);
-      final l10n = AppLocalizations.of(
-        tester.element(find.byType(ExternalPedalPage)),
-      );
-      await tap(tester, 'external_type_dualSwitch');
-      await tap(tester, 'external_switch_1');
-      await tap(tester, 'external_type_singleSwitch');
-      expect(selectedButton(tester), l10n.externalButton(1));
+      await pickType(tester, 'type_dualSwitch');
+      await tap(tester, 'external_button_1');
+      await pickType(tester, 'type_singleSwitch');
+      expect(selectedButton(tester), isNull);
       expect(find.byKey(const Key('external_press')), findsOneWidget);
     });
 
@@ -493,7 +514,7 @@ void main() {
     ) async {
       await pump(tester);
       final l10n = AppLocalizations.of(
-        tester.element(find.byType(ExternalPedalPage)),
+        tester.element(find.byType(PedalSetupPage)),
       );
       expect(
         tester.widget<AppText>(find.byKey(const Key('external_note'))).data,
@@ -513,7 +534,7 @@ void main() {
     testWidgets('the note changes once a hold is assigned', (tester) async {
       await pump(tester);
       final l10n = AppLocalizations.of(
-        tester.element(find.byType(ExternalPedalPage)),
+        tester.element(find.byType(PedalSetupPage)),
       );
       await choose(
         tester,
@@ -557,12 +578,14 @@ void main() {
         choice: 'command:stop',
       );
       expect(
-        find.text('CTRL 1 · Button 1: While held needs Hold set to None.'),
+        find.text('CTRL 1: While held needs Hold set to None.'),
         findsOneWidget,
       );
       expect(
         tester
-            .widget<LoopOutlinedButton>(find.byKey(const Key('external_save')))
+            .widget<LoopOutlinedButton>(
+              find.byKey(const Key('pedal_setup_save')),
+            )
             .onTap,
         isNull,
       );
@@ -574,7 +597,9 @@ void main() {
       await pump(tester);
       expect(
         tester
-            .widget<LoopOutlinedButton>(find.byKey(const Key('external_save')))
+            .widget<LoopOutlinedButton>(
+              find.byKey(const Key('pedal_setup_save')),
+            )
             .onTap,
         isNull,
         reason: 'nothing to save yet',
@@ -588,7 +613,7 @@ void main() {
       );
       expect(saved(PedalCtrlJack.ctrl1).single.gestures.press, isNull);
 
-      await tap(tester, 'external_save');
+      await save(tester);
       expect(
         saved(PedalCtrlJack.ctrl1).single.gestures.press,
         const CommandAction(ControlCommand.stop),
@@ -607,7 +632,7 @@ void main() {
         group: 'transport',
         choice: 'command:stop',
       );
-      await tap(tester, 'external_cancel');
+      await cancel(tester);
       expect(saved(PedalCtrlJack.ctrl1).single.isEmpty, isTrue);
       expect(find.text('Stop'), findsNothing);
     });
@@ -616,7 +641,7 @@ void main() {
       tester,
     ) async {
       await pump(tester);
-      await tap(tester, 'external_type_dualSwitch');
+      await pickType(tester, 'type_dualSwitch');
       await choose(
         tester,
         field: 'external_press',
@@ -624,13 +649,13 @@ void main() {
         choice: 'command:stop',
       );
 
-      await tap(tester, 'external_jack_ctrl2');
+      await tap(tester, 'pedal_setup_jack_ctrl2');
       // CTRL 2 is untouched: its own type, its own switch.
-      expect(find.byKey(const Key('external_switch_1')), findsNothing);
+      expect(find.byKey(const Key('external_button_1')), findsNothing);
       expect(find.text('Stop'), findsNothing);
 
-      await tap(tester, 'external_jack_ctrl1');
-      expect(find.byKey(const Key('external_switch_1')), findsOneWidget);
+      await tap(tester, 'pedal_setup_jack_ctrl1');
+      expect(find.byKey(const Key('external_button_1')), findsOneWidget);
       expect(find.text('Stop'), findsOneWidget);
     });
 
@@ -644,11 +669,11 @@ void main() {
         group: 'transport',
         choice: 'command:stop',
       );
-      await tap(tester, 'external_type_dualSwitch');
+      await pickType(tester, 'type_dualSwitch');
       // The dual pedal's first button is its own switch, not the single one.
       expect(find.text('Stop'), findsNothing);
 
-      await tap(tester, 'external_type_singleSwitch');
+      await pickType(tester, 'type_singleSwitch');
       expect(find.text('Stop'), findsOneWidget);
     });
 
@@ -679,12 +704,14 @@ void main() {
         choice: 'command:stop',
       );
       store.pending = Completer<void>();
-      await tester.tap(find.byKey(const Key('external_save')));
+      await tester.tap(find.byKey(const Key('pedal_setup_save')));
       await tester.pump();
       expect(tester.widget<PopScope>(find.byType(PopScope)).canPop, isFalse);
       expect(
         tester
-            .widget<LoopOutlinedButton>(find.byKey(const Key('external_save')))
+            .widget<LoopOutlinedButton>(
+              find.byKey(const Key('pedal_setup_save')),
+            )
             .onTap,
         isNull,
       );
@@ -693,7 +720,7 @@ void main() {
         warnIfMissed: false,
       );
       await tester.pump();
-      expect(find.byType(ExternalPedalPage), findsOneWidget);
+      expect(find.byType(PedalSetupPage), findsOneWidget);
       expect(saved(PedalCtrlJack.ctrl1).single.gestures.press, isNull);
       store.pending!.complete();
       await tester.pumpAndSettle();
@@ -711,16 +738,18 @@ void main() {
       control.emit(control.state.copyWith(pedalSetupRuntimeUnsaved: true));
       expect(control.state.pedalSetupRuntimeUnsaved, isTrue);
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('external_save_failed')), findsOneWidget);
+      expect(find.byKey(const Key('pedal_setup_save_failed')), findsOneWidget);
       expect(
         tester
-            .widget<LoopOutlinedButton>(find.byKey(const Key('external_save')))
+            .widget<LoopOutlinedButton>(
+              find.byKey(const Key('pedal_setup_save')),
+            )
             .onTap,
         isNotNull,
       );
-      await tap(tester, 'external_save');
+      await save(tester);
       expect(control.state.pedalSetupRuntimeUnsaved, isFalse);
-      expect(find.byKey(const Key('external_saved')), findsOneWidget);
+      expect(find.byKey(const Key('pedal_setup_saved')), findsOneWidget);
     });
 
     testWidgets('picker return rebases on latest sibling setup', (
@@ -738,7 +767,7 @@ void main() {
       await tester.pumpAndSettle();
       await tap(tester, 'pedal_choice_group_transport');
       await tap(tester, 'pedal_choice_command:stop');
-      await tap(tester, 'external_save');
+      await save(tester);
       expect(saved(PedalCtrlJack.ctrl2).type, ExternalJackType.dualSwitch);
       expect(
         saved(PedalCtrlJack.ctrl1).single.gestures.press,
@@ -772,7 +801,9 @@ void main() {
       );
       expect(
         tester
-            .widget<LoopOutlinedButton>(find.byKey(const Key('external_save')))
+            .widget<LoopOutlinedButton>(
+              find.byKey(const Key('pedal_setup_save')),
+            )
             .onTap,
         isNull,
       );

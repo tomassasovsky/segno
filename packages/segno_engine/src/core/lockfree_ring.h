@@ -153,6 +153,14 @@ typedef struct le_command {
       float bpm;
       int32_t length, position, bars;
     } retime_log;
+    struct { /* LE_PLOG_CLOCK_SLIP (#1228 Part 3a): the frames the shared
+              * clock moved, the turn window, the position and length after,
+              * and the tracks that re-anchored. */
+      int16_t slip;
+      uint16_t turn_frames;
+      int32_t position, length;
+      uint32_t turned;
+    } clock_slip_log;
     struct { /* LE_PLOG_FX_TEMPO: the chains' musical time from this frame
               * (le_fx_tempo): the beat in quarter notes (a double's bits),
               * the quarter notes a frame advances and the time signature. */

@@ -134,8 +134,8 @@ abstract final class StagePalette {
   /// The Custom foot mode's colour.
   static const Color customMode = Color(0xFFF472B6);
 
-  /// The colour Fade, Reverse, Peel, Multiply, Divide, Sessions and Tuner
-  /// share; the band's chip names which.
+  /// The colour Fade, Reverse, Speed, Peel, Multiply, Divide, Sessions and
+  /// Tuner share; the band's chip names which.
   static const Color toolMode = Color(0xFF93C5FD);
 
   /// [mode]'s colour (`Foot modes: the rules`), shown only on the band's
@@ -148,6 +148,7 @@ abstract final class StagePalette {
     InteractionMode.custom => customMode,
     InteractionMode.fade ||
     InteractionMode.reverse ||
+    InteractionMode.speed ||
     InteractionMode.peel ||
     InteractionMode.multiply ||
     InteractionMode.divide ||
