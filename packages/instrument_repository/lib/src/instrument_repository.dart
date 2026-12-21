@@ -155,10 +155,19 @@ class InstrumentRepository {
   /// being read; null when none were.
   final _zonesSent = List<List<SampleZone>?>.filled(kMaxInstruments, null);
 
-  /// The samples each slot's zones name that this console did not hold
-  /// when they were sent: [retryMissingSamples] sends the zones again once
-  /// one of them can be read.
+  /// The pad samples each slot's drum sampler was handed, or asked for and
+  /// still being read; null when none were. The engine keeps them apart
+  /// from the sample player's zones.
+  final _padsSent = List<List<SampleZone>?>.filled(kMaxInstruments, null);
+
+  /// The samples each slot's zones ([_zonesMissing]) or pads
+  /// ([_padsMissing]) name that this console did not hold when they were
+  /// sent: [retryMissingSamples] sends them again once one can be read.
   final _zonesMissing = List<Set<String>>.generate(
+    kMaxInstruments,
+    (_) => <String>{},
+  );
+  final _padsMissing = List<Set<String>>.generate(
     kMaxInstruments,
     (_) => <String>{},
   );
@@ -581,7 +590,8 @@ class InstrumentRepository {
         tables.fillRange(0, tables.length, '');
       }
       _zonesSent.fillRange(0, kMaxInstruments, null);
-      for (final places in _zonesMissing) {
+      _padsSent.fillRange(0, kMaxInstruments, null);
+      for (final places in [..._zonesMissing, ..._padsMissing]) {
         places.clear();
       }
       _publishedRoutes = null;
@@ -776,6 +786,12 @@ class InstrumentRepository {
     _sendZones(
       slot,
       want.device == InstrumentDevice.sampler ? want.saved : null,
+      _zonesSent,
+    );
+    _sendZones(
+      slot,
+      want.device == InstrumentDevice.impulse ? want.saved : null,
+      _padsSent,
     );
     final sent = _sent[slot];
     final playing =
@@ -883,66 +899,99 @@ class InstrumentRepository {
   /// How many wavetables are kept read: each is at most 1 MiB.
   static const _tableCacheSize = 16;
 
-  /// Hands [slot]'s sample player the zones [sound] plays, each sample once
-  /// read; a zone whose sample this console does not hold is left out.
-  void _sendZones(int slot, AbletonSound? sound) {
+  /// Hands [slot]'s sample player ([_zonesSent]) or drum sampler
+  /// ([_padsSent]) the zones [sound] plays, each sample once read; a zone
+  /// whose sample this console does not hold is left out.
+  void _sendZones(
+    int slot,
+    AbletonSound? sound,
+    List<List<SampleZone>?> sentTo,
+  ) {
     final zones = sound?.zones ?? const <SampleZone>[];
-    final sent = _zonesSent[slot];
+    final sent = sentTo[slot];
     if (sent == null ? zones.isEmpty : _listEquals(sent, zones)) return;
-    _zonesSent[slot] = zones;
-    unawaited(_sendZonesOf(slot, sound, zones));
+    sentTo[slot] = zones;
+    unawaited(_sendZonesOf(slot, sound, zones, sentTo));
   }
 
   Future<void> _sendZonesOf(
     int slot,
     AbletonSound? sound,
     List<SampleZone> zones,
+    List<List<SampleZone>?> sentTo,
   ) async {
     final table = abletonDevices[sound?.device];
-    final out = <InstrumentSampleZone>[];
+    final read = <(List<double>, LiveSample)>[];
     final missing = <String>{};
     for (final zone in zones) {
       final settings = table?.zoneValues(zone);
       final sample = settings == null ? null : await _sample(zone.place);
       if (settings != null && sample == null) missing.add(zone.place);
       if (settings == null || sample == null) continue;
-      out.add(
-        InstrumentSampleZone(
-          settings: settings,
-          int16: sample.int16,
-          float32: sample.float32,
-          channels: sample.channels,
-          sampleRate: sample.sampleRate,
-          markers: sample.markers,
-        ),
-      );
+      read.add((settings, sample));
     }
     // Other zones were asked for meanwhile, or the engine started over.
-    if (_disposed || !identical(_zonesSent[slot], zones)) return;
-    final result = _engine.setInstrumentSamples(slot: slot, zones: out);
-    if (!result.isOk) _zonesSent[slot] = null;
-    _zonesMissing[slot]
+    if (_disposed || !identical(sentTo[slot], zones)) return;
+    final result = identical(sentTo, _padsSent)
+        ? _engine.setImpulseSamples(
+            slot: slot,
+            samples: [
+              for (final (settings, sample) in read)
+                ImpulseSample(
+                  pad: settings[0].toInt(),
+                  start: settings[1],
+                  end: settings[2],
+                  int16: sample.int16,
+                  float32: sample.float32,
+                  channels: sample.channels,
+                  sampleRate: sample.sampleRate.round(),
+                  markers: sample.markers,
+                ),
+            ],
+          )
+        : _engine.setInstrumentSamples(
+            slot: slot,
+            zones: [
+              for (final (settings, sample) in read)
+                InstrumentSampleZone(
+                  settings: settings,
+                  int16: sample.int16,
+                  float32: sample.float32,
+                  channels: sample.channels,
+                  sampleRate: sample.sampleRate,
+                  markers: sample.markers,
+                ),
+            ],
+          );
+    if (!result.isOk) sentTo[slot] = null;
+    (identical(sentTo, _padsSent) ? _padsMissing : _zonesMissing)[slot]
       ..clear()
       ..addAll(missing);
   }
 
-  /// Sends again the zones of each slot that was handed them without a
-  /// sample ([_zonesMissing]) that can now be read: after a drive's samples
-  /// are copied in, say. A slot is sent nothing while its samples are still
-  /// missing, since a new set fades the notes it is playing.
+  /// Sends again the zones or pads of each slot that was handed them
+  /// without a sample ([_zonesMissing], [_padsMissing]) that can now be
+  /// read: after a drive's samples are copied in, say. A slot is sent
+  /// nothing while its samples are still missing, since a new set fades the
+  /// notes it is playing.
   Future<void> retryMissingSamples() async {
     var any = false;
-    for (var slot = 0; slot < kMaxInstruments; slot++) {
-      final places = _zonesMissing[slot];
-      if (places.isEmpty) continue;
-      final sent = _zonesSent[slot];
-      for (final place in [...places]) {
-        if (await _sample(place) == null) continue;
-        if (_disposed || !identical(_zonesSent[slot], sent)) break;
-        places.clear();
-        _zonesSent[slot] = null;
-        any = true;
-        break;
+    for (final (sentTo, missing) in [
+      (_zonesSent, _zonesMissing),
+      (_padsSent, _padsMissing),
+    ]) {
+      for (var slot = 0; slot < kMaxInstruments; slot++) {
+        final places = missing[slot];
+        if (places.isEmpty) continue;
+        final sent = sentTo[slot];
+        for (final place in [...places]) {
+          if (await _sample(place) == null) continue;
+          if (_disposed || !identical(sentTo[slot], sent)) break;
+          places.clear();
+          sentTo[slot] = null;
+          any = true;
+          break;
+        }
       }
     }
     if (any && !_disposed) _reconcile();

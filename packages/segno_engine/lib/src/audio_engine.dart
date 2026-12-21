@@ -1980,6 +1980,18 @@ abstract interface class InstrumentHost {
     required List<InstrumentSampleZone> zones,
   });
 
+  /// Hands the drum sampler of [slot] its pads' samples, at most one a pad
+  /// (a pad given two plays the last; a pad given none is silent). The
+  /// samples are copied on the calling thread and taken at the next note
+  /// or block. The slot keeps them until others are handed over, whatever
+  /// device it plays meanwhile. [EngineResult.invalid] for another slot, a
+  /// sample that is not valid ([ImpulseSample.isValid]) or more than
+  /// [kImpulsePads] samples; [EngineResult.capacity] when memory runs out.
+  EngineResult setImpulseSamples({
+    required int slot,
+    required List<ImpulseSample> samples,
+  });
+
   /// Limits the sounding voices of all instruments together to [limit]
   /// (`1..kMaxVoiceLimit`); lowering it fades the excess. 32 after configure.
   EngineResult setVoiceLimit(int limit);
