@@ -12,6 +12,7 @@ import 'package:pedal_repository/testing.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/console_leds/view/console_leds_page.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/settings/view/setup_sheet.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
 import 'package:segno/visualizer/cubit/waveform_window_cubit.dart';
 import 'package:session_repository/session_repository.dart';
@@ -118,6 +119,7 @@ void main() {
   // Appearance › Setup opens as › Sheet: the home in a sheet over the
   // stage, where the SetupAltSheet board draws the sheet.
   testWidgets('home_sheet', (tester) async {
+    setupSheetEnabled = true;
     await DestinationHarness(setupOpensAs: SetupOpensAs.sheet).pump(tester);
     unawaited(openSegnoSettings());
     await tester.pumpAndSettle();
@@ -147,6 +149,7 @@ void main() {
 
   for (final MapEntry(key: name, value: open) in sheetPages.entries) {
     testWidgets('sheet_$name', (tester) async {
+      setupSheetEnabled = true;
       await DestinationHarness(setupOpensAs: SetupOpensAs.sheet).pump(tester);
       unawaited(open());
       await tester.pumpAndSettle();

@@ -17,6 +17,7 @@ import 'package:segno/session/session.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/settings/setup_destination.dart';
 import 'package:segno/settings/view/setup_kit.dart';
+import 'package:segno/settings/view/setup_sheet.dart';
 import 'package:segno/settings/view/setup_tile_art.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
 import 'package:segno/theme/theme.dart';
@@ -228,12 +229,15 @@ String _summary(BuildContext context, SetupDestination destination) {
   switch (destination) {
     case SetupDestination.appearance:
       final appearance = context.watch<AppearanceCubit>().state;
+      final view = switch (appearance.trackView) {
+        TrackView.meters => l10n.appearanceTrackViewMeters,
+        TrackView.rings => l10n.appearanceTrackViewRings,
+        TrackView.waves => l10n.appearanceTrackViewWaves,
+      };
+      // How Setup opens is named only while it can be chosen.
+      if (!setupSheetEnabled) return view;
       return l10n.setupAppearanceSummaryOf(
-        switch (appearance.trackView) {
-          TrackView.meters => l10n.appearanceTrackViewMeters,
-          TrackView.rings => l10n.appearanceTrackViewRings,
-          TrackView.waves => l10n.appearanceTrackViewWaves,
-        },
+        view,
         switch (appearance.setupOpensAs) {
           SetupOpensAs.sheet => l10n.setupAppearanceOpensSheet,
           SetupOpensAs.fullScreen => l10n.setupAppearanceOpensFull,

@@ -11,6 +11,7 @@ import 'package:segno/looper/cubit/high_contrast_cubit.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/settings/appearance/view/track_view_preview.dart';
 import 'package:segno/settings/view/setup_kit.dart';
+import 'package:segno/settings/view/setup_sheet.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -250,32 +251,37 @@ class AppearancePage extends StatelessWidget {
                       IntrinsicHeight(
                         child: _SectionRow(
                           children: [
-                            AppearanceSection(
-                              key: const Key('appearance_setup_opens'),
-                              title: l10n.appearanceSetupOpensAs,
-                              note: l10n.appearanceSetupOpensAsNote,
-                              compact: true,
-                              options: [
-                                for (final opens in SetupOpensAs.values)
-                                  AppearanceOption(
-                                    key: Key('appearance_setup_${opens.name}'),
-                                    label: switch (opens) {
-                                      SetupOpensAs.sheet =>
-                                        l10n.appearanceSetupSheet,
-                                      SetupOpensAs.fullScreen =>
-                                        l10n.appearanceSetupFullScreen,
-                                    },
-                                    chosen: appearance.setupOpensAs == opens,
-                                    onTap: () => choose(
-                                      (current) =>
-                                          current.copyWith(setupOpensAs: opens),
+                            // Hidden while the sheet is off.
+                            if (setupSheetEnabled)
+                              AppearanceSection(
+                                key: const Key('appearance_setup_opens'),
+                                title: l10n.appearanceSetupOpensAs,
+                                note: l10n.appearanceSetupOpensAsNote,
+                                compact: true,
+                                options: [
+                                  for (final opens in SetupOpensAs.values)
+                                    AppearanceOption(
+                                      key: Key(
+                                        'appearance_setup_${opens.name}',
+                                      ),
+                                      label: switch (opens) {
+                                        SetupOpensAs.sheet =>
+                                          l10n.appearanceSetupSheet,
+                                        SetupOpensAs.fullScreen =>
+                                          l10n.appearanceSetupFullScreen,
+                                      },
+                                      chosen: appearance.setupOpensAs == opens,
+                                      onTap: () => choose(
+                                        (current) => current.copyWith(
+                                          setupOpensAs: opens,
+                                        ),
+                                      ),
+                                      preview: _SetupGlyph(
+                                        sheet: opens == SetupOpensAs.sheet,
+                                      ),
                                     ),
-                                    preview: _SetupGlyph(
-                                      sheet: opens == SetupOpensAs.sheet,
-                                    ),
-                                  ),
-                              ],
-                            ),
+                                ],
+                              ),
                             const _PedalColoursSection(),
                             AppearanceSection(
                               key: const Key('appearance_foot_mode_colours'),

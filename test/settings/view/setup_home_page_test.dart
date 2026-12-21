@@ -9,6 +9,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/settings/appearance/view/appearance_page.dart';
 import 'package:segno/settings/settings.dart';
+import 'package:segno/settings/view/setup_sheet.dart';
 import 'package:segno/settings/view/setup_tile_art.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
 import 'package:session_repository/session_repository.dart';
@@ -183,10 +184,7 @@ void main() {
           .data!;
       expect(
         line(SetupDestination.appearance),
-        strings.setupAppearanceSummaryOf(
-          strings.appearanceTrackViewMeters,
-          strings.setupAppearanceOpensFull,
-        ),
+        strings.appearanceTrackViewMeters,
       );
       expect(line(SetupDestination.io), strings.setupInputsInUse(0));
       expect(line(SetupDestination.midi), strings.setupNoTempo);
@@ -303,6 +301,7 @@ void main() {
 
     testWidgets('Sheet: Setup rises in a sheet over the stage, its pages '
         'open in the same place, and the cross closes it', (tester) async {
+      setupSheetEnabled = true;
       harness = DestinationHarness(setupOpensAs: SetupOpensAs.sheet);
       await pumpHome(tester);
       expect(sheet, findsOneWidget);
@@ -336,7 +335,20 @@ void main() {
       expect(find.byType(SetupHomePage), findsNothing);
     });
 
+    testWidgets('a stored sheet opens the full page while the sheet is off', (
+      tester,
+    ) async {
+      harness = DestinationHarness(setupOpensAs: SetupOpensAs.sheet);
+      await pumpHome(tester);
+      expect(sheet, findsNothing);
+      expect(
+        tester.getRect(find.byType(SetupHomePage)),
+        const Rect.fromLTWH(0, 0, 1920, 1080),
+      );
+    });
+
     testWidgets('the Appearance tile says how Setup opens', (tester) async {
+      setupSheetEnabled = true;
       harness = DestinationHarness(setupOpensAs: SetupOpensAs.sheet);
       await pumpHome(tester);
       final strings = l10n(tester);

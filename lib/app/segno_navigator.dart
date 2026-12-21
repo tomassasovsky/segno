@@ -187,10 +187,10 @@ const Set<String> _setupRoutes = {
   segnoControllerFirmwareRouteName,
 };
 
-/// Whether the route [name] opens in a sheet: a Setup route while
-/// Appearance says Setup opens as a sheet.
+/// Whether the route [name] opens in a sheet: a Setup route while the sheet
+/// is enabled and Appearance says Setup opens as a sheet.
 bool _opensAsSheet(String name) {
-  if (!_setupRoutes.contains(name)) return false;
+  if (!setupSheetEnabled || !_setupRoutes.contains(name)) return false;
   // Read as optional: a test that mounts a page without the app's providers
   // gets the full screen.
   final appearance = segnoNavigatorKey.currentContext
@@ -361,7 +361,10 @@ Future<void> showUpdateSettings() async {
 /// widget test that leaves a route open wedges it for every later test in the
 /// file: the open call then returns early and the page never appears.
 @visibleForTesting
-void resetSegnoNavigatorForTest() => _openRoutes.clear();
+void resetSegnoNavigatorForTest() {
+  _openRoutes.clear();
+  setupSheetEnabled = false;
+}
 
 /// Whether the Updates page is on screen (skip the update message).
 bool get isSegnoUpdatesSettingsOpen =>

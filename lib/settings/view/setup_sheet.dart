@@ -1,6 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/theme/theme.dart';
 
+/// Whether Setup may open as a sheet. Off for now (owner, 2026-12-21):
+/// Appearance hides the choice, and a stored sheet opens the full page. The
+/// sheet's own tests turn it on.
+bool setupSheetEnabled = false;
+
 /// A Setup page in a sheet over the stage, for Appearance › Setup opens as
 /// › Sheet: the stage stays in view above it.
 ///
