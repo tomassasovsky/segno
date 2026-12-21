@@ -13,7 +13,6 @@ import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/stage_instrument_cubit.dart';
 import 'package:segno/looper/cubit/stage_lock_cubit.dart';
-import 'package:segno/looper/view/stage_backing_panel.dart';
 import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/looper/view/stage_panel.dart';
 import 'package:segno/looper/view/stage_top_bar.dart';
@@ -391,8 +390,7 @@ class _MenuSheet extends StatelessWidget {
                     ),
                     title: l10n.stageMenuBacking,
                     line: _backingLine(l10n, backing),
-                    onTap: () =>
-                        onGo(() => StageBackingPanelHost.open(context)),
+                    onTap: () => onGo(() => unawaited(openBackingPanel())),
                   ),
                 ),
               ],

@@ -4679,30 +4679,120 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     });
 
-    testWidgets('the saved message stands in the band beside the session '
-        'name, which stays at the edge (SEG-232)', (tester) async {
+    Finder messageGroup() => find.byWidgetPredicate((widget) {
+      final key = widget.key;
+      return widget is Row &&
+          key is ValueKey<String> &&
+          key.value.startsWith('notice_bar_');
+    });
+
+    const savedTake = PerformanceRecorderCompleted(
+      PerformanceRecordDone('/tmp/perf-1'),
+      duration: Duration(minutes: 6, seconds: 12),
+      tracks: [
+        DawTrack(
+          name: 'T1',
+          group: DawGroup(name: 'Track 1'),
+        ),
+        DawTrack(
+          name: 'T2',
+          group: DawGroup(name: 'Track 2'),
+        ),
+      ],
+    );
+
+    for (final locale in const [Locale('en'), Locale('es')]) {
+      for (final scene in const ['saved', 'auto_stop']) {
+        testWidgets('the $scene message is centred on the band, 960, '
+            '(${locale.languageCode}) and never slides in (SEG-232)', (
+          tester,
+        ) async {
+          final states = StreamController<PerformanceRecorderState>();
+          addTearDown(states.close);
+          whenListen(
+            performanceRecorder,
+            states.stream,
+            initialState: const PerformanceRecorderRendering(percent: 100),
+          );
+          seed(const LooperState(tracks: [Track()]));
+          await pump(tester, locale: locale);
+          if (scene == 'saved') {
+            states.add(savedTake);
+          } else {
+            notices.show(
+              Notice(
+                id: AppNoticeId.performance,
+                tone: NoticeTone.warning,
+                title: (l10n) =>
+                    perfStoppedTitle(l10n, PerformanceStopReason.idle),
+                body: (l10n) => l10n.perfStoppedKept,
+                explains: true,
+              ),
+            );
+          }
+          await tester.pump();
+          // Every frame of its entrance, and after: on the centre.
+          for (var frame = 0; frame < 20; frame++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            if (messageGroup().evaluate().isEmpty) continue;
+            expect(tester.getRect(messageGroup()).center.dx, closeTo(960, 0.5));
+          }
+          final group = tester.getRect(messageGroup());
+          final name = tester.getRect(
+            find.byKey(const Key('stage_session_name')),
+          );
+          expect(name.left, StageTopBar.bandInset);
+          expect(group.left, greaterThanOrEqualTo(name.right + 24));
+          expect(
+            group.right,
+            lessThanOrEqualTo(
+              tester.getRect(find.byKey(const Key('stage_band_tempo'))).left,
+            ),
+          );
+          await tester.pump(const Duration(seconds: 10));
+        });
+      }
+    }
+
+    testWidgets('the band’s name, tempo and buttons stay put from REC '
+        'through SAVING to the saved message (SEG-232)', (tester) async {
+      final states = StreamController<PerformanceRecorderState>();
+      addTearDown(states.close);
       whenListen(
         performanceRecorder,
-        Stream.fromIterable(const [
-          PerformanceRecorderCompleted(PerformanceRecordDone('/tmp/perf-1')),
-        ]),
-        initialState: const PerformanceRecorderRendering(percent: 100),
+        states.stream,
+        initialState: const PerformanceRecorderIdle(),
       );
       seed(const LooperState(tracks: [Track()]));
       await pump(tester);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-
-      final name = tester.getRect(find.byKey(const Key('stage_session_name')));
-      final saved = tester.getRect(find.text('Recording saved'));
-      expect(name.left, StageTopBar.bandInset);
-      expect(saved.left, greaterThan(name.right + 24));
-      expect(
-        saved.right,
-        lessThan(
-          tester.getRect(find.byKey(const Key('stage_band_tempo'))).left,
+      List<Rect> fixed() => [
+        for (final key in const [
+          'stage_session_name',
+          'stage_band_tempo',
+          'stage_band_mode',
+          'stage_menu_button',
+          'stage_lock',
+        ])
+          tester.getRect(find.byKey(Key(key))),
+      ];
+      final before = fixed();
+      for (final state in const <PerformanceRecorderState>[
+        PerformanceRecorderArmed(
+          elapsed: Duration(minutes: 3, seconds: 42),
+          overrun: false,
         ),
-      );
+        PerformanceRecorderFinalizing(),
+        PerformanceRecorderRendering(percent: 64),
+        savedTake,
+      ]) {
+        states.add(state);
+        await tester.pump();
+        for (var frame = 0; frame < 20; frame++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(fixed(), before);
+        }
+      }
+      expect(messageGroup(), findsOneWidget);
       await tester.pump(const Duration(seconds: 10));
     });
 

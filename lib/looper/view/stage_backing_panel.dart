@@ -18,9 +18,10 @@ import 'package:segno/looper/view/stage_tempo_panel.dart';
 import 'package:segno/theme/stage_panel_palette.dart';
 import 'package:segno/theme/theme.dart';
 
-/// Hosts the backing panel for the band (SEG-232): the backing pill opens
-/// it, and so does the stage menu's Backing track, also while no file is
-/// loaded. Anything under it opens the panel with [open].
+/// Hosts the backing panel for the band (SEG-232). The stage has one band,
+/// so one host is on screen; `openBackingPanel` (the band's backing pill,
+/// the stage menu's Backing track and the Sound view's row) shows its
+/// panel through [show], also while no file is loaded.
 class StageBackingPanelHost extends StatefulWidget {
   /// Creates a [StageBackingPanelHost] around [child].
   const new({required this.child, super.key});
@@ -28,35 +29,38 @@ class StageBackingPanelHost extends StatefulWidget {
   /// The band.
   final Widget child;
 
-  /// Opens the backing panel of the host above [context].
-  static void open(BuildContext context) => context
-      .getInheritedWidgetOfExactType<_BackingPanelScope>()
-      ?.controller
-      .show();
+  /// Shows the panel of the band on screen; nothing without a band (a
+  /// foot mode's surface has none).
+  static void show() => _StageBackingPanelHostState._onScreen?._panel.show();
 
   @override
   State<StageBackingPanelHost> createState() => _StageBackingPanelHostState();
 }
 
 class _StageBackingPanelHostState extends State<StageBackingPanelHost> {
+  /// The host of the band on screen.
+  static _StageBackingPanelHostState? _onScreen;
+
   final OverlayPortalController _panel = OverlayPortalController();
+
+  @override
+  void initState() {
+    super.initState();
+    _onScreen = this;
+  }
+
+  @override
+  void dispose() {
+    if (identical(_onScreen, this)) _onScreen = null;
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => OverlayPortal(
     controller: _panel,
     overlayChildBuilder: (_) => StageBackingPanelLayer(onClose: _panel.hide),
-    child: _BackingPanelScope(controller: _panel, child: widget.child),
+    child: widget.child,
   );
-}
-
-class _BackingPanelScope extends InheritedWidget {
-  const new({required this.controller, required super.child});
-
-  final OverlayPortalController controller;
-
-  @override
-  bool updateShouldNotify(_BackingPanelScope oldWidget) =>
-      oldWidget.controller != controller;
 }
 
 /// The backing panel over the stage (SEG-232, `Backing: the backing

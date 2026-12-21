@@ -417,8 +417,8 @@ class BackingPlayer {
           for (final asset in assets)
             if (asset.available)
               asset.digest: Duration(
-                microseconds:
-                    (asset.seconds * Duration.microsecondsPerSecond).round(),
+                microseconds: (asset.seconds * Duration.microsecondsPerSecond)
+                    .round(),
               ),
         },
       ),

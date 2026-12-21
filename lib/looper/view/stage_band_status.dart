@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
-import 'package:segno/looper/view/stage_backing_panel.dart';
 import 'package:segno/looper/view/stage_panel.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/theme/stage_panel_palette.dart';
@@ -27,25 +27,7 @@ class StageBandStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) => const Row(
     mainAxisSize: MainAxisSize.min,
-    children: [
-      _Slot(child: StageCountInBeats()),
-      _Slot(child: StageRecTimer()),
-      _Slot(child: StageBackingPill()),
-    ],
-  );
-}
-
-/// One of the band's statuses with the gap after it, both gone while it
-/// has nothing to say.
-class _Slot extends StatelessWidget {
-  const new({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(right: StageBandStatus.gap),
-    child: child,
+    children: [StageCountInBeats(), StageRecTimer(), StageBackingPill()],
   );
 }
 
@@ -75,8 +57,9 @@ class StageCountInBeats extends StatelessWidget {
     });
     final counting = beats.beatsLeft > 0 && beats.perBar > 0;
     return StageMorph(
+      gap: StageBandStatus.gap,
       child: !counting
-          ? const SizedBox.shrink(key: ValueKey('none'))
+          ? StageMorph.nothing
           : Semantics(
               key: const ValueKey('count_in'),
               liveRegion: true,
@@ -205,8 +188,9 @@ class _StageRecTimerState extends State<StageRecTimer> {
     }
     final time = StageRecTimer.clock(_ran);
     return StageMorph(
+      gap: StageBandStatus.gap,
       child: switch (rec.face) {
-        _RecFace.off => const SizedBox.shrink(key: ValueKey('off')),
+        _RecFace.off => StageMorph.nothing,
         final face => _TimerPill(
           key: const ValueKey('timer'),
           face: face,
@@ -436,8 +420,9 @@ class _StageBackingPillState extends State<StageBackingPill> {
     final name = backing.name;
     final length = backing.length;
     return StageMorph(
+      gap: StageBandStatus.gap,
       child: name == null
-          ? const SizedBox.shrink(key: ValueKey('none'))
+          ? StageMorph.nothing
           : StagePanelTap(
               key: const ValueKey('backing'),
               radius: 30,
@@ -446,7 +431,7 @@ class _StageBackingPillState extends State<StageBackingPill> {
                 _time(backing.at),
                 _time(length),
               ),
-              onTap: () => StageBackingPanelHost.open(context),
+              onTap: () => unawaited(openBackingPanel()),
               child: _FillPill(
                 key: const Key('stage_backing_pill'),
                 fraction: length > Duration.zero

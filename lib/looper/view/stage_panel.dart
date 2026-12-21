@@ -937,11 +937,20 @@ class StageMorph extends StatelessWidget {
   const new({
     required this.child,
     this.alignment = Alignment.centerRight,
+    this.gap = 0,
     super.key,
   });
 
-  /// The contents now.
+  /// The contents now; [nothing] for none.
   final Widget child;
+
+  /// Room kept between the contents and what they sit against (the
+  /// [alignment] side), and none with [nothing], so an empty control takes
+  /// no room at all.
+  final double gap;
+
+  /// No contents: the control takes no room, its [gap] included.
+  static const Widget nothing = SizedBox.shrink(key: ValueKey('stage_none'));
 
   /// The side the control sits against: its left or its right.
   final Alignment alignment;
@@ -974,7 +983,15 @@ class StageMorph extends StatelessWidget {
           ?current,
         ],
       ),
-      child: child,
+      child: gap == 0 || identical(child, nothing)
+          ? child
+          : Padding(
+              key: child.key,
+              padding: alignment.x < 0
+                  ? EdgeInsets.only(left: gap)
+                  : EdgeInsets.only(right: gap),
+              child: child,
+            ),
     );
     if (MediaQuery.disableAnimationsOf(context)) return switcher;
     return AnimatedSize(

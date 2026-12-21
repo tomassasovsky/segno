@@ -83,32 +83,7 @@ class StageTopBar extends StatelessWidget {
         child: StageBackingPanelHost(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: bandInset),
-            child: _NarrowScale(
-              child: Row(
-                children: [
-                  Expanded(
-                    child: AbsorbPointer(
-                      absorbing: locked,
-                      child: const Row(
-                        children: [
-                          // The session name at the edge, and a message
-                          // centred on the band beside it (SEG-232).
-                          Expanded(child: _BandLeading()),
-                          _LoopSpeed(),
-                          SizedBox(width: _gap),
-                          StageBandStatus(),
-                          _TempoBlock(),
-                          SizedBox(width: 20),
-                          _LoopModeBlock(),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: _gap),
-                  _TrailingButtons(locked: locked),
-                ],
-              ),
-            ),
+            child: _NarrowScale(child: _BandRow(locked: locked)),
           ),
         ),
       ),
@@ -437,27 +412,26 @@ class _BandButtonState extends State<_BandButton> {
   }
 }
 
-/// The band's leading area: the session name and the foot mode at the
-/// edge, and a message centred on the band while one is up, kept clear of
-/// the name and of the readouts after it.
-///
-/// Part 3 (SEG-230, `StageNoticeSlot`) lays band messages out the same way
-/// with its own message row; this one goes when that lands.
-class _BandLeading extends StatelessWidget {
-  const new();
+/// The band's row: the session name at the leading edge, the readouts
+/// and buttons at the trailing edge, and a message centred on the band
+/// (SEG-232). The message is out of the row's flow, so nothing else moves
+/// when it comes or goes, and it stays on the centre whatever is beside
+/// it: with too little room its words are cut short, it never slides.
+/// Part 3's `StageNoticeSlot` (#2137) replaces the message slot when both
+/// land.
+class _BandRow extends StatelessWidget {
+  const new({required this.locked});
+
+  final bool locked;
 
   @override
-  Widget build(BuildContext context) {
-    // The row starts at the band's inset and is laid out at no less than
-    // its narrowest width, so the band's centre is half the row's.
-    final band = MediaQuery.sizeOf(context).width;
-    final centre =
-        math.max(band - 2 * StageTopBar.bandInset, StageTopBar.rowWidth) / 2;
-    return CustomMultiChildLayout(
-      delegate: _LeadingLayout(centre),
-      children: [
-        LayoutId(
-          id: _Leading.name,
+  Widget build(BuildContext context) => CustomMultiChildLayout(
+    delegate: _BandLayout(),
+    children: [
+      LayoutId(
+        id: _Band.name,
+        child: AbsorbPointer(
+          absorbing: locked,
           child: const Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -465,47 +439,102 @@ class _BandLeading extends StatelessWidget {
             children: [_SessionName(), _FootModeChip()],
           ),
         ),
-        LayoutId(id: _Leading.message, child: const _StageMessage()),
-      ],
-    );
-  }
+      ),
+      LayoutId(
+        id: _Band.message,
+        // While a status on the right still shrinks away the room can be a
+        // few pixels: the message lays out at no less than its least, on
+        // the centre, and shows what the room holds.
+        child: ClipRect(
+          child: LayoutBuilder(
+            builder: (context, box) => OverflowBox(
+              maxWidth: math.max(box.maxWidth, _BandLayout.least),
+              child: AbsorbPointer(
+                absorbing: locked,
+                child: const _StageMessage(),
+              ),
+            ),
+          ),
+        ),
+      ),
+      LayoutId(
+        id: _Band.trailing,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AbsorbPointer(
+              absorbing: locked,
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _LoopSpeed(),
+                  SizedBox(width: StageTopBar._gap),
+                  StageBandStatus(),
+                  _TempoBlock(),
+                  SizedBox(width: 20),
+                  _LoopModeBlock(),
+                ],
+              ),
+            ),
+            const SizedBox(width: StageTopBar._gap),
+            _TrailingButtons(locked: locked),
+          ],
+        ),
+      ),
+    ],
+  );
 }
 
-/// Which of [_LeadingLayout]'s children.
-enum _Leading { name, message }
+/// Which of [_BandLayout]'s children.
+enum _Band { name, message, trailing }
 
-/// The name at the leading edge, centred on the line; the message centred
-/// on [centre] in the room after the name, never closer to it than 24.
-class _LeadingLayout extends MultiChildLayoutDelegate {
-  new(this.centre);
-
-  final double centre;
+/// The trailing group at the end and the name at the start, each centred
+/// on the line; the message on the row's centre, which is the band's,
+/// as wide as it can be while it stays 24 clear of both.
+class _BandLayout extends MultiChildLayoutDelegate {
+  new();
 
   static const double _clear = 24;
 
+  /// The narrowest a message lays out: its mark and the start of its words.
+  static const double least = 64;
+
   @override
   void performLayout(Size size) {
-    final name = layoutChild(_Leading.name, BoxConstraints.loose(size));
-    positionChild(_Leading.name, Offset(0, (size.height - name.height) / 2));
-    final left = name.width + _clear;
-    final room = math.max(0, size.width - left).toDouble();
+    final trailing = layoutChild(_Band.trailing, BoxConstraints.loose(size));
+    final trailingLeft = size.width - trailing.width;
+    positionChild(
+      _Band.trailing,
+      Offset(trailingLeft, (size.height - trailing.height) / 2),
+    );
+    final name = layoutChild(
+      _Band.name,
+      BoxConstraints.loose(
+        Size(
+          math.max(0, trailingLeft - StageTopBar._gap).toDouble(),
+          size.height,
+        ),
+      ),
+    );
+    positionChild(_Band.name, Offset(0, (size.height - name.height) / 2));
+    final centre = size.width / 2;
+    final half = math.max(
+      0,
+      math.min(centre - name.width - _clear, trailingLeft - _clear - centre),
+    );
     final message = layoutChild(
-      _Leading.message,
+      _Band.message,
       BoxConstraints(
-        maxWidth: room,
+        maxWidth: 2 * half.toDouble(),
         minHeight: size.height,
         maxHeight: size.height,
       ),
     );
-    final x = (centre - message.width / 2 - left)
-        .clamp(0, math.max(0, room - message.width))
-        .toDouble();
-    positionChild(_Leading.message, Offset(left + x, 0));
+    positionChild(_Band.message, Offset(centre - message.width / 2, 0));
   }
 
   @override
-  bool shouldRelayout(_LeadingLayout oldDelegate) =>
-      oldDelegate.centre != centre;
+  bool shouldRelayout(_BandLayout oldDelegate) => false;
 }
 
 /// A message on the band (#1562), beside the session name.
@@ -541,6 +570,7 @@ class _StageMessage extends StatelessWidget {
       return mask;
     });
     return NoticeBarMessage(
+      rise: true,
       trackCards: (channel) => cards & (1 << channel) != 0,
     );
   }

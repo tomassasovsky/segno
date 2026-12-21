@@ -68,9 +68,9 @@ class _PerformanceAutoStopNoticeState extends State<PerformanceAutoStopNotice> {
         listener: (context, state) {
           switch (state) {
             case PerformanceRecorderCompleted(
-                  result: PerformanceRecordStoppedEarly(:final reason),
-                  discarded: false,
-                ):
+              result: PerformanceRecordStoppedEarly(:final reason),
+              discarded: false,
+            ):
               _sayWhenBack(reason);
             case PerformanceRecorderArmed():
               unawaited(_back?.cancel());
@@ -84,17 +84,15 @@ class _PerformanceAutoStopNoticeState extends State<PerformanceAutoStopNotice> {
 }
 
 /// Why a take stopped on its own, as the band says it.
-String perfStoppedTitle(
-  AppLocalizations l10n,
-  PerformanceStopReason reason,
-) => switch (reason) {
-  PerformanceStopReason.idle => l10n.perfStoppedIdle(
-    PerformanceRepository.idleStopAfter.inMinutes,
-  ),
-  PerformanceStopReason.lengthLimit => l10n.perfStoppedLengthLimit,
-  PerformanceStopReason.diskFull => l10n.perfStoppedDiskFull,
-  PerformanceStopReason.deviceChanged => l10n.perfStoppedDeviceChange,
-  PerformanceStopReason.volumeLost => l10n.perfStoppedVolumeLost,
-  PerformanceStopReason.reserveReached => l10n.perfStoppedReserve,
-  PerformanceStopReason.slowStorage => l10n.perfStoppedSlowStorage,
-};
+String perfStoppedTitle(AppLocalizations l10n, PerformanceStopReason reason) =>
+    switch (reason) {
+      PerformanceStopReason.idle => l10n.perfStoppedIdle(
+        PerformanceRepository.idleStopAfter.inMinutes,
+      ),
+      PerformanceStopReason.lengthLimit => l10n.perfStoppedLengthLimit,
+      PerformanceStopReason.diskFull => l10n.perfStoppedDiskFull,
+      PerformanceStopReason.deviceChanged => l10n.perfStoppedDeviceChange,
+      PerformanceStopReason.volumeLost => l10n.perfStoppedVolumeLost,
+      PerformanceStopReason.reserveReached => l10n.perfStoppedReserve,
+      PerformanceStopReason.slowStorage => l10n.perfStoppedSlowStorage,
+    };
