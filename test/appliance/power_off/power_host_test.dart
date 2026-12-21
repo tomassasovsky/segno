@@ -894,6 +894,9 @@ void main() {
         await settle(tester);
         pedalEvents.add(const ButtonPressed(PedalButton.recPlay));
         await settle(tester);
+        // Both sheets are popped in one frame; their closes take longer
+        // than one settle.
+        await tester.pump(const Duration(milliseconds: 400));
         // The sheet's close runs past one settle: let it finish.
         await settle(tester);
 
