@@ -1121,7 +1121,17 @@ class SetupLinkRow extends StatelessWidget {
               ),
               if (value != null) ...[
                 const SizedBox(width: 14),
-                Text(value, style: SetupText.rowValue),
+                // A long value (an instrument's note action) ends in an
+                // ellipsis rather than pushing the label out.
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 360),
+                  child: Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: SetupText.rowValue,
+                  ),
+                ),
               ],
               if (trailing case final trailing?) ...[
                 const SizedBox(width: 14),

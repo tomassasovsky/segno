@@ -151,10 +151,10 @@ Future<void> openAudioRouting({
 
 /// Pushes the Pedals setup route (the accepted Layout A) onto the root
 /// navigator; guarded against stacking duplicates like [openLoopSettings].
-Future<void> openPedalSetup({VoidCallback? onStage}) => _pushOnce(
+Future<void> openPedalSetup() => _pushOnce(
   segnoPedalSetupRouteName,
   () =>
-      (_) => PedalSetupPage(onStage: onStage),
+      (_) => const PedalSetupPage(),
 );
 
 /// Opens Setup > MIDI, the shared MIDI assignment editor, without stacking
