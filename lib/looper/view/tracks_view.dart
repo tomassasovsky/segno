@@ -17,7 +17,7 @@ import 'package:segno/looper/view/foot_custom_view.dart';
 import 'package:segno/looper/view/foot_fade_view.dart';
 import 'package:segno/looper/view/foot_fx_view.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
-import 'package:segno/looper/view/foot_mixer_view.dart';
+import 'package:segno/looper/view/foot_mode_view.dart';
 import 'package:segno/looper/view/foot_peel_view.dart';
 import 'package:segno/looper/view/foot_reverse_view.dart';
 import 'package:segno/looper/view/foot_sessions_view.dart';
@@ -347,9 +347,7 @@ class _TracksBody extends StatelessWidget {
                     fit: StackFit.expand,
                     children: [
                       Positioned.fill(
-                        child: mode == InteractionMode.mixer
-                            ? const FootMixerView()
-                            : mode == InteractionMode.fade
+                        child: mode == InteractionMode.fade
                             ? const FootFadeView()
                             : mode == InteractionMode.reverse
                             ? const FootReverseView()
@@ -373,7 +371,9 @@ class _TracksBody extends StatelessWidget {
                                   // below never moves for them.
                                   const StageTopBar(),
                                   Expanded(
-                                    child: Padding(
+                                    child: FootModeSwitch(
+                                      mode: mode,
+                                      tracks: Padding(
                                       // 34 under the bar and 60 off each edge,
                                       // where the console has always drawn the
                                       // run: the pen's 24 plus the 10 the stage
@@ -384,7 +384,7 @@ class _TracksBody extends StatelessWidget {
                                         StageTopBar.sideInset,
                                         34,
                                         StageTopBar.sideInset,
-                                        0,
+                                        24,
                                       ),
                                       child: switch (tracksState.stageView) {
                                         StageView.track => Row(
@@ -554,8 +554,8 @@ class _TracksBody extends StatelessWidget {
                                         ),
                                       },
                                     ),
+                                    ),
                                   ),
-                                  const SizedBox(height: 24),
                                 ],
                               ),
                       ),

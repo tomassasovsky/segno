@@ -1,0 +1,1095 @@
+import 'package:equatable/equatable.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:looper_repository/looper_repository.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pedal_repository/pedal_repository.dart';
+import 'package:segno/control/control.dart';
+import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/looper/view/live_meter.dart';
+import 'package:segno/looper/view/live_playhead.dart';
+import 'package:segno/looper/view/loop_count_words.dart';
+import 'package:segno/theme/theme.dart';
+
+/// How a pedal reads in a foot mode (`Foot modes: the rules`).
+enum FootPedalKind {
+  /// It does something new in this mode: a flat card in its colour.
+  lit,
+
+  /// It works as in Tracks: its slot stays empty, or in Custom an outline
+  /// in a darker shade of its colour.
+  same,
+
+  /// It does nothing in this mode.
+  inert,
+}
+
+/// What one pedal does in the foot mode on screen.
+class FootPedal {
+  /// Creates a [FootPedal].
+  const new({
+    required this.button,
+    required this.press,
+    this.hold,
+    this.kind = FootPedalKind.lit,
+    this.enabled = true,
+  });
+
+  /// The pedal.
+  final PedalButton button;
+
+  /// What a press does, in the board's words.
+  final String press;
+
+  /// What a hold does, or null when it has none.
+  final String? hold;
+
+  /// How the pedal reads.
+  final FootPedalKind kind;
+
+  /// Whether a touch runs it.
+  final bool enabled;
+}
+
+/// A foot mode's way into `ControlCubit`: a touch on a pedal on screen is a
+/// timed contact, as a footswitch is.
+class FootContacts {
+  /// Creates [FootContacts].
+  const new({
+    required this.pressed,
+    required this.released,
+    required this.cancelled,
+    required this.activate,
+  });
+
+  /// Admits a contact identified by its token.
+  final void Function(PedalButton button, Object contact) pressed;
+
+  /// Completes the admitted contact.
+  final void Function(PedalButton button, Object contact) released;
+
+  /// Abandons the admitted contact without its short action.
+  final void Function(PedalButton button, Object contact) cancelled;
+
+  /// Runs the pedal at once, for assistive technology.
+  final void Function(PedalButton button, {bool hold}) activate;
+}
+
+/// [button]'s own colour on screen, from Setup › Pedals › Pedal colours.
+/// MODE shows [mode]'s colour.
+Color footPedalColour(
+  BuildContext context,
+  PedalButton button,
+  InteractionMode mode,
+) {
+  final colour = context.select<ControlCubit, PedalColor?>(
+    (cubit) => cubit.state.pedalSetup.colours.of(button),
+  );
+  if (colour == null) return StagePalette.footMode(mode);
+  return Color(0xFF000000 | colour.rgb);
+}
+
+/// How long a pedal's card or cell takes to become its next action: its
+/// colours ease and its label swaps in this time (brief rule 7).
+const Duration footSwapDuration = Duration(milliseconds: 160);
+
+/// [colour] mixed with black: a solid, darker version of the same light.
+Color footShade(Color colour, double k) => Color.from(
+  alpha: 1,
+  red: colour.r * k,
+  green: colour.g * k,
+  blue: colour.b * k,
+);
+
+/// The stage under the band in a foot mode: the four columns, and under them
+/// the strip of the other pedals unless the mode draws none (Reverse, Peel).
+class FootStage extends StatelessWidget {
+  /// Creates a [FootStage].
+  const new({required this.body, this.strip, super.key});
+
+  /// The columns, or the mode's own layout of them (Sessions, Tuner).
+  final Widget body;
+
+  /// The pedal strip, or null for a mode with none.
+  final Widget? strip;
+
+  @override
+  Widget build(BuildContext context) {
+    final strip = this.strip;
+    return DefaultTextStyle.merge(
+      style: const TextStyle(
+        fontFamily: SurfaceTheme.displayFont,
+        color: StagePalette.ink,
+        fontWeight: FontWeight.w400,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+              child: body,
+            ),
+          ),
+          if (strip != null) SizedBox(height: FootStrip.height, child: strip),
+        ],
+      ),
+    );
+  }
+}
+
+/// The four columns side by side, 16 apart.
+class FootColumns extends StatelessWidget {
+  /// Creates a [FootColumns].
+  const new({required this.children, super.key});
+
+  /// One widget per column.
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 16,
+    children: [for (final child in children) Expanded(child: child)],
+  );
+}
+
+/// One loop's column in a foot mode: its number, name and counts, its loop
+/// bar, then what the mode draws, and the card of its track pedal when that
+/// pedal does something new. A touch on the column is a press of its pedal.
+class FootColumn extends StatelessWidget {
+  /// Creates a [FootColumn].
+  const new({
+    required this.channel,
+    required this.body,
+    required this.mode,
+    this.pedal,
+    this.contacts,
+    this.selected = false,
+    this.dimmed = false,
+    this.loopColours = false,
+    this.inputName,
+    super.key,
+  });
+
+  /// The loop's channel, or the input's in the Mixer's Inputs.
+  final int channel;
+
+  /// The input's name when the column shows an input, which has no loop.
+  final String? inputName;
+
+  /// What the mode draws in the column.
+  final Widget body;
+
+  /// The foot mode, for the card's colour.
+  final InteractionMode mode;
+
+  /// The column's track pedal, or null when it has none.
+  final FootPedal? pedal;
+
+  /// Where a touch on the column goes.
+  final FootContacts? contacts;
+
+  /// The selected loop: a white edge.
+  final bool selected;
+
+  /// A loop the mode does not act on: the column at 45%.
+  final bool dimmed;
+
+  /// The loop bar in the loop's state colour (Mute mode) instead of grey.
+  final bool loopColours;
+
+  @override
+  Widget build(BuildContext context) {
+    final pedal = this.pedal;
+    final contacts = this.contacts;
+    final column = Opacity(
+      opacity: dimmed ? 0.45 : 1,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+        padding: const EdgeInsets.fromLTRB(24, 22, 24, 24),
+        decoration: BoxDecoration(
+          color: StagePalette.column,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            width: 2,
+            color: selected ? StagePalette.ink : Colors.transparent,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 14,
+          children: [
+            if (inputName case final name?) ...[
+              _InputHeader(number: channel % 4 + 1, name: name),
+              const SizedBox(
+                height: 6,
+                child: _Segments(
+                  count: 1,
+                  progress: 0,
+                  fill: StagePalette.segment,
+                ),
+              ),
+            ] else ...[
+              FootLoopHeader(channel: channel),
+              FootLoopBar(channel: channel, loopColours: loopColours),
+            ],
+            Expanded(child: body),
+            if (pedal != null && pedal.kind == FootPedalKind.lit)
+              FootTrackCard(pedal: pedal, mode: mode),
+          ],
+        ),
+      ),
+    );
+    if (pedal == null || contacts == null) return column;
+    return FootPedalTarget(pedal: pedal, contacts: contacts, child: column);
+  }
+}
+
+/// A column's first line: the number, the loop's name and its counts.
+class FootLoopHeader extends StatelessWidget {
+  /// Creates a [FootLoopHeader].
+  const new({required this.channel, super.key});
+
+  /// The loop's channel.
+  final int channel;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final facts = context.select<LooperBloc, _LoopFacts>(
+      (bloc) => _LoopFacts.of(bloc.state, channel),
+    );
+    final name = context.select<TracksCubit, String>(
+      (cubit) => l10n.displayTrackName(cubit.state.nameOf(channel), channel),
+    );
+    final quiet = facts.empty || facts.muted;
+    final String counts;
+    if (facts.empty) {
+      counts = l10n.readoutStateEmpty;
+    } else {
+      final length = loopCountWords(l10n, bars: facts.bars, beats: facts.beats);
+      counts = l10n.footLoopCounts(
+        '${length.figure} ${length.unit}',
+        facts.layers,
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      spacing: 14,
+      children: [
+        AppText(
+          '${channel % 4 + 1}',
+          style: const TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w500,
+            color: StagePalette.faint,
+          ),
+        ),
+        Expanded(
+          child: AppText(
+            name,
+            key: Key('foot_column_name_$channel'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 34,
+              fontWeight: FontWeight.w600,
+              letterSpacing: -0.5,
+              color: quiet ? StagePalette.dim : StagePalette.ink,
+            ),
+          ),
+        ),
+        AppText(
+          counts,
+          maxLines: 1,
+          style: const TextStyle(fontSize: 18, color: StagePalette.dim),
+        ),
+      ],
+    );
+  }
+}
+
+/// An input column's first line: its slot and the input's name.
+class _InputHeader extends StatelessWidget {
+  const new({required this.number, required this.name});
+
+  final int number;
+  final String name;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.baseline,
+    textBaseline: TextBaseline.alphabetic,
+    spacing: 14,
+    children: [
+      AppText(
+        '$number',
+        style: const TextStyle(
+          fontSize: 22,
+          fontWeight: FontWeight.w500,
+          color: StagePalette.faint,
+        ),
+      ),
+      Expanded(
+        child: AppText(
+          name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 34,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.5,
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
+/// The loop's facts a column's header and bar draw.
+class _LoopFacts extends Equatable {
+  const new({
+    required this.empty,
+    required this.muted,
+    required this.layers,
+    required this.bars,
+    required this.beats,
+    required this.state,
+  });
+
+  factory of(LooperState looper, int channel) {
+    final track = looper.tracks.where((t) => t.channel == channel).firstOrNull;
+    if (track == null) {
+      return const _LoopFacts(
+        empty: true,
+        muted: false,
+        layers: 0,
+        bars: null,
+        beats: null,
+        state: TrackState.empty,
+      );
+    }
+    final transport = looper.transport;
+    final rate = looper.status.sampleRate;
+    final bars = track.wholeBars(transport: transport, sampleRate: rate);
+    return _LoopFacts(
+      empty: !track.hasContent && !track.isCapturing,
+      muted: track.muted,
+      layers: track.layers,
+      bars: bars,
+      beats: bars == null
+          ? track.wholeBeats(transport: transport, sampleRate: rate)
+          : null,
+      state: track.state,
+    );
+  }
+
+  final bool empty;
+  final bool muted;
+  final int layers;
+  final int? bars;
+  final int? beats;
+  final TrackState state;
+
+  @override
+  List<Object?> get props => [empty, muted, layers, bars, beats, state];
+}
+
+/// The loop's bar: one segment per bar, filling with the loop's playhead.
+class FootLoopBar extends StatelessWidget {
+  /// Creates a [FootLoopBar].
+  const new({required this.channel, this.loopColours = false, super.key});
+
+  /// The loop's channel.
+  final int channel;
+
+  /// Fill in the loop's state colour instead of grey.
+  final bool loopColours;
+
+  @override
+  Widget build(BuildContext context) {
+    final facts = context.select<LooperBloc, _LoopFacts>(
+      (bloc) => _LoopFacts.of(bloc.state, channel),
+    );
+    final segments = facts.bars == null || facts.bars! < 1 ? 1 : facts.bars!;
+    final Color fill;
+    if (loopColours) {
+      fill = facts.muted
+          ? StagePalette.mute
+          : switch (facts.state) {
+              TrackState.recording => StagePalette.rec,
+              TrackState.overdubbing => StagePalette.dub,
+              TrackState.playing => StagePalette.play,
+              TrackState.stopped => StagePalette.ink,
+              TrackState.empty => StagePalette.segmentMuted,
+            };
+    } else {
+      fill = facts.empty || facts.muted
+          ? StagePalette.segmentMuted
+          : StagePalette.segmentGrey;
+    }
+    return SizedBox(
+      height: 6,
+      child: facts.empty
+          ? _Segments(count: segments, progress: 0, fill: fill)
+          : LivePlayhead<double>(
+              key: ValueKey(channel),
+              select: (playhead) => playhead.track(channel),
+              builder: (context, progress) =>
+                  _Segments(count: segments, progress: progress, fill: fill),
+            ),
+    );
+  }
+}
+
+class _Segments extends StatelessWidget {
+  const new({required this.count, required this.progress, required this.fill});
+
+  final int count;
+  final double progress;
+  final Color fill;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 4,
+    children: [
+      for (var i = 0; i < count; i++)
+        Expanded(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: ColoredBox(
+              color: StagePalette.segment,
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: FractionallySizedBox(
+                  widthFactor: (progress * count - i).clamp(0.0, 1.0),
+                  heightFactor: 1,
+                  child: ColoredBox(color: fill),
+                ),
+              ),
+            ),
+          ),
+        ),
+    ],
+  );
+}
+
+/// The loop's level as a meter in the column's well: grey in a foot mode,
+/// in the loop's colours in Mute mode.
+class FootMeter extends StatelessWidget {
+  /// Creates a [FootMeter].
+  const new({
+    required this.channel,
+    this.loopColours = false,
+    this.overlay,
+    super.key,
+  });
+
+  /// The loop's channel.
+  final int channel;
+
+  /// The loop's own colours (Mute mode) instead of grey.
+  final bool loopColours;
+
+  /// Drawn over the meter (Fade's Mixer level line).
+  final Widget? overlay;
+
+  @override
+  Widget build(BuildContext context) {
+    final facts = context.select<LooperBloc, _LoopFacts>(
+      (bloc) => _LoopFacts.of(bloc.state, channel),
+    );
+    final List<Color> colours;
+    if (loopColours) {
+      colours = facts.muted
+          ? StagePalette.meterMute
+          : facts.state == TrackState.overdubbing
+          ? StagePalette.meterDub
+          : StagePalette.meterPlay;
+    } else {
+      colours = facts.muted
+          ? StagePalette.meterGreyMuted
+          : StagePalette.meterGrey;
+    }
+    final overlay = this.overlay;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: ColoredBox(
+        color: StagePalette.well,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (!facts.empty)
+              LiveMeter<double>(
+                key: ValueKey(channel),
+                select: (levels) => meterPeak(levels.track(channel).peak),
+                builder: (context, peak) => Align(
+                  alignment: Alignment.bottomCenter,
+                  child: FractionallySizedBox(
+                    heightFactor: peakMeterFill(peak),
+                    widthFactor: 1,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: colours,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ?overlay,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The dark well a mode draws its own view in (FX's chain, Peel's layers).
+class FootPanel extends StatelessWidget {
+  /// Creates a [FootPanel].
+  const new({
+    required this.child,
+    this.selected = false,
+    this.padding = const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+    super.key,
+  });
+
+  /// What the panel holds.
+  final Widget child;
+
+  /// Edged in grey: the loop a press acts on next.
+  final bool selected;
+
+  /// The panel's padding.
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: padding,
+    decoration: BoxDecoration(
+      color: StagePalette.well,
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(
+        width: 2,
+        color: selected ? StagePalette.muted : Colors.transparent,
+      ),
+    ),
+    child: child,
+  );
+}
+
+/// A track pedal's card at the foot of its column (Idea 4): the press on a
+/// flat card in the pedal's colour, and the hold on a dark row edged in the
+/// same colour with a HOLD tag. With no hold the row's place stays empty.
+class FootTrackCard extends StatelessWidget {
+  /// Creates a [FootTrackCard].
+  const new({
+    required this.pedal,
+    required this.mode,
+    this.outlined = false,
+    super.key,
+  });
+
+  /// The pedal.
+  final FootPedal pedal;
+
+  /// The foot mode.
+  final InteractionMode mode;
+
+  /// Drawn dark with an outline in its colour (a Tuner input being tuned).
+  final bool outlined;
+
+  /// The card's height.
+  static const double cardHeight = 80;
+
+  /// The hold row's height.
+  static const double holdHeight = 52;
+
+  @override
+  Widget build(BuildContext context) {
+    final colour = footPedalColour(context, pedal.button, mode);
+    final hold = pedal.hold;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
+      children: [
+        AnimatedContainer(
+          key: Key('foot_card_${pedal.button.name}'),
+          duration: footSwapDuration,
+          curve: Curves.easeOut,
+          height: cardHeight,
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            color: outlined ? StagePalette.cellDark : colour,
+            borderRadius: BorderRadius.circular(14),
+            border: outlined
+                ? Border.all(width: 2, color: footShade(colour, 0.55))
+                : null,
+          ),
+          child: _Swap(
+            child: AppText(
+              pedal.press,
+              key: ValueKey(pedal.press),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 32,
+                fontWeight: FontWeight.w800,
+                color: outlined ? StagePalette.soft : StagePalette.onCard,
+              ),
+            ),
+          ),
+        ),
+        SizedBox(
+          height: holdHeight,
+          child: hold == null
+              ? null
+              : Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  decoration: BoxDecoration(
+                    color: StagePalette.holdRow,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(width: 2, color: colour),
+                  ),
+                  child: Row(
+                    spacing: 12,
+                    children: [
+                      _HoldTag(colour: colour),
+                      Expanded(
+                        child: _Swap(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: AppText(
+                            hold,
+                            key: ValueKey(hold),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 24,
+                              fontWeight: FontWeight.w700,
+                              color: StagePalette.ink,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class _HoldTag extends StatelessWidget {
+  const new({required this.colour});
+
+  final Color colour;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+    decoration: BoxDecoration(
+      color: colour,
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: AppText(
+      context.l10n.footHoldTag,
+      style: const TextStyle(
+        fontSize: 15,
+        fontWeight: FontWeight.w800,
+        letterSpacing: 1.3,
+        color: StagePalette.onCard,
+      ),
+    ),
+  );
+}
+
+/// A label that changes on the same button (brief rule 7): the old words
+/// fade out over the first half of 160 ms and the new ones fade in over the
+/// second, never both at once.
+class _Swap extends StatelessWidget {
+  const new({required this.child, this.alignment = Alignment.center});
+
+  final Widget child;
+  final AlignmentGeometry alignment;
+
+  /// The incoming child runs 0 to 1 and the outgoing one 1 to 0, so the
+  /// same interval shows each only in its own half.
+  static const Curve _half = Interval(0.5, 1, curve: Curves.easeOut);
+
+  @override
+  Widget build(BuildContext context) => AnimatedSwitcher(
+    duration: footSwapDuration,
+    transitionBuilder: (child, animation) => FadeTransition(
+      opacity: CurvedAnimation(parent: animation, curve: _half),
+      child: child,
+    ),
+    layoutBuilder: (current, previous) => Stack(
+      alignment: alignment,
+      children: [...previous, ?current],
+    ),
+    child: child,
+  );
+}
+
+/// The other six pedals under the columns, in console order: Rec/Play,
+/// Stop, Undo and Mode from the front row, then Clear and Bank after a
+/// divider. A pedal that works as in Tracks or does nothing leaves its slot
+/// empty, except in Custom ([full]), which shows every pedal.
+class FootStrip extends StatelessWidget {
+  /// Creates a [FootStrip].
+  const new({
+    required this.pedals,
+    required this.mode,
+    required this.contacts,
+    this.full = false,
+    super.key,
+  });
+
+  /// The strip's height.
+  static const double height = 104;
+
+  /// What each of the six pedals does.
+  final Map<PedalButton, FootPedal> pedals;
+
+  /// The foot mode, MODE's colour.
+  final InteractionMode mode;
+
+  /// Where a touch goes.
+  final FootContacts contacts;
+
+  /// Show pedals that work as in Tracks too (Custom).
+  final bool full;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 6, 24, 16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (i, button) in const [
+            PedalButton.recPlay,
+            PedalButton.stop,
+            PedalButton.undo,
+            PedalButton.mode,
+          ].indexed) ...[
+            if (i > 0) const SizedBox(width: 24),
+            Expanded(
+              child: _StripSlot(
+                pedal: pedals[button],
+                mode: mode,
+                contacts: contacts,
+                full: full,
+              ),
+            ),
+          ],
+          const SizedBox(width: 24),
+          const SizedBox(
+            width: 1,
+            child: ColoredBox(color: StagePalette.segment),
+          ),
+          const SizedBox(width: 24),
+          Expanded(
+            child: _StripSlot(
+              pedal: pedals[PedalButton.clear],
+              mode: mode,
+              contacts: contacts,
+              full: full,
+            ),
+          ),
+          const SizedBox(width: 24),
+          Expanded(
+            child: _StripSlot(
+              pedal: pedals[PedalButton.bank],
+              mode: mode,
+              contacts: contacts,
+              full: full,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One place in the strip: the pedal's cell, or empty when the pedal works
+/// as in Tracks or does nothing (outside Custom).
+class _StripSlot extends StatelessWidget {
+  const new({
+    required this.pedal,
+    required this.mode,
+    required this.contacts,
+    required this.full,
+  });
+
+  final FootPedal? pedal;
+  final InteractionMode mode;
+  final FootContacts contacts;
+  final bool full;
+
+  @override
+  Widget build(BuildContext context) {
+    final pedal = this.pedal;
+    if (pedal == null || (!full && pedal.kind != FootPedalKind.lit)) {
+      return const SizedBox.shrink();
+    }
+    return FootPedalTarget(
+      pedal: pedal,
+      contacts: contacts,
+      child: FootStripCell(pedal: pedal, mode: mode),
+    );
+  }
+}
+
+/// One pedal in the strip: its name, the press, and a HOLD line.
+class FootStripCell extends StatelessWidget {
+  /// Creates a [FootStripCell].
+  const new({required this.pedal, required this.mode, super.key});
+
+  /// The pedal.
+  final FootPedal pedal;
+
+  /// The foot mode.
+  final InteractionMode mode;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final colour = footPedalColour(context, pedal.button, mode);
+    final lit =
+        pedal.kind == FootPedalKind.lit || pedal.button == PedalButton.mode;
+    final Color fg;
+    final Color sub;
+    final BoxDecoration box;
+    if (lit) {
+      fg = StagePalette.onCard;
+      sub = StagePalette.onCard;
+      box = BoxDecoration(
+        color: colour,
+        borderRadius: BorderRadius.circular(12),
+      );
+    } else if (pedal.kind == FootPedalKind.same) {
+      fg = StagePalette.soft;
+      sub = StagePalette.muted;
+      box = BoxDecoration(
+        color: StagePalette.cellDark,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(width: 2, color: footShade(colour, 0.55)),
+      );
+    } else {
+      fg = StagePalette.faint;
+      sub = StagePalette.faint;
+      box = BoxDecoration(
+        color: StagePalette.cellDark,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(width: 2, color: StagePalette.cellInert),
+      );
+    }
+    final name = footPedalName(l10n, pedal.button);
+    final hold = pedal.hold;
+    return AnimatedContainer(
+      key: Key('foot_cell_${pedal.button.name}'),
+      duration: footSwapDuration,
+      curve: Curves.easeOut,
+      decoration: box,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        spacing: 1,
+        children: [
+          if (name.toLowerCase() != pedal.press.toLowerCase())
+            AppText(
+              name.toUpperCase(),
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.2,
+                color: sub,
+              ),
+            ),
+          _Swap(
+            child: AppText(
+              pedal.press,
+              key: ValueKey(pedal.press),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 22,
+                height: 1.15,
+                fontWeight: FontWeight.w700,
+                color: fg,
+              ),
+            ),
+          ),
+          if (hold != null)
+            Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: l10n.footHoldTag,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                  TextSpan(text: '  $hold'),
+                ],
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 16, color: sub),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A pedal's name as the strip writes it over its action.
+String footPedalName(AppLocalizations l10n, PedalButton button) =>
+    switch (button) {
+      PedalButton.recPlay => l10n.footPedalRecPlay,
+      PedalButton.stop => l10n.footPedalStop,
+      PedalButton.undo => l10n.footPedalUndo,
+      PedalButton.mode => l10n.footPedalMode,
+      PedalButton.clear => l10n.footPedalClear,
+      PedalButton.bank => l10n.footPedalBank,
+      PedalButton.track1 ||
+      PedalButton.track2 ||
+      PedalButton.track3 ||
+      PedalButton.track4 => l10n.footPedalTrack(
+        button.index - PedalButton.track1.index + 1,
+      ),
+    };
+
+/// Takes a touch on a pedal drawn on screen as a contact of that pedal:
+/// a press, a release or a cancel, each with its own token, so a hold
+/// times as it does on the console. Enter and Space press it from the
+/// keyboard; a screen reader's tap and long press run it at once.
+class FootPedalTarget extends StatefulWidget {
+  /// Creates a [FootPedalTarget].
+  const new({
+    required this.pedal,
+    required this.contacts,
+    required this.child,
+    super.key,
+  });
+
+  /// The pedal.
+  final FootPedal pedal;
+
+  /// Where the contact goes.
+  final FootContacts contacts;
+
+  /// What is drawn.
+  final Widget child;
+
+  @override
+  State<FootPedalTarget> createState() => _FootPedalTargetState();
+}
+
+class _FootPedalTargetState extends State<FootPedalTarget> {
+  ({Object source, Object token})? _contact;
+  bool _focused = false;
+
+  void _press(Object source) {
+    if (_contact != null || !widget.pedal.enabled) return;
+    final token = Object();
+    _contact = (source: source, token: token);
+    widget.contacts.pressed(widget.pedal.button, token);
+  }
+
+  void _release(Object source) {
+    final contact = _contact;
+    if (contact == null || contact.source != source) return;
+    _contact = null;
+    widget.contacts.released(widget.pedal.button, contact.token);
+  }
+
+  void _cancel([Object? source]) {
+    final contact = _contact;
+    if (contact == null || (source != null && contact.source != source)) return;
+    _contact = null;
+    widget.contacts.cancelled(widget.pedal.button, contact.token);
+  }
+
+  @override
+  void didUpdateWidget(FootPedalTarget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.pedal.enabled) _cancel();
+  }
+
+  @override
+  void dispose() {
+    _cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pedal = widget.pedal;
+    final button = pedal.button;
+    return Semantics(
+      button: true,
+      enabled: pedal.enabled,
+      label: pedal.press,
+      hint: pedal.hold,
+      onTap: pedal.enabled ? () => widget.contacts.activate(button) : null,
+      onLongPress: pedal.enabled && pedal.hold != null
+          ? () => widget.contacts.activate(button, hold: true)
+          : null,
+      child: Focus(
+        canRequestFocus: pedal.enabled,
+        onFocusChange: (focused) {
+          setState(() => _focused = focused);
+          if (!focused) _cancel();
+        },
+        onKeyEvent: (_, event) {
+          if (!pedal.enabled ||
+              (event.logicalKey != LogicalKeyboardKey.enter &&
+                  event.logicalKey != LogicalKeyboardKey.space)) {
+            return KeyEventResult.ignored;
+          }
+          if (event is KeyDownEvent) _press(event.logicalKey);
+          if (event is KeyUpEvent) _release(event.logicalKey);
+          return KeyEventResult.handled;
+        },
+        child: Listener(
+          key: Key('foot_pedal_${button.name}'),
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: (event) {
+            if (event.buttons == kPrimaryButton) _press(event.pointer);
+          },
+          onPointerUp: (event) => _release(event.pointer),
+          onPointerCancel: (event) => _cancel(event.pointer),
+          child: DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                width: 3,
+                color: _focused ? StagePalette.hold : Colors.transparent,
+              ),
+            ),
+            child: widget.child,
+          ),
+        ),
+      ),
+    );
+  }
+}

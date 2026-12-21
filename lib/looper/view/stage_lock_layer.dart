@@ -4,6 +4,7 @@ import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/stage_lock_cubit.dart';
+import 'package:segno/looper/view/foot_mode_view.dart';
 import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/looper/view/stage_top_bar.dart';
 import 'package:segno/theme/theme.dart';
@@ -26,7 +27,8 @@ class StageLockLayer extends StatelessWidget {
   Widget build(BuildContext context) {
     final lock = context.watch<StageLockCubit>().state;
     final footView = context.select<ControlCubit, bool>(
-      (cubit) => cubit.state.mode.hasFootView,
+      (cubit) =>
+          cubit.state.mode.hasFootView && !footModeOnStage(cubit.state.mode),
     );
     return Stack(
       fit: StackFit.expand,

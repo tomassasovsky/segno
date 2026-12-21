@@ -5,7 +5,6 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:bloc_test/bloc_test.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
@@ -474,31 +473,6 @@ void main() {
       await context.read<InputsCubit>().rename(1, 'Vocal');
       await tester.pump();
       expect(tester.takeException(), isNull);
-      if (scene == 'spanish') {
-        final l10n = context.l10n;
-        for (final hint in [
-          l10n.footMixerLimitReset,
-          l10n.footMixerHoldReset,
-          l10n.footMixerHoldUnmute,
-        ]) {
-          final paragraph = tester.renderObject<RenderParagraph>(
-            find.descendant(
-              of: find.text(hint),
-              matching: find.byType(RichText),
-            ),
-          );
-          expect(paragraph.didExceedMaxLines, isFalse, reason: hint);
-          final boxes = paragraph.getBoxesForSelection(
-            TextSelection(baseOffset: 0, extentOffset: hint.length),
-          );
-          expect(
-            boxes.last.bottom,
-            lessThanOrEqualTo(paragraph.size.height),
-            reason: hint,
-          );
-          expect(paragraph.size.height, lessThanOrEqualTo(56), reason: hint);
-        }
-      }
       await expectLater(
         find.byType(TracksView),
         matchesGoldenFile('goldens/foot_mixer_$scene.png'),

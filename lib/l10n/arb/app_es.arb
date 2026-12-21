@@ -3265,5 +3265,20 @@
     "stageStartsLoopStart": "Empieza al final del loop",
     "stageStartsBar": "Empieza en el compás",
     "stageStartsNote": "Empieza en la próxima {note}",
-    "stageFootModeChip": "Modo {mode}"
+    "stageFootModeChip": "Modo {mode}",
+    "footHoldTag": "MANTENER",
+    "footLoopCounts": "{length} · {layers, plural, =1{1 capa} other{{layers} capas}}",
+    "footPedalRecPlay": "Grabar/Reproducir",
+    "footPedalStop": "Parar",
+    "footPedalUndo": "Deshacer",
+    "footPedalMode": "Modo",
+    "footPedalClear": "Borrar",
+    "footPedalBank": "Banco",
+    "footPedalTrack": "Pedal de pista {number}",
+    "footSelect": "Elegir",
+    "footSelected": "Elegida",
+    "footMuteTrack": "Silenciar {name}",
+    "footUnmuteTrack": "Activar {name}",
+    "footVolumeDownOf": "Volumen {name} −",
+    "footVolumeUpOf": "Volumen {name} +"
 }

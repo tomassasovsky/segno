@@ -10816,5 +10816,69 @@
                 "type": "String"
             }
         }
+    },
+    "footHoldTag": "HOLD",
+    "@footHoldTag": {
+        "description": "The tag before a pedal's held action on the stage in a foot mode."
+    },
+    "footLoopCounts": "{length} · {layers, plural, =1{1 layer} other{{layers} layers}}",
+    "@footLoopCounts": {
+        "description": "A loop's length and layers in a foot mode column: 4 bars · 3 layers.",
+        "placeholders": {
+            "length": {
+                "type": "String"
+            },
+            "layers": {
+                "type": "int"
+            }
+        }
+    },
+    "footPedalRecPlay": "Rec/Play",
+    "footPedalStop": "Stop",
+    "footPedalUndo": "Undo",
+    "footPedalMode": "Mode",
+    "footPedalClear": "Clear",
+    "footPedalBank": "Bank",
+    "footPedalTrack": "Track pedal {number}",
+    "@footPedalTrack": {
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "footSelect": "Select",
+    "footSelected": "Selected",
+    "footMuteTrack": "Mute {name}",
+    "@footMuteTrack": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footUnmuteTrack": "Unmute {name}",
+    "@footUnmuteTrack": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footVolumeDownOf": "{name} volume −",
+    "@footVolumeDownOf": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footVolumeUpOf": "{name} volume +",
+    "@footVolumeUpOf": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
     }
 }

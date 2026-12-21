@@ -204,7 +204,7 @@ class _FootModeChip extends StatelessWidget {
     );
     if (mode == InteractionMode.record) return const SizedBox.shrink();
     final l10n = context.l10n;
-    final color = context.surface.modePair(mode).outline;
+    final color = StagePalette.footMode(mode);
     final name = switch (mode) {
       InteractionMode.mute => l10n.actionModeMute,
       _ => mode.name,
