@@ -58,6 +58,8 @@ const _enums = {
   'le_tension_param',
   'le_collision_param',
   'le_wavetable_param',
+  'le_sampler_param',
+  'le_sampler_zone_setting',
 };
 
 Future<void> main() async {

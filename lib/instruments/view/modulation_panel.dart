@@ -54,7 +54,8 @@ class _ModulationPanelState extends State<ModulationPanel> {
 
   Set<String> get _inUse => {
     for (final row in widget.matrix.where(_page, (p) => _amount(p) != 0))
-      for (final control in row.controls) control.parameter,
+      for (final control in row.controls)
+        if (control.kind == EditorControlKind.slider) control.parameter,
   };
 
   void _show({required String page, required String? source}) {
@@ -70,7 +71,9 @@ class _ModulationPanelState extends State<ModulationPanel> {
   int _countOf(String source) => [
     for (final row in widget.matrix.rowsOf(_page, source))
       for (final control in row.controls)
-        if (_amount(control.parameter) != 0) control,
+        if (control.kind == EditorControlKind.slider &&
+            _amount(control.parameter) != 0)
+          control,
   ].length;
 
   /// The sources in use first, each with how many amounts it gives.
