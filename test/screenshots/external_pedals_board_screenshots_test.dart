@@ -129,7 +129,39 @@ void main() {
       await shot(tester, 'CustomEditor_${locale.languageCode}');
       h.end();
     }, skip: !rendersScreenshots);
+
+    testWidgets('CustomChooser ${locale.languageCode}', (tester) async {
+      await h.pump(
+        tester,
+        locale: locale,
+        home: const _Opener(showCustomSetup),
+      );
+      await tester.tap(find.byKey(const Key('open')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('custom_pedal_track2')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('custom_detail_hold')));
+      await tester.pumpAndSettle();
+      await shot(tester, 'CustomChooser_${locale.languageCode}');
+      h.end();
+    }, skip: !rendersScreenshots);
   }
+
+  testWidgets('the chooser opens and closes', (tester) async {
+    await h.pump(tester, home: const _Opener(showCustomSetup));
+    await tester.tap(find.byKey(const Key('open')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('custom_pedal_track2')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('custom_detail_hold')));
+    var n = await frames(tester, 'chooser', 0);
+    await tester.tap(find.byKey(const Key('pedal_choice_group_transport')));
+    n = await frames(tester, 'chooser', n);
+    await tester.tapAt(const Offset(4, 4));
+    n = await frames(tester, 'chooser', n);
+    await tester.pumpAndSettle();
+    h.end();
+  }, skip: !rendersScreenshots);
 
   testWidgets('Learn, Pairs and SwitchSet, with the motion', (tester) async {
     await openPedals(tester);

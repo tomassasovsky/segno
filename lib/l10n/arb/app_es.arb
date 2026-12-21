@@ -3285,5 +3285,7 @@
     "customFooter": "Modo siempre sale y Banco siempre cambia de banco; un candado marca lo que no se puede cambiar.",
     "customPickerTitle": "{pedal} · {bank} · {gesture}",
     "customPressLabel": "Pulsar",
-    "customHoldLabel": "Mantener"
+    "customHoldLabel": "Mantener",
+    "actionChooserSearch": "Buscar acciones",
+    "actionChooserNoMatch": "Ninguna acción coincide con «{query}»"
 }

@@ -39,6 +39,12 @@ abstract final class PedalBoardPalette {
   static const Color fxValue = Color(0xFFC084FC);
 
   /// A floor pedal's tile, and the tile picked.
+  /// The dim over the page behind the action chooser.
+  static const Color chooserScrim = Color(0xB3050506);
+
+  /// The action chooser's shadow.
+  static const Color chooserShadow = Color(0xB3000000);
+
   static const Color pedal = Color(0xFF0D0D10);
   static const Color pedalPicked = Color(0xFF17171C);
 

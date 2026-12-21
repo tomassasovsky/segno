@@ -228,5 +228,40 @@ void main() {
       expect(find.byKey(const Key('pedal_choice_picker')), findsNothing);
       h.end();
     });
+
+    testWidgets('the chooser searches every group, and None clears', (
+      tester,
+    ) async {
+      await openCustom(tester);
+      await tester.tap(find.byKey(const Key('custom_pedal_track1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('custom_detail_hold')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('pedal_choice_group_transport')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pedal_choice_mode:tuner')), findsNothing);
+      await tester.tap(find.byKey(const Key('pedal_choice_search')));
+      await tester.pumpAndSettle();
+      final sheet = find.byKey(const Key('console_rename_sheet'));
+      for (final letter in 'tuner'.split('')) {
+        await tester.tap(
+          find.descendant(of: sheet, matching: find.text(letter)).last,
+        );
+        await tester.pump();
+      }
+      await tester.tap(find.descendant(of: sheet, matching: find.text('Save')));
+      await tester.pumpAndSettle();
+      // Tuner mode is found though its group is not the open one.
+      expect(find.byKey(const Key('pedal_choice_mode:tuner')), findsOneWidget);
+      expect(find.byKey(const Key('pedal_choice_mode:fx')), findsNothing);
+      await tester.tap(find.byKey(const Key('pedal_choice_mode:tuner')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('custom_detail_hold')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('pedal_choice_none')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pedal_choice_picker')), findsNothing);
+      h.end();
+    });
   });
 }

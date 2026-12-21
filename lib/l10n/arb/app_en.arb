@@ -11145,5 +11145,18 @@
     "customHoldLabel": "Hold",
     "@customHoldLabel": {
         "description": "A pedal's hold."
+    },
+    "actionChooserSearch": "Search actions",
+    "@actionChooserSearch": {
+        "description": "The action chooser's search box (CustomChooser), and the keyboard sheet it opens."
+    },
+    "actionChooserNoMatch": "No action matches “{query}”",
+    "@actionChooserNoMatch": {
+        "description": "The action chooser when its search finds nothing.",
+        "placeholders": {
+            "query": {
+                "type": "String"
+            }
+        }
     }
 }
