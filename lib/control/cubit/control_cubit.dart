@@ -3183,7 +3183,16 @@ class ControlCubit({
           trackPressed(channel);
         } else if (!state.pedalSetupUnavailable &&
             setup.trackHold == TrackHold.clearTrack) {
-          _looper.clear(channel: channel);
+          // The footswitch hold's guard: a Song section still capturing is
+          // not cleared, and an accepted clear shows the clear flash.
+          final tracks = _looper.state.tracks;
+          final capturing =
+              _l.transport.looperMode == LooperMode.song &&
+              channel < tracks.length &&
+              tracks[channel].isCapturing;
+          if (!capturing && _looper.clear(channel: channel).isOk) {
+            _meetClearFill(button);
+          }
         }
       case PedalButton.stop ||
           PedalButton.undo ||

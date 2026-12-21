@@ -131,6 +131,26 @@ void main() {
     expect(find.text('Last half · bar 2'), findsOneWidget);
   });
 
+  testWidgets("Divide: a screen reader's long-press on Undo undoes", (
+    tester,
+  ) async {
+    given(const ControlState(mode: InteractionMode.divide));
+    await pump(tester);
+    // The Undo pedal's accessible long-press, as a screen reader sends it.
+    final semantics = tester
+        .widgetList<Semantics>(
+          find.ancestor(
+            of: pedal(PedalButton.undo),
+            matching: find.byType(Semantics),
+          ),
+        )
+        .firstWhere((widget) => widget.properties.onLongPress != null);
+    semantics.properties.onLongPress!();
+    await tester.pump();
+    verify(() => control.holdFootLengthPedal(PedalButton.undo)).called(1);
+    verifyNever(() => control.activateFootLengthPedal(PedalButton.undo));
+  });
+
   testWidgets('Divide: a one-bar loop halves in beats', (tester) async {
     given(const ControlState(mode: InteractionMode.divide, cursor: 2));
     await pump(tester);

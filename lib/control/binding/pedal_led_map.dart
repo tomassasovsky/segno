@@ -196,6 +196,12 @@ class PedalLedMap extends Equatable {
             if (state == null) {
               throw const FormatException('Invalid pedal LED state');
             }
+            // A colour LED colours can no longer show or edit is dropped:
+            // the pedal lights in its own colour there (SEG-231).
+            if (!editableModes.contains(mode) ||
+                showsOwnColour(mode, group, state)) {
+              continue;
+            }
             modes[(mode: mode, group: group, state: state)] = _color(
               stateEntry.value,
             );

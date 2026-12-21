@@ -58,8 +58,9 @@ class FootLengthView extends StatelessWidget {
       pressed: control.footLengthPressed,
       released: control.footLengthReleased,
       cancelled: control.footLengthCancelled,
-      activate: (button, {hold = false}) =>
-          control.activateFootLengthPedal(button),
+      activate: (button, {hold = false}) => hold
+          ? control.holdFootLengthPedal(button)
+          : control.activateFootLengthPedal(button),
     );
     final halves = _Halves.of(l10n, selected);
     final strip = {
@@ -72,18 +73,20 @@ class FootLengthView extends StatelessWidget {
           button: PedalButton.undo,
           press: l10n.footLengthKeep(halves.first),
           hold: l10n.footPedalUndo,
-          enabled: selected.available,
+          // A busy recorded track still takes the press, which the cubit
+          // refuses with its reason; the Undo hold needs only a layer.
+          enabled: selected.hasContent || selected.canUndo,
         ),
         PedalButton.clear: FootPedal(
           button: PedalButton.clear,
           press: l10n.footLengthKeep(halves.last),
-          enabled: selected.available,
+          enabled: selected.hasContent,
         ),
       } else
         PedalButton.clear: FootPedal(
           button: PedalButton.clear,
           press: l10n.footLengthDoubleOf(name),
-          enabled: selected.available,
+          enabled: selected.hasContent,
         ),
     };
     return FootStage(

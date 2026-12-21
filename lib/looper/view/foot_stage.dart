@@ -14,6 +14,7 @@ import 'package:segno/looper/view/foot_hold_card.dart';
 import 'package:segno/looper/view/live_meter.dart';
 import 'package:segno/looper/view/live_playhead.dart';
 import 'package:segno/looper/view/loop_count_words.dart';
+import 'package:segno/looper/view/track_column.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
@@ -430,7 +431,9 @@ class FootLoopBar extends StatelessWidget {
     final facts = context.select<LooperBloc, _LoopFacts>(
       (bloc) => _LoopFacts.of(bloc.state, channel),
     );
-    final segments = facts.bars == null || facts.bars! < 1 ? 1 : facts.bars!;
+    // One segment a bar, as the track column draws it: a longer loop
+    // shares out TrackBarSegments.maxSegments equal segments.
+    final segments = (facts.bars ?? 1).clamp(1, TrackBarSegments.maxSegments);
     final Color fill;
     if (loopColours || footLoopColours(context)) {
       fill = facts.muted

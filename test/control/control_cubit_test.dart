@@ -2154,6 +2154,28 @@ void main() {
           expect(anyMute, isFalse);
         });
 
+        test('Song: the accessible hold leaves a capturing section, as '
+            'the footswitch does', () async {
+          setEngine(
+            _tracksWith(const [Track(channel: 2, state: TrackState.recording)]),
+            looperMode: LooperMode.song,
+          );
+          await setUpHold(TrackHold.clearTrack);
+          cubit.activateFootMutePedal(PedalButton.track3, hold: true);
+          await pumpEventQueue();
+          expect(clears, isEmpty);
+          expect(fills(), isEmpty);
+        });
+
+        test('the accessible hold clears and shows the clear flash', () async {
+          await setUpHold(TrackHold.clearTrack);
+          cubit.activateFootMutePedal(PedalButton.track3, hold: true);
+          await pumpEventQueue();
+          expect(clears, isNotEmpty);
+          expect(fills(), isNotEmpty);
+          expect(anyMute, isFalse);
+        });
+
         test('with Arm overdub, the mute stays on contact and the hold does '
             'nothing', () async {
           await setUpHold(TrackHold.armOverdub);
