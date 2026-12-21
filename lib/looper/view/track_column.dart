@@ -318,6 +318,7 @@ class TrackColumn extends StatelessWidget {
                 InteractionMode.mixer ||
                 InteractionMode.fade ||
                 InteractionMode.reverse ||
+                InteractionMode.speed ||
                 InteractionMode.peel ||
                 InteractionMode.tuner ||
                 InteractionMode.multiply ||
@@ -339,6 +340,7 @@ class TrackColumn extends StatelessWidget {
                   case InteractionMode.mixer:
                   case InteractionMode.fade:
                   case InteractionMode.reverse:
+                  case InteractionMode.speed:
                   case InteractionMode.peel:
                   case InteractionMode.tuner:
                   case InteractionMode.multiply:

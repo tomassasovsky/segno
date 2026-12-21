@@ -21,6 +21,7 @@ import 'package:segno/control/model/foot_length.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/control/model/foot_peel.dart';
 import 'package:segno/control/model/foot_reverse.dart';
+import 'package:segno/control/model/foot_speed.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
 /// Whether the play transport is PARKED: content exists but none of it is
@@ -192,6 +193,10 @@ PedalTrackLed projectTrackLed(
       // Lit while a press would remove a layer, so "none remain" and a busy
       // track are visible by foot.
       return (track?.canPeel ?? false) ? PedalTrackLed.blue : PedalTrackLed.off;
+    case InteractionMode.speed:
+      // The track switches pick a factor here, not a track: their light is
+      // the switch light alone (`projectPedalLights`).
+      return PedalTrackLed.off;
     case InteractionMode.tuner:
       // The track switches pick inputs here, not tracks: their light is the
       // switch light alone (`tunerStates`).
@@ -336,6 +341,7 @@ PedalStateFrame projectFrame(
       InteractionMode.mixer ||
       InteractionMode.fade ||
       InteractionMode.reverse ||
+      InteractionMode.speed ||
       InteractionMode.peel ||
       InteractionMode.tuner => PedalMode.custom,
       InteractionMode.multiply ||
@@ -446,6 +452,7 @@ List<PedalLedState?> projectPedalLights(
       InteractionMode.fade => PedalLedState.fading,
       InteractionMode.reverse => PedalLedState.reversed,
       InteractionMode.peel => PedalLedState.peelable,
+      InteractionMode.speed ||
       InteractionMode.multiply ||
       InteractionMode.divide ||
       InteractionMode.mixer ||
@@ -475,6 +482,14 @@ List<PedalLedState?> projectPedalLights(
           ? (button == PedalButton.bank
                 ? PedalLedState.laterBank
                 : PedalLedState.selected)
+          : null,
+    // The Speed face's own light: the pedal of the factor in force (pen
+    // 15/01-03); Clear and Bank are inert. With nothing recorded no factor
+    // can be set, so none is lit (15/04).
+    _ when mode == InteractionMode.speed =>
+      looper.tracks.any((track) => track.hasContent) &&
+              FootSpeedProjection.pedalRoles[button]!.factor == looper.speed
+          ? PedalLedState.selected
           : null,
     _ when mode == InteractionMode.mixer =>
       FootMixerProjection.pedalRoles[button]!.slot != null &&

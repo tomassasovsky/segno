@@ -20,6 +20,7 @@ abstract final class AppNoticeId {
   static const recordingInputRequired = 'recordingInputRequired';
   static const recordRefused = 'recordRefused';
   static const overdubRefused = 'overdubRefused';
+  static const speedRecordRefused = 'speedRecordRefused';
   static const deviceLost = 'deviceLost';
   static const deviceMaterialCleared = 'deviceMaterialCleared';
   static const engineStopped = 'engineStopped';
@@ -55,6 +56,7 @@ abstract final class AppNoticeId {
   static const footMixerFailure = 'footMixerFailure';
   static const footFadeFailure = 'footFadeFailure';
   static const footReverseFailure = 'footReverseFailure';
+  static const footSpeedFailure = 'footSpeedFailure';
   static const footPeelRefused = 'footPeelRefused';
   static const assignedActionRefused = 'assignedActionRefused';
   static const externalControl = 'externalControl';
@@ -78,6 +80,8 @@ abstract final class AppNoticeId {
   static const instrumentsSettings = 'instrumentsSettings';
   static const instruments = 'instruments';
   static const session = 'session';
+  static const sessionAudioDropped = 'sessionAudioDropped';
+  static const sessionAudioDroppedUndo = 'sessionAudioDropped_undo';
   static const sessionOpenSetup = 'session_openSetup';
   static const performance = 'performance';
   static const looperMode = 'looperMode';

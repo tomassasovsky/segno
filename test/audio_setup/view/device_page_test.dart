@@ -401,10 +401,7 @@ void main() {
         tester,
         looper: const LooperState(status: _open, outputEnabledMask: 0),
       );
-      expect(
-        find.text(l10nOf(tester).audioNoOutputsBanner),
-        findsOneWidget,
-      );
+      expect(find.text(l10nOf(tester).audioNoOutputsBanner), findsOneWidget);
     });
   });
 
@@ -746,10 +743,7 @@ void main() {
       await pump(tester, looper: const LooperState());
       final l10n = l10nOf(tester);
       expect(find.text(l10n.notMeasured), findsOneWidget);
-      expect(
-        find.textContaining(l10n.audioMeasureUnavailable),
-        findsOneWidget,
-      );
+      expect(find.textContaining(l10n.audioMeasureUnavailable), findsOneWidget);
       expect(find.text(l10n.deviceDisconnected), findsOneWidget);
       expect(button(tester, const Key('audio_measure')).onTap, isNull);
     });

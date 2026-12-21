@@ -38,7 +38,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
-| SEG-226 | A free first take stopped a little late or early is trimmed to the loop the player played: brainstorm in review (#2122, `docs/brainstorm/2026-12-20-first-take-auto-trim-brainstorm-doc.md`); the owner chose B, the press snaps to the take's own beat; the plan is next | plan | needs-plan-approval | `docs/first-take-auto-trim-brainstorm` |
+| SEG-226 | A free first take stopped a little late or early is trimmed to the loop the player played: brainstorm in review (#2122, `docs/brainstorm/2026-12-20-first-take-auto-trim-brainstorm-doc.md`); the owner chose B, the press snaps to the take's own beat. Plan in review (`docs/plan/2026-12-20-feat-first-take-auto-trim-plan.md`): an engine part, then an app part after the owner's Penpot design of the switch row and notice | plan | needs-plan-approval | `docs/first-take-auto-trim-plan` |
 | SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, merged; Part 2, the CTRL jacks on the map and the External pedals page removed, in review; Parts 3-5 to follow | in-review | needs-merge | `feat/one-pedals-screen-p2` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
@@ -49,7 +49,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-80 | Song and Band: one section at a time | in-review | needs-merge | `claude/song-one-section-1323` |
 | SEG-50 | Replay audio-history changes in performance stems | build | needs-merge | `claude/stem-history-replay-1143` |
 | SEG-53 | Appliance USB storage service | build | needs-merge | `claude/usb-storage-1177-*` |
-| SEG-56 | Pitch and time DSP core | build | needs-merge | `claude/pitch-time-1179-*` |
+| SEG-56 | Pitch and time DSP core: Part 6a foot Speed face in review; next 6b Transpose face, Part 5 session save | build | needs-merge | `feat/foot-speed-face-p6a` |
 | SEG-57 | Instruments: every part of the build is on master, Part 8's pedal and MIDI targets included. Left, on the hardware: the Pi 5 bench gate from Part 1, Part 7b's appliance check, and Part 8's assignments on the pedals | build | needs-hardware | none |
 | SEG-58, SEG-47 | Recording to USB and long recordings: Parts 1-5 and 11 on master; durability and bounded recovery (Part 8's finalize and recovery, fixes #1078) in build | build | needs-merge | `claude/recording-durability-1198-p*` |
 | SEG-60 | Backing player | plan | needs-merge | `claude/backing-1200-*` |
@@ -63,9 +63,10 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-124 | The Mod's chorus, phaser, flanger and tremolo match the Looper X (`engine_fx_lx_mod.c`); against the rig's captures each mode's mean residual is -97 to -116 dB | build | needs-merge | `feat/fx-mod-looperx-match` |
 | SEG-48 | Effects budget from the app's measured headroom: 10-minute untraced in-app ladder at 48 kHz / 32 (build 279); track job 200 → 300 ns, chains on the callback charged 2.5× (`kFxSerialFactor`); 4 inputs + 7 tracks or + 1 output rack fit | in-review | agent-merges | `claude/fx-headroom-1724-p3` |
 | SEG-22 | Effects on more than one core: plan merged (#1517); part 1 merged (#1521); effects that do not fit switch off at record and when the rig comes up (owner's R1, R2) in review; part 2 (track and lane chains) is #1729 | build | needs-plan-approval | `claude/fx-multicore-1515-p1b` |
+| SEG-110 | A Save of an empty rig over a session with audio goes through, and its notice says the audio was dropped and offers Undo, which restores the Clear all and saves again | in-review | needs-hardware | `claude/save-undo-SEG-110` |
 | SEG-126 | Our own footswitch folded from 1.5 mm steel in the WTB-006 envelope (segno-hardware#24) | in-review | needs-hardware | `feat/folded-footswitch` (segno-hardware) |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
-| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). The main settings of Tension, Collision, Analog, Operator and Meld (#2097). A More settings button shows the rest of a tab, in Tension (#2100), Collision and Analog (#2105). Operator's drawn waves, Meld's modulation, and every other setting of both (#2110). `feat/wavetable-device`: Wavetable presets play with the wavetables a drive brings, with an editor and the modulation panel Meld now shares; next, Simpler, Sampler, Impulse, racks and the effects | build | needs-merge | none |
+| SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). The main settings of Tension, Collision, Analog, Operator and Meld (#2097). A More settings button shows the rest of a tab, in Tension (#2100), Collision and Analog (#2105). Operator's drawn waves, Meld's modulation, and every other setting of both (#2110). Wavetable presets play with the wavetables a drive brings, with an editor and the modulation panel Meld now shares (#2115). Simpler and Sampler presets play their samples, with an editor; design in segno-design#64. Impulse plays its eight slots, with an editor. Next, racks and the effects | build | needs-merge | none |
 | SEG-234 | Redesign part 7: Settings becomes Setup (the SetupHome tiles and the Setup pages) and the on-screen keyboard redrawn from the Keyboard boards | build | needs-merge | `feat/redesign-setup` |
 
 ---
@@ -86,6 +87,34 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   chain from before it. A take recorded during a test keeps what was heard.
 - The status line says why a test is silent: effects off, Hear live off or on
   Auto, muted in the Mixer, or the track stopped.
+
+---
+
+## December 2026 Speed from the footswitches (SEG-56, Part 6a)
+
+The pitch and time core could change a loop's speed, but only the app's
+settings reached it. Part 6a gives it a foot face, following the design's
+"15 Performance · Speed" screens.
+
+- **The Speed face.** A new `InteractionMode.speed`, opened from a Custom
+  pedal, CTRL or MIDI (`mode:speed`). Track pedals 1 to 4 set ½×, 2×, 4× and
+  8×; Undo sets 1×; Mode exits and keeps the speed; Rec/Play and Stop keep
+  their jobs; Clear and Bank do nothing. The overview names the factor, its
+  pitch in semitones and the loop's duration, over a five-step scale.
+- **On an empty rig** the factor pedals are disabled and the overview says
+  there is no recorded audio. A speed change the engine refuses is reported
+  once as a notice.
+- **Assignable actions.** `speed:half`, `speed:normal`, `speed:double`,
+  `speed:fourfold` and `speed:eightfold` work from any Custom pedal, CTRL
+  input or MIDI message, in the All tracks group.
+- **The LEDs** light the pedal of the current factor. The face maps to the
+  wire's custom mode, so the firmware is unchanged.
+- **The stage footer** shows "Loop speed 2×" before the loop mode while the
+  loop plays at another speed.
+- **Recording at another speed is still refused** by the engine. The refusal
+  now shows a notice saying why. The owner's decision to allow tape-style
+  recording at any speed (#1179, 2026-11-03, Q2a) needs a native change and is
+  still to be built.
 
 ---
 
@@ -562,6 +591,46 @@ rules follow the Looper X.
   (3) and -98.4 on the Lo-Fi Distort (12); the fitted models left about
   -20. Like the Looper X they alias (the effects matrix lists them as
   known).
+
+## December 2026 Impulse presets play (SEG-109)
+
+- Impulse has eight slots on fixed keys, C3 to C4. A preset names a sample
+  for each slot, and a drive scan copies them like Simpler's.
+- A drum sampler in the engine plays them: start, transpose, stretch
+  (Mode A and Mode B), the saturator, the filter, decay, pan and volume,
+  with Impulse's velocity and random amounts, and the link between slots
+  7 and 8. A new note on a held key is ignored, and so is the sustain
+  pedal. Global Volume follows voices already playing; the other settings
+  apply when a note starts.
+- The editor has a Slots tab, with the eight slots as chips over the
+  chosen slot's settings, and a Global tab.
+- Checked against Live's renders of 29 cases: the 18 without randomness
+  match to -79 dB or better, and the 11 random ones (Mode B and the
+  random amounts) match by shape.
+
+## December 2026 Simpler and Sampler presets play (SEG-109)
+
+- A preset names its samples by path. A drive scan copies the samples its
+  Simpler and Sampler presets name into `Samples/` under the internal
+  presets folder, so a preset keeps playing after the drive is removed.
+- One sample player in the engine plays both devices
+  (`LE_INST_DEVICE_SAMPLER`): Classic and One-Shot, reverse, the region,
+  loops (forward or back and forth, with a linear or sine crossfade),
+  the filter, the three envelopes, the LFOs, glide, spread and voice
+  stealing. Simpler plays its own loop over the whole sample.
+- Sampler picks its zones by key, velocity and the sample selector, with
+  Zone Shift and crossfades. Each zone plays its own region and loops,
+  snapped to the sample's markers. Its oscillator, shaper, auxiliary
+  envelope, LFO 2 and LFO 3 play, and its modulation connections move
+  their targets, the Time target included.
+- The editor has Sample, Volume, Filter, Pitch, LFO and Voice tabs, and
+  Sampler adds the Selector and a Modulation tab listed by source.
+- A preset that slices or warps its sample, or has more than 128 zones,
+  does not play yet. A zone whose sample Internal does not hold is left
+  out, and sent again once a scan copies that sample in.
+- Checked against Live's renders of 42 cases: most match to -60 dB or
+  better. Those left are presets whose free-running LFO starts at a
+  random phase, or that pan at random.
 
 ## December 2026 Wavetable presets play (SEG-109)
 
@@ -1539,6 +1608,28 @@ rules follow the Looper X.
   both bundles' shapes on the native engine; both console bundles also
   opened through `SessionRepository.open` in a local check. On the console
   (build 296), both sessions opened and audio stayed up.
+
+## November 2026 A Save that drops the session's audio can be undone (SEG-110)
+
+- On the console (build 296), a pedal Save two minutes after a Clear all
+  wrote the empty rig over "New session 7", and the bundle writer deleted
+  its WAVs and mixdown. The open session stays open through a Clear all, and
+  Save writes the live rig back with no check.
+- A Save of an empty rig stays allowed: it keeps a session's settings to
+  loop live on (owner, 2026-11-26). When it writes a rig with no audio over
+  a session whose manifest named some, the stage's notice says "Session
+  saved without its audio" (`SessionState.droppedAudio`).
+- While Clear all can still be undone, the notice offers Undo
+  (`SessionCubit.undoDroppedAudio`): the takes come back through the same
+  whole-rig undo as `⌘⇧C` and the pedal, and the session is saved again
+  with them. Each track keeps the clear as a Redo, as that undo leaves it.
+  The save waits until every cleared track is back. When the engine refuses
+  the undo or the takes have not landed in 2 s, nothing is saved and the
+  stage says so (`SessionError.audioNotRestored`).
+- After a restart, a new take, a track cleared on its own or another
+  session opened, nothing can come back, and the notice has no Undo. The
+  notice ends when the Clear all can no longer be undone. No copy is kept
+  on disk.
 
 ## November 2026 A save of loops with unrelated lengths no longer runs out of memory (SEG-107)
 

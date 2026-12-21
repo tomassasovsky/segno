@@ -362,14 +362,8 @@ void main() {
 
         expect(inDrive(1, find.text('SEGNO USB')), findsOneWidget);
         expect(inDrive(1, find.text('24.2 GB free of 32 GB')), findsOneWidget);
-        expect(
-          inDrive(1, ejectButton()),
-          findsOneWidget,
-        );
-        expect(
-          inDrive(2, ejectButton()),
-          findsOneWidget,
-        );
+        expect(inDrive(1, ejectButton()), findsOneWidget);
+        expect(inDrive(2, ejectButton()), findsOneWidget);
       });
 
       testWidgets('Eject: Ejecting… with Cancel, then Safe to remove and the '
@@ -380,10 +374,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(inDrive(1, find.text(l10n.storageUsbEjecting)), findsOneWidget);
-        expect(
-          inDrive(1, cancelButton()),
-          findsOneWidget,
-        );
+        expect(inDrive(1, cancelButton()), findsOneWidget);
         expect(ejectButton(), findsNothing);
         expect(rig.client.pendingRequests, {'req-1': 1});
 
@@ -561,10 +552,7 @@ void main() {
         );
         expect(tester.widget<SetupMorphButton>(ejectButton()).onTap, isNull);
 
-        await tester.tap(
-          ejectButton(),
-          warnIfMissed: false,
-        );
+        await tester.tap(ejectButton(), warnIfMissed: false);
         await tester.pumpAndSettle();
         expect(rig.client.pendingRequests, isEmpty);
       });

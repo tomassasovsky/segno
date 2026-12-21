@@ -1136,9 +1136,7 @@ void main() {
       expect(find.byKey(const Key('routing_source_input_3')), findsOneWidget);
     });
 
-    testWidgets('Input names lists the device channels only', (
-      tester,
-    ) async {
+    testWidgets('Input names lists the device channels only', (tester) async {
       await pump(tester, state: _rig.copyWithSources(const [keys, kit]));
       await tester.tap(find.byKey(const Key('routing_names_action')));
       await tester.pumpAndSettle();
@@ -1224,7 +1222,6 @@ bool cardEnabled(WidgetTester tester, int input) => tester
     .properties
     .enabled!;
 
-
 /// Switches to the Output routing task.
 Future<void> openOutputs(WidgetTester tester) async {
   await tester.tap(find.byKey(const Key('routing_tab_outputs')));
@@ -1288,7 +1285,6 @@ extension on LooperState {
     ],
   );
 
-
   /// [_rig] with track 0 holding [lanes] and track 1 recording input 3,
   /// optionally on a wider interface.
   LooperState copyWithLanes(List<Lane> lanes, {int? inputs}) => LooperState(
@@ -1308,9 +1304,6 @@ extension on LooperState {
     outputBusCount: outputBusCount,
   );
 
-
-
-
   /// [_rig] with track 0 capturing input 0.
   LooperState copyWithCapturing() => LooperState(
     tracks: const [
@@ -1320,7 +1313,6 @@ extension on LooperState {
     status: status,
     outputBusCount: outputBusCount,
   );
-
 }
 
 class _MockBackingMix extends MockCubit<BackingMixState>

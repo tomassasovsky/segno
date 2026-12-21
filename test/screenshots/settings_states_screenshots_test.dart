@@ -760,9 +760,7 @@ void main() {
                 BlocProvider.value(value: s.facts),
                 BlocProvider.value(value: s.storage),
                 BlocProvider.value(value: s.destination),
-                BlocProvider<PerformanceRecorderCubit>.value(
-                  value: s.recorder,
-                ),
+                BlocProvider<PerformanceRecorderCubit>.value(value: s.recorder),
                 BlocProvider.value(value: s.pedal),
                 BlocProvider.value(value: s.update),
                 BlocProvider.value(value: s.brightness),

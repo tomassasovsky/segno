@@ -14,6 +14,7 @@ import 'package:segno/instruments/view/instrument_panel_widgets.dart';
 import 'package:segno/instruments/view/modulation_panel.dart';
 import 'package:segno/instruments/view/operator_wave_panel.dart';
 import 'package:segno/instruments/view/silent_reasons.dart';
+import 'package:segno/instruments/view/slots_panel.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/theme/theme.dart';
@@ -71,7 +72,8 @@ class _DeviceEditorPageState extends State<DeviceEditorPage> {
     final cubit = context.read<DeviceEditorCubit>();
     final layout = sound == null ? null : deviceEditorLayoutOf(sound.device);
     final tab = layout?.tabs[_tab];
-    final rows = tab?.shownRows(all: _more) ?? const <EditorRow>[];
+    final rows =
+        tab?.shownRows(all: _more, values: state.values) ?? const <EditorRow>[];
     // The page has room for five rows, three with the keyboard shown; a
     // longer tab scrolls in its panel.
     final room = state.keyboard ? 3 : 5;
@@ -194,6 +196,12 @@ class _DeviceEditorPageState extends State<DeviceEditorPage> {
                   ),
                   EditorTabPanel.drawnWave => OperatorWavePanel(
                     layout: layout,
+                    state: state,
+                    rows: room,
+                  ),
+                  EditorTabPanel.slots => SlotsPanel(
+                    layout: layout,
+                    slots: layout.tabs[_tab].slots!,
                     state: state,
                     rows: room,
                   ),
