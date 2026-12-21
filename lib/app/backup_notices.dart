@@ -6,7 +6,8 @@ import 'package:storage_repository/storage_repository.dart';
 
 /// Says in the stage's band that a session is being backed up to USB
 /// (SEG-230, `System / Backing up`): the drive's mark, `Backing up Evening
-/// loop`, and a line that grows as the copy goes.
+/// loop`, the share copied ("62%"), and a line that fills as the copy
+/// goes.
 ///
 /// A backup keeps copying after the Library that started it closes, so the
 /// message stands for as long as the copy runs, whoever is on screen, and
@@ -32,6 +33,9 @@ class BackupNotices {
         id: AppNoticeId.backup,
         icon: NoticeIcon.usb,
         title: (l10n) => l10n.backupBandTitle(title),
+        // The share copied, where the board counts tracks: the copy
+        // reports bytes (owner change).
+        body: (l10n) => l10n.backupBandShare((progress.fraction * 100).floor()),
         progress: progress.fraction,
       ),
     );

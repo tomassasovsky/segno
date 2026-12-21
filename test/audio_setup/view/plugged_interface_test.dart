@@ -37,6 +37,21 @@ void main() {
       );
     });
 
+    test('a second unit of the same model is offered', () {
+      expect(
+        pluggedInterface(scarlett, [
+          ...scarlett,
+          _out('hw:4', 'Scarlett 2i2'),
+          _in('hw:4c', 'Scarlett 2i2'),
+        ], playbackDeviceId: 'hw:1'),
+        (
+          name: 'Scarlett 2i2',
+          playbackDeviceId: 'hw:4',
+          captureDeviceId: 'hw:4c',
+        ),
+      );
+    });
+
     test('the interface in use coming back is not offered', () {
       expect(
         pluggedInterface(

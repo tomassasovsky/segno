@@ -210,6 +210,59 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   });
 
+  for (final locale in const [Locale('en'), Locale('es')]) {
+    testWidgets('a refused Record says why in two lines at most on the '
+        'narrowest column (${locale.languageCode})', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      // A Track view column's meter, four to a bank.
+      await tester.pumpApp(
+        Scaffold(
+          body: Builder(
+            builder: (context) => Localizations.override(
+              context: context,
+              locale: locale,
+              child: const Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 366,
+                  height: 640,
+                  child: TrackNotice(channel: 0, child: SizedBox.expand()),
+                ),
+              ),
+            ),
+          ),
+        ),
+        notices: notices,
+      );
+      notices.showOnTrack(
+        0,
+        Notice(
+          id: 'rec',
+          tone: NoticeTone.warning,
+          overline: (l10n) => l10n.noticeRecRefused,
+          title: (l10n) => l10n.recordRefusedTitle,
+          body: (l10n) => l10n.recordRefusedBody,
+        ),
+      );
+      await settle(tester);
+      // One line of each: the title 30 at 1.2, the body 22 at 1.35.
+      for (final (part, line) in const [('title', 36.0), ('body', 29.7)]) {
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: find.byKey(Key('track_notice_${part}_0')),
+            matching: find.byType(RichText),
+          ),
+        );
+        expect(paragraph.didExceedMaxLines, isFalse, reason: part);
+        expect(paragraph.size.height, lessThan(2.5 * line), reason: part);
+      }
+      await tester.pump(const Duration(seconds: 8));
+    });
+  }
+
   testWidgets('a tap on the card still reaches it', (tester) async {
     var taps = 0;
     await pumpCards(tester, onTap: () => taps++);

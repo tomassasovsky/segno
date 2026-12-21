@@ -3997,6 +3997,37 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     });
 
+    testWidgets('a message said again while it fades out fades back in '
+        '(SEG-230)', (tester) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      Notice saved() => Notice(id: 'saved', title: (_) => 'Saved');
+      double opacity() => tester
+          .widget<FadeTransition>(
+            find
+                .ancestor(
+                  of: find.text('Saved'),
+                  matching: find.byType(FadeTransition),
+                )
+                .first,
+          )
+          .opacity
+          .value;
+
+      notices.show(saved());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      notices.clear('saved');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(opacity(), lessThan(1));
+      notices.show(saved());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(opacity(), 1);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
     testWidgets('with no count-in a standing must-act message keeps the '
         'line', (tester) async {
       seed(const LooperState(tracks: [Track()]));

@@ -10,6 +10,7 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/notices/model/notice.dart';
 import 'package:segno/notices/notice_types.dart';
+import 'package:segno/notices/view/notice_body.dart';
 import 'package:segno/notices/view/notice_countdown.dart';
 import 'package:segno/notices/view/notice_glyph.dart';
 import 'package:segno/notices/view/notice_sentence.dart';
@@ -276,8 +277,19 @@ class _MessageMotionState extends State<_MessageMotion>
     super.didUpdateWidget(oldWidget);
     final next = widget.child;
     if (next.key == _shown.key) {
-      // The same message, said again or with new values: in place.
-      if (_fade.status != AnimationStatus.reverse) _shown = next;
+      // The same message, said again or with new values: in place. One
+      // that comes back while it fades out fades back in from where it is.
+      _shown = next;
+      if (!_isNone(next) &&
+          (_fade.status == AnimationStatus.reverse || _fade.value < 1)) {
+        _rising = false;
+        unawaited(
+          _fade
+              .animateTo(1, duration: stageNoticeIn, curve: Curves.easeOut)
+              .orCancel
+              .catchError((Object _) {}),
+        );
+      }
       return;
     }
     unawaited(_change(next));
@@ -398,7 +410,7 @@ class _BandMessage extends StatelessWidget {
     final row = _MessageRow(
       notice: notice,
       channel: channel,
-      body: _body(context, notice),
+      body: (l10n) => noticeBodyText(notice, l10n, onCard: onCard),
     );
     final progress = notice.progress;
     if (mustAct && progress == null) {
@@ -445,28 +457,6 @@ class _BandMessage extends StatelessWidget {
         Positioned(left: 0, right: 0, bottom: 0, height: 3, child: line),
       ],
     );
-  }
-
-  /// What the band says after the title: the notice's body, except that a
-  /// brief confirmation leaves out the values its tracks' columns show.
-  String? Function(AppLocalizations l10n) _body(
-    BuildContext context,
-    Notice notice,
-  ) {
-    final rows = notice.detailRows;
-    if (rows == null) return (l10n) => notice.body?.call(l10n);
-    final elsewhere = [
-      for (final row in rows)
-        if (row.channel == null || !onCard(row.channel!)) row,
-    ];
-    if (rows.length == 1) {
-      return (l10n) => elsewhere.isEmpty ? null : notice.body?.call(l10n);
-    }
-    return (l10n) => elsewhere.isEmpty
-        ? null
-        : elsewhere
-              .map((row) => '${row.label(l10n)} ${row.value(l10n)}')
-              .join(' · ');
   }
 }
 
@@ -570,7 +560,7 @@ class _MessageRow extends StatelessWidget {
 
 /// A message's one action: 56 high, a 2 px edge, red-edged on a critical
 /// message. A way to put the message off is its word alone, in grey.
-class _ActionButton extends StatelessWidget {
+class _ActionButton extends StatefulWidget {
   const new({required this.action, required this.tone, this.quiet = false});
 
   final NoticeAction action;
@@ -586,42 +576,74 @@ class _ActionButton extends StatelessWidget {
   /// The board's 22 each side of the word, inside the 2 px edge.
   static const double _padding = 22;
 
+  /// How long a press takes to ease back (brief rule 10).
+  static const Duration _release = Duration(milliseconds: 150);
+
   /// How wide [action]'s button is drawn.
   static double widthOf(BuildContext context, NoticeAction action) =>
       2 * _padding +
       noticeTextWidth(context, action.label(context.l10n), _label);
 
   @override
+  State<_ActionButton> createState() => _ActionButtonState();
+}
+
+/// Touch feedback as on iOS, not a ripple (brief rule 10): the pressed fill
+/// and edge at once on touch-down, easing back over 150 ms.
+class _ActionButtonState extends State<_ActionButton> {
+  bool _pressed = false;
+
+  void _press(bool pressed) {
+    if (mounted && pressed != _pressed) setState(() => _pressed = pressed);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final action = widget.action;
     final label = action.label(context.l10n);
-    return FocusableTapTarget(
-      key: switch (action.id) {
-        final id? => Key(id),
-        null => null,
-      },
-      semanticLabel: label,
-      borderRadius: 12,
-      onTap: action.onPressed,
-      child: Container(
-        height: 56,
-        padding: const EdgeInsets.symmetric(horizontal: _padding - 2),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
-          border: quiet
-              ? null
-              : Border.all(
-                  color: tone == NoticeTone.critical
-                      ? StagePalette.criticalEdge
-                      : StagePalette.noticeEdge,
-                  width: 2,
-                ),
-        ),
-        child: AppText(
-          label,
-          maxLines: 1,
-          style: _label.copyWith(
-            color: quiet ? StagePalette.muted : StagePalette.ink,
+    final edge = widget.quiet
+        ? null
+        : _pressed
+        ? StagePalette.edgePressed
+        : widget.tone == NoticeTone.critical
+        ? StagePalette.criticalEdge
+        : StagePalette.noticeEdge;
+    return Listener(
+      onPointerDown: (_) => _press(true),
+      onPointerUp: (_) => _press(false),
+      onPointerCancel: (_) => _press(false),
+      child: FocusableTapTarget(
+        key: switch (action.id) {
+          final id? => Key(id),
+          null => null,
+        },
+        semanticLabel: label,
+        borderRadius: 12,
+        onTap: action.onPressed,
+        child: AnimatedContainer(
+          duration: _pressed ? Duration.zero : _ActionButton._release,
+          curve: Curves.easeOut,
+          height: 56,
+          padding: const EdgeInsets.symmetric(
+            horizontal: _ActionButton._padding - 2,
+          ),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: _pressed
+                ? StagePalette.buttonPressed
+                : StagePalette.buttonPressed.withValues(alpha: 0),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: edge ?? StagePalette.noticeEdge.withValues(alpha: 0),
+              width: 2,
+            ),
+          ),
+          child: AppText(
+            label,
+            maxLines: 1,
+            style: _ActionButton._label.copyWith(
+              color: widget.quiet ? StagePalette.muted : StagePalette.ink,
+            ),
           ),
         ),
       ),
@@ -629,8 +651,9 @@ class _ActionButton extends StatelessWidget {
   }
 }
 
-/// A line that grows from its centre as the work goes (`System / Backing
-/// up`): [progress] of a 620 line, easing to each new share over 160 ms.
+/// How far the work has gone (`System / Backing up`, owner change): the
+/// whole 620 line drawn dim, so its end shows, and [progress] of it filled
+/// bright from the left, easing to each new share over 160 ms.
 class _Progress extends StatelessWidget {
   const new({required this.progress});
 
@@ -639,16 +662,25 @@ class _Progress extends StatelessWidget {
   /// The board's full line.
   static const double _full = 620;
 
+  static const _round = BorderRadius.all(Radius.circular(2));
+
   @override
-  Widget build(BuildContext context) => Center(
+  Widget build(BuildContext context) => Container(
+    key: const Key('notice_bar_progress'),
+    width: _full,
+    decoration: const BoxDecoration(
+      color: StagePalette.noticeEdge,
+      borderRadius: _round,
+    ),
+    alignment: Alignment.centerLeft,
     child: AnimatedContainer(
-      key: const Key('notice_bar_progress'),
+      key: const Key('notice_bar_progress_done'),
       duration: stageNoticeIn,
       curve: Curves.easeOut,
       width: _full * progress.clamp(0, 1),
       decoration: const BoxDecoration(
-        color: StagePalette.muted,
-        borderRadius: BorderRadius.all(Radius.circular(2)),
+        color: StagePalette.ink,
+        borderRadius: _round,
       ),
     ),
   );

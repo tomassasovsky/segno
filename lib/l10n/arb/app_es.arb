@@ -2573,7 +2573,7 @@
     "recordStartSettingsRefusedTitle": "No se pudo cambiar el inicio de la grabación",
     "recordingInputRequiredTitle": "Elige las entradas de grabación",
     "recordRefusedTitle": "La grabación no comenzó",
-    "recordRefusedBody": "Pulsa Grabar otra vez",
+    "recordRefusedBody": "La pista seguía vaciándose. Vuelve a pulsar Grabar.",
     "noticeRecRefused": "Grabación rechazada",
     "noticeOverdubRefused": "Sobregrabación rechazada",
     "noticeEffectsRecorded": "Efectos grabados",
@@ -3266,5 +3266,6 @@
     "stageFootModeChip": "Modo {mode}",
     "backupBandTitle": "Haciendo una copia de {name}",
     "audioPluggedTitle": "{name} conectada",
-    "audioPluggedUse": "Usarla"
+    "audioPluggedUse": "Usarla",
+    "backupBandShare": "{percent}%"
 }

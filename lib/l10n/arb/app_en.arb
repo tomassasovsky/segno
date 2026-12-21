@@ -7314,9 +7314,9 @@
     "@recordRefusedTitle": {
         "description": "A fresh-capture Record press was refused by the engine twice in a row (the track was still being emptied); the press was dropped."
     },
-    "recordRefusedBody": "Press Record again",
+    "recordRefusedBody": "The track was still clearing. Press Record again.",
     "@recordRefusedBody": {
-        "description": "Under a refused Record on the track card (#1562)."
+        "description": "Under a refused Record on the track card: why it was refused (the track was still being emptied after a clear) and what to do (#1562, SEG-230)."
     },
     "noticeRecRefused": "Rec refused",
     "@noticeRecRefused": {
@@ -10825,5 +10825,14 @@
     "audioPluggedUse": "Use it",
     "@audioPluggedUse": {
         "description": "Button on the plugged-in message: drafts that interface on the Device page."
+    },
+    "backupBandShare": "{percent}%",
+    "@backupBandShare": {
+        "description": "After the backup title in the stage band: how much is copied (SEG-230).",
+        "placeholders": {
+            "percent": {
+                "type": "int"
+            }
+        }
     }
 }

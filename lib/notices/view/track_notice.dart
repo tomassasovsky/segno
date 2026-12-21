@@ -39,7 +39,8 @@ class TrackNoticeRing extends StatelessWidget {
   /// The column.
   final Widget child;
 
-  /// The ring's corner radius: the column's own.
+  /// The ring's corner radius: the board's 18, one more than the column's
+  /// 17, so the 3 px dashes sit on the column's rounded edge.
   final double radius;
 
   @override
@@ -166,6 +167,9 @@ class TrackNotice extends StatelessWidget {
       over = const SizedBox.shrink(key: ValueKey('none'));
     }
     final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final ground =
+        Theme.of(context).extension<LooperTheme>()?.tileBackground ??
+        StagePalette.noticeGround;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -179,11 +183,28 @@ class TrackNotice extends StatelessWidget {
             layoutBuilder: (current, previous) =>
                 Stack(fit: StackFit.expand, children: [...previous, ?current]),
             transitionBuilder: (child, animation) {
-              final faded = FadeTransition(opacity: animation, child: child);
-              if (still) return faded;
-              return ScaleTransition(
-                scale: Tween<double>(begin: 0.96, end: 1).animate(animation),
-                child: faded,
+              final Widget faded = FadeTransition(
+                opacity: animation,
+                child: still
+                    ? child
+                    : ScaleTransition(
+                        scale: Tween<double>(
+                          begin: 0.96,
+                          end: 1,
+                        ).animate(animation),
+                        child: child,
+                      ),
+              );
+              if (child is! _TrackMessage) return faded;
+              // A message covers the meter whole on the column's own
+              // ground from its first frame to its last: only its words
+              // fade, so no meter shows through (owner change, SEG-230).
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  ColoredBox(color: ground),
+                  faded,
+                ],
               );
             },
             child: over,
@@ -194,7 +215,7 @@ class TrackNotice extends StatelessWidget {
   }
 }
 
-/// The message itself, over the meter on the board's ground.
+/// The message itself, in place of the meter on the column's ground.
 class _TrackMessage extends StatelessWidget {
   const new({required this.channel, required this.notice, super.key});
 
@@ -213,12 +234,8 @@ class _TrackMessage extends StatelessWidget {
     return Semantics(
       liveRegion: true,
       container: true,
-      child: DecoratedBox(
+      child: KeyedSubtree(
         key: Key('track_notice_$channel'),
-        decoration: BoxDecoration(
-          color: StagePalette.noticeGround,
-          borderRadius: BorderRadius.circular(10),
-        ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 28),
           // The console's columns hold the whole message at full size; a

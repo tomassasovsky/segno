@@ -5,6 +5,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/notices/model/notice.dart';
 import 'package:segno/notices/notice_types.dart';
+import 'package:segno/notices/view/notice_body.dart';
 import 'package:segno/notices/view/notice_countdown.dart';
 import 'package:segno/notices/view/notice_palette.dart';
 import 'package:segno/notices/view/notice_sentence.dart';
@@ -121,6 +122,7 @@ class NoticeBarMessage extends StatelessWidget {
         key: ValueKey('message_${channel}_${shown.notice.id}'),
         shown: shown,
         channel: channel,
+        onCard: trackCards,
       );
     } else if (banner != null && !fallbackOverMustAct) {
       current = _MustActMessage(
@@ -152,9 +154,12 @@ class NoticeBarMessage extends StatelessWidget {
 
 /// A message that goes by itself, with its time-left line.
 class _PassingMessage extends StatelessWidget {
-  const new({required this.shown, this.channel, super.key});
+  const new({required this.shown, this.channel, this.onCard, super.key});
 
   final ShownNotice shown;
+
+  /// Which tracks' columns are on screen to show their own values.
+  final bool Function(int channel)? onCard;
 
   /// The track that caused it, when the bar says a track's message.
   final int? channel;
@@ -170,6 +175,7 @@ class _PassingMessage extends StatelessWidget {
           ? null
           : _Icon(notice: notice, color: colors.mark),
       channel: channel,
+      onCard: onCard,
     );
     final timeLeft = _TimeLeft(
       key: ValueKey(shown.serial),
@@ -253,11 +259,17 @@ class _MustActMessage extends StatelessWidget {
 /// secondary colour — so the two share a baseline and the body is the part
 /// cut short when the bar has no room.
 class _MessageRow extends StatelessWidget {
-  const new({required this.notice, required this.lead, this.channel});
+  const new({
+    required this.notice,
+    required this.lead,
+    this.channel,
+    this.onCard,
+  });
 
   final Notice notice;
   final Widget? lead;
   final int? channel;
+  final bool Function(int channel)? onCard;
 
   @override
   Widget build(BuildContext context) {
@@ -275,7 +287,7 @@ class _MessageRow extends StatelessWidget {
             channel,
           );
     final title = notice.title(l10n);
-    final body = notice.body?.call(l10n);
+    final body = noticeBodyText(notice, l10n, onCard: onCard);
     final titleStyle = theme.barTitle.copyWith(color: surface.textPrimary);
     final bodyStyle = theme.barBody.copyWith(color: surface.textSecondary);
     // The buttons take at most half of the room: in a bar too narrow for

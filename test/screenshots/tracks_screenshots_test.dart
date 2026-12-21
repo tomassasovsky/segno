@@ -2455,8 +2455,8 @@ void main() {
           id: 'rec',
           tone: NoticeTone.warning,
           overline: (l10n) => l10n.noticeRecRefused,
-          title: (_) => 'Recording did not start',
-          body: (_) => 'Press Record again',
+          title: (l10n) => l10n.recordRefusedTitle,
+          body: (l10n) => l10n.recordRefusedBody,
         ),
       );
       await run(70);

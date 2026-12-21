@@ -978,6 +978,7 @@ class _AppViewState extends State<_AppView> {
   @override
   void initState() {
     super.initState();
+    _devicesSeen = context.read<AudioSetupCubit>().state.devices;
     _reconcileRestoreNotices();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -1095,28 +1096,32 @@ class _AppViewState extends State<_AppView> {
     enabled: context.read<WaveformWindowCubit>().state.enabled,
   );
 
-  /// The pinned audio interface came back: a confirmation.
-  ///
-  /// The loss itself is a must-act message (`StandingNotices`). A return
-  /// that dropped some tracks (#1140: a Clear/Undo/Redo/cancel on them was
-  /// still unapplied at the loss) is the same event with one fact added, so
-  /// it is one warning naming those tracks; the rig plays on. A return that
-  /// cleared every loop stands as must-act, never here (#860: one notice per
-  /// cause).
   /// The devices the audio setup listed last, so a new listing can say
-  /// what appeared.
-  List<AudioDevice> _devicesSeen = const [];
+  /// what appeared. Seeded in [initState] with the first listing.
+  late List<AudioDevice> _devicesSeen;
+
+  /// The interface "plugged in" offers, while its message may be up.
+  PluggedInterface? _plugged;
 
   /// Another audio interface plugged in (`Audio / another interface plugged
   /// in`, SEG-230): its name and "Use it", which drafts it on the Device
-  /// page, where Apply takes it through the guarded apply.
-  void _showPlugged(
-    AudioSetupCubit audio,
-    PluggedInterface? plugged,
-    List<AudioDevice> devices,
-  ) {
+  /// page, where Apply takes it through the guarded apply. The message goes
+  /// if that interface is unplugged before it does.
+  void _showPlugged(AudioSetupCubit audio, List<AudioDevice> devices) {
+    final plugged = pluggedInterface(
+      _devicesSeen,
+      devices,
+      playbackDeviceId: audio.state.playbackDeviceId,
+    );
     _devicesSeen = devices;
+    final offered = _plugged;
+    if (offered != null &&
+        !devices.any((device) => device.id == offered.playbackDeviceId)) {
+      _plugged = null;
+      _notices.clear(AppNoticeId.audioPlugged);
+    }
     if (plugged == null) return;
+    _plugged = plugged;
     _notices.show(
       Notice(
         id: AppNoticeId.audioPlugged,
@@ -1137,6 +1142,14 @@ class _AppViewState extends State<_AppView> {
     );
   }
 
+  /// The pinned audio interface came back: a confirmation.
+  ///
+  /// The loss itself is a must-act message (`StandingNotices`). A return
+  /// that dropped some tracks (#1140: a Clear/Undo/Redo/cancel on them was
+  /// still unapplied at the loss) is the same event with one fact added, so
+  /// it is one warning naming those tracks; the rig plays on. A return that
+  /// cleared every loop stands as must-act, never here (#860: one notice per
+  /// cause).
   void _showDeviceRestored(AudioSetupState state) {
     if (state.deviceConnectivity != _audioConnectivity) {
       _audioConnectivity = state.deviceConnectivity;
@@ -1612,15 +1625,8 @@ class _AppViewState extends State<_AppView> {
         BlocListener<AudioSetupCubit, AudioSetupState>(
           listenWhen: (previous, current) =>
               previous.devices != current.devices,
-          listener: (context, state) => _showPlugged(
-            context.read<AudioSetupCubit>(),
-            pluggedInterface(
-              _devicesSeen,
-              state.devices,
-              playbackDeviceId: state.playbackDeviceId,
-            ),
-            state.devices,
-          ),
+          listener: (context, state) =>
+              _showPlugged(context.read<AudioSetupCubit>(), state.devices),
         ),
         BlocListener<MidiSetupCubit, MidiSetupState>(
           listenWhen: (previous, current) =>
