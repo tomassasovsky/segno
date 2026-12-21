@@ -11265,7 +11265,8 @@ static int poll_file_reaches_size_for_test(const char* path, long min_bytes,
  * on-disk format, not just the in-memory ring. ---- */
 #define LE_TEST_EVENTS_HEADER_BYTES 12
 #define LE_TEST_EVENTS_ENTRY_BYTES 28
-/* The version perf_drain.c writes today. 19 = the chords
+/* The version perf_drain.c writes today. 20 = an external MIDI clock's slips
+ * (#1228); 19 = the chords
  * Auto sings on (SEG-85); 18 = the snapshot source's 323
  * (#1170); 9 = LE_PLOG_TRANSPOSE and 8 =
  * LE_PLOG_SPEED (#1179); 7 =
@@ -11276,7 +11277,7 @@ static int poll_file_reaches_size_for_test(const char* path, long min_bytes,
  * (#405); 2 = an aborted take logs LE_PLOG_RECORD_ABORT; 1 = it logged a
  * RECORD_END (every capture written before #264). See the format doc's "What
  * `version` means". */
-#define LE_TEST_EVENTS_VERSION 19
+#define LE_TEST_EVENTS_VERSION 20
 
 static size_t read_binary_file_for_test(const char* path, unsigned char* out,
                                         size_t cap) {

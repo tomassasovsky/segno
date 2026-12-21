@@ -25,6 +25,8 @@ class ControlState extends Equatable {
     this.footFadeRefusedEmpty = 0,
     this.footReverseFailure = 0,
     this.footReverseRefusedEmpty = 0,
+    this.footSpeedFailure = 0,
+    this.footSpeedRefusedEmpty = false,
     this.footPeelFailure = 0,
     this.footPeelRefusal = FootPeelRefusal.failed,
     this.customLit = const <PedalButton, bool>{},
@@ -52,7 +54,6 @@ class ControlState extends Equatable {
     this.excluded = const <int>{},
     this.parkedResume = const <int>{},
     this.globalBindings = PedalBindingSet.empty,
-    this.sessionBindings = PedalBindingSet.empty,
     this.heldMomentary = const <PedalBindingKey>{},
     this.clearAllPulse = 0,
     this.midiMappings = MidiMappingSet.empty,
@@ -156,6 +157,14 @@ class ControlState extends Equatable {
 
   /// The same as [footFadeRefusedEmpty], for Reverse.
   final int footReverseRefusedEmpty;
+
+  /// Each refused Speed change, from the face or an assignment, notifies
+  /// the current flow once.
+  final int footSpeedFailure;
+
+  /// Whether the latest [footSpeedFailure] was an assigned change with no
+  /// recorded track to apply to.
+  final bool footSpeedRefusedEmpty;
 
   /// Each refused Peel press notifies the current flow once; the notice
   /// reads [footPeelRefusal].
@@ -280,8 +289,8 @@ class ControlState extends Equatable {
   /// on clear-all, mode entry, session load, and consumed by the next resume.
   final Set<int> parkedResume;
 
-  /// The GLOBAL pedal remap (part 6b), restored from settings at boot and
-  /// edited by the assignment screen.
+  /// The console's pedal remap (part 6b), restored from settings at boot and
+  /// edited by the assignment screen. A session carries none (SEG-197).
   ///
   /// Stored intent, so it lives here rather than in a cubit field: the Signal
   /// surface's stomp chips and the assignment screen both read it through
@@ -290,10 +299,6 @@ class ControlState extends Equatable {
   /// binding, since a target that no longer exists goes INERT rather than
   /// being dropped (R25).
   final PedalBindingSet globalBindings;
-
-  /// The loaded session's own remap; empty when it carries none. Replaced
-  /// wholesale on session load, never merged per button (A12).
-  final PedalBindingSet sessionBindings;
 
   /// Which controls are currently holding a MOMENTARY binding down.
   ///
@@ -313,11 +318,9 @@ class ControlState extends Equatable {
   /// Never invalidated — a sequence number, only ever incremented.
   final int clearAllPulse;
 
-  /// The remap actually in force: the session's when it has ANY bindings, the
-  /// globals otherwise (A12). Derived, never stored — so the two copies can
-  /// never disagree about which one applies.
-  PedalBindingSet get bindings =>
-      globalBindings.resolveAgainst(sessionBindings);
+  /// The remap in force: the console's, the only one. A session carries no
+  /// pedal map (SEG-197).
+  PedalBindingSet get bindings => globalBindings;
 
   /// The binding reaching the chain at [address], if any, and whether a
   /// momentary is holding it right now — what the Signal surface's stomp chip
@@ -368,6 +371,8 @@ class ControlState extends Equatable {
     int? footFadeRefusedEmpty,
     int? footReverseFailure,
     int? footReverseRefusedEmpty,
+    int? footSpeedFailure,
+    bool? footSpeedRefusedEmpty,
     int? footPeelFailure,
     FootPeelRefusal? footPeelRefusal,
     Map<PedalButton, bool>? customLit,
@@ -395,7 +400,6 @@ class ControlState extends Equatable {
     Set<int>? excluded,
     Set<int>? parkedResume,
     PedalBindingSet? globalBindings,
-    PedalBindingSet? sessionBindings,
     Set<PedalBindingKey>? heldMomentary,
     int? clearAllPulse,
     MidiMappingSet? midiMappings,
@@ -426,6 +430,8 @@ class ControlState extends Equatable {
     footReverseFailure: footReverseFailure ?? this.footReverseFailure,
     footReverseRefusedEmpty:
         footReverseRefusedEmpty ?? this.footReverseRefusedEmpty,
+    footSpeedFailure: footSpeedFailure ?? this.footSpeedFailure,
+    footSpeedRefusedEmpty: footSpeedRefusedEmpty ?? this.footSpeedRefusedEmpty,
     footPeelFailure: footPeelFailure ?? this.footPeelFailure,
     footPeelRefusal: footPeelRefusal ?? this.footPeelRefusal,
     customLit: customLit ?? this.customLit,
@@ -453,7 +459,6 @@ class ControlState extends Equatable {
     excluded: excluded ?? this.excluded,
     parkedResume: parkedResume ?? this.parkedResume,
     globalBindings: globalBindings ?? this.globalBindings,
-    sessionBindings: sessionBindings ?? this.sessionBindings,
     heldMomentary: heldMomentary ?? this.heldMomentary,
     clearAllPulse: clearAllPulse ?? this.clearAllPulse,
     midiMappings: midiMappings ?? this.midiMappings,
@@ -485,6 +490,8 @@ class ControlState extends Equatable {
     footFadeRefusedEmpty,
     footReverseFailure,
     footReverseRefusedEmpty,
+    footSpeedFailure,
+    footSpeedRefusedEmpty,
     footPeelFailure,
     footPeelRefusal,
     customLit,
@@ -512,7 +519,6 @@ class ControlState extends Equatable {
     excluded,
     parkedResume,
     globalBindings,
-    sessionBindings,
     heldMomentary,
     clearAllPulse,
     midiMappings,

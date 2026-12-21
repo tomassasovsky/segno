@@ -254,36 +254,5 @@ void main() {
         );
       });
     });
-
-    group('merge rule (A12)', () {
-      final globals = PedalBindingSet([
-        _binding(PedalButton.stop),
-        _binding(PedalButton.undo),
-      ]);
-
-      test('a session with ANY bindings overrides the globals WHOLESALE — no '
-          'per-button merging', () {
-        final session = PedalBindingSet([
-          _binding(PedalButton.track1, bank: 0),
-        ]);
-        final resolved = globals.resolveAgainst(session);
-
-        expect(resolved, session);
-        // The globals' own buttons are NOT inherited alongside.
-        expect(resolved.lookup(PedalButton.stop, bank: 0), isNull);
-        expect(resolved.lookup(PedalButton.undo, bank: 0), isNull);
-      });
-
-      test('a session with no bindings falls back to the globals entirely', () {
-        expect(globals.resolveAgainst(PedalBindingSet.empty), globals);
-      });
-
-      test('empty globals and an empty session resolve to empty', () {
-        expect(
-          PedalBindingSet.empty.resolveAgainst(PedalBindingSet.empty).isEmpty,
-          isTrue,
-        );
-      });
-    });
   });
 }

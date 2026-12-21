@@ -606,6 +606,80 @@ void main() {
     }, skip: !rendersScreenshots);
   }
 
+  // The accepted Speed frames (Penpot 15 Performance · Speed): Normal, Half
+  // speed, Eight times, an empty loop, and the Spanish strings; and the
+  // stage's Loop speed marker (15/05).
+  for (final scene in ['normal', 'half', 'eight', 'empty', 'spanish']) {
+    testWidgets('Foot Speed $scene accepted scene', (tester) async {
+      Track track(int channel) => Track(
+        channel: channel,
+        state: TrackState.playing,
+        lengthFrames: 48000,
+      );
+      seed(
+        LooperState(
+          status: const EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            inputChannels: 2,
+            outputChannels: 2,
+          ),
+          speed: switch (scene) {
+            'half' || 'spanish' => SpeedFactor.half,
+            'eight' => SpeedFactor.eightfold,
+            _ => SpeedFactor.normal,
+          },
+          tracks: scene == 'empty'
+              ? [
+                  for (var channel = 0; channel < 8; channel++)
+                    Track(channel: channel),
+                ]
+              : [track(0), track(1), const Track(channel: 2), track(4)],
+        ),
+      );
+      control.setMode(InteractionMode.speed);
+      await pump(
+        tester,
+        locale: scene == 'spanish' ? const Locale('es') : null,
+      );
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(TracksView),
+        matchesGoldenFile('goldens/foot_speed_$scene.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
+  testWidgets('the stage marks a loop playing at another speed', (
+    tester,
+  ) async {
+    seed(
+      const LooperState(
+        status: EngineStatus(
+          isConnected: true,
+          devicePresent: true,
+          deviceName: 'Segno',
+          inputChannels: 2,
+          outputChannels: 2,
+        ),
+        speed: SpeedFactor.twice,
+        tracks: [
+          Track(state: TrackState.playing, lengthFrames: 96000),
+          Track(channel: 1, state: TrackState.playing, lengthFrames: 96000),
+          Track(channel: 2),
+          Track(channel: 3),
+        ],
+      ),
+    );
+    await pump(tester);
+    expect(tester.takeException(), isNull);
+    await expectLater(
+      find.byType(TracksView),
+      matchesGoldenFile('goldens/tracks_speed_marker.png'),
+    );
+  }, skip: !rendersScreenshots);
+
   // Foot Peel (the pen lists the mode, "Remove an overdub layer", but has no
   // screen of its own; it follows the Fade and Mixer layout): layer counts
   // with an overdubbing track, Bank B, an empty loop, and the Spanish

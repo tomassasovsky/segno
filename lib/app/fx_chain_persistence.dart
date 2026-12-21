@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno/app/fx_trial.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:settings_repository/settings_repository.dart';
@@ -17,6 +18,7 @@ class FxChainPersistence {
   final _pending = <Object, Completer<void>>{};
   Map<FxBindingTarget, bool> _powers = {};
   Map<FxParamTarget, double> _parameters = {};
+  final _trials = <FxAddress, List<FxTrial>>{};
 
   final _saves = <Future<void>>{};
   final _dirty = <FxAddress, _FxSave>{};
@@ -622,6 +624,7 @@ class FxChainPersistence {
     _dirty.clear();
     _powers = {};
     _parameters = {};
+    _trials.clear();
     for (final ticket in _pending.values) {
       ticket.complete();
     }
@@ -731,10 +734,37 @@ class FxChainPersistence {
     onOrdinaryWrite?.call(target, value);
   }
 
-  /// Projects an acknowledged envelope, preserving unrelated fields.
+  /// Marks [trial] as on the chain at [address] without being part of it:
+  /// every save writes the chain without it ([project]) until [endTrials].
+  void beginTrial(FxAddress address, FxTrial trial) {
+    _syncSession();
+    (_trials[address] ??= []).add(trial);
+  }
+
+  /// The trials marked at [address]. More than one only while a trial that
+  /// takes another's place waits for the engine.
+  List<FxTrial> trialsAt(FxAddress address) {
+    _syncSession();
+    return List.unmodifiable(_trials[address] ?? const []);
+  }
+
+  /// Forgets [trials]: they were taken off the chain at [address], or are
+  /// part of it from now on.
+  void endTrials(FxAddress address, List<FxTrial> trials) {
+    _syncSession();
+    _trials[address]?.removeWhere(trials.contains);
+  }
+
+  /// [chain], the live entries at [address], without any trial. [chain]
+  /// itself when none is on it.
+  List<TrackEffect> withoutTrials(FxAddress address, List<TrackEffect> chain) =>
+      trialsAt(address).fold(chain, (rest, trial) => trial.removeFrom(rest));
+
+  /// Projects an acknowledged envelope, preserving unrelated fields. A trial
+  /// is left out: it is heard, not kept.
   FxChainEnvelope project(FxAddress address, FxChainEnvelope live) {
     _syncSession();
-    var entries = live.entries;
+    var entries = withoutTrials(address, live.entries);
     for (final MapEntry(key: target, value: on) in _powers.entries) {
       if (target case FxRackTarget(address: final at, :final rackId)
           when at == address) {

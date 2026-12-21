@@ -182,6 +182,37 @@ int le_clock_follow_tempo_ready(const le_clock_follow* f);
  * Synced is Lost, or Waiting after a Stop. Returns the event bit. */
 uint32_t le_clock_follow_check(le_clock_follow* f, uint64_t now_ns);
 
+/* The master's pulse phase at `t_ns` (#1228 Part 3a, D4): the pulse count
+ * the filtered line puts there, fractional between pulses, in the same count
+ * as `pulses` (the next pulse the line expects is `pulses` whole). Writes
+ * *out and returns 1 while tempo-ready (le_clock_follow_tempo_ready), else
+ * returns 0. A pulse held for being late is counted but not yet on the line,
+ * so it is left out. */
+int le_clock_follow_phase_at(const le_clock_follow* f, uint64_t t_ns,
+                             double* out);
+
+/* The audio clock's time line (#1228 Part 3a, D2): the time of each block's
+ * first frame as `now_ns` read it, through a second-order DLL like the
+ * follower's (Adriaensen, LAC 2005), 0.1 Hz wide, so the callback's wake
+ * jitter does not reach the phase a slip is measured with. Pure value
+ * logic. */
+typedef struct le_clock_time {
+  int32_t have;
+  uint64_t frame;   /* the frame of the last update */
+  double t;         /* its filtered time, ns */
+  double ns_per_frame;
+} le_clock_time;
+
+/* Starts again from the next update. */
+void le_clock_time_reset(le_clock_time* c);
+
+/* The block that starts at `frame` started at `now_ns` (sample rate `sr`):
+ * updates the line and returns the filtered time of `frame`. The first
+ * update, a frame that does not move forward, or one more than 20 ms off the
+ * line (a stalled or restarted device) starts the line again from it. */
+double le_clock_time_update(le_clock_time* c, uint64_t frame, uint64_t now_ns,
+                            int32_t sr);
+
 /* The master's tempo in quarter notes per minute, or 0 before acquisition. */
 double le_clock_follow_quarter_bpm(const le_clock_follow* f);
 

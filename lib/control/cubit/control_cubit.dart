@@ -38,6 +38,7 @@ import 'package:segno/control/foot_length_actions.dart';
 import 'package:segno/control/foot_mixer_actions.dart';
 import 'package:segno/control/foot_peel_actions.dart';
 import 'package:segno/control/foot_reverse_actions.dart';
+import 'package:segno/control/foot_speed_actions.dart';
 import 'package:segno/control/foot_tuner_actions.dart';
 import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/model/foot_fade.dart';
@@ -47,6 +48,7 @@ import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/control/model/foot_peel.dart';
 import 'package:segno/control/model/foot_reverse.dart';
 import 'package:segno/control/model/foot_sessions.dart';
+import 'package:segno/control/model/foot_speed.dart';
 import 'package:segno/control/model/foot_tuner.dart';
 import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/application/fade_settings.dart';
@@ -67,6 +69,7 @@ part 'control_foot_mixer.dart';
 part 'control_foot_peel.dart';
 part 'control_foot_reverse.dart';
 part 'control_foot_sessions.dart';
+part 'control_foot_speed.dart';
 part 'control_foot_tuner.dart';
 part 'control_midi.dart';
 part 'control_state.dart';
@@ -429,15 +432,12 @@ class ControlCubit({
     }
     _refreshRig();
     _unfollowSessions = _sessions.follow(
-      loadedBindings: (encoded) =>
-          applySessionBindings(PedalBindingSet.decode(encoded)),
+      loaded: _onSessionLoaded,
       release: releaseAllMomentary,
     );
-    _sessions.setBindingsInForce(state.bindings.encode());
   }
 
-  // Stops following a loaded session's bindings and the release of held
-  // momentaries.
+  // Stops following the session loads and the release of held momentaries.
   late final void Function() _unfollowSessions;
 
   final MidiDeviceRepository? _midiDevices = midiDevices;
@@ -1469,6 +1469,9 @@ class ControlCubit({
   final FootReverseActions _footReverseActions = FootReverseActions(
     repository: looper,
   );
+  final FootSpeedActions _footSpeedActions = FootSpeedActions(
+    repository: looper,
+  );
   final FootPeelActions _footPeelActions = FootPeelActions(repository: looper);
 
   late final FootTunerActions _footTunerActions = FootTunerActions(
@@ -1817,6 +1820,7 @@ class ControlCubit({
     InteractionMode.mixer ||
     InteractionMode.fade ||
     InteractionMode.reverse ||
+    InteractionMode.speed ||
     InteractionMode.peel ||
     InteractionMode.tuner => InteractionMode.record,
     InteractionMode.multiply ||
@@ -1984,6 +1988,7 @@ class ControlCubit({
           ),
         );
       case InteractionMode.reverse:
+      case InteractionMode.speed:
       case InteractionMode.peel:
       case InteractionMode.multiply:
       case InteractionMode.divide:
@@ -2132,6 +2137,7 @@ class ControlCubit({
       case InteractionMode.mixer:
       case InteractionMode.fade:
       case InteractionMode.reverse:
+      case InteractionMode.speed:
       case InteractionMode.peel:
       case InteractionMode.tuner:
       // Multiply and Divide keep Record / Play on the pedal too (pen 16),
@@ -2352,6 +2358,7 @@ class ControlCubit({
       case InteractionMode.mixer:
       case InteractionMode.fade:
       case InteractionMode.reverse:
+      case InteractionMode.speed:
       case InteractionMode.peel:
       case InteractionMode.tuner:
       case InteractionMode.multiply:
@@ -2494,6 +2501,7 @@ class ControlCubit({
       case InteractionMode.mixer:
       case InteractionMode.fade:
       case InteractionMode.reverse:
+      case InteractionMode.speed:
       case InteractionMode.multiply:
       case InteractionMode.divide:
       case InteractionMode.peel:
@@ -2977,6 +2985,27 @@ class ControlCubit({
     }
   }
 
+  /// Admits a screen contact on the Speed surface into the shared ledger.
+  void footSpeedPressed(PedalButton button, Object contact) {
+    if (state.mode != InteractionMode.speed || isClosed) return;
+    _handleEvent(ButtonPressed(button), contact: contact);
+  }
+
+  /// Only the admitted screen contact may complete its Speed contact.
+  void footSpeedReleased(PedalButton button, Object contact) =>
+      footMixerReleased(button, contact);
+
+  /// Cancels an abandoned Speed contact.
+  void footSpeedCancelled(PedalButton button, Object contact) =>
+      footMixerCancelled(button, contact);
+
+  /// Accessible semantic activation uses the same Speed role as contacts.
+  void activateFootSpeedPedal(PedalButton button) {
+    final role = FootSpeedProjection.pedalRoles[button]!;
+    if (role.press != FootSpeedAction.exit && !_speedEditable) return;
+    _dispatchSpeedAction(role);
+  }
+
   /// Admits a screen contact on the Custom face into the shared ledger.
   void footCustomPressed(PedalButton button, Object contact) {
     if (state.mode != InteractionMode.custom || isClosed) return;
@@ -3383,6 +3412,10 @@ class ControlCubit({
       _onReversePress(button);
       return;
     }
+    if (state.mode == InteractionMode.speed) {
+      _onSpeedPress(button);
+      return;
+    }
     if (state.mode == InteractionMode.peel) {
       _onPeelPress(button);
       return;
@@ -3660,6 +3693,8 @@ class ControlCubit({
           TrackOperation.peel,
     ) =>
       true,
+    // A refused Speed says why itself (`_runAssignedSpeed`).
+    CommandAction(:final command) when command.speedFactor != null => true,
     _ => false,
   };
 
@@ -3901,6 +3936,12 @@ class ControlCubit({
         if (_takeLocked()) return false;
         _sessions.command(const SaveSessionCommand());
         return true;
+      case ControlCommand.speedHalf:
+      case ControlCommand.speedNormal:
+      case ControlCommand.speedDouble:
+      case ControlCommand.speedFourfold:
+      case ControlCommand.speedEightfold:
+        return _runAssignedSpeed(command.speedFactor!);
     }
   }
 
@@ -4102,6 +4143,7 @@ class ControlCubit({
     InteractionMode.mixer,
     InteractionMode.fade,
     InteractionMode.reverse,
+    InteractionMode.speed,
     InteractionMode.fx,
     InteractionMode.custom,
     InteractionMode.sessions,
@@ -4345,56 +4387,41 @@ class ControlCubit({
   // ---------------------------------------------------------------------------
 
   // The remap is READ off `state` (`state.bindings` / `.globalBindings` /
-  // `.sessionBindings` / `.stompFor`) — the cubit exposes only the writers
+  // `.stompFor`) — the cubit exposes only the writers
   // below. No pass-through getters: a cubit's public surface is its commands,
   // and the state object is already the read surface every widget watches.
 
-  /// Replaces the global remap and persists it (the assignment screen's edit
-  /// path).
+  /// Replaces the console's remap, the only one, and persists it (the
+  /// assignment screen's edit path).
   ///
   /// Releases every held momentary FIRST: the binding the foot is holding may
   /// not survive the edit, and a target left enabled with no binding to
   /// release it is exactly the wedge (B1) the release-all rule exists to
   /// prevent.
   ///
-  /// With [promote], the session's remap is dropped first, so [next] is the
-  /// set in force: the FX page's editor rule.
-  ///
   /// Throws [FxReachOverBudget], saving nothing, when the effects [next]
   /// could switch on would not fit the effects budget (#1723).
-  Future<void> setGlobalBindings(
-    PedalBindingSet next, {
-    bool promote = false,
-  }) => _serializeReach(() async {
-    if (isClosed) return;
-    final session = promote ? PedalBindingSet.empty : state.sessionBindings;
-    if (next == state.globalBindings && session == state.sessionBindings) {
-      return;
-    }
-    _admitReach(state.copyWith(globalBindings: next, sessionBindings: session));
-    // One emit for both sets: the old globals never come in force between
-    // them, so the effects budget never weighs that in-between set.
-    final saves = next != state.globalBindings;
-    if (session != state.sessionBindings) _customLastActions.clear();
-    _invalidateGestures();
-    emit(state.copyWith(globalBindings: next, sessionBindings: session));
-    if (!saves) return;
-    await _settings.savePedalBindings(next.encode());
-  });
+  Future<void> setGlobalBindings(PedalBindingSet next) =>
+      _serializeReach(() async {
+        if (isClosed || next == state.globalBindings) return;
+        _admitReach(state.copyWith(globalBindings: next));
+        _invalidateGestures();
+        emit(state.copyWith(globalBindings: next));
+        await _settings.savePedalBindings(next.encode());
+      });
 
   /// Removes every MIDI and pedal assignment to the effects [slotIds] and the
   /// racks [rackIds] of the chain at [address] (the ones `fxAssignmentsTo`
   /// counts) and saves each
-  /// store that changed: the session and global pedal bindings, the external
-  /// pedal setup and the MIDI mappings.
+  /// store that changed: the console's pedal bindings, the external pedal
+  /// setup and the MIDI mappings.
   ///
   /// What re-adding a rack promises when the player confirms it: the old
   /// rack's effects are gone, so their assignments go with them. Each store
   /// is cleaned from its own latest value at its own write, so a change
   /// queued meanwhile is kept, and every store is cleaned even when an
   /// earlier one fails to save. Returns whether all of them saved; a failure
-  /// is reported, never thrown. The session set is saved with the session,
-  /// like any other session edit.
+  /// is reported, never thrown.
   // ignore: prefer_void_public_cubit_methods
   Future<bool> removeFxAssignments(
     FxAddress address,
@@ -4413,8 +4440,6 @@ class ControlCubit({
       }
     }
 
-    final session = state.sessionBindings.withoutTargets(names);
-    if (session != state.sessionBindings) applySessionBindings(session);
     await attempt(
       () => setGlobalBindings(state.globalBindings.withoutTargets(names)),
     );
@@ -4480,14 +4505,14 @@ class ControlCubit({
     unawaited(_settings.saveFxStopChangeNoticeShown());
   }
 
-  /// Applies the remap carried by a loaded session (or clears it when the
-  /// bundle has none). Called from the session apply seam; releases held
-  /// momentaries on the same rule as [setGlobalBindings].
-  void applySessionBindings(PedalBindingSet next) {
-    _invalidateGestures();
+  /// What a session load ends: the gestures in flight, every held
+  /// momentary, and the last Custom actions. Called from the session load
+  /// seam ([SessionControls.sessionLoaded]); the pedal map stays the
+  /// console's (SEG-197).
+  void _onSessionLoaded() {
+    // Forgotten first: the projection the invalidation pushes reads them.
     _customLastActions.clear();
-    if (next == state.sessionBindings) return;
-    emit(state.copyWith(sessionBindings: next));
+    _invalidateGestures();
   }
 
   void _invalidateGestures() {
@@ -4518,9 +4543,9 @@ class ControlCubit({
   /// enforcement point (B1).
   ///
   /// Every path that can strand a press without its release funnels here:
-  /// mode exit ([setMode]), a binding-set change ([setGlobalBindings] /
-  /// [applySessionBindings], which covers the assignment screen's live edits
-  /// AND a session load), and pedal disconnect ([_onLinkStatus]). A physical
+  /// mode exit ([setMode]), a binding-set change ([setGlobalBindings], the
+  /// assignment screen's live edits), a session load ([_onSessionLoaded]),
+  /// and pedal disconnect ([_onLinkStatus]). A physical
   /// release goes through [_releaseBinding] instead, which restores just that
   /// one — but both write the captured state, so no target can be left
   /// enabled by a press whose release never arrived.
@@ -4907,24 +4932,21 @@ class ControlCubit({
 
   /// Puts one of [parameter]'s two values, the [active] one or the other,
   /// back where [addExternalParameter] starts it, at what its target holds
-  /// now, and hands [controls] with it to [onReset]. Nothing happens when the
-  /// target holds no value now.
+  /// now, and hands the result to [onReset]. Nothing happens when the target
+  /// holds no value now.
   void resetExternalParameter(
-    ExternalControls controls,
     ExternalParameter parameter, {
     required bool active,
     required OwnedValueSnapshots owned,
-    required void Function(ExternalControls next) onReset,
+    required void Function(ExternalParameter next) onReset,
   }) {
     if (isClosed) return;
     final now = _valueNow(parameter.target, owned);
     if (now == null) return;
     onReset(
-      controls.withParameter(
-        active
-            ? parameter.copyWith(active: now)
-            : parameter.copyWith(inactive: now),
-      ),
+      active
+          ? parameter.copyWith(active: now)
+          : parameter.copyWith(inactive: now),
     );
   }
 
@@ -5182,19 +5204,13 @@ class ControlCubit({
     final external = state.pedalSetup.external;
     final reachChanged =
         !identical(state.globalBindings, this.state.globalBindings) ||
-        !identical(state.sessionBindings, this.state.sessionBindings) ||
         !identical(state.midiMappings, this.state.midiMappings) ||
         // A press's logical state is in the setup too, and reaches nothing.
         !identical(external, this.state.pedalSetup.external) &&
             !external.sameConfigurationAs(this.state.pedalSetup.external);
-    final bindingsChanged =
-        !identical(state.globalBindings, this.state.globalBindings) ||
-        !identical(state.sessionBindings, this.state.sessionBindings);
     super.emit(state);
     // A changed or removed assignment ends what it was holding.
     _letGoInstruments((hold) => !_stillAssigned(hold));
-    // A session save captures the bindings in force as they are now.
-    if (bindingsChanged) _sessions.setBindingsInForce(state.bindings.encode());
     // What the controls can turn on is what the effects budget reserves room
     // for (#1723), so the repository hears every change to it.
     if (reachChanged) _looper.setFxReach(fxReachOf(state));

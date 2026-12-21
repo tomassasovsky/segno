@@ -274,7 +274,6 @@ void main() {
       () => repository.fingerprint(
         settings: any(named: 'settings'),
         chains: any(named: 'chains'),
-        pedalBindings: any(named: 'pedalBindings'),
       ),
     ).thenAnswer((_) => liveFingerprint);
     when(() => repository.releaseSessionId(any())).thenAnswer((_) async {});
@@ -368,8 +367,6 @@ void main() {
           any(),
           chains: any(named: 'chains'),
           settings: any(named: 'settings'),
-          pedalBindings: any(named: 'pedalBindings'),
-
           name: any(named: 'name'),
           captureStillValid: any(named: 'captureStillValid'),
         ),
@@ -383,8 +380,6 @@ void main() {
           any(),
           chains: any(named: 'chains'),
           settings: any(named: 'settings'),
-          pedalBindings: any(named: 'pedalBindings'),
-
           name: any(named: 'name'),
           captureStillValid: any(named: 'captureStillValid'),
         ),
@@ -401,8 +396,6 @@ void main() {
                   '/tmp/pending',
                   chains: any(named: 'chains'),
                   settings: captureAny(named: 'settings'),
-                  pedalBindings: any(named: 'pedalBindings'),
-
                   name: any(named: 'name'),
                   captureStillValid: any(named: 'captureStillValid'),
                 ),
@@ -436,8 +429,6 @@ void main() {
           any(),
           chains: any(named: 'chains'),
           settings: any(named: 'settings'),
-          pedalBindings: any(named: 'pedalBindings'),
-
           name: any(named: 'name'),
           captureStillValid: any(named: 'captureStillValid'),
         ),
@@ -465,8 +456,6 @@ void main() {
           any(),
           chains: any(named: 'chains'),
           settings: any(named: 'settings'),
-          pedalBindings: any(named: 'pedalBindings'),
-
           name: any(named: 'name'),
           captureStillValid: any(named: 'captureStillValid'),
         ),
@@ -480,8 +469,6 @@ void main() {
           any(),
           chains: any(named: 'chains'),
           settings: any(named: 'settings'),
-          pedalBindings: any(named: 'pedalBindings'),
-
           name: any(named: 'name'),
           captureStillValid: any(named: 'captureStillValid'),
         ),
@@ -508,8 +495,6 @@ void main() {
         any(),
         chains: any(named: 'chains'),
         settings: any(named: 'settings'),
-        pedalBindings: any(named: 'pedalBindings'),
-
         name: any(named: 'name'),
         captureStillValid: any(named: 'captureStillValid'),
       ),
@@ -650,7 +635,6 @@ void main() {
           any(),
           chains: any(named: 'chains'),
           settings: any(named: 'settings'),
-
           name: any(named: 'name'),
           captureStillValid: any(named: 'captureStillValid'),
         ),
@@ -1034,7 +1018,6 @@ void main() {
                   '/root/new',
                   chains: any(named: 'chains'),
                   settings: captureAny(named: 'settings'),
-
                   name: any(named: 'name'),
                   captureStillValid: any(named: 'captureStillValid'),
                 ),
@@ -1059,7 +1042,6 @@ void main() {
                   '/root/new',
                   chains: any(named: 'chains'),
                   settings: captureAny(named: 'settings'),
-
                   name: any(named: 'name'),
                   captureStillValid: any(named: 'captureStillValid'),
                 ),
@@ -1087,8 +1069,6 @@ void main() {
             '/root/new',
             chains: any(named: 'chains'),
             settings: any(named: 'settings'),
-            pedalBindings: any(named: 'pedalBindings'),
-
             name: any(named: 'name'),
             captureStillValid: any(named: 'captureStillValid'),
           ),
@@ -1208,7 +1188,6 @@ void main() {
           '/root/new',
           chains: any(named: 'chains'),
           settings: any(named: 'settings'),
-
           name: any(named: 'name'),
           captureStillValid: any(named: 'captureStillValid'),
         ),
@@ -1237,7 +1216,6 @@ void main() {
           any(),
           chains: any(named: 'chains'),
           settings: any(named: 'settings'),
-
           name: any(named: 'name'),
           captureStillValid: any(named: 'captureStillValid'),
         ),
@@ -1287,7 +1265,6 @@ void main() {
           '/root/Open',
           chains: any(named: 'chains'),
           settings: any(named: 'settings'),
-
           name: any(named: 'name'),
           captureStillValid: any(named: 'captureStillValid'),
         ),
@@ -1321,7 +1298,6 @@ void main() {
             '/root/new',
             chains: any(named: 'chains'),
             settings: any(named: 'settings'),
-            pedalBindings: any(named: 'pedalBindings'),
             name: 'New session 2',
             captureStillValid: any(named: 'captureStillValid'),
           ),
@@ -1340,7 +1316,6 @@ void main() {
             any(),
             chains: any(named: 'chains'),
             settings: any(named: 'settings'),
-            pedalBindings: any(named: 'pedalBindings'),
             name: any(named: 'name'),
             captureStillValid: any(named: 'captureStillValid'),
           ),
@@ -1383,7 +1358,6 @@ void main() {
             any(),
             chains: any(named: 'chains'),
             settings: any(named: 'settings'),
-            pedalBindings: any(named: 'pedalBindings'),
             name: any(named: 'name'),
             captureStillValid: any(named: 'captureStillValid'),
           ),
@@ -1625,7 +1599,6 @@ void main() {
           path,
           chains: any(named: 'chains'),
           settings: any(named: 'settings'),
-          pedalBindings: any(named: 'pedalBindings'),
           name: name ?? any(named: 'name'),
           captureStillValid: any(named: 'captureStillValid'),
         ),
@@ -1636,7 +1609,6 @@ void main() {
           any(),
           chains: any(named: 'chains'),
           settings: any(named: 'settings'),
-          pedalBindings: any(named: 'pedalBindings'),
           name: any(named: 'name'),
           captureStillValid: any(named: 'captureStillValid'),
         ),
@@ -1665,7 +1637,6 @@ void main() {
             '/root/A',
             chains: any(named: 'chains'),
             settings: any(named: 'settings'),
-            pedalBindings: any(named: 'pedalBindings'),
             name: 'A',
             captureStillValid: any(named: 'captureStillValid'),
           ),
@@ -1761,7 +1732,6 @@ void main() {
               any(),
               chains: any(named: 'chains'),
               settings: any(named: 'settings'),
-              pedalBindings: any(named: 'pedalBindings'),
               name: any(named: 'name'),
               captureStillValid: any(named: 'captureStillValid'),
             ),
@@ -1922,7 +1892,6 @@ void main() {
                 '/root/A',
                 chains: any(named: 'chains'),
                 settings: any(named: 'settings'),
-                pedalBindings: any(named: 'pedalBindings'),
                 name: 'A',
                 captureStillValid: any(named: 'captureStillValid'),
               ),
@@ -1978,7 +1947,6 @@ void main() {
               '/root/A',
               chains: any(named: 'chains'),
               settings: any(named: 'settings'),
-              pedalBindings: any(named: 'pedalBindings'),
               name: 'A',
               captureStillValid: any(named: 'captureStillValid'),
             ),
@@ -2078,16 +2046,15 @@ void main() {
           () => repository.liveSession(
             settings: any(named: 'settings'),
             chains: any(named: 'chains'),
-            pedalBindings: any(named: 'pedalBindings'),
           ),
-        ).thenAnswer((inv) {
+        ).thenAnswer((_) {
           events.add('capture');
-          return Session(
+          return const Session(
             name: 'A',
             sampleRate: 48000,
             channels: 1,
             baseLengthFrames: 96000,
-            tracks: const [],
+            tracks: [],
             tempoBpm: 96,
             tempoSource: TempoSource.manual,
             tsNum: 7,
@@ -2096,8 +2063,7 @@ void main() {
             looperMode: LooperMode.sync,
             primaryTrack: 2,
             countInBars: 2,
-            trackLevels: const {0: 0.5},
-            pedalBindings: inv.namedArguments[#pedalBindings] as String,
+            trackLevels: {0: 0.5},
           );
         });
         when(() => looper.applySession(any())).thenAnswer((inv) async {
@@ -2113,7 +2079,6 @@ void main() {
           path,
           chains: any(named: 'chains'),
           settings: any(named: 'settings'),
-          pedalBindings: any(named: 'pedalBindings'),
           name: name ?? any(named: 'name'),
           captureStillValid: any(named: 'captureStillValid'),
         ),
@@ -2131,25 +2096,23 @@ void main() {
         when(() => looper.laneCount(any())).thenReturn(1);
       }
 
-      SessionCubit buildWithPedals({
-        required void Function(String) onPedalBindings,
-      }) => SessionCubit(
-        log: silentLog,
-        guards: GuardRegistry(),
-        captureSettings: captureSettings,
-        fxPersistence: fxPersistence,
-        settings: settings,
-        repository: repository,
-        looper: looper,
-        performance: performance,
-        mixSettings: mixSettings,
-        mixPersistence: mixPersistence,
-        controls: _controls(
-          inForce: 'remap',
-          bindings: onPedalBindings,
-          release: () => events.add('release'),
-        ),
-      );
+      SessionCubit buildWithPedals({required void Function() onLoaded}) =>
+          SessionCubit(
+            log: silentLog,
+            guards: GuardRegistry(),
+            captureSettings: captureSettings,
+            fxPersistence: fxPersistence,
+            settings: settings,
+            repository: repository,
+            looper: looper,
+            performance: performance,
+            mixSettings: mixSettings,
+            mixPersistence: mixPersistence,
+            controls: _controls(
+              loaded: onLoaded,
+              release: () => events.add('release'),
+            ),
+          );
 
       test('applies the empty rig with the live settings, then saves it as '
           'the next New session, which becomes current', () async {
@@ -2176,7 +2139,6 @@ void main() {
             '/root/new',
             chains: any(named: 'chains'),
             settings: any(named: 'settings'),
-            pedalBindings: any(named: 'pedalBindings'),
             name: 'New session 3',
             captureStillValid: any(named: 'captureStillValid'),
           ),
@@ -2242,7 +2204,6 @@ void main() {
             '/root/new',
             chains: any(named: 'chains'),
             settings: any(named: 'settings'),
-            pedalBindings: any(named: 'pedalBindings'),
             name: any(named: 'name'),
             captureStillValid: any(named: 'captureStillValid'),
           ),
@@ -2307,7 +2268,6 @@ void main() {
             '/root/A',
             chains: any(named: 'chains'),
             settings: any(named: 'settings'),
-            pedalBindings: any(named: 'pedalBindings'),
             name: 'A',
             captureStillValid: any(named: 'captureStillValid'),
           ),
@@ -2335,7 +2295,6 @@ void main() {
               '/root/A',
               chains: any(named: 'chains'),
               settings: any(named: 'settings'),
-              pedalBindings: any(named: 'pedalBindings'),
               name: 'A',
               captureStillValid: any(named: 'captureStillValid'),
             ),
@@ -2344,7 +2303,6 @@ void main() {
               '/root/new',
               chains: any(named: 'chains'),
               settings: any(named: 'settings'),
-              pedalBindings: any(named: 'pedalBindings'),
               name: 'New session 3',
               captureStillValid: any(named: 'captureStillValid'),
             ),
@@ -2369,7 +2327,6 @@ void main() {
             '/root/A',
             chains: any(named: 'chains'),
             settings: any(named: 'settings'),
-            pedalBindings: any(named: 'pedalBindings'),
             name: any(named: 'name'),
             captureStillValid: any(named: 'captureStillValid'),
           ),
@@ -2392,7 +2349,6 @@ void main() {
             any(),
             chains: any(named: 'chains'),
             settings: any(named: 'settings'),
-            pedalBindings: any(named: 'pedalBindings'),
             name: any(named: 'name'),
             captureStillValid: any(named: 'captureStillValid'),
           ),
@@ -2438,7 +2394,6 @@ void main() {
             '/root/new',
             chains: any(named: 'chains'),
             settings: any(named: 'settings'),
-            pedalBindings: any(named: 'pedalBindings'),
             name: any(named: 'name'),
             captureStillValid: any(named: 'captureStillValid'),
           ),
@@ -2473,17 +2428,17 @@ void main() {
         verifySavedTo('/root/new', name: 'New session 3').called(1);
       });
 
-      test('keeps the pedal remap, and releases a held momentary before the '
-          'chains it keeps are captured', () async {
+      test('tells the controls a session loaded, and releases a held '
+          'momentary before the chains it keeps are captured', () async {
         stubNewLoop();
-        final installed = <String>[];
-        final cubit = buildWithPedals(onPedalBindings: installed.add);
+        var loads = 0;
+        final cubit = buildWithPedals(onLoaded: () => loads++);
         addTearDown(cubit.close);
         await cubit.recordBaseline();
 
         await cubit.newLoop();
 
-        expect(installed, ['remap']);
+        expect(loads, 1);
         expect(events.indexOf('release'), lessThan(events.indexOf('capture')));
         expect(events.indexOf('capture'), lessThan(events.indexOf('apply')));
       });
@@ -2522,7 +2477,6 @@ void main() {
             any(),
             chains: any(named: 'chains'),
             settings: any(named: 'settings'),
-            pedalBindings: any(named: 'pedalBindings'),
             name: any(named: 'name'),
             captureStillValid: any(named: 'captureStillValid'),
           ),
@@ -2578,9 +2532,8 @@ void main() {
             () => repository.liveSession(
               settings: any(named: 'settings'),
               chains: any(named: 'chains'),
-              pedalBindings: any(named: 'pedalBindings'),
             ),
-          ).thenAnswer((inv) {
+          ).thenAnswer((_) {
             events.add('capture');
             return Session(
               name: 'A',
@@ -2604,14 +2557,13 @@ void main() {
                   encoded: encodeFxChain(outgoing),
                 ),
               ],
-              pedalBindings: inv.namedArguments[#pedalBindings] as String,
             );
           });
         }
 
         SessionCubit buildWithNames({
           Future<void> Function(Map<int, String>)? renameTracks,
-          void Function(String)? onPedalBindings,
+          void Function()? onLoaded,
         }) => SessionCubit(
           log: silentLog,
           guards: GuardRegistry(),
@@ -2629,11 +2581,8 @@ void main() {
                 events.add('rename');
                 renamed.add(names);
               },
-          // A remap is only installed back when there is one; the save stub
-          // takes none.
           controls: _controls(
-            inForce: onPedalBindings == null ? '' : 'remap',
-            bindings: onPedalBindings,
+            loaded: onLoaded,
             release: () => events.add('release'),
           ),
         );
@@ -2648,7 +2597,6 @@ void main() {
               any(),
               chains: any(named: 'chains'),
               settings: any(named: 'settings'),
-              pedalBindings: any(named: 'pedalBindings'),
               name: any(named: 'name'),
               captureStillValid: any(named: 'captureStillValid'),
             ),
@@ -2804,7 +2752,6 @@ void main() {
                 '/root/new',
                 chains: any(named: 'chains'),
                 settings: any(named: 'settings'),
-                pedalBindings: any(named: 'pedalBindings'),
                 name: any(named: 'name'),
                 captureStillValid: any(named: 'captureStillValid'),
               ),
@@ -2823,18 +2770,21 @@ void main() {
           },
         );
 
-        test('installs the same pedal bindings Empty tracks does', () async {
-          stubNewLoop();
-          final installed = <String>[];
-          final cubit = buildWithNames(onPedalBindings: installed.add);
-          addTearDown(cubit.close);
-          await cubit.recordBaseline();
+        test(
+          'tells the controls a session loaded, as Empty tracks does',
+          () async {
+            stubNewLoop();
+            var loads = 0;
+            final cubit = buildWithNames(onLoaded: () => loads++);
+            addTearDown(cubit.close);
+            await cubit.recordBaseline();
 
-          await cubit.newLoop();
-          await cubit.newLoop(template: template);
+            await cubit.newLoop();
+            await cubit.newLoop(template: template);
 
-          expect(installed, ['remap', 'remap']);
-        });
+            expect(loads, 2);
+          },
+        );
       });
     });
 
@@ -3451,7 +3401,6 @@ void main() {
           any(),
           chains: any(named: 'chains'),
           settings: any(named: 'settings'),
-
           name: any(named: 'name'),
           captureStillValid: any(named: 'captureStillValid'),
         ),
@@ -3523,7 +3472,6 @@ void main() {
             any(),
             chains: any(named: 'chains'),
             settings: any(named: 'settings'),
-
             name: any(named: 'name'),
             captureStillValid: any(named: 'captureStillValid'),
           ),
@@ -3731,11 +3679,11 @@ void main() {
     });
   });
 
-  group('SessionCubit pedal remap (part 6b)', () {
+  group('SessionCubit and the controls (part 6b)', () {
     test(
       'splits the seam across the apply: releases held momentaries BEFORE it '
-      '(so the restore lands on the outgoing rig) and commits the new set '
-      'only AFTER it',
+      '(so the restore lands on the outgoing rig) and tells the controls a '
+      'session loaded only AFTER it',
       () async {
         final order = <String>[];
         when(() => repository.bundlePathOf(any()))
@@ -3751,7 +3699,6 @@ void main() {
                 channels: 1,
                 baseLengthFrames: 0,
                 tracks: [],
-                pedalBindings: '[{"button":"stop","target":"t"}]',
               ),
               heardStems: const <(int, int), List<Float32List>>{},
               laneStems: <(int, int), List<Float32List>>{},
@@ -3775,7 +3722,7 @@ void main() {
           mixSettings: mixSettings,
           mixPersistence: mixPersistence,
           controls: _controls(
-            bindings: (_) => order.add('onPedalBindings'),
+            loaded: () => order.add('sessionLoaded'),
             release: () => order.add('releaseHeldBindings'),
           ),
         );
@@ -3783,65 +3730,56 @@ void main() {
 
         await cubit.open('X');
 
-        expect(order, [
-          'releaseHeldBindings',
-          'applySession',
-          'onPedalBindings',
-        ]);
+        expect(order, ['releaseHeldBindings', 'applySession', 'sessionLoaded']);
       },
     );
 
-    test(
-      'a FAILED apply never commits the remap — the pedal must not end up '
-      'dispatching a session that never loaded against the rig still live',
-      () async {
-        var committed = false;
-        when(() => repository.bundlePathOf(any()))
-            .thenAnswer((_) async => '/b/X');
-        when(
-          () =>
-              repository.open(any(), liveSettings: any(named: 'liveSettings')),
-        ).thenAnswer(
-          _opened(
-            (_) async => (
-              session: const Session(
-                sampleRate: 48000,
-                channels: 1,
-                baseLengthFrames: 0,
-                tracks: [],
-                pedalBindings: '[{"button":"stop","target":"t"}]',
-              ),
-              heardStems: const <(int, int), List<Float32List>>{},
-              laneStems: <(int, int), List<Float32List>>{},
+    test('a FAILED apply never tells the controls a session loaded: the rig '
+        'still live keeps its gestures', () async {
+      var committed = false;
+      when(() => repository.bundlePathOf(any()))
+          .thenAnswer((_) async => '/b/X');
+      when(
+        () => repository.open(any(), liveSettings: any(named: 'liveSettings')),
+      ).thenAnswer(
+        _opened(
+          (_) async => (
+            session: const Session(
+              sampleRate: 48000,
+              channels: 1,
+              baseLengthFrames: 0,
+              tracks: [],
             ),
+            heardStems: const <(int, int), List<Float32List>>{},
+            laneStems: <(int, int), List<Float32List>>{},
           ),
-        );
-        when(() => looper.applySession(any()))
-            .thenThrow(StateError('engine refused the rig'));
-        when(repository.listSessions).thenAnswer((_) async => const []);
+        ),
+      );
+      when(() => looper.applySession(any()))
+          .thenThrow(StateError('engine refused the rig'));
+      when(repository.listSessions).thenAnswer((_) async => const []);
 
-        final cubit = SessionCubit(
-          log: silentLog,
-          guards: GuardRegistry(),
-          captureSettings: captureSettings,
-          fxPersistence: fxPersistence,
-          settings: settings,
-          repository: repository,
-          looper: looper,
-          performance: performance,
-          mixSettings: mixSettings,
-          mixPersistence: mixPersistence,
-          controls: _controls(bindings: (_) => committed = true),
-        );
-        addTearDown(cubit.close);
+      final cubit = SessionCubit(
+        log: silentLog,
+        guards: GuardRegistry(),
+        captureSettings: captureSettings,
+        fxPersistence: fxPersistence,
+        settings: settings,
+        repository: repository,
+        looper: looper,
+        performance: performance,
+        mixSettings: mixSettings,
+        mixPersistence: mixPersistence,
+        controls: _controls(loaded: () => committed = true),
+      );
+      addTearDown(cubit.close);
 
-        await cubit.open('X');
+      await cubit.open('X');
 
-        expect(cubit.state.status, SessionStatus.failure);
-        expect(committed, isFalse);
-        verify(looper.stopEngine).called(1);
-      },
-    );
+      expect(cubit.state.status, SessionStatus.failure);
+      expect(committed, isFalse);
+      verify(looper.stopEngine).called(1);
+    });
 
     void stubOpenX() {
       when(() => repository.bundlePathOf(any()))
@@ -3856,7 +3794,6 @@ void main() {
               channels: 1,
               baseLengthFrames: 0,
               tracks: [],
-              pedalBindings: '[{"button":"stop","target":"t"}]',
             ),
             heardStems: const <(int, int), List<Float32List>>{},
             laneStems: <(int, int), List<Float32List>>{},
@@ -3897,11 +3834,11 @@ void main() {
     );
 
     test(
-      'a binding load that throws at boot takes the boot-failed path',
+      'a load signal that throws at boot takes the boot-failed path',
       () async {
         stubOpenX();
         final cubit = build(
-          controls: _controls(bindings: (_) => throw StateError('bindings')),
+          controls: _controls(loaded: () => throw StateError('loaded')),
         );
         addTearDown(cubit.close);
 
@@ -3910,58 +3847,12 @@ void main() {
         expect(cubit.state.status, SessionStatus.failure);
         expect(cubit.state.error, SessionError.bootPersistence);
         expect(cubit.state.bootRecoveryRequired, isTrue);
-        expect(cubit.state.errorMessage, contains('bindings'));
+        expect(cubit.state.errorMessage, contains('loaded'));
         expect(cubit.state.outcome, isNot(SessionOutcome.loaded));
         verify(() => looper.applySession(any())).called(1);
         verify(looper.stopEngine).called(1);
       },
     );
-
-    test('saves the remap IN FORCE, so a session can acquire one', () async {
-      when(() => repository.bundlePathOf(any()))
-          .thenAnswer((_) async => '/b/X');
-      when(repository.listSessions).thenAnswer((_) async => const []);
-      when(
-        () => repository.save(
-          any(),
-          chains: any(named: 'chains'),
-          settings: any(named: 'settings'),
-          pedalBindings: any(named: 'pedalBindings'),
-
-          name: any(named: 'name'),
-          captureStillValid: any(named: 'captureStillValid'),
-        ),
-      ).thenAnswer((_) async => _session);
-
-      final cubit = SessionCubit(
-        log: silentLog,
-        guards: GuardRegistry(),
-        captureSettings: captureSettings,
-        fxPersistence: fxPersistence,
-        settings: settings,
-        repository: repository,
-        looper: looper,
-        performance: performance,
-        mixSettings: mixSettings,
-        mixPersistence: mixPersistence,
-        controls: _controls(inForce: 'the-remap-in-force'),
-      );
-      addTearDown(cubit.close);
-
-      await cubit.saveAs('X');
-
-      verify(
-        () => repository.save(
-          any(),
-          chains: any(named: 'chains'),
-          settings: any(named: 'settings'),
-          pedalBindings: 'the-remap-in-force',
-
-          name: any(named: 'name'),
-          captureStillValid: any(named: 'captureStillValid'),
-        ),
-      ).called(1);
-    });
   });
 }
 
@@ -3971,16 +3862,11 @@ Future<OpenedSession> Function(Invocation) _opened(
 ) =>
     (invocation) async => (bundle: await answer(invocation), conversion: null);
 
-/// Session controls with [inForce] set, following a load's bindings with
-/// [bindings] and a release with [release], as the control cubit does.
-SessionControls _controls({
-  String inForce = '',
-  void Function(String encoded)? bindings,
-  void Function()? release,
-}) {
+/// Session controls following a load with [loaded] and a release with
+/// [release], as the control cubit does.
+SessionControls _controls({void Function()? loaded, void Function()? release}) {
   return SessionControls()
-    ..setBindingsInForce(inForce)
-    ..follow(loadedBindings: bindings ?? (_) {}, release: release ?? () {});
+    ..follow(loaded: loaded ?? () {}, release: release ?? () {});
 }
 
 /// The error lines [log] holds.
