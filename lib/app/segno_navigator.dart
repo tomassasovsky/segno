@@ -112,6 +112,15 @@ Future<void> openFx({
   context.read<StageEditCubit>().open(destination, add: add);
 }
 
+/// Opens the backing panel over the stage (SEG-232): the Sound view's
+/// Backing track row and the stage menu's row both come here, so there is
+/// one panel. The pages above the stage close first. The panel itself is
+/// part 5's `StageBackingPanelLayer` (`stage_backing_panel.dart`); when the
+/// two branches meet, it is shown here after the pop.
+Future<void> openBackingPanel() async {
+  segnoNavigatorKey.currentState?.popUntil((route) => route.isFirst);
+}
+
 /// Pushes the page [page] builds onto the root navigator under [name], once:
 /// a second call while that route is on the stack does nothing, so rapid
 /// triggers (a tap, a key and a menu item in one frame) cannot stack

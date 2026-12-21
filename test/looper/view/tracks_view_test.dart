@@ -338,14 +338,11 @@ void main() {
     // dialog's route reads it.
     MultiRepositoryProvider(
       providers: [
-        RepositoryProvider<InstrumentRepository>.value(
-          value: instruments,
-        ),
-        RepositoryProvider<MidiDeviceRepository>.value(
-          value: midi,
-        ),
+        RepositoryProvider<InstrumentRepository>.value(value: instruments),
+        RepositoryProvider<MidiDeviceRepository>.value(value: midi),
 
         RepositoryProvider<PedalRepository>.value(value: pedalRepo),
+        RepositoryProvider<FxChainPersistence>.value(value: fxPersistence),
         // Not the console: Settings shows no Power.
         RepositoryProvider.value(value: const ApplianceHost(isConsole: false)),
         // The catalogue the Effects route waits for.
@@ -355,6 +352,7 @@ void main() {
         ),
         // The edit panel over the stage, which openFx opens.
         BlocProvider(create: (_) => StageEditCubit()),
+        BlocProvider(create: (_) => FxPresetsCubit(settings: settings)),
       ],
       child: BlocProvider<NoticesCubit>.value(
         value: notices,
@@ -371,9 +369,7 @@ void main() {
               RepositoryProvider<InstrumentRepository>.value(
                 value: instruments,
               ),
-              RepositoryProvider<MidiDeviceRepository>.value(
-                value: midi,
-              ),
+              RepositoryProvider<MidiDeviceRepository>.value(value: midi),
 
               RepositoryProvider<LooperRepository>.value(value: repository),
               RepositoryProvider<PerformanceRepository>.value(
@@ -804,6 +800,107 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(key('stage_menu'), findsNothing);
+    });
+  });
+
+  group('the edit panel over the stage (SEG-233)', () {
+    const track = FxDestination.recordedTrack(1);
+    const rig = LooperState(
+      tracks: [
+        Track(state: TrackState.playing, lengthFrames: 1000),
+        Track(channel: 1, state: TrackState.playing, lengthFrames: 1000),
+      ],
+    );
+
+    Future<StageEditCubit> open(WidgetTester tester) async {
+      seed(rig);
+      await pump(tester);
+      final edits =
+          tester.element(find.byType(TracksView)).read<StageEditCubit>()
+            ..open(track);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const Key('edit_panel')), findsOneWidget);
+      return edits;
+    }
+
+    Future<void> settle(WidgetTester tester) async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
+    testWidgets('its close button closes it', (tester) async {
+      final edits = await open(tester);
+      await tester.tap(find.byKey(const Key('edit_panel_close')));
+      await settle(tester);
+      expect(edits.state.open, isFalse);
+      expect(find.byKey(const Key('edit_panel')), findsNothing);
+    });
+
+    testWidgets('a tap on the loops above it closes it', (tester) async {
+      final edits = await open(tester);
+      await tester.tap(find.byKey(const Key('edit_panel_outside')));
+      await settle(tester);
+      expect(edits.state.open, isFalse);
+    });
+
+    testWidgets('Escape closes it', (tester) async {
+      final edits = await open(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(edits.state.open, isFalse);
+    });
+
+    testWidgets('it closes after eight idle seconds, and a touch restarts '
+        'the wait', (tester) async {
+      final edits = await open(tester);
+      await tester.pump(const Duration(seconds: 6));
+      await tester.tapAt(
+        tester.getTopLeft(find.byKey(const Key('edit_panel'))) +
+            const Offset(8, 8),
+      );
+      await tester.pump(const Duration(seconds: 6));
+      expect(edits.state.open, isTrue);
+      await tester.pump(const Duration(seconds: 3));
+      await settle(tester);
+      expect(edits.state.open, isFalse);
+    });
+
+    testWidgets('the idle close waits while the add sheet is open', (
+      tester,
+    ) async {
+      // The sheet weighs each sound against the processing left.
+      registerFallbackValue(<FxAddress, List<TrackEffect>>{});
+      registerFallbackValue(<FxAddress, bool>{});
+      when(() => repository.fxRoomNs).thenReturn(1 << 40);
+      when(
+        () => repository.fxGrowthNs(
+          any(),
+          chainSwitches: any(named: 'chainSwitches'),
+        ),
+      ).thenReturn(0);
+      final edits = await open(tester);
+      edits.startAdding();
+      await settle(tester);
+      expect(find.byKey(const Key('fx_add_layer')), findsOneWidget);
+      await tester.pump(const Duration(seconds: 20));
+      expect(edits.state.open, isTrue);
+      await tester.tap(find.byKey(const Key('fx_add_cancel')));
+      await settle(tester);
+      expect(edits.state.adding, isFalse);
+      expect(find.byKey(const Key('fx_add_layer')), findsNothing);
+      edits.dismiss();
+      await settle(tester);
+    });
+
+    testWidgets('locking the stage closes it', (tester) async {
+      final edits = await open(tester);
+      tester
+          .element(find.byKey(const Key('stage_top_bar')))
+          .read<StageLockCubit>()
+          .lock();
+      await settle(tester);
+      expect(edits.state.open, isFalse);
     });
   });
 
@@ -2484,9 +2581,7 @@ void main() {
               RepositoryProvider<InstrumentRepository>.value(
                 value: instruments,
               ),
-              RepositoryProvider<MidiDeviceRepository>.value(
-                value: midi,
-              ),
+              RepositoryProvider<MidiDeviceRepository>.value(value: midi),
 
               RepositoryProvider<LooperRepository>.value(value: repository),
             ],

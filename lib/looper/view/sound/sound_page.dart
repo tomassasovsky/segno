@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/audio_setup/cubit/interface_inputs_cubit.dart';
@@ -18,7 +17,8 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
-import 'package:segno/looper/view/fx/fx_chain_strip.dart' show fxGroupName;
+import 'package:segno/looper/model/fx_names.dart';
+import 'package:segno/looper/view/edit_panel/stage_tap.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 import 'package:segno/looper/view/live_meter.dart';
 import 'package:segno/looper/view/sound/sound_kit.dart';
@@ -103,9 +103,7 @@ class _SoundViewState extends State<SoundView> {
                                 unawaited(
                                   openFx(destination: destination, add: add),
                                 ),
-                            onInputSetup: () => unawaited(
-                              openAudioRouting(),
-                            ),
+                            onInputSetup: () => unawaited(openAudioRouting()),
                           ),
                         ),
                       ],
@@ -143,7 +141,7 @@ class _SoundHeader extends StatelessWidget {
         children: [
           Transform.translate(
             offset: const Offset(-12, 0),
-            child: FocusableTapTarget(
+            child: StageTap(
               key: const Key('sound_close'),
               semanticLabel: l10n.soundClose,
               borderRadius: 14,
@@ -456,7 +454,7 @@ class _Section extends StatelessWidget {
           ),
         const Spacer(),
         if (action case final action?)
-          FocusableTapTarget(
+          StageTap(
             semanticLabel: action,
             borderRadius: 6,
             onTap: onAction,
@@ -652,7 +650,7 @@ class _EffectsCell extends StatelessWidget {
       children: [
         // As many as fit beside the `+`; the editor shows them all.
         for (final group in groups.take(4))
-          FocusableTapTarget(
+          StageTap(
             semanticLabel: fxGroupName(l10n, group),
             borderRadius: 8,
             onTap: () => unawaited(openFx(destination: destination)),
@@ -740,7 +738,7 @@ class _TrackChip extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => FocusableTapTarget(
+  Widget build(BuildContext context) => StageTap(
     semanticLabel: label,
     selected: on,
     borderRadius: 10,
@@ -1067,13 +1065,21 @@ class _PlayerSoundRow extends StatelessWidget {
         children: [
           SizedBox(
             width: SoundColumns.source,
-            child: _SourceCell(
-              name: click ? l10n.soundClick : l10n.soundBacking,
-              sub: click
-                  ? l10n.soundClickBpm(bpm.round())
-                  : l10n.soundBackingSub,
-              // The engine does not meter the players on their own.
-              level: const SoundLevelBar(fill: 0),
+            child: StageTap(
+              // The backing's name opens the backing panel; the click's
+              // settings live in the tempo panel.
+              onTap: click ? null : () => unawaited(openBackingPanel()),
+              semanticLabel: click ? null : l10n.soundBacking,
+              borderRadius: 10,
+              row: true,
+              child: _SourceCell(
+                name: click ? l10n.soundClick : l10n.soundBacking,
+                sub: click
+                    ? l10n.soundClickBpm(bpm.round())
+                    : l10n.soundBackingSub,
+                // The engine does not meter the players on their own.
+                level: const SoundLevelBar(fill: 0),
+              ),
             ),
           ),
           const SizedBox(width: SoundColumns.effects),

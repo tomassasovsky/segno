@@ -3,13 +3,13 @@ import 'dart:math' as math;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/audio_setup/cubit/outputs_cubit.dart';
 import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/fx_destination.dart';
-import 'package:segno/looper/view/fx/fx_chain_strip.dart' show fxGroupName;
+import 'package:segno/looper/model/fx_names.dart';
+import 'package:segno/looper/view/edit_panel/stage_tap.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 import 'package:segno/looper/view/live_meter.dart';
 import 'package:segno/looper/view/sound/sound_kit.dart';
@@ -226,13 +226,13 @@ class _MuteButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final ink = muted ? StagePalette.band : StagePalette.soft;
-    return FocusableTapTarget(
+    return StageTap(
       semanticLabel: l10n.soundMute,
       selected: muted,
       borderRadius: 10,
       onTap: onTap,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
+        duration: const Duration(milliseconds: 160),
         curve: Curves.easeOut,
         height: 52,
         padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -244,25 +244,31 @@ class _MuteButton extends StatelessWidget {
             width: 2,
           ),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 8,
-          children: [
-            StageGlyphView(
-              glyph: StageGlyph.speakerOff,
-              color: ink,
-              size: 22,
-              stroke: 2.2,
-            ),
-            AppText(
-              l10n.soundMute,
-              style: TextStyle(
-                color: ink,
-                fontSize: 19,
-                fontWeight: FontWeight.w700,
+        // The words and the glyph ease to their colour with the fill.
+        child: TweenAnimationBuilder<Color?>(
+          tween: ColorTween(end: ink),
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOut,
+          builder: (context, color, _) => Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 8,
+            children: [
+              StageGlyphView(
+                glyph: StageGlyph.speakerOff,
+                color: color ?? ink,
+                size: 22,
+                stroke: 2.2,
               ),
-            ),
-          ],
+              AppText(
+                l10n.soundMute,
+                style: TextStyle(
+                  color: color ?? ink,
+                  fontSize: 19,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -389,7 +395,7 @@ class _ValueBoxState extends State<_ValueBox> {
                 : (details) => _set(
                     widget.fraction + details.delta.dx / constraints.maxWidth,
                   ),
-            child: FocusableTapTarget(
+            child: StageTap(
               semanticLabel: widget.label,
               borderRadius: 10,
               onTap: onFraction == null
@@ -470,7 +476,7 @@ class _OutputEffects extends StatelessWidget {
       spacing: 8,
       children: [
         for (final group in groups.take(3))
-          FocusableTapTarget(
+          StageTap(
             semanticLabel: fxGroupName(l10n, group),
             borderRadius: 8,
             onTap: () => onEffects(destination, add: false),
@@ -494,7 +500,7 @@ class _InputSetupCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return FocusableTapTarget(
+    return StageTap(
       key: const Key('sound_input_setup'),
       semanticLabel: l10n.soundInputSetup,
       borderRadius: 14,

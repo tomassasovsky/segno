@@ -2960,8 +2960,15 @@ class ControlCubit({
     await _toggleReverseChannel(state.activeBank * 4 + slot);
   }
 
+  /// Turns recorded track [channel] around from the edit panel's Mix tab,
+  /// in any mode.
+  Future<void> toggleTrackReverse(int channel) async {
+    if (!_reverseAllowed) return;
+    await _toggleReverseChannel(channel);
+  }
+
   Future<void> _toggleReverseChannel(int channel) async {
-    if (!_reverseEditable || channel < 0 || channel >= 8) return;
+    if (!_reverseAllowed || channel < 0 || channel >= 8) return;
     // An empty track has no direction: nothing to report. A recorded track
     // that is busy is refused with the notice, like any other refusal.
     final projection = _footReverseActions.project(bank: state.activeBank);

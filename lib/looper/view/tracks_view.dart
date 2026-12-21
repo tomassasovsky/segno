@@ -13,6 +13,7 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/stage_lock_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/looper/view/edit_panel/stage_edit_layer.dart';
 import 'package:segno/looper/view/foot_custom_view.dart';
 import 'package:segno/looper/view/foot_fade_view.dart';
 import 'package:segno/looper/view/foot_fx_view.dart';
@@ -560,6 +561,8 @@ class _TracksBody extends StatelessWidget {
                               ),
                       ),
                       const NoticeDetailCard(),
+                      // The edit panel over the stage (SEG-233).
+                      const StageEditLayer(),
                       // Over everything, so a locked stage takes no touch in
                       // any foot mode either (SEG-228).
                       const StageLockLayer(),

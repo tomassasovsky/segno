@@ -1,7 +1,7 @@
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/looper/model/fx_art.dart';
+import 'package:segno/looper/view/edit_panel/stage_tap.dart';
 import 'package:segno/looper/view/fx/fx_art_view.dart';
 import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/theme/theme.dart';
@@ -93,7 +93,7 @@ class FxAddCell extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => FocusableTapTarget(
+  Widget build(BuildContext context) => StageTap(
     semanticLabel: label,
     borderRadius: 8,
     onTap: onTap,
@@ -139,7 +139,7 @@ class StageCheck extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
     checked: on,
-    child: FocusableTapTarget(
+    child: StageTap(
       semanticLabel: label,
       selected: on,
       borderRadius: 10,
@@ -219,7 +219,7 @@ class StageSegmented<T> extends StatelessWidget {
       spacing: 2,
       children: [
         for (final (option, word) in options)
-          FocusableTapTarget(
+          StageTap(
             key: ValueKey(option),
             semanticLabel: word,
             selected: option == value,
@@ -346,9 +346,7 @@ class FxGroupThumb extends StatelessWidget {
     final picture = SizedBox(
       width: width,
       height: height,
-      child: art == null
-          ? letters
-          : FxArtView(art: art, fallback: letters),
+      child: art == null ? letters : FxArtView(art: art, fallback: letters),
     );
     if (group.audible) return picture;
     // Off: the board's 40% and grayscale.

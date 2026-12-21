@@ -692,18 +692,6 @@
     },
     "fxEffectPowerOnTooltip": "Turn this effect on",
     "fxEffectPowerOffTooltip": "Turn this effect off",
-    "fxChainTurnOn": "Turn effects on",
-    "@fxChainTurnOn": {
-        "description": "The button on the band that says a chain is off (#1452)."
-    },
-    "fxChainPowerLabel": "Effects",
-    "@fxChainPowerLabel": {
-        "description": "The name of the chain-power control (Off / On) on the Effects page and both editors (#1452): switches every effect on this input, take, track, All tracks or output in or out, leaving each rack and pedal as it is."
-    },
-    "fxChainOffCard": "Effects off",
-    "@fxChainOffCard": {
-        "description": "A source card's line while that source's chain is switched off (#1452), so an input that sounds dry shows it before it is selected."
-    },
     "a11yFxEffectOn": "Effect on",
     "a11yFxEffectOff": "Effect off",
     "fxEditorInputTitle": "Input {number}",
@@ -727,30 +715,9 @@
     "fxEditorMasterTitle": "Master",
     "fxEditorTrackConsequence": "shapes the whole track, after its lanes",
     "fxEditorMasterConsequence": "shapes the whole mix, before the limiter",
-    "fxChainOffInputConsequence": "Effects are off for this input: you hear it dry, and new takes record dry.",
-    "@fxChainOffInputConsequence": {
-        "description": "The band over an input's racks while its chain is off (#1452). A take inherits only an enabled input chain (_inheritableChain), so new takes are dry too."
-    },
-    "fxChainOffLoopConsequence": "Effects are off for this take: it plays dry.",
-    "@fxChainOffLoopConsequence": {
-        "description": "The band over a recorded part's racks while its chain is off (#1452)."
-    },
-    "fxChainOffTrackConsequence": "Effects are off for this track: it plays dry.",
-    "@fxChainOffTrackConsequence": {
-        "description": "The band over a track's racks while its chain is off (#1452)."
-    },
-    "fxChainOffAllTracksConsequence": "Effects are off for all tracks: the track mix plays dry.",
-    "@fxChainOffAllTracksConsequence": {
-        "description": "The band over All tracks' racks while its chain is off (#1452)."
-    },
-    "fxChainOffOutputConsequence": "Effects are off for this output: it plays dry.",
-    "@fxChainOffOutputConsequence": {
-        "description": "The band over an output's racks while its chain is off (#1452)."
-    },
     "fxResyncFromInput": "Re-sync from input",
     "fxResyncFromInputTooltip": "Copy the routed input’s chain onto this take again. Other takes are untouched.",
     "fxOverdubMismatchHint": "The input chain no longer matches this take — this overdub is captured dry and does not re-inherit.",
-    "fxEditorScopeGone": "This chain no longer exists.",
     "fxEditorEditBlock": "Edit {name}",
     "@fxEditorEditBlock": {
         "placeholders": {
@@ -2978,10 +2945,6 @@
             }
         }
     },
-    "fxChainOffHere": "Effects are off here, so nothing you change on this page is heard until you turn them on.",
-    "@fxChainOffHere": {
-        "description": "The band in the rack and effect editors while the chain is off (#1452): without it, switching a pedal on visibly does nothing and the page never says why."
-    },
     "fxAddChip": "+ effect",
     "@fxAddChip": {
         "description": "The last chip of a chain strip, which opens the add dialog. A chip rather than a button beside the strip: it sits where the effect it makes will, at the end of the chain."
@@ -2989,10 +2952,6 @@
     "fxAddScanning": "Looking for plugins…",
     "@fxAddScanning": {
         "description": "Stands in for the browse row's count while the scan is still running — a count of zero mid-scan is not a fact about the machine."
-    },
-    "fxAddTitle": "Add effects",
-    "@fxAddTitle": {
-        "description": "Title of the effect library."
     },
     "fxAddInto": "Into “{chain}”, at the end of the chain.",
     "@fxAddInto": {
@@ -5004,10 +4963,6 @@
     "@fxTitle": {
         "description": "Title of the Effects page."
     },
-    "fxPedalAssignments": "Pedal assignments",
-    "@fxPedalAssignments": {
-        "description": "Opens the pedal assignment surface from the Effects page."
-    },
     "fxPedalAssignmentsTitle": "Pedals",
     "@fxPedalAssignmentsTitle": {
         "description": "Title of the FX page's pedal assignments page, where each footswitch is pointed at an effect chain for FX mode (pen 04 / 02 Pedal banks)."
@@ -5072,26 +5027,6 @@
     "@fxAllTracks": {
         "description": "The recorded-mix destination, beside the tracks in the same strip."
     },
-    "fxWholeTrack": "Whole track",
-    "@fxWholeTrack": {
-        "description": "The part picker's entry for the track's own chain, downstream of its parts."
-    },
-    "fxEffectsOn": "Effects on",
-    "@fxEffectsOn": {
-        "description": "Label before the part picker on a recorded track."
-    },
-    "fxAllTracksContext": "Effects on combined loop audio",
-    "@fxAllTracksContext": {
-        "description": "What the All tracks chain processes."
-    },
-    "fxOutputContext": "All routed audio · live inputs, tracks, click & backing",
-    "@fxOutputContext": {
-        "description": "What an output chain processes."
-    },
-    "fxReorder": "Reorder",
-    "@fxReorder": {
-        "description": "Arranges this destination's chain."
-    },
     "fxAddEffects": "Add effects",
     "@fxAddEffects": {
         "description": "Opens the effect library for this destination."
@@ -5103,10 +5038,6 @@
     "fxPlacementPost": "Post",
     "@fxPlacementPost": {
         "description": "Placement tag: can ring after Stop."
-    },
-    "fxNoEffects": "No effects here yet",
-    "@fxNoEffects": {
-        "description": "Shown in place of the chain when this destination carries none."
     },
     "fxNoTrackPart": "This track has nothing recorded yet",
     "@fxNoTrackPart": {
@@ -5135,67 +5066,9 @@
     "@fxNextEffects": {
         "description": "Accessible name of the chain strip's right arrow."
     },
-    "fxEffectPower": "{name} power",
-    "@fxEffectPower": {
-        "description": "Accessible name of an effect card's power button.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "fxAddCrumb": "EFFECTS / {destination}",
-    "@fxAddCrumb": {
-        "description": "Breadcrumb naming the destination an effect is being added to.",
-        "placeholders": {
-            "destination": {
-                "type": "String"
-            }
-        }
-    },
-    "fxLibrarySingle": "Single FX",
-    "@fxLibrarySingle": {
-        "description": "The library entry for a standalone effect rather than a rack."
-    },
-    "fxLibraryMyPresets": "My presets",
-    "@fxLibraryMyPresets": {
-        "description": "The library entry for the player's own saved sounds."
-    },
-    "fxPresetCount": "{count, plural, =1{1 preset} other{{count} presets}}",
-    "@fxPresetCount": {
-        "description": "How many presets a rack family holds.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "fxLibraryEmpty": "No effects are bundled with this build",
-    "@fxLibraryEmpty": {
-        "description": "Shown when the factory catalogue is not in the bundle."
-    },
-    "fxNoSavedPresets": "You have not saved a sound yet",
-    "@fxNoSavedPresets": {
-        "description": "Shown in place of the saved-preset list when there are none."
-    },
     "fxChainFull": "This chain is full",
     "@fxChainFull": {
         "description": "Shown when a destination cannot take another effect."
-    },
-    "fxRackTooLong": "{name} needs {needed} slots and {free} are free here",
-    "@fxRackTooLong": {
-        "description": "Shown when a rack will not fit in the space the chain has left.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            },
-            "needed": {
-                "type": "int"
-            },
-            "free": {
-                "type": "int"
-            }
-        }
     },
     "fxOverBudget": "Not enough processing left to add this",
     "@fxOverBudget": {
@@ -5270,89 +5143,13 @@
             }
         }
     },
-    "fxTest": "Test",
-    "@fxTest": {
-        "description": "Button beside an effect or rack in the library: plays it live without adding it."
-    },
-    "fxTestStop": "Stop",
-    "@fxTestStop": {
-        "description": "Button beside the effect being tested in the library: takes it off again."
-    },
-    "fxTestNamed": "Test {name}",
-    "@fxTestNamed": {
-        "description": "Announced name of the button that tests one effect.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "fxTestStopNamed": "Stop testing {name}",
-    "@fxTestStopNamed": {
-        "description": "Announced name of the button that stops testing one effect.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "fxTesting": "Testing {name}. Choose it to add it.",
-    "@fxTesting": {
-        "description": "Library status line: which effect is being tested, and that choosing its row adds it.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "fxTestEffectsOff": "Effects are off here, so you will not hear it.",
-    "@fxTestEffectsOff": {
-        "description": "Why a tested effect is silent: the chain's effects are switched off."
-    },
-    "fxTestHearLiveOff": "Hear live is off for this input, so you will not hear it.",
-    "@fxTestHearLiveOff": {
-        "description": "Why a tested effect is silent: the input is not monitored."
-    },
-    "fxTestHearLiveAuto": "Hear live is on Auto: you hear it while a track recording this input is armed.",
-    "@fxTestHearLiveAuto": {
-        "description": "When a tested effect is heard on an input whose Hear live is Auto."
-    },
-    "fxTestTrackStopped": "The track is stopped. Play it to hear the effect.",
-    "@fxTestTrackStopped": {
-        "description": "Why a tested effect is silent: the recorded track is not playing."
-    },
-    "fxTestTracksStopped": "The tracks are stopped. Play one to hear the effect.",
-    "@fxTestTracksStopped": {
-        "description": "Why a tested effect on All tracks is silent: no track is playing."
-    },
-    "fxNoRoom": "{name} needs more processing than is left",
-    "@fxNoRoom": {
-        "description": "A library row note: adding this rack or effect would overload the audio processing.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
     "fxModulePartial": "Some controls do not reach the sound yet",
     "@fxModulePartial": {
         "description": "Readiness note for an effect the engine builds only partly."
     },
-    "fxModuleUnavailable": "This build does not process this effect yet",
-    "@fxModuleUnavailable": {
-        "description": "Readiness note for an effect the engine cannot build."
-    },
     "fxEffectOptions": "Effect options",
     "@fxEffectOptions": {
         "description": "Opens rename, reorder and remove for one effect."
-    },
-    "fxSavePreset": "Save preset",
-    "@fxSavePreset": {
-        "description": "Saves this effect's settings as a reusable sound."
-    },
-    "fxBypassEffect": "Effect",
-    "@fxBypassEffect": {
-        "description": "Label of the effect's own bypass toggle, beside its power glyph."
     },
     "fxPlacementCaption": "Placement",
     "@fxPlacementCaption": {
@@ -5588,31 +5385,6 @@
             }
         }
     },
-    "fxPartNamedOrdinal": "{input} · part {number}",
-    "@fxPartNamedOrdinal": {
-        "description": "A recorded part named by its input, when another part of the same track has the same input.",
-        "placeholders": {
-            "input": {
-                "type": "String"
-            },
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "fxPartOrdinal": "Part {number}",
-    "@fxPartOrdinal": {
-        "description": "A recorded part with no input to name it after.",
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "fxUnassigned": "Unassigned",
-    "@fxUnassigned": {
-        "description": "An effect with no pedal assignment, on its card's status line."
-    },
     "fxAssignedControlPart": "{control} · {part}",
     "@fxAssignedControlPart": {
         "description": "A control assigned to an effect and the part of it that acts, on the effect card's status line: Track 3 · Hold, CTRL 1 · Button 2.",
@@ -5624,64 +5396,6 @@
                 "type": "String"
             }
         }
-    },
-    "fxAssignedMore": "{name} +{count}",
-    "@fxAssignedMore": {
-        "description": "The first control assigned to an effect and how many more, on its card's status line: Track 3 +2.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            },
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "fxModuleCount": "{count, plural, =1{1 effect} other{{count} effects}}",
-    "@fxModuleCount": {
-        "description": "How many pedals a rack holds, on its card's status line.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "fxRackOptions": "Rack options",
-    "@fxRackOptions": {
-        "description": "Opens rename, reorder and removal for one rack."
-    },
-    "fxRackRename": "Rename",
-    "@fxRackRename": {
-        "description": "Rack options row: give this rack another name."
-    },
-    "fxRackRenameField": "Rack name",
-    "@fxRackRenameField": {
-        "description": "Announced label of the rack-name field."
-    },
-    "fxReorderEffects": "Reorder effects",
-    "@fxReorderEffects": {
-        "description": "Title of the reorder surface, and the rack-options row that opens it."
-    },
-    "fxRemoveAnEffect": "Remove an effect",
-    "@fxRemoveAnEffect": {
-        "description": "Rack options row: take one pedal out of this rack."
-    },
-    "fxRemoveRack": "Remove rack",
-    "@fxRemoveRack": {
-        "description": "Rack options row: take the whole rack out of the chain."
-    },
-    "fxRemoveRackTitle": "Remove {name}?",
-    "@fxRemoveRackTitle": {
-        "description": "Asked before taking a whole rack out of a chain.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "fxRemoveRackBody": "Sounds you saved from it stay in My presets.",
-    "@fxRemoveRackBody": {
-        "description": "What removing a rack from a chain does not do."
     },
     "fxReAddRackTitle": "Replace {name}?",
     "@fxReAddRackTitle": {
@@ -5714,14 +5428,6 @@
             }
         }
     },
-    "fxBypassRack": "Rack",
-    "@fxBypassRack": {
-        "description": "Label of the rack-wide power button in the rack editor's titlebar."
-    },
-    "fxAddEffect": "Add effect",
-    "@fxAddEffect": {
-        "description": "Adds one more pedal to the rack being edited."
-    },
     "fxRackInput": "Rack input",
     "@fxRackInput": {
         "description": "How the rack takes the pair it is handed."
@@ -5733,29 +5439,6 @@
     "fxRackLevel": "Rack level",
     "@fxRackLevel": {
         "description": "The rack's own level, applied after its pedals."
-    },
-    "fxMoveLeft": "Move left",
-    "@fxMoveLeft": {
-        "description": "Moves the picked card one place earlier in the chain."
-    },
-    "fxMoveRight": "Move right",
-    "@fxMoveRight": {
-        "description": "Moves the picked card one place later in the chain."
-    },
-    "fxOrderPosition": "{name}, position {position} of {total}",
-    "@fxOrderPosition": {
-        "description": "Announced label of a card on the reorder surface.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            },
-            "position": {
-                "type": "int"
-            },
-            "total": {
-                "type": "int"
-            }
-        }
     },
     "fxSavePresetTitle": "Save preset",
     "@fxSavePresetTitle": {
@@ -5785,43 +5468,6 @@
     "fxUseAnotherName": "Use another name",
     "@fxUseAnotherName": {
         "description": "Goes back to naming instead of replacing."
-    },
-    "fxMyPresetsTitle": "My presets",
-    "@fxMyPresetsTitle": {
-        "description": "Title of the saved-sounds page."
-    },
-    "fxPresetRename": "Rename",
-    "@fxPresetRename": {
-        "description": "Renames a saved preset."
-    },
-    "fxPresetExport": "Export",
-    "@fxPresetExport": {
-        "description": "Copies a saved preset off this console. Not built yet."
-    },
-    "fxImportPresets": "Import presets",
-    "@fxImportPresets": {
-        "description": "Brings saved presets onto this console. Not built yet."
-    },
-    "fxExportAllPresets": "Export all",
-    "@fxExportAllPresets": {
-        "description": "Copies every saved preset off this console. Not built yet."
-    },
-    "fxPresetDelete": "Delete",
-    "@fxPresetDelete": {
-        "description": "Deletes a saved preset."
-    },
-    "fxPresetDeleteTitle": "Delete {name}?",
-    "@fxPresetDeleteTitle": {
-        "description": "Asked before deleting a saved preset.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "fxPresetDeleteBody": "Effects already added from it are not affected.",
-    "@fxPresetDeleteBody": {
-        "description": "What deleting a saved preset does not do."
     },
     "fxPresetSaved": "Saved {name}",
     "@fxPresetSaved": {
@@ -7613,10 +7259,6 @@
                 "type": "int"
             }
         }
-    },
-    "fxMutedInMixer": "Muted in Mixer",
-    "@fxMutedInMixer": {
-        "description": "Live input Effects cue when the independent Mixer mute remains enabled; Hear live stays unchanged."
     },
     "fadeSettingsRecoveryTitle": "Fade duration needs recovery",
     "fadeSettingsRefusedTitle": "Fade duration change was not saved",
@@ -11041,9 +10683,9 @@
     "@soundClick": {
         "description": "The click row."
     },
-    "soundBacking": "Backing",
+    "soundBacking": "Backing track",
     "@soundBacking": {
-        "description": "The backing row."
+        "description": "The backing row. A tap opens the backing panel over the stage."
     },
     "soundClickBpm": "{bpm} BPM",
     "@soundClickBpm": {
@@ -11338,6 +10980,10 @@
                 "type": "String"
             }
         }
+    },
+    "fxOptionPedalNone": "No pedal",
+    "@fxOptionPedalNone": {
+        "description": "Options popover: the effect has no pedal in FX mode."
     },
     "fxOptionPlacement": "Placement",
     "@fxOptionPlacement": {

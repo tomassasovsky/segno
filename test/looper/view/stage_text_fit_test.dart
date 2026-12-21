@@ -19,6 +19,7 @@ import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/fade_settings.dart';
+import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
@@ -257,6 +258,7 @@ void main() {
           child: MultiBlocProvider(
             providers: [
               BlocProvider<LooperBloc>.value(value: bloc),
+              BlocProvider(create: (_) => StageEditCubit()),
               BlocProvider<TracksCubit>.value(value: tracks),
               BlocProvider<ControlCubit>.value(value: control),
               BlocProvider<SessionCubit>.value(value: session),
@@ -339,6 +341,5 @@ void main() {
       expect(clippedTexts(tester, within: panel), isEmpty);
       expect(await unbundledTexts(tester, within: panel), isEmpty);
     });
-
   }
 }

@@ -20,3 +20,7 @@ String fxBlockName(AppLocalizations l10n, TrackEffect effect) =>
             ? name
             : (ref.id.isEmpty ? l10n.signalPluginUnknownName : ref.id),
     };
+
+/// What a group is called: the rack's own name, or the single effect's.
+String fxGroupName(AppLocalizations l10n, FxChainGroup group) =>
+    group.rack?.name ?? fxBlockName(l10n, group.entries.first);
