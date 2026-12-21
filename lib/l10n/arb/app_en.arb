@@ -447,7 +447,6 @@
     "toggleOn": "On",
     "toggleOff": "Off",
     "auto": "Auto",
-    "highContrastTitle": "High contrast",
     "refreshRateHz": "{hz} Hz",
     "@refreshRateHz": {
         "placeholders": {
@@ -3802,7 +3801,6 @@
         }
     },
     "stageBpmUnit": "BPM",
-    "stageDbUnit": "dBFS",
     "a11yStageLoopMode": "Loop mode {mode}",
     "@a11yStageLoopMode": {
         "placeholders": {
@@ -5952,33 +5950,9 @@
         },
         "description": "Why a track can take no more recording inputs."
     },
-    "mixerMute": "Mute",
-    "@mixerMute": {
-        "description": "Silences a track without changing its level."
-    },
     "mixerSolo": "Solo",
     "@mixerSolo": {
         "description": "While any track is soloed, only soloed tracks are heard."
-    },
-    "mixerLevel": "Level",
-    "@mixerLevel": {
-        "description": "A track’s playback level."
-    },
-    "a11yMixerMute": "Mute track {number}",
-    "@a11yMixerMute": {
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "a11yMixerUnmute": "Unmute track {number}",
-    "@a11yMixerUnmute": {
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
     },
     "a11yMixerSolo": "Solo track {number}",
     "@a11yMixerSolo": {
@@ -5990,50 +5964,6 @@
     },
     "a11yMixerUnsolo": "Stop soloing track {number}",
     "@a11yMixerUnsolo": {
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "a11yMixerClearSolo": "Clear every solo",
-    "@a11yMixerClearSolo": {
-        "description": "The long press on a Solo button."
-    },
-    "a11yMixerEditFx": "Edit track {number} effects",
-    "@a11yMixerEditFx": {
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "a11yMixerBypassFx": "Bypass track {number} effects",
-    "@a11yMixerBypassFx": {
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "a11yMixerEnableFx": "Enable track {number} effects",
-    "@a11yMixerEnableFx": {
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "a11yMixerPan": "Track {number} pan",
-    "@a11yMixerPan": {
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "a11yMixerLevel": "Track {number} level",
-    "@a11yMixerLevel": {
         "placeholders": {
             "number": {
                 "type": "int"
@@ -7994,19 +7924,6 @@
             }
         }
     },
-    "mixerFading": "Fading",
-    "@mixerFading": {
-        "description": "Foot Fade performance surface."
-    },
-    "mixerFadeLevel": "Fade {value}%",
-    "@mixerFadeLevel": {
-        "description": "Mixer strip caption while a stationary Fade attenuates the track.",
-        "placeholders": {
-            "value": {
-                "type": "int"
-            }
-        }
-    },
     "fadeDurationLabel": "Fade duration",
     "@fadeDurationLabel": {
         "description": "Name of the Fade duration control in MIDI and external mapping pickers and rows."
@@ -8051,14 +7968,6 @@
     "footReverseOverdubRefused": "Overdub is unavailable while the track is reversed",
     "@footReverseOverdubRefused": {
         "description": "Foot Reverse: Record / Play refused an overdub on a reversed track."
-    },
-    "stageReverseMarker": "REV",
-    "@stageReverseMarker": {
-        "description": "Tracks meta row marker: the track plays reversed."
-    },
-    "a11yStageReversed": "Track plays reversed",
-    "@a11yStageReversed": {
-        "description": "Screen-reader label for the Tracks reverse marker."
     },
     "settingsCrumb": "SETTINGS / {page}",
     "@settingsCrumb": {
