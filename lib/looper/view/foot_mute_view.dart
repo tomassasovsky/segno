@@ -88,11 +88,8 @@ class FootMuteView extends StatelessWidget {
           ),
           PedalButton.mode: FootPedal(
             button: PedalButton.mode,
-            press: footMuteModeLabel(
-              l10n,
-              setup?.modePress ?? InteractionMode.mute,
-            ),
-            hold: modeHold == null ? null : footMuteModeLabel(l10n, modeHold),
+            press: _modeLabel(l10n, setup?.modePress ?? InteractionMode.mute),
+            hold: modeHold == null ? null : _modeLabel(l10n, modeHold),
           ),
         },
       ),
@@ -102,7 +99,7 @@ class FootMuteView extends StatelessWidget {
 
 /// Where the Mode pedal goes from Mute when it is set to enter [target]:
 /// entering the mode it is already in returns to Tracks.
-String footMuteModeLabel(AppLocalizations l10n, InteractionMode target) =>
+String _modeLabel(AppLocalizations l10n, InteractionMode target) =>
     target == InteractionMode.mute || target == InteractionMode.record
     ? l10n.footMuteTracksMode
     : controlActionLabel(l10n, const [], ModeAction(target));
