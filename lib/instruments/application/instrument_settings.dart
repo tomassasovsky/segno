@@ -210,6 +210,7 @@ class InstrumentSettings {
   bool get auditioningNew => _audition != null;
 
   /// Auditions [sound] as a new instrument, saving nothing, holding [note]
+  /// (when given)
   /// until [discardNewAudition]: the repository loads it in the first free
   /// slot ([InstrumentRepository.auditionNew]) and the looper opens that
   /// source's live monitor to outputs 1-2 in the engine alone
@@ -217,7 +218,7 @@ class InstrumentSettings {
   /// saves it. The level stays the source's own (unity on a free slot), as
   /// it is the mix's and the mix saves what it is given. A refusal leaves
   /// nothing playing.
-  NewAudition auditionNew(Sound sound, {required int note}) {
+  NewAudition auditionNew(Sound sound, {int? note}) {
     discardNewAudition();
     final slot = repository.auditionNew(sound);
     if (slot == null) {
@@ -235,7 +236,9 @@ class InstrumentSettings {
     }
     _audition = (
       source: source,
-      token: repository.notes.press(InstrumentRepository.newAuditionId, [note]),
+      token: note == null
+          ? null
+          : repository.notes.press(InstrumentRepository.newAuditionId, [note]),
     );
     return NewAudition.playing;
   }

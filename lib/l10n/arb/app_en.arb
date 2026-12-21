@@ -9987,36 +9987,6 @@
     "@instrumentsUseSound": {
         "description": "Confirms the sound picked for an existing instrument."
     },
-    "instrumentsListen": "Listen",
-    "@instrumentsListen": {
-        "description": "Auditions the picked sound in the sound dialog."
-    },
-    "instrumentsStopListening": "Stop audition",
-    "@instrumentsStopListening": {
-        "description": "Stops the sound dialog's audition."
-    },
-    "instrumentsLibraryStatus": "Segno sounds · {status}",
-    "@instrumentsLibraryStatus": {
-        "description": "The sound dialog's status line.",
-        "placeholders": {
-            "status": {
-                "type": "String"
-            }
-        }
-    },
-    "instrumentsLibraryChoose": "Choose a sound to audition",
-    "@instrumentsLibraryChoose": {
-        "description": "The sound dialog's status before Listen."
-    },
-    "instrumentsLibraryAuditioning": "Auditioning {name}",
-    "@instrumentsLibraryAuditioning": {
-        "description": "The sound dialog's status while Listen plays a sound.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
     "instrumentsLibraryUnavailable": "Sound not available in this version",
     "@instrumentsLibraryUnavailable": {
         "description": "The sound dialog's status for an instrument whose sound this build does not have."
@@ -10024,10 +9994,6 @@
     "instrumentsChooseAnother": "Choose another sound",
     "@instrumentsChooseAnother": {
         "description": "The sound button of an instrument whose sound this build does not have."
-    },
-    "instrumentsRename": "Rename instrument",
-    "@instrumentsRename": {
-        "description": "The rename button's accessible name."
     },
     "instrumentsRenameTitle": "Name instrument",
     "@instrumentsRenameTitle": {
@@ -10075,11 +10041,11 @@
             }
         }
     },
-    "instrumentsSustain": "Sustain",
+    "instrumentsSustain": "Sustain held",
     "@instrumentsSustain": {
         "description": "The activity line while sustain holds the instrument."
     },
-    "instrumentsActivityWithSustain": "{notes} · Sustain",
+    "instrumentsActivityWithSustain": "Playing {notes}, sustain held",
     "@instrumentsActivityWithSustain": {
         "description": "The activity line: notes sounding while sustain holds.",
         "placeholders": {
@@ -10180,17 +10146,9 @@
     "@instrumentsUseMidi": {
         "description": "The MIDI row's toggle, accessible name."
     },
-    "instrumentsUseComputerKeys": "Play from computer keys",
+    "instrumentsUseComputerKeys": "Play from the computer keys",
     "@instrumentsUseComputerKeys": {
         "description": "The computer keys row's toggle, accessible name."
-    },
-    "instrumentsPedals": "Pedals & controls",
-    "@instrumentsPedals": {
-        "description": "Opens the pedal assignments."
-    },
-    "instrumentsPedalsDetail": "Assign notes, sustain or sound controls",
-    "@instrumentsPedalsDetail": {
-        "description": "The pedals button's second line."
     },
     "instrumentsButtonNotes": "Notes played by buttons",
     "@instrumentsButtonNotes": {
@@ -10200,17 +10158,9 @@
     "@instrumentsNoAssignments": {
         "description": "The Pedals & controls list before any control names the instrument."
     },
-    "instrumentsPedalsHint": "Choose this instrument in the shared picker. Notes and sustain offer While held or Latch.",
-    "@instrumentsPedalsHint": {
-        "description": "How an instrument is assigned to a control."
-    },
     "instrumentsUseNotes": "Use notes",
     "@instrumentsUseNotes": {
         "description": "Saves the notes played by buttons."
-    },
-    "instrumentsBuiltInPedals": "Built-in pedals",
-    "@instrumentsBuiltInPedals": {
-        "description": "Opens the built-in footswitch setup from an instrument's Pedals & controls."
     },
     "instrumentsLiveSound": "Live sound",
     "@instrumentsLiveSound": {
@@ -10224,21 +10174,9 @@
     "@instrumentsLevel": {
         "description": "The live monitor's level."
     },
-    "instrumentsPan": "Pan",
-    "@instrumentsPan": {
-        "description": "The live monitor's balance."
-    },
-    "instrumentsOutputs": "Outputs",
-    "@instrumentsOutputs": {
-        "description": "Opens Output routing."
-    },
     "instrumentsEffects": "Effects",
     "@instrumentsEffects": {
         "description": "Opens the instrument's input effects."
-    },
-    "instrumentsRecordingInputs": "Recording inputs",
-    "@instrumentsRecordingInputs": {
-        "description": "Opens Recording inputs."
     },
     "instrumentsPlayKeyboard": "Play the keyboard",
     "@instrumentsPlayKeyboard": {
@@ -10473,7 +10411,7 @@
     "@instrumentsWaitingForMidi": {
         "description": "The Learn button while it waits for a MIDI note or controller."
     },
-    "instrumentsLearnControl": "Learn control",
+    "instrumentsLearnControl": "+ Learn a control",
     "@instrumentsLearnControl": {
         "description": "The Learn button before a control is learned."
     },
@@ -10558,19 +10496,6 @@
     "@instrumentsEditorClosed": {
         "description": "A controller editor closed as a Cancel because its instrument changed or was removed elsewhere, such as by a session load."
     },
-    "instrumentsAbletonFamily": "Ableton",
-    "@instrumentsAbletonFamily": {
-        "description": "The sound library's section of Live device presets, after the Segno families."
-    },
-    "instrumentsAbletonStatus": "Ableton presets · {status}",
-    "@instrumentsAbletonStatus": {
-        "description": "The sound dialog's status line in the Ableton section.",
-        "placeholders": {
-            "status": {
-                "type": "String"
-            }
-        }
-    },
     "instrumentsAbletonChooseDevice": "Choose a device",
     "@instrumentsAbletonChooseDevice": {
         "description": "Status in the Ableton section while the device list shows."
@@ -10578,26 +10503,6 @@
     "instrumentsAbletonChooseFolder": "Choose a folder",
     "@instrumentsAbletonChooseFolder": {
         "description": "Status in the Ableton section while a device's folders show."
-    },
-    "instrumentsAbletonChoosePreset": "Choose a preset",
-    "@instrumentsAbletonChoosePreset": {
-        "description": "Status in the Ableton section while a folder's presets show and none is picked."
-    },
-    "instrumentsAbletonPicked": "{name} · {detail}",
-    "@instrumentsAbletonPicked": {
-        "description": "Status for a picked preset: its name, then where it is or why it cannot play.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            },
-            "detail": {
-                "type": "String"
-            }
-        }
-    },
-    "instrumentsAbletonNoPresetsStatus": "No presets found",
-    "@instrumentsAbletonNoPresetsStatus": {
-        "description": "Status in the Ableton section when no preset was found anywhere."
     },
     "instrumentsAbletonScanning": "Looking for presets…",
     "@instrumentsAbletonScanning": {
@@ -10628,24 +10533,11 @@
     "@instrumentsAbletonPresetUnreadable": {
         "description": "Why a preset of a supported device cannot play: a value is missing or unreadable."
     },
-    "instrumentsAbletonPlaceInternal": "Internal",
-    "@instrumentsAbletonPlaceInternal": {
-        "description": "The chip of a preset found in Internal's presets folder."
-    },
-    "instrumentsAbletonPlaceUsb": "USB · {label}",
-    "@instrumentsAbletonPlaceUsb": {
-        "description": "The chip of a preset found on a USB drive; label is the drive's name.",
-        "placeholders": {
-            "label": {
-                "type": "String"
-            }
-        }
-    },
-    "instrumentsAbletonEmptyTitle": "No Ableton presets found",
+    "instrumentsAbletonEmptyTitle": "No imported presets found",
     "@instrumentsAbletonEmptyTitle": {
         "description": "Title of the Ableton section when no preset was found."
     },
-    "instrumentsAbletonEmptyWhere": "Put Live device presets (.adv files) in the presets folder on Internal, or on a USB drive and plug the drive in. Segno looks in every folder on the drive.",
+    "instrumentsAbletonEmptyWhere": "Put device presets (.adv files) in the presets folder on Internal, or on a USB drive and plug the drive in. Segno looks in every folder on the drive.",
     "@instrumentsAbletonEmptyWhere": {
         "description": "Where to put Live presets, in the empty Ableton section."
     },
@@ -10660,18 +10552,6 @@
     "instrumentsEditSound": "Edit sound",
     "@instrumentsEditSound": {
         "description": "The card row of an instrument playing a Live device preset; opens the device editor."
-    },
-    "instrumentsEditSoundDetail": "{device} · {groups}",
-    "@instrumentsEditSoundDetail": {
-        "description": "Under Edit sound: the device's name, then the editor's groups joined with commas.",
-        "placeholders": {
-            "device": {
-                "type": "String"
-            },
-            "groups": {
-                "type": "String"
-            }
-        }
     },
     "deviceEditorHarmonic": "Harmonic {number}",
   "@deviceEditorHarmonic": {
@@ -10908,5 +10788,269 @@
     "footSpeedBank": "Bank",
     "@footSpeedBank": {
         "description": "The Bank switch on the Speed face, inert there: Speed acts on the whole loop."
+    },
+    "instrumentsClose": "Close Instruments",
+    "@instrumentsClose": {
+        "description": "The Instruments page's close button, for a screen reader."
+    },
+    "instrumentsFromSegno": "{family} · Segno sounds",
+    "@instrumentsFromSegno": {
+        "description": "Over the instrument's name: the family of its Segno sound.",
+        "placeholders": {
+            "family": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsFromImported": "{device} · Imported",
+    "@instrumentsFromImported": {
+        "description": "Over the instrument's name: the device of its imported preset.",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsFromUnknown": "Sound not on this console",
+    "@instrumentsFromUnknown": {
+        "description": "Over the instrument's name when this build lacks its sound."
+    },
+    "instrumentsSoundBlock": "Sound",
+    "@instrumentsSoundBlock": {
+        "description": "The Instruments page's Sound block."
+    },
+    "instrumentsRenameShort": "Rename",
+    "@instrumentsRenameShort": {
+        "description": "The Sound block's Rename button."
+    },
+    "instrumentsActivityPlaying": "Playing {notes}",
+    "@instrumentsActivityPlaying": {
+        "description": "The activity line while notes sound.",
+        "placeholders": {
+            "notes": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsKeyboard": "Keyboard",
+    "@instrumentsKeyboard": {
+        "description": "The Instruments page's Keyboard block."
+    },
+    "instrumentsOctaveDown": "Octave down",
+    "@instrumentsOctaveDown": {
+        "description": "Shows the keyboard an octave lower."
+    },
+    "instrumentsOctaveUp": "Octave up",
+    "@instrumentsOctaveUp": {
+        "description": "Shows the keyboard an octave higher."
+    },
+    "instrumentsSourceOff": "Off",
+    "@instrumentsSourceOff": {
+        "description": "A Played by row whose source is switched off."
+    },
+    "instrumentsPedalsAndControls": "Pedals and controls",
+    "@instrumentsPedalsAndControls": {
+        "description": "The Played by row and block of the controls that play the instrument."
+    },
+    "instrumentsNoneSet": "None set",
+    "@instrumentsNoneSet": {
+        "description": "Pedals and controls with nothing assigned."
+    },
+    "instrumentsControlsSet": "{count} set",
+    "@instrumentsControlsSet": {
+        "description": "How many controls are assigned to the instrument.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "instrumentsRecordsInto": "Records into track",
+    "@instrumentsRecordsInto": {
+        "description": "The block of the tracks that record the instrument."
+    },
+    "instrumentsRecordsIntoNone": "Not recorded yet. Pick a track, then press its pedal to record.",
+    "@instrumentsRecordsIntoNone": {
+        "description": "Records into track with no track picked."
+    },
+    "instrumentsRecordsIntoSet": "Press the track's pedal to record.",
+    "@instrumentsRecordsIntoSet": {
+        "description": "Records into track with a track picked."
+    },
+    "instrumentsRecordsIntoTrack": "Track {number}",
+    "@instrumentsRecordsIntoTrack": {
+        "description": "A track chip, for a screen reader.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "instrumentsHearNever": "Never",
+    "@instrumentsHearNever": {
+        "description": "Hear live: never."
+    },
+    "instrumentsHearRecording": "Recording",
+    "@instrumentsHearRecording": {
+        "description": "Hear live: while a track records or is armed."
+    },
+    "instrumentsHearAlways": "Always",
+    "@instrumentsHearAlways": {
+        "description": "Hear live: always."
+    },
+    "instrumentsSendsTo": "Sends to",
+    "@instrumentsSendsTo": {
+        "description": "The Live sound row to the outputs the instrument reaches."
+    },
+    "instrumentsSendsNowhere": "Nowhere",
+    "@instrumentsSendsNowhere": {
+        "description": "Sends to with no output reached."
+    },
+    "instrumentsBack": "Back",
+    "@instrumentsBack": {
+        "description": "Back to the Instruments page, for a screen reader."
+    },
+    "instrumentsPlayedByTitle": "{name} · Played by",
+    "@instrumentsPlayedByTitle": {
+        "description": "The Played by page's title.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsMidiInputHelp": "{name} plays what this keyboard sends.",
+    "@instrumentsMidiInputHelp": {
+        "description": "Under the MIDI input block's title.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsNoDevice": "No keyboard chosen",
+    "@instrumentsNoDevice": {
+        "description": "The MIDI device row with no device."
+    },
+    "instrumentsChooseDevice": "Tap to choose one",
+    "@instrumentsChooseDevice": {
+        "description": "Under No keyboard chosen."
+    },
+    "instrumentsDeviceConnected": "Connected",
+    "@instrumentsDeviceConnected": {
+        "description": "The MIDI device is plugged in."
+    },
+    "instrumentsDeviceNotConnected": "Not connected",
+    "@instrumentsDeviceNotConnected": {
+        "description": "The MIDI device is unplugged."
+    },
+    "instrumentsNoteAndPadRemapping": "Note and pad remapping",
+    "@instrumentsNoteAndPadRemapping": {
+        "description": "The row to the MIDI note remaps."
+    },
+    "instrumentsRemapsNone": "None",
+    "@instrumentsRemapsNone": {
+        "description": "No note remaps."
+    },
+    "instrumentsPedalsAndControlsHelp": "Notes and sustain can work while held or latch.",
+    "@instrumentsPedalsAndControlsHelp": {
+        "description": "Under the Pedals and controls block's title."
+    },
+    "instrumentsSourceBuiltIn": "Built-in",
+    "@instrumentsSourceBuiltIn": {
+        "description": "Tag: a console pedal."
+    },
+    "instrumentsSourceExternal": "External",
+    "@instrumentsSourceExternal": {
+        "description": "Tag: a pedal on a CTRL jack."
+    },
+    "instrumentsSourceMidi": "MIDI",
+    "@instrumentsSourceMidi": {
+        "description": "Tag: a MIDI control."
+    },
+    "instrumentsChooseASound": "Choose a sound",
+    "@instrumentsChooseASound": {
+        "description": "Choose a sound's title."
+    },
+    "instrumentsForNewInstrument": "For a new instrument",
+    "@instrumentsForNewInstrument": {
+        "description": "Under Choose a sound when adding."
+    },
+    "instrumentsForInstrument": "For the {name} instrument",
+    "@instrumentsForInstrument": {
+        "description": "Under Choose a sound for an instrument.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsAddNamed": "Add {name}",
+    "@instrumentsAddNamed": {
+        "description": "Choose a sound's confirm when adding.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsUseNamed": "Use {name}",
+    "@instrumentsUseNamed": {
+        "description": "Choose a sound's confirm for an instrument.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsFamilyColumn": "Family",
+    "@instrumentsFamilyColumn": {
+        "description": "Choose a sound's first column."
+    },
+    "instrumentsImportedFamily": "Imported",
+    "@instrumentsImportedFamily": {
+        "description": "The family of the presets found on the console and its drives."
+    },
+    "instrumentsImported": "Imported",
+    "@instrumentsImported": {
+        "description": "Choose a sound's middle column over the imported devices."
+    },
+    "instrumentsImportedIn": "Imported › {device}",
+    "@instrumentsImportedIn": {
+        "description": "Choose a sound's middle column over a device's folders.",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            }
+        }
+    },
+    "instrumentsPresets": "Presets",
+    "@instrumentsPresets": {
+        "description": "Choose a sound's preset column."
+    },
+    "instrumentsAllDevices": "All devices",
+    "@instrumentsAllDevices": {
+        "description": "Back from a device's folders to every device."
+    },
+    "instrumentsSoundCount": "{count, plural, =1{1 sound} other{{count} sounds}}",
+    "@instrumentsSoundCount": {
+        "description": "How many sounds a family holds.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "instrumentsInUse": "In use",
+    "@instrumentsInUse": {
+        "description": "Tag on the instrument's own sound."
+    },
+    "instrumentsListening": "Listening",
+    "@instrumentsListening": {
+        "description": "On the picked sound while the keys play it."
+    },
+    "instrumentsPlayToHear": "Play the keys to hear it. Nothing changes until you use it.",
+    "@instrumentsPlayToHear": {
+        "description": "At the foot of the picked sound."
     }
 }

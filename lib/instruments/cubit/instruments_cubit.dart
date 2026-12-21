@@ -9,10 +9,6 @@ import 'package:segno/looper/model/owned_setting.dart';
 
 export 'package:segno/instruments/cubit/instruments_page_state.dart';
 
-/// The note Listen holds while auditioning a sound: C1 on a kit (the kick),
-/// else C3 (D11).
-int auditionNote(InstrumentSound? sound) => sound?.isDrums ?? false ? 36 : 60;
-
 /// The Instruments page (#1197 Part 7a): the strip, the selected
 /// instrument's sound card, the sound dialog with Listen and its Ableton
 /// section (SEG-109 P6), and the touch keyboard.
@@ -74,9 +70,6 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
 
   /// Touch notes sounding, by pointer: the note's token.
   final _tokens = <int, int>{};
-
-  /// The Listen note's token.
-  int? _auditionToken;
 
   /// The add or sound change Use sound started, while it runs: one at a
   /// time, and Listen and the dialog wait for it.
@@ -184,6 +177,7 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
         dialog: () => SoundDialog(family: keys.family, choice: keys.id),
       ),
     );
+    _listen();
   }
 
   /// Opens the sound dialog for the selected instrument, on its sound; an
@@ -215,6 +209,8 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
         ),
       ),
     );
+    // It opens on the instrument's own sound: the keys play the
+    // instrument as it is until another sound is picked.
   }
 
   /// Where the Ableton section opens for [sound]: the folder of the listed
@@ -274,6 +270,7 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
         ),
       ),
     );
+    _listen();
   }
 
   /// Shows the Ableton section's device list, with nothing picked; ignored
@@ -306,9 +303,9 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
     );
   }
 
-  /// Picks the preset at [path] in the open folder. A preset that cannot
-  /// play is picked too, so the status line says why, but Listen and the
-  /// confirm stay off.
+  /// Picks the preset at [path] in the open folder and listens to it. A
+  /// preset that cannot play is picked too, so its row says why, but it is
+  /// not heard and the confirm stays off.
   void pickPreset(String path) {
     final dialog = state.dialog;
     final at = dialog?.ableton;
@@ -324,6 +321,7 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
         ),
       ),
     );
+    _listen();
   }
 
   /// Reads Internal and every plugged-in drive for presets again (Look
@@ -332,7 +330,7 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
     if (_ableton case final library?) unawaited(library.rescan());
   }
 
-  /// Picks [soundId]. Picking only picks: Listen auditions it.
+  /// Picks [soundId] and listens to it.
   void pickSound(String soundId) {
     final dialog = state.dialog;
     if (dialog == null || dialog.choice == soundId) return;
@@ -342,31 +340,24 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
         dialog: () => state.dialog!.copyWith(choice: () => soundId),
       ),
     );
+    _listen();
   }
 
-  /// Starts or stops the audition of the picked sound, holding
-  /// [auditionNote] until stopped (C3 for a Live preset). Choosing a sound
-  /// plays it on the instrument; adding plays it as a new instrument that
-  /// is never saved ([InstrumentSettings.auditionNew]). Ignored while Use
-  /// sound runs, and with nothing playable picked; stopping always works.
-  void toggleListen() {
+  /// Listens to the picked sound (Choose a sound's `Listening`): the touch
+  /// keys play it ([press]) until another is picked or the page closes.
+  /// Choosing a sound plays it on the instrument; adding plays it as a new
+  /// instrument that is never saved ([InstrumentSettings.auditionNew]).
+  /// Nothing is heard while Use sound runs, or with nothing playable
+  /// picked.
+  void _listen() {
     final dialog = state.dialog;
-    if (dialog == null) return;
-    if (dialog.listening) {
-      _stopListening();
-      return;
-    }
+    if (dialog == null || dialog.listening) return;
     final sound = state.dialogSound;
     if (sound == null || _pending != null) return;
-    final note = switch (sound) {
-      PatchSound(:final id) => auditionNote(state.sound(id)),
-      AbletonSound() => auditionNote(null),
-    };
     if (dialog.targetId case final target?) {
       if (!_instruments.listen(target, sound).isOk) return;
-      _auditionToken = _instruments.notes.press(target, [note]);
     } else {
-      final refused = switch (_settings.auditionNew(sound, note: note)) {
+      final refused = switch (_settings.auditionNew(sound)) {
         NewAudition.playing => null,
         NewAudition.full => InstrumentsNotice.full,
         NewAudition.tombstoned => InstrumentsNotice.tombstoned,
@@ -412,9 +403,7 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
   /// Ends the audition, if any: the note stops, the instrument plays its
   /// saved sound again, and a new instrument's audition is discarded.
   void _stopListening() {
-    final token = _auditionToken;
-    if (token != null) _instruments.notes.release(token);
-    _auditionToken = null;
+    _releaseAll();
     final dialog = state.dialog;
     final target = dialog?.targetId;
     if (target != null && _instruments.state.auditions.containsKey(target)) {
@@ -598,12 +587,19 @@ class InstrumentsCubit extends Cubit<InstrumentsPageState> {
 
   // ---- the touch keyboard ----
 
-  /// Starts [note] on the selected instrument for [pointer].
+  /// Starts [note] for [pointer] on the selected instrument, or, on Choose
+  /// a sound, on the sound being listened to.
   void press(int pointer, int note) {
-    final instrument = state.selected;
-    if (instrument == null || state.dialog != null) return;
+    final dialog = state.dialog;
+    // On Choose a sound an instrument plays what is listened to, or its
+    // own sound before another is picked.
+    final id = dialog == null
+        ? state.selected?.id
+        : dialog.targetId ??
+              (dialog.listening ? InstrumentRepository.newAuditionId : null);
+    if (id == null) return;
     release(pointer);
-    final token = _instruments.notes.press(instrument.id, [note]);
+    final token = _instruments.notes.press(id, [note]);
     if (token == null) return;
     _tokens[pointer] = token;
     emit(state.copyWith(held: {...state.held, pointer: note}));
