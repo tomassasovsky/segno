@@ -7372,8 +7372,10 @@ static le_engine* snap_close(int32_t off, int32_t rec_off, int rec_dub,
   int handled = 0;
   for (int i = 0; i < 5000 && !handled; ++i) {
     le_engine_drain_events(e);
-    handled = e->snap_rec_seen ==
-              atomic_load_explicit(&e->a_snap_rec_seq, memory_order_acquire);
+    /* A close in the last block is published at the next block start. */
+    handled = !e->snap_rec_ready &&
+              e->snap_rec_seen == atomic_load_explicit(&e->a_snap_rec_seq,
+                                                       memory_order_acquire);
     if (!handled) {
       le_engine_process(e, out, zero, 64);
       ana_sleep_us(1000);
@@ -41408,8 +41410,10 @@ static le_engine* snap_heard_close(int on, int32_t at, int32_t extra) {
   int handled = 0;
   for (int i = 0; i < 5000 && !handled; ++i) {
     le_engine_drain_events(e);
-    handled = e->snap_rec_seen ==
-              atomic_load_explicit(&e->a_snap_rec_seq, memory_order_acquire);
+    /* A close in the last block is published at the next block start. */
+    handled = !e->snap_rec_ready &&
+              e->snap_rec_seen == atomic_load_explicit(&e->a_snap_rec_seq,
+                                                       memory_order_acquire);
     if (!handled) {
       le_engine_process(e, o, zero, 64);
       ana_sleep_us(1000);
