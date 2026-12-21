@@ -72,7 +72,8 @@ void main() {
       });
     });
 
-    test('a multi-target press says the action and a row per target, each with its track', () {
+    test('a multi-target press says the action and a row per target, each '
+        'with its track', () {
       run((clock, feedback, notices, _) {
         feedback.add(
           ExternalFeedback(
