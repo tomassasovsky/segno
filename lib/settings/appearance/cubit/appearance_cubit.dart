@@ -16,8 +16,13 @@ class AppearanceCubit({required final SettingsRepository _settings})
   /// [addError], leaves the choices as they are, and can be tried again.
   Future<void> load() => _loadFuture ??= _restore();
 
+  /// Counts resets, so a read that was out across one does not put back
+  /// what the reset cleared.
+  int _resets = 0;
+
   Future<void> _restore() async {
     final before = state;
+    final resets = _resets;
     final AppearanceSettings saved;
     try {
       saved = await _settings.loadAppearance();
@@ -27,6 +32,9 @@ class AppearanceCubit({required final SettingsRepository _settings})
       return;
     }
     if (isClosed) return;
+    // A reset while the read was out wrote every choice; what it read is
+    // older than that.
+    if (resets != _resets) return;
     // A choice made while the read was out wins over what was stored.
     emit(_keepChanges(saved, before: before, after: state));
   }
@@ -43,6 +51,7 @@ class AppearanceCubit({required final SettingsRepository _settings})
 
   /// Puts every choice back to the board's default and saves them all.
   Future<void> reset() async {
+    _resets++;
     emit(const AppearanceSettings());
     await _settings.saveAppearance(const AppearanceSettings());
   }
