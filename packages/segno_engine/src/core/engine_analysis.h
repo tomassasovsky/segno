@@ -41,6 +41,11 @@ void le_analysis_abort(le_analysis* a);
  * chosen bars in [*bars] (0: no clear choice); 0 while it is not. */
 int le_analysis_result(le_analysis* a, int32_t* bars);
 
+/* Audio thread: 1 with the beat of the take being recorded in [*period]
+ * (frames) once the worker has fitted a clear grid to its onsets (SEG-226);
+ * 0 with no take, no clear beat yet, or a grid of an earlier take. */
+int le_analysis_grid(le_analysis* a, float* period);
+
 /* Any thread: the live estimate of the take being recorded (#1936 part 5):
  * its tempo in BPM, 0 until the tracker has been confident and steady for
  * two seconds, and the tracker's confidence as it is; both 0 with no take
@@ -53,6 +58,18 @@ void le_analysis_estimate(le_analysis* a, float* bpm, float* confidence);
 int32_t le_analysis_choose_bars(const float* odf, int32_t n, int32_t hop,
                                 int32_t len, int32_t ts_num,
                                 int32_t sample_rate);
+
+/* The grid's parts, exposed for tests (SEG-226). The coarse beat of the
+ * onset strengths [odf] (n hops of [hop] frames) at [sample_rate]: the beat
+ * in frames between 60 and 200 BPM whose multiples the onsets repeat at, or
+ * 0 with none. */
+double le_analysis_coarse_beat(const float* odf, int32_t n, int32_t hop,
+                               int32_t sample_rate);
+/* The beat the onset times [onsets] (n, frames, ascending) keep, refined
+ * from [coarse] by least squares: 1 with it in [*period] when the onsets sit
+ * tightly on it and its first beat is at the take's start; 0 otherwise. */
+int le_analysis_fit_grid(const double* onsets, int32_t n, double coarse,
+                         double* period);
 
 #ifdef __cplusplus
 }

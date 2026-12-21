@@ -7047,6 +7047,82 @@ static void test_analysis_chooses_bars(void) {
   }
 }
 
+/* SEG-226: the grid a live analysis fits to the take [x] ([len] frames),
+ * pushed in blocks with pauses as the callback would; 0 with none. */
+static double ana_grid_of(const float* x, int len, int sr) {
+  le_analysis* a = le_analysis_create(sr, sr * 60);
+  CHECK(a != NULL);
+  if (a == NULL) return 0.0;
+  le_analysis_begin(a);
+  for (int f = 0; f < len; f += 512) {
+    le_analysis_push(a, x + f, len - f < 512 ? len - f : 512);
+    if ((f / 512) % 16 == 15) ana_sleep_us(3000);
+  }
+  float period = 0.0f;
+  for (int i = 0; i < 200; ++i) {
+    ana_sleep_us(5000);
+    if (le_analysis_grid(a, &period)) break;
+  }
+  le_analysis_destroy(a);
+  return period;
+}
+
+/* SEG-226: a clicked take's grid holds its beat to well under a millisecond
+ * over sixteen beats, at slow and fast tempos. */
+static void test_analysis_grid_clicks(void) {
+  printf("test_analysis_grid_clicks\n");
+  const int sr = 48000;
+  const double tempos[] = {70.0, 95.0, 120.0, 140.0, 180.0};
+  for (size_t c = 0; c < sizeof(tempos) / sizeof(tempos[0]); ++c) {
+    int len = 0;
+    float* x = ana_clicks(sr, tempos[c], 4, &len);
+    const double beat = 60.0 * sr / tempos[c];
+    const double period = ana_grid_of(x, len, sr);
+    printf("  %.0f BPM: beat %.2f, grid %.2f, 16 beats off by %.2f frames\n",
+           tempos[c], beat, period, 16.0 * (period - beat));
+    CHECK(fabs(16.0 * (period - beat)) < 48.0);
+    free(x);
+  }
+}
+
+/* SEG-226: silence and a held tone have no grid. */
+static void test_analysis_grid_no_beat(void) {
+  printf("test_analysis_grid_no_beat\n");
+  const int sr = 48000;
+  const int len = sr * 6;
+  float* x = (float*)calloc((size_t)len, sizeof(float));
+  CHECK(ana_grid_of(x, len, sr) == 0.0);
+  for (int i = 0; i < len; ++i) {
+    x[i] = 0.5f * (float)sin(2.0 * 3.14159265358979323846 * 220.0 * i / sr);
+  }
+  CHECK(ana_grid_of(x, len, sr) == 0.0);
+  free(x);
+}
+
+/* SEG-226: the fit keeps the beat through jitter, a missed beat and an
+ * off-beat onset, and refuses a take that does not start on its beat. */
+static void test_analysis_fit_grid(void) {
+  printf("test_analysis_fit_grid\n");
+  const double beat = 24000.0; /* 120 BPM at 48 kHz */
+  double on[24];
+  int n = 0;
+  for (int b = 0; b < 16; ++b) {
+    if (b == 5) continue; /* missed */
+    const double jitter = (b % 3 - 1) * 200.0; /* +-4 ms */
+    on[n++] = b * beat + jitter;
+    if (b == 9) on[n++] = b * beat + beat / 2.0; /* an off-beat */
+  }
+  double period = 0.0;
+  CHECK(le_analysis_fit_grid(on, n, beat * 1.04, &period) == 1);
+  CHECK(fabs(period - beat) < 30.0);
+  /* The same onsets a third of a beat late: not the take's grid. */
+  for (int i = 0; i < n; ++i) on[i] += beat / 3.0;
+  CHECK(le_analysis_fit_grid(on, n, beat, &period) == 0);
+  /* Too few beats. */
+  const double few[3] = {0.0, beat, 2.0 * beat};
+  CHECK(le_analysis_fit_grid(few, 3, beat, &period) == 0);
+}
+
 /* No beat, no choice: silence and a held tone answer 0. */
 static void test_analysis_no_beat(void) {
   printf("test_analysis_no_beat\n");
@@ -41564,6 +41640,9 @@ int main(void) {
   SHARD(test_capture_viz_settles_auto_multiple);
   SHARD(test_analysis_chooses_bars);
   SHARD(test_analysis_no_beat);
+  SHARD(test_analysis_grid_clicks);
+  SHARD(test_analysis_grid_no_beat);
+  SHARD(test_analysis_fit_grid);
   SHARD(test_analysis_first_take);
   SHARD(test_analysis_after_clear);
   SHARD(test_analysis_skips_set_tempo);

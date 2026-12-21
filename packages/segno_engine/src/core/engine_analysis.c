@@ -41,6 +41,24 @@ static const int32_t kBarCandidates[] = {1, 2, 4, 8, 16, 32, 64};
 #define LE_ANALYSIS_EST_DRIFT 0.03f
 #define LE_ANALYSIS_EST_HOLD_S 2
 
+/* The take's beat grid (SEG-226). The worker times each onset to a bin of
+ * LE_ANALYSIS_ENV_BIN samples of the take's energy, keeps the last
+ * LE_ANALYSIS_ENV_HOPS hops of those bins, and fits the grid again every
+ * LE_ANALYSIS_GRID_EVERY hops once the take holds LE_ANALYSIS_GRID_MIN_S. The
+ * coarse beat looks at no more than the last LE_ANALYSIS_GRID_SPAN hops and
+ * LE_ANALYSIS_GRID_K multiples of it. Two onsets closer than
+ * LE_ANALYSIS_ONSET_GAP_S are one. */
+#define LE_ANALYSIS_ENV_BIN 32
+#define LE_ANALYSIS_ENV_HOPS 4
+#define LE_ANALYSIS_GRID_EVERY 32
+#define LE_ANALYSIS_GRID_MIN_S 1
+#define LE_ANALYSIS_GRID_SPAN 1024
+#define LE_ANALYSIS_GRID_K 8
+#define LE_ANALYSIS_GRID_STEP 0.25
+#define LE_ANALYSIS_GRID_LAGS 512
+#define LE_ANALYSIS_GRID_NEAR 0.8
+#define LE_ANALYSIS_ONSET_GAP_S 0.05
+
 struct le_analysis {
   int32_t sample_rate;
   int32_t hop;
@@ -63,6 +81,10 @@ struct le_analysis {
   _Atomic int32_t a_result_bars;
   _Atomic uint32_t a_est_bpm_bits;
   _Atomic uint32_t a_est_conf_bits;
+  /* The take's grid: its beat in frames, for the take numbered a_grid_take
+   * (0: no grid). The period is stored first, the take released after. */
+  _Atomic uint32_t a_grid_period_bits;
+  _Atomic uint32_t a_grid_take;
 
   /* Worker state. */
   pthread_t thread;
@@ -81,6 +103,15 @@ struct le_analysis {
   /* The estimate's run: the tempo it holds near, and for how many hops. */
   float est_ref;
   int32_t est_run;
+  /* The grid (SEG-226): the energy bins of the last hops, the take's onset
+   * times in frames, the hops seen, and the sum of the onset strengths. */
+  float* env;
+  int32_t env_per_hop;
+  double* onsets;
+  int32_t onset_len;
+  int32_t onset_cap;
+  int64_t hops;
+  double odf_sum;
 };
 
 static uint32_t le_bits(float v) {
@@ -166,6 +197,170 @@ int32_t le_analysis_choose_bars(const float* odf, int32_t n, int32_t hop,
   return best_bars;
 }
 
+/* ---- the beat grid (SEG-226) ---- */
+
+/* Linear autocorrelation of [x] (n values, mean removed, energy [e0]) at a
+ * fractional [lag], linearly interpolated and scaled for the pairs a take
+ * still being recorded has: unlike le_acf, the take does not wrap. */
+static double le_acf_lin(const float* x, int32_t n, double e0, double lag) {
+  const int32_t l0 = (int32_t)lag;
+  const double frac = lag - l0;
+  const int32_t m = n - l0 - 1;
+  if (m <= 0 || !(e0 > 0.0)) return 0.0;
+  double a = 0.0, b = 0.0;
+  for (int32_t i = 0; i < m; ++i) {
+    a += (double)x[i] * x[i + l0];
+    b += (double)x[i] * x[i + l0 + 1];
+  }
+  return ((1.0 - frac) * a + frac * b) / e0 * ((double)n / m);
+}
+
+double le_analysis_coarse_beat(const float* odf, int32_t n, int32_t hop,
+                               int32_t sample_rate) {
+  if (odf == NULL || n < 16 || hop <= 0 || sample_rate <= 0) return 0.0;
+  if (n > LE_ANALYSIS_GRID_SPAN) {
+    odf += n - LE_ANALYSIS_GRID_SPAN;
+    n = LE_ANALYSIS_GRID_SPAN;
+  }
+  float* x = (float*)malloc((size_t)n * sizeof(float));
+  if (x == NULL) return 0.0;
+  double mean = 0.0;
+  for (int32_t i = 0; i < n; ++i) mean += odf[i];
+  mean /= n;
+  /* Smoothed over three hops: an onset's strength falls in one hop or the
+   * next, so a beat that is not a whole number of hops still lines up. */
+  double e0 = 0.0;
+  for (int32_t i = 0; i < n; ++i) {
+    const float l = odf[i > 0 ? i - 1 : 0], r = odf[i + 1 < n ? i + 1 : i];
+    x[i] = (float)(0.25 * l + 0.5 * odf[i] + 0.25 * r - mean);
+    e0 += (double)x[i] * x[i];
+  }
+  /* The beat over the tempo window in steps of LE_ANALYSIS_GRID_STEP hops,
+   * scored as the bar choice scores a beat: high on its multiples, low
+   * half-way between them. */
+  const double per_min = 60.0 * sample_rate / hop;
+  const double lo = per_min / LE_ANALYSIS_BPM_MAX;
+  const double hi = per_min / LE_ANALYSIS_BPM_MIN;
+  double scores[LE_ANALYSIS_GRID_LAGS];
+  int32_t count = 0;
+  double best = -1e9;
+  for (; count < LE_ANALYSIS_GRID_LAGS; ++count) {
+    const double lag = lo + count * LE_ANALYSIS_GRID_STEP;
+    if (lag > hi) break;
+    int32_t k_max = (int32_t)((n - 1) / lag) - 1;
+    if (k_max > LE_ANALYSIS_GRID_K) k_max = LE_ANALYSIS_GRID_K;
+    double score = -1e9;
+    if (k_max >= 2) {
+      double on = 0.0, off = 0.0;
+      for (int32_t k = 1; k <= k_max; ++k) {
+        on += le_acf_lin(x, n, e0, k * lag);
+        off += le_acf_lin(x, n, e0, (k - 0.5) * lag);
+      }
+      score = (on - off) / k_max;
+    }
+    scores[count] = score;
+    if (score > best) best = score;
+  }
+  free(x);
+  if (best < LE_ANALYSIS_MIN_SCORE) return 0.0;
+  /* A beat's odd multiples score as well as the beat itself (their
+   * half-way points are beats' half-way points too): the beat is the
+   * shortest peak that scores nearly as well as the best. */
+  for (int32_t i = 0; i < count; ++i) {
+    const double l = i > 0 ? scores[i - 1] : -1e9;
+    const double r = i + 1 < count ? scores[i + 1] : -1e9;
+    if (scores[i] >= LE_ANALYSIS_GRID_NEAR * best && scores[i] >= l &&
+        scores[i] >= r) {
+      return (lo + i * LE_ANALYSIS_GRID_STEP) * hop;
+    }
+  }
+  return 0.0;
+}
+
+/* One least-squares pass: the onsets within a sixth of a beat of the line
+ * [phase] + n [period] up to beat [horizon], one per beat, refit. Returns
+ * the beats used. */
+static int32_t le_grid_pass(const double* onsets, int32_t n, int64_t horizon,
+                            double* period, double* phase, double* rms) {
+  const double t = *period, p = *phase;
+  double sn = 0.0, st = 0.0, snn = 0.0, snt = 0.0;
+  int32_t used = 0;
+  int64_t last_beat = INT64_MIN, n_lo = INT64_MAX, n_hi = INT64_MIN;
+  double last_err = 0.0;
+  double xs[2] = {0.0, 0.0}; /* the last beat taken: its n and time */
+  for (int32_t i = 0; i < n; ++i) {
+    const int64_t beat = llround((onsets[i] - p) / t);
+    const double err = onsets[i] - p - (double)beat * t;
+    if (fabs(err) >= t / 6.0 || beat > horizon) continue;
+    if (beat == last_beat) {
+      /* Two onsets on one beat: keep the nearer. */
+      if (fabs(err) >= fabs(last_err)) continue;
+      sn -= xs[0];
+      st -= xs[1];
+      snn -= xs[0] * xs[0];
+      snt -= xs[0] * xs[1];
+      --used;
+    }
+    const double bn = (double)beat;
+    sn += bn;
+    st += onsets[i];
+    snn += bn * bn;
+    snt += bn * onsets[i];
+    xs[0] = bn;
+    xs[1] = onsets[i];
+    ++used;
+    last_beat = beat;
+    last_err = err;
+    if (beat < n_lo) n_lo = beat;
+    if (beat > n_hi) n_hi = beat;
+  }
+  if (used < 4 || n_hi - n_lo < 3) return 0;
+  const double d = used * snn - sn * sn;
+  if (!(d > 0.0)) return 0;
+  const double slope = (used * snt - sn * st) / d;
+  const double icpt = (st - slope * sn) / used;
+  if (!(slope > 0.0)) return 0;
+  /* The residual of the onsets used, against the new line. */
+  double ss = 0.0;
+  int32_t m = 0;
+  last_beat = INT64_MIN;
+  for (int32_t i = 0; i < n; ++i) {
+    const int64_t beat = llround((onsets[i] - p) / t);
+    const double err = onsets[i] - p - (double)beat * t;
+    if (fabs(err) >= t / 6.0 || beat > horizon || beat == last_beat) {
+      continue;
+    }
+    last_beat = beat;
+    const double r = onsets[i] - icpt - (double)beat * slope;
+    ss += r * r;
+    ++m;
+  }
+  *period = slope;
+  *phase = icpt;
+  *rms = m > 0 ? sqrt(ss / m) : 0.0;
+  return used;
+}
+
+int le_analysis_fit_grid(const double* onsets, int32_t n, double coarse,
+                         double* period) {
+  *period = 0.0;
+  if (onsets == NULL || n < 4 || !(coarse > 0.0)) return 0;
+  /* The line is fitted to the first beats, then carried further each pass,
+   * so a coarse beat a few percent off cannot claim an off-beat far out. */
+  double t = coarse, p = 0.0, rms = 0.0;
+  static const int64_t horizons[] = {4, 8, 16, 32, INT64_MAX};
+  for (int pass = 0; pass < 5; ++pass) {
+    if (le_grid_pass(onsets, n, horizons[pass], &t, &p, &rms) == 0) return 0;
+  }
+  /* A clear grid: close to the coarse beat, tight, and starting with the
+   * take (its first beat is the take's first frame, give or take). */
+  if (fabs(t - coarse) > 0.1 * coarse) return 0;
+  if (rms >= t / 10.0) return 0;
+  if (fabs(p) >= t / 4.0) return 0;
+  *period = t;
+  return 1;
+}
+
 /* ---- the worker ---- */
 
 static void le_analysis_clear_estimate(le_analysis* a) {
@@ -200,10 +395,83 @@ static void le_analysis_estimate_hop(le_analysis* a) {
                         memory_order_relaxed);
 }
 
+static void le_analysis_clear_grid(le_analysis* a) {
+  atomic_store_explicit(&a->a_grid_take, 0u, memory_order_relaxed);
+}
+
+/* Fits the take's grid again and publishes it, or withdraws it. */
+static void le_analysis_grid_update(le_analysis* a) {
+  const double coarse = le_analysis_coarse_beat(a->odf, a->odf_len, a->hop,
+                                                a->sample_rate);
+  double period = 0.0;
+  if (coarse > 0.0 &&
+      le_analysis_fit_grid(a->onsets, a->onset_len, coarse, &period)) {
+    atomic_store_explicit(&a->a_grid_period_bits, le_bits((float)period),
+                          memory_order_relaxed);
+    atomic_store_explicit(&a->a_grid_take, a->take_seen,
+                          memory_order_release);
+  } else {
+    le_analysis_clear_grid(a);
+  }
+}
+
+/* The hop just stepped: its energy bins, and an onset at the hop before it
+ * when that hop's strength peaks, timed to the bin where the energy rises
+ * most in the hops around it. */
+static void le_analysis_grid_hop(le_analysis* a, float strength) {
+  const int32_t bph = a->env_per_hop;
+  const int32_t ring = bph * LE_ANALYSIS_ENV_HOPS;
+  const int64_t c = a->hops; /* this hop */
+  for (int32_t b = 0; b < bph; ++b) {
+    double e = 0.0;
+    const float* s = a->hop_buf + b * LE_ANALYSIS_ENV_BIN;
+    for (int32_t i = 0; i < LE_ANALYSIS_ENV_BIN; ++i) e += (double)s[i] * s[i];
+    a->env[(c * bph + b) % ring] = (float)e;
+  }
+  a->hops++;
+  a->odf_sum += strength;
+  const int32_t n = a->odf_len;
+  if (n >= 3 && a->onset_len < a->onset_cap) {
+    const float prev = a->odf[n - 3], mid = a->odf[n - 2], now = a->odf[n - 1];
+    const double thr = 1.5 * a->odf_sum / (double)a->hops;
+    if (mid > prev && mid >= now && mid > thr && mid > 1e-6f) {
+      /* The bins of the hop before the peak, the peak's and this one. */
+      const int64_t first = (c - 2) * bph, last = (c + 1) * bph;
+      int64_t at = -1;
+      float rise = 0.0f;
+      for (int64_t b = first < 0 ? 0 : first; b < last; ++b) {
+        const float before = b == 0 ? 0.0f : a->env[(b - 1) % ring];
+        const float r = a->env[b % ring] - before;
+        if (r > rise) {
+          rise = r;
+          at = b;
+        }
+      }
+      if (at >= 0) {
+        const double t = (double)at * LE_ANALYSIS_ENV_BIN;
+        const double gap = LE_ANALYSIS_ONSET_GAP_S * a->sample_rate;
+        if (a->onset_len == 0 || t - a->onsets[a->onset_len - 1] >= gap) {
+          a->onsets[a->onset_len++] = t;
+        }
+      }
+    }
+  }
+  if (a->hops % LE_ANALYSIS_GRID_EVERY == 0 &&
+      a->hops * a->hop >= (int64_t)LE_ANALYSIS_GRID_MIN_S * a->sample_rate) {
+    le_analysis_grid_update(a);
+  }
+}
+
 static void le_analysis_new_take(le_analysis* a) {
   a->take_seen++;
   a->hop_fill = 0;
   a->odf_len = 0;
+  a->onset_len = 0;
+  a->hops = 0;
+  a->odf_sum = 0.0;
+  memset(a->env, 0,
+         (size_t)a->env_per_hop * LE_ANALYSIS_ENV_HOPS * sizeof(float));
+  le_analysis_clear_grid(a);
   le_onset_odf_free(a->odf_maker);
   a->odf_maker = le_onset_odf_new(a->win, a->hop);
   le_beat_tracker_free(a->tracker);
@@ -213,7 +481,9 @@ static void le_analysis_new_take(le_analysis* a) {
 
 static void le_analysis_hop(le_analysis* a) {
   if (a->odf_maker != NULL && a->odf_len < a->odf_cap) {
-    a->odf[a->odf_len++] = le_onset_odf_step(a->odf_maker, a->hop_buf);
+    const float strength = le_onset_odf_step(a->odf_maker, a->hop_buf);
+    a->odf[a->odf_len++] = strength;
+    le_analysis_grid_hop(a, strength);
   }
   if (a->tracker != NULL) {
     le_beat_tracker_step(a->tracker, a->hop_buf);
@@ -265,6 +535,7 @@ static void le_analysis_answer(le_analysis* a) {
   }
   a->handled_end = seq;
   le_analysis_clear_estimate(a); /* the take is over: no estimate is live */
+  le_analysis_clear_grid(a);
   atomic_store_explicit(&a->a_result_bars, bars, memory_order_relaxed);
   atomic_store_explicit(&a->a_result_seq, seq, memory_order_release);
 }
@@ -305,7 +576,14 @@ le_analysis* le_analysis_create(int32_t sample_rate, int32_t max_loop_frames) {
   a->odf = (float*)calloc((size_t)a->odf_cap, sizeof(float));
   a->hop_buf = (float*)calloc((size_t)a->hop, sizeof(float));
   a->chunk = (float*)calloc(LE_ANALYSIS_CHUNK, sizeof(float));
+  a->env_per_hop = a->hop / LE_ANALYSIS_ENV_BIN;
+  a->env = (float*)calloc((size_t)a->env_per_hop * LE_ANALYSIS_ENV_HOPS,
+                          sizeof(float));
+  /* At most one onset per LE_ANALYSIS_ONSET_GAP_S, so per hop. */
+  a->onset_cap = a->odf_cap;
+  a->onsets = (double*)calloc((size_t)a->onset_cap, sizeof(double));
   if (a->odf == NULL || a->hop_buf == NULL || a->chunk == NULL ||
+      a->env == NULL || a->onsets == NULL ||
       !le_audio_ring_alloc(&a->ring, LE_ANALYSIS_RING)) {
     le_analysis_destroy(a);
     return NULL;
@@ -330,6 +608,8 @@ void le_analysis_destroy(le_analysis* a) {
   free(a->odf);
   free(a->hop_buf);
   free(a->chunk);
+  free(a->env);
+  free(a->onsets);
   le_rt_free(a);
 }
 
@@ -376,6 +656,19 @@ int le_analysis_result(le_analysis* a, int32_t* bars) {
   }
   *bars = atomic_load_explicit(&a->a_result_bars, memory_order_relaxed);
   return 1;
+}
+
+int le_analysis_grid(le_analysis* a, float* period) {
+  *period = 0.0f;
+  if (a == NULL) return 0;
+  const uint32_t take = atomic_load_explicit(&a->a_take, memory_order_relaxed);
+  if (take == 0 ||
+      atomic_load_explicit(&a->a_grid_take, memory_order_acquire) != take) {
+    return 0;
+  }
+  *period = le_float(atomic_load_explicit(&a->a_grid_period_bits,
+                                          memory_order_relaxed));
+  return *period > 0.0f;
 }
 
 void le_analysis_estimate(le_analysis* a, float* bpm, float* confidence) {
