@@ -43,6 +43,65 @@ void main() {
       ),
     );
 
+    test('a choice made after the stored ones failed to load saves only '
+        'itself', () async {
+      final store = FakeKeyValueStore();
+      final stored = SettingsRepository(store: store);
+      await stored.saveAppearance(
+        const AppearanceSettings(
+          trackView: TrackView.rings,
+          motion: StageMotion.reduced,
+        ),
+      );
+      final failing = _FailingLoad(store: store);
+      final cubit = AppearanceCubit(settings: failing);
+      addTearDown(cubit.close);
+      await cubit.load();
+      expect(cubit.state, const AppearanceSettings());
+
+      await cubit.choose(
+        cubit.state.copyWith(overdubColour: OverdubColour.red),
+      );
+      expect(
+        await stored.loadAppearance(),
+        const AppearanceSettings(
+          trackView: TrackView.rings,
+          motion: StageMotion.reduced,
+          overdubColour: OverdubColour.red,
+        ),
+      );
+
+      // A later read that works shows the stored choices with the new one.
+      failing.fails = false;
+      await cubit.load();
+      expect(
+        cubit.state,
+        const AppearanceSettings(
+          trackView: TrackView.rings,
+          motion: StageMotion.reduced,
+          overdubColour: OverdubColour.red,
+        ),
+      );
+    });
+
+    test('a choice made while the read is out survives it', () async {
+      await settings.saveAppearance(
+        const AppearanceSettings(trackView: TrackView.waves),
+      );
+      final cubit = AppearanceCubit(settings: settings);
+      addTearDown(cubit.close);
+      final loading = cubit.load();
+      await cubit.choose(cubit.state.copyWith(motion: StageMotion.reduced));
+      await loading;
+      expect(
+        cubit.state,
+        const AppearanceSettings(
+          trackView: TrackView.waves,
+          motion: StageMotion.reduced,
+        ),
+      );
+    });
+
     blocTest<AppearanceCubit, AppearanceSettings>(
       'choosing the current choices emits nothing',
       build: () => AppearanceCubit(settings: settings),
@@ -63,4 +122,17 @@ void main() {
           expect(await settings.loadAppearance(), const AppearanceSettings()),
     );
   });
+}
+
+/// A settings repository whose Appearance read fails while [fails] is set.
+class _FailingLoad extends SettingsRepository {
+  new({required super.store});
+
+  bool fails = true;
+
+  @override
+  Future<AppearanceSettings> loadAppearance() async {
+    if (fails) throw StateError('store unreadable');
+    return await super.loadAppearance();
+  }
 }
