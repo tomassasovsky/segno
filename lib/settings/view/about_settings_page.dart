@@ -85,7 +85,11 @@ class _AboutSettingsPageState extends State<AboutSettingsPage> {
       lastFlashed: facts.facts.lastFlashed,
     );
     final packages = _packages;
-    final firmware = controller.firmware;
+    // Only the board's own HELLO: the flasher's record is what the console
+    // put there, not what the board says it runs.
+    final firmware = controller.source == ControllerFactsSource.reported
+        ? controller.firmware
+        : null;
     final panels = facts.facts.panels;
 
     final thisConsole = <_Fact>[

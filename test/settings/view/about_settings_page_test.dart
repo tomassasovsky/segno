@@ -13,6 +13,7 @@ import 'package:pedal_repository/testing.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/settings/settings.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
@@ -211,6 +212,29 @@ void main() {
       );
       // Let the hello watchdog lapse so no timer outlives the test.
       await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets("a talking board's firmware is never the flasher's record", (
+      tester,
+    ) async {
+      await openAbout(tester);
+      // A board heard from that named no firmware: ControllerFacts falls
+      // back to the flasher's 1.4, which is what the console put there, not
+      // what the board runs.
+      tester
+          .element(find.byType(AboutSettingsPage))
+          .read<PedalCubit>()
+          .emit(const PedalState(status: PedalLinkStatus.connected));
+      await tester.pumpAndSettle();
+      final strings = l10n(tester);
+      expect(
+        inRow('about_pedal_board', strings.aboutPedalFirmwareValue('1.4')),
+        findsNothing,
+      );
+      expect(
+        inRow('about_pedal_board', strings.aboutConnectionConnected),
+        findsOneWidget,
+      );
     });
 
     testWidgets('Open-source notices counts the registry and opens it', (
