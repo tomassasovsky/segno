@@ -4,16 +4,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/view/pedal_setup/external_pedal_art.dart';
-import 'package:segno/l10n/l10n.dart';
-import 'package:segno/theme/theme.dart';
 
 import '../helpers/helpers.dart';
 
 /// Where the switches and their indicators are is MEASURED, not drawn: the
 /// design study holds the centres in the source raster's own coordinates and
-/// the app places its hit targets from them. A hand copy is exactly the kind
-/// of thing that drifts, and a marker a few pixels out is a performer
-/// pointing at the wrong switch.
+/// the app keeps a copy of them beside the artwork. A hand copy is exactly the
+/// kind of thing that drifts, so these checks compare the two.
 ///
 /// The study lives in tomassasovsky/segno-design. These checks read it from
 /// the clone next to the main checkout ([segnoDesignDir]) and skip only when
@@ -85,88 +82,25 @@ void main() {
     }
   }, skip: studySkip);
 
-  testWidgets('a marker lands on its switch whatever size the art is drawn', (
-    tester,
-  ) async {
-    // The console's own size: the art's box is 722 tall, which the default
-    // 800 x 600 test surface would squeeze and move every marker with it.
-    tester.view
-      ..physicalSize = const Size(1920, 1080)
-      ..devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    // The two artworks have different aspects, so the placement has to work
-    // off the rect the picture LANDED in rather than off the box it was
-    // offered.
-    for (final type in [
-      ExternalJackType.singleSwitch,
-      ExternalJackType.dualSwitch,
-    ]) {
-      await tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: appLocalizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          theme: ThemeData(
-            extensions: const [
-              SurfaceTheme.dark,
-              SpacingTheme.standard,
-              NoticeTheme.standard,
-            ],
-          ),
-          home: Center(
-            child: ExternalPedalArt(
-              type: type,
-              selected: 0,
-              onSelect: (_) {},
-              contacts: const {},
-            ),
+  for (final type in ExternalJackType.values) {
+    testWidgets('${type.name} is drawn inside the space it is given', (
+      tester,
+    ) async {
+      await tester.pumpApp(
+        Center(
+          child: SizedBox(
+            width: 92,
+            height: 130,
+            child: ExternalPedalArt(type: type),
           ),
         ),
       );
-      final art = ExternalPedalArt.artwork[type]!;
-      final box = tester.getRect(find.byType(ExternalPedalArt));
-      final scale =
-          (ExternalPedalArt.penSize.width / art.size.width) <
-              (ExternalPedalArt.penSize.height / art.size.height)
-          ? ExternalPedalArt.penSize.width / art.size.width
-          : ExternalPedalArt.penSize.height / art.size.height;
-      for (final (index, centre) in art.switches.indexed) {
-        final target = tester.getRect(
-          find.byKey(Key('external_switch_$index')),
-        );
-        final want = Offset(
-          box.center.dx + (centre.dx - art.size.width / 2) * scale,
-          box.center.dy + (centre.dy - art.size.height / 2) * scale,
-        );
-        expect(
-          target.center.dx,
-          closeTo(want.dx, 0.01),
-          reason: '${type.name} switch $index x',
-        );
-        expect(
-          target.center.dy,
-          closeTo(want.dy, 0.01),
-          reason: '${type.name} switch $index y',
-        );
-        // The switch's name sits under its bezel, clear of it (#1590
-        // PED-2).
-        final caption = tester.getRect(
-          find.descendant(
-            of: find.byKey(Key('external_switch_$index')),
-            matching: find.text('Button ${index + 1}'),
-          ),
-        );
-        expect(
-          caption.top,
-          closeTo(
-            target.center.dy +
-                art.bezelRadius * scale +
-                SpacingTheme.standard.sm,
-            0.01,
-          ),
-          reason: '${type.name} switch $index caption',
-        );
-      }
-    }
-  });
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getSize(find.byType(ExternalPedalArt)),
+        const Size(92, 130),
+      );
+      expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.contain);
+    });
+  }
 }

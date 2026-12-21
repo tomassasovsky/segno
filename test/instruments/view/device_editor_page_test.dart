@@ -740,4 +740,34 @@ void main() {
       expect(control(meldAmount('random', 'pitch')), findsOneWidget);
     });
   });
+
+  group("Impulse's slots", () {
+    testPage('opens on the first slot; a slot button shows that slot, and '
+        'its settings edit that slot only', (tester) async {
+      await openDevice(tester, 'InstrumentImpulse');
+      expect(find.text('1 · C3'), findsOneWidget);
+      expect(find.text('8 · C4'), findsOneWidget);
+      expect(control('StartTune.0'), findsOneWidget);
+      expect(control('StartTune.3'), findsNothing);
+      await tapKey(tester, 'editor_slot_3');
+      expect(control('StartTune.3'), findsOneWidget);
+      expect(control('StartTune.0'), findsNothing);
+      final before = storedOrZero('StartTune.0');
+      final picked = storedOrZero('StartTune.3');
+      await act(
+        tester,
+        () => tester.drag(
+          find.descendant(
+            of: control('StartTune.3'),
+            matching: find.byType(LoopSlider),
+          ),
+          const Offset(60, 0),
+        ),
+      );
+      expect(storedOrZero('StartTune.3'), isNot(picked));
+      expect(storedOrZero('StartTune.0'), before);
+      await tapKey(tester, 'editor_tab_global');
+      expect(control('LinkVoices7and8'), findsOneWidget);
+    });
+  });
 }

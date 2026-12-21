@@ -80,7 +80,7 @@ class SessionSettingsCoordinator {
   /// need a sound; none without instruments.
   Future<List<String>> installInstruments(SessionInstruments instruments) =>
       _instruments?.installSession(instrumentsFromSession(instruments)) ??
-      Future.value(const []);
+      Future.syncValue(const []);
 
   /// Settles accepted edits and captures their Released values together.
   /// Called inside [runExclusive]; [stillOwned] fences the session lifetime.

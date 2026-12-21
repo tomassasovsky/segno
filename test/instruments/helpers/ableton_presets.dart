@@ -127,7 +127,14 @@ PresetScan fixtureScan(
   List<FixturePreset> presets, {
   Map<String, Completer<void>> held = const {},
 }) =>
-    (root, {required stopped, stopRequested, filesRead, wavetablesInto}) async {
+    (
+      root, {
+      required stopped,
+      stopRequested,
+      filesRead,
+      wavetablesInto,
+      samplesInto,
+    }) async {
       await held[root.path]?.future;
       filesRead?.call();
       return PresetLibrary([
@@ -204,13 +211,19 @@ List<FixturePreset> penLibrary({int morePlucks = 0}) => [
     'Operator',
     'StringStudio',
     'InstrumentVector',
-    'InstrumentImpulse',
   ])
     FixturePreset(
       '${abletonDeviceName(device)} One',
       device: device,
       folder: '',
     ),
+  // A rack, under a device this build does not play.
+  const FixturePreset(
+    'Kit One',
+    device: 'InstrumentGroupDevice',
+    folder: '',
+    rack: true,
+  ),
 ];
 
 /// A sound of [device] for its editor's screens: every switch on, every
@@ -251,6 +264,10 @@ AbletonSound editorSound(String device, List<AbletonParameter> parameters) {
     for (final name in values.keys)
       if (name.startsWith('ModulationConnections/')) name: 0,
   });
+  // A stored setting the editor does not show, at the value presets keep.
+  if (device == 'OriginalSimpler' || device == 'MultiSampler') {
+    values['Player/LoopModulators/IsModulated'] = 0;
+  }
   if (device == 'InstrumentMeld') {
     for (final (source, target, amount) in const [
       ('modEnvA', 'filterFrequency', 0.62),
@@ -278,6 +295,24 @@ AbletonSound editorSound(String device, List<AbletonParameter> parameters) {
       ('modWheel', 'osc2Position', 0.7),
     ]) {
       values[wavetableAmount(source, target)] = amount;
+    }
+  }
+  if (device == 'MultiSampler') {
+    values.addAll({
+      for (final name in values.keys)
+        if (name.contains('/ModConnections.')) name: 0,
+    });
+    // source, connection, target (its stored index), amount
+    for (final (source, i, target, amount) in const [
+      ('AuxLfos.0/Slot/Value/SimplerAuxLfo/ModDst', 0, 12, 40.0),
+      ('AuxLfos.0/Slot/Value/SimplerAuxLfo/ModDst', 1, 19, -25.0),
+      ('AuxEnv/Slot/Value/SimplerAuxEnvelope/ModDst', 0, 10, 65.0),
+      ('VelDst', 0, 18, 50.0),
+      ('KeyDst', 1, 19, -30.0),
+      ('MidiCtrl.2', 0, 27, 80.0),
+    ]) {
+      values['$source/ModConnections.$i/Connection'] = target.toDouble();
+      values['$source/ModConnections.$i/Amount'] = amount;
     }
   }
   return AbletonSound(

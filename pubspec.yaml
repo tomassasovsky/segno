@@ -11,7 +11,7 @@ environment:
 dependencies:
   backing_repository:
     path: packages/backing_repository
-  bloc: ^9.2.1
+  bloc: ^9.2.2
   brightness_repository:
     path: packages/brightness_repository
   # Already resolved (transitive); declared direct so the volume overlay's
@@ -30,7 +30,7 @@ dependencies:
   equatable: ^3.0.0
   flutter:
     sdk: flutter
-  flutter_bloc: ^9.1.1
+  flutter_bloc: ^9.1.2
   flutter_localizations:
     sdk: flutter
   fx_catalogue_repository:
@@ -43,7 +43,7 @@ dependencies:
   intl: ^0.20.2
   looper_repository:
     path: packages/looper_repository
-  lucide_icons_flutter: ^4.0.1
+  lucide_icons_flutter: ^4.0.5
   material_ui: ^1.11.1
   meta: ^1.16.0
   midi_device_repository:
@@ -82,7 +82,7 @@ dev_dependencies:
   # tool/check_no_widget_methods.dart resolves the app with it.
   analyzer: ^14.7.0
   bloc_lint: ^0.4.1
-  bloc_test: ^10.0.0
+  bloc_test: ^10.0.1
   bloc_tools: ^0.1.0-dev.26
   # The data clients below are test-only (fakes and integration tests import
   # them); production code reaches them through the repositories, and
@@ -124,7 +124,7 @@ dev_dependencies:
     path: packages/touch_calibration_client
   usb_storage_client:
     path: packages/usb_storage_client
-  very_good_analysis: ^11.0.0
+  very_good_analysis: ^11.1.0
   wifi_client:
     path: packages/wifi_client
 

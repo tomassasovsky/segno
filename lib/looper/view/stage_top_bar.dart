@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_speed.dart' show speedFactorLabel;
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/record_timing_cubit.dart';
@@ -93,6 +94,7 @@ class StageTopBar extends StatelessWidget {
                           // The session name at the edge, and a message
                           // centred on the band beside it (SEG-232).
                           Expanded(child: _BandLeading()),
+                          _LoopSpeed(),
                           SizedBox(width: _gap),
                           StageBandStatus(),
                           _TempoBlock(),
@@ -661,6 +663,73 @@ class _TempoBlockState extends State<_TempoBlock> {
   }
 }
 
+/// `2×` over `Loop speed` while the loop plays at another Speed (SEG-56),
+/// before the tempo; nothing at 1×. The boards draw no speed, so it takes the
+/// loop mode block's two lines (owner to review, redesign decisions note).
+/// Every factor takes the width of the widest, so a change of factor moves
+/// nothing, and the marker fades in and out over 160 ms.
+class _LoopSpeed extends StatelessWidget {
+  const new();
+
+  /// The widest factor, so every factor takes the same width.
+  static const String _widest = '8×';
+
+  static const TextStyle _figure = TextStyle(
+    color: StagePalette.ink,
+    fontSize: 30,
+    fontWeight: FontWeight.w800,
+    height: 1,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final speed = context.select<LooperBloc, SpeedFactor>(
+      (bloc) => bloc.state.speed,
+    );
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    return AnimatedSwitcher(
+      duration: reduce ? Duration.zero : const Duration(milliseconds: 160),
+      switchInCurve: Curves.easeOut,
+      switchOutCurve: Curves.easeOut,
+      child: speed == SpeedFactor.normal
+          ? const SizedBox.shrink(key: ValueKey(SpeedFactor.normal))
+          : Padding(
+              key: const Key('stage_band_speed'),
+              padding: const EdgeInsetsDirectional.only(start: 24),
+              child: Semantics(
+                label: '${l10n.stageLoopSpeed} ${speedFactorLabel(speed)}',
+                excludeSemantics: true,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 4,
+                  children: [
+                    Stack(
+                      children: [
+                        const Opacity(
+                          opacity: 0,
+                          child: AppText(_widest, style: _figure),
+                        ),
+                        AppText(speedFactorLabel(speed), style: _figure),
+                      ],
+                    ),
+                    AppText(
+                      l10n.stageLoopSpeed,
+                      maxLines: 1,
+                      style: const TextStyle(
+                        color: StagePalette.muted,
+                        fontSize: 20,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+    );
+  }
+}
+
 /// The loop mode in capitals, `MULTI`, with the rule a new take starts on
 /// under it, `Starts on the bar`. A tap opens Loop settings on its Loop mode
 /// tab (#1653, #1659).
@@ -739,9 +808,10 @@ class _LoopModeBlock extends StatelessWidget {
   }
 }
 
-/// A band readout as a button (#1653): one encoder stop with the console's
-/// pressed state, as tall as the band's buttons.
-class _BandReadout extends StatelessWidget {
+/// A band readout as a button (#1653): one encoder stop, as tall as the
+/// band's buttons. A press fills it with the band buttons' pressed colour at
+/// once and lets go in 160 ms, with no ink ripple.
+class _BandReadout extends StatefulWidget {
   const new({
     required this.semanticLabel,
     required this.onTap,
@@ -753,24 +823,38 @@ class _BandReadout extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => FocusableTapTarget(
-    semanticLabel: semanticLabel,
-    borderRadius: 8,
-    onTap: onTap,
-    child: Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        // The tap target is the one focus stop.
-        canRequestFocus: false,
-        borderRadius: BorderRadius.circular(8),
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: _BandButton.size),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Align(widthFactor: 1, child: child),
-          ),
+  State<_BandReadout> createState() => _BandReadoutState();
+}
+
+class _BandReadoutState extends State<_BandReadout> {
+  bool _pressed = false;
+
+  void _press(bool pressed) {
+    if (mounted && pressed != _pressed) setState(() => _pressed = pressed);
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: (_) => _press(true),
+    onPointerUp: (_) => _press(false),
+    onPointerCancel: (_) => _press(false),
+    child: FocusableTapTarget(
+      semanticLabel: widget.semanticLabel,
+      borderRadius: 8,
+      onTap: widget.onTap,
+      child: AnimatedContainer(
+        // A press shows at once; letting go eases.
+        duration: _pressed ? Duration.zero : _BandButton.morph,
+        curve: Curves.easeOut,
+        constraints: const BoxConstraints(minHeight: _BandButton.size),
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        decoration: BoxDecoration(
+          color: _pressed
+              ? StagePalette.buttonPressed
+              : StagePalette.buttonPressed.withValues(alpha: 0),
+          borderRadius: BorderRadius.circular(8),
         ),
+        child: Align(widthFactor: 1, child: widget.child),
       ),
     ),
   );
