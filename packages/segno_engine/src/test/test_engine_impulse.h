@@ -192,7 +192,7 @@ static void test_impulse_voices(void) {
   CHECK(le_impulse_add_sample(&g_imp, z7, NULL, g_imp_f, IMP_FRAMES, 1, IMP_SR, NULL, 0) == 0);
   CHECK(le_impulse_add_sample(&g_imp, z8, NULL, g_imp_f, IMP_FRAMES, 1, IMP_SR, NULL, 0) == 0);
   CHECK(le_impulse_commit_samples(&g_imp) == 0);
-  le_impulse_render(&g_imp, l, r, 960);
+  for (int32_t k = 0; k < 15; ++k) le_impulse_render(&g_imp, l, r, N);
   CHECK(le_impulse_note_on(&g_imp, 10, 71, 100, 1) == 0);
   CHECK(le_impulse_note_on(&g_imp, 11, 72, 100, 1) == 0);
   CHECK(le_impulse_active(&g_imp) == 2);
