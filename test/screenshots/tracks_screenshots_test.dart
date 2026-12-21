@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
@@ -51,7 +52,9 @@ import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/notice_copies.dart';
 import '../helpers/test_log.dart';
+import '../helpers/text_fit.dart' show loadBundledFonts;
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
@@ -2522,6 +2525,8 @@ void main() {
     Future<void> stage(
       WidgetTester tester, {
       TrackView view = TrackView.meters,
+      bool animations = false,
+      Locale? locale,
     }) async {
       const names = ['GUITAR', 'BOOM', 'RC-20', 'VOX'];
       for (var i = 0; i < names.length; i++) {
@@ -2555,13 +2560,15 @@ void main() {
           ],
         ),
       );
-      await pump(tester);
+      await pump(tester, animations: animations, locale: locale);
     }
 
     Future<void> shoot(WidgetTester tester, String name) async {
-      // One pump delivers the cubit's state, the next draws it.
+      // One pump delivers the cubit's state, the next draws it; reduced
+      // motion still fades a message in, over 160 ms (SEG-230).
       await tester.pump();
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
       expect(tester.takeException(), isNull);
       await expectLater(
         find.byType(TracksView),
@@ -2570,6 +2577,96 @@ void main() {
       // Let the message run out, so no timer outlives the scene.
       await tester.pump(const Duration(seconds: 10));
     }
+
+    // Titles still cut at 1920: none since the Lock button became an icon
+    // (SEG-230). One that is cut goes here and fails once it fits.
+    const stillCut = <String, Set<String>>{'en': {}, 'es': {}};
+
+    // Every message the band says, in each language, on the stage at
+    // 1920: centred on the band, on one line or two, it is never cut and
+    // its button shows (owner, SEG-230).
+    // Measured in the faces the app bundles whether or not the scenes
+    // render: the test font's wide squares would cut every message.
+    group('fit', () {
+      setUpAll(loadBundledFonts);
+
+      for (final locale in AppLocalizations.supportedLocales) {
+        testWidgets('every band message fits the band whole '
+            '(${locale.languageCode})', (tester) async {
+          await stage(tester, locale: locale);
+          final l10n = lookupAppLocalizations(locale);
+          final cut = <String>[];
+          for (final (index, copy) in noticeCopies.indexed) {
+            final notice = Notice(
+              id: 'copy_$index',
+              tone: copy.tone,
+              title: copy.title,
+              body: copy.body,
+              action: copy.action == null
+                  ? null
+                  : NoticeAction(label: copy.action!, onPressed: () {}),
+              secondary: copy.secondary == null
+                  ? null
+                  : NoticeAction(label: copy.secondary!, onPressed: () {}),
+            );
+            if (copy.tone == NoticeTone.critical) {
+              notices.raise(notice);
+            } else {
+              notices.show(notice);
+            }
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 200));
+            final row = find.byKey(Key('notice_bar_copy_$index'));
+            // One line, or two when one does not hold it: neither is cut.
+            final wrapped = find.descendant(
+              of: row,
+              matching: find.byKey(const Key('notice_sentence_wrapped')),
+            );
+            final title = tester.renderObject<RenderParagraph>(
+              find.descendant(
+                of: wrapped.evaluate().isNotEmpty
+                    ? wrapped
+                    : find.descendant(
+                        of: row,
+                        matching: find.byKey(
+                          const Key('notice_sentence_title'),
+                        ),
+                      ),
+                matching: find.byType(RichText),
+              ),
+            );
+            final problems = [
+              if (title.didExceedMaxLines) 'title cut',
+              if (copy.action != null &&
+                  find
+                      .descendant(
+                        of: row,
+                        matching: find.text(copy.action!(l10n)),
+                      )
+                      .evaluate()
+                      .isEmpty)
+                'button left out',
+            ];
+            final known = stillCut[locale.languageCode]!.any(
+              (entry) =>
+                  entry == copy.title(l10n) ||
+                  entry == '${copy.name}: ${copy.title(l10n)}',
+            );
+            if (problems.isNotEmpty && !known) {
+              cut.add(
+                '${copy.name}: "${copy.title(l10n)}" ${problems.join(', ')}',
+              );
+            } else if (problems.isEmpty && known) {
+              cut.add('${copy.name}: "${copy.title(l10n)}" fits now');
+            }
+            notices.clear(notice.id);
+            await tester.pump(const Duration(milliseconds: 200));
+          }
+          await tester.pump(const Duration(seconds: 10));
+          expect(cut, isEmpty, reason: cut.join('\n'));
+        });
+      }
+    });
 
     // The app's own words, as `StandingNotices` raises them.
     Notice lost() => Notice(
@@ -2785,6 +2882,150 @@ void main() {
         await shoot(tester, 'track_${view.name}');
       }, skip: !rendersScreenshots);
     }
+
+    // SEG-230: `System / Backing up`, the share copied as a growing line.
+    Notice backup(double progress) => Notice(
+      id: 'backup',
+      icon: NoticeIcon.usb,
+      title: (l10n) => l10n.backupBandTitle('Evening loop'),
+      body: (l10n) => l10n.backupBandShare((progress * 100).floor()),
+      progress: progress,
+    );
+
+    testWidgets('a backup to USB in the band', (tester) async {
+      await stage(tester);
+      notices.raise(backup(0.62));
+      await shoot(tester, 'backup');
+      notices.clear('backup');
+    }, skip: !rendersScreenshots);
+
+    // SEG-230: `Audio / another interface plugged in`.
+    Notice plugged() => Notice(
+      id: 'audioPlugged',
+      icon: NoticeIcon.plugZap,
+      title: (l10n) => l10n.audioPluggedTitle('Babyface Pro'),
+      action: NoticeAction(
+        id: 'audioPlugged_use',
+        label: (l10n) => l10n.audioPluggedUse,
+        onPressed: () {},
+      ),
+    );
+
+    testWidgets('another audio interface plugged in', (tester) async {
+      await stage(tester);
+      notices.show(plugged());
+      await shoot(tester, 'audio_plugged');
+    }, skip: !rendersScreenshots);
+
+    // SEG-230: the power-supply warning, its words and Not now only (the
+    // owner's power decision: the console's own button powers it off).
+    testWidgets('the power-supply warning in the band', (tester) async {
+      await stage(tester);
+      notices.raise(
+        Notice(
+          id: 'powerCycle',
+          tone: NoticeTone.warning,
+          icon: NoticeIcon.plugZap,
+          title: (l10n) => l10n.powerCycleBannerTitle,
+          action: NoticeAction(
+            id: 'powerCycle_dismiss',
+            label: (l10n) => l10n.powerCycleBannerDismiss,
+            onPressed: () {},
+          ),
+        ),
+      );
+      await shoot(tester, 'power_cycle');
+      notices.clear('powerCycle');
+    }, skip: !rendersScreenshots);
+
+    // SEG-230: the notices' motion at 60 frames a second, for the review
+    // video: a passing message coming and giving way to another (the old
+    // one fades out, then the new one fades in), a brief confirmation's
+    // values on the columns, a track's message and ring, the critical tint,
+    // and a backup's line growing.
+    testWidgets('the notices, frame by frame', (tester) async {
+      await stage(tester, animations: true);
+      var index = 0;
+      const tick = Duration(microseconds: 16667);
+      Future<void> run(int frames) async {
+        for (var i = 0; i < frames; i++) {
+          await tester.pump(tick);
+          await expectLater(
+            find.byType(MaterialApp),
+            matchesGoldenFile(
+              'goldens/anim_notices/'
+              'frame_${(index++).toString().padLeft(4, '0')}.png',
+            ),
+          );
+        }
+      }
+
+      await run(12);
+      notices.show(
+        Notice(
+          id: 'cleared',
+          tone: NoticeTone.success,
+          title: (l10n) => l10n.sessionSavedAs('Night set'),
+        ),
+      );
+      await run(45);
+      notices.show(plugged());
+      await run(70);
+      notices.clear('audioPlugged');
+      await run(30);
+      // A pedal press: each value on its own column.
+      notices.show(
+        Notice(
+          id: 'pedal',
+          tone: NoticeTone.success,
+          brief: true,
+          title: (_) => '2 targets changed',
+          detailRows: [
+            NoticeDetailRow(
+              label: (_) => 'GUITAR · Volume',
+              value: (_) => '−6.0 dB',
+              channel: 0,
+              short: (_) => 'Volume',
+            ),
+            NoticeDetailRow(
+              label: (_) => 'BOOM · Volume',
+              value: (_) => '−3.0 dB',
+              channel: 1,
+              short: (_) => 'Volume',
+            ),
+          ],
+        ),
+      );
+      await run(70);
+      notices.clear('pedal');
+      await run(30);
+      // A track's own message, ringed.
+      notices.showOnTrack(
+        1,
+        Notice(
+          id: 'rec',
+          tone: NoticeTone.warning,
+          overline: (l10n) => l10n.noticeRecRefused,
+          title: (l10n) => l10n.recordRefusedTitle,
+          body: (l10n) => l10n.recordRefusedBody,
+        ),
+      );
+      await run(70);
+      notices.clear('rec');
+      await run(30);
+      // The critical tint coming and going.
+      notices.raise(lost());
+      await run(60);
+      notices.clear('lost');
+      await run(30);
+      // A backup's line growing as it copies.
+      for (final share in const [0.1, 0.35, 0.6, 0.85, 1.0]) {
+        notices.raise(backup(share));
+        await run(14);
+      }
+      notices.clear('backup');
+      await run(30);
+    }, skip: !rendersScreenshots);
 
     testWidgets('must-act on a performance view (Mixer)', (tester) async {
       when(repository.allMonitors).thenReturn(const {});

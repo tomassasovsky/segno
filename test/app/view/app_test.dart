@@ -3858,11 +3858,7 @@ void main() {
       ) async {
         final (link, pedal) = await pumpWithPedal(tester);
         await report(tester, link, stale);
-        await pressNoticeAction(
-          tester,
-          AppNoticeId.powerCycle,
-          secondary: true,
-        );
+        await pressNoticeAction(tester, AppNoticeId.powerCycle);
         await tester.pumpAndSettle();
         expect(noticeUp(tester, AppNoticeId.powerCycle), isFalse);
         // A changed but still stale contract does not bring it back.
@@ -3881,17 +3877,15 @@ void main() {
         await tester.pump(pedal.helloTimeout);
       });
 
-      testWidgets('Power off… opens Power options', (tester) async {
-        // The power sheet is drawn for the console's 1920 x 1080.
-        _console(tester);
+      testWidgets('the banner has its words and Not now only: the console '
+          'powers off with its own button', (tester) async {
         final (link, pedal) = await pumpWithPedal(tester);
         await report(tester, link, stale);
-        await pressNoticeAction(tester, AppNoticeId.powerCycle);
-        await tester.pumpAndSettle();
-        expect(noticeUp(tester, AppNoticeId.powerCycle), isFalse);
-        expect(find.byKey(const Key('power_restart')), findsOneWidget);
-        await tester.tap(find.byKey(const Key('power_cancel')));
-        await tester.pumpAndSettle();
+        final notice = noticesOf(tester).state.banners
+            .firstWhere((shown) => shown.notice.id == AppNoticeId.powerCycle)
+            .notice;
+        expect(notice.action?.id, AppNoticeId.powerCycleDismiss);
+        expect(notice.secondary, isNull);
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(pedal.helloTimeout);
       });
@@ -4662,6 +4656,8 @@ void main() {
         ticker.add(null);
         await tester.pump();
         await tester.pump();
+        // The band's last message fades out before this one fades in.
+        await tester.pump(const Duration(milliseconds: 200));
         expect(find.byKey(deviceBanner), findsOneWidget);
         engine.nextSnapshot = snapshot(devicePresent: true);
         ticker.add(null);
@@ -5903,6 +5899,8 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 10));
         await tester.pump();
+        // The band's last message fades out before this one fades in.
+        await tester.pump(const Duration(milliseconds: 200));
 
         // One message for one cause: the must-act line, with no
         // engine-stopped message beside it.
