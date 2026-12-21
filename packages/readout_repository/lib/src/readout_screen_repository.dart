@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:readout_repository/src/models/performance_readout.dart';
-import 'package:readout_repository/src/models/readout_command.dart';
 import 'package:readout_repository/src/models/waveform_frame.dart';
 import 'package:screen_link_client/screen_link_client.dart'
     show ReadoutScreenLink;
@@ -11,11 +10,11 @@ import 'package:screen_link_client/screen_link_client.dart'
 ///
 /// It decodes what the [ReadoutScreenLink] the composition root builds
 /// receives: frames merge onto the one before (a frame without peaks keeps
-/// the shape on screen), readout maps become [PerformanceReadout]s, refusal
-/// names [ReadoutRefusal]s, and a hide drops what the readout held, so the
-/// next show starts blank and is re-seeded rather than flashing what the rig
-/// showed before it was hidden. Each stream delivers synchronously, while
-/// the link handles the message, and the repository keeps the latest of each
+/// the shape on screen), readout maps become [PerformanceReadout]s, and a
+/// hide drops what the readout held, so the next show starts blank and is
+/// re-seeded rather than flashing what the rig showed before it was hidden.
+/// Each stream delivers synchronously, while the link handles the message,
+/// and the repository keeps the latest of each
 /// ([visible], [frame], [readout], [calibration]), so a listener that comes
 /// later starts from what was last sent.
 class ReadoutScreenRepository {
@@ -39,10 +38,6 @@ class ReadoutScreenRepository {
       _link.readouts.listen((map) {
         _readout = PerformanceReadout.fromMap(map);
         _readouts.add(_readout);
-      }),
-      _link.refusals.listen((name) {
-        final refusal = ReadoutRefusal.fromName(name);
-        if (refusal != null) _refusals.add(refusal);
       }),
       _link.calibrations.listen((step) {
         _calibration = step;
@@ -74,7 +69,6 @@ class ReadoutScreenRepository {
   final _visibility = StreamController<bool>.broadcast(sync: true);
   final _frames = StreamController<WaveformFrame>.broadcast(sync: true);
   final _readouts = StreamController<PerformanceReadout>.broadcast(sync: true);
-  final _refusals = StreamController<ReadoutRefusal>.broadcast(sync: true);
   final _calibrations = StreamController<ReadoutCalibration?>.broadcast(
     sync: true,
   );
@@ -90,10 +84,6 @@ class ReadoutScreenRepository {
   /// Each performance readout.
   Stream<PerformanceReadout> get readouts => _readouts.stream;
 
-  /// Each command the main screen refused, and why (a Clear tempo the tempo
-  /// lock keeps).
-  Stream<ReadoutRefusal> get refusals => _refusals.stream;
-
   /// Each calibration step to show, or `null` when calibration ends and the
   /// readout goes back to what it was showing.
   Stream<ReadoutCalibration?> get calibrations => _calibrations.stream;
@@ -108,11 +98,6 @@ class ReadoutScreenRepository {
 
   /// Tells the main screen a player touched the readout.
   void sendActivity() => _link.sendActivity();
-
-  /// Sends [command] to the main screen, which applies it; the result comes
-  /// back in the next readout, and a refusal on [refusals].
-  void sendCommand(ReadoutCommand command) =>
-      _link.sendCommand(command.toMap());
 
   /// Tells the main screen where a calibration tap landed, in the readout's
   /// normalized coordinates.
@@ -131,7 +116,6 @@ class ReadoutScreenRepository {
       _visibility.close(),
       _frames.close(),
       _readouts.close(),
-      _refusals.close(),
       _calibrations.close(),
     ]);
   }
