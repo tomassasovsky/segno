@@ -8,5 +8,7 @@ export 'looper_screen_theme.dart';
 export 'looper_theme.dart';
 export 'notice_theme.dart';
 export 'spacing_theme.dart';
+export 'stage_palette.dart';
 export 'surface_theme.dart';
+export 'system_palette.dart';
 export 'text_metrics.dart';

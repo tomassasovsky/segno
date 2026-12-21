@@ -3245,6 +3245,14 @@
             }
         }
     },
+    "powerSavingThenOff": "Then it switches off.",
+    "@powerSavingThenOff": {
+        "description": "Under the save's steps before a shutdown."
+    },
+    "powerSavingThenRestart": "Then it restarts.",
+    "@powerSavingThenRestart": {
+        "description": "Under the save's steps before a restart."
+    },
     "powerStepStopPlayback": "Stopping playback",
     "@powerStepStopPlayback": {
         "description": "Saving step while it runs or is still ahead: the transport stops."
@@ -3281,9 +3289,13 @@
     "@powerSaveFailedTitle": {
         "description": "Title when the save before a restart or shutdown failed. The console does not halt."
     },
-    "powerSaveFailedBody": "Your session could not be saved, so nothing was switched off. Your loops are still here.",
+    "powerSaveFailedBody": "The session could not be saved, so nothing was switched off.",
     "@powerSaveFailedBody": {
         "description": "Body when the save before a restart or shutdown failed. Stay on and Retry are offered."
+    },
+    "powerSaveFailedNote": "Your loops are still here.",
+    "@powerSaveFailedNote": {
+        "description": "Second line of Segno is staying on, under the body."
     },
     "powerStayOn": "Stay on",
     "@powerStayOn": {

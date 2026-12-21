@@ -1,0 +1,294 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
+import 'package:segno/theme/theme.dart';
+
+/// How long a system sheet takes to open (SEG-236; the redesign's default
+/// for an overlay the boards give no timing for).
+const Duration kSystemSheetOpen = Duration(milliseconds: 160);
+
+/// How long a system sheet takes to close.
+const Duration kSystemSheetClose = Duration(milliseconds: 120);
+
+/// The band's height: a sheet dims what is under it from here down, so the
+/// band (or a Setup page's header) stays in view above it.
+const double kSystemSheetBand = 112;
+
+/// Opens [builder]'s sheet over the stage or the page, as the System and
+/// Audio interface boards draw it: the screen under the band dimmed, the
+/// sheet centred at 56% of the stage under the band ([overStage]) or of the
+/// whole Setup page. It opens in 160 ms and closes in
+/// 120 ms, ease-out, rising from 96%; with reduced motion it only fades.
+/// A tap outside the sheet pops it with null when [barrierDismissible].
+Future<T?> showSystemSheet<T>(
+  BuildContext context, {
+  required WidgetBuilder builder,
+  RouteSettings? routeSettings,
+  bool barrierDismissible = true,
+  bool useRootNavigator = true,
+  bool overStage = false,
+}) {
+  return Navigator.of(context, rootNavigator: useRootNavigator).push(
+    SystemSheetRoute<T>(
+      builder: builder,
+      dismissible: barrierDismissible,
+      label: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      overStage: overStage,
+      settings: routeSettings,
+    ),
+  );
+}
+
+/// The route [showSystemSheet] pushes.
+class SystemSheetRoute<T> extends PopupRoute<T> {
+  /// Creates a [SystemSheetRoute].
+  new({
+    required this.builder,
+    required this.dismissible,
+    required this.label,
+    this.overStage = false,
+    super.settings,
+  });
+
+  /// The sheet.
+  final WidgetBuilder builder;
+
+  /// A tap outside the sheet pops it.
+  final bool dismissible;
+
+  /// The barrier's announced label.
+  final String label;
+
+  /// Placed on the stage under the band rather than on a Setup page.
+  final bool overStage;
+
+  @override
+  Color? get barrierColor => null;
+
+  @override
+  bool get barrierDismissible => dismissible;
+
+  @override
+  String? get barrierLabel => label;
+
+  @override
+  Duration get transitionDuration => kSystemSheetOpen;
+
+  @override
+  Duration get reverseTransitionDuration => kSystemSheetClose;
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => builder(context);
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => SystemSheetLayer(
+    animation: animation,
+    overStage: overStage,
+    child: child,
+  );
+}
+
+/// The dimmed screen under the band and [child] centred at 56% of the
+/// height, both following [animation].
+class SystemSheetLayer extends StatelessWidget {
+  /// Creates a [SystemSheetLayer].
+  const new({
+    required this.animation,
+    required this.child,
+    this.overStage = false,
+    super.key,
+  });
+
+  /// Centred at 56% of the stage under the band (SysPower, SysSaveFailed);
+  /// otherwise at 56% of the whole page (AudioApply, AudioCable).
+  final bool overStage;
+
+  /// 0 closed, 1 open.
+  final Animation<double> animation;
+
+  /// The sheet.
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final eased = CurvedAnimation(
+      parent: animation,
+      curve: Curves.easeOut,
+      reverseCurve: Curves.easeOut.flipped,
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) => Stack(
+        children: [
+          Positioned.fill(
+            top: kSystemSheetBand,
+            child: FadeTransition(
+              opacity: eased,
+              child: const ColoredBox(color: SystemPalette.scrim),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            top: overStage
+                ? kSystemSheetBand +
+                      (constraints.maxHeight - kSystemSheetBand) * 0.56
+                : constraints.maxHeight * 0.56,
+            child: FractionalTranslation(
+              translation: const Offset(0, -0.5),
+              child: Center(
+                child: FadeTransition(
+                  opacity: eased,
+                  child: reduced
+                      ? child
+                      : ScaleTransition(
+                          scale: Tween<double>(
+                            begin: 0.96,
+                            end: 1,
+                          ).animate(eased),
+                          child: child,
+                        ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The sheet: a title, [child] and a row of [actions], on the sheet ground
+/// with its edge and shadow, [width] wide.
+class SystemSheet extends StatelessWidget {
+  /// Creates a [SystemSheet].
+  const new({
+    required this.title,
+    required this.child,
+    required this.actions,
+    this.width = 1080,
+    super.key,
+  });
+
+  /// The title, 44 px bold.
+  final String title;
+
+  /// What the sheet says or asks.
+  final Widget child;
+
+  /// The foot row, 14 px apart; a [Spacer] pushes the rest to the right.
+  final List<Widget> actions;
+
+  /// The sheet's width.
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      type: MaterialType.transparency,
+      child: Container(
+        width: width,
+        padding: const EdgeInsets.symmetric(horizontal: 52, vertical: 44),
+        decoration: BoxDecoration(
+          color: SystemPalette.sheet,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: SystemPalette.line, width: 2),
+          boxShadow: const [
+            BoxShadow(
+              color: SystemPalette.shadow,
+              offset: Offset(0, 30),
+              blurRadius: 80,
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppText(
+              title,
+              style: const TextStyle(
+                color: StagePalette.ink,
+                fontSize: 44,
+                height: 1.1,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 36),
+            child,
+            const SizedBox(height: 28),
+            Row(spacing: 14, children: actions),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A button on a sheet or a system screen: 64 px high (or [height]), the
+/// [primary] one filled in ink, the others outlined.
+class SystemButton extends StatelessWidget {
+  /// Creates a [SystemButton].
+  const new({
+    required this.label,
+    required this.onPressed,
+    this.primary = false,
+    this.height = 64,
+    super.key,
+  });
+
+  /// The caption, and the announced label.
+  final String label;
+
+  /// Tap action; null disables the button.
+  final VoidCallback? onPressed;
+
+  /// Filled in ink: the action the screen is for.
+  final bool primary;
+
+  /// The button's height.
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onPressed != null;
+    return FocusableTapTarget(
+      onTap: onPressed,
+      semanticLabel: label,
+      borderRadius: 14,
+      child: Opacity(
+        opacity: enabled ? 1 : 0.45,
+        child: Container(
+          height: height,
+          padding: const EdgeInsets.symmetric(horizontal: 28),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: primary ? StagePalette.ink : null,
+            borderRadius: BorderRadius.circular(14),
+            border: primary
+                ? null
+                : Border.all(color: SystemPalette.line, width: 2),
+          ),
+          child: AppText(
+            label,
+            maxLines: 1,
+            style: TextStyle(
+              color: primary ? SystemPalette.ground : SystemPalette.buttonInk,
+              fontSize: 24,
+              height: 1.2,
+              fontWeight: primary ? FontWeight.w800 : FontWeight.w700,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

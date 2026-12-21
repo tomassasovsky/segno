@@ -7,7 +7,7 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/power_dialog.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
-import 'package:segno/theme/theme.dart';
+import 'package:segno/common/system_sheet.dart';
 
 import '../../helpers/helpers.dart';
 import '../../helpers/test_log.dart';
@@ -35,6 +35,7 @@ Future<void> _pump(
   String? stagedUpdate,
 }) {
   cubit.press(snapshot);
+  _console(tester);
   return tester.pumpApp(
     BlocProvider.value(
       value: cubit,
@@ -49,11 +50,21 @@ Future<void> _pump(
   );
 }
 
+/// The sheet is drawn for the console's 1920 x 1080 screen.
+void _console(WidgetTester tester) {
+  tester.view
+    ..physicalSize = const Size(1920, 1080)
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
 void main() {
   group(PowerDialog, () {
     testWidgets('refuse has exactly one action (Keep playing)', (tester) async {
       final cubit = _cubit();
       addTearDown(cubit.close);
+      _console(tester);
       await _pump(
         tester,
         cubit,
@@ -66,11 +77,9 @@ void main() {
       expect(find.byKey(const Key('power_shut_down')), findsNothing);
       expect(
         tester
-            .widget<PowerPanelButton>(
-              find.byKey(const Key('power_keep_playing')),
-            )
-            .tone,
-        PowerPanelTone.warning,
+            .widget<SystemButton>(find.byKey(const Key('power_keep_playing')))
+            .primary,
+        isTrue,
       );
     });
 
@@ -78,6 +87,7 @@ void main() {
         'playing; a take wins when both are in flight', (tester) async {
       final cubit = _cubit();
       addTearDown(cubit.close);
+      _console(tester);
       await _pump(
         tester,
         cubit,
@@ -110,6 +120,7 @@ void main() {
     ) async {
       final cubit = _cubit();
       addTearDown(cubit.close);
+      _console(tester);
       await _pump(
         tester,
         cubit,
@@ -149,6 +160,7 @@ void main() {
         'is up', (tester) async {
       final cubit = _cubit();
       addTearDown(cubit.close);
+      _console(tester);
       final changes = StreamController<Object?>();
       addTearDown(changes.close);
       var snapshot = const PowerSnapshot(updateInFlight: true);
@@ -179,6 +191,7 @@ void main() {
         'Cancel / Restart / Shut down', (tester) async {
       final cubit = _cubit();
       addTearDown(cubit.close);
+      _console(tester);
       await _pump(tester, cubit);
 
       expect(find.text('Power'), findsOneWidget);
@@ -191,15 +204,16 @@ void main() {
       expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
       expect(find.textContaining('without saving'), findsNothing);
       expect(find.textContaining('installs during the restart'), findsNothing);
-      // The buttons sit a spacing token apart (#1590 DLG-3).
+      // Cancel on its own at the left; Restart and Shut down 14 apart at
+      // the right (SysPower).
       Rect rect(String key) => tester.getRect(find.byKey(Key(key)));
       expect(
         rect('power_restart').left - rect('power_cancel').right,
-        moreOrLessEquals(SpacingTheme.standard.lg),
+        greaterThan(14),
       );
       expect(
         rect('power_shut_down').left - rect('power_restart').right,
-        moreOrLessEquals(SpacingTheme.standard.lg),
+        moreOrLessEquals(14),
       );
     });
 
@@ -208,6 +222,7 @@ void main() {
     ) async {
       final cubit = _cubit();
       addTearDown(cubit.close);
+      _console(tester);
       await _pump(tester, cubit, snapshot: const PowerSnapshot());
       expect(
         find.text(
@@ -254,6 +269,7 @@ void main() {
     ) async {
       final cubit = _cubit();
       addTearDown(cubit.close);
+      _console(tester);
       final changes = StreamController<Object?>();
       addTearDown(changes.close);
       var reading = const PowerSnapshot(sessionHasContent: false);
@@ -294,6 +310,7 @@ void main() {
     ) async {
       final cubit = _cubit();
       addTearDown(cubit.close);
+      _console(tester);
       await _pump(
         tester,
         cubit,
@@ -311,6 +328,7 @@ void main() {
     testWidgets('a staged update adds the install line', (tester) async {
       final cubit = _cubit();
       addTearDown(cubit.close);
+      _console(tester);
       await _pump(tester, cubit, stagedUpdate: '1.1.0');
       expect(
         find.text('Segno 1.1.0 installs during the restart.'),
@@ -321,6 +339,7 @@ void main() {
     testWidgets('Cancel returns the cubit to idle', (tester) async {
       final cubit = _cubit();
       addTearDown(cubit.close);
+      _console(tester);
       await _pump(tester, cubit);
       await tester.tap(find.byKey(const Key('power_cancel')));
       await tester.pump();
@@ -378,19 +397,20 @@ void main() {
       expect(find.byKey(const Key('power_shut_down')), findsNothing);
       expect(find.textContaining('anyway'), findsNothing);
       expect(log, ['save']);
-      // The same panel, its title in the warning colour behind an alert.
+      // The same sheet; Stay on is the action it is for (SysSaveFailed).
       expect(find.byKey(const Key('power_dialog')), findsOneWidget);
-      expect(find.byIcon(Icons.error_outline), findsOneWidget);
-      final title = tester.widget<Text>(find.text('Segno is staying on'));
+      expect(find.text('Your loops are still here.'), findsOneWidget);
       expect(
-        title.style?.color,
-        tester.element(find.text('Segno is staying on')).surface.warning,
+        tester
+            .widget<SystemButton>(find.byKey(const Key('power_stay_on')))
+            .primary,
+        isTrue,
       );
       expect(
         tester
-            .widget<PowerPanelButton>(find.byKey(const Key('power_retry')))
-            .tone,
-        PowerPanelTone.accent,
+            .widget<SystemButton>(find.byKey(const Key('power_retry')))
+            .primary,
+        isFalse,
       );
 
       fail = false;
@@ -400,51 +420,59 @@ void main() {
       expect(log, ['save', 'save', 'powerOff']);
     });
 
-    testWidgets('the panel sits bottom-centre, 760 wide, 48 above the edge', (
-      tester,
-    ) async {
-      tester.view
-        ..physicalSize = const Size(1920, 1080)
-        ..devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final cubit = _cubit();
-      addTearDown(cubit.close);
-      await _pump(tester, cubit);
+    testWidgets(
+      'the sheet is 1080 wide, centred at 56% of the stage under the band, '
+      'with Cancel on the left and Shut down filled',
+      (tester) async {
+        final cubit = _cubit();
+        addTearDown(cubit.close);
+        _console(tester);
+        cubit.press(_named);
+        await tester.pumpApp(
+          BlocProvider.value(
+            value: cubit,
+            child: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => unawaited(
+                  showPowerDialog(
+                    context,
+                    snapshot: () => _named,
+                    save: () async {},
+                  ),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('open'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
 
-      final panel = tester.getRect(find.byKey(const Key('power_dialog')));
-      expect(panel.width, 760);
-      expect(panel.center.dx, 960);
-      expect(panel.bottom, 1080 - 48);
-      for (final key in ['power_cancel', 'power_restart', 'power_shut_down']) {
-        expect(tester.getSize(find.byKey(Key(key))).height, 84);
-      }
-      // Shut down is the widest; Restart and Shut down carry their icons.
-      expect(
-        tester.getSize(find.byKey(const Key('power_shut_down'))).width,
-        greaterThan(
-          tester.getSize(find.byKey(const Key('power_restart'))).width,
-        ),
-      );
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('power_restart')),
-          matching: find.byIcon(Icons.restart_alt),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('power_shut_down')),
-          matching: find.byIcon(Icons.power_settings_new),
-        ),
-        findsOneWidget,
-      );
-    });
+        final sheet = tester.getRect(find.byKey(const Key('power_dialog')));
+        expect(sheet.width, 1080);
+        expect(sheet.center.dx, 960);
+        expect(sheet.center.dy, closeTo(112 + (1080 - 112) * 0.56, 0.5));
+        for (final key in [
+          'power_cancel',
+          'power_restart',
+          'power_shut_down',
+        ]) {
+          expect(tester.getSize(find.byKey(Key(key))).height, 64);
+        }
+        expect(
+          tester
+              .widget<SystemButton>(find.byKey(const Key('power_shut_down')))
+              .primary,
+          isTrue,
+        );
+      },
+    );
 
     testWidgets('Stay on after a failed save returns to idle', (tester) async {
       final cubit = _cubit();
       addTearDown(cubit.close);
+      _console(tester);
       await _pump(
         tester,
         cubit,
@@ -464,6 +492,7 @@ void main() {
     ) async {
       final cubit = _cubit();
       addTearDown(cubit.close);
+      _console(tester);
       cubit.press(_named);
       await tester.pumpApp(
         BlocProvider.value(
