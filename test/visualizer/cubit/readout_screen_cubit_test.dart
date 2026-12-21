@@ -124,6 +124,7 @@ void main() {
       const views = ReadoutViews(
         shown: [ReadoutView.selectedTrack, ReadoutView.time, ReadoutView.song],
         startsOn: ReadoutView.time,
+        follow: true,
       );
       const plain = PerformanceReadout(views: views);
       const song = PerformanceReadout(views: views, song: true);

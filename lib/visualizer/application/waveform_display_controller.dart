@@ -312,9 +312,11 @@ class WaveformDisplayController {
     if (!_running || _closed) return;
     final state = _repository.lastState;
     final readout = _readoutOf(state, _captureCount(state));
-    // Built every tick and sent only when it changed: the positions it
-    // carries are rounded to what the readout draws, so a loop that plays
-    // sends a few a bar, not one a tick.
+    // Built every tick and sent only when it changed. With only Selected
+    // track on that is a few a bar. With Tracks, Time or Levels turned on in
+    // the setup, each track's progress (to the hundredth) and the meters
+    // change nearly every tick, so it is sent nearly every tick, whichever
+    // view the readout shows.
     if (readout == _lastReadout) return;
     final revision = ++_readoutRevision;
     _lastReadout = readout;

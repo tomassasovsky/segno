@@ -100,6 +100,8 @@ void main() {
     clippedAgo: 2,
   );
 
+  const following = ReadoutViews(follow: true);
+
   PerformanceReadout readout({
     ReadoutViews views = views,
     bool song = false,
@@ -205,6 +207,7 @@ void main() {
     'tuner': (
       readout(
         mode: 'tuner',
+        views: following,
         tuner: const ReadoutTuner(note: 'A', octave: 2, cents: -12),
       ),
       ReadoutView.selectedTrack,
@@ -212,11 +215,15 @@ void main() {
     'tuner_in_tune': (
       readout(
         mode: 'tuner',
+        views: following,
         tuner: const ReadoutTuner(note: 'E', octave: 2, cents: 1),
       ),
       ReadoutView.selectedTrack,
     ),
-    'tuner_silent': (readout(mode: 'tuner'), ReadoutView.selectedTrack),
+    'tuner_silent': (
+      readout(mode: 'tuner', views: following),
+      ReadoutView.selectedTrack,
+    ),
     'pedals_fade': (readout(views: all, mode: 'fade'), ReadoutView.pedals),
     'pedals_mixer': (readout(views: all, mode: 'mixer'), ReadoutView.pedals),
     'pedals_tracks': (readout(views: all), ReadoutView.pedals),

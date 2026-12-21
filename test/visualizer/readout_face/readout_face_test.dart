@@ -145,11 +145,28 @@ void main() {
       expect(find.text('3'), findsOneWidget);
     });
 
+    testWidgets('a section countdown names the switch of the queued channel, '
+        'in either bank', (tester) async {
+      await pump(
+        tester,
+        const PerformanceReadout(
+          views: _all,
+          song: true,
+          songNext: 4,
+          songBeatsLeft: 3,
+        ),
+        view: ReadoutView.song,
+      );
+      expect(find.byKey(const Key('readout_countdown')), findsOneWidget);
+      expect(find.textContaining('press Track 5 again'), findsOneWidget);
+    });
+
     testWidgets('Tuner mode shows the note it hears', (tester) async {
       await pump(
         tester,
         const PerformanceReadout(
           mode: 'tuner',
+          views: ReadoutViews(follow: true),
           tuner: ReadoutTuner(note: 'A', octave: 4, cents: 0),
         ),
       );

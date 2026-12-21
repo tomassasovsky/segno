@@ -5,9 +5,6 @@ import 'package:segno/theme/readout_palette.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/visualizer/readout_face/readout_face_parts.dart';
 
-/// How many tracks a pedal bank holds, which names the pedal of a section.
-const int _tracksPerBank = 4;
-
 /// The countdown that takes the readout over (SEG-237, `Readouts` B): the
 /// beats a count-in has left, or the beats until a waiting Song section
 /// starts, with the section that sounds and the one that waits over it and
@@ -77,9 +74,9 @@ class ReadoutCountdown extends StatelessWidget {
               ? l10n.readoutCountInBeats(beats)
               : l10n.readoutCountdownCancel(
                   beats,
-                  l10n.controlTrackSwitchName(
-                    readout.songNext % _tracksPerBank + 1,
-                  ),
+                  // Named by its channel, as the Pedals view and the pedal
+                  // map name a track switch.
+                  l10n.controlTrackSwitchName(readout.songNext + 1),
                 ),
           style: readoutText(32, color: StagePalette.muted),
         ),

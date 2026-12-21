@@ -86,6 +86,23 @@ void main() {
   });
 
   group(ReadoutLevels, () {
+    test('drops a clip it cannot read', () {
+      for (final clipped in [
+        'in:x',
+        'out:',
+        'in:99999999999999999999',
+        'side:1',
+        3,
+      ]) {
+        expect(
+          ReadoutLevels.fromMap({'clipped': clipped})?.clipped,
+          isNull,
+          reason: '$clipped',
+        );
+      }
+      expect(ReadoutLevels.fromMap({'clipped': 'out:1'})?.clipped, 'out:1');
+    });
+
     test('round-trips', () {
       const levels = ReadoutLevels(
         inputs: [

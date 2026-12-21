@@ -261,14 +261,21 @@ class ReadoutLevels extends Equatable {
       if (raw is List<Object?>)
         for (final meter in raw) ?ReadoutMeter.fromMap(meter),
     ]);
-    final clipped = map['clipped'];
     final ago = map['clippedAgo'];
+    // `in:<n>` or `out:<n>`; anything else is no clip.
+    final clipped = switch (map['clipped']) {
+      final String value
+          when RegExp(r'^(in|out):\d+$').hasMatch(value) &&
+              int.tryParse(value.split(':').last) != null =>
+        value,
+      _ => null,
+    };
     final channels = map['outputChannels'];
     return ReadoutLevels(
       inputs: meters(map['inputs']),
       outputs: meters(map['outputs']),
       outputChannels: channels is int ? channels : 0,
-      clipped: clipped is String ? clipped : null,
+      clipped: clipped,
       clippedAgo: ago is int ? ago : 0,
     );
   }

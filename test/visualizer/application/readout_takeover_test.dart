@@ -14,7 +14,11 @@ void main() {
     test('a count-in takes the readout over, even in Tuner mode', () {
       expect(
         readoutTakeoverOf(
-          const PerformanceReadout(countInBeatsLeft: 3, mode: 'tuner'),
+          const PerformanceReadout(
+            countInBeatsLeft: 3,
+            mode: 'tuner',
+            views: ReadoutViews(follow: true),
+          ),
         ),
         ReadoutTakeover.countdown,
       );
@@ -47,10 +51,20 @@ void main() {
       );
     });
 
-    test('Tuner mode shows the tuner', () {
+    test('Tuner mode shows the tuner while the readout follows the foot '
+        'mode', () {
+      expect(
+        readoutTakeoverOf(
+          const PerformanceReadout(
+            mode: 'tuner',
+            views: ReadoutViews(follow: true),
+          ),
+        ),
+        ReadoutTakeover.tuner,
+      );
       expect(
         readoutTakeoverOf(const PerformanceReadout(mode: 'tuner')),
-        ReadoutTakeover.tuner,
+        ReadoutTakeover.none,
       );
     });
   });
@@ -129,7 +143,10 @@ void main() {
       );
       expect(
         readoutTakeoverOf(
-          const PerformanceReadout(mode: 'tuner'),
+          const PerformanceReadout(
+            mode: 'tuner',
+            views: ReadoutViews(follow: true),
+          ),
           footModeChanged: true,
         ),
         ReadoutTakeover.tuner,
