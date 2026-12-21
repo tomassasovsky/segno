@@ -4052,6 +4052,59 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     });
 
+    for (final (name, locale, action) in const [
+      ('with an action', Locale('en'), true),
+      ('without one', Locale('en'), false),
+      ('in Spanish', Locale('es'), true),
+    ]) {
+      testWidgets('a band message and its line centre on the band, x = 960, '
+          '$name (SEG-230)', (tester) async {
+        seed(const LooperState(tracks: [Track()]));
+        await pump(tester, locale: locale);
+        notices.show(
+          Notice(
+            id: 'plugged',
+            icon: NoticeIcon.plugZap,
+            title: (l10n) => l10n.audioPluggedTitle('X'),
+            action: action
+                ? NoticeAction(
+                    id: 'plugged_use',
+                    // Short: the test font draws every letter a full em, so
+                    // a real label leaves the words no room in this band.
+                    label: (_) => 'Go',
+                    onPressed: () {},
+                  )
+                : null,
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        final parts = [
+          find.byKey(const Key('notice_glyph')),
+          find.descendant(
+            of: find.byKey(const Key('notice_bar_text')),
+            matching: find.byType(RichText),
+          ),
+        ];
+        // The Spanish readouts leave the test font too little room for the
+        // button; the message stays centred without it.
+        final button = find.byKey(const Key('plugged_use'));
+        if (action && locale.languageCode == 'en') {
+          expect(button, findsOneWidget);
+        }
+        if (button.evaluate().isNotEmpty) parts.add(button);
+        final group = parts
+            .map((part) => tester.getRect(part.first))
+            .reduce((a, b) => a.expandToInclude(b));
+        expect(group.center.dx, moreOrLessEquals(960, epsilon: 0.5));
+        final line = tester.getRect(
+          find.byKey(const Key('notice_bar_time_left')),
+        );
+        expect(line.center.dx, moreOrLessEquals(960, epsilon: 0.5));
+        await tester.pump(const Duration(seconds: 10));
+      });
+    }
+
     testWidgets('with no count-in a standing must-act message keeps the '
         'line', (tester) async {
       seed(const LooperState(tracks: [Track()]));

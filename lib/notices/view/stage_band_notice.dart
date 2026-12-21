@@ -36,6 +36,9 @@ const double _gap = 18;
 /// The least room between the session name and a message.
 const double _clear = 24;
 
+/// The least room a message's words keep before its buttons give way.
+const double _leastWords = 120;
+
 /// The top band's surface while a message stands (SEG-230, `Stage notices
 /// / Must act`): a critical message tints the whole band red, with a red
 /// rule along its bottom edge, until it is fixed. Every other tone leaves
@@ -105,8 +108,9 @@ class _BandWidth extends InheritedWidget {
 /// The band's leading area (SEG-230, `Stage notices`): the session name
 /// ([leading]) at its edge, and a message centred on the band while one is
 /// up, the session name's size and line, kept clear of the name and of the
-/// readouts after it. A long message moves left of the centre rather than
-/// reach the tempo.
+/// readouts after it. The message, its mark, words and button and its
+/// line, is centred on the band exactly; one too long for the room on both
+/// sides of the centre is cut short (an ellipsis on its words), never moved.
 ///
 /// - A passing message: its mark, the sentence, its one action, and a line
 ///   on the band's bottom edge, as wide as the message, that shrinks to its
@@ -138,20 +142,29 @@ class StageNoticeSlot extends StatelessWidget {
       (state) => state.passing(onCard: cards),
     );
     final banner = context.selectNotices<ShownNotice?>((state) => state.banner);
+    // A column that says its track's own message shows no value under it,
+    // so the band says that track's value instead. One bit per channel.
+    final speaking = context.selectNotices<int>(
+      (state) => state.held
+          ? 0
+          : state.tracks.keys.fold(0, (mask, channel) => mask | 1 << channel),
+    );
+    bool valuesOn(int channel) =>
+        cards(channel) && speaking & (1 << channel) == 0;
     final Widget message;
     if (passing case (:final channel, :final shown)) {
       message = _BandMessage(
         key: ValueKey('message_${channel}_${shown.notice.id}'),
         shown: shown,
         channel: channel,
-        onCard: cards,
+        onCard: valuesOn,
       );
     } else if (banner != null) {
       message = _BandMessage(
         key: ValueKey('banner_${banner.notice.id}'),
         shown: banner,
         mustAct: true,
-        onCard: cards,
+        onCard: valuesOn,
       );
     } else {
       message = const SizedBox.shrink(key: ValueKey('notice_none'));
@@ -222,19 +235,22 @@ class _CentreOn extends SingleChildLayoutDelegate {
 
   final double centre;
 
+  /// As wide as fits on both sides of [centre] in a box [width] wide: a
+  /// message too long for it is cut short, never moved off the centre.
+  double _room(double width) =>
+      math.max(0, 2 * math.min(centre, width - centre)).toDouble();
+
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
       BoxConstraints(
-        maxWidth: constraints.maxWidth,
+        maxWidth: _room(constraints.maxWidth),
         minHeight: constraints.maxHeight,
         maxHeight: constraints.maxHeight,
       );
 
   @override
-  Offset getPositionForChild(Size size, Size childSize) {
-    final room = math.max(0, size.width - childSize.width).toDouble();
-    return Offset((centre - childSize.width / 2).clamp(0, room), 0);
-  }
+  Offset getPositionForChild(Size size, Size childSize) =>
+      Offset(centre - childSize.width / 2, 0);
 
   @override
   bool shouldRelayout(_CentreOn oldDelegate) => oldDelegate.centre != centre;
@@ -514,7 +530,9 @@ class _MessageRow extends StatelessWidget {
         }
 
         final leadWidth = lead == null ? 0.0 : _gap + 30;
-        final room = constraints.maxWidth / 2;
+        // The buttons stay while the words keep a little room; the words
+        // are cut short first, a button only after them.
+        final room = constraints.maxWidth - _leastWords;
         var action = notice.action;
         var secondary = notice.secondary;
         if (leadWidth + buttons([action, secondary]) > room) secondary = null;

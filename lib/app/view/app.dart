@@ -1142,7 +1142,10 @@ class _AppViewState extends State<_AppView> {
           onPressed: () {
             audio.editDevice(
               playbackDeviceId: plugged.playbackDeviceId,
-              captureDeviceId: plugged.captureDeviceId,
+              // A box with no input of its own keeps the input in use.
+              captureDeviceId: plugged.captureDeviceId.isEmpty
+                  ? audio.state.captureDeviceId
+                  : plugged.captureDeviceId,
             );
             unawaited(openDeviceSettings());
           },

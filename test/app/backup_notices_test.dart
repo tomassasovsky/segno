@@ -47,12 +47,38 @@ void main() {
       expect(notice.icon, NoticeIcon.usb);
       expect(notice.title(l10n), 'Backing up Evening loop');
       expect(notice.progress, 0.62);
+      expect(notice.body!(l10n), '62%');
     });
 
     test('it goes when the copy ends, however it ends', () {
       exports
         ..add(progress(0.4))
         ..add(progress(0.4, ended: true));
+      expect(notices.state.banner, isNull);
+    });
+
+    test('two backups: the band stands until the last one ends', () {
+      exports
+        ..add(progress(0.4))
+        ..add(
+          const DriveExportProgress(
+            title: 'Night set',
+            purpose: WritePurpose.backup,
+            fraction: 0.1,
+          ),
+        )
+        ..add(progress(1, ended: true));
+      final notice = notices.state.banner!.notice;
+      expect(notice.title(l10n), 'Backing up Night set');
+      expect(notice.progress, 0.1);
+      exports.add(
+        const DriveExportProgress(
+          title: 'Night set',
+          purpose: WritePurpose.backup,
+          fraction: 1,
+          ended: true,
+        ),
+      );
       expect(notices.state.banner, isNull);
     });
 
