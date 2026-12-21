@@ -1,5 +1,6 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/stage_lock_cubit.dart';
@@ -33,14 +34,16 @@ class StageLockLayer extends StatelessWidget {
         if (lock.locked)
           Positioned.fill(
             top: footView ? 0 : StageTopBar.height,
-            child: GestureDetector(
-              key: const Key('stage_lock_shield'),
-              behavior: HitTestBehavior.opaque,
-              onTapDown: (_) => context.read<StageLockCubit>().touched(),
-              onPanDown: (_) => context.read<StageLockCubit>().touched(),
-              onSecondaryTapDown: (_) =>
-                  context.read<StageLockCubit>().touched(),
-              child: const SizedBox.expand(),
+            child: _LockedFocus(
+              child: GestureDetector(
+                key: const Key('stage_lock_shield'),
+                behavior: HitTestBehavior.opaque,
+                onTapDown: (_) => context.read<StageLockCubit>().touched(),
+                onPanDown: (_) => context.read<StageLockCubit>().touched(),
+                onSecondaryTapDown: (_) =>
+                    context.read<StageLockCubit>().touched(),
+                child: const SizedBox.expand(),
+              ),
             ),
           ),
         // `Touch the stage`: centred, 40 above the foot of the stage; it
@@ -68,6 +71,46 @@ class StageLockLayer extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Holds focus while the stage is locked, so an encoder press shows how to
+/// unlock instead of opening Settings over the locked stage. A turn still
+/// reaches the volume: the layer takes no [StageEncoderTurnIntent].
+class _LockedFocus extends StatefulWidget {
+  const new({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_LockedFocus> createState() => _LockedFocusState();
+}
+
+class _LockedFocusState extends State<_LockedFocus> {
+  final FocusNode _focus = FocusNode(debugLabel: 'locked stage');
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Actions(
+    actions: <Type, Action<Intent>>{
+      StageEncoderPressIntent: CallbackAction<StageEncoderPressIntent>(
+        onInvoke: (_) => context.read<StageLockCubit>().touched(),
+      ),
+    },
+    child: Focus(focusNode: _focus, child: widget.child),
+  );
 }
 
 class _UnlockHint extends StatelessWidget {

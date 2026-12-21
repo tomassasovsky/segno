@@ -201,7 +201,7 @@ final class InstrumentsFamily
   /// The repository retries what the engine cannot take yet, so an applied
   /// copy is final here.
   @override
-  Future<EngineResult> settle() => Future.value(EngineResult.ok);
+  Future<EngineResult> settle() => Future.syncValue(EngineResult.ok);
 
   @override
   EngineResult recover() => EngineResult.ok;

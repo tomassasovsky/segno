@@ -843,21 +843,18 @@ void main() {
           active: 0.1,
           inactive: 0.9,
         );
-        final controls = ExternalControls().withParameter(parameter);
         const owned = OwnedValueSnapshots(clickVolume: 0.25);
         final now = owned.read(const ClickVolumeTarget());
         for (final active in [true, false]) {
-          ExternalControls? reset;
+          ExternalParameter? reset;
           cubit.resetExternalParameter(
-            controls,
             parameter,
             active: active,
             owned: owned,
             onReset: (next) => reset = next,
           );
-          final written = reset!.parameters.single;
-          expect(written.active, active ? now : 0.1);
-          expect(written.inactive, active ? 0.9 : now);
+          expect(reset!.active, active ? now : 0.1);
+          expect(reset!.inactive, active ? 0.9 : now);
         }
       });
 
@@ -869,7 +866,6 @@ void main() {
         );
         var called = false;
         cubit.resetExternalParameter(
-          ExternalControls().withParameter(parameter),
           parameter,
           active: true,
           owned: const OwnedValueSnapshots(),

@@ -108,6 +108,9 @@ void main() {
         cancelled: any(named: 'cancelled'),
       ),
     ).thenAnswer((_) async => EngineResult.ok);
+    when(() => persistence.trialsAt(any())).thenReturn(const []);
+    when(() => persistence.withoutTrials(any(), any()))
+        .thenAnswer((call) => call.positionalArguments[1] as List<TrackEffect>);
     when(() => persistence.beginPending()).thenAnswer((_) => Object());
     when(() => persistence.finishPending(any())).thenReturn(null);
     when(() => persistence.retainConfirmed(any(), settings)).thenReturn(null);

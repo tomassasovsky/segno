@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/stage_instrument_cubit.dart';
 import 'package:segno/looper/cubit/stage_lock_cubit.dart';
@@ -32,10 +33,14 @@ import 'package:segno/theme/theme.dart';
 /// With reduced motion the sheet only fades.
 class StageMenuLayer extends StatefulWidget {
   /// Creates a [StageMenuLayer].
-  const new({required this.onClose, super.key});
+  const new({required this.onClose, required this.closeRequests, super.key});
 
   /// Hides the layer, after its closing motion.
   final VoidCallback onClose;
+
+  /// Fires when the band's close button asks the menu to close, so that
+  /// close runs the same closing motion as every other.
+  final Listenable closeRequests;
 
   /// The sheet's width.
   static const double width = 740;
@@ -68,14 +73,18 @@ class _StageMenuLayerState extends State<StageMenuLayer>
   @override
   void initState() {
     super.initState();
+    widget.closeRequests.addListener(_requestClose);
     _motion.forward();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _scope.requestFocus();
     });
   }
 
+  void _requestClose() => unawaited(_close());
+
   @override
   void dispose() {
+    widget.closeRequests.removeListener(_requestClose);
     _eased.dispose();
     _motion.dispose();
     _scope.dispose();
@@ -89,10 +98,27 @@ class _StageMenuLayerState extends State<StageMenuLayer>
     widget.onClose();
   }
 
-  /// Closes the menu, then does [then].
+  /// Closes the menu, then does [then]; once only, so a second tap while it
+  /// closes does nothing.
   void _go(VoidCallback then) {
+    if (_closing) return;
     unawaited(_close());
     then();
+  }
+
+  /// A turn moves focus between the menu's entries. The first turn after
+  /// the menu opens lands on its first entry.
+  void _turn(int delta) {
+    if (!_scope.hasFocus) return;
+    if (_scope.focusedChild == null) {
+      _scope.traversalDescendants.firstOrNull?.requestFocus();
+      return;
+    }
+    for (var step = 0; step < delta.abs(); step++) {
+      final node = FocusManager.instance.primaryFocus;
+      if (node == null) return;
+      delta > 0 ? node.nextFocus() : node.previousFocus();
+    }
   }
 
   @override
@@ -109,6 +135,14 @@ class _StageMenuLayerState extends State<StageMenuLayer>
           actions: <Type, Action<Intent>>{
             DismissIntent: CallbackAction<DismissIntent>(
               onInvoke: (_) => _close(),
+            ),
+            // The encoder, as the note says: a press closes, a turn moves
+            // between the entries.
+            StageEncoderPressIntent: CallbackAction<StageEncoderPressIntent>(
+              onInvoke: (_) => _close(),
+            ),
+            StageEncoderTurnIntent: CallbackAction<StageEncoderTurnIntent>(
+              onInvoke: (intent) => _turn(intent.delta),
             ),
           },
           child: FocusScope(

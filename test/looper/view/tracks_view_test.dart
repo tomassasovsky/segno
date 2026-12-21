@@ -29,6 +29,7 @@ import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/common/console_surface.dart';
+import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/instruments/cubit/computer_keys_cubit.dart';
@@ -822,6 +823,92 @@ void main() {
       tester.element(key('stage_top_bar')).read<StageLockCubit>().lock();
       await tester.pumpAndSettle();
       expect(key('stage_menu'), findsNothing);
+    });
+
+    testWidgets('the close button closes the menu with its motion', (
+      tester,
+    ) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      await tester.tap(key('stage_menu_button'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(key('stage_menu_button'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      // Halfway out, the sheet is still there, fading.
+      expect(key('stage_menu'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(key('stage_menu'), findsNothing);
+    });
+
+    testWidgets('a second tap while the menu closes does nothing', (
+      tester,
+    ) async {
+      seed(const LooperState(tracks: [Track()]));
+      final pushed = <Route<dynamic>>[];
+      await pump(tester, navigatorObservers: [_PushObserver(pushed.add)]);
+      pushed.clear();
+      await tester.tap(key('stage_menu_button'));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(key('stage_menu_sessions'));
+      await tester.tap(key('stage_menu_setup'), warnIfMissed: false);
+      expect(pushed, hasLength(1));
+      segnoNavigatorKey.currentState!.removeRoute(pushed.single);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('the encoder closes the menu and moves between its entries', (
+      tester,
+    ) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      await tester.tap(key('stage_menu_button'));
+      await tester.pump(const Duration(milliseconds: 200));
+      BuildContext focused() => FocusManager.instance.primaryFocus!.context!;
+      Actions.invoke(focused(), const StageEncoderTurnIntent(1));
+      await tester.pump();
+      // The first turn lands on the menu's first entry, inside the sheet.
+      final sheet = tester.element(key('stage_menu'));
+      var inSheet = false;
+      (focused() as Element).visitAncestorElements((element) {
+        inSheet = element == sheet;
+        return !inSheet;
+      });
+      expect(inSheet, isTrue);
+      Actions.invoke(focused(), const StageEncoderPressIntent());
+      await tester.pumpAndSettle();
+      expect(key('stage_menu'), findsNothing);
+    });
+
+    testWidgets('Menu takes no tap while it turns into the unlock button', (
+      tester,
+    ) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      await tester.tap(key('stage_lock'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      await tester.tap(key('stage_menu_button'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(key('stage_menu'), findsNothing);
+    });
+
+    testWidgets('an encoder press on the locked stage shows how to unlock', (
+      tester,
+    ) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      await tester.tap(key('stage_lock'));
+      await tester.pumpAndSettle();
+      final lock = tester.element(key('stage_top_bar')).read<StageLockCubit>();
+      expect(lock.state.hint, isFalse);
+      Actions.invoke(
+        FocusManager.instance.primaryFocus!.context!,
+        const StageEncoderPressIntent(),
+      );
+      expect(lock.state.hint, isTrue);
+      await tester.pump(StageLockCubit.hintTime);
     });
 
     testWidgets('the band buttons are named buttons', (tester) async {
@@ -2992,6 +3079,30 @@ void main() {
       expect(bar.top, stageTop);
       expect(bar.height, StageTopBar.height);
       expect(run.top, greaterThan(bar.bottom));
+    });
+
+    testWidgets('the band shows no Loop speed at 1x', (tester) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      expect(find.byKey(const Key('stage_band_speed')), findsNothing);
+    });
+
+    testWidgets('the band shows the Loop speed before the tempo while the '
+        'loop plays at another speed', (tester) async {
+      seed(const LooperState(tracks: [Track()], speed: SpeedFactor.twice));
+      await pump(tester);
+      await tester.pumpAndSettle();
+      final marker = find.byKey(const Key('stage_band_speed'));
+      expect(
+        find.descendant(of: marker, matching: find.text('Loop speed')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: marker, matching: find.text('2×')),
+        findsOneWidget,
+      );
+      final mode = tester.getRect(find.byKey(const Key('stage_band_mode')));
+      expect(tester.getRect(marker).right, lessThan(mode.left));
     });
 
     testWidgets('the band reads the tempo, the loop mode and its start rule', (

@@ -25,6 +25,8 @@ class ControlState extends Equatable {
     this.footFadeRefusedEmpty = 0,
     this.footReverseFailure = 0,
     this.footReverseRefusedEmpty = 0,
+    this.footSpeedFailure = 0,
+    this.footSpeedRefusedEmpty = false,
     this.footPeelFailure = 0,
     this.footPeelRefusal = FootPeelRefusal.failed,
     this.customLit = const <PedalButton, bool>{},
@@ -156,6 +158,14 @@ class ControlState extends Equatable {
 
   /// The same as [footFadeRefusedEmpty], for Reverse.
   final int footReverseRefusedEmpty;
+
+  /// Each refused Speed change, from the face or an assignment, notifies
+  /// the current flow once.
+  final int footSpeedFailure;
+
+  /// Whether the latest [footSpeedFailure] was an assigned change with no
+  /// recorded track to apply to.
+  final bool footSpeedRefusedEmpty;
 
   /// Each refused Peel press notifies the current flow once; the notice
   /// reads [footPeelRefusal].
@@ -367,6 +377,8 @@ class ControlState extends Equatable {
     int? footFadeRefusedEmpty,
     int? footReverseFailure,
     int? footReverseRefusedEmpty,
+    int? footSpeedFailure,
+    bool? footSpeedRefusedEmpty,
     int? footPeelFailure,
     FootPeelRefusal? footPeelRefusal,
     Map<PedalButton, bool>? customLit,
@@ -425,6 +437,8 @@ class ControlState extends Equatable {
     footReverseFailure: footReverseFailure ?? this.footReverseFailure,
     footReverseRefusedEmpty:
         footReverseRefusedEmpty ?? this.footReverseRefusedEmpty,
+    footSpeedFailure: footSpeedFailure ?? this.footSpeedFailure,
+    footSpeedRefusedEmpty: footSpeedRefusedEmpty ?? this.footSpeedRefusedEmpty,
     footPeelFailure: footPeelFailure ?? this.footPeelFailure,
     footPeelRefusal: footPeelRefusal ?? this.footPeelRefusal,
     customLit: customLit ?? this.customLit,
@@ -484,6 +498,8 @@ class ControlState extends Equatable {
     footFadeRefusedEmpty,
     footReverseFailure,
     footReverseRefusedEmpty,
+    footSpeedFailure,
+    footSpeedRefusedEmpty,
     footPeelFailure,
     footPeelRefusal,
     customLit,

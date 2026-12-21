@@ -43,7 +43,7 @@ class _Window with LinkStreams implements MainScreenLink {
   @override
   Future<bool> open() async {
     opens++;
-    return isOpen = await (opening?.future ?? Future.value(true));
+    return isOpen = await (opening?.future ?? Future.syncValue(true));
   }
 
   @override

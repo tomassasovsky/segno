@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:controller_repository/controller_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:local_storage_client/testing.dart';
@@ -8,9 +9,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
+import 'package:pedal_repository/testing.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
+import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/binding/pedal_button_legend.dart';
 import 'package:segno/control/binding/pedal_led_labels.dart';
@@ -132,6 +135,7 @@ void main() {
     bool preload = true,
     VoidCallback? onStage,
     InteractionMode mode = InteractionMode.record,
+    PedalLink? link,
   }) async {
     settings = SettingsRepository(store: store);
     tester.view
@@ -150,9 +154,13 @@ void main() {
     addTearDown(performance.dispose);
     final mixSettings = testMixSettings(looper, settings: settings);
     addTearDown(() => unawaited(mixSettings.close()));
-    pedal = PedalRepository(NoopPedalLink());
+    pedal = PedalRepository(link ?? NoopPedalLink());
     final pedalCubit = PedalCubit(pedal: pedal);
     addTearDown(() => unawaited(pedalCubit.close()));
+    final controller = ControllerRepository(
+      sources: [ConsoleCtrlSource(pedal)],
+    );
+    addTearDown(() => unawaited(controller.dispose()));
     final ownedFade = testFadeSettings();
     control = ControlCubit(
       sessions: SessionControls(),
@@ -161,6 +169,7 @@ void main() {
       looper: looper,
       mixSettings: mixSettings,
       pedal: pedal,
+      controller: controller,
       settings: settings,
       performance: performance,
       fadeSettings: ownedFade,
@@ -329,8 +338,8 @@ void main() {
       expect(find.byKey(const Key('pedal_setup_context_leds')), findsOne);
       expect(find.byKey(const Key('pedal_setup_context_tracks')), findsNothing);
       expect(find.byKey(const Key('pedal_setup_context_custom')), findsNothing);
-      // External pedals keeps its own page until Part 2.
-      expect(find.byKey(const Key('pedal_setup_external')), findsOne);
+      expect(find.byKey(const Key('pedal_setup_jack_ctrl1')), findsOne);
+      expect(find.byKey(const Key('pedal_setup_jack_ctrl2')), findsOne);
     });
 
     testWidgets('opens on Track 1: its Custom pair, its colours and the '
@@ -1400,26 +1409,6 @@ void main() {
     expect(await settings.loadPedalSetup(), PedalSetup.fresh.encode());
   });
 
-  testWidgets('saving built-in edits preserves a newer External save', (
-    tester,
-  ) async {
-    await pump(tester);
-    await selectMode(tester);
-    await choose(tester, field: press, group: 'modes', choice: 'mode_fx');
-    final external = control.state.pedalSetup.external.withJack(
-      PedalCtrlJack.ctrl2,
-      const ExternalJackSetup(type: ExternalJackType.dualSwitch),
-    );
-    await control.setPedalSetup(
-      control.state.pedalSetup.copyWith(external: external),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(save));
-    await tester.pumpAndSettle();
-    expect(control.state.pedalSetup.external, external);
-    expect(control.state.pedalSetup.modePress, InteractionMode.fx);
-  });
-
   testWidgets('startup waits for the saved setup before the first edit', (
     tester,
   ) async {
@@ -1942,6 +1931,95 @@ void main() {
           tester.widget<LoopOutlinedButton>(find.byKey(save)).onTap,
           isNull,
         );
+      },
+    );
+
+    testWidgets('a jack replaced while the dialog is open drops the colour', (
+      tester,
+    ) async {
+      await pump(tester);
+      await openLeds(tester);
+      await tester.tap(find.byKey(const Key('pedal_led_state_recording')));
+      await tester.pumpAndSettle();
+      final replacement = control.state.pedalSetup.copyWith(
+        external: ExternalPedalSetup().withJack(
+          PedalCtrlJack.ctrl1,
+          const ExternalJackSetup(type: ExternalJackType.dualSwitch),
+        ),
+      );
+      await control.setPedalSetup(replacement);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('pedal_color_done')));
+      await tester.pumpAndSettle();
+      expect(control.state.pedalSetup, replacement);
+      expect(tester.widget<LoopOutlinedButton>(find.byKey(save)).onTap, isNull);
+    });
+
+    testWidgets(
+      'a CTRL switch pressed while the dialog is open keeps the chosen colour',
+      (tester) async {
+        const input = PedalCtrlInput(PedalCtrlJack.ctrl1, PedalCtrlContact.tip);
+        final link = FakePedalLink();
+        await pump(tester, link: link);
+        link.hello();
+        await control.setPedalSetup(
+          control.state.pedalSetup.copyWith(
+            external: ExternalPedalSetup().withJack(
+              PedalCtrlJack.ctrl1,
+              ExternalJackSetup(
+                single: ExternalSwitchSetup(
+                  controls: ExternalControls(
+                    parameters: [
+                      ExternalParameter(
+                        target: const MasterGainTarget(),
+                        active: 1,
+                        inactive: 0,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await openLeds(tester);
+        await tester.tap(find.byKey(const Key('pedal_led_state_recording')));
+        await tester.pumpAndSettle();
+        tester
+            .widget<LoopSlider>(
+              find.byKey(const Key('pedal_color_slider_brightness')),
+            )
+            .onChanged(0);
+        await tester.pumpAndSettle();
+
+        for (final value in [0, 255, 0]) {
+          link.emit(
+            CtrlMessage(
+              jack: PedalCtrlJack.ctrl1,
+              kind: PedalCtrlKind.switchPedal,
+              value: value,
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+        expect(control.state.pedalSetup.external.logicalOn[input], isTrue);
+
+        await tester.tap(find.byKey(const Key('pedal_color_done')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(save));
+        await tester.pumpAndSettle();
+        expect(
+          control.state.pedalSetup.leds.colorFor(
+            InteractionMode.record,
+            PedalLedGroup.tracks,
+            PedalLedState.recording,
+          ),
+          black,
+        );
+        // Save keeps the state the press left the switch in.
+        expect(control.state.pedalSetup.external.logicalOn[input], isTrue);
+        // Ends the wait for the board's next hello.
+        unawaited(pedal.dispose());
       },
     );
 
