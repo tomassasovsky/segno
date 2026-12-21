@@ -289,6 +289,10 @@ abstract final class AppTheme {
     // tests and the screenshots it is checked against (#1631). Padded, the
     // touch size, on every platform.
     materialTapTargetSize: MaterialTapTargetSize.padded,
+    // Touch feedback is iOS-like across the app (owner, SEG-227): no ink
+    // ripple spreads from the finger. A pressed control shows its pressed
+    // highlight at once and lets it fade when the finger lifts.
+    splashFactory: NoSplash.splashFactory,
     fontFamily: SurfaceTheme.displayFont,
     fontFamilyFallback: SurfaceTheme.fontFallback,
     appBarTheme: AppBarTheme(backgroundColor: scheme.surfaceContainerHighest),
