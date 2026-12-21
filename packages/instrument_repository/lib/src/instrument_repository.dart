@@ -160,12 +160,17 @@ class InstrumentRepository {
   /// from the sample player's zones.
   final _padsSent = List<List<SampleZone>?>.filled(kMaxInstruments, null);
 
-  /// Slots handed their zones ([_zonesMissing]) or pad samples
-  /// ([_padsMissing]) without some of them, a sample this console did not
-  /// hold or a set the engine refused: [retryMissingSamples] sends them
-  /// again.
-  final _zonesMissing = List<bool>.filled(kMaxInstruments, false);
-  final _padsMissing = List<bool>.filled(kMaxInstruments, false);
+  /// The samples each slot's zones ([_zonesMissing]) or pads
+  /// ([_padsMissing]) name that this console did not hold when they were
+  /// sent: [retryMissingSamples] sends them again once one can be read.
+  final _zonesMissing = List<Set<String>>.generate(
+    kMaxInstruments,
+    (_) => <String>{},
+  );
+  final _padsMissing = List<Set<String>>.generate(
+    kMaxInstruments,
+    (_) => <String>{},
+  );
 
   /// Samples read, by place, most recently used last.
   final _sampleCache = <String, LiveSample>{};
@@ -586,8 +591,9 @@ class InstrumentRepository {
       }
       _zonesSent.fillRange(0, kMaxInstruments, null);
       _padsSent.fillRange(0, kMaxInstruments, null);
-      _zonesMissing.fillRange(0, kMaxInstruments, false);
-      _padsMissing.fillRange(0, kMaxInstruments, false);
+      for (final places in [..._zonesMissing, ..._padsMissing]) {
+        places.clear();
+      }
       _publishedRoutes = null;
       _attached.clear();
       _limitSent = false;
@@ -911,11 +917,11 @@ class InstrumentRepository {
   ) async {
     final table = abletonDevices[sound?.device];
     final read = <(List<double>, LiveSample)>[];
-    var missing = false;
+    final missing = <String>{};
     for (final zone in zones) {
       final settings = table?.zoneValues(zone);
       final sample = settings == null ? null : await _sample(zone.place);
-      if (settings != null && sample == null) missing = true;
+      if (settings != null && sample == null) missing.add(zone.place);
       if (settings == null || sample == null) continue;
       read.add((settings, sample));
     }
@@ -953,29 +959,37 @@ class InstrumentRepository {
             ],
           );
     if (!result.isOk) sentTo[slot] = null;
-    (identical(sentTo, _padsSent) ? _padsMissing : _zonesMissing)[slot] =
-        missing || !result.isOk;
+    (identical(sentTo, _padsSent) ? _padsMissing : _zonesMissing)[slot]
+      ..clear()
+      ..addAll(missing);
   }
 
-  /// Sends again the zones and pad samples of each slot that was handed
-  /// them without some ([_zonesMissing], [_padsMissing]): after a drive's
-  /// samples are copied in, say.
-  void retryMissingSamples() {
-    if (_disposed) return;
+  /// Sends again the zones or pads of each slot that was handed them
+  /// without a sample ([_zonesMissing], [_padsMissing]) that can now be
+  /// read: after a drive's samples are copied in, say. A slot is sent
+  /// nothing while its samples are still missing, since a new set fades the
+  /// notes it is playing.
+  Future<void> retryMissingSamples() async {
     var any = false;
-    for (var slot = 0; slot < kMaxInstruments; slot++) {
-      if (_zonesMissing[slot]) {
-        _zonesMissing[slot] = false;
-        _zonesSent[slot] = null;
-        any = true;
-      }
-      if (_padsMissing[slot]) {
-        _padsMissing[slot] = false;
-        _padsSent[slot] = null;
-        any = true;
+    for (final (sentTo, missing) in [
+      (_zonesSent, _zonesMissing),
+      (_padsSent, _padsMissing),
+    ]) {
+      for (var slot = 0; slot < kMaxInstruments; slot++) {
+        final places = missing[slot];
+        if (places.isEmpty) continue;
+        final sent = sentTo[slot];
+        for (final place in [...places]) {
+          if (await _sample(place) == null) continue;
+          if (_disposed || !identical(sentTo[slot], sent)) break;
+          places.clear();
+          sentTo[slot] = null;
+          any = true;
+          break;
+        }
       }
     }
-    if (any) _reconcile();
+    if (any && !_disposed) _reconcile();
   }
 
   Future<LiveSample?> _sample(String place) async {
