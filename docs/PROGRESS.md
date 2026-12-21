@@ -541,7 +541,7 @@ rules follow the Looper X.
   for each slot, and a drive scan copies them like Simpler's.
 - A drum sampler in the engine plays them: start, transpose, stretch
   (Mode A and Mode B), the saturator, the filter, decay, pan and volume,
-  each with its velocity and random amounts, and the link between slots
+  with Impulse's velocity and random amounts, and the link between slots
   7 and 8. A new note on a held key is ignored, and so is the sustain
   pedal. Global Volume follows voices already playing; the other settings
   apply when a note starts.
