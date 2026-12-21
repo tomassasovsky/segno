@@ -131,9 +131,7 @@ void main() {
       find.byKey(Key('foot_pedal_${button.name}'));
 
   group('Setup › Appearance › Mixer mode (SEG-231)', () {
-    testWidgets('Level and pan shows each pan under the gain', (
-      tester,
-    ) async {
+    testWidgets('Level and pan shows each pan under the gain', (tester) async {
       when(() => repository.trackPans).thenReturn(const {0: -.3, 2: .5});
       await pump(tester);
       expect(find.byKey(const Key('foot_mixer_pan')), findsNWidgets(3));

@@ -97,7 +97,7 @@ Color footPedalColour(
         : cubit.state.pedalSetup.colours.of(button),
   );
   if (colour == null) return StagePalette.footMode(mode);
-  return Color(0xFF000000 | colour.rgb);
+  return Color.fromARGB(255, colour.r, colour.g, colour.b);
 }
 
 /// Whether Setup › Appearance › Foot mode colours is Loop colours: the

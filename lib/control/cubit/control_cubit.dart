@@ -1513,6 +1513,23 @@ class ControlCubit({
 
   /// How long a press of a pedal lit white blinks dark.
   static const Duration pressBlinkTime = Duration(milliseconds: 120);
+
+  /// The frame last sent to the pedal.
+  PedalStateFrame? _shownFrame;
+
+  /// Ends [button]'s press, and its blink with it.
+  void _releasePressed(PedalButton button) {
+    _pressedButtons.remove(button);
+    _pressBlinks.remove(button)?.cancel();
+  }
+
+  void _cancelPressBlinks() {
+    for (final blink in _pressBlinks.values) {
+      blink.cancel();
+    }
+    _pressBlinks.clear();
+  }
+
   final _bindingGestures = <PedalButton, _HoldGesture>{};
   // Remembers the completed action identity, not its enabled value. The LED
   // always reads that action's current function state from the rig.
@@ -2894,7 +2911,7 @@ class ControlCubit({
       return;
     }
     _systemGesture(button)?.cancel();
-    _pressedButtons.remove(button);
+    _releasePressed(button);
     _pushProjected();
   }
 
@@ -2941,7 +2958,7 @@ class ControlCubit({
     }
     _systemGesture(button)?.cancel();
     _bindingGestures[button]?.cancel();
-    _pressedButtons.remove(button);
+    _releasePressed(button);
     _releaseBinding(button);
     _pushProjected();
   }
@@ -3058,7 +3075,7 @@ class ControlCubit({
       return;
     }
     _bindingGestures[button]?.cancel();
-    _pressedButtons.remove(button);
+    _releasePressed(button);
     _customActiveKeys.remove(button);
     _letGoButton(button);
     _pushProjected();
@@ -3135,7 +3152,7 @@ class ControlCubit({
     }
     _systemGesture(button)?.cancel();
     _trackHoldGestures[button]?.cancel();
-    _pressedButtons.remove(button);
+    _releasePressed(button);
     _pushProjected();
   }
 
@@ -3446,7 +3463,7 @@ class ControlCubit({
         _pushProjected();
       case ButtonReleased(:final button):
         if (!identical(_pressedButtons[button], owner)) break;
-        _pressedButtons.remove(button);
+        _releasePressed(button);
         if (button == PedalButton.clear) _clearPressToken = null;
         if (button == PedalButton.clear) _onClearRelease();
         if (_takeLocked()) {
@@ -3491,11 +3508,17 @@ class ControlCubit({
     if (_pendingRestore.any((key) => key.button == button)) return;
     if (_pressedButtons.containsKey(button)) return;
     _pressedButtons[button] = owner;
-    _pressBlinks[button]?.cancel();
-    _pressBlinks[button] = Timer(pressBlinkTime, () {
-      _pressBlinks.remove(button);
-      if (!_closing && !isClosed) _pushProjected();
-    });
+    // Only a pedal lit white blinks; every other press flashes white.
+    final shown = _shownFrame;
+    if (shown != null &&
+        shown.isLit(button) &&
+        isWhiteLed(shown.colorFor(button))) {
+      _pressBlinks[button]?.cancel();
+      _pressBlinks[button] = Timer(pressBlinkTime, () {
+        _pressBlinks.remove(button);
+        if (!_closing && !isClosed) _pushProjected();
+      });
+    }
     _customDispatchTokens.remove(button);
     _trace(
       'press ${button.name}  [mode=${state.mode.name} '
@@ -5101,6 +5124,7 @@ class ControlCubit({
     _retireAllExternal();
     _externalContacts.clear();
     _pressedButtons.clear();
+    _cancelPressBlinks();
     PedalButton.values.forEach(_letGoButton);
     _clearHeld = false;
     _clearPressToken = null;
@@ -5154,6 +5178,7 @@ class ControlCubit({
       clearFilling: _clearFills.keys.toSet(),
       overdubRed: _overdubRed,
     );
+    _shownFrame = frame;
     _pedal.pushState(frame);
   }
 
@@ -5412,10 +5437,7 @@ class ControlCubit({
     retireInput();
     _midiLearnTimer?.cancel();
     _midiLevelTimer?.cancel();
-    for (final blink in _pressBlinks.values) {
-      blink.cancel();
-    }
-    _pressBlinks.clear();
+    _cancelPressBlinks();
     _closing = true;
     _undoGesture.cancel();
     _modeGesture.cancel();

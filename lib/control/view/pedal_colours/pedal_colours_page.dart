@@ -1,4 +1,3 @@
-
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
@@ -137,7 +136,8 @@ class _PedalColoursPageState extends State<PedalColoursPage> {
   }
 }
 
-Color _colourOf(PedalColor colour) => Color(0xFF000000 | colour.rgb);
+Color _colourOf(PedalColor colour) =>
+    Color.fromARGB(255, colour.r, colour.g, colour.b);
 
 /// [pedal]'s short name under a swatch: `Track 4`, `Rec/Play`.
 String _shortName(AppLocalizations l10n, PedalButton pedal) => switch (pedal) {
@@ -429,7 +429,7 @@ class _BoardPedal extends StatelessWidget {
             decoration: BoxDecoration(
               color: StagePalette.tile,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFF3A3A44), width: 2),
+              border: Border.all(color: StagePalette.tickOn, width: 2),
             ),
             child: Container(
               width: 80,

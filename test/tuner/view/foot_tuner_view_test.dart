@@ -10,11 +10,13 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_tuner.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/looper.dart';
+import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
 import 'package:segno/tuner/pitch.dart';
 import 'package:segno/tuner/view/foot_tuner_view.dart';
+import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
 
@@ -97,13 +99,20 @@ void main() {
       ),
     );
     if (locale == null) return await tester.pumpApp(face);
+    final appearance = AppearanceCubit(
+      settings: SettingsRepository(store: FakeKeyValueStore()),
+    );
+    addTearDown(appearance.close);
     await tester.pumpWidget(
       MaterialApp(
         locale: locale,
         theme: AppTheme.neon,
         localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: face,
+        home: BlocProvider<AppearanceCubit>.value(
+          value: appearance,
+          child: face,
+        ),
       ),
     );
   }

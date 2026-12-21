@@ -375,7 +375,7 @@ class _FootHoldCardState extends State<FootHoldCard>
                   if (frame.flash > 0)
                     IgnorePointer(
                       child: ColoredBox(
-                        color: Colors.white.withValues(alpha: frame.flash),
+                        color: StagePalette.ink.withValues(alpha: frame.flash),
                       ),
                     ),
                 ],
@@ -427,7 +427,7 @@ class _LeadingEdge extends StatelessWidget {
             opacity: 0.85 * strength,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: StagePalette.ink,
                 boxShadow: [
                   BoxShadow(color: colour, blurRadius: 14, spreadRadius: 4),
                 ],

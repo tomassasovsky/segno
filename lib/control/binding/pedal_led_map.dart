@@ -97,17 +97,17 @@ const PedalColor ledGreen = PedalColor(0, 255, 0);
 const PedalColor ledBlue = PedalColor(0, 0, 255);
 
 /// MODE in Mixer mode: the mode's colour (`FootRules`).
-const PedalColor ledMixerMode = PedalColor(0x2D, 0xD4, 0xBF);
+const PedalColor ledMixerMode = PedalColor(45, 212, 191);
 
 /// MODE in FX mode.
-const PedalColor ledFxMode = PedalColor(0xA7, 0x8B, 0xFA);
+const PedalColor ledFxMode = PedalColor(167, 139, 250);
 
 /// MODE in Custom mode.
-const PedalColor ledCustomMode = PedalColor(0xF4, 0x72, 0xB6);
+const PedalColor ledCustomMode = PedalColor(244, 114, 182);
 
 /// MODE in the tools: Fade, Reverse, Speed, Peel, Multiply, Divide,
 /// Sessions and Tuner share one colour.
-const PedalColor ledToolMode = PedalColor(0x93, 0xC5, 0xFD);
+const PedalColor ledToolMode = PedalColor(147, 197, 253);
 
 /// Bank B.
 const PedalColor ledBankB = PedalColor(0, 0, 80);

@@ -65,34 +65,34 @@ class PedalColours extends Equatable {
 
   /// The twelve colours a pedal can take, in the board's order.
   static const List<PedalColor> palette = [
-    PedalColor(0xF3, 0xF4, 0xF7),
-    PedalColor(0xFB, 0x71, 0x85),
-    PedalColor(0xFB, 0x92, 0x3C),
-    PedalColor(0xFA, 0xCC, 0x15),
-    PedalColor(0xA3, 0xE6, 0x35),
-    PedalColor(0x34, 0xD3, 0x99),
-    PedalColor(0x22, 0xD3, 0xEE),
-    PedalColor(0x3B, 0x82, 0xF6),
-    PedalColor(0x81, 0x8C, 0xF8),
-    PedalColor(0xC0, 0x84, 0xFC),
-    PedalColor(0xE8, 0x79, 0xF9),
-    PedalColor(0xF4, 0x72, 0xB6),
+    PedalColor(243, 244, 247),
+    PedalColor(251, 113, 133),
+    PedalColor(251, 146, 60),
+    PedalColor(250, 204, 21),
+    PedalColor(163, 230, 53),
+    PedalColor(52, 211, 153),
+    PedalColor(34, 211, 238),
+    PedalColor(59, 130, 246),
+    PedalColor(129, 140, 248),
+    PedalColor(192, 132, 252),
+    PedalColor(232, 121, 249),
+    PedalColor(244, 114, 182),
   ];
 
   /// White, the All white set's colour.
-  static const PedalColor white = PedalColor(0xF3, 0xF4, 0xF7);
+  static const PedalColor white = PedalColor(243, 244, 247);
 
   /// The One per pedal set.
   static const Map<PedalButton, PedalColor> onePerPedal = {
-    PedalButton.track1: PedalColor(0x3B, 0x82, 0xF6),
-    PedalButton.track2: PedalColor(0xE8, 0x79, 0xF9),
-    PedalButton.track3: PedalColor(0xFA, 0xCC, 0x15),
-    PedalButton.track4: PedalColor(0x22, 0xD3, 0xEE),
-    PedalButton.recPlay: PedalColor(0xFB, 0x71, 0x85),
-    PedalButton.stop: PedalColor(0xF3, 0xF4, 0xF7),
-    PedalButton.undo: PedalColor(0xA3, 0xE6, 0x35),
-    PedalButton.clear: PedalColor(0xFB, 0x92, 0x3C),
-    PedalButton.bank: PedalColor(0x81, 0x8C, 0xF8),
+    PedalButton.track1: PedalColor(59, 130, 246),
+    PedalButton.track2: PedalColor(232, 121, 249),
+    PedalButton.track3: PedalColor(250, 204, 21),
+    PedalButton.track4: PedalColor(34, 211, 238),
+    PedalButton.recPlay: PedalColor(251, 113, 133),
+    PedalButton.stop: PedalColor(243, 244, 247),
+    PedalButton.undo: PedalColor(163, 230, 53),
+    PedalButton.clear: PedalColor(251, 146, 60),
+    PedalButton.bank: PedalColor(129, 140, 248),
   };
 
   /// The set the colours follow.

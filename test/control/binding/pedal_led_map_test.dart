@@ -13,7 +13,7 @@ void main() {
       InteractionMode.record,
       PedalLedGroup.mode,
       PedalLedState.current,
-      ledRed,
+      ledWhite,
     );
     expect(leds.isEmpty, isTrue);
     expect(leds, const PedalLedMap());

@@ -6641,24 +6641,17 @@ void main() {
             transport.press(button, down: true);
             await pumpEventQueue();
             final held = transport.lastFrame!;
-            final heldIn = cubit.state.mode;
             transport.press(button, down: false);
             await pumpEventQueue();
-            final after = transport.lastFrame!;
             bool litWhite(PedalStateFrame frame) =>
                 frame.isLit(button) && isWhiteLed(frame.colorFor(button));
             expect(held.isLit(button), isTrue, reason: '$mode $button');
             expect(
               held.colorFor(button),
-              // A pedal lit white blinks dark: one lit white before the
-              // press, a track switch the press selects, MODE wherever it
-              // is white (Tracks, where a contact in FX, Custom or Peel
-              // already lands). Clear keeps the red it always lit while
-              // held; a Custom assignment's own pressed colour defaults to
-              // white.
-              (button == PedalButton.mode
-                      ? heldIn == InteractionMode.record
-                      : litWhite(before) || litWhite(after))
+              // A pedal lit white before the press blinks dark. Clear
+              // keeps the red it always lit while held; a Custom
+              // assignment's own pressed colour defaults to white.
+              litWhite(before)
                   ? ledDark
                   : button == PedalButton.clear &&
                         mode != InteractionMode.custom
