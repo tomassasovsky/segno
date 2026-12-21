@@ -130,7 +130,7 @@ class InstrumentSettings {
   >
   add({required String soundId, required String name}) {
     final defaults = repository.soundDefaults(soundId);
-    if (defaults == null) return Future.value(_addRejected);
+    if (defaults == null) return Future.syncValue(_addRejected);
     return _addSound(PatchSound(id: soundId, params: defaults), name);
   }
 
@@ -142,7 +142,7 @@ class InstrumentSettings {
     ({AddRefusal? refusal, SettingOutcome? outcome, SettingOutcome? hearLive})
   >
   addAbletonPreset({required AbletonSound sound, required String name}) {
-    if (!repository.plays(sound)) return Future.value(_addRejected);
+    if (!repository.plays(sound)) return Future.syncValue(_addRejected);
     return _addSound(sound, name);
   }
 
@@ -368,7 +368,7 @@ class InstrumentSettings {
   Future<SettingOutcome> chooseSound(String id, String soundId) {
     final defaults = repository.soundDefaults(soundId);
     if (defaults == null) {
-      return Future.value(const SettingOutcome(SettingStatus.rejected));
+      return Future.syncValue(const SettingOutcome(SettingStatus.rejected));
     }
     return _edit(
       id,
@@ -382,7 +382,7 @@ class InstrumentSettings {
   /// is applied. Rejected when this build cannot play it.
   Future<SettingOutcome> chooseAbletonPreset(String id, AbletonSound sound) {
     if (!repository.plays(sound)) {
-      return Future.value(const SettingOutcome(SettingStatus.rejected));
+      return Future.syncValue(const SettingOutcome(SettingStatus.rejected));
     }
     return _edit(id, (i) => i.copyWith(sound: sound));
   }
@@ -395,7 +395,7 @@ class InstrumentSettings {
     final patch = repository.state.drafts[id];
     final values = repository.state.deviceDrafts[id];
     if (patch == null && values == null) {
-      return Future.value(const SettingOutcome(SettingStatus.applied));
+      return Future.syncValue(const SettingOutcome(SettingStatus.applied));
     }
     final drafted = repository.workingCopy.byId(id)?.sound;
     return _edit(

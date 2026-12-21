@@ -19,10 +19,12 @@ class FootReverseActions {
   /// an arm or launch pending) as [EngineResult.notReady], without posting
   /// either. Shared by the Reverse surface and assigned Reverse actions.
   Future<EngineResult> toggle(int channel) {
-    if (channel < 0 || channel >= 8) return Future.value(EngineResult.invalid);
+    if (channel < 0 || channel >= 8) {
+      return Future.syncValue(EngineResult.invalid);
+    }
     final track = project(bank: 0).tracks[channel];
-    if (!track.recorded) return Future.value(EngineResult.invalid);
-    if (track.busy) return Future.value(EngineResult.notReady);
+    if (!track.recorded) return Future.syncValue(EngineResult.invalid);
+    if (track.busy) return Future.syncValue(EngineResult.notReady);
     return repository.toggleReverse(channel: channel);
   }
 }
