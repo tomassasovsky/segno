@@ -11052,5 +11052,9 @@
     "instrumentsPlayToHear": "Play the keys to hear it. Nothing changes until you use it.",
     "@instrumentsPlayToHear": {
         "description": "At the foot of the picked sound."
+    },
+    "instrumentsEffectsNone": "None",
+    "@instrumentsEffectsNone": {
+        "description": "The Effects row's value on the Instruments page when the instrument's live chain is empty."
     }
 }

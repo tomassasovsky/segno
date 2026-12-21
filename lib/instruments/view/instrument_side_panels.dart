@@ -17,6 +17,7 @@ import 'package:segno/instruments/view/played_by_page.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/fx_destination.dart';
+import 'package:segno/looper/model/fx_names.dart';
 import 'package:segno/theme/theme.dart';
 
 /// The Played by block (board `Instruments`): the MIDI device that plays the
@@ -298,6 +299,12 @@ class LiveSoundBlock extends StatelessWidget {
               BoardLinkRow(
                 key: const Key('instruments_effects'),
                 label: l10n.instrumentsEffects,
+                value: monitor.effects.isEmpty
+                    ? l10n.instrumentsEffectsNone
+                    : [
+                        for (final effect in monitor.effects)
+                          fxBlockName(l10n, effect),
+                      ].join(', '),
                 onTap: () => unawaited(
                   openFx(destination: FxDestination.liveInput(source)),
                 ),

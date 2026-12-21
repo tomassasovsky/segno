@@ -3325,5 +3325,6 @@
     "instrumentsSoundCount": "{count, plural, =1{1 sonido} other{{count} sonidos}}",
     "instrumentsInUse": "En uso",
     "instrumentsListening": "Escuchando",
-    "instrumentsPlayToHear": "Toca las teclas para escucharlo. Nada cambia hasta que lo uses."
+    "instrumentsPlayToHear": "Toca las teclas para escucharlo. Nada cambia hasta que lo uses.",
+    "instrumentsEffectsNone": "Ninguno"
 }

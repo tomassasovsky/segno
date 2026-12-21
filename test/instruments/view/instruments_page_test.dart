@@ -87,6 +87,30 @@ void main() {
     expect(find.byKey(const Key('instruments_pad_36')), findsOneWidget);
   });
 
+  testPage('Effects names the live chain, or None', (tester) async {
+    await tester.runAsync(() => seedPenInstruments(rig));
+    final monitors = rigMonitors(rig)..projectFromRepository();
+    await pumpInstruments(tester, rig, monitors: monitors);
+    final none = find.descendant(
+      of: find.byKey(const Key('instruments_effects')),
+      matching: find.text('None'),
+    );
+    expect(none, findsOneWidget);
+
+    for (final instrument in rig.instruments.state.workingCopy.instruments) {
+      monitors.addEffect(instrument.source);
+    }
+    await tester.pumpAndSettle();
+    expect(none, findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('instruments_effects')),
+        matching: find.text('Drive'),
+      ),
+      findsOneWidget,
+    );
+  });
+
   testPage('the appliance shows no computer keys row', (tester) async {
     await tester.runAsync(() => seedPenInstruments(rig));
     await pumpInstruments(tester, rig, appliance: true);
