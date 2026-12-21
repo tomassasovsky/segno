@@ -124,4 +124,19 @@ abstract final class SetupPalette {
 
   /// A pedal cap's ground under its label, in the pedal board drawing.
   static const Color capGround = Color(0xFF0B0B0E);
+
+  /// A character key on the on-screen keyboard (Keyboard boards).
+  static const Color keyChar = Color(0xFF24242C);
+
+  /// A modifier key: shift off, delete, 123, the pad's point.
+  static const Color keyMod = Color(0xFF17171C);
+
+  /// The keyboard panel's text field ground.
+  static const Color fieldGround = Color(0xFF0B0B0E);
+
+  /// The line under the keyboard panel's field.
+  static const Color faint = Color(0xFF5A5A64);
+
+  /// The dimmed screen behind the keyboard panel.
+  static const Color keyboardScrim = Color(0x8C050506);
 }

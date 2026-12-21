@@ -113,6 +113,52 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   }, skip: !rendersScreenshots);
 
+  // My sounds as the SetupPresets board draws it: seven saved chains.
+  testWidgets('sounds_board', (tester) async {
+    final harness = DestinationHarness();
+    const sounds = [
+      ('Warm rhythm', [TrackEffectType.drive, TrackEffectType.reverb]),
+      ('Clean verse', [TrackEffectType.reverb]),
+      (
+        'Ambient pad',
+        [
+          TrackEffectType.delay,
+          TrackEffectType.reverb,
+          TrackEffectType.tremolo,
+        ],
+      ),
+      ('Octave bass', [TrackEffectType.octaver, TrackEffectType.filter]),
+      ('Slapback', [TrackEffectType.echo]),
+      ('Lead boost', [TrackEffectType.drive, TrackEffectType.delay]),
+      (
+        'Swirl',
+        [
+          TrackEffectType.filter,
+          TrackEffectType.tremolo,
+          TrackEffectType.delay,
+        ],
+      ),
+    ];
+    await harness.settings.saveFxUserPresets(
+      FxUserPreset.encodeAll([
+        for (final (i, (name, types)) in sounds.indexed)
+          FxUserPreset(
+            id: 's$i',
+            name: name,
+            entries: [for (final type in types) BuiltInEffect(type: type)],
+            isRack: false,
+          ),
+      ]),
+    );
+    await harness.pump(tester);
+    unawaited(openSoundsSettings());
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/settings_sounds_board.png'),
+    );
+  }, skip: !rendersScreenshots);
+
   // Displays as the SetupDisplays board draws it: touch calibration on
   // offer and the lights following the room through a fitted sensor.
   testWidgets('displays_board', (tester) async {

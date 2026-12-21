@@ -1,10 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/on_screen_keyboard/keyboard_panel.dart';
 import 'package:segno/common/on_screen_keyboard/on_screen_keyboard.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/theme/theme.dart';
-import 'package:segno/wifi/view/network_dialogs.dart';
 
 /// WPA2's own floor. Checked here, where it can be corrected, rather than
 /// handed to the supplicant and returned seconds later as a generic
@@ -27,9 +26,8 @@ Future<String?> showNetworkPasswordSheet(
   BuildContext context, {
   required String ssid,
   String? error,
-}) => showNetworkDialog<String>(
+}) => showKeyboardPanel<String>(
   context,
-  barrierDismissible: false,
   builder: (_) => _PasswordSheet(ssid: ssid, error: error),
 );
 
@@ -104,144 +102,39 @@ class _PasswordSheetState extends State<_PasswordSheet> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final surface = context.surface;
     final message = _tooShort
         ? l10n.wifiPassphraseTooShort(kWpa2PassphraseMinLength)
         : _error;
-    final shown = _visible ? _password : '•' * _password.length;
-
     return Focus(
       autofocus: true,
       onKeyEvent: _onKey,
-      child: NetworkDialogFrame(
+      child: KeyboardPanel(
         key: const Key('network_password_sheet'),
-        width: 1120,
-        padding: const EdgeInsets.fromLTRB(44, 36, 44, 36),
-        label: widget.ssid,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: NetworkDialogTitle(widget.ssid)),
-                const SizedBox(width: 24),
-                LoopOutlinedButton(
-                  key: const Key('network_password_cancel'),
-                  width: 160,
-                  label: l10n.cancel,
-                  onTap: () => Navigator.of(context).pop(),
-                ),
-              ],
-            ),
-            const SizedBox(height: 24),
-            AppText(
-              l10n.networkPasswordLabel,
-              style: TextStyle(
-                color: surface.textSecondary,
-                fontSize: 22,
-                height: 1,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: Semantics(
-                    label: l10n.networkPasswordLabel,
-                    value: l10n.networkPasswordLength(_password.length),
-                    excludeSemantics: true,
-                    child: Container(
-                      key: const Key('network_password_field'),
-                      height: 72,
-                      padding: const EdgeInsets.symmetric(horizontal: 22),
-                      alignment: Alignment.centerLeft,
-                      decoration: BoxDecoration(
-                        color: surface.background,
-                        borderRadius: BorderRadius.circular(7),
-                        border: Border.all(
-                          color: message != null
-                              ? surface.warning
-                              : surface.accent,
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          Flexible(
-                            child: AppText(
-                              _password.isEmpty
-                                  ? l10n.networkPasswordPlaceholder
-                                  : shown,
-                              key: const Key('network_password_value'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: _password.isEmpty
-                                    ? surface.textTertiary
-                                    : surface.textPrimary,
-                                fontFamily: _password.isEmpty
-                                    ? null
-                                    : SurfaceTheme.monoFont,
-                                fontSize: 26,
-                                height: 1,
-                              ),
-                            ),
-                          ),
-                          if (_password.isNotEmpty) ...[
-                            const SizedBox(width: 2),
-                            Container(
-                              width: 2,
-                              height: 30,
-                              color: surface.accent,
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 20),
-                LoopOutlinedButton(
-                  key: const Key('network_password_visibility'),
-                  width: 112,
-                  height: 72,
-                  label: _visible
-                      ? l10n.networkPasswordHide
-                      : l10n.networkPasswordShow,
-                  onTap: () => setState(() => _visible = !_visible),
-                ),
-              ],
-            ),
-            SizedBox(
-              height: 52,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: message == null
-                    ? null
-                    : Semantics(
-                        liveRegion: true,
-                        child: AppText(
-                          message,
-                          key: const Key('network_password_message'),
-                          style: TextStyle(
-                            color: surface.warning,
-                            fontSize: 22,
-                            height: 1,
-                          ),
-                        ),
-                      ),
-              ),
-            ),
-            OnScreenKeyboard(
-              layout: OnScreenKeyboardLayout.text,
-              showNumberRow: true,
-              doneLabel: l10n.networkConnect,
-              onKey: _type,
-              onBackspace: _backspace,
-              onDone: _submit,
-            ),
-          ],
+        cancelKey: const Key('network_password_cancel'),
+        title: l10n.keyboardJoinTitle(widget.ssid),
+        onCancel: () => Navigator.of(context).pop(),
+        field: Semantics(
+          value: l10n.networkPasswordLength(_password.length),
+          child: KeyboardField(
+            key: const Key('network_password_field'),
+            text: _password,
+            label: l10n.networkPasswordLabel,
+            textKey: const Key('network_password_value'),
+            masked: !_visible,
+            refused: message != null,
+            onReveal: () => setState(() => _visible = !_visible),
+          ),
+        ),
+        note: message ?? l10n.keyboardPasswordHint(kWpa2PassphraseMinLength),
+        noteColor: message == null ? SetupPalette.faint : SetupPalette.red,
+        noteKey: message == null ? null : const Key('network_password_message'),
+        keys: OnScreenKeyboard(
+          layout: OnScreenKeyboardLayout.text,
+          showNumberRow: true,
+          doneLabel: l10n.networkConnect,
+          onKey: _type,
+          onBackspace: _backspace,
+          onDone: _submit,
         ),
       ),
     );

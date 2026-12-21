@@ -809,7 +809,7 @@ void main() {
   /// Types [text] on the password sheet's keyboard.
   Future<void> typePassword(WidgetTester tester, String text) async {
     for (final key in text.split('')) {
-      await tester.tap(find.widgetWithText(InkWell, key).first);
+      await tester.tap(find.widgetWithText(GestureDetector, key).first);
       await tester.pump();
     }
   }
@@ -840,7 +840,7 @@ void main() {
     await tester.tap(find.byKey(const Key('network_row_Rehearsal Room')));
     await tester.pumpAndSettle();
     await typePassword(tester, 'rehearse');
-    await tester.tap(find.widgetWithText(InkWell, 'Connect').last);
+    await tester.tap(find.byKey(const Key('keyboard_action')));
     // The progress bar sweeps for as long as the join runs: no settling.
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(milliseconds: 100));
@@ -860,7 +860,7 @@ void main() {
     await tester.tap(find.byKey(const Key('network_row_Rehearsal Room')));
     await tester.pumpAndSettle();
     await typePassword(tester, 'wrongkey');
-    await tester.tap(find.widgetWithText(InkWell, 'Connect').last);
+    await tester.tap(find.byKey(const Key('keyboard_action')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('network_password_message')), findsOneWidget);
     await expectLater(
@@ -877,7 +877,7 @@ void main() {
     await tester.tap(find.byKey(const Key('network_row_Rehearsal Room')));
     await tester.pumpAndSettle();
     await typePassword(tester, 'rehearse');
-    await tester.tap(find.widgetWithText(InkWell, 'Connect').last);
+    await tester.tap(find.byKey(const Key('keyboard_action')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('network_retry')), findsOneWidget);
     await expectLater(

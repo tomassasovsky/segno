@@ -747,7 +747,7 @@ void main() {
     await tester.tap(
       find.descendant(
         of: sheet,
-        matching: find.byIcon(Icons.backspace_outlined),
+        matching: find.byKey(const Key('keyboard_backspace')),
       ),
     );
     await tester.pump();
