@@ -128,6 +128,7 @@ class TracksCommands {
       InteractionMode.mixer => l10n.actionModeMixer,
       InteractionMode.fade => l10n.actionModeFade,
       InteractionMode.reverse => l10n.actionModeReverse,
+      InteractionMode.speed => l10n.actionModeSpeed,
       InteractionMode.peel => l10n.actionModePeel,
       InteractionMode.tuner => l10n.actionModeTuner,
       InteractionMode.multiply => l10n.actionModeMultiply,
@@ -280,6 +281,7 @@ class TracksCommands {
     if (mode == InteractionMode.mixer ||
         mode == InteractionMode.fade ||
         mode == InteractionMode.reverse ||
+        mode == InteractionMode.speed ||
         mode == InteractionMode.peel ||
         mode == InteractionMode.tuner ||
         mode.isLength) {
@@ -379,6 +381,7 @@ class TracksCommands {
           case InteractionMode.mixer:
           case InteractionMode.fade:
           case InteractionMode.reverse:
+          case InteractionMode.speed:
           case InteractionMode.peel:
           case InteractionMode.tuner:
           case InteractionMode.multiply:
@@ -574,6 +577,10 @@ Notice? sessionOutcomeNotice(
         SessionError.unconvertible => refuse(
           loadFailed,
           body: (l10n) => l10n.sessionLoadUnconvertible,
+        ),
+        SessionError.modeMismatch => refuse(
+          loadFailed,
+          body: (l10n) => l10n.sessionLoadModeMismatch,
         ),
         // The boot recovery stands as a must-act message of its own.
         SessionError.bootPersistence => null,

@@ -1,3 +1,4 @@
+import 'package:segno/common/note_name.dart';
 import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/pedal_setup.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -10,12 +11,15 @@ import 'package:segno/looper/model/interaction_mode.dart';
 /// Three spellings of one action would read as three different assignments.
 ///
 /// [trackNames] is the rig's own naming, threaded in so a fixed-track action
-/// reads `drums · Clear` rather than `Track 1 · Clear` (#526).
+/// reads `drums · Clear` rather than `Track 1 · Clear` (#526). [instruments]
+/// is each instrument's name by its id (`ControlRig.instrumentNames`); one
+/// that is not in it was removed, and the label says so.
 String controlActionLabel(
   AppLocalizations l10n,
   List<String> trackNames,
-  ControlAction action,
-) => switch (action) {
+  ControlAction action, {
+  Map<String, String> instruments = const {},
+}) => switch (action) {
   UnavailableAction(:final key) => l10n.actionUnavailable(key),
   ModeAction(:final mode) => _modeLabel(l10n, mode),
   CommandAction(:final command) => _commandLabel(l10n, command),
@@ -29,7 +33,24 @@ String controlActionLabel(
     _scopeLabel(l10n, trackNames, scope),
     _operationLabel(l10n, operation),
   ),
+  InstrumentAction(:final instrument) => l10n.actionScoped(
+    instruments[instrument] ?? l10n.bindingRemovedInstrument,
+    instrumentActionLabel(l10n, action),
+  ),
 };
+
+/// What [action] does, without its instrument's name: `C3 E3 · Latch`.
+String instrumentActionLabel(AppLocalizations l10n, InstrumentAction action) =>
+    l10n.actionScoped(
+      switch (action) {
+        InstrumentNoteAction(:final notes) => notes.map(noteName).join(' '),
+        InstrumentSustainAction() => l10n.actionSustain,
+      },
+      switch (action.hold) {
+        InstrumentHold.held => l10n.actionWhileHeld,
+        InstrumentHold.latch => l10n.actionLatch,
+      },
+    );
 
 /// What an unassigned gesture reads as.
 String controlActionNone(AppLocalizations l10n) => l10n.actionNone;
@@ -49,6 +70,7 @@ String controlActionGroupLabel(
   ControlActionGroup.fx => l10n.actionGroupFx,
   ControlActionGroup.backing => l10n.actionGroupBacking,
   ControlActionGroup.sessions => l10n.actionGroupSessions,
+  ControlActionGroup.instruments => l10n.actionGroupInstruments,
 };
 
 /// What a Record / Play hold reads as.
@@ -77,6 +99,7 @@ String _modeLabel(AppLocalizations l10n, InteractionMode mode) =>
       InteractionMode.mixer => l10n.actionModeMixer,
       InteractionMode.fade => l10n.actionModeFade,
       InteractionMode.reverse => l10n.actionModeReverse,
+      InteractionMode.speed => l10n.actionModeSpeed,
       InteractionMode.peel => l10n.actionModePeel,
       InteractionMode.tuner => l10n.actionModeTuner,
       InteractionMode.multiply => l10n.actionModeMultiply,
@@ -99,6 +122,11 @@ String _commandLabel(AppLocalizations l10n, ControlCommand command) =>
       ControlCommand.trackFxOn => l10n.actionTrackFxOn,
       ControlCommand.newLoop => l10n.actionNewLoop,
       ControlCommand.saveSession => l10n.actionSaveSession,
+      ControlCommand.speedHalf => l10n.footSpeedHalf,
+      ControlCommand.speedNormal => l10n.footSpeedNormal,
+      ControlCommand.speedDouble => l10n.footSpeedDouble,
+      ControlCommand.speedFourfold => l10n.footSpeedFourfold,
+      ControlCommand.speedEightfold => l10n.footSpeedEightfold,
     };
 
 String _operationLabel(AppLocalizations l10n, TrackOperation operation) =>

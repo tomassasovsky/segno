@@ -37,11 +37,12 @@
  * page, and at the gigabytes a second it would otherwise run it took the
  * memory bus from the audio threads: a take's start (its follow jobs from
  * one second ahead to four) and a spare's fill (up to a whole 60 s cap)
- * made the callback's effects miss the cache for milliseconds. A take's
- * follow job less than half its lead (LE_PREFAULT_AHEAD_SECONDS) ahead of
- * its write head goes first, at LE_PREFAULT_FOLLOW_SPEED times its write
- * head's speed or more, and the rest waits for it; further ahead, it shares
- * the passes with the rest. */
+ * made the callback's effects miss the cache for milliseconds. A job a write
+ * head is running into (a follow job, or a range with a [reach_ns]) that is
+ * less than half the lead (LE_PREFAULT_AHEAD_SECONDS) ahead of that head is
+ * urgent: it goes first, at LE_PREFAULT_FOLLOW_SPEED times the head's speed
+ * or more, and the rest waits for it; further ahead, it shares the passes
+ * with the rest. */
 #define LE_PREFAULT_BYTES_PER_S (64LL << 20)
 #define LE_PREFAULT_FOLLOW_SPEED 8
 /* A pass whose share of the rate is shorter than this does not wait. */
@@ -49,7 +50,8 @@
 
 /* A job faults [start, cap) in, from start up; [done] is the first frame not
  * yet in. A follow job (channel >= 0) has its end move with the capture
- * (le_follow_target), bounded by cap. */
+ * (le_follow_target), bounded by cap. A range with a [reach_ns] lies ahead of
+ * a write head that enters it at [start] then and runs on at 1x. */
 typedef struct le_prefault_job {
   uint64_t id;
   float* buf;
@@ -58,6 +60,7 @@ typedef struct le_prefault_job {
   int32_t cap;     /* frames */
   int32_t done;    /* frames */
   int64_t idle_since; /* CLOCK_MONOTONIC ns its track stopped capturing, 0 */
+  int64_t reach_ns;   /* CLOCK_MONOTONIC ns a write head gets to start, 0: none */
   _Atomic int32_t* ready;
 } le_prefault_job;
 
@@ -102,6 +105,22 @@ static int32_t le_follow_target(le_engine* e, const le_prefault_job* j) {
   return target < j->cap ? (int32_t)target : j->cap;
 }
 
+/* Whether a write head is within half the lead of [j]'s first missing frame,
+ * so the job goes before the ones nothing is about to write. [target] is how
+ * far the job must be in now. */
+static int le_prefault_urgent(const le_prefault_job* j, int32_t target,
+                              int64_t rate, int64_t now) {
+  if (target <= j->done) return 0;
+  const int64_t half = LE_PREFAULT_AHEAD_SECONDS / 2;
+  if (j->channel >= 0) {
+    return (int64_t)target - j->done > rate * (LE_PREFAULT_AHEAD_SECONDS - half);
+  }
+  if (j->reach_ns == 0) return 0;
+  const int64_t at = j->reach_ns +
+                     (int64_t)(j->done - j->start) * 1000000000LL / rate;
+  return at - now < half * 1000000000LL;
+}
+
 static le_prefault_job* le_prefault_find(struct le_prefaulter* p,
                                          uint64_t id) {
   for (int i = 0; i < p->njobs; ++i) {
@@ -122,13 +141,15 @@ static int64_t le_prefault_now_ns(void) {
  * forgotten meanwhile is never touched again (le_prefault_forget). Returns 1
  * when some job still has work.
  *
- * Paced (the thread), a pass in which a follow job is less than half its
- * lead ahead of its write head runs the follow jobs only, and [wait_ns] is
- * how long the pass's chunks take at the thread's rate
- * (LE_PREFAULT_BYTES_PER_S; more with many such jobs, so each still goes
- * LE_PREFAULT_FOLLOW_SPEED times its write head). A follow job further
- * ahead holds nothing back: a recording take's target moves every pass,
- * and another take's fill may lie where that take's write head will be.
+ * Paced (the thread), a pass with an urgent job (le_prefault_urgent) runs
+ * the urgent and the follow jobs only, and [wait_ns] is how long the pass's
+ * chunks take at the thread's rate (LE_PREFAULT_BYTES_PER_S; more with many
+ * urgent jobs, so each still goes LE_PREFAULT_FOLLOW_SPEED times its write
+ * head). A job further ahead holds nothing back: a recording take's target
+ * moves every pass. The ranges of a take that wraps in its loop count like a
+ * follow job: the overdub shadow pre-armed with it has a follow job over the
+ * whole loop, and held the take's own buffer back until the write head ran
+ * into pages not yet in.
  * Unpaced (le_prefault_tick), every job takes a chunk and [wait_ns] may be
  * NULL. */
 static int le_prefault_pass_paced(le_engine* e, struct le_prefaulter* p,
@@ -139,18 +160,14 @@ static int le_prefault_pass_paced(le_engine* e, struct le_prefaulter* p,
   const int32_t max = (int32_t)(LE_PREFAULT_CHUNK_BYTES / sizeof(float));
   const int64_t now = le_prefault_now_ns();
   const int64_t rate_hz = e->sample_rate > 0 ? e->sample_rate : 48000;
-  /* A follow job this far short of its target is under half its lead. */
-  const int64_t urgent =
-      rate_hz * (LE_PREFAULT_AHEAD_SECONDS - LE_PREFAULT_AHEAD_SECONDS / 2);
   int32_t targets[LE_PREFAULT_JOBS];
-  int follow_behind = 0;
+  int urgent[LE_PREFAULT_JOBS];
+  int behind = 0;
   for (int i = 0; i < p->njobs; ++i) {
     const le_prefault_job* j = &p->jobs[i];
     targets[i] = j->channel >= 0 ? le_follow_target(e, j) : j->cap;
-    if (paced && j->channel >= 0 &&
-        (int64_t)targets[i] - j->done > urgent) {
-      ++follow_behind;
-    }
+    urgent[i] = paced && le_prefault_urgent(j, targets[i], rate_hz, now);
+    behind += urgent[i];
   }
   for (int i = 0; i < p->njobs; ++i) {
     le_prefault_job* j = &p->jobs[i];
@@ -163,7 +180,7 @@ static int le_prefault_pass_paced(le_engine* e, struct le_prefaulter* p,
       }
     }
     if (target <= j->done) continue;
-    if (follow_behind > 0 && j->channel < 0) { /* waits for the takes */
+    if (behind > 0 && j->channel < 0 && !urgent[i]) { /* waits for the takes */
       more = 1;
       continue;
     }
@@ -189,11 +206,11 @@ static int le_prefault_pass_paced(le_engine* e, struct le_prefaulter* p,
     if (j != NULL && j->done == work[k].from) j->done += work[k].frames;
   }
   if (wait_ns != NULL) {
-    const int64_t follow_rate = (int64_t)follow_behind * rate_hz *
+    const int64_t urgent_rate = (int64_t)behind * rate_hz *
                                 (int64_t)sizeof(float) *
                                 LE_PREFAULT_FOLLOW_SPEED;
-    const int64_t rate = follow_rate > LE_PREFAULT_BYTES_PER_S
-                             ? follow_rate
+    const int64_t rate = urgent_rate > LE_PREFAULT_BYTES_PER_S
+                             ? urgent_rate
                              : LE_PREFAULT_BYTES_PER_S;
     *wait_ns = bytes * 1000000000LL / rate;
   }
@@ -311,15 +328,20 @@ static void le_prefault_add(le_engine* e, le_prefault_job job) {
   job.done = job.start;
   pthread_mutex_lock(&p->mu);
   /* The same range of the same buffer queued twice keeps the first one's
-   * progress. Different ranges of one buffer are separate jobs: a take over
+   * progress, and the earlier of the two times a write head reaches it.
+   * Different ranges of one buffer are separate jobs: a take over
    * a loop gives its slot a follow job (from the playhead on) and a fill job
    * (the part before it). A freed buffer's jobs are gone before it is
    * unmapped (le_prefault_forget), so an address reused by a new buffer
    * never inherits them. */
   for (int i = 0; i < p->njobs; ++i) {
-    const le_prefault_job* q = &p->jobs[i];
+    le_prefault_job* q = &p->jobs[i];
     if (q->buf == job.buf && q->channel == job.channel &&
         q->start == job.start && q->cap == job.cap) {
+      if (job.reach_ns != 0 &&
+          (q->reach_ns == 0 || job.reach_ns < q->reach_ns)) {
+        q->reach_ns = job.reach_ns;
+      }
       pthread_mutex_unlock(&p->mu);
       return;
     }
@@ -345,20 +367,32 @@ void le_prefault_follow(le_engine* e, int32_t channel, float* buf,
   if (e == NULL || buf == NULL || cap_frames <= 0) return;
   if (done_frames < 0) done_frames = 0;
   le_prefault_add(e, (le_prefault_job){0, buf, channel, done_frames,
-                                       cap_frames, 0, 0, NULL});
+                                       cap_frames, 0, 0, 0, NULL});
 }
 
 void le_prefault_range(le_engine* e, float* buf, int32_t from, int32_t to) {
   if (e == NULL || buf == NULL) return;
   if (from < 0) from = 0;
   if (to <= from) return;
-  le_prefault_add(e, (le_prefault_job){0, buf, -1, from, to, 0, 0, NULL});
+  le_prefault_add(e, (le_prefault_job){0, buf, -1, from, to, 0, 0, 0, NULL});
+}
+
+void le_prefault_range_ahead(le_engine* e, float* buf, int32_t from,
+                             int32_t to, int64_t reach_frames) {
+  if (e == NULL || buf == NULL) return;
+  if (from < 0) from = 0;
+  if (to <= from) return;
+  const int64_t rate = e->sample_rate > 0 ? e->sample_rate : 48000;
+  const int64_t reach =
+      le_prefault_now_ns() + reach_frames * 1000000000LL / rate;
+  le_prefault_add(e,
+                  (le_prefault_job){0, buf, -1, from, to, 0, 0, reach, NULL});
 }
 
 void le_prefault_buffer(le_engine* e, float* buf, int32_t frames,
                         _Atomic int32_t* ready) {
   if (e == NULL || buf == NULL || frames <= 0) return;
-  le_prefault_add(e, (le_prefault_job){0, buf, -1, 0, frames, 0, 0, ready});
+  le_prefault_add(e, (le_prefault_job){0, buf, -1, 0, frames, 0, 0, 0, ready});
 }
 
 void le_prefault_start(le_engine* e) {

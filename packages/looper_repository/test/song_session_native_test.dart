@@ -61,7 +61,6 @@ void main() {
   SessionRig rig(LooperMode mode) => SessionRig(
     looperMode: mode,
     primaryTrack: 0,
-    defaultMultiple: 1,
     tracks: [
       SessionRigTrack(
         fadeAmount: 1,
@@ -89,7 +88,6 @@ void main() {
       SessionRig(
         looperMode: LooperMode.song,
         primaryTrack: 0,
-        defaultMultiple: 1,
         tempoBpm: 137.93,
         tempoSource: TempoSource.derived,
         recordedTempoBpm: 137.93,

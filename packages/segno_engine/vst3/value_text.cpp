@@ -8,6 +8,13 @@
 #include "params.h"
 #include "segno_engine_api.h"
 
+/* The console's Dart rounds a multiply and the add after it each on its own.
+ * Fused into one rounding, a value halfway between two decimals can print
+ * the other one. */
+#if defined(__clang__)
+#pragma STDC FP_CONTRACT OFF
+#endif
+
 namespace segno_vst3 {
 
 namespace {
@@ -88,6 +95,8 @@ double valueAt(const le_fx_param_desc& d, double v) {
       return 1.0 / (1.0 / lo + (1.0 / hi - 1.0 / lo) * v);
     case LE_FX_CURVE_REVERB_TIME:
       return v >= 1.0 ? hi : std::fmin(hi, (v + lo) / (1.0 - v));
+    case LE_FX_CURVE_CUBE_DB:
+      return v <= 0.0 ? lo : std::fmax(lo, hi + 60.0 * std::log10(v));
     default:
       return lo + (hi - lo) * v;
   }
@@ -115,7 +124,8 @@ const char* const kPumperRates[] = {"Bar",   "1/2",  "1/2T", "1/4",  "1/4T", "1/
                                     "1/8T",  "1/16", "1/16T", "1/32", "1/32T"};
 const char* const kSlicerPatterns[] = {
     "AABB",   "ABCC",   "AACD",  "ABC_",  "A_C_", "A_CC",   "A___C___", "ABcccc", "AAccdd",
-    "AB__dd", "AA__dd", "ABC<",  "AB_<",  "AA_<", "A_B_C<", "AB<<",     "<<<<"};
+    "AB__dd", "AA__dd", "ABC<",  "AB_<",  "AA_<", "A_B_C<", "AB<<",     "<<<<",
+    "AABB Fd1", "AABB Fd2", "AABB Fd3"};
 const char* const kSlicerSteps[] = {"1/4",   "1/4T", "1/8",   "1/8T", "1/16",
                                     "1/16T", "1/32", "1/32T", "1/64"};
 const char* const kLfoRates[] = {"8/4", "6/4",  "5/4", "4/4", "3/4",  "1/1T", "1/2", "1/4D",
@@ -132,7 +142,8 @@ const char* const kModModes[] = {"CHORUS", "PHASER", "FLANGER", "Tremolo"};
 const char* const kRooms[] = {"HALL",          "STADIUM",       "ROOM",          "BOX",
                               "BOOTH",         "CLUB",          "ROOM",          "SMALL CHAMBER",
                               "Med CHAMBER",   "LARGE CHAMBER", "SMALL STUDIO",  "LARGE STUDIO",
-                              "SCORING STAGE", "PHILHARMONIC",  "CONCERT HALL",  "CHURCH"};
+                              "SCORING STAGE", "PHILHARMONIC",  "CONCERT HALL",  "CHURCH",
+                              "OPERA HOUSE",   "VINTAGE 1",     "VINTAGE 2"};
 const char* const kNotes[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 const char* const kScaleTypes[] = {"Major",  "Minor",   "Harm Min", "Melo Min",  "Dorian",
                                    "Phrygian", "Lydian", "Mixo",    "Locrian",   "Chromatic",
@@ -141,8 +152,20 @@ const char* const kOctaverModes[] = {"Phase Vocoder", "PSOLA"};
 const char* const kFormants[] = {"Held", "Follow pitch"};
 const char* const kWhammyRanges[] = {"-1 oct", "+1 oct"};
 const char* const kOffOn[] = {"Off", "On"};
+const char* const kNoteOrTime[] = {"Note", "Time"};
 const char* const kEqLayouts[] = {"Shelves", "Bells, cuts", "Bells"};
 const char* const kVoicings[] = {"Amp", "Studio Dist"};
+const char* const kTrackings[] = {"Unworried", "Default", "Selective", "Picky", "Blind"};
+const char* const kAudioTypes[] = {"Very Low", "Low", "Mid", "High", "Very High"};
+const char* const kHarmonyModes[] = {"Auto", "Scale"};
+const char* const kChordSources[] = {"Input 1", "Input 2", "Input 3", "Input 4", "MIDI"};
+const char* const kHarmonyIntervals[] = {"+Oct", "+7th", "+6th", "+5th", "+4th", "+3rd", "+2nd",
+                                         "-2nd", "-3rd", "-4th", "-5th", "-6th", "-7th", "-Oct"};
+const char* const kChordIntervals[] = {"+Oct", "+5th", "+3rd", "Unison", "-3rd", "-5th", "-Oct"};
+const char* const kVoiceDelays[] = {"Off",   "1/128", "1/64T", "1/128D", "1/64", "1/32T",
+                                    "1/64D", "1/32",  "1/16T", "1/32D",  "1/16", "1/8T",
+                                    "1/16D", "1/8",   "1/4T",  "1/8D",   "1/4",  "2/4T",
+                                    "1/4D",  "2/4",   "5/8",   "3/4",    "4/4"};
 
 /* The name of position [i] of the choice keyed [key], or its 1-based
  * number. */
@@ -160,6 +183,12 @@ std::string choiceName(const char* key, int i) {
       {"slicer_step", [](int k) { return at(kSlicerSteps, k); }},
       {"lfo_rate", [](int k) { return at(kLfoRates, k); }},
       {"delay_time", [](int k) { return at(kDelayTimes, k); }},
+      {"lfo_time_mode", [](int k) { return at(kNoteOrTime, k); }},
+      {"pumper_time_mode", [](int k) { return at(kNoteOrTime, k); }},
+      {"slicer_time_mode", [](int k) { return at(kNoteOrTime, k); }},
+      {"delay_time_mode", [](int k) { return at(kNoteOrTime, k); }},
+      {"voice_1_delay_mode", [](int k) { return at(kNoteOrTime, k); }},
+      {"voice_2_delay_mode", [](int k) { return at(kNoteOrTime, k); }},
       {"delay_mode", [](int k) { return at(kDelayModes, k); }},
       {"cabinet", [](int k) { return at(kCabinets, k); }},
       {"voicing", [](int k) { return at(kVoicings, k); }},
@@ -167,8 +196,23 @@ std::string choiceName(const char* key, int i) {
       {"room", [](int k) { return at(kRooms, k); }},
       {"scale_root", [](int k) { return at(kNotes, k); }},
       {"scale_type", [](int k) { return at(kScaleTypes, k); }},
+      {"tracking", [](int k) { return at(kTrackings, k); }},
+      {"audio_type", [](int k) { return at(kAudioTypes, k); }},
       {"oct_high_mode", [](int k) { return at(kOffOn, k); }},
       {"layout", [](int k) { return at(kEqLayouts, k); }},
+      {"harm_mode", [](int k) { return at(kHarmonyModes, k); }},
+      {"harm_source", [](int k) { return at(kChordSources, k); }},
+      {"harm_key", [](int k) { return at(kNotes, (k + 9) % 12); }},
+      {"harm_scale", [](int k) { return at(kScaleTypes, k); }},
+      {"harm_stereo", [](int k) { return at(kOffOn, k); }},
+      {"voice_1", [](int k) { return at(kOffOn, k); }},
+      {"voice_2", [](int k) { return at(kOffOn, k); }},
+      {"voice_1_interval", [](int k) { return at(kHarmonyIntervals, k); }},
+      {"voice_2_interval", [](int k) { return at(kHarmonyIntervals, k); }},
+      {"voice_1_chord_interval", [](int k) { return at(kChordIntervals, k); }},
+      {"voice_2_chord_interval", [](int k) { return at(kChordIntervals, k); }},
+      {"voice_1_delay", [](int k) { return at(kVoiceDelays, k); }},
+      {"voice_2_delay", [](int k) { return at(kVoiceDelays, k); }},
   };
   for (const Names& n : kNames) {
     if (std::strcmp(n.key, key) == 0) {
@@ -190,12 +234,23 @@ std::string settingText(const le_fx_param_desc& d, double v) {
     case LE_FX_UNIT_PERCENT:
       return whole(value) + "%";
     case LE_FX_UNIT_MS:
+      /* The Harmonizer's voices are late by whole milliseconds. */
+      if (std::strcmp(d.key, "voice_1_delay_ms") == 0 ||
+          std::strcmp(d.key, "voice_2_delay_ms") == 0) {
+        return whole(value) + " ms";
+      }
       if (tenths >= 100) return whole(value) + " ms";
       if (value > 0 && value < 0.995) {
         return fixed((double)roundAway(value * 100) / 100, 2) + " ms";
       }
       return fixed(tenths, 1) + " ms";
     case LE_FX_UNIT_HZ:
+      /* A rate set by time goes down to a twentieth of a hertz. */
+      if (std::strcmp(d.key, "lfo_hz") == 0 ||
+          std::strcmp(d.key, "pumper_hz") == 0) {
+        const double hundredths = (double)roundAway(value * 100) / 100;
+        if (hundredths < 10) return fixed(hundredths, 2) + " Hz";
+      }
       if (roundAway(value) >= 1000) return fixed(value / 1000, 1) + " kHz";
       if (tenths >= 100) return whole(value) + " Hz";
       return fixed(tenths, 1) + " Hz";

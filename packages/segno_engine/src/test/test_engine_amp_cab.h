@@ -86,7 +86,7 @@ static void test_amp_at_other_rates(void) {
       lv[k] = lx_tone_db(LE_FX_AMP_CAB, p, rates[k], 1000.0, -24.0, &finite);
       CHECK(finite);
       le_fx_state* fx = dyn_state(LE_FX_AMP_CAB, rates[k]);
-      CHECK(le_fx_added_latency(fx, 0, LE_FX_AMP_CAB, rates[k]) == 0);
+      CHECK(added_latency(fx, 0, LE_FX_AMP_CAB, rates[k]) == 0);
       dyn_free(fx);
     }
     printf("  setting %d: %.2f / %.2f / %.2f dBFS\n", s, lv[0], lv[1], lv[2]);
@@ -281,7 +281,7 @@ static void test_amp_print_is_steady(void) {
   le_fx_chan chan[LE_FX_MAX];
   memset(chan, 0, sizeof(chan));
   le_fx_frozen_chain chain;
-  le_fx_frozen_fill(&chain, 1, 0, 1, types, enabled, params, chan, 0, 0);
+  le_fx_frozen_fill(&chain, 1, 0, 1, types, enabled, params, chan, 0, 0, 0);
   CHECK(le_fx_print(&chain, 1, dry, 0, 1.0f, len, sr, sr, print, NULL,
                     NULL) == LE_OK);
   double e = 0.0, r = 0.0;

@@ -1,7 +1,9 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/control_action_labels.dart';
+import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
@@ -233,7 +235,8 @@ class _PedalChoicePickerState<T> extends State<_PedalChoicePicker<T>> {
 /// The one place the catalogue is turned into a picker, so the built-in map
 /// and the external jacks offer the same actions in the same groups under the
 /// same headings. A surface that built its own list would drift from this one
-/// the first time an action was added.
+/// the first time an action was added. The instruments come from the rig
+/// (#1197): each offers its notes and its sustain, While held or Latch.
 ///
 /// Returns the chosen action wrapped, `null` inside the wrapper for None, and
 /// `null` itself when the picker was dismissed.
@@ -244,6 +247,8 @@ Future<PedalChoiceResult<ControlAction?>?> showControlActionPicker(
   required List<String> trackNames,
 }) {
   final l10n = context.l10n;
+  final rig = context.read<ControlCubit>().state.rig;
+  final instruments = instrumentActions(rig.instrumentNotes);
   return showPedalChoicePicker<ControlAction?>(
     context,
     title: title,
@@ -264,6 +269,24 @@ Future<PedalChoiceResult<ControlAction?>?> showControlActionPicker(
                 value: action,
                 id: action.key,
                 label: controlActionLabel(l10n, trackNames, action),
+              ),
+          ],
+        ),
+      if (instruments.isNotEmpty)
+        PedalChoiceGroup(
+          label: controlActionGroupLabel(l10n, ControlActionGroup.instruments),
+          id: ControlActionGroup.instruments.name,
+          choices: [
+            for (final action in instruments)
+              PedalChoice(
+                value: action,
+                id: action.key,
+                label: controlActionLabel(
+                  l10n,
+                  trackNames,
+                  action,
+                  instruments: rig.instrumentNames,
+                ),
               ),
           ],
         ),

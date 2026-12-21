@@ -19,14 +19,8 @@ import 'package:segno/control/binding/pedal_binding.dart';
 /// other binding they made; dropping the one that cannot be honored keeps the
 /// rest and matches how the rest of the persistence layer treats corruption.
 ///
-/// ## Merge rule (A12)
-///
-/// [resolveAgainst] implements the pinned rule: a session with ANY bindings
-/// overrides the global set WHOLESALE. There is no per-button merging — a
-/// session either brings its own complete remap or defers entirely to the
-/// globals. Per-button merging was rejected because a half-session/half-global
-/// map is a layout no screen can show honestly, and the performer could not
-/// predict which half a given switch came from.
+/// The console's set is the only one: a session carries no pedal map
+/// (SEG-197).
 class PedalBindingSet extends Equatable {
   /// Creates a set from [bindings], keeping the LAST entry for a repeated key
   /// and dropping any binding on an unbindable control.
@@ -70,7 +64,7 @@ class PedalBindingSet extends Equatable {
 
   final Map<PedalBindingKey, PedalBinding> _byKey;
 
-  /// Whether any control carries a binding — the (A12) merge discriminator.
+  /// Whether no control carries a binding.
   bool get isEmpty => _byKey.isEmpty;
 
   /// Whether at least one control carries a binding.
@@ -132,14 +126,6 @@ class PedalBindingSet extends Equatable {
             binding,
     ]);
   }
-
-  /// The set that actually applies, given this as the GLOBAL set and
-  /// [session] as the loaded session's own (A12).
-  ///
-  /// Wholesale: a non-empty [session] set wins entirely; otherwise the
-  /// globals apply. Never merges the two.
-  PedalBindingSet resolveAgainst(PedalBindingSet session) =>
-      session.isNotEmpty ? session : this;
 
   /// The canonical encoding — a JSON array of [PedalBinding.toJson] maps in
   /// [bindings] order. Byte-stable for equal sets, so a save→load round-trip

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
@@ -1518,6 +1519,40 @@ void main() {
         final decoded = decodeFxChain(await settings.loadMonitorEffects(0));
         expect(decoded.chainEnabled, isFalse);
         expect(((decoded.entries.single) as BuiltInEffect).params.first, 0.9);
+      },
+    );
+
+    blocTest<MonitorCubit, MonitorState>(
+      "the Dub EQ's Mid Freq sets its gain, even back to where it stands",
+      setUp: () async {
+        await settings.saveMonitorEffects(
+          0,
+          encodeTrackEffects([
+            fxModuleEntry(
+              kFxModules.firstWhere((m) => m.name == 'Parametric EQ'),
+              const FxPreset(
+                family: 'Dub Rack',
+                name: 'p',
+                id: 'p',
+                type: 0,
+                params: {},
+              ),
+            ),
+          ]),
+        );
+      },
+      build: build,
+      act: (cubit) async {
+        await cubit.load();
+        cubit
+          ..setEffectParam(0, 0, 15, 0.25)
+          ..setEffectParam(0, 0, 7, 0.9)
+          ..setEffectParam(0, 0, 15, 0.25);
+      },
+      verify: (cubit) {
+        final eq = cubit.state.forInput(0).effects.single as BuiltInEffect;
+        expect(eq.params[15], 0.25);
+        expect(eq.params[7], 0.25);
       },
     );
 

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/fx_art.dart';
 import 'package:segno/looper/model/fx_destination.dart';
+import 'package:segno/looper/model/fx_editor_controls.dart';
 import 'package:segno/looper/model/fx_names.dart';
 import 'package:segno/looper/view/fx/fx_art_view.dart';
 import 'package:segno/looper/view/fx/fx_chain_power.dart';
@@ -350,11 +351,8 @@ class _FxPedalColumnState extends State<FxPedalColumn> {
     final art = fxEntryArt(effect, live: true, chainOn: widget.chainOn);
     final params = built?.type.params ?? const <FxParamInfo>[];
     // A rack variant shows the controls its rack shows, under its names; any
-    // other entry shows every parameter of its type.
-    // The pedal's controls, worked out once with its picture.
-    final controls = built == null
-        ? null
-        : art?.controls ?? fxEntryControls(built);
+    // other entry shows every parameter of its type that is heard.
+    final controls = built == null ? null : fxEditorControls(built);
     final shown = controls?.params ?? const <int>[];
     return SizedBox(
       width: kFxPedalWidth,
@@ -421,14 +419,13 @@ class _FxPedalColumnState extends State<FxPedalColumn> {
                         children: [
                           for (var j = 0; j < shown.length; j++) ...[
                             if (j > 0) const SizedBox(height: 14),
-                            FxBuiltInParamControl(
+                            FxEntryParamControl(
                               key: Key('fx_pedal_param_${shown[j]}'),
                               effect: built!,
                               index: shown[j],
                               labelKey: controls!.keys[j],
                               width: 250,
-                              onChanged: (value) =>
-                                  widget.onParam(shown[j], value),
+                              onParam: widget.onParam,
                             ),
                           ],
                         ],

@@ -11,7 +11,8 @@ typedef ParameterRead = ({ParameterValue value, bool clamped});
 sealed class ParameterSpec {
   const new(this.name);
 
-  /// The parameter's element name in the preset (`Filter_Frequency`).
+  /// The parameter's name in the preset ([AbletonPreset.values]'s key:
+  /// `Filter_Frequency`, `Operator.0/Tune/Coarse`).
   final String name;
 
   /// Types [stored], clamped to the device's range; null when [stored]
@@ -104,6 +105,27 @@ final class ChoiceSpec extends ParameterSpec {
   }
 }
 
+/// A choice whose options this package does not name, stored as a bare index
+/// below [count].
+final class IndexSpec extends ParameterSpec {
+  /// A choice among [count] options.
+  const new(super.name, this.count);
+
+  /// How many options there are.
+  final int count;
+
+  @override
+  ParameterRead? read(StoredValue stored) {
+    final value = double.tryParse(stored.raw);
+    if (value == null || !value.isFinite || value != value.roundToDouble()) {
+      return null;
+    }
+    final index = value.toInt();
+    if (index < 0 || index >= count) return null;
+    return (value: IntegerValue(index), clamped: false);
+  }
+}
+
 /// A typed parameter value.
 @immutable
 sealed class ParameterValue {
@@ -129,7 +151,8 @@ final class NumberValue extends ParameterValue {
   String toString() => 'NumberValue($value)';
 }
 
-/// A stepped value, rounded and clamped to its range.
+/// A stepped value, rounded and clamped to its range, or an unnamed choice's
+/// index.
 final class IntegerValue extends ParameterValue {
   /// A stepped value.
   const new(this.value);

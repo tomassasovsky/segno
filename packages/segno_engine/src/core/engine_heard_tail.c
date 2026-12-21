@@ -195,6 +195,7 @@ static void le_heard_tail_end(le_engine* e, int t) {
                      ? 1.0f
                      : load_f32(&e->a_in_trim_bits[c]);
     d->tempo[l] = e->monitors[c].fx_time.tempo;
+    d->tempo[l].chords_asked = NULL; /* it keeps the chords it has */
   }
   atomic_store_explicit(&d->a_gen, p->gen, memory_order_release);
   const le_command evt = {.code = LE_EVT_HEARD_TAIL,
@@ -395,7 +396,7 @@ static le_heard_tail* le_heard_tail_build(le_engine* e, int32_t t,
                          m->a_fx_param, m->a_fx_chan_in, m->a_fx_chan_out,
                          m->a_fx_chan_gl_bits, m->a_fx_chan_gr_bits,
                          m->a_fx_chan_level_bits, m->a_fx_chan_rack,
-                         m->fx.hop_seed);
+                         m->fx.hop_seed, m->fx.owner_id);
     /* Where the lane runs Post entries live, what the take recorded of the
      * chain is its Pre run (#1741, le_heard_post), and the Post entries
      * ring out on the lane: the tail is the Pre run's alone. */

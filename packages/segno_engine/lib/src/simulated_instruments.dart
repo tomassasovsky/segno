@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:segno_engine/src/audio_engine.dart';
 import 'package:segno_engine/src/instruments.dart';
 import 'package:segno_engine/src/synth_catalogue.dart';
@@ -20,6 +22,10 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
   /// The catalogue [synthCatalogue] returns. Defaults to a copy of the
   /// engine's table, pinned against the native one by a native-library test.
   SynthCatalogue simulatedCatalogue = referenceSynthCatalogue;
+
+  /// What [instrumentDeviceDefaults] returns for a device; all 0 for one
+  /// not set here. The engine's own values are not copied.
+  final Map<InstrumentDevice, List<double>> simulatedDeviceDefaults = {};
 
   /// Whether the simulated engine is configured. Calls the native engine
   /// refuses before configure return [EngineResult.notRunning] while this is
@@ -125,6 +131,10 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
   }
 
   @override
+  List<double> instrumentDeviceDefaults(InstrumentDevice device) =>
+      simulatedDeviceDefaults[device] ?? List.filled(device.params, 0);
+
+  @override
   EngineResult setInstrument({
     required int slot,
     required int? patch,
@@ -211,6 +221,52 @@ mixin SimulatedInstruments implements InstrumentHost, MidiInputSink {
     _deviceValues[slot] = List.unmodifiable(
       List<double>.of(_deviceValues[slot])..[param] = value,
     );
+    return EngineResult.ok;
+  }
+
+  /// The wavetable frames each slot's two oscillators were last handed.
+  final List<List<int>> _wavetableFrames = List.generate(
+    kMaxInstruments,
+    (_) => [0, 0],
+  );
+
+  /// How many frames [slot]'s oscillator [oscillator] was last handed.
+  int simulatedWavetableFrames(int slot, int oscillator) =>
+      _wavetableFrames[slot][oscillator];
+
+  @override
+  EngineResult setInstrumentWavetable({
+    required int slot,
+    required int oscillator,
+    required Float32List samples,
+  }) {
+    instrumentCalls.add('setInstrumentWavetable');
+    if (!_validSlot(slot) ||
+        oscillator < 0 ||
+        oscillator > 1 ||
+        samples.length % kWavetableFrame != 0 ||
+        samples.length > kWavetableFrame * kWavetableFramesMax) {
+      return EngineResult.invalid;
+    }
+    _wavetableFrames[slot][oscillator] = samples.length ~/ kWavetableFrame;
+    return EngineResult.ok;
+  }
+
+  @override
+  EngineResult setInstrumentDeviceParams({
+    required int slot,
+    required InstrumentDevice device,
+    required List<double> values,
+  }) {
+    instrumentCalls.add('setInstrumentDeviceParams');
+    if (!_validSlot(slot) ||
+        values.length != device.params ||
+        values.any((v) => v.isNaN)) {
+      return EngineResult.invalid;
+    }
+    if (!simulatedInstrumentsConfigured) return EngineResult.notRunning;
+    if (_device[slot] == null) return EngineResult.noInstrument;
+    _deviceValues[slot] = List.unmodifiable(values);
     return EngineResult.ok;
   }
 

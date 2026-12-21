@@ -64,11 +64,14 @@ final class AbletonPreset {
   /// (`['Instruments', 'Drift', 'Bass']`). Empty when read on its own.
   final List<String> folderPath;
 
-  /// Every parameter of the device, by element name, in file order. Empty
-  /// for a rack.
+  /// Every parameter of the device, by name, in file order. Empty for a
+  /// rack. The name is the element's (`Filter_Frequency`), after the names of
+  /// the elements it sits in (`Operator.0/Tune/Coarse`). A connection's is
+  /// the target it names
+  /// (`ModulationConnections/MeldVoice_EngineA_Pan/ModulationAmounts.0`).
   final Map<String, StoredValue> values;
 
   /// Elements of the device the reader could not read as a parameter and
-  /// does not know to be Live's own bookkeeping, by element name.
+  /// does not know to be Live's own bookkeeping, named as in [values].
   final List<String> unread;
 }

@@ -138,6 +138,31 @@ void main() {
       await finish(tester);
     });
 
+    testWidgets('focus going round a long page scrolls to it', (tester) async {
+      await pump(tester);
+      await openPage(
+        tester,
+        SizedBox(height: 100, child: SingleChildScrollView(child: stops([]))),
+      );
+      final view = tester.getRect(find.byType(SingleChildScrollView));
+      void sees(String key) {
+        expect(focused(tester, key), isTrue);
+        final rect = tester.getRect(find.byKey(Key(key)));
+        expect(rect.top, greaterThanOrEqualTo(view.top), reason: key);
+        expect(rect.bottom, lessThanOrEqualTo(view.bottom), reason: key);
+      }
+
+      await turn(tester, 3);
+      sees('c');
+      await turn(tester, 1);
+      await tester.pump();
+      sees('a');
+      await turn(tester, -1);
+      await tester.pump();
+      sees('c');
+      await finish(tester);
+    });
+
     testWidgets('a press activates the focused control', (tester) async {
       final activated = <String>[];
       await pump(tester);

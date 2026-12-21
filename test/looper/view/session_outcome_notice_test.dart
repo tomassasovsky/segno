@@ -151,6 +151,7 @@ void main() {
       (SessionError.sampleRateMismatch, l10n.sessionLoadSampleRate),
       (SessionError.unsupportedVersion, l10n.sessionLoadNewer),
       (SessionError.unconvertible, l10n.sessionLoadUnconvertible),
+      (SessionError.modeMismatch, l10n.sessionLoadModeMismatch),
     ]) {
       test(error.name, () {
         expect(

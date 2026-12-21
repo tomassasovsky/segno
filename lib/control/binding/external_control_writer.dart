@@ -102,17 +102,11 @@ TrackEffect _edited(
       : activations[FxSlotTarget(address: address, slotId: id)] ??
             effect.enabled;
   return switch (effect) {
-    BuiltInEffect() => effect.copyWith(
-      enabled: enabled,
-      params: [
+    BuiltInEffect() => fxEntryWithSettings(effect, {
+      if (id != null)
         for (var p = 0; p < effect.type.params.length; p++)
-          if (id == null)
-            effect.params[p]
-          else
-            parameters[FxParamTarget(address: address, slotId: id, param: p)] ??
-                effect.params[p],
-      ],
-    ),
+          p: ?parameters[FxParamTarget(address: address, slotId: id, param: p)],
+    }).copyWith(enabled: enabled),
     PluginEffect() => effect.copyWith(enabled: enabled),
   };
 }

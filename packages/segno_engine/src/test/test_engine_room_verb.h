@@ -21,7 +21,7 @@ static verb_ir rv_run_at(const float* p, int n, int sr) {
   return h;
 }
 
-/* The settings: length, mix, room (of 16), bright, lo/hi, tail/ER,
+/* The settings: length, mix, room (of 19), bright, lo/hi, tail/ER,
  * density. */
 static void rv_params(float* p, float length, float mix, int room,
                       float bright, float lo_hi, float tail_er,
@@ -29,7 +29,7 @@ static void rv_params(float* p, float length, float mix, int room,
   memset(p, 0, sizeof(float) * LE_FX_PARAMS);
   p[0] = length;
   p[1] = mix;
-  p[2] = (float)room / 15.0f;
+  p[2] = (float)room / 18.0f;
   p[3] = bright;
   p[4] = lo_hi;
   p[5] = tail_er;
@@ -37,7 +37,7 @@ static void rv_params(float* p, float length, float mix, int room,
 }
 
 /* Every way the racks show it against the reference at 48 kHz: the four modes,
- * three of the Drum Rack's ER rooms across Lo/Hi, Tail/ER and Density, and
+ * six of the Drum Rack's ER rooms across Lo/Hi, Tail/ER and Density, and
  * changes mid-stream (a mode, which fades both the ER section and the
  * tanks; a room, the ER section; Density, the tanks; and the settings
  * that ramp or step). */
@@ -46,7 +46,7 @@ static void test_room_verb_matches_the_reference(void) {
   static const struct {
     const char* name;
     float a[7], b[7]; /* b[2] < 0: no change */
-  } c[11] = {
+  } c[14] = {
       {"HALL", {0.4f, 0.5f, 0, 0.8f, 0.5f, 0.3f, 1.0f}, {0, 0, -1}},
       {"STADIUM", {0.6f, 1.0f, 1, 0.75f, 0.5f, 0.3f, 1.0f}, {0, 0, -1}},
       {"ROOM", {0.3f, 0.3f, 2, 0.5f, 0.5f, 0.3f, 1.0f}, {0, 0, -1}},
@@ -66,8 +66,17 @@ static void test_room_verb_matches_the_reference(void) {
       {"Length, Mix and Bright",
        {0.2f, 0.3f, 0, 0.8f, 0.5f, 0.3f, 1.0f},
        {0.8f, 0.9f, 0, 0.3f, 0.5f, 0.3f, 1.0f}},
+      {"OPERA HOUSE",
+       {0.5f, 0.6f, 16, 0.8f, 0.5f, 0.3f, 1.0f},
+       {0, 0, -1}},
+      {"VINTAGE 1",
+       {0.2f, 1.0f, 17, 0.8f, 0.3f, 0.8f, 0.4f},
+       {0, 0, -1}},
+      {"VINTAGE 2",
+       {0.7f, 0.4f, 18, 0.8f, 0.6f, 0.5f, 1.0f},
+       {0, 0, -1}},
   };
-  for (int k = 0; k < 11; ++k) {
+  for (int k = 0; k < 14; ++k) {
     float a[LE_FX_PARAMS], b[LE_FX_PARAMS];
     const float* x = c[k].a;
     const float* y = c[k].b;

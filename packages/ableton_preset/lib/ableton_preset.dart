@@ -8,7 +8,15 @@
 library;
 
 export 'src/ableton_preset.dart';
+export 'src/analog_schema.dart';
+export 'src/collision_schema.dart';
 export 'src/device_schema.dart';
 export 'src/drift_schema.dart';
+export 'src/electric_schema.dart';
+export 'src/live_wavetables.dart';
+export 'src/meld_schema.dart';
+export 'src/operator_schema.dart';
 export 'src/preset_library.dart';
 export 'src/preset_reader.dart';
+export 'src/tension_schema.dart';
+export 'src/wavetable_schema.dart';

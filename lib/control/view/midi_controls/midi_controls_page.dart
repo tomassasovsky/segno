@@ -8,6 +8,7 @@ import 'package:segno/audio_setup/cubit/midi_setup_cubit.dart';
 import 'package:segno/control/binding/binding_labels.dart';
 import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/control_action_labels.dart';
+import 'package:segno/control/binding/control_availability.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/expression_catalogue.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
@@ -22,7 +23,7 @@ import 'package:segno/control/view/midi_controls/midi_device_cards.dart';
 import 'package:segno/control/view/midi_controls/midi_mapping_rows.dart';
 import 'package:segno/control/view/midi_controls/midi_source_panel.dart';
 import 'package:segno/control/view/pedal_setup/expression_target_picker.dart';
-import 'package:segno/control/view/pedal_setup/external_controls_editor.dart';
+import 'package:segno/control/view/pedal_setup/external_control_target_list.dart';
 import 'package:segno/control/view/pedal_setup/pedal_choice_picker.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
@@ -372,10 +373,13 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
                                       is FxBindingTarget,
                               available: switch (control) {
                                 MidiActionControl(:final key) =>
-                                  ControlAction.tryParse(key) != null,
+                                  _actionResolves(availability, key),
                                 MidiParameterControl(:final key) =>
                                   availability.resolvesKey(key),
                               },
+                              conflict: draft.heldConflict(control)
+                                  ? l10n.midiHeldActionConflict
+                                  : null,
                               disabledReason: control is MidiParameterControl
                                   ? controlEditBlockLabel(
                                       l10n,
@@ -445,7 +449,7 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
     final missing = mapping.controls.any(
       (control) => switch (control) {
         MidiParameterControl(:final key) => !availability.resolvesKey(key),
-        MidiActionControl(:final key) => ControlAction.tryParse(key) == null,
+        MidiActionControl(:final key) => !_actionResolves(availability, key),
       },
     );
     return MidiMappingRow(
@@ -911,7 +915,16 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
         final action = ControlAction.tryParse(key);
         return action == null
             ? l10n.midiUnavailableAction
-            : controlActionLabel(l10n, names, action);
+            : controlActionLabel(
+                l10n,
+                names,
+                action,
+                instruments: context
+                    .read<ControlCubit>()
+                    .state
+                    .rig
+                    .instrumentNames,
+              );
       case MidiParameterControl(:final key):
         final rig = context.read<ControlCubit>().state.rig;
         final target = ControlValueTarget.tryParse(key);
@@ -927,6 +940,13 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
         }
         return l10n.midiMissingControl;
     }
+  }
+
+  /// Whether the action [key] can run: this build reads it, and the rig has
+  /// the instrument it plays.
+  static bool _actionResolves(ControlAvailability availability, String key) {
+    final action = ControlAction.tryParse(key);
+    return action != null && availability.rig.actionResolves(action);
   }
 
   static Object? _parameterTarget(String key) =>

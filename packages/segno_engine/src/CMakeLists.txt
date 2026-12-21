@@ -48,6 +48,7 @@ add_library(segno_engine SHARED
   core/engine_instruments.c  # instrument slots, note rings, synth in the callback (#1197)
   core/engine_prefault.c    # background prefaulter ahead of the write head (#900)
   core/engine_analysis.c     # beat analysis of a free first take (#1936)
+  core/engine_chords.c       # the chords the Harmonizer sings on (SEG-85)
   # The vendored aubio subset (third_party/aubio, GPL-3.0-or-later) as one
   # TU behind le_aubio.h (#1936). Listed explicitly in ENGINE_SRC
   # (src/test/engine_build.sh) too.
@@ -63,6 +64,7 @@ add_library(segno_engine SHARED
   core/synth_patch.c         # the 19 patches + le_synth_patch_info & co.
   core/drift_voice.c         # the Drift device (drift_voice.h, SEG-109)
   core/operator_voice.c      # the Operator device (operator_voice.h, SEG-109)
+  core/ableton_filters.c     # the filter circuits Operator and Wavetable share
   core/meld_voice.c          # the Meld device (meld_voice.h, SEG-109)
   core/meld_osc.c            # Meld's oscillators
   core/meld_filter.c         # Meld's filters
@@ -70,6 +72,7 @@ add_library(segno_engine SHARED
   core/electric_voice.c      # the Electric device (electric_voice.h, SEG-109)
   core/tension_voice.c       # the Tension device (tension_voice.h, SEG-109)
   core/collision_voice.c     # the Collision device (collision_voice.h, SEG-109)
+  core/wavetable_voice.c     # the Wavetable device (wavetable_voice.h, SEG-109)
   core/instrument_devices.c  # the device table (instrument_devices.h)
   core/meld_mix.c            # Meld's output stage (tone, gains)
   core/le_math.c             # the devices' math functions (le_math.h, SEG-109)
@@ -197,14 +200,17 @@ endif()
 # default). test/engine_build.sh passes the same flag to the scripts' builds.
 if(NOT MSVC)
   set_source_files_properties(core/drift_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
-  set_source_files_properties(core/operator_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/operator_voice.c core/ableton_filters.c
+    PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/meld_voice.c core/meld_osc.c core/meld_filter.c core/meld_mix.c
     PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/analog_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/electric_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/tension_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/collision_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/wavetable_voice.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
   set_source_files_properties(core/le_math.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(core/engine_fx_lx_chord.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 
 # --- VST3 + CLAP plugin hosting (vendored SDK include roots) ----------------

@@ -3,16 +3,17 @@ import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/looper/view/fx/fx_editor_parts.dart';
+import 'package:segno/looper/view/loop_settings/loop_select.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 
+import '../../../helpers/double_tap.dart';
 import '../../../helpers/helpers.dart';
 
-/// A Studio Rack Pitch Shift entry at +7 semitones: the octaver, shown on the
-/// rack's -12..+12.
+/// A Vocal Rack Pitch Shift entry at +7 semitones.
 BuiltInEffect _pitchShift() => fxModuleEntry(
   kFxModules.firstWhere((m) => m.name == 'Pitch shift'),
   const FxPreset(
-    family: 'Studio Rack',
+    family: 'Vocal Rack',
     name: 'p',
     id: 'p',
     type: 0,
@@ -92,26 +93,130 @@ void main() {
       expect(await _valueText(tester, _pitchShift(), 0), '+7 st');
     });
 
-    testWidgets('a Pitch Shift works on the rack range and reports the '
-        "octaver's setting", (tester) async {
-      final effect = _pitchShift();
+    testWidgets("a Drum Rack Reverb's ER room works on the rack's rooms and "
+        "reports the kind's setting", (tester) async {
+      final effect = fxModuleEntry(
+        kFxModules.firstWhere((m) => m.name == 'Reverb'),
+        const FxPreset(
+          family: 'Drum Rack',
+          name: 'p',
+          id: 'p',
+          type: 0,
+          params: {'Rev ER': 5 / 14},
+        ),
+      );
       final reported = <double>[];
       await tester.pumpApp(
         Material(
           child: FxBuiltInParamControl(
             effect: effect,
-            index: 0,
+            index: 2,
             width: 493,
             onChanged: reported.add,
           ),
         ),
       );
 
-      final slider = tester.widget<LoopSlider>(find.byType(LoopSlider));
-      expect(slider.value, closeTo(19 / 24, 1e-6)); // +7 of -12..+12
-      slider.onChanged(1); // +12 semitones
-      expect(reported, hasLength(1));
-      expect(effect.type.params[0].valueAt(reported.single), closeTo(12, 1e-4));
+      final select = tester.widget<LoopSelect<int>>(
+        find.byType(LoopSelect<int>),
+      );
+      expect(select.items, hasLength(15));
+      expect(select.value, 5);
+      select.onSelected(0); // the rack's first room
+      expect(reported.single, closeTo(4 / 18, 1e-9));
     });
+
+    testWidgets('a double tap writes the shown default once, after a drag '
+        'and with no value between', (tester) async {
+      var effect = BuiltInEffect(
+        type: TrackEffectType.delay,
+        params: [for (final p in TrackEffectType.delay.params) p.defaultValue],
+      );
+      final written = <double>[];
+      await tester.pumpApp(
+        Material(
+          child: StatefulBuilder(
+            builder: (context, setState) => FxBuiltInParamControl(
+              effect: effect,
+              index: 0,
+              width: 493,
+              onChanged: (v) {
+                written.add(v);
+                setState(
+                  () => effect = BuiltInEffect(
+                    type: effect.type,
+                    params: [...effect.params]..[0] = v,
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      final slider = find.byType(LoopSlider);
+      await tester.drag(slider, const Offset(150, 0));
+      await tester.pumpAndSettle();
+      final start = TrackEffectType.delay.params[0].defaultValue;
+      expect(effect.params[0], isNot(closeTo(start, 0.05)));
+      written.clear();
+
+      await doubleTap(tester, slider);
+      expect(written, [start]);
+    });
+
+    testWidgets('on every slider a rack offers, a double tap takes the '
+        'default the rack shows', (tester) async {
+      var sliders = 0;
+      for (final module in kFxModules) {
+        for (final family in kFxModuleVariants[module.name]!.keys) {
+          final entry = fxModuleEntry(
+            module,
+            FxPreset(
+              family: family,
+              name: 'p',
+              id: 'p',
+              type: 0,
+              params: const {},
+            ),
+          );
+          for (final i in fxEntryControls(entry).params) {
+            final shown = fxEntryParam(entry, i);
+            if (fxParamIsChoice(shown)) continue;
+            sliders++;
+            final written = <double>[];
+            await tester.pumpApp(
+              Material(
+                child: FxBuiltInParamControl(
+                  effect: entry,
+                  index: i,
+                  width: 493,
+                  onChanged: written.add,
+                ),
+              ),
+            );
+            await doubleTap(tester, find.byType(LoopSlider));
+            expect(written, [
+              fxEntryKindSetting(entry, i, shown.defaultValue),
+            ], reason: '$family ${module.name} ${shown.key}');
+          }
+        }
+      }
+      expect(sliders, greaterThan(50));
+    });
+  });
+
+  testWidgets('a double tap centres the balance', (tester) async {
+    final written = <double>[];
+    await tester.pumpApp(
+      Material(
+        child: FxBalanceControl(
+          label: 'Balance',
+          value: -0.6,
+          onChanged: written.add,
+        ),
+      ),
+    );
+    await doubleTap(tester, find.byKey(const Key('fx_balance')));
+    expect(written, [FxChannels.defaults.placement]);
   });
 }

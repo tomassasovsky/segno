@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:ableton_preset/ableton_preset.dart';
 import 'package:instrument_repository/src/ableton_devices.dart';
@@ -13,7 +14,26 @@ typedef PresetScan = Future<PresetLibrary> Function(
   required bool Function() stopped,
   Future<void>? stopRequested,
   void Function()? filesRead,
+  LiveWavetables? wavetablesInto,
 });
+
+/// Where Live's wavetables are kept: those found on a drive are copied
+/// there, and Wavetable reads them from there.
+typedef KeptWavetables = Future<LiveWavetables> Function();
+
+/// The wavetables Internal keeps, under its presets ([internalRoot], the
+/// one the library is read with).
+KeptWavetables internalWavetablesFolder(
+  Future<String> Function() internalRoot,
+) =>
+    () async => LiveWavetables(Directory('${await internalRoot()}/Wavetables'));
+
+/// Reads the wavetables [kept] holds, for `InstrumentRepository`'s
+/// `wavetables`.
+Future<Float32List?> Function(String name) internalWavetables(
+  KeptWavetables kept,
+) =>
+    (name) async => await (await kept()).read(name);
 
 /// A read of one drive that gives way to its eject: `stopRequested`
 /// completes when the eject (or the drive going) asks the read to stop, and
@@ -50,6 +70,7 @@ class AbletonLibraryRepository {
     required Stream<List<DrivePresets>> drives,
     required this._beginDriveRead,
     this._log,
+    this._wavetables,
   }) {
     _drives = drives.listen(_onDrives);
     unawaited(_read(const _Internal()));
@@ -59,6 +80,7 @@ class AbletonLibraryRepository {
   final Future<String> Function() _internalRoot;
   final BeginPresetDriveRead _beginDriveRead;
   final void Function(String message)? _log;
+  final KeptWavetables? _wavetables;
   late final StreamSubscription<List<DrivePresets>> _drives;
   final _libraries = StreamController<AbletonLibrary>.broadcast();
 
@@ -85,6 +107,16 @@ class AbletonLibraryRepository {
     _read(const _Internal()),
     for (final drive in _mounted.values) _read(drive),
   ]);
+
+  /// Where a drive's wavetables are copied; null when none are kept, or
+  /// when Internal cannot be found (the drive is still listed).
+  Future<LiveWavetables?> _keptWavetables() async {
+    try {
+      return await _wavetables?.call();
+    } on FileSystemException {
+      return null;
+    }
+  }
 
   /// Stops following the drives.
   Future<void> dispose() async {
@@ -137,12 +169,22 @@ class AbletonLibraryRepository {
         stopped: () => stopAsked || !current(),
         stopRequested: hold?.stopRequested,
         filesRead: hold?.release,
+        wavetablesInto: place is DrivePresets ? await _keptWavetables() : null,
       );
       if (!current()) return;
-      _entries[key] = [
-        for (final entry in found.entries)
-          if (entry.preset case final preset?) _entryOf(entry, preset, where),
-      ];
+      final entries = <AbletonPresetEntry>[];
+      for (final entry in found.entries) {
+        final preset = entry.preset;
+        if (preset == null) continue;
+        entries.add(_entryOf(entry, preset, where));
+        // A whole library takes long enough to hold up the screen: frames
+        // and taps get their turn after each preset it types.
+        if (abletonDevices.containsKey(preset.device)) {
+          await Future<void>.delayed(Duration.zero);
+          if (!current()) return;
+        }
+      }
+      _entries[key] = entries;
     } on PresetScanStopped {
       // Asked to stop: an eject, the drive going, or a newer read.
     } on Object catch (error) {
@@ -180,6 +222,8 @@ class AbletonLibraryRepository {
           ? null
           : table == null || preset.kind != PresetKind.device
           ? PresetUnplayable.deviceNotSupported
+          : table.needsUnplayed(preset)
+          ? PresetUnplayable.partNotSupported
           : PresetUnplayable.valuesUnreadable,
     );
   }
@@ -219,7 +263,8 @@ class AbletonLibraryRepository {
             ),
         ]..sort((a, b) {
           if (a.playable != b.playable) return a.playable ? -1 : 1;
-          return a.device.compareTo(b.device);
+          return abletonDeviceName(a.device)
+              .compareTo(abletonDeviceName(b.device));
         });
     final next = AbletonLibrary(
       devices: List.unmodifiable(devices),

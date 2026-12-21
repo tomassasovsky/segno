@@ -610,15 +610,6 @@ abstract interface class LooperTransport {
   /// launches are canceled explicitly with [cancelArm].
   EngineResult finalizeTake({required int channel});
 
-  /// Fixes track [channel]'s loop length to [multiple] whole base loops, or `0`
-  /// to inherit the global default ([setDefaultMultiple]). Applies to the next
-  /// recording.
-  EngineResult setTrackMultiple({required int channel, required int multiple});
-
-  /// Sets the global default loop length (used by tracks that inherit):
-  /// [multiple] whole base loops, or `0` to auto-round-up on stop.
-  EngineResult setDefaultMultiple({required int multiple});
-
   /// Sets the second-press "rec/dub" mode: when enabled, finalizing a recording
   /// with a record press continues into overdub instead of playback.
   EngineResult setRecDub({required bool enabled});
@@ -808,9 +799,8 @@ abstract interface class TempoControl {
   });
 
   /// Sets track [channel]'s length preset (A6, D17): `0` = AUTO, or `1..64`
-  /// to fix the DEFINING (first/master) recording to [bars] bars. Orthogonal
-  /// to [LooperTransport.setTrackMultiple], which governs a NON-defining
-  /// track once a master already exists.
+  /// to fix the DEFINING (first/master) recording to [bars] bars. A later
+  /// track's length follows the looper mode.
   ///
   /// Implements the manual's preset × click-mode matrix
   /// (`song-mode-spec.md` §1):
@@ -855,9 +845,11 @@ abstract interface class TempoControl {
 /// convention.
 ///
 /// MODE CHANGES WITH CONTENT (accepted design, slice 2): a change applies
-/// when the recorded spans fit the target — Multi needs equal spans, Sync and
-/// Band whole multiples or the played divisions of the primary, Song and Free
-/// take anything — and nothing is capturing or waiting on an armed action.
+/// when the recorded spans fit the target — Multi needs takes of one length,
+/// Sync and Band 1/2, 1, 2 or 4 times the primary, Song and Free take
+/// anything — and nothing is capturing or waiting on an armed action. Takes
+/// from different tempos that follow the song compare in loops, not frames,
+/// and Multi, Sync and Band keep the tempo across the switch (SEG-209).
 /// Playing loops are stopped ahead of the switch; stopped loops stay stopped.
 /// No take is trimmed, repeated, stretched or padded to fit. Ask
 /// [looperModeGate] first: [LooperModeGate.playing] is what a "stop loops
@@ -875,6 +867,13 @@ abstract interface class LooperModeControl {
   /// What [setLooperMode] would do with [mode] right now (see the class doc).
   /// [LooperModeGate.open] for the current mode.
   LooperModeGate looperModeGate(LooperMode mode);
+
+  /// The channels to clear so that the recorded spans fit [mode], lowest
+  /// first: the fewest that do it. Empty when the spans fit, when nothing is
+  /// recorded, and for Song and Free. Of two clearings of the same size,
+  /// Sync and Band keep the timing track; otherwise the lowest-numbered
+  /// track the two disagree on is kept. It only measures.
+  List<int> looperModeUnfit(LooperMode mode);
 
   /// Sets the looper mode. Refused with [EngineResult.invalid] while
   /// [looperModeGate] reads capturing, queued or spans; stops every playing
@@ -1914,6 +1913,11 @@ abstract interface class InstrumentHost {
     required double value,
   });
 
+  /// The value each parameter of [device] starts at, in the device's native
+  /// parameter order and units ([InstrumentDevice.params] of them). A pure
+  /// read; the same for the life of the build.
+  List<double> instrumentDeviceDefaults(InstrumentDevice device);
+
   /// Gives instrument [slot] [device] with [values] (exactly
   /// [InstrumentDevice.params] of them, in the device's native parameter
   /// order and the units its presets store; each clamped to its range), in
@@ -1936,6 +1940,30 @@ abstract interface class InstrumentHost {
     required int slot,
     required int param,
     required double value,
+  });
+
+  /// Sets every parameter of the device [slot] plays to [values] (as many as
+  /// the device has, in its native order, each clamped to its range), applied
+  /// together from the next block while its voices sound on. Several
+  /// parameters at once go through this: an Operator wave is built once.
+  /// [EngineResult.noInstrument] when the slot plays no device,
+  /// [EngineResult.invalid] for another number of values or a NaN.
+  EngineResult setInstrumentDeviceParams({
+    required int slot,
+    required InstrumentDevice device,
+    required List<double> values,
+  });
+
+  /// Hands Wavetable oscillator [oscillator] (0 or 1) of [slot] its
+  /// wavetable: [samples] holds whole frames of [kWavetableFrame] samples,
+  /// at most [kWavetableFramesMax] of them; none goes back to the built-in
+  /// table. The slot keeps it until another is handed over, whatever device
+  /// it plays meanwhile. Built on the calling thread. [EngineResult.invalid]
+  /// for another oscillator or slot, or samples that are not whole frames.
+  EngineResult setInstrumentWavetable({
+    required int slot,
+    required int oscillator,
+    required Float32List samples,
   });
 
   /// Limits the sounding voices of all instruments together to [limit]

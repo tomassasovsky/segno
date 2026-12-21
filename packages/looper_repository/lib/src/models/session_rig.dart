@@ -200,7 +200,6 @@ class SessionRig {
     this.overdubDecay = 0,
     this.defaultOneShot = false,
     this.defaultLengthPresetBars = 0,
-    this.defaultMultiple = 0,
     this.trackRecordTimingOverrides = const {},
     this.trackOverdubDecayOverrides = const {},
     this.trackOneShotOverrides = const {},
@@ -287,9 +286,6 @@ class SessionRig {
 
   /// Default length for future recordings: zero is Auto, otherwise bars.
   final int defaultLengthPresetBars;
-
-  /// Default future recording length (`0` = Auto).
-  final int defaultMultiple;
 
   /// Explicit timing overrides, independent of whether a track has audio.
   final Map<int, RecordTiming> trackRecordTimingOverrides;

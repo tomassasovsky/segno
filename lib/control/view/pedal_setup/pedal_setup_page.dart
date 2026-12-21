@@ -3,9 +3,14 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
-import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/control_action_labels.dart';
+import 'package:segno/control/binding/control_value_target.dart';
+import 'package:segno/control/binding/expression_catalogue.dart';
+import 'package:segno/control/binding/external_controls.dart';
+import 'package:segno/control/binding/external_expression.dart';
+import 'package:segno/control/binding/external_pedal.dart';
+import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:segno/control/binding/pedal_binding.dart';
 import 'package:segno/control/binding/pedal_button_legend.dart';
 import 'package:segno/control/binding/pedal_led_labels.dart';
@@ -13,10 +18,20 @@ import 'package:segno/control/binding/pedal_led_map.dart';
 import 'package:segno/control/binding/pedal_setup.dart';
 import 'package:segno/control/binding/pedal_switch_names.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
+import 'package:segno/control/view/control_availability_view.dart';
+import 'package:segno/control/view/pedal_setup/expression_calibration_panel.dart';
+import 'package:segno/control/view/pedal_setup/expression_position_panel.dart';
+import 'package:segno/control/view/pedal_setup/expression_target_picker.dart';
+import 'package:segno/control/view/pedal_setup/external_control_target_list.dart';
+import 'package:segno/control/view/pedal_setup/pedal_built_in_editor.dart';
 import 'package:segno/control/view/pedal_setup/pedal_choice_picker.dart';
 import 'package:segno/control/view/pedal_setup/pedal_color_dialog.dart';
+import 'package:segno/control/view/pedal_setup/pedal_control.dart';
+import 'package:segno/control/view/pedal_setup/pedal_control_dialog.dart';
+import 'package:segno/control/view/pedal_setup/pedal_controls_grid.dart';
+import 'package:segno/control/view/pedal_setup/pedal_jack_editor.dart';
+import 'package:segno/control/view/pedal_setup/pedal_jack_tile.dart';
 import 'package:segno/control/view/pedal_setup/pedal_led_editor.dart';
-import 'package:segno/control/view/pedal_setup/pedal_setup_editor.dart';
 import 'package:segno/control/view/pedal_setup/pedal_setup_map.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
@@ -26,27 +41,54 @@ import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/theme/theme.dart';
 
-/// Which half of the plate the setup is editing.
+/// Which tab of the Pedals page is open.
 enum PedalSetupContext {
-  /// The fixed plate, and the few gestures configurable on it.
-  tracks,
-
-  /// The free map: eight switches, each with its own Press and Hold.
-  custom,
+  /// What each of the ten pedals does: Press, Hold and colours in Custom
+  /// mode, the holds Record and Mute leave open, and MODE's two modes. And
+  /// what the pedals plugged into the two CTRL jacks do.
+  pedals,
 
   /// The LED colour map: per mode, a colour for every state each pedal group
   /// can show. The four track pedals are one group.
   leds,
 }
 
-/// The accepted Pedals setup (Layout A): the hardware map stays on screen
-/// while the chosen switch's Press and Hold are edited together.
+/// What the page shows under its top bar.
 ///
-/// One draft for assignments and colors, one Save. Every edit stays local and
-/// nothing reaches the rig until Save, which is what lets Clear custom
-/// assignments offer Restore and lets Cancel mean something. An unfinished
-/// draft cannot ride out on someone else's save either: it lives here, not in
-/// the cubit.
+/// Calibrate and the two steps of choosing a control take the whole page: the
+/// lists behind them are as long as the rig is. They are states of this page,
+/// not routes, so they edit its one draft, and Back steps through them.
+enum _PedalSetupView {
+  /// The tabs, the pedal map and the editor under it.
+  map,
+
+  /// Teaching an expression pedal its travel.
+  calibrate,
+
+  /// Choosing where a control lives.
+  destinations,
+
+  /// Choosing the control itself.
+  controls,
+}
+
+/// Why the last Save did not go through.
+enum _SaveError {
+  /// What a switch can turn on needs more processing than is left.
+  overBudget,
+
+  /// Anything else.
+  failed,
+}
+
+/// Settings > Pedals: the pedal map stays on screen, and the pedal or CTRL
+/// jack selected on it is edited under it (SEG-197).
+///
+/// One draft for assignments, jacks and colors, one Save. Every edit stays
+/// local and nothing reaches the rig until Save, which is what lets Clear
+/// custom assignments offer Restore and lets Cancel mean something. An
+/// unfinished draft cannot ride out on someone else's save either: it lives
+/// here, not in the cubit.
 class PedalSetupPage extends StatefulWidget {
   /// Creates a [PedalSetupPage].
   const new({this.onStage, super.key});
@@ -64,10 +106,19 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
   @override
   void initState() {
     super.initState();
-    final control = context.read<ControlCubit>();
-    _initialLoad = control.load();
-    _ledMode = control.state.mode;
+    _control = context.read<ControlCubit>();
+    _initialLoad = _control.load();
+    _ledMode = _control.state.mode;
   }
+
+  @override
+  void dispose() {
+    _endCalibration();
+    super.dispose();
+  }
+
+  /// Remembered so [dispose] can end a calibration.
+  late final ControlCubit _control;
 
   /// The edit in progress, or `null` when nothing has been touched since the
   /// last Save or Cancel.
@@ -82,14 +133,42 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
   /// replaced its Custom map, until the draft is saved or cancelled.
   PedalSetup? _replaced;
 
-  PedalSetupContext _context = PedalSetupContext.tracks;
+  PedalSetupContext _context = PedalSetupContext.pedals;
 
-  /// The switch being edited. MODE in Track controls (the only one there with
-  /// both gestures free) and the first track switch in Custom controls, which
-  /// is where the study opens each of them.
-  PedalButton _selected = PedalButton.mode;
+  /// The pedal being edited. The Pedals tab opens on the first track pedal.
+  PedalButton _selected = PedalButton.track1;
 
+  /// The CTRL jack being edited in place of [_selected], or `null`.
+  PedalCtrlJack? _jack;
+
+  /// The switch of [_jack] last chosen to edit.
+  int _chosenButton = 0;
+
+  /// Which page of the controls the editor shows.
+  int _controlsPage = 0;
+
+  /// The bank the Pedals tab shows the track pedals in.
   int _bank = 0;
+
+  _PedalSetupView _view = _PedalSetupView.map;
+
+  /// Which tab of the destination picker is open, kept across visits so adding
+  /// two controls on one track does not start from the first tab twice.
+  ExpressionDestinationKind _kind = ExpressionDestinationKind.liveInput;
+
+  /// The destination whose controls are listed.
+  ExpressionDestination? _destination;
+
+  /// The control being pointed at something else, or `null` when adding one.
+  PedalControl? _replacing;
+
+  /// The travel being captured: the raw readings at each end, staged until Use
+  /// calibration puts them in the draft.
+  int? _captureHeel;
+  int? _captureToe;
+
+  /// Identifies this page's calibration to the cubit while one is open.
+  Object? _calibrationToken;
 
   /// The mode whose colours LED colors is showing: the console's mode when
   /// the page opened, so the map shown is the one the pedals are lit from.
@@ -97,15 +176,25 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
 
   bool _saved = false;
   bool _saving = false;
-  bool _saveFailed = false;
+  _SaveError? _saveError;
 
-  /// The offsets inside the frame's content box. The LED colors mode tabs
+  /// The offsets inside the frame's content box on LED colors. The mode tabs
   /// take the row at [_modeTabsTop]; the map starts an xl gap under it, and
   /// the editor box ends at the content box's bottom edge.
   static const double _modeTabsTop = 120;
   static const double _modeTabHeight = 64;
   static const double _mapTop = 208;
   static const double _editorTop = 772;
+
+  /// The same offsets on the Pedals tab, where the map is three quarters of
+  /// that size and starts right under the title row.
+  static const double _pedalsMapTop = 108;
+  static const double _pedalsEditorTop = 526;
+
+  /// Where the views that take the whole page start, and how tall they are.
+  static const double _calibrateTop = 134;
+  static const double _pickerTop = 122;
+  static const double _pickerHeight = 814;
 
   @override
   Widget build(BuildContext context) {
@@ -148,13 +237,96 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
             ),
           );
         }
-        final setup = _draft ?? control.state.pedalSetup;
+        if (_jack case final jack? when _view != _PedalSetupView.map) {
+          return PopScope(
+            canPop: false,
+            onPopInvokedWithResult: (didPop, _) {
+              if (!didPop) _back();
+            },
+            child: Scaffold(
+              body: _JackSubview(
+                view: _view,
+                jack: jack,
+                setup: _jackSetup,
+                button: _button,
+                replacing: _replacing?.target,
+                kind: _kind,
+                destination: _destination,
+                heel: _captureHeel,
+                toe: _captureToe,
+                onBack: _back,
+                onStage: _stage,
+                onKind: (kind) => setState(() => _kind = kind),
+                onDestination: (destination) => setState(() {
+                  _destination = destination;
+                  _view = _PedalSetupView.controls;
+                }),
+                onSweep: _pickSweep,
+                onActivation: _pickActivation,
+                onParameter: _pickParameter,
+                onCapture: ({required isHeel, required raw}) => setState(() {
+                  if (isHeel) {
+                    _captureHeel = raw;
+                  } else {
+                    _captureToe = raw;
+                  }
+                }),
+                onLinkLost: _dropCaptures,
+                onUseCalibration: _useCalibration,
+              ),
+            ),
+          );
+        }
+        final setup = _setup;
         // The rig may not hold the setup shown, so it can be saved again with
         // nothing edited.
         final pending =
             control.state.pedalSetupPersistenceUncertain ||
             control.state.pedalSetupUnavailable ||
             control.state.pedalSetupRuntimeUnsaved;
+        final pedals = _context == PedalSetupContext.pedals;
+        // A While held note with a Hold beside it, wherever it is on the map:
+        // the name of the first switch with one.
+        final conflict = switch ((
+          setup.heldPressConflict,
+          setup.external.heldPressConflict,
+        )) {
+          (final key?, _) => pedalSwitchLabel(l10n, key.button, key.bank ?? 0),
+          (_, final input?) => externalSwitchName(
+            l10n,
+            input.jack,
+            setup.external.forJack(input.jack).type,
+            PedalCtrlContact.values.indexOf(input.contact),
+          ),
+          _ => null,
+        };
+        // One message place, so the first thing to act on is the one said.
+        // The held-press conflict leads: it turns Save off, and the others
+        // all ask for a Save. Then a save whose result is not known, a save
+        // that was refused or failed, and a saved setup that could not be read.
+        final (warning, warningKey) = switch (control.state) {
+          _ when conflict != null => (
+            l10n.pedalHeldPressConflict(conflict),
+            'pedal_setup_held_conflict',
+          ),
+          final state when state.pedalSetupPersistenceUncertain => (
+            l10n.pedalSetupSaveUncertain,
+            'pedal_setup_save_uncertain',
+          ),
+          _ when _saveError == _SaveError.overBudget => (
+            l10n.fxBindOverBudget,
+            'pedal_setup_over_budget',
+          ),
+          final state
+              when _saveError == _SaveError.failed ||
+                  state.pedalSetupRuntimeUnsaved =>
+            (l10n.pedalSetupSaveFailed, 'pedal_setup_save_failed'),
+          final state when state.pedalSetupUnavailable => (
+            l10n.pedalSetupUnavailable,
+            'pedal_setup_unavailable',
+          ),
+          _ => (null, null),
+        };
         return PopScope(
           canPop: !_saving,
           child: AbsorbPointer(
@@ -174,19 +346,19 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
                     saving: _saving,
                     saved: _saved,
                     pending: pending,
-                    ledsEdited:
-                        _context == PedalSetupContext.leds &&
-                        setup.leds.isEdited(_ledMode),
+                    warning: warning,
+                    warningKey: warningKey,
+                    conflicting: conflict != null,
+                    ledsEdited: !pedals && setup.leds.isEdited(_ledMode),
                     canRestore: _replaced != null,
                     onResetLeds: _resetLeds,
                     onClearCustom: () => unawaited(_confirmClear(setup)),
                     onRestoreCustom: _restoreReplaced,
-                    onExternal: () => unawaited(openExternalPedals()),
                     onCancel: _cancel,
                     onSave: () => unawaited(_save(control, setup)),
                   ),
                   children: [
-                    if (_context == PedalSetupContext.leds)
+                    if (!pedals)
                       Positioned(
                         left: 0,
                         right: 0,
@@ -198,81 +370,73 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
                           height: _modeTabHeight,
                         ),
                       ),
-                    // The pedal map keeps its drawn geometry, centred on the
-                    // page as on the console.
+                    // The pedal map, centred on the page as on the console.
                     Positioned(
                       left: 0,
                       right: 0,
-                      top: _mapTop,
+                      top: pedals ? _pedalsMapTop : _mapTop,
                       child: Center(
                         child: PedalSetupMap(
                           frame: frame,
                           // LED colors previews the shown mode's draft
-                          // colours; every other context shows what the pedal
+                          // colours; the Pedals tab shows what the pedal
                           // lights now.
-                          preview: _context == PedalSetupContext.leds
-                              ? _ledPreview(setup)
-                              : null,
-                          physicalLabels: _context == PedalSetupContext.leds,
+                          preview: pedals ? null : _ledPreview(setup),
+                          physicalLabels: !pedals,
+                          compact: pedals,
                           selected: _selectedGroup,
                           editable: _editable,
-                          onSelect: (button) =>
-                              setState(() => _selected = button),
-                          bank: _mapBank,
-                          bankSelectable: _context == PedalSetupContext.custom,
-                          onToggleBank: () => setState(() => _bank = 1 - _bank),
+                          onSelect: _select,
+                          bank: _bank,
+                          jacks: [
+                            if (pedals)
+                              for (final jack in PedalCtrlJack.values)
+                                PedalJackTile(
+                                  key: Key('pedal_setup_jack_${jack.name}'),
+                                  jack: jack,
+                                  type: setup.external.forJack(jack).type,
+                                  selected: jack == _jack,
+                                  onTap: () => _selectJack(jack),
+                                ),
+                          ],
                         ),
                       ),
                     ),
-                    if (pending || _saveFailed)
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        top: 464,
-                        height: 64,
-                        child: Center(
-                          child: AppText(
-                            [
-                              if (control.state.pedalSetupUnavailable)
-                                l10n.pedalSetupUnavailable,
-                              if (control.state.pedalSetupPersistenceUncertain)
-                                l10n.pedalSetupSaveUncertain
-                              else if (_saveFailed ||
-                                  control.state.pedalSetupRuntimeUnsaved)
-                                l10n.pedalSetupSaveFailed,
-                            ].join('\n'),
-                            key: Key(
-                              control.state.pedalSetupUnavailable
-                                  ? 'pedal_setup_unavailable'
-                                  : control.state.pedalSetupPersistenceUncertain
-                                  ? 'pedal_setup_save_uncertain'
-                                  : 'pedal_setup_save_failed',
-                            ),
-                            maxLines: 2,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: context.surface.warning,
-                              fontSize: 24,
-                              height: 1.25,
-                            ),
-                          ),
-                        ),
-                      ),
                     Positioned(
                       left: 0,
                       right: 0,
-                      top: _editorTop,
+                      top: pedals ? _pedalsEditorTop : _editorTop,
                       child: switch (_context) {
-                        // One widget for both, so switching between them
-                        // updates the same fields rather than rebuilding them.
-                        PedalSetupContext.tracks ||
-                        PedalSetupContext.custom => _GestureEditor(
-                          title: _controlName(context),
-                          custom: _context == PedalSetupContext.custom,
+                        PedalSetupContext.pedals when _jack != null =>
+                          PedalJackEditor(
+                            jack: _jack!,
+                            setup: _jackSetup,
+                            button: _button,
+                            controlsPage: _controlsPage,
+                            onEditType: () => unawaited(_editType()),
+                            onButton: (button) => setState(() {
+                              _chosenButton = button;
+                              _controlsPage = 0;
+                            }),
+                            onEditAction: (action) =>
+                                unawaited(_editJackAction(action)),
+                            onHardware: (hardware) => _editSwitch(
+                              (setup) => setup.copyWith(hardware: hardware),
+                            ),
+                            onCalibrate: _openCalibrate,
+                            onAddControl: () => setState(
+                              () => _view = _PedalSetupView.destinations,
+                            ),
+                            onOpenControl: (control) =>
+                                unawaited(_openControl(control)),
+                            onControlsPage: (page) =>
+                                setState(() => _controlsPage = page),
+                          ),
+                        PedalSetupContext.pedals => PedalBuiltInEditor(
                           selected: _selected,
                           setup: setup,
                           bank: _bank,
-                          customLeds: {
+                          colors: {
                             for (final state in PedalLedMap.customStates)
                               state: setup.leds.customColorFor(
                                 _customKey,
@@ -292,7 +456,10 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
                               unawaited(_editCustomColor(state)),
                         ),
                         PedalSetupContext.leds => PedalLedEditor(
-                          title: _controlName(context),
+                          title: pedalLedGroupLabel(
+                            l10n,
+                            PedalLedMap.groupOf(_selected),
+                          ),
                           colors: {
                             for (final state in PedalLedMap.schema(
                               _ledMode,
@@ -317,6 +484,17 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
     );
   }
 
+  /// The setup the page shows: the draft, or the live one until there is one.
+  PedalSetup get _setup => _draft ?? _control.state.pedalSetup;
+
+  /// The setup of the jack being edited.
+  ExternalJackSetup get _jackSetup => _setup.external.forJack(_jack!);
+
+  /// The switch being edited: the one chosen, or the first when what is in
+  /// the jack has no such switch.
+  int get _button =>
+      _chosenButton < _jackSetup.type.switchCount ? _chosenButton : 0;
+
   void _stage() {
     widget.onStage?.call();
     Navigator.of(context).popUntil((route) => route.isFirst);
@@ -326,38 +504,35 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
     _draft = null;
     _replaced = null;
     _saved = false;
-    _saveFailed = false;
+    _saveError = null;
   });
 
   Future<void> _save(ControlCubit control, PedalSetup setup) async {
     if (_saving) return;
     setState(() {
       _saving = true;
-      _saveFailed = false;
+      _saveError = null;
     });
     try {
-      // External has its own draft and may have been saved while this page
-      // remained underneath it. Commit only the fields edited here.
-      await control.setPedalSetup(
-        setup.copyWith(external: control.state.pedalSetup.external),
-      );
+      await control.setPedalSetup(setup);
       if (!mounted) return;
       setState(() {
         _draft = null;
         _replaced = null;
         _saved = true;
       });
+    } on FxReachOverBudget {
+      // Refused, not failed (#1723): the draft stays, to take something off.
+      if (mounted) setState(() => _saveError = _SaveError.overBudget);
     } on Object {
-      if (mounted) setState(() => _saveFailed = true);
+      if (mounted) setState(() => _saveError = _SaveError.failed);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
   void _restoreReplaced() => setState(() {
-    _draft = (_draft ?? context.read<ControlCubit>().state.pedalSetup).copyWith(
-      custom: _replaced!.custom,
-    );
+    _draft = _setup.copyWith(custom: _replaced!.custom);
     _replaced = null;
     _saved = false;
   });
@@ -371,8 +546,8 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
     if (choice == null || !mounted) return;
     setState(() {
       // Restore keeps the Custom draft from before this Clear or default,
-      // edits made since an earlier one included. Later edits to Track
-      // controls remain independent of restoring this map.
+      // edits made since an earlier one included. Later edits to MODE and to
+      // the Record and Mute holds remain independent of restoring this map.
       _replaced = setup;
       _draft = switch (choice) {
         PedalClearChoice.clear => setup.clearedCustom(),
@@ -383,20 +558,43 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
   }
 
   // ---------------------------------------------------------------------------
-  // Contexts
+  // Tabs and selection
   // ---------------------------------------------------------------------------
 
   void _openContext(PedalSetupContext next) {
     if (next == _context) return;
     setState(() {
       _context = next;
-      // Land on a switch this context can actually edit: keeping the old
-      // selection would open on a dimmed cap with nothing under it.
+      _jack = null;
+      // Land on a pedal this tab can edit: LED colors dims the pedals the
+      // shown mode does not colour.
       _selected = switch (next) {
-        PedalSetupContext.tracks => PedalButton.mode,
-        PedalSetupContext.custom => PedalButton.track1,
+        PedalSetupContext.pedals => PedalButton.track1,
         PedalSetupContext.leds => _firstLedButton(_ledMode),
       };
+    });
+  }
+
+  /// Selects [button] on the map. On the Pedals tab a second tap on BANK
+  /// shows the other bank, as a press of BANK does on the console.
+  void _select(PedalButton button) => setState(() {
+    if (_context == PedalSetupContext.pedals &&
+        button == PedalButton.bank &&
+        _jack == null &&
+        _selected == PedalButton.bank) {
+      _bank = 1 - _bank;
+    }
+    _selected = button;
+    _jack = null;
+  });
+
+  /// Selects [jack] on the map, on its first switch.
+  void _selectJack(PedalCtrlJack jack) {
+    if (jack == _jack) return;
+    setState(() {
+      _jack = jack;
+      _chosenButton = 0;
+      _controlsPage = 0;
     });
   }
 
@@ -408,15 +606,10 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
             PedalLedMap.groupOf(button) == PedalLedMap.schema(mode).keys.first,
       );
 
-  /// The bank the MAP is showing.
-  ///
-  /// Always A in Track controls: nothing there is per-bank — one hold covers
-  /// all four track switches — so a map reading TRACK 5-8 would name a bank
-  /// that context has no way to leave, since BANK is dimmed there.
-  int get _mapBank => _context == PedalSetupContext.custom ? _bank : 0;
-
-  /// The switches this context can edit.
+  /// The pedals this tab can select.
   Set<PedalButton> get _editable => switch (_context) {
+    // Every pedal has an editor on the Pedals tab, BANK's note included.
+    PedalSetupContext.pedals => PedalButton.values.toSet(),
     // Colour is the performer's only where the function is: Record, Mute and
     // FX light in fixed state colours, so only the switches Custom mode can
     // assign take a colour.
@@ -426,28 +619,19 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
             .containsKey(PedalLedMap.groupOf(button)))
           button,
     },
-    PedalSetupContext.custom => {
-      for (final button in PedalButton.values)
-        if (!PedalBindingKey.unbindable.contains(button)) button,
-    },
-    // Stop, Undo, Clear and Bank do one thing here and keep it: the accepted
-    // design dims them rather than offering an assignment it would refuse.
-    PedalSetupContext.tracks => {
-      PedalButton.mode,
-      PedalButton.recPlay,
-      ...kTrackSwitches,
-    },
   };
 
-  /// The switches drawn as selected.
+  /// The pedals drawn as selected.
   ///
-  /// In Track controls the four track caps light together, because one hold
-  /// setting covers all four and marking only the tapped one would promise a
-  /// per-switch assignment that does not exist.
-  Set<PedalButton> get _selectedGroup =>
-      _context != PedalSetupContext.custom && kTrackSwitches.contains(_selected)
-      ? kTrackSwitches.toSet()
-      : {_selected};
+  /// On LED colors the four track caps light together, because one colour
+  /// map covers all four and marking only the tapped one would promise a
+  /// colour per pedal that does not exist.
+  Set<PedalButton> get _selectedGroup => switch (_context) {
+    _ when _jack != null => const {},
+    PedalSetupContext.leds when kTrackSwitches.contains(_selected) =>
+      kTrackSwitches.toSet(),
+    _ => {_selected},
+  };
 
   // ---------------------------------------------------------------------------
   // The editor
@@ -475,8 +659,7 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
   });
 
   void _resetLeds() => setState(() {
-    final latest = _draft ?? context.read<ControlCubit>().state.pedalSetup;
-    _draft = latest.copyWith(leds: latest.leds.resetMode(_ledMode));
+    _draft = _setup.copyWith(leds: _setup.leds.resetMode(_ledMode));
     _saved = false;
   });
 
@@ -516,10 +699,14 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
     final chosen = await showPedalColorDialog(
       context,
       initial: read((_draft ?? liveAtOpen).leds),
+      defaultColor: read(const PedalLedMap()),
     );
-    if (chosen == null || !mounted || control.state.pedalSetup != liveAtOpen) {
-      return;
-    }
+    if (chosen == null || !mounted) return;
+    // A setup replaced while the dialog was open is not brought back. A press
+    // that only turned a CTRL switch on or off did not replace it.
+    final live = control.state.pedalSetup;
+    final external = live.external.withConfigurationFrom(liveAtOpen.external);
+    if (live != liveAtOpen.copyWith(external: external)) return;
     setState(() {
       final latest = _draft ?? control.state.pedalSetup;
       _draft = latest.copyWith(leds: write(latest.leds, chosen));
@@ -527,25 +714,16 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
     });
   }
 
-  String _controlName(BuildContext context) {
-    final l10n = context.l10n;
-    if (_context == PedalSetupContext.leds) {
-      return pedalLedGroupLabel(l10n, PedalLedMap.groupOf(_selected));
-    }
-    if (_context == PedalSetupContext.tracks &&
-        kTrackSwitches.contains(_selected)) {
-      return l10n.pedalSetupTrackGroup;
-    }
-    return pedalSwitchLabel(l10n, _selected, _mapBank);
-  }
-
-  String _pickerTitle(BuildContext context, {required bool hold}) {
+  /// The title of the picker for [control]'s Press or Hold.
+  String _pickerTitle(String control, {required bool hold}) {
     final l10n = context.l10n;
     return l10n.pedalSetupChooser(
-      _controlName(context),
+      control,
       hold ? l10n.pedalSetupHold : l10n.pedalSetupPress,
     );
   }
+
+  String get _selectedName => pedalSwitchLabel(context.l10n, _selected, _bank);
 
   // ---------------------------------------------------------------------------
   // Pickers
@@ -556,7 +734,7 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
     final names = context.read<TracksCubit>().state.names;
     final chosen = await showPedalChoicePicker<InteractionMode>(
       context,
-      title: _pickerTitle(context, hold: false),
+      title: _pickerTitle(_selectedName, hold: false),
       current: setup.modePress,
       groups: [
         PedalChoiceGroup(
@@ -582,7 +760,7 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
     final names = context.read<TracksCubit>().state.names;
     final chosen = await showPedalChoicePicker<InteractionMode?>(
       context,
-      title: _pickerTitle(context, hold: true),
+      title: _pickerTitle(_selectedName, hold: true),
       current: setup.modeHold,
       groups: [
         PedalChoiceGroup(
@@ -613,7 +791,7 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
     final l10n = context.l10n;
     final chosen = await showPedalChoicePicker<RecordHold>(
       context,
-      title: _pickerTitle(context, hold: true),
+      title: _pickerTitle(_selectedName, hold: true),
       current: setup.recordHold,
       groups: [
         PedalChoiceGroup(
@@ -638,7 +816,8 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
     final l10n = context.l10n;
     final chosen = await showPedalChoicePicker<TrackHold>(
       context,
-      title: _pickerTitle(context, hold: true),
+      // One hold for all four track pedals, so the picker names the group.
+      title: _pickerTitle(l10n.pedalSetupTrackGroup, hold: true),
       current: setup.trackHold,
       groups: [
         PedalChoiceGroup(
@@ -660,33 +839,13 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
   }
 
   Future<void> _editCustom(PedalSetup setup, {required bool hold}) async {
-    final l10n = context.l10n;
     final names = context.read<TracksCubit>().state.names;
     final pair = setup.customFor(_selected, bank: _bank);
-    final chosen = await showPedalChoicePicker<ControlAction?>(
+    final chosen = await showControlActionPicker(
       context,
-      title: _pickerTitle(context, hold: hold),
+      title: _pickerTitle(_selectedName, hold: hold),
       current: hold ? pair.hold : pair.press,
-      groups: [
-        for (final group in controlActionGroups())
-          PedalChoiceGroup(
-            label: controlActionGroupLabel(l10n, group),
-            id: group.name,
-            choices: [
-              // None leads the first group rather than getting a tab of its
-              // own: the accepted catalogue lists it among the functions, and
-              // a tab holding one button would be a heading over nothing.
-              if (group == controlActionGroups().first)
-                PedalChoice(value: null, id: 'none', label: l10n.actionNone),
-              for (final action in controlActionsIn(group))
-                PedalChoice(
-                  value: action,
-                  id: action.key,
-                  label: controlActionLabel(l10n, names, action),
-                ),
-            ],
-          ),
-      ],
+      trackNames: names,
     );
     if (chosen == null || !mounted) return;
     setState(() {
@@ -696,10 +855,500 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
       _draft = setup.withCustom(_selected, bank: _bank, pair: next);
     });
   }
+
+  // ---------------------------------------------------------------------------
+  // The CTRL jacks
+  // ---------------------------------------------------------------------------
+
+  /// Writes the jack being edited into the draft. An edit that changes
+  /// nothing starts no draft.
+  void _editJack(ExternalJackSetup Function(ExternalJackSetup jack) edit) {
+    final next = edit(_jackSetup);
+    if (next == _jackSetup) return;
+    setState(() {
+      _draft = _setup.copyWith(
+        external: _setup.external.withJack(_jack!, next),
+      );
+      _saved = false;
+      // It said what the jacks turned on before this edit. The next Save
+      // checks again.
+      if (_saveError == _SaveError.overBudget) _saveError = null;
+    });
+  }
+
+  /// Writes the switch being edited into the draft.
+  void _editSwitch(
+    ExternalSwitchSetup Function(ExternalSwitchSetup setup) edit,
+  ) => _editJack((jack) {
+    final setup = jack.switchAt(_button);
+    return setup == null ? jack : jack.withSwitch(_button, edit(setup));
+  });
+
+  Future<void> _editType() async {
+    final l10n = context.l10n;
+    final title = l10n.externalPedalTypeTitle(externalJackName(l10n, _jack!));
+    final chosen = await showPedalChoicePicker<ExternalJackType>(
+      context,
+      title: title,
+      current: _jackSetup.type,
+      groups: [
+        PedalChoiceGroup(
+          label: title,
+          id: 'type',
+          choices: [
+            for (final type in const [
+              ExternalJackType.expression,
+              ExternalJackType.singleSwitch,
+              ExternalJackType.dualSwitch,
+            ])
+              PedalChoice(
+                value: type,
+                id: 'type_${type.name}',
+                label: externalTypeLabel(l10n, type),
+              ),
+          ],
+        ),
+      ],
+    );
+    if (chosen == null || !mounted || chosen.value == _jackSetup.type) return;
+    // Every type keeps its own assignments, so changing back brings them
+    // back.
+    _editJack((jack) => jack.copyWith(type: chosen.value));
+    setState(() {
+      _chosenButton = 0;
+      _controlsPage = 0;
+    });
+  }
+
+  Future<void> _editJackAction(PedalJackAction action) async {
+    final l10n = context.l10n;
+    final type = _jackSetup.type;
+    final setup = _jackSetup.switchAt(_button);
+    if (setup == null) return;
+    final chosen = await showControlActionPicker(
+      context,
+      title: l10n.pedalSetupChooser(
+        externalSwitchName(l10n, _jack!, type, _button),
+        action.label(l10n),
+      ),
+      current: action.of(setup),
+      trackNames: context.read<TracksCubit>().state.names,
+    );
+    if (chosen == null || !mounted) return;
+    // Another page or client may have saved a different pedal meanwhile. The
+    // action was chosen for the one that is gone.
+    if (_jackSetup.type != type ||
+        _jackSetup.switchAt(_button)?.hardware != setup.hardware) {
+      return;
+    }
+    _editSwitch(
+      (setup) => switch (action) {
+        PedalJackAction.press => setup.copyWith(
+          gestures: setup.gestures.withPress(chosen.value),
+        ),
+        PedalJackAction.hold => setup.copyWith(
+          gestures: setup.gestures.withHold(chosen.value),
+        ),
+        PedalJackAction.change => setup.copyWith(
+          change: chosen.value,
+          clearChange: chosen.value == null,
+        ),
+      },
+    );
+  }
+
+  Future<void> _openControl(PedalControl control) async {
+    final request = await showPedalControlDialog(
+      context,
+      control: control,
+      latching:
+          _jackSetup.switchAt(_button)?.hardware ==
+          ExternalSwitchHardware.latching,
+      onChanged: (next) {
+        // A value being edited by keyboard is put back as the dialog closes,
+        // which must not bring back a control that was just removed.
+        if (!mounted || !_drives(next.target)) return;
+        _editJack((jack) => next.writtenTo(jack, button: _button));
+      },
+    );
+    if (!mounted) return;
+    switch (request) {
+      case PedalControlRequest.change:
+        setState(() {
+          _replacing = control;
+          _view = _PedalSetupView.destinations;
+        });
+      case PedalControlRequest.remove:
+        _editJack((jack) => control.removedFrom(jack, button: _button));
+      case null:
+    }
+  }
+
+  /// Whether the switch or pedal being edited has a control on [target].
+  bool _drives(Object target) => _controlIndex(target) >= 0;
+
+  int _controlIndex(Object target) => PedalControl.of(
+    _jackSetup,
+    button: _button,
+  ).indexWhere((control) => control.target == target);
+
+  /// Steps out of a view that takes the whole page.
+  void _back() {
+    switch (_view) {
+      case _PedalSetupView.map:
+        break;
+      case _PedalSetupView.calibrate:
+        _leaveCalibrate();
+      case _PedalSetupView.destinations:
+        setState(() {
+          _view = _PedalSetupView.map;
+          _replacing = null;
+        });
+      case _PedalSetupView.controls:
+        setState(() => _view = _PedalSetupView.destinations);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Choosing a control
+  // ---------------------------------------------------------------------------
+
+  void _pickSweep(ControlValueTarget target) {
+    if (!controlAvailability(context).canAssign(target)) return;
+    final replacing = _replacing?.target;
+    _editJack((jack) {
+      final expression = jack.expression;
+      return jack.copyWith(
+        expression: replacing == null
+            ? expression.withMapping(ExpressionMapping(target: target))
+            : expression.copyWith(
+                mappings: [
+                  // The range stays: the performer chose how far this pedal
+                  // travels, and another control does not change that.
+                  for (final mapping in expression.mappings)
+                    if (mapping.target == replacing)
+                      ExpressionMapping(
+                        target: target,
+                        heel: mapping.heel,
+                        toe: mapping.toe,
+                      )
+                    else
+                      mapping,
+                ],
+              ),
+      );
+    });
+    _showControl(target);
+  }
+
+  void _pickActivation(FxBindingTarget target) {
+    if (!controlAvailability(context).canAssign(target)) return;
+    final replacing = _replacing?.target;
+    _editSwitch(
+      (setup) => setup.copyWith(
+        controls: replacing is FxBindingTarget
+            ? setup.controls.repointActivation(replacing, target)
+            : setup.controls.withActivation(ExternalActivation(target: target)),
+      ),
+    );
+    _showControl(target);
+  }
+
+  void _pickParameter(ControlValueTarget target) {
+    final availability = controlAvailability(context);
+    final setup = _jackSetup.switchAt(_button);
+    if (setup == null || !availability.canAssign(target)) return;
+    final replacing = _replacing?.target;
+    _control.addExternalParameter(
+      setup.controls,
+      target,
+      owned: availability.owned,
+      replacing: replacing is ControlValueTarget ? replacing : null,
+      onAdded: (next) {
+        _editSwitch((setup) => setup.copyWith(controls: next));
+        _showControl(target);
+      },
+    );
+  }
+
+  /// Returns to the map, with the control on [target] among those showing.
+  void _showControl(Object target) => setState(() {
+    _view = _PedalSetupView.map;
+    _replacing = null;
+    _controlsPage = PedalControlsGrid.pageOf(
+      _controlIndex(target),
+      count: PedalControl.of(_jackSetup, button: _button).length,
+    );
+  });
+
+  // ---------------------------------------------------------------------------
+  // Calibrate
+  // ---------------------------------------------------------------------------
+
+  void _openCalibrate() {
+    // Told before the view opens, not after: a sweep arriving between the two
+    // would be dispatched by a pedal the performer is already teaching.
+    final token = Object();
+    _calibrationToken = token;
+    _control.beginExternalCalibration(_jack!, owner: token);
+    setState(() => _view = _PedalSetupView.calibrate);
+  }
+
+  void _useCalibration(ExpressionCalibration travel) {
+    _leaveCalibrate();
+    _editJack(
+      (jack) => jack.copyWith(
+        expression: jack.expression.copyWith(calibration: travel),
+      ),
+    );
+  }
+
+  void _leaveCalibrate() {
+    _endCalibration();
+    setState(() {
+      _view = _PedalSetupView.map;
+      _captureHeel = null;
+      _captureToe = null;
+    });
+  }
+
+  /// The link dropped with captures in hand: they were readings from a board
+  /// that is no longer there, and the accepted design discards them rather
+  /// than letting half of an old travel meet half of a new one.
+  void _dropCaptures() {
+    if (!mounted) return;
+    setState(() {
+      _captureHeel = null;
+      _captureToe = null;
+    });
+  }
+
+  void _endCalibration() {
+    final token = _calibrationToken;
+    _calibrationToken = null;
+    if (token != null) _control.endExternalCalibration(token);
+  }
 }
 
-/// The titlebar's actions: the context's own buttons, External pedals, and
-/// Cancel and Save for the draft.
+/// The page while an expression pedal is calibrated or a control is chosen:
+/// one step over the whole content box, with no Save. Save and Cancel belong
+/// to the draft, and saving in the middle of a choice would commit an
+/// unfinished one.
+class _JackSubview extends StatelessWidget {
+  const new({
+    required this.view,
+    required this.jack,
+    required this.setup,
+    required this.button,
+    required this.replacing,
+    required this.kind,
+    required this.destination,
+    required this.heel,
+    required this.toe,
+    required this.onBack,
+    required this.onStage,
+    required this.onKind,
+    required this.onDestination,
+    required this.onSweep,
+    required this.onActivation,
+    required this.onParameter,
+    required this.onCapture,
+    required this.onLinkLost,
+    required this.onUseCalibration,
+  });
+
+  final _PedalSetupView view;
+  final PedalCtrlJack jack;
+
+  /// The jack's setup in the draft.
+  final ExternalJackSetup setup;
+
+  /// The switch a control is chosen for.
+  final int button;
+
+  /// The target being replaced, or `null` when adding one.
+  final Object? replacing;
+
+  /// Which tab of the destinations is open.
+  final ExpressionDestinationKind kind;
+
+  /// The destination whose controls are listed.
+  final ExpressionDestination? destination;
+
+  /// The raw readings captured at each end so far.
+  final int? heel;
+  final int? toe;
+
+  final VoidCallback onBack;
+  final VoidCallback onStage;
+  final ValueChanged<ExpressionDestinationKind> onKind;
+  final ValueChanged<ExpressionDestination> onDestination;
+
+  /// Chooses what an expression pedal sweeps.
+  final ValueChanged<ControlValueTarget> onSweep;
+
+  /// Chooses an effect for a switch to turn on and off.
+  final ValueChanged<FxBindingTarget> onActivation;
+
+  /// Chooses a parameter for a switch to set.
+  final ValueChanged<ControlValueTarget> onParameter;
+
+  /// Captures the reading `raw` as the heel or the toe.
+  final void Function({required bool isHeel, required int? raw}) onCapture;
+
+  /// Drops the captures, after the frame in which the link went away.
+  final VoidCallback onLinkLost;
+  final ValueChanged<ExpressionCalibration> onUseCalibration;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final expression = setup.type == ExternalJackType.expression;
+    return LoopSettingsFrame(
+      key: const Key('pedal_setup_subview'),
+      crumb: l10n.pedalSetupCrumb,
+      title: switch (view) {
+        _PedalSetupView.calibrate => l10n.expressionCalibrateTitle,
+        _PedalSetupView.destinations => l10n.expressionChooseDestination,
+        _ => l10n.expressionChooseControl,
+      },
+      onBack: onBack,
+      onStage: onStage,
+      children: [
+        if (view == _PedalSetupView.calibrate)
+          Positioned(
+            left: 0,
+            top: _PedalSetupPageState._calibrateTop,
+            child: _CalibrateWorkspace(
+              jack: jack,
+              calibration: setup.expression.calibration,
+              heel: heel,
+              toe: toe,
+              onLinkLost: onLinkLost,
+              onCapture: onCapture,
+              onCancel: onBack,
+              onUse: onUseCalibration,
+            ),
+          )
+        else
+          Positioned(
+            left: 0,
+            right: 0,
+            top: _PedalSetupPageState._pickerTop,
+            height: _PedalSetupPageState._pickerHeight,
+            child: switch (destination) {
+              final destination? when view == _PedalSetupView.controls =>
+                expression
+                    ? ExpressionControlPicker(
+                        destination: destination,
+                        taken: {
+                          for (final mapping in setup.expression.mappings)
+                            if (mapping.target != replacing) mapping.target,
+                        },
+                        onPick: onSweep,
+                      )
+                    : ExternalControlTargetList(
+                        destination: destination,
+                        replacing: replacing,
+                        taken: {
+                          for (final control in PedalControl.of(
+                            setup,
+                            button: button,
+                          ))
+                            control.target,
+                        },
+                        onActivation: (activation) =>
+                            onActivation(activation.target),
+                        onParameter: (control) => onParameter(control.target),
+                      ),
+              _ => ExpressionDestinationPicker(
+                destinations: expressionDestinations(
+                  l10n,
+                  context.watch<TracksCubit>().state.names,
+                  controlAvailability(context, watch: true),
+                  withActivations: !expression,
+                ),
+                kind: kind,
+                onKind: onKind,
+                onOpen: onDestination,
+              ),
+            },
+          ),
+      ],
+    );
+  }
+}
+
+/// Teaching an expression pedal its travel: where it is, beside the heel and
+/// toe captures.
+class _CalibrateWorkspace extends StatelessWidget {
+  const new({
+    required this.jack,
+    required this.calibration,
+    required this.heel,
+    required this.toe,
+    required this.onLinkLost,
+    required this.onCapture,
+    required this.onCancel,
+    required this.onUse,
+  });
+
+  final PedalCtrlJack jack;
+
+  /// The travel the pedal has now.
+  final ExpressionCalibration? calibration;
+
+  final int? heel;
+  final int? toe;
+  final VoidCallback onLinkLost;
+  final void Function({required bool isHeel, required int? raw}) onCapture;
+  final VoidCallback onCancel;
+  final ValueChanged<ExpressionCalibration> onUse;
+
+  static const double _width = 1720;
+  static const double _height = 802;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: _width,
+    height: _height,
+    child: BlocSelector<PedalCubit, PedalState, int?>(
+      selector: (state) => expressionReading(state, jack),
+      builder: (context, raw) {
+        if (raw == null && (heel != null || toe != null)) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => onLinkLost());
+        }
+        return Row(
+          children: [
+            ExpressionPositionPanel(
+              raw: raw,
+              calibration: calibration,
+              height: _height,
+            ),
+            const SizedBox(width: 90),
+            Expanded(
+              child: SizedBox(
+                height: _height,
+                child: ExpressionCalibrationPanel(
+                  heel: heel,
+                  toe: toe,
+                  connected: raw != null,
+                  onCapture: ({required isHeel}) =>
+                      onCapture(isHeel: isHeel, raw: raw),
+                  onCancel: onCancel,
+                  onUse: onUse,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+/// The title row, right of the title: the message place, the tab's own
+/// buttons, and Cancel and Save for the draft.
 class _SetupActions extends StatelessWidget {
   const new({
     required this.setupContext,
@@ -707,12 +1356,14 @@ class _SetupActions extends StatelessWidget {
     required this.saving,
     required this.saved,
     required this.pending,
+    required this.warning,
+    required this.warningKey,
     required this.ledsEdited,
+    required this.conflicting,
     required this.canRestore,
     required this.onResetLeds,
     required this.onClearCustom,
     required this.onRestoreCustom,
-    required this.onExternal,
     required this.onCancel,
     required this.onSave,
   });
@@ -731,8 +1382,18 @@ class _SetupActions extends StatelessWidget {
   /// unsaved at runtime.
   final bool pending;
 
+  /// What is wrong with the draft, the saved setup or the last Save, or
+  /// `null`.
+  final String? warning;
+
+  /// The widget key [warning] is found by.
+  final String? warningKey;
+
   /// Whether the shown mode's LED colours differ from the defaults.
   final bool ledsEdited;
+
+  /// Whether a switch holds a pair that cannot be saved.
+  final bool conflicting;
 
   /// Whether Clear custom assignments has something to restore.
   final bool canRestore;
@@ -740,245 +1401,112 @@ class _SetupActions extends StatelessWidget {
   final VoidCallback onResetLeds;
   final VoidCallback onClearCustom;
   final VoidCallback onRestoreCustom;
-  final VoidCallback onExternal;
   final VoidCallback onCancel;
   final VoidCallback onSave;
+
+  /// The title's own share of the row, which the actions leave free.
+  static const double _titleWidth = 200;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final surface = context.surface;
-    final canSave = (dirty || pending) && !saving;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (saved && !dirty && !pending)
-          Padding(
-            padding: const EdgeInsets.only(right: 24),
-            child: AppText(
-              l10n.pedalSetupSaved,
-              key: const Key('pedal_setup_saved'),
-              style: TextStyle(
-                color: surface.textSecondary,
-                fontSize: 24,
-                height: 1,
+    final canSave = (dirty || pending) && !conflicting && !saving;
+    final restoreShown = canRestore && setupContext == PedalSetupContext.pedals;
+    return SizedBox(
+      width: LoopSettingsFrame.contentWidthOf(context) - _titleWidth,
+      child: Row(
+        children: [
+          // The message place takes what the buttons leave.
+          Expanded(
+            child: switch (warning) {
+              final warning? => _SetupMessage(
+                warning,
+                key: Key(warningKey!),
+                color: surface.warning,
               ),
-            ),
+              _ when saved && !dirty && !pending => _SetupMessage(
+                l10n.pedalSetupSaved,
+                key: const Key('pedal_setup_saved'),
+                color: surface.textSecondary,
+              ),
+              _ => const SizedBox.shrink(),
+            },
           ),
-        if (setupContext == PedalSetupContext.leds) ...[
-          LoopOutlinedButton(
-            key: const Key('pedal_led_reset'),
-            width: 300,
-            label: l10n.pedalLedReset,
-            onTap: ledsEdited ? onResetLeds : null,
-          ),
-          const SizedBox(width: 16),
-        ],
-        if (setupContext == PedalSetupContext.custom) ...[
-          LoopOutlinedButton(
-            key: const Key('pedal_setup_clear_custom'),
-            width: 380,
-            label: l10n.pedalSetupClearCustom,
-            onTap: onClearCustom,
-          ),
-          const SizedBox(width: 16),
-          if (canRestore) ...[
+          const SizedBox(width: 24),
+          if (setupContext == PedalSetupContext.leds) ...[
             LoopOutlinedButton(
-              key: const Key('pedal_setup_restore_custom'),
+              key: const Key('pedal_led_reset'),
               width: 300,
-              label: l10n.pedalSetupRestoreCustom,
-              onTap: onRestoreCustom,
+              label: l10n.pedalLedReset,
+              onTap: ledsEdited ? onResetLeds : null,
             ),
-            const SizedBox(width: 16),
+            const SizedBox(width: 24),
           ],
+          if (setupContext == PedalSetupContext.pedals) ...[
+            if (restoreShown) ...[
+              LoopOutlinedButton(
+                key: const Key('pedal_setup_restore_custom'),
+                width: 300,
+                label: l10n.pedalSetupRestoreCustom,
+                onTap: onRestoreCustom,
+              ),
+              const SizedBox(width: 16),
+            ],
+            LoopOutlinedButton(
+              key: const Key('pedal_setup_clear_custom'),
+              width: 380,
+              label: l10n.pedalSetupClearCustom,
+              onTap: onClearCustom,
+            ),
+            const SizedBox(width: 24),
+          ],
+          Opacity(
+            opacity: dirty && !saving ? 1 : surface.disabledOpacity,
+            child: LoopOutlinedButton(
+              key: const Key('pedal_setup_cancel'),
+              width: 125,
+              label: l10n.pedalSetupCancel,
+              onTap: dirty && !saving ? onCancel : null,
+            ),
+          ),
+          const SizedBox(width: 16),
+          Opacity(
+            opacity: canSave ? 1 : surface.disabledOpacity,
+            child: LoopOutlinedButton(
+              key: const Key('pedal_setup_save'),
+              width: 125,
+              tone: LoopButtonTone.accent,
+              label: saving ? l10n.pedalSetupSaving : l10n.pedalSetupSave,
+              onTap: canSave ? onSave : null,
+            ),
+          ),
         ],
-        LoopOutlinedButton(
-          key: const Key('pedal_setup_external'),
-          width: 268,
-          label: l10n.externalPedalsTitle,
-          onTap: onExternal,
-        ),
-        const SizedBox(width: 24),
-        Opacity(
-          opacity: dirty && !saving ? 1 : surface.disabledOpacity,
-          child: LoopOutlinedButton(
-            key: const Key('pedal_setup_cancel'),
-            width: 125,
-            label: l10n.pedalSetupCancel,
-            onTap: dirty && !saving ? onCancel : null,
-          ),
-        ),
-        const SizedBox(width: 16),
-        Opacity(
-          opacity: canSave ? 1 : surface.disabledOpacity,
-          child: LoopOutlinedButton(
-            key: const Key('pedal_setup_save'),
-            width: 125,
-            tone: LoopButtonTone.accent,
-            label: saving ? l10n.pedalSetupSaving : l10n.pedalSetupSave,
-            onTap: canSave ? onSave : null,
-          ),
-        ),
-      ],
+      ),
     );
   }
 }
 
-/// The selected switch's Press and Hold, in Track controls or Custom
-/// controls.
-class _GestureEditor extends StatelessWidget {
-  const new({
-    required this.title,
-    required this.custom,
-    required this.selected,
-    required this.setup,
-    required this.bank,
-    required this.customLeds,
-    required this.onEditModePress,
-    required this.onEditModeHold,
-    required this.onEditRecordHold,
-    required this.onEditTrackHold,
-    required this.onEditCustom,
-    required this.onEditColor,
-  });
+/// The title row's message: that the draft was saved, or what is wrong with
+/// the draft, the saved setup or the last Save. Right-aligned against the
+/// buttons.
+class _SetupMessage extends StatelessWidget {
+  const new(this.text, {required this.color, super.key});
 
-  final String title;
-
-  /// Whether this is Custom controls rather than Track controls.
-  final bool custom;
-
-  /// The switch being edited.
-  final PedalButton selected;
-
-  final PedalSetup setup;
-
-  /// The bank Custom controls is editing.
-  final int bank;
-
-  /// The selected Custom assignment's colour for each state.
-  final Map<PedalLedState, PedalColor> customLeds;
-
-  final VoidCallback onEditModePress;
-  final VoidCallback onEditModeHold;
-  final VoidCallback onEditRecordHold;
-  final VoidCallback onEditTrackHold;
-  final void Function({required bool hold}) onEditCustom;
-  final ValueChanged<PedalLedState> onEditColor;
+  final String text;
+  final Color color;
 
   @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final names = context.watch<TracksCubit>().state.names;
-    if (custom) {
-      // Custom controls: both gestures, both from the shared catalogue.
-      final pair = setup.customFor(selected, bank: bank);
-      String label(ControlAction? action) => action == null
-          ? controlActionNone(l10n)
-          : controlActionLabel(l10n, names, action);
-      return PedalSetupEditor(
-        title: title,
-        press: PedalSetupField(
-          key: const Key('pedal_setup_press'),
-          label: l10n.pedalSetupPress,
-          value: label(pair.press),
-          width: PedalSetupField.compactWidth,
-          onTap: () => onEditCustom(hold: false),
-        ),
-        hold: PedalSetupField(
-          key: const Key('pedal_setup_hold'),
-          label: l10n.pedalSetupHold,
-          value: label(pair.hold),
-          width: PedalSetupField.compactWidth,
-          onTap: () => onEditCustom(hold: true),
-        ),
-        // The pedal's own colours, beside the assignment they light for.
-        trailing: [
-          for (final MapEntry(key: state, value: color) in customLeds.entries)
-            PedalColorField(
-              key: Key('pedal_setup_color_${state.name}'),
-              label: pedalLedStateLabel(l10n, state),
-              color: color,
-              width: PedalColorField.compactWidth,
-              onTap: () => onEditColor(state),
-            ),
-        ],
-      );
-    }
-    // Track controls: the fixed plate's three configurable gestures.
-    //
-    // Press is shown on every one of them and editable on none but MODE. A
-    // field that simply disappeared on the fixed switches would leave the
-    // performer guessing what the press does; the accepted design shows it
-    // and dims it.
-    final (press, hold) = switch (selected) {
-      PedalButton.mode => (
-        PedalSetupField(
-          key: const Key('pedal_setup_press'),
-          label: l10n.pedalSetupPress,
-          value: controlActionLabel(l10n, names, ModeAction(setup.modePress)),
-          onTap: onEditModePress,
-        ),
-        PedalSetupField(
-          key: const Key('pedal_setup_hold'),
-          label: l10n.pedalSetupHold,
-          value: setup.modeHold == null
-              ? controlActionNone(l10n)
-              : controlActionLabel(l10n, names, ModeAction(setup.modeHold!)),
-          onTap: onEditModeHold,
-        ),
-      ),
-      PedalButton.recPlay => (
-        PedalSetupField(
-          key: const Key('pedal_setup_press'),
-          label: l10n.pedalSetupPress,
-          value: controlActionLabel(
-            l10n,
-            names,
-            const CommandAction(ControlCommand.recordPlay),
-          ),
-          onTap: null,
-        ),
-        PedalSetupField(
-          key: const Key('pedal_setup_hold'),
-          label: l10n.pedalSetupHold,
-          value: recordHoldLabel(l10n, setup.recordHold),
-          onTap: onEditRecordHold,
-        ),
-      ),
-      _ when kTrackSwitches.contains(selected) => (
-        PedalSetupField(
-          key: const Key('pedal_setup_press'),
-          label: l10n.pedalSetupPress,
-          // The track press is the mode's own track action — select and
-          // advance in Tracks, mute in Mute, stomp the chain in FX — which is
-          // exactly what this catalogue entry names.
-          value: l10n.pedalSetupTrackPress,
-          onTap: null,
-        ),
-        PedalSetupField(
-          key: const Key('pedal_setup_hold'),
-          label: l10n.pedalSetupHold,
-          value: trackHoldLabel(l10n, setup.trackHold),
-          onTap: onEditTrackHold,
-        ),
-      ),
-      _ => (
-        PedalSetupField(
-          key: const Key('pedal_setup_press'),
-          label: l10n.pedalSetupPress,
-          value: l10n.pedalSetupFixedNote,
-          onTap: null,
-        ),
-        PedalSetupField(
-          key: const Key('pedal_setup_hold'),
-          label: l10n.pedalSetupHold,
-          value: controlActionNone(l10n),
-          onTap: null,
-        ),
-      ),
-    };
-    return PedalSetupEditor(title: title, press: press, hold: hold);
-  }
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: AppText(
+      text,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      textAlign: TextAlign.right,
+      style: TextStyle(color: color, fontSize: 24, height: 1.25),
+    ),
+  );
 }
 
 /// What the Clear custom assignments dialog was asked to do.
@@ -1121,8 +1649,8 @@ class _PedalClearDialog extends StatelessWidget {
   }
 }
 
-/// The three contexts as the top bar's section tabs: peers, not a path, as
-/// the Library draws Sessions and Audio.
+/// The two tabs as the top bar's section tabs: peers, not a path, as the
+/// Library draws Sessions and Audio.
 ///
 /// While the setup loads they are drawn but not [enabled], so the top bar
 /// does not change when the page arrives.
@@ -1137,9 +1665,8 @@ class _ContextTabs extends StatelessWidget {
   final ValueChanged<PedalSetupContext> onOpen;
   final bool enabled;
 
-  /// Each tab's size: "Custom controls", the longest English label, at its
-  /// full 24 px with the button's padding, and the top bar's height less its
-  /// margins.
+  /// Each tab's size: the label at its full 24 px with the button's
+  /// padding, and the top bar's height less its margins.
   static const double _width = 216;
   static const double _height = 64;
 
@@ -1150,8 +1677,7 @@ class _ContextTabs extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         for (final (i, (value, label)) in [
-          (PedalSetupContext.tracks, l10n.pedalSetupContextTracks),
-          (PedalSetupContext.custom, l10n.pedalSetupContextCustom),
+          (PedalSetupContext.pedals, l10n.pedalSetupTitle),
           (PedalSetupContext.leds, l10n.pedalSetupContextLeds),
         ].indexed) ...[
           if (i > 0) SizedBox(width: context.spacing.md),

@@ -19,7 +19,8 @@ import 'package:segno/theme/theme.dart';
 
 /// Opens instrument [instrumentId]'s [kind] editor over the page: MIDI input
 /// (pen `kole9`) or the computer key mappings (pen `Uv25f`), with their
-/// mapping editor (pen `t00H3H`). Dismissing the sheet is Cancel; Back on a
+/// mapping editor (pen `t00H3H`), or the notes played by buttons (that
+/// editor without a control). Dismissing the sheet is Cancel; Back on a
 /// nested page goes back one page.
 Future<void> showControllerEditor(
   BuildContext context, {
@@ -116,7 +117,7 @@ class _ControllerEditorViewState extends State<ControllerEditorView> {
       child: PopScope(
         // While Done's write runs, neither Back nor the barrier closes the
         // sheet: the write would land after a close that reads as Cancel.
-        canPop: page == ControllerPage.main && !saving,
+        canPop: page == cubit.state.sheet && !saving,
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop && !cubit.state.saving) cubit.back();
         },
@@ -124,7 +125,7 @@ class _ControllerEditorViewState extends State<ControllerEditorView> {
           focusNode: _learning,
           skipTraversal: true,
           onKeyEvent: (_, event) => _learnKey(cubit, event),
-          child: _PenOverlay(
+          child: InstrumentSheetOverlay(
             // Edits made after Done would be lost when the sheet closes.
             ignoring: saving,
             child: switch (page) {
@@ -164,12 +165,14 @@ class _ControllerEditorViewState extends State<ControllerEditorView> {
 
 /// Lays [child] out on the pen's canvas over the page, scaled the way the
 /// page is, with nothing drawn behind it.
-class _PenOverlay extends StatelessWidget {
-  const new({required this.ignoring, required this.child});
+class InstrumentSheetOverlay extends StatelessWidget {
+  /// Creates an [InstrumentSheetOverlay].
+  const new({required this.child, this.ignoring = false, super.key});
 
   /// Whether the sheet takes no pointer input.
   final bool ignoring;
 
+  /// The sheet, placed on the canvas.
   final Widget child;
 
   @override
@@ -188,17 +191,26 @@ class _PenOverlay extends StatelessWidget {
 }
 
 /// One page of the editor: the dialog box at [origin] on the canvas.
-class _Sheet extends StatelessWidget {
+class InstrumentSheet extends StatelessWidget {
+  /// Creates an [InstrumentSheet].
   const new({
     required this.sheetKey,
     required this.origin,
     required this.size,
     required this.children,
+    super.key,
   });
 
+  /// The box's key.
   final Key sheetKey;
+
+  /// Its top left on the canvas.
   final Offset origin;
+
+  /// Its size on the canvas.
   final Size size;
+
+  /// What it holds, placed from its top left.
   final List<Widget> children;
 
   @override
@@ -270,8 +282,14 @@ class _Actions extends StatelessWidget {
   );
 }
 
+/// The width of a MIDI input number field between its minus and plus: the
+/// pen's 358 less the two buttons and their gaps.
+const double _midiFieldWidth =
+    358 - 2 * (PanelNumberStepper.buttonWidth + PanelNumberStepper.gap);
+
 /// The MIDI input sheet (pen `kole9`): the device, the channel, the
-/// range, what passes through, and the way to the remaps.
+/// range, what passes through, and the way to the remaps. Minus and plus
+/// step each number for touch, through the same cubit calls as the field.
 class MidiInputSheet extends StatelessWidget {
   /// Creates a [MidiInputSheet].
   const new({super.key});
@@ -283,7 +301,7 @@ class MidiInputSheet extends StatelessWidget {
     final state = context.watch<ControllerEditorCubit>().state;
     final cubit = context.read<ControllerEditorCubit>();
     final midi = state.midi;
-    return _Sheet(
+    return InstrumentSheet(
       sheetKey: const Key('instruments_midi_input_sheet'),
       origin: const Offset(360, 172),
       size: const Size(1200, 737),
@@ -332,39 +350,66 @@ class MidiInputSheet extends StatelessWidget {
         Positioned(
           left: 41,
           top: 260,
-          child: PanelNumberField(
-            key: const Key('instruments_midi_channel'),
+          child: PanelNumberStepper(
+            key: const Key('instruments_midi_channel_stepper'),
             value: midi.channel ?? 0,
-            min: 0,
-            max: 16,
+            lowest: 0,
+            highest: 16,
             semanticLabel: l10n.instrumentsReceiveChannel,
-            display: (v) => v == 0 ? l10n.instrumentsAllChannels : '$v',
-            trailingIcon: LucideIcons.chevronDown,
             onCommit: cubit.setChannel,
+            child: PanelNumberField(
+              key: const Key('instruments_midi_channel'),
+              width: _midiFieldWidth,
+              value: midi.channel ?? 0,
+              min: 0,
+              max: 16,
+              semanticLabel: l10n.instrumentsReceiveChannel,
+              display: (v) => v == 0 ? l10n.instrumentsAllChannels : '$v',
+              trailingIcon: LucideIcons.chevronDown,
+              onCommit: cubit.setChannel,
+            ),
           ),
         ),
         Positioned(
           left: 421,
           top: 260,
-          child: PanelNumberField(
-            key: const Key('instruments_midi_low'),
+          child: PanelNumberStepper(
+            key: const Key('instruments_midi_low_stepper'),
             value: midi.low,
-            min: 0,
-            max: 127,
+            lowest: 0,
+            highest: midi.high,
             semanticLabel: l10n.instrumentsLowestNote,
             onCommit: cubit.setLow,
+            child: PanelNumberField(
+              key: const Key('instruments_midi_low'),
+              width: _midiFieldWidth,
+              value: midi.low,
+              min: 0,
+              max: 127,
+              semanticLabel: l10n.instrumentsLowestNote,
+              onCommit: cubit.setLow,
+            ),
           ),
         ),
         Positioned(
           left: 801,
           top: 260,
-          child: PanelNumberField(
-            key: const Key('instruments_midi_high'),
+          child: PanelNumberStepper(
+            key: const Key('instruments_midi_high_stepper'),
             value: midi.high,
-            min: 0,
-            max: 127,
+            lowest: midi.low,
+            highest: 127,
             semanticLabel: l10n.instrumentsHighestNote,
             onCommit: cubit.setHigh,
+            child: PanelNumberField(
+              key: const Key('instruments_midi_high'),
+              width: _midiFieldWidth,
+              value: midi.high,
+              min: 0,
+              max: 127,
+              semanticLabel: l10n.instrumentsHighestNote,
+              onCommit: cubit.setHigh,
+            ),
           ),
         ),
         Positioned(
@@ -433,7 +478,7 @@ class MappingListSheet extends StatelessWidget {
     final notes = state.rowNotes;
     final ports = {for (final p in state.ports) p.id: p.name};
     final device = ports[state.midi.deviceId] ?? state.midi.deviceId ?? '';
-    return _Sheet(
+    return InstrumentSheet(
       sheetKey: const Key('instruments_mapping_list'),
       origin: const Offset(360, 181),
       size: const Size(1200, 718),
@@ -644,7 +689,9 @@ class MappingEditorSheet extends StatelessWidget {
     final device = ports[deviceId] ?? deviceId ?? '';
     final source = draft.source;
     final learningSource = draft.learning == MappingLearn.source;
+    final buttons = state.kind == ControllerKind.buttons;
     final title = switch ((keys, draft.index == null)) {
+      _ when buttons => l10n.instrumentsButtonNotes,
       (true, true) => l10n.instrumentsAddKeyMapping,
       (true, false) => l10n.instrumentsEditKeyMapping,
       (false, true) => l10n.instrumentsAddMidiMapping,
@@ -655,79 +702,82 @@ class MappingEditorSheet extends StatelessWidget {
         : draft.keyRefused
         ? l10n.instrumentsKeyRefused
         : null;
-    return _Sheet(
+    return InstrumentSheet(
       sheetKey: const Key('instruments_mapping_editor'),
       origin: const Offset(360, 160),
       size: const Size(1200, 761),
       children: [
         Positioned(left: 41, top: 41, child: PanelText(title, size: 34)),
-        Positioned(
-          left: 41,
-          top: 104,
-          child: _Field(
-            children: [
-              Positioned(
-                left: 23,
-                top: 22,
-                child: PanelText(
-                  l10n.instrumentsMappingControl,
-                  size: 22,
-                  color: surface.panelValue,
+        if (!buttons)
+          Positioned(
+            left: 41,
+            top: 104,
+            child: _Field(
+              children: [
+                Positioned(
+                  left: 23,
+                  top: 22,
+                  child: PanelText(
+                    l10n.instrumentsMappingControl,
+                    size: 22,
+                    color: surface.panelValue,
+                  ),
                 ),
-              ),
-              Positioned(
-                left: 23,
-                top: 64,
-                child: PanelText(
-                  keys
-                      ? l10n.instrumentsComputerKey
-                      : l10n.instrumentsMidiNoteOrButton,
-                  size: 22,
+                Positioned(
+                  left: 23,
+                  top: 64,
+                  child: PanelText(
+                    keys
+                        ? l10n.instrumentsComputerKey
+                        : l10n.instrumentsMidiNoteOrButton,
+                    size: 22,
+                  ),
                 ),
-              ),
-              Positioned(
-                left: 23,
-                top: 107,
-                child: PanelButton(
-                  key: const Key('instruments_mapping_learn'),
+                Positioned(
+                  left: 23,
+                  top: 107,
+                  child: PanelButton(
+                    key: const Key('instruments_mapping_learn'),
+                    width: 501,
+                    autofocus: true,
+                    tone: learningSource
+                        ? PanelButtonTone.selected
+                        : PanelButtonTone.plain,
+                    selected: learningSource,
+                    label: learningSource
+                        ? (keys
+                              ? l10n.instrumentsPressAKey
+                              : l10n.instrumentsWaitingForMidi)
+                        : source != null
+                        ? sourceTitle(l10n, source)
+                        : l10n.instrumentsLearnControl,
+                    onTap: cubit.learnSource,
+                  ),
+                ),
+                Positioned(
+                  left: 23,
+                  top: 186,
                   width: 501,
-                  autofocus: true,
-                  tone: learningSource
-                      ? PanelButtonTone.selected
-                      : PanelButtonTone.plain,
-                  selected: learningSource,
-                  label: learningSource
-                      ? (keys
-                            ? l10n.instrumentsPressAKey
-                            : l10n.instrumentsWaitingForMidi)
-                      : source != null
-                      ? sourceTitle(l10n, source)
-                      : l10n.instrumentsLearnControl,
-                  onTap: cubit.learnSource,
+                  child: PanelText(
+                    source != null
+                        ? sourceDetail(l10n, source, device)
+                        : keys
+                        ? l10n.instrumentsLearnKeyHint
+                        : l10n.instrumentsLearnMidiHint,
+                    size: 19,
+                    color: surface.panelValue,
+                    align: TextAlign.center,
+                  ),
                 ),
-              ),
-              Positioned(
-                left: 23,
-                top: 186,
-                width: 501,
-                child: PanelText(
-                  source != null
-                      ? sourceDetail(l10n, source, device)
-                      : keys
-                      ? l10n.instrumentsLearnKeyHint
-                      : l10n.instrumentsLearnMidiHint,
-                  size: 19,
-                  color: surface.panelValue,
-                  align: TextAlign.center,
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
         Positioned(
-          left: 612,
+          // The notes alone take the whole width.
+          left: buttons ? 41 : 612,
           top: 104,
           child: _Field(
+            width: buttons ? 1118 : 547,
             children: [
               Positioned(
                 left: 23,
@@ -741,7 +791,7 @@ class MappingEditorSheet extends StatelessWidget {
               Positioned(
                 left: 27,
                 top: 69,
-                width: 497,
+                width: buttons ? 1068 : 497,
                 height: 66,
                 child: draft.notes.isEmpty
                     ? Align(
@@ -796,14 +846,22 @@ class MappingEditorSheet extends StatelessWidget {
                       onTap: cubit.learnNotes,
                     ),
                     const SizedBox(width: 12),
-                    PanelNumberField(
-                      key: const Key('instruments_mapping_entry'),
-                      width: 105,
+                    PanelNumberStepper(
+                      key: const Key('instruments_mapping_entry_stepper'),
                       value: draft.entry,
-                      min: 0,
-                      max: 127,
+                      lowest: 0,
+                      highest: 127,
                       semanticLabel: l10n.instrumentsNoteNumber,
                       onCommit: cubit.setEntry,
+                      child: PanelNumberField(
+                        key: const Key('instruments_mapping_entry'),
+                        width: 105,
+                        value: draft.entry,
+                        min: 0,
+                        max: 127,
+                        semanticLabel: l10n.instrumentsNoteNumber,
+                        onCommit: cubit.setEntry,
+                      ),
                     ),
                     const SizedBox(width: 12),
                     PanelButton(
@@ -909,7 +967,9 @@ class MappingEditorSheet extends StatelessWidget {
           ),
         _Actions(
           top: 656,
-          primaryLabel: l10n.instrumentsUseMapping,
+          primaryLabel: buttons
+              ? l10n.instrumentsUseNotes
+              : l10n.instrumentsUseMapping,
           primaryWidth: 192,
           primaryKey: const Key('instruments_mapping_keep'),
           onCancel: cubit.cancelMapping,
@@ -922,13 +982,15 @@ class MappingEditorSheet extends StatelessWidget {
 
 /// One of the mapping editor's two fields: an outlined box.
 class _Field extends StatelessWidget {
-  const new({required this.children});
+  const new({required this.children, this.width = 547});
+
+  final double width;
 
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) => Container(
-    width: 547,
+    width: width,
     height: 260,
     decoration: BoxDecoration(
       borderRadius: BorderRadius.circular(8),

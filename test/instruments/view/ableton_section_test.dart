@@ -86,13 +86,29 @@ void main() {
       'Ableton presets · Choose a device',
     );
     expect(find.text('54 presets'), findsOneWidget);
-    expect(find.text('This device is not supported yet'), findsNWidgets(6));
+    // Each device by the name Live shows (Impulse, last, further down).
+    for (final name in ['Analog', 'Electric', 'Meld', 'Tension', 'Wavetable']) {
+      expect(find.text(name), findsOneWidget, reason: name);
+    }
     expect(find.byKey(const Key('instruments_listen')), findsOneWidget);
     expect(enabled(tester, 'instruments_listen'), isFalse);
     expect(enabled(tester, 'instruments_dialog_confirm'), isFalse);
 
     // An unsupported device still opens, so its presets can be browsed.
-    await tapKey(tester, 'ableton_device_Analog');
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('ableton_device_InstrumentImpulse')),
+      200,
+      scrollable: find
+          .ancestor(
+            of: find.byKey(const Key('ableton_device_Drift')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.pump();
+    expect(find.text('Impulse'), findsOneWidget);
+    expect(find.text('This device is not supported yet'), findsOneWidget);
+    await tapKey(tester, 'ableton_device_InstrumentImpulse');
     expect(find.text('Other presets'), findsOneWidget);
     await tapKey(tester, 'ableton_crumb_0');
 
@@ -160,10 +176,20 @@ void main() {
     var scans = 0;
     await tester.runAsync(() async {
       library = AbletonLibraryRepository(
-        scan: (root, {required stopped, stopRequested, filesRead}) async {
-          scans++;
-          return await fixtureScan(const [], const [])(root, stopped: stopped);
-        },
+        scan:
+            (
+              root, {
+              required stopped,
+              stopRequested,
+              filesRead,
+              wavetablesInto,
+            }) async {
+              scans++;
+              return await fixtureScan(const [], const [])(
+                root,
+                stopped: stopped,
+              );
+            },
         internalRoot: () async => internalPresetsRoot,
         drives: const Stream.empty(),
         beginDriveRead: (_) => null,
@@ -181,6 +207,29 @@ void main() {
     expect(scans, 1);
     await tapKey(tester, 'ableton_look_again');
     expect(scans, 2);
+  });
+
+  testPage('a Tension preset plays, and its card opens its editor', (
+    tester,
+  ) async {
+    await listPresets(tester, penLibrary());
+    await pumpInstruments(tester, rig, ableton: library);
+    await tapKey(tester, 'instruments_add');
+    await tapKey(tester, 'instruments_family_ableton');
+    await tapKey(tester, 'ableton_device_StringStudio');
+    await tap(tester, find.text('Other presets'));
+    await tap(tester, find.text('Tension One'));
+    expect(enabled(tester, 'instruments_listen'), isTrue);
+    await tapKey(tester, 'instruments_dialog_confirm');
+    final sound = rig.stored.instruments.single.sound as AbletonSound;
+    expect(sound.device, 'StringStudio');
+    expect(rig.instruments.plays(sound), isTrue);
+    await tapKey(tester, 'instruments_edit_sound');
+    await tapKey(tester, 'editor_tab_filter');
+    expect(
+      find.byKey(const Key('editor_control_FilterCutoffFrequency')),
+      findsOneWidget,
+    );
   });
 
   testPage('Listen plays the preset; Add instrument adds it with its name', (

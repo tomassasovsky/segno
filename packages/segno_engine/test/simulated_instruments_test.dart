@@ -242,6 +242,25 @@ void main() {
       EngineResult.ok,
     );
     expect(engine.simulatedDeviceValues(0)[3], 0.25);
+    // Every parameter at once: the voice sounds on.
+    expect(
+      engine.setInstrumentDeviceParams(
+        slot: 0,
+        device: InstrumentDevice.drift,
+        values: drift,
+      ),
+      EngineResult.ok,
+    );
+    expect(engine.simulatedDeviceValues(0), drift);
+    expect(voices()[0], 1);
+    expect(
+      engine.setInstrumentDeviceParams(
+        slot: 0,
+        device: InstrumentDevice.drift,
+        values: const [1],
+      ),
+      EngineResult.invalid,
+    );
     expect(
       engine.setInstrumentDeviceParam(
         slot: 0,

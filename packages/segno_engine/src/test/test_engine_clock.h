@@ -409,6 +409,250 @@ static void test_clock_send_closed_under_external_source(void) {
   le_engine_destroy(e);
 }
 
+/* ---- Phase lock (#1228 Part 3a) ----
+ *
+ * The fake clock is the audio clock: each block starts at its frame's time.
+ * The master's pulses come `ppm` faster than its nominal tempo against it,
+ * each pushed with its own time before the block it falls in. */
+typedef struct cl_master {
+  uint64_t base_ns; /* the time of engine frame 0 */
+  double t0;        /* the master's pulse 0, ns */
+  double period;    /* its pulse period, ns */
+  uint64_t next;    /* the next pulse to push */
+} cl_master;
+
+static cl_master cl_master_at(le_engine* e, double quarter_bpm, double ppm,
+                              double offset_ns) {
+  cl_master m;
+  m.base_ns = 10000000000ull -
+              (uint64_t)llround((double)e->frame_clock * 1e9 / e->sample_rate);
+  m.t0 = 10000000000.0 + offset_ns;
+  m.period = 60e9 / (quarter_bpm * 24.0) / (1.0 + ppm * 1e-6);
+  m.next = 0;
+  return m;
+}
+
+static double cl_time(const le_engine* e, const cl_master* m) {
+  return (double)m->base_ns + (double)e->frame_clock * 1e9 / e->sample_rate;
+}
+
+/* The master's own pulse phase at the current block start. */
+static double cl_phase(const le_engine* e, const cl_master* m) {
+  return (cl_time(e, m) - m->t0) / m->period;
+}
+
+/* Runs `frames` frames in blocks of `block`, the output into `out` when it
+ * is not NULL. */
+static void cl_run(le_engine* e, mi_fake_capture* c, cl_master* m, int frames,
+                   int block, float* out) {
+  static float scratch[1024], in[1024];
+  for (int at = 0; at < frames;) {
+    int n = frames - at;
+    if (n > block) n = block;
+    const double now = cl_time(e, m);
+    ec_now_ns = (uint64_t)llround(now);
+    for (;;) {
+      const double t = m->t0 + (double)m->next * m->period;
+      if (t > now) break;
+      CHECK(le_midi_sink_push(&c->sink, 0xF8, 0, 0, (uint64_t)llround(t)) ==
+            1);
+      m->next++;
+    }
+    le_engine_process(e, out != NULL ? out + at : scratch, in, (uint32_t)n);
+    at += n;
+  }
+}
+
+/* A playing loop of `len` frames (a ramp) at `bpm` in 4/4, `beats` long,
+ * and an external source on port 0 that the follower has locked to. */
+static le_engine* cl_rig(mi_fake_capture* c, int len, float bpm, int beats) {
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, 48000, 1, 1, 1000000) == LE_OK);
+  le_engine_set_now_fn_for_test(e, ec_now, NULL);
+  static float pcm[400000];
+  for (int i = 0; i < len; ++i) pcm[i] = (float)(i % 1000) / 1000.0f;
+  CHECK(le_engine_restore_tempo(e, bpm, LE_TEMPO_SOURCE_MANUAL) == LE_OK);
+  CHECK(le_engine_import_track(e, 0, pcm, len) == LE_OK);
+  CHECK(le_engine_commit_session(e, len, beats) == LE_OK);
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  drain(e);
+  memset(c, 0, sizeof(*c));
+  CHECK(le_engine_attach_midi_input(e, mi_capture(c), 0) == LE_OK);
+  CHECK(le_engine_set_clock_sync(e, 0, 0, 0) == LE_OK);
+  drain(e);
+  return e;
+}
+
+/* The loop's offset from the master in frames at the session tempo, against
+ * the shared clock's song frames: drift moves it, slips move it back. */
+static double cl_offset(le_engine* e, const cl_master* m, double fpp) {
+  const double song = (double)e->loop_iteration * (double)e->clock.length +
+                      (double)e->clock.position;
+  return cl_phase(e, m) * fpp - song;
+}
+
+/* Multi, 4 bars at 120 BPM (384000 frames, 8 s), a master 50 ppm fast (19.2
+ * frames a lap): after the first lap every loop top slips 19 or 20 frames,
+ * the offset the loop had to the master when it locked (a loop that never
+ * met the bar line, 36000 frames off it) never moves by more than a lap's
+ * drift and is back within 2 frames after each slip, and over 600 s the
+ * slips total 1440 +- 75 frames. The take keeps its length. */
+static void test_clock_lock_slips_drift(void) {
+  printf("test_clock_lock_slips_drift\n");
+  mi_fake_capture c;
+  le_engine* e = cl_rig(&c, 384000, 120.0f, 16);
+  cl_master m = cl_master_at(e, 120.0, 50.0, 36000.0 / 48000.0 * 1e9);
+  const double fpp = 48000.0 * 60.0 / (120.0 * 24.0); /* 1000 */
+  cl_run(e, &c, &m, 96000, 512, NULL);
+  CHECK(e->clock_follow.state == LE_CLOCK_FOLLOW_SYNCED && e->lock_on);
+  CHECK(e->clock_slips == 0u);
+  uint32_t slips = 0;
+  int64_t total = 0;
+  double ref = 0.0, worst = 0.0;
+  int bad_slip = 0, bad_after = 0;
+  for (int b = 0; b < 600 * 48000 / 512; ++b) {
+    cl_run(e, &c, &m, 512, 512, NULL);
+    if (e->clock_slips == 0u) continue;
+    const double off = cl_offset(e, &m, fpp);
+    if (e->clock_slips != slips) {
+      const int64_t s = e->clock_slip_total - total;
+      if (slips == 0u) {
+        ref = off;
+      } else {
+        if (s != 19 && s != 20) bad_slip++;
+        if (fabs(off - ref) > 2.0) bad_after++;
+      }
+      slips = e->clock_slips;
+      total = e->clock_slip_total;
+    }
+    if (fabs(off - ref) > worst) worst = fabs(off - ref);
+  }
+  CHECK(bad_slip == 0 && bad_after == 0);
+  CHECK(worst <= 21.0);
+  CHECK(slips >= 70u);
+  CHECK(llabs(total - 1440) <= 75);
+  CHECK(fabs(ref) > 30000.0); /* never pulled toward the bar line */
+  CHECK(e->clock.length == 384000);
+  CHECK(load_i32(&e->tracks[0].lanes[0].a_len) == 384000);
+  CHECK(e->tracks[0].head.rate == 1.0);
+  le_engine_destroy(e);
+}
+
+/* An overdub defers the slips: none while it runs, and the first loop top
+ * after it slips the drift of every lap since the last one (clamped to 2 ms
+ * a lap). */
+static void test_clock_lock_defers_during_overdub(void) {
+  printf("test_clock_lock_defers_during_overdub\n");
+  mi_fake_capture c;
+  le_engine* e = cl_rig(&c, 384000, 120.0f, 16);
+  cl_master m = cl_master_at(e, 120.0, 50.0, 0.0);
+  cl_run(e, &c, &m, 48000, 512, NULL);
+  for (int b = 0; b < 4000 && e->clock_slips < 2u; ++b) {
+    cl_run(e, &c, &m, 512, 512, NULL);
+  }
+  CHECK(e->clock_slips >= 2u);
+  const uint64_t lap = e->loop_iteration;
+  const uint32_t before = e->clock_slips;
+  const int64_t total = e->clock_slip_total;
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  cl_run(e, &c, &m, 512, 512, NULL);
+  CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_OVERDUBBING);
+  cl_run(e, &c, &m, 3 * 384000, 512, NULL);
+  CHECK(e->clock_slips == before);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  for (int b = 0; b < 4000 && e->clock_slips == before; ++b) {
+    cl_run(e, &c, &m, 512, 512, NULL);
+  }
+  CHECK(e->clock_slips == before + 1u);
+  const uint64_t laps = e->loop_iteration - lap;
+  CHECK(laps >= 3u && laps <= 5u);
+  double want = 19.2 * (double)laps;
+  if (want > 96.0) want = 96.0;
+  CHECK(fabs((double)(e->clock_slip_total - total) - want) <= 1.0);
+  le_engine_destroy(e);
+}
+
+/* Under an external clock an Auto defining take ends on whole bars from its
+ * own start (120 BPM, a bar is 96000 frames): a press at 380000 records on
+ * to 384000, one at 390000 to 480000. A fixed length stays local. */
+/* `bars` is the take the press should end on, at the master's `bpm`. */
+static void cl_auto_take(double bpm, int press, int bars) {
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, 48000, 1, 1, 1000000) == LE_OK);
+  le_engine_set_now_fn_for_test(e, ec_now, NULL);
+  mi_fake_capture c;
+  memset(&c, 0, sizeof(c));
+  CHECK(le_engine_attach_midi_input(e, mi_capture(&c), 0) == LE_OK);
+  CHECK(le_engine_set_clock_sync(e, 0, 0, 0) == LE_OK);
+  drain(e);
+  cl_master m = cl_master_at(e, bpm, 0.0, 0.0);
+  cl_run(e, &c, &m, 96000, 512, NULL);
+  CHECK(load_i32(&e->a_tempo_source) == LE_TEMPO_SOURCE_EXTERNAL);
+  CHECK(fabsf(load_f32(&e->a_tempo_bpm_bits) - (float)bpm) < 1e-2f);
+  const double fpbar =
+      4.0 * 60.0 * 48000.0 / (double)load_f32(&e->a_tempo_bpm_bits);
+  const int want = (int)llround(bars * fpbar);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  cl_run(e, &c, &m, 1, 1, NULL);
+  CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_RECORDING);
+  cl_run(e, &c, &m, press - 1, 512, NULL);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  cl_run(e, &c, &m, want - press - 100, 512, NULL);
+  CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_RECORDING);
+  CHECK(e->clock.length == 0);
+  cl_run(e, &c, &m, 48000, 512, NULL);
+  CHECK(e->clock.length == want);
+  CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_PLAYING);
+  le_engine_destroy(e);
+}
+
+static void test_clock_lock_auto_take_whole_bars(void) {
+  printf("test_clock_lock_auto_take_whole_bars\n");
+  cl_auto_take(120.0, 380000, 4);
+  cl_auto_take(120.0, 390000, 5);
+  /* A bar that is not a whole number of frames (88615.4 at 130 BPM): the
+   * take ends on the rounded bar line, not one bar later. */
+  cl_auto_take(130.0, 170000, 2);
+  cl_auto_take(130.0, 180000, 3);
+}
+
+/* The stem rendered from a performance with slips equals the live output:
+ * one bar at 300 BPM (38400 frames), a master 120 ppm fast (4.6 frames a
+ * lap), the ramp take turned at every slip. */
+static void test_clock_lock_render_matches_live(void) {
+  printf("test_clock_lock_render_matches_live\n");
+  enum { LEN = 38400, LAPS = 5 };
+  mi_fake_capture c;
+  le_engine* e = cl_rig(&c, LEN, 300.0f, 4);
+  static float pcm[LEN];
+  for (int i = 0; i < LEN; ++i) pcm[i] = (float)(i % 1000) / 1000.0f;
+  cl_master m = cl_master_at(e, 300.0, 120.0, 0.0);
+  cl_run(e, &c, &m, 2 * LEN, 512, NULL);
+  CHECK(e->lock_on && e->clock_slips >= 1u);
+  const char* dir = render_test_dir("clock-slip");
+  CHECK(perf_arm_dir_long(e, dir) == LE_OK);
+  drain(e);
+  const uint32_t before = e->clock_slips;
+  static float live[LAPS * LEN], replay[LAPS * LEN];
+  cl_run(e, &c, &m, LAPS * LEN, 512, live);
+  CHECK(e->clock_slips - before >= (uint32_t)(LAPS - 1));
+  CHECK(le_perf_disarm(e) == LE_OK);
+  char path[700];
+  snprintf(path, sizeof(path), "%s/track.wav", dir);
+  test_write_wav_mono(path, pcm, LEN, 48000);
+  fade_finalize_manifest(dir,
+    "{\"followOutput\":false,\"captureMask\":1,\"tracks\":[{\"channel\":0,\"volume\":1,"
+    "\"lanes\":[{\"lane\":0,\"deferred\":false,\"pcmRef\":\"track.wav\"}]}]}");
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  test_wait_for_render(e, 5000);
+  const int frames = test_read_wet_stem(dir, 0, replay, LAPS * LEN);
+  CHECK(frames == LAPS * LEN);
+  int bad = 0;
+  for (int i = 0; i < frames; ++i) bad += fabsf(replay[i] - live[i]) >= 1e-4f;
+  CHECK(bad == 0);
+  le_engine_destroy(e);
+}
+
 static void run_engine_clock_tests(void) {
   test_clock_sync_follows_external_tempo();
   test_clock_sync_internal_ignores_clock();
@@ -420,4 +664,8 @@ static void run_engine_clock_tests(void) {
   test_clock_sync_drops_backlog();
   test_clock_sync_no_tempo_write_during_refit();
   test_clock_send_closed_under_external_source();
+  test_clock_lock_slips_drift();
+  test_clock_lock_defers_during_overdub();
+  test_clock_lock_auto_take_whole_bars();
+  test_clock_lock_render_matches_live();
 }

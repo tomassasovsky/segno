@@ -1582,22 +1582,6 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
-  EngineResult setTrackMultiple({required int channel, required int multiple}) {
-    _checkAlive();
-    return EngineResult.fromCode(
-      le_engine_set_track_multiple(_engine, channel, multiple),
-    );
-  }
-
-  @override
-  EngineResult setDefaultMultiple({required int multiple}) {
-    _checkAlive();
-    return EngineResult.fromCode(
-      le_engine_set_default_multiple(_engine, multiple),
-    );
-  }
-
-  @override
   EngineResult setRecDub({required bool enabled}) {
     _checkAlive();
     return EngineResult.fromCode(
@@ -2170,6 +2154,17 @@ class NativeAudioEngine implements AudioEngine {
     // A stopped engine has nothing to refuse: the switch is remembered and
     // re-applied on start, like every other mode-adjacent setting.
     return code < 0 ? LooperModeGate.open : LooperModeGate.fromCode(code);
+  }
+
+  @override
+  List<int> looperModeUnfit(LooperMode mode) {
+    _checkAlive();
+    // A stopped engine reports an error code: it holds no takes to clear.
+    final mask = le_engine_looper_mode_unfit(_engine, mode.code);
+    return [
+      for (var channel = 0; channel < LE_MAX_TRACKS; channel++)
+        if (mask > 0 && mask & (1 << channel) != 0) channel,
+    ];
   }
 
   @override
@@ -2982,6 +2977,19 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  List<double> instrumentDeviceDefaults(InstrumentDevice device) {
+    final count = device.params;
+    final out = calloc<Float>(count);
+    try {
+      final rc = le_inst_device_defaults(device.id, out, count);
+      if (rc != 0) throw StateError('no defaults for ${device.name}: $rc');
+      return List.unmodifiable(out.asTypedList(count));
+    } finally {
+      calloc.free(out);
+    }
+  }
+
+  @override
   EngineResult setInstrumentDevice({
     required int slot,
     required InstrumentDevice device,
@@ -3012,6 +3020,56 @@ class NativeAudioEngine implements AudioEngine {
     return EngineResult.fromCode(
       le_engine_set_instrument_device_param(_engine, slot, param, value),
     );
+  }
+
+  @override
+  EngineResult setInstrumentDeviceParams({
+    required int slot,
+    required InstrumentDevice device,
+    required List<double> values,
+  }) {
+    _checkAlive();
+    if (values.length != device.params) return EngineResult.invalid;
+    final valuesPtr = calloc<Float>(values.length);
+    try {
+      for (var p = 0; p < values.length; p++) {
+        valuesPtr[p] = values[p];
+      }
+      return EngineResult.fromCode(
+        le_engine_set_instrument_device_params(_engine, slot, valuesPtr),
+      );
+    } finally {
+      calloc.free(valuesPtr);
+    }
+  }
+
+  @override
+  EngineResult setInstrumentWavetable({
+    required int slot,
+    required int oscillator,
+    required Float32List samples,
+  }) {
+    _checkAlive();
+    if (samples.length % kWavetableFrame != 0 ||
+        samples.length > kWavetableFrame * kWavetableFramesMax) {
+      return EngineResult.invalid;
+    }
+    final frames = samples.length ~/ kWavetableFrame;
+    final samplesPtr = calloc<Float>(samples.isEmpty ? 1 : samples.length);
+    try {
+      samplesPtr.asTypedList(samples.length).setAll(0, samples);
+      return EngineResult.fromCode(
+        le_engine_set_instrument_wavetable(
+          _engine,
+          slot,
+          oscillator,
+          samplesPtr,
+          frames,
+        ),
+      );
+    } finally {
+      calloc.free(samplesPtr);
+    }
   }
 
   @override

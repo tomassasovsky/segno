@@ -39,6 +39,11 @@ void le_lx_slicer_set(le_lx_slicer* s, int k, float v) {
   }
 }
 
+double le_lx_slicer_letter(float v) {
+  const int u = le_lx_slice_index(v, LE_LX_SLICE_STEP_N);
+  return 2.0 * (double)LE_LX_SLICE_CYCLE[u / 2] / ((u & 1) ? 6.0 : 8.0);
+}
+
 void le_lx_slicer_tempo(le_lx_slicer* s, double bps) {
   const float spb = (float)(1.0 / bps);
   /* The step playing ends where its beat now falls: the frames left in it
@@ -72,6 +77,16 @@ void le_lx_slicer_init(le_lx_slicer* s, float sr, double bps, int32_t top,
 }
 
 void le_lx_slicer_resync(le_lx_slicer* s) { s->left = 0.0f; }
+
+void le_lx_slicer_resync_faded(le_lx_slicer* s) {
+  const float fade =
+      s->env_step > 0.0f ? ceilf((1.0f - s->env) / s->env_step) : 0.0f;
+  if (s->left > fade) s->left = fade;
+}
+
+void le_lx_slicer_rebeat(le_lx_slicer* s, double by) {
+  s->spb = (float)((double)s->spb * by);
+}
 
 void le_lx_slicer_block(le_lx_slicer* s) {
   float dw = (s->wet_set - s->wet) * s->glide;

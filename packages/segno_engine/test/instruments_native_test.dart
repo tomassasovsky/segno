@@ -161,12 +161,41 @@ void main() {
       ),
       EngineResult.invalid,
     );
+    EngineResult setAll(List<double> values) =>
+        engine.setInstrumentDeviceParams(
+          slot: 0,
+          device: InstrumentDevice.drift,
+          values: values,
+        );
+    expect(setAll(values), EngineResult.ok);
+    expect(setAll(values.sublist(1)), EngineResult.invalid);
+    expect(setAll([...values]..[2] = double.nan), EngineResult.invalid);
+    engine.pump(frames: 256);
+    expect(engine.snapshot().instruments.voices[0], greaterThan(0));
     final pad = engine.synthCatalogue().byId('pad')!.index;
     expect(engine.setInstrument(slot: 0, patch: pad), EngineResult.ok);
+    expect(setAll(values), EngineResult.noInstrument);
     expect(
       engine.setInstrumentDeviceParam(slot: 0, param: 0, value: 1),
       EngineResult.noInstrument,
     );
+  });
+
+  test('every device gives one default per parameter, and takes '
+      'them back', () {
+    final engine = configured();
+    for (final device in InstrumentDevice.values) {
+      final defaults = engine.instrumentDeviceDefaults(device);
+      expect(defaults, hasLength(device.params), reason: device.name);
+      expect(defaults.every((v) => v.isFinite), isTrue, reason: device.name);
+      expect(defaults.any((v) => v != 0), isTrue, reason: device.name);
+      // The engine takes its own defaults.
+      expect(
+        engine.setInstrumentDevice(slot: 0, device: device, values: defaults),
+        EngineResult.ok,
+        reason: device.name,
+      );
+    }
   });
 
   test('sustain holds a released note on until the contributor lets go', () {

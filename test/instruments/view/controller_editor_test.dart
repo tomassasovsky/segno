@@ -50,6 +50,35 @@ void main() {
     await tester.tap(find.byKey(const Key('instruments_editor_done')));
   });
 
+  Finder step(String stepper, {required bool up}) => find.descendant(
+    of: find.byKey(Key(stepper)),
+    matching: find.byKey(Key(up ? 'panel_step_up' : 'panel_step_down')),
+  );
+
+  bool stepOn(WidgetTester tester, String stepper, {required bool up}) =>
+      tester.widget<PanelButton>(step(stepper, up: up)).onTap != null;
+
+  Future<void> tapStep(
+    WidgetTester tester,
+    String stepper, {
+    required bool up,
+  }) async {
+    await tester.tap(step(stepper, up: up));
+    await tester.pumpAndSettle();
+  }
+
+  Finder fieldText(String field, String text) =>
+      find.descendant(of: find.byKey(Key(field)), matching: find.text(text));
+
+  Future<void> type(WidgetTester tester, String field, String digits) async {
+    await tap(tester, field);
+    for (final digit in digits.split('')) {
+      await tester.sendKeyEvent(LogicalKeyboardKey(0x30 + int.parse(digit)));
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+  }
+
   group('MIDI input', () {
     testPage('opens from Played by and saves the device, channel and range '
         'on Done', (tester) async {
@@ -135,6 +164,129 @@ void main() {
         findsNothing,
       );
       expect(rig.stored.byId(keysId())!.midi.remaps, isEmpty);
+    });
+
+    testPage('minus and plus step the channel and the range, off at their '
+        'limits, and Done saves them', (tester) async {
+      await act(tester, () => seedPenInstruments(rig));
+      await pumpInstruments(tester, rig);
+      await tester.tap(row('midi'));
+      await tester.pumpAndSettle();
+      const channel = 'instruments_midi_channel_stepper';
+      const low = 'instruments_midi_low_stepper';
+      const high = 'instruments_midi_high_stepper';
+      // Channel 1 steps down to All, its floor.
+      await tapStep(tester, channel, up: false);
+      expect(fieldText('instruments_midi_channel', 'All channels'), findsOne);
+      expect(stepOn(tester, channel, up: false), isFalse);
+      await tapStep(tester, channel, up: true);
+      await tapStep(tester, channel, up: true);
+      expect(fieldText('instruments_midi_channel', '2'), findsOne);
+      // The full range sits at both ends of MIDI.
+      expect(stepOn(tester, low, up: false), isFalse);
+      expect(stepOn(tester, high, up: true), isFalse);
+      await tapStep(tester, low, up: true);
+      await tapStep(tester, high, up: false);
+      expect(fieldText('instruments_midi_low', '1'), findsOne);
+      expect(fieldText('instruments_midi_high', '126'), findsOne);
+      expect(stepOn(tester, low, up: false), isTrue);
+      expect(stepOn(tester, high, up: true), isTrue);
+      expect(rig.stored.byId(keysId())!.midi.channel, 1);
+      await done(tester);
+      final midi = rig.stored.byId(keysId())!.midi;
+      expect(midi.channel, 2);
+      expect(midi.low, 1);
+      expect(midi.high, 126);
+    });
+
+    testPage('the channel steps up to 16 and stops', (tester) async {
+      await act(tester, () => seedPenInstruments(rig));
+      await pumpInstruments(tester, rig);
+      await tester.tap(row('midi'));
+      await tester.pumpAndSettle();
+      const channel = 'instruments_midi_channel_stepper';
+      await type(tester, 'instruments_midi_channel', '15');
+      expect(stepOn(tester, channel, up: true), isTrue);
+      await tapStep(tester, channel, up: true);
+      expect(fieldText('instruments_midi_channel', '16'), findsOne);
+      expect(stepOn(tester, channel, up: true), isFalse);
+    });
+
+    testPage('the range steppers keep the lowest note at or below the '
+        'highest, and Cancel drops them', (tester) async {
+      await act(tester, () => seedPenInstruments(rig));
+      await pumpInstruments(tester, rig);
+      await tester.tap(row('midi'));
+      await tester.pumpAndSettle();
+      const low = 'instruments_midi_low_stepper';
+      const high = 'instruments_midi_high_stepper';
+      await type(tester, 'instruments_midi_low', '60');
+      await type(tester, 'instruments_midi_high', '61');
+      await tapStep(tester, low, up: true);
+      expect(fieldText('instruments_midi_low', '61'), findsOne);
+      // Lowest meets highest: neither can pass the other.
+      expect(stepOn(tester, low, up: true), isFalse);
+      expect(stepOn(tester, high, up: false), isFalse);
+      await tapStep(tester, high, up: true);
+      expect(stepOn(tester, low, up: true), isTrue);
+      await tapStep(tester, low, up: false);
+      expect(fieldText('instruments_midi_low', '60'), findsOne);
+      expect(fieldText('instruments_midi_high', '62'), findsOne);
+      await tester.tap(find.byKey(const Key('instruments_editor_cancel')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('instruments_midi_input_sheet')),
+        findsNothing,
+      );
+      final midi = rig.stored.byId(keysId())!.midi;
+      expect(midi.channel, 1);
+      expect(midi.low, 0);
+      expect(midi.high, 127);
+    });
+
+    testPage('a step replaces an open draft', (tester) async {
+      await act(tester, () => seedPenInstruments(rig));
+      await pumpInstruments(tester, rig);
+      await tester.tap(row('midi'));
+      await tester.pumpAndSettle();
+      // A tap on the field opens a draft; the encoder moves it to 3.
+      await tap(tester, 'instruments_midi_low');
+      for (var i = 0; i < 3; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      }
+      await tester.pump();
+      expect(fieldText('instruments_midi_low', '3'), findsOne);
+      await tapStep(tester, 'instruments_midi_low_stepper', up: true);
+      expect(fieldText('instruments_midi_low', '1'), findsOne);
+      // The next press opens a draft of the stepped value.
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      await done(tester);
+      expect(rig.stored.byId(keysId())!.midi.low, 1);
+    });
+
+    testPage("minus and plus step the mapping editor's note number", (
+      tester,
+    ) async {
+      await act(tester, () => seedPenInstruments(rig));
+      await pumpInstruments(tester, rig);
+      await tester.tap(row('midi'));
+      await tester.pumpAndSettle();
+      await tap(tester, 'instruments_midi_remapping');
+      await tap(tester, 'instruments_mapping_add');
+      const entry = 'instruments_mapping_entry_stepper';
+      await tapStep(tester, entry, up: true);
+      expect(fieldText('instruments_mapping_entry', '61'), findsOne);
+      await tapStep(tester, entry, up: false);
+      await tapStep(tester, entry, up: false);
+      expect(fieldText('instruments_mapping_entry', '59'), findsOne);
+      await tap(tester, 'instruments_mapping_add_note');
+      expect(find.byKey(const Key('instruments_mapping_chip_59')), findsOne);
+      await type(tester, 'instruments_mapping_entry', '127');
+      expect(stepOn(tester, entry, up: true), isFalse);
+      await type(tester, 'instruments_mapping_entry', '0');
+      expect(stepOn(tester, entry, up: false), isFalse);
     });
 
     testPage('Back on a nested page goes back one page', (tester) async {

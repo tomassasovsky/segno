@@ -25,6 +25,7 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/external_feedback.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
+import 'package:segno/looper/model/fx_editor_controls.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart'
@@ -47,33 +48,79 @@ const _param = FxParamTarget(
   param: 0,
 );
 
-/// A Studio Rack Pitch Shift's shift on track 0: the octaver's -24..+24
-/// shown as the rack's -12..+12 (#1442).
-const _pitch = FxParamTarget(
+/// A Drum Rack Reverb's ER room on track 0: positions 4 to 18 of the kind's
+/// 19, shown as the rack's 15 rooms.
+const _room = FxParamTarget(
   address: FxAddress(stage: FxStage.track),
-  slotId: 'pitch',
-  param: 0,
+  slotId: 'reverb',
+  param: 2,
 );
 
-BuiltInEffect _pitchShift() => fxModuleEntry(
-  kFxModules.firstWhere((m) => m.name == 'Pitch shift'),
+/// On its sixth room, position 9.
+BuiltInEffect _reverb() => fxModuleEntry(
+  kFxModules.firstWhere((m) => m.name == 'Reverb'),
   const FxPreset(
-    family: 'Studio Rack',
+    family: 'Drum Rack',
     name: 'p',
     id: 'p',
     type: 0,
-    params: {'Pitch': 1, 'Pitch Shift': 0.5, 'Pitch Mix': 1},
+    params: {'Rev ER': 5 / 14},
   ),
-).copyWith(slotId: 'pitch');
+).copyWith(slotId: 'reverb');
 
-/// The semitones track 0's Pitch Shift plays.
-double _pitchSemitones(LooperRepository looper) {
-  final pitch = looper
-      .trackEffects(0)
-      .whereType<BuiltInEffect>()
-      .firstWhere((e) => e.slotId == 'pitch');
-  return pitch.type.params[0].valueAt(pitch.params[0]);
-}
+const _midFreq = FxParamTarget(
+  address: FxAddress(stage: FxStage.track),
+  slotId: 'eq',
+  param: 15,
+);
+const _midGain = FxParamTarget(
+  address: FxAddress(stage: FxStage.track),
+  slotId: 'eq',
+  param: 7,
+);
+
+/// The Dub Rack's EQ, whose Mid Freq sets its Mid Gain.
+BuiltInEffect _dubEq() => fxModuleEntry(
+  kFxModules.firstWhere((m) => m.name == 'Parametric EQ'),
+  const FxPreset(family: 'Dub Rack', name: 'p', id: 'p', type: 0, params: {}),
+).copyWith(slotId: 'eq');
+
+double _eqRow(LooperRepository looper, FxParamTarget target) =>
+    (looper.trackEffects(0).single as BuiltInEffect).params[target.param];
+
+/// The position track 0's Reverb plays, of the kind's 19.
+double _roomPosition(LooperRepository looper) =>
+    looper
+        .trackEffects(0)
+        .whereType<BuiltInEffect>()
+        .firstWhere((e) => e.slotId == 'reverb')
+        .params[2] *
+    18;
+
+/// A voice's scale interval of a Harmonizer on track 0, which the rack editor
+/// hides while the Harmonizer is in Auto.
+final FxParamTarget _interval = FxParamTarget(
+  address: const FxAddress(stage: FxStage.track),
+  slotId: 'harmonizer',
+  param: TrackEffectType.harmonizer.params.indexWhere(
+    (p) => p.key == 'voice_1_interval',
+  ),
+);
+
+/// In Auto.
+BuiltInEffect _harmonizer() => BuiltInEffect(
+  type: TrackEffectType.harmonizer,
+  slotId: 'harmonizer',
+  params: [
+    0,
+    ...BuiltInEffect(type: TrackEffectType.harmonizer).params.skip(1),
+  ],
+);
+
+/// The position that interval holds, of 14.
+double _intervalPosition(LooperRepository looper) =>
+    (looper.trackEffects(0).single as BuiltInEffect).params[_interval.param] *
+    13;
 
 class _RefusingEngine extends PumpedNativeEngine {
   int taps = 0;
@@ -1487,17 +1534,17 @@ void main() {
     },
   );
   check(
-    "an expression pedal sweeps a Pitch Shift over the rack's -12..+12",
+    "an expression pedal sweeps a Reverb over the rack's 15 ER rooms",
     ExternalJackSetup(
       type: ExternalJackType.expression,
       expression: ExternalExpressionSetup(
         calibration: ExpressionCalibration(heel: 0, toe: 255),
-        mappings: [ExpressionMapping(target: _pitch)],
+        mappings: [ExpressionMapping(target: _room)],
       ),
     ),
     (r) {
       expect(
-        looper.setTrackEffects(channel: 0, effects: [_pitchShift()]),
+        looper.setTrackEffects(channel: 0, effects: [_reverb()]),
         EngineResult.ok,
       );
       r
@@ -1505,36 +1552,271 @@ void main() {
         ..sample(0, kind: PedalCtrlKind.expression)
         ..sample(255, kind: PedalCtrlKind.expression)
         ..settle();
-      expect(_pitchSemitones(looper), closeTo(12, 1e-3));
+      expect(_roomPosition(looper), closeTo(18, 1e-3));
       r
         ..sample(0, kind: PedalCtrlKind.expression)
         ..settle();
-      expect(_pitchSemitones(looper), closeTo(-12, 1e-3));
+      expect(_roomPosition(looper), closeTo(4, 1e-3));
     },
   );
   check(
-    'a MIDI value lands a Pitch Shift on whole semitones of -12..+12',
+    "a MIDI value lands a Reverb on one of the rack's 15 ER rooms",
     ExternalJackSetup.empty,
     (r) {
       expect(
-        looper.setTrackEffects(channel: 0, effects: [_pitchShift()]),
+        looper.setTrackEffects(channel: 0, effects: [_reverb()]),
         EngineResult.ok,
       );
       r
         ..settle()
         ..bindMidi(
-          target: _pitch.canonicalString(),
+          target: _room.canonicalString(),
           behavior: MidiBehavior.continuous,
         )
-        // The knob picks up at the shift's own unison, in the middle of the
-        // shown range (where the octaver's whole range would put +/-0 too,
-        // so pickup alone cannot tell the ranges apart).
-        ..midiValue(64);
-      expect(_pitchSemitones(looper), closeTo(0, 1e-3));
-      r.midiValue(70); // 70 / 127 x 24 - 12 = 1.2: one semitone
-      expect(_pitchSemitones(looper), closeTo(1, 1e-3));
+        // The knob picks up at the room's own setting, 5 of the 14 steps.
+        ..midiValue(45);
+      expect(_roomPosition(looper), closeTo(9, 1e-3));
+      r.midiValue(64); // 64 / 127 x 14 = 7.1: the eighth room
+      expect(_roomPosition(looper), closeTo(11, 1e-3));
       r.midiValue(127);
-      expect(_pitchSemitones(looper), closeTo(12, 1e-3));
+      expect(_roomPosition(looper), closeTo(18, 1e-3));
+    },
+  );
+  for (final midi in [false, true]) {
+    final by = midi ? 'MIDI' : 'External';
+    ExternalJackSetup held(FxParamTarget target) => midi
+        ? ExternalJackSetup.empty
+        : button(
+            [],
+            parameters: [
+              ExternalParameter(
+                target: target,
+                active: 1,
+                inactive: 0,
+                condition: ExternalValueCondition.heldReleased,
+              ),
+            ],
+          );
+    void start(_Rig r, FxParamTarget target) {
+      expect(
+        looper.setTrackEffects(channel: 0, effects: [_dubEq()]),
+        EngineResult.ok,
+      );
+      r.settle();
+      if (midi) r.bindMidi(target: target.canonicalString());
+    }
+
+    void press(_Rig r, {required bool down}) {
+      if (midi) {
+        r.midiValue(down ? 127 : 0);
+      } else {
+        r
+          ..sample(down ? 255 : 0)
+          ..settle();
+      }
+    }
+
+    check(
+      "$by letting go of the Dub EQ's Mid Freq gives its gain back",
+      held(_midFreq),
+      (r) {
+        start(r, _midFreq);
+        expect(
+          looper.setTrackEffectParam(
+            channel: 0,
+            index: 0,
+            param: _midGain.param,
+            value: .3,
+          ),
+          EngineResult.ok,
+        );
+        r.fx.ordinaryParameterAt(_midGain.address, 0, _midGain.param, .3);
+        r.settle();
+        press(r, down: true);
+        expect(_eqRow(looper, _midFreq), closeTo(1, 1e-6));
+        expect(_eqRow(looper, _midGain), closeTo(1, 1e-6));
+        press(r, down: false);
+        expect(_eqRow(looper, _midFreq), closeTo(0, 1e-6));
+        expect(_eqRow(looper, _midGain), closeTo(.3, 1e-6));
+      },
+    );
+    check(
+      "$by letting go of the Dub EQ's gain keeps what Mid Freq set since",
+      held(_midGain),
+      (r) {
+        start(r, _midGain);
+        r.bindMidi(
+          id: 22,
+          target: _midFreq.canonicalString(),
+          behavior: MidiBehavior.continuous,
+        );
+        press(r, down: true);
+        expect(_eqRow(looper, _midGain), closeTo(1, 1e-6));
+        // The knob passes where Mid Freq stands, so it picks it up.
+        for (final value in [0, 127, 64]) {
+          r.midiValue(value, id: 22);
+        }
+        final set = _eqRow(looper, _midFreq);
+        expect(set, closeTo(64 / 127, 1e-6));
+        expect(_eqRow(looper, _midGain), closeTo(set, 1e-6));
+        press(r, down: false);
+        expect(_eqRow(looper, _midFreq), closeTo(set, 1e-6));
+        expect(_eqRow(looper, _midGain), closeTo(set, 1e-6));
+      },
+    );
+  }
+  check(
+    'one MIDI mapping on both Dub EQ rows releases each to its own low',
+    ExternalJackSetup.empty,
+    (r) {
+      expect(
+        looper.setTrackEffects(channel: 0, effects: [_dubEq()]),
+        EngineResult.ok,
+      );
+      r
+        ..settle()
+        ..bindMidi(
+          controls: [
+            MidiParameterControl(
+              key: _midFreq.canonicalString(),
+              low: .1,
+              high: .9,
+            ),
+            MidiParameterControl(
+              key: _midGain.canonicalString(),
+              low: .2,
+              high: .8,
+            ),
+          ],
+        )
+        ..midiValue(127);
+      expect(_eqRow(looper, _midFreq), closeTo(.9, 1e-6));
+      expect(_eqRow(looper, _midGain), closeTo(.8, 1e-6));
+      r.midiValue(0);
+      expect(_eqRow(looper, _midFreq), closeTo(.1, 1e-6));
+      expect(_eqRow(looper, _midGain), closeTo(.2, 1e-6));
+    },
+  );
+  check(
+    "a gain set while MIDI holds the Dub EQ's Mid Freq is the one saved",
+    ExternalJackSetup.empty,
+    (r) {
+      expect(
+        looper.setTrackEffects(channel: 0, effects: [_dubEq()]),
+        EngineResult.ok,
+      );
+      r
+        ..settle()
+        ..bindMidi(target: _midFreq.canonicalString())
+        ..midiValue(127);
+      expect(
+        looper.setTrackEffectParam(
+          channel: 0,
+          index: 0,
+          param: _midGain.param,
+          value: .6,
+        ),
+        EngineResult.ok,
+      );
+      r.fx.ordinaryParameterAt(_midGain.address, 0, _midGain.param, .6);
+      r.settle();
+      final saved =
+          r.fx
+                  .project(
+                    _midGain.address,
+                    FxChainEnvelope(entries: looper.trackEffects(0)),
+                  )
+                  .entries
+                  .single
+              as BuiltInEffect;
+      expect(saved.params[_midFreq.param], closeTo(0, 1e-6));
+      expect(saved.params[_midGain.param], closeTo(.6, 1e-6));
+    },
+  );
+  check(
+    "calibrating a pedal latched on the Dub EQ's Mid Freq moves nothing",
+    button(
+      [],
+      parameters: [ExternalParameter(target: _midFreq, active: 1, inactive: 0)],
+    ),
+    (r) {
+      expect(
+        looper.setTrackEffects(channel: 0, effects: [_dubEq()]),
+        EngineResult.ok,
+      );
+      r.settle();
+      expect(
+        looper.setTrackEffectParam(
+          channel: 0,
+          index: 0,
+          param: _midGain.param,
+          value: .3,
+        ),
+        EngineResult.ok,
+      );
+      r.fx.ordinaryParameterAt(_midGain.address, 0, _midGain.param, .3);
+      r
+        ..settle()
+        ..sample(255)
+        ..sample(0)
+        ..settle();
+      expect(_eqRow(looper, _midGain), closeTo(1, 1e-6));
+      r
+        ..cubit.beginExternalCalibration(PedalCtrlJack.ctrl1, owner: Object())
+        ..settle();
+      expect(_eqRow(looper, _midFreq), closeTo(1, 1e-6));
+      expect(_eqRow(looper, _midGain), closeTo(1, 1e-6));
+    },
+  );
+  check(
+    "an expression pedal moves a Harmonizer's interval its mode hides",
+    ExternalJackSetup(
+      type: ExternalJackType.expression,
+      expression: ExternalExpressionSetup(
+        calibration: ExpressionCalibration(heel: 0, toe: 255),
+        mappings: [ExpressionMapping(target: _interval)],
+      ),
+    ),
+    (r) {
+      expect(
+        looper.setTrackEffects(channel: 0, effects: [_harmonizer()]),
+        EngineResult.ok,
+      );
+      expect(
+        fxEditorControls(_harmonizer()).params,
+        isNot(contains(_interval.param)),
+      );
+      r
+        ..settle()
+        ..sample(0, kind: PedalCtrlKind.expression)
+        ..sample(255, kind: PedalCtrlKind.expression)
+        ..settle();
+      expect(_intervalPosition(looper), closeTo(13, 1e-3));
+      r
+        ..sample(0, kind: PedalCtrlKind.expression)
+        ..settle();
+      expect(_intervalPosition(looper), closeTo(0, 1e-3));
+    },
+  );
+  check(
+    "a MIDI value moves a Harmonizer's interval its mode hides",
+    ExternalJackSetup.empty,
+    (r) {
+      expect(
+        looper.setTrackEffects(channel: 0, effects: [_harmonizer()]),
+        EngineResult.ok,
+      );
+      r
+        ..settle()
+        ..bindMidi(
+          target: _interval.canonicalString(),
+          behavior: MidiBehavior.continuous,
+        )
+        ..midiValue(0)
+        ..midiValue(127);
+      expect(_intervalPosition(looper), closeTo(13, 1e-3));
+      r.midiValue(0);
+      expect(_intervalPosition(looper), closeTo(0, 1e-3));
     },
   );
   check(
@@ -2756,12 +3038,12 @@ void main() {
         type: ExternalJackType.expression,
         expression: ExternalExpressionSetup(
           calibration: ExpressionCalibration(heel: 0, toe: 255),
-          mappings: [ExpressionMapping(target: _pitch)],
+          mappings: [ExpressionMapping(target: _room)],
         ),
       ),
       (r) {
         expect(
-          looper.setTrackEffects(channel: 0, effects: [_pitchShift()]),
+          looper.setTrackEffects(channel: 0, effects: [_reverb()]),
           EngineResult.ok,
         );
         r.settle();
@@ -2771,12 +3053,12 @@ void main() {
           ..sample(255, kind: PedalCtrlKind.expression)
           ..settle();
         expect(seen, [
-          ExternalFeedback(values: {_pitch: 1}),
+          ExternalFeedback(values: {_room: 1}),
         ]);
         r
           ..sample(0, kind: PedalCtrlKind.expression)
           ..settle();
-        expect(seen.last, ExternalFeedback(values: {_pitch: 0}));
+        expect(seen.last, ExternalFeedback(values: {_room: 0}));
       },
     );
 

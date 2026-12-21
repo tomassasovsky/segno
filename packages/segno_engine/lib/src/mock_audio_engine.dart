@@ -1282,15 +1282,6 @@ class MockAudioEngine with SimulatedInstruments implements AudioEngine {
   EngineResult finalizeTake({required int channel}) => _requireRunning();
 
   @override
-  EngineResult setTrackMultiple({
-    required int channel,
-    required int multiple,
-  }) => _requireRunning();
-
-  @override
-  EngineResult setDefaultMultiple({required int multiple}) => _requireRunning();
-
-  @override
   EngineResult setRecDub({required bool enabled}) => _requireRunning();
 
   @override
@@ -1523,6 +1514,9 @@ class MockAudioEngine with SimulatedInstruments implements AudioEngine {
   /// The mock keeps no takes, so every change is open.
   @override
   LooperModeGate looperModeGate(LooperMode mode) => LooperModeGate.open;
+
+  @override
+  List<int> looperModeUnfit(LooperMode mode) => const [];
 
   @override
   EngineResult setLooperMode(LooperMode mode) {

@@ -968,6 +968,20 @@ static void test_engine_drift_slot_matches_offline(void) {
   }
 }
 
+/* The defaults read back are the device's own; a bad ask is refused. */
+static void test_inst_device_defaults(void) {
+  printf("test_inst_device_defaults\n");
+  float out[LE_DRIFT_PARAMS];
+  CHECK(le_inst_device_defaults(LE_INST_DEVICE_DRIFT, out, LE_DRIFT_PARAMS) == LE_OK);
+  for (int32_t p = 0; p < LE_DRIFT_PARAMS; ++p) CHECK(out[p] == le_drift_default(p));
+  CHECK(le_inst_device_defaults(LE_INST_DEVICE_NONE, out, LE_DRIFT_PARAMS) ==
+        LE_ERR_INVALID);
+  CHECK(le_inst_device_defaults(LE_INST_DEVICE_DRIFT, out, LE_DRIFT_PARAMS - 1) ==
+        LE_ERR_INVALID);
+  CHECK(le_inst_device_defaults(LE_INST_DEVICE_DRIFT, NULL, LE_DRIFT_PARAMS) ==
+        LE_ERR_INVALID);
+}
+
 /* A parameter set on the slot reaches the device; a note-off releases; a
  * patch given to the slot ends the device, and a device given ends the
  * patch. */
@@ -1298,7 +1312,7 @@ static void test_engine_drift_refusals(void) {
   CHECK(le_engine_set_instrument_device(e, LE_MAX_INSTRUMENTS, LE_INST_DEVICE_DRIFT, NULL) ==
         LE_ERR_INVALID);
   CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_NONE, NULL) == LE_ERR_INVALID);
-  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_COLLISION + 1, NULL) == LE_ERR_INVALID);
+  CHECK(le_engine_set_instrument_device(e, 0, LE_INST_DEVICE_WAVETABLE + 1, NULL) == LE_ERR_INVALID);
   float values[LE_DRIFT_PARAMS];
   for (int p = 0; p < LE_DRIFT_PARAMS; ++p) values[p] = le_drift_default(p);
   values[LE_DRIFT_GLIDE] = NAN;
@@ -1894,6 +1908,7 @@ static void run_drift_tests(void) {
   test_engine_drift_budget_fades_released_tail_first();
   test_engine_drift_budget_counts_midi_notes();
   test_engine_drift_preset_load_fades_in_its_own_values();
+  test_inst_device_defaults();
   test_engine_drift_params_and_switching();
   test_engine_drift_refusals();
   test_engine_drift_midi();

@@ -287,7 +287,6 @@ void main() {
             trackOverrides: {0: false, 1: true},
           )
           ..setDefaultLengthPreset(8)
-          ..setDefaultMultiple(multiple: 3)
           ..setRecDub(enabled: true)
           ..setClickMode(ClickMode.rec)
           ..setClickOutput(0x2)
@@ -365,7 +364,6 @@ void main() {
         expect(rig.overdubDecay, 30);
         expect(rig.defaultOneShot, isTrue);
         expect(rig.defaultLengthPresetBars, 8);
-        expect(rig.defaultMultiple, 3);
         expect(rig.recDub, isTrue);
         expect(rig.autoRecord, isFalse);
         expect(rig.clickMode, ClickMode.rec);
@@ -1645,8 +1643,6 @@ void main() {
       syncTempo: false,
       recDub: true,
       autoRecord: true,
-      defaultMultiple: 2,
-      pedalBindings: 'remap',
       inputSetup: const SessionInputSetup(
         trimDb: {0: 3},
         pan: {0: 0.5},
@@ -1715,8 +1711,6 @@ void main() {
         'syncTempo',
         'recDub',
         'autoRecord',
-        'defaultMultiple',
-        'pedalBindings',
         'inputSetup',
         'outputSetup',
         'backing',
@@ -1836,6 +1830,7 @@ void main() {
               NoteRemap(trigger: RemapTrigger.note, number: 36, notes: [48]),
             ],
           ),
+          buttonNotes: [48, 55, 64],
         ),
         // A Live device's sound (SEG-109): its values, not the preset file.
         Instrument(

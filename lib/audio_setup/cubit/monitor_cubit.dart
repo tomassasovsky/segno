@@ -656,7 +656,7 @@ class MonitorCubit({
   }) {
     final current = _repository.monitorEffects(input);
     if (entries.isEmpty || current.length + entries.length > kTrackEffectMax) {
-      return Future<bool>.value(false);
+      return Future<bool>.syncValue(false);
     }
     return setEffectsConfirmed(
       input,
@@ -791,8 +791,8 @@ class MonitorCubit({
     // Built-in params only — a plugin's parameter surface arrives in part 5.
     if (fx is! BuiltInEffect) return;
     if (param < 0 || param >= fx.type.params.length) return;
-    final params = List<double>.of(fx.params)..[param] = value;
-    final next = [...monitor.effects]..[index] = fx.copyWith(params: params);
+    final next = [...monitor.effects]
+      ..[index] = fxEntryWithSettings(fx, fxEntryWrites(fx, param, value));
     final result = _repository.setMonitorEffectParam(
       input: input,
       index: index,

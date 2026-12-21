@@ -12,6 +12,7 @@ import 'package:segno/instruments/application/instrument_settings.dart';
 import 'package:segno/instruments/cubit/controller_editor_state.dart';
 import 'package:segno/instruments/cubit/instruments_cubit.dart';
 import 'package:segno/instruments/view/controller_editor_dialog.dart';
+import 'package:segno/instruments/view/instrument_controls_dialog.dart';
 import 'package:segno/instruments/view/instrument_panel_widgets.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/live_cubit.dart';
@@ -113,7 +114,9 @@ class PlayedByPanel extends StatelessWidget {
               height: 80,
               padding: 16,
               semanticLabel: l10n.instrumentsPedals,
-              onTap: () => unawaited(openPedalSetup()),
+              onTap: () => unawaited(
+                showInstrumentControls(context, instrumentId: instrument.id),
+              ),
               child: _TwoLines(
                 title: l10n.instrumentsPedals,
                 detail: l10n.instrumentsPedalsDetail,

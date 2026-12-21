@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -1159,13 +1161,19 @@ class LoopSlider extends StatefulWidget {
     this.semanticValueBuilder,
     this.keyboardStep = 0.01,
     this.max = 1,
+    this.fillFrom = 0,
     this.enabled = true,
     this.tone = LoopSliderTone.surface,
+    this.trackHeight = height,
     super.key,
   });
 
   /// The track's height, for a page that lines a label up with it.
   static const double height = 56;
+
+  /// This slider's track height: [height], or the 48 the Pedals page's
+  /// control dialog draws.
+  final double trackHeight;
 
   /// The fills the slider is drawn in.
   final LoopSliderTone tone;
@@ -1176,6 +1184,10 @@ class LoopSlider extends StatefulWidget {
   /// The highest position the slider can reach, in `0..1`. A touch, a drag and
   /// a keyboard step all stop here, and a [value] above it is drawn here.
   final double max;
+
+  /// Where the fill starts, in `0..1`: the middle for an amount that goes both
+  /// ways.
+  final double fillFrom;
 
   /// Previews a position without persisting it.
   final ValueChanged<double> onChanged;
@@ -1312,6 +1324,13 @@ class _LoopSliderState extends State<LoopSlider> {
     widget.onChangeEnd?.call(value);
   }
 
+  /// The default replaces an open keyboard draft: left open, the draft would
+  /// stay on screen and its cancel would undo the reset.
+  void _reset() {
+    if (_keyboardDraft != null) _cancelEdit();
+    widget.onDoubleTap?.call();
+  }
+
   String _semanticValue(double value) =>
       widget.semanticValueBuilder?.call(value) ?? '${(value * 100).round()}';
 
@@ -1381,7 +1400,9 @@ class _LoopSliderState extends State<LoopSlider> {
                 // Gesture arena arbitration withholds the single-tap write
                 // until a double tap is ruled out. A reset never sends an
                 // intermediate tempo/decay value to the engine or store.
-                onDoubleTap: enabled ? widget.onDoubleTap : null,
+                onDoubleTap: enabled && widget.onDoubleTap != null
+                    ? _reset
+                    : null,
                 onHorizontalDragStart: enabled
                     ? (details) => _touchSet(details.localPosition.dx)
                     : null,
@@ -1401,7 +1422,7 @@ class _LoopSliderState extends State<LoopSlider> {
                   opacity: enabled ? 1 : surface.disabledOpacity,
                   child: Container(
                     width: width,
-                    height: LoopSlider.height,
+                    height: widget.trackHeight,
                     decoration: BoxDecoration(
                       color: panel
                           ? surface.panelSliderGround
@@ -1420,10 +1441,12 @@ class _LoopSliderState extends State<LoopSlider> {
                     child: Stack(
                       children: [
                         Positioned(
-                          left: 0,
+                          left:
+                              (width - 2) * math.min(widget.fillFrom, clamped),
                           top: 0,
                           bottom: 0,
-                          width: (width - 2) * clamped,
+                          width:
+                              (width - 2) * (clamped - widget.fillFrom).abs(),
                           child: ColoredBox(
                             color: panel
                                 ? surface.panelSliderFill

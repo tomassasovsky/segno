@@ -20,6 +20,7 @@ import 'package:segno/looper/view/foot_mixer_view.dart';
 import 'package:segno/looper/view/foot_peel_view.dart';
 import 'package:segno/looper/view/foot_reverse_view.dart';
 import 'package:segno/looper/view/foot_sessions_view.dart';
+import 'package:segno/looper/view/foot_speed_view.dart';
 import 'package:segno/looper/view/mixer_column.dart';
 import 'package:segno/looper/view/stage_db_scale.dart';
 import 'package:segno/looper/view/stage_footer.dart';
@@ -190,6 +191,19 @@ class _TracksBody extends StatelessWidget {
             },
           ),
           BlocListener<ControlCubit, ControlState>(
+            // The Speed surface and an assigned Speed in any mode.
+            listenWhen: (before, after) =>
+                before.footSpeedFailure != after.footSpeedFailure,
+            listener: (_, state) {
+              final empty = state.footSpeedRefusedEmpty;
+              onRefused(
+                AppNoticeId.footSpeedFailure,
+                (l10n) =>
+                    empty ? l10n.footSpeedRefusedEmpty : l10n.footSpeedFailure,
+              );
+            },
+          ),
+          BlocListener<ControlCubit, ControlState>(
             // Every refused Peel says why, whether the press came from the
             // Peel surface or from an assigned Peel in another mode.
             listenWhen: (before, after) =>
@@ -212,12 +226,14 @@ class _TracksBody extends StatelessWidget {
               final names = context.read<TracksCubit>().state.names;
               final action = state.assignedActionRefusal!;
               final lowDisk = state.assignedActionLowDisk;
+              final instruments = state.rig.instrumentNames;
               onRefused(
                 AppNoticeId.assignedActionRefused,
                 (l10n) => assignedActionRefusedText(
                   l10n,
                   names,
                   action,
+                  instruments: instruments,
                   lowDisk: lowDisk,
                 ),
               );
@@ -343,6 +359,8 @@ class _TracksBody extends StatelessWidget {
                             ? const FootFadeView()
                             : mode == InteractionMode.reverse
                             ? const FootReverseView()
+                            : mode == InteractionMode.speed
+                            ? const FootSpeedView()
                             : mode == InteractionMode.peel
                             ? const FootPeelView()
                             : mode == InteractionMode.tuner

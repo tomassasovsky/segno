@@ -106,7 +106,7 @@ typedef struct le_prof {
   uint32_t acc[LE_PROF_PER_CALL];
   _Atomic uint32_t hist[LE_PROF_N][LE_PROF_BINS];
   le_prof_rec tail[LE_PROF_TAIL_N];
-  /* The octaver family's pairs (engine_fx.c, le_oct_run_pair): samples run
+  /* The octaver's pairs (engine_fx.c, le_oct_run_pair): samples run
    * on both channels, on the left alone, and each try's outcome (0 the
    * channels were equal, then the first part that differed). */
   _Atomic uint64_t a_oct_stereo;

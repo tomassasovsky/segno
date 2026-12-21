@@ -8,8 +8,9 @@ import 'package:segno/common/console_rename_sheet.dart';
 import 'package:segno/common/console_surface.dart';
 import 'package:segno/instruments/cubit/instruments_cubit.dart';
 import 'package:segno/instruments/model/instrument_feedback.dart';
+import 'package:segno/instruments/view/device_editor_layout.dart';
+import 'package:segno/instruments/view/device_editor_layouts.dart';
 import 'package:segno/instruments/view/device_editor_page.dart';
-import 'package:segno/instruments/view/drift_editor_layout.dart';
 import 'package:segno/instruments/view/instrument_keyboard.dart';
 import 'package:segno/instruments/view/instrument_labels.dart';
 import 'package:segno/instruments/view/instrument_panel_widgets.dart';
@@ -60,13 +61,18 @@ class InstrumentCard extends StatelessWidget {
           ),
           if (instrument.sound case AbletonSound(:final device)
               when !state.runtime.unavailable.contains(instrument.id))
-            Positioned(
-              left: pad,
-              right: pad,
-              top: 131,
-              height: 80,
-              child: _EditSoundRow(instrumentId: instrument.id, device: device),
-            ),
+            if (deviceEditorLayoutOf(device) case final layout?)
+              Positioned(
+                left: pad,
+                right: pad,
+                top: 131,
+                height: 80,
+                child: _EditSoundRow(
+                  instrumentId: instrument.id,
+                  device: device,
+                  layout: layout,
+                ),
+              ),
           if (sound != null)
             for (var i = 0; i < parameters.length && i < values.length; i++)
               Positioned(
@@ -268,16 +274,23 @@ class _ParameterControl extends StatelessWidget {
 /// Edit sound: the device's name and the editor's groups; opens the device
 /// editor over the page.
 class _EditSoundRow extends StatelessWidget {
-  const new({required this.instrumentId, required this.device});
+  const new({
+    required this.instrumentId,
+    required this.device,
+    required this.layout,
+  });
 
   final String instrumentId;
   final String device;
+  final DeviceEditorLayout layout;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final surface = context.surface;
-    final groups = [for (final tab in DriftTab.values) l10n.driftTab(tab.name)];
+    final groups = [
+      for (final tab in layout.tabs) l10n.deviceEditorTab(tab.name),
+    ];
     return PanelButton(
       key: const Key('instruments_edit_sound'),
       height: 80,
@@ -297,7 +310,10 @@ class _EditSoundRow extends StatelessWidget {
                 PanelText(l10n.instrumentsEditSound, size: 24),
                 const SizedBox(height: 6),
                 PanelText(
-                  l10n.instrumentsEditSoundDetail(device, groups.join(', ')),
+                  l10n.instrumentsEditSoundDetail(
+                    abletonDeviceName(device),
+                    groups.join(', '),
+                  ),
                   size: 18,
                   color: surface.panelQuiet,
                 ),

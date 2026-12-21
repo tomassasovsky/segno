@@ -21,6 +21,10 @@ void main() {
       EngineResult.ok,
     );
     engine.pump(frames: 0);
+    // Free: two takes of their own lengths. Multi holds one loop length
+    // (SEG-200).
+    expect(engine.setLooperMode(LooperMode.free), EngineResult.ok);
+    engine.pump(frames: 0);
     expect(
       engine.importTrack(
         0,
@@ -35,7 +39,7 @@ void main() {
       ),
       EngineResult.ok,
     );
-    expect(engine.commitSession(8, loopBeats: 0), EngineResult.ok);
+    expect(engine.commitSession(0, loopBeats: 0), EngineResult.ok);
     engine.pump(frames: 0);
     return engine;
   }

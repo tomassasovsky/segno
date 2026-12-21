@@ -322,7 +322,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install ccache
-        uses: hendrikmuhs/ccache-action@v1.2.26
+        uses: hendrikmuhs/ccache-action@v1.2.28
         with:
           install: binary
           restore: false
@@ -370,7 +370,7 @@ jobs:
       # (cache-mode above), and ci-caches.yaml does not build the native
       # suites, so nothing saves it for every PR to restore.
       - name: Install ccache
-        uses: hendrikmuhs/ccache-action@v1.2.26
+        uses: hendrikmuhs/ccache-action@v1.2.28
         with:
           install: binary
           restore: false
@@ -408,7 +408,8 @@ jobs:
             --kind eq --blocks 2000 > bench-fx-kinds-arm64.md
           for kind in comp transient hpgate doubler chorus wah overdrive \
               distortion vinyl degrade lpf lpflfo spring dubverb ambverb whammy pumper \
-              slicer modedelay drumdelay dubdelay dualoct ampcab mod roomverb smarttune; do
+              slicer modedelay drumdelay dubdelay dualoct ampcab mod roomverb smarttune \
+              studiopitch vocalpitch harmonizer; do
             packages/segno_engine/build/bench/bench_fx_cpu \
               --kind "$kind" --blocks 2000 >> bench-fx-kinds-arm64.md
           done
@@ -536,7 +537,7 @@ jobs:
       # (cache-mode above), and ci-caches.yaml does not build the native
       # suites, so nothing saves it for every PR to restore.
       - name: Install ccache
-        uses: hendrikmuhs/ccache-action@v1.2.26
+        uses: hendrikmuhs/ccache-action@v1.2.28
         with:
           install: binary
           restore: false
@@ -682,7 +683,7 @@ jobs:
       # (cache-mode above), and ci-caches.yaml does not build the native
       # suites, so nothing saves it for every PR to restore.
       - name: Install ccache
-        uses: hendrikmuhs/ccache-action@v1.2.26
+        uses: hendrikmuhs/ccache-action@v1.2.28
         with:
           install: binary
           restore: false
@@ -732,7 +733,7 @@ jobs:
       # (cache-mode above), and ci-caches.yaml does not build the native
       # suites, so nothing saves it for every PR to restore.
       - name: Install ccache
-        uses: hendrikmuhs/ccache-action@v1.2.26
+        uses: hendrikmuhs/ccache-action@v1.2.28
         with:
           install: binary
           restore: false
@@ -772,7 +773,7 @@ jobs:
       # (cache-mode above), and ci-caches.yaml does not build the native
       # suites, so nothing saves it for every PR to restore.
       - name: Install ccache
-        uses: hendrikmuhs/ccache-action@v1.2.26
+        uses: hendrikmuhs/ccache-action@v1.2.28
         with:
           install: binary
           restore: false

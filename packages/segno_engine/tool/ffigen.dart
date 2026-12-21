@@ -57,6 +57,7 @@ const _enums = {
   'le_electric_param',
   'le_tension_param',
   'le_collision_param',
+  'le_wavetable_param',
 };
 
 Future<void> main() async {

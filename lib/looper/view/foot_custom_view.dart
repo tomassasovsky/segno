@@ -19,13 +19,19 @@ String assignedActionRefusedText(
   AppLocalizations l10n,
   List<String> trackNames,
   ControlAction action, {
+  Map<String, String> instruments = const {},
   bool lowDisk = false,
 }) => lowDisk
     ? l10n.perfLowDiskBlocked
     : switch (action) {
         UnavailableAction() => l10n.assignedActionUnknownRefused,
         _ => l10n.assignedActionRefused(
-          controlActionLabel(l10n, trackNames, action),
+          controlActionLabel(
+            l10n,
+            trackNames,
+            action,
+            instruments: instruments,
+          ),
         ),
       };
 
@@ -40,9 +46,13 @@ String assignedActionRefusedText(
 String footCustomActionLabel(
   AppLocalizations l10n,
   List<String> trackNames,
-  ControlAction action,
-) => switch (action) {
+  ControlAction action, {
+  Map<String, String> instruments = const {},
+}) => switch (action) {
   UnavailableAction() => l10n.footCustomUnavailableAction,
+  InstrumentAction(:final instrument)
+      when !instruments.containsKey(instrument) =>
+    l10n.footCustomUnavailableAction,
   CommandAction(command: ControlCommand.recordPerformance) =>
     l10n.footCustomCapture,
   CommandAction(command: ControlCommand.clearAll) => l10n.footCustomClearAll,
@@ -58,6 +68,7 @@ String footCustomActionLabel(
     l10n,
     trackNames,
     action,
+    instruments: instruments,
   ).replaceAll(' · ', '\u00a0· '),
 };
 
@@ -186,6 +197,9 @@ class _FootCustomPedal extends StatelessWidget {
     final armed = context.select<PerformanceRecorderCubit, bool>(
       (cubit) => cubit.state is PerformanceRecorderArmed,
     );
+    final instruments = context.select<ControlCubit, Map<String, String>>(
+      (cubit) => cubit.state.rig.instrumentNames,
+    );
     final l10n = context.l10n;
     final button = pedal.button;
     // A switch assigned Record performance offers to stop the recording it
@@ -193,7 +207,7 @@ class _FootCustomPedal extends StatelessWidget {
     String label(ControlAction action) =>
         armed && action == const CommandAction(ControlCommand.recordPerformance)
         ? l10n.footCustomStopCapture
-        : footCustomActionLabel(l10n, names, action);
+        : footCustomActionLabel(l10n, names, action, instruments: instruments);
     final slot = switch (button) {
       PedalButton.track1 => 0,
       PedalButton.track2 => 1,

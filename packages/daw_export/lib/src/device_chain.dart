@@ -88,9 +88,15 @@ final class DawRackChain {
 @immutable
 class ChainOrigin {
   /// Creates a [ChainOrigin].
-  const new({required this.hopSeed, this.clockOffset = 0, this.beatOffset = 0});
+  const new({
+    required this.hopSeed,
+    required this.owner,
+    this.clockOffset = 0,
+    this.beatOffset = 0,
+  });
 
-  /// Looper track [channel]'s lane [lane] (`le_fx_lane_hop_seed`).
+  /// Looper track [channel]'s lane [lane] (`le_fx_lane_hop_seed`,
+  /// `le_fx_lane_owner_id`).
   factory lane(
     int channel,
     int lane, {
@@ -98,28 +104,37 @@ class ChainOrigin {
     double beatOffset = 0,
   }) => ChainOrigin(
     hopSeed: _quarter(channel + lane),
+    owner: channel * _kMaxLanes + lane,
     clockOffset: clockOffset,
     beatOffset: beatOffset,
   );
 
-  /// Looper track [channel]'s bus, its Track stage (`le_fx_bus_hop_seed`).
+  /// Looper track [channel]'s bus, its Track stage (`le_fx_bus_hop_seed`,
+  /// `le_fx_bus_owner_id`).
   factory bus(int channel, {int clockOffset = 0, double beatOffset = 0}) =>
       ChainOrigin(
         hopSeed: _quarter(channel + 2),
+        owner: _kMaxTracks * _kMaxLanes + channel,
         clockOffset: clockOffset,
         beatOffset: beatOffset,
       );
 
-  /// Input [source]'s monitor, its Input stage (`le_fx_monitor_hop_seed`).
+  /// Input [source]'s monitor, its Input stage (`le_fx_monitor_hop_seed`,
+  /// `le_fx_monitor_owner_id`).
   factory monitor(int source, {int clockOffset = 0, double beatOffset = 0}) =>
       ChainOrigin(
         hopSeed: _quarter(source + 1),
+        owner: _kMaxTracks * _kMaxLanes + _kMaxTracks + source,
         clockOffset: clockOffset,
         beatOffset: beatOffset,
       );
 
   /// The chain owner's octaver hop quarter, in frames.
   final int hopSeed;
+
+  /// The chain owner's number, which seeds its effects' random draws: the
+  /// lanes come first, track by track, then the buses, then the monitors.
+  final int owner;
 
   /// The engine frame of the take's first frame (its `PERF_ARMED` clock).
   final int clockOffset;
@@ -129,6 +144,10 @@ class ChainOrigin {
 
   /// `le_fx_quarter_seed`: a quarter of the octaver's 256-frame hop.
   static int _quarter(int q) => (q & 3) * 64;
+
+  /// `LE_MAX_TRACKS` and `LE_MAX_LANES`.
+  static const _kMaxTracks = 8;
+  static const _kMaxLanes = 8;
 }
 
 /// The Amb-Verb's code and its Amb-Dub Mix default, which sets a Dub Rack's
@@ -299,6 +318,7 @@ List<DawPluginDevice> _plugins(
           params: held.params,
           slot: slot,
           hopSeed: origin.hopSeed,
+          owner: origin.owner,
           clockOffset: origin.clockOffset,
           beatOffset: origin.beatOffset,
           input: _kInputs[ch['input']] ?? 0,

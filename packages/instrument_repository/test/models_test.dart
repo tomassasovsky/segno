@@ -105,6 +105,7 @@ void main() {
                   KeyMapping(key: 'Q', notes: [48, 52]),
                 ],
               ),
+              buttonNotes: [60, 64, 67],
             ),
           )
           .remove('i0', keepLabel: true);

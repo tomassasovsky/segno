@@ -23,6 +23,7 @@ import 'package:looper_repository/src/models/interface_inputs.dart';
 import 'package:looper_repository/src/models/lane.dart';
 import 'package:looper_repository/src/models/latency_result.dart';
 import 'package:looper_repository/src/models/live_source.dart';
+import 'package:looper_repository/src/models/looper_mode_mismatch.dart';
 import 'package:looper_repository/src/models/looper_state.dart';
 import 'package:looper_repository/src/models/looper_values.dart';
 import 'package:looper_repository/src/models/meter_levels.dart';
@@ -230,7 +231,7 @@ class LooperRepository {
         if (importing != null)
           for (final _ in importing) 0
         else
-          for (final track in s.tracks) _progressOf(track),
+          for (final track in s.tracks) _progressOf(track, s),
       ],
       captures: [
         if (importing != null)
@@ -251,12 +252,28 @@ class LooperRepository {
     _playheads.add(next);
   }
 
-  /// [track]'s position as a share of its length ([Playhead.tracks]). While
-  /// the take records it is the share of the take's target, `0` with none
-  /// (#1936): the write head is no position to play against.
-  static double _progressOf(TrackSnapshot track) {
+  /// [track]'s position as a share of its length ([Playhead.tracks]).
+  ///
+  /// A take over a running master loop reads the loop's position: the
+  /// engine writes it at the master's phase (its write head is the master
+  /// position plus whole laps), so a take begun mid-loop shows where the
+  /// loop is rather than counting from its press. With no target (Sync,
+  /// Band) it can run past one loop: it is then its place in 2, 4 or 8 loops,
+  /// the span its waveform has (SEG-202). Free and Song keep no
+  /// master, so their takes, and a first take defining the loop, read the
+  /// share of the take's target, `0` with none (#1936).
+  static double _progressOf(TrackSnapshot track, EngineSnapshot s) {
     if (track.state == engine.TrackState.recording) {
-      return _captureOf(track).progress;
+      if (s.masterLengthFrames <= 0) return _captureOf(track).progress;
+      if (track.captureTargetFrames > 0) {
+        final target = track.captureTargetFrames;
+        return (track.positionFrames % target) / target;
+      }
+      var span = s.masterLengthFrames;
+      while (track.positionFrames >= span) {
+        span *= 2;
+      }
+      return track.positionFrames / span;
     }
     return track.lengthFrames > 0
         ? (track.positionFrames / track.lengthFrames).clamp(0.0, 1.0)
@@ -528,10 +545,8 @@ class LooperRepository {
     publish: () => _reproject(forcePublication: true),
   );
 
-  /// Per-track forced loop multiples (absent => auto). The global rec/dub and
-  /// auto-record (sound-activated) flags. All re-applied on every (re)start.
-  final Map<int, int> _trackMultiple = {};
-  int _defaultMultiple = 0;
+  /// The global rec/dub and auto-record (sound-activated) flags. Both
+  /// re-applied on every (re)start.
   bool _recDub = false;
   late final _recordStart =
       SettingsReceipt<({int countInBars, bool soundStart})>(
@@ -559,6 +574,7 @@ class LooperRepository {
   bool _retrySuperseded = false;
   final _recordRefusals = StreamController<int>.broadcast();
   final _overdubRefusals = StreamController<int>.broadcast();
+  final _speedRecordRefusals = StreamController<int>.broadcast();
   final _fxTakePrinted = StreamController<int>.broadcast();
   final _lengthHistoryRefusals = StreamController<int>.broadcast();
   final _lengthHistoryRefusalCounts = <int, int>{};
@@ -1869,7 +1885,6 @@ class LooperRepository {
       overdubDecay: _overdubDecay,
       defaultOneShot: defaultOneShot,
       defaultLengthPresetBars: _defaultLengthPreset,
-      defaultMultiple: _defaultMultiple,
       looperMode: _looperMode,
       primaryTrack: live?.primaryTrack ?? _pendingCrown ?? -1,
     );
@@ -2847,7 +2862,6 @@ class LooperRepository {
       overdubDecay: _overdubDecay,
       defaultOneShot: defaultOneShot,
       defaultLengthPresetBars: _defaultLengthPreset,
-      defaultMultiple: _defaultMultiple,
       recordTiming: RecordTiming.of(
         quantize: _quantize,
         division: _quantizeDiv,
@@ -3390,7 +3404,6 @@ class LooperRepository {
       }
       _engine
         ..setRecDub(enabled: _recDub)
-        ..setDefaultMultiple(multiple: _defaultMultiple)
         ..setMasterGain(_engineMasterGain)
         // Master peak limiter on by default: a fresh start resets it to off, so
         // re-assert the cached state here (like the rest) to guard the summed
@@ -3451,10 +3464,6 @@ class LooperRepository {
         _pendingCrown = null;
         _engine.crownPrimary(channel: pendingCrown);
       }
-      _trackMultiple.forEach(
-        (channel, multiple) =>
-            _engine.setTrackMultiple(channel: channel, multiple: multiple),
-      );
       final onceResult = _oneShot.replay();
       if (!onceResult.isOk) {
         stopEngine();
@@ -3940,12 +3949,20 @@ class LooperRepository {
   /// take (D3).
   ///
   /// A punch-in the engine refuses because the track plays reversed
-  /// ([EngineResult.reversed]) is also reported on [overdubRefusals].
+  /// ([EngineResult.reversed]) is also reported on [overdubRefusals], and a
+  /// record or punch-in refused while Speed is not 1x
+  /// ([EngineResult.transformed]) on [speedRecordRefusals].
   EngineResult record({int channel = 0}) {
     final result = _record(channel);
     if (result == EngineResult.reversed && !_overdubRefusals.isClosed) {
       _refusalNotices++;
       _overdubRefusals.add(channel);
+    }
+    if (result == EngineResult.transformed &&
+        state.speed != SpeedFactor.normal &&
+        !_speedRecordRefusals.isClosed) {
+      _refusalNotices++;
+      _speedRecordRefusals.add(channel);
     }
     return result;
   }
@@ -4497,7 +4514,12 @@ class LooperRepository {
   ///
   /// With no [channels] (a second Clear all on a rig already empty) nothing
   /// is erased, so the last group stays undoable (#1642).
-  EngineResult clearAll(Iterable<int> channels) {
+  EngineResult clearAll(Iterable<int> channels) =>
+      _clearTracks(channels, all: true);
+
+  /// Clears [channels] as one undoable clear: a Clear all's ([all]), or the
+  /// tracks a looper mode cannot take ([clearLooperModeBlock]).
+  EngineResult _clearTracks(Iterable<int> channels, {required bool all}) {
     if (_transportReserved) return EngineResult.notReady;
     _pendingClearGroupUndo = const {};
     if (channels.isEmpty) return EngineResult.ok;
@@ -4513,7 +4535,7 @@ class LooperRepository {
       }
       cleared.add(channel);
     }
-    _formClearGroup(cleared, all: true, refused: refused);
+    _formClearGroup(cleared, all: all, refused: refused);
     return result;
   }
 
@@ -5444,7 +5466,6 @@ class LooperRepository {
     requireCurrent();
     _requireSessionSetting(setOverdubDecay(rig.overdubDecay));
 
-    _requireSessionSetting(setDefaultMultiple(multiple: rig.defaultMultiple));
     _requireSessionSetting(setRecDub(enabled: rig.recDub));
     _requireSessionSetting(
       setRecordStartSettings(
@@ -5985,6 +6006,12 @@ class LooperRepository {
           base,
           loopBeats: ownClocks ? 0 : rig.gridBeats,
         );
+        // The engine refuses a rig that breaks its mode's lengths; the
+        // session is refused as it is (SEG-200, D3). A saved quarter track,
+        // which no mode allows, is refused earlier, when it is read.
+        if (committed == engine.EngineResult.modeMismatch) {
+          throw LooperModeMismatch(committed.name);
+        }
         if (!committed.isOk) {
           throw StateError('failed to commit the session: ${committed.name}');
         }
@@ -7162,7 +7189,7 @@ class LooperRepository {
   /// - never while the track stands still (its last shape is kept).
   ///
   /// While a take records, the buckets hold the take so far (#1936): all of
-  /// them toward a target, else only the ones drawn.
+  /// them toward a target or over a master, else only the ones drawn.
   ///
   /// The native tap and playhead both span this track's entire loop, including
   /// multiples, divisions and independent Free/Song clocks.
@@ -7207,8 +7234,9 @@ class LooperRepository {
   }
 
   /// A recording take's shape (#1936): toward a target, every bucket (the
-  /// target's span, filled from the left); without one, the buckets drawn so
-  /// far, which a painter spreads across the row as the take grows.
+  /// target's span); over a master too, where each frame is at its place in
+  /// the loop (SEG-202); else the buckets drawn so far, which a painter
+  /// spreads across the row as the take grows.
   Float32List _takeShape(int channel, _WaveformRead entry) {
     final capture = playhead.capture(channel);
     if (capture.targetFrames > 0) return entry.samples;
@@ -7370,10 +7398,10 @@ class LooperRepository {
   /// Finalizes track [channel]'s live non-defining recording take NOW —
   /// [cancelArm]'s counterpart for the LIVE take (#405): the cancel retires
   /// an arm that has not fired, this ends a take already capturing, exactly
-  /// as a quantize-off record press would. Outside Multi, Auto rounds up
-  /// to whole base loops and the tail stays silence. In Multi, Auto ends
-  /// on the master's span. Neither lands off-grid. The call does not touch
-  /// any arm machinery.
+  /// as a quantize-off record press would (one loop in Multi; ½, 1, 2 or 4
+  /// loops by the 7/8 rule in Sync and Band; otherwise rounded up to whole
+  /// base loops, the tail staying silence — never off-grid) and without
+  /// touching any arm machinery.
   ///
   /// The engine refuses for the DEFINING take (ending it would let a mode
   /// switch set the session's bar length mid-gesture) and while a pending
@@ -7386,23 +7414,6 @@ class LooperRepository {
   EngineResult finalizeTake({required int channel}) {
     if (!_intendRunning) return EngineResult.ok;
     return _engine.finalizeTake(channel: channel).toRepo;
-  }
-
-  /// Fixes track [channel]'s loop length to [multiple] base loops (`0` = auto).
-  /// Remembered and re-applied on every (re)start.
-  EngineResult setTrackMultiple({required int channel, required int multiple}) {
-    if (multiple <= 0) {
-      _trackMultiple.remove(channel);
-    } else {
-      _trackMultiple[channel] = multiple;
-    }
-    if (!_intendRunning) return EngineResult.ok;
-    return _engine
-        .setTrackMultiple(
-          channel: channel,
-          multiple: multiple <= 0 ? 0 : multiple,
-        )
-        .toRepo;
   }
 
   /// Replaces lane [lane] of track [channel]'s effect chain with [effects]
@@ -7490,23 +7501,25 @@ class LooperRepository {
     if (param < 0 || param >= fx.type.params.length) {
       return EngineResult.invalid;
     }
-    final params = List<double>.of(fx.params)..[param] = value;
+    final writes = fxEntryWrites(fx, param, value);
     if (_intendRunning) {
-      final result = _engine.setLaneFxParam(
-        channel: channel,
-        lane: lane,
-        index: index,
-        param: param,
-        value: value,
-      );
-      if (!result.isOk) return result.toRepo;
+      for (final MapEntry(key: param, :value) in writes.entries) {
+        final result = _engine.setLaneFxParam(
+          channel: channel,
+          lane: lane,
+          index: index,
+          param: param,
+          value: value,
+        );
+        if (!result.isOk) return result.toRepo;
+      }
     }
     // Replace the stored list with a fresh instance rather than mutating it in
     // place: `_project` puts this list into the emitted `LooperState` by
     // reference, so an in-place edit would also mutate the last-emitted state,
     // and the poll's `next == _last` check would then suppress the update.
     _laneEffects[(channel, lane)] = List<TrackEffect>.of(effects)
-      ..[index] = fx.copyWith(params: params);
+      ..[index] = fxEntryWithSettings(fx, writes);
     _reproject();
     return EngineResult.ok;
   }
@@ -8064,19 +8077,21 @@ class LooperRepository {
     if (param < 0 || param >= fx.type.params.length) {
       return EngineResult.invalid;
     }
-    final params = List<double>.of(fx.params)..[param] = value;
+    final writes = fxEntryWrites(fx, param, value);
     if (_intendRunning) {
-      final result = _engine.setTrackFxParam(
-        channel: channel,
-        index: index,
-        param: param,
-        value: value,
-      );
-      if (!result.isOk) return result.toRepo;
+      for (final MapEntry(key: param, :value) in writes.entries) {
+        final result = _engine.setTrackFxParam(
+          channel: channel,
+          index: index,
+          param: param,
+          value: value,
+        );
+        if (!result.isOk) return result.toRepo;
+      }
     }
     // A fresh list instance, not an in-place edit — see [setLaneEffectParam].
     _trackEffects[channel] = List<TrackEffect>.of(effects)
-      ..[index] = fx.copyWith(params: params);
+      ..[index] = fxEntryWithSettings(fx, writes);
     _reproject();
     return EngineResult.ok;
   }
@@ -8139,18 +8154,20 @@ class LooperRepository {
     if (param < 0 || param >= fx.type.params.length) {
       return EngineResult.invalid;
     }
+    final writes = fxEntryWrites(fx, param, value);
     if (_intendRunning) {
-      final result = _engine.setOutputFxParam(
-        bus: bus,
-        index: index,
-        param: param,
-        value: value,
-      );
-      if (!result.isOk) return result.toRepo;
+      for (final MapEntry(key: param, :value) in writes.entries) {
+        final result = _engine.setOutputFxParam(
+          bus: bus,
+          index: index,
+          param: param,
+          value: value,
+        );
+        if (!result.isOk) return result.toRepo;
+      }
     }
-    final params = List<double>.of(fx.params)..[param] = value;
     _outputEffects[bus] = List<TrackEffect>.of(effects)
-      ..[index] = fx.copyWith(params: params);
+      ..[index] = fxEntryWithSettings(fx, writes);
     _reproject();
     return EngineResult.ok;
   }
@@ -8263,16 +8280,19 @@ class LooperRepository {
     if (param < 0 || param >= fx.type.params.length) {
       return EngineResult.invalid;
     }
+    final writes = fxEntryWrites(fx, param, value);
     if (_intendRunning) {
-      final result = _engine.setAllTracksFxParam(
-        index: index,
-        param: param,
-        value: value,
-      );
-      if (!result.isOk) return result.toRepo;
+      for (final MapEntry(key: param, :value) in writes.entries) {
+        final result = _engine.setAllTracksFxParam(
+          index: index,
+          param: param,
+          value: value,
+        );
+        if (!result.isOk) return result.toRepo;
+      }
     }
     final next = List<TrackEffect>.of(_allTracksEffects)
-      ..[index] = fx.copyWith(params: [...fx.params]..[param] = value);
+      ..[index] = fxEntryWithSettings(fx, writes);
     _allTracksEffects = next;
     return EngineResult.ok;
   }
@@ -9158,22 +9178,24 @@ class LooperRepository {
     if (param < 0 || param >= fx.type.params.length) {
       return EngineResult.invalid;
     }
+    final writes = fxEntryWrites(fx, param, value);
     if (_intendRunning) {
-      final result = _engine.setMonitorInputFxParam(
-        input: input,
-        index: index,
-        param: param,
-        value: value,
-      );
-      if (!result.isOk) return result.toRepo;
+      for (final MapEntry(key: param, :value) in writes.entries) {
+        final result = _engine.setMonitorInputFxParam(
+          input: input,
+          index: index,
+          param: param,
+          value: value,
+        );
+        if (!result.isOk) return result.toRepo;
+      }
     }
-    final params = List<double>.of(fx.params)..[param] = value;
     // Replace with a fresh list rather than mutating in place — the same
     // invariant as `setLaneEffectParam`. No `_reproject()` here: monitor
     // chains are not part of the projected `LooperState` (the MonitorCubit
     // owns them and emits optimistically), so there is nothing to re-emit.
     _monitorEffects[input] = List<TrackEffect>.of(effects)
-      ..[index] = fx.copyWith(params: params);
+      ..[index] = fxEntryWithSettings(fx, writes);
     // The throttled param announce, not [_monitorChanged]: this is the write
     // that arrives at controller rate, and the structural stream's listeners
     // persist what they read (#605).
@@ -9553,10 +9575,15 @@ class LooperRepository {
       sampleRate: rate,
       // A binding saved on a row the entry no longer shows (a Para EQ's old
       // bell rows) moves nothing.
+      // A row that is moved moves the one its variant ties to it too.
       bound: (fx) => fx is BuiltInEffect
-          ? controls
-                .moved(address, fx.slotId)
-                .intersection(fxEntryControls(fx).params.toSet())
+          ? {
+              for (final param
+                  in controls
+                      .moved(address, fx.slotId)
+                      .intersection(fxEntryControls(fx).params.toSet()))
+                ...fxEntryWrites(fx, param, 0).keys,
+            }
           : const {},
     );
   }
@@ -10132,20 +10159,6 @@ class LooperRepository {
     return submitted.result;
   }
 
-  /// Sets the global default loop length for inheriting tracks (`0` = auto).
-  /// Remembered and re-applied on every (re)start.
-  EngineResult setDefaultMultiple({required int multiple}) {
-    if (_intendRunning) {
-      final result = _engine.setDefaultMultiple(
-        multiple: multiple < 0 ? 0 : multiple,
-      );
-      if (!result.isOk) return result.toRepo;
-    }
-    _defaultMultiple = multiple < 0 ? 0 : multiple;
-    _reproject();
-    return EngineResult.ok;
-  }
-
   /// Sets the global rec/dub second-press mode. Remembered and re-applied on
   /// every (re)start.
   EngineResult setRecDub({required bool enabled}) {
@@ -10354,6 +10367,10 @@ class LooperRepository {
   /// Record presses on a reversed track (the channel): overdub is
   /// unavailable while a track plays reversed, from any surface.
   Stream<int> get overdubRefusals => _overdubRefusals.stream;
+
+  /// Record presses (the channel) refused while the loop plays at another
+  /// Speed (#1179): capture is unavailable until it is back at 1x.
+  Stream<int> get speedRecordRefusals => _speedRecordRefusals.stream;
 
   /// Fresh takes (the channel) that record their input chain's Post entries
   /// into the take, since there was no room to run them live beside the rest
@@ -10766,6 +10783,65 @@ class LooperRepository {
       ? _engine.looperModeGate(mode.toEngine).toRepo
       : LooperModeGate.open;
 
+  /// [looperModeGate] with the tracks behind it: the tracks to clear when
+  /// the lengths do not fit (the engine's fewest), the tracks capturing
+  /// (none while a count-in runs: it is cancelled before any take ends), or
+  /// the tracks with an armed action.
+  LooperModeBlock looperModeBlock(LooperMode mode) {
+    final gate = looperModeGate(mode);
+    return LooperModeBlock(
+      gate,
+      channels: switch (gate) {
+        LooperModeGate.spans => _engine.looperModeUnfit(mode.toEngine),
+        LooperModeGate.capturing when state.transport.countingIn => const [],
+        LooperModeGate.capturing => [
+          for (final track in state.tracks)
+            if (track.isCapturing) track.channel,
+        ],
+        LooperModeGate.queued => [
+          for (final track in state.tracks)
+            if (track.pending) track.channel,
+        ],
+        LooperModeGate.open || LooperModeGate.playing => const [],
+      },
+    );
+  }
+
+  /// Runs the one action that clears what blocks [mode], and returns the
+  /// block it acted on.
+  ///
+  /// Lengths that do not fit: the block's tracks are cleared as one clear,
+  /// so one [undo] restores them together (refused by the engine while the
+  /// mode they do not fit is in force). A take: a count-in is cancelled, and
+  /// with none running each capture ends as the record control's Stop ends
+  /// it, kept, where Record timing puts its end (a take whose end is already
+  /// armed is left to end: a second Stop would drop that end). An armed
+  /// action: every arm is withdrawn.
+  /// An open or playing gate has nothing to clear. The mode is not switched
+  /// here: a capture ends later, so the caller switches once
+  /// [looperModeGate] opens.
+  LooperModeBlock clearLooperModeBlock(LooperMode mode) {
+    final block = looperModeBlock(mode);
+    switch (block.gate) {
+      case LooperModeGate.spans:
+        _clearTracks(block.channels, all: false);
+      case LooperModeGate.capturing:
+        cancelCountIn();
+        for (final track in state.tracks) {
+          if (block.channels.contains(track.channel) && !track.pending) {
+            stopRecordControl(channel: track.channel);
+          }
+        }
+      case LooperModeGate.queued:
+        for (final channel in block.channels) {
+          cancelArm(channel: channel);
+        }
+      case LooperModeGate.open || LooperModeGate.playing:
+        break;
+    }
+    return block;
+  }
+
   /// Crowns [channel] the primary track — the explicit timing handoff (D18).
   /// Held until the next start when the engine is not running (see
   /// [_pendingCrown]). There is no "un-crown" call: the engine crowns the
@@ -11061,6 +11137,7 @@ class LooperRepository {
     await _recordingInputRequired.close();
     await _recordRefusals.close();
     await _overdubRefusals.close();
+    await _speedRecordRefusals.close();
     await _fxTakePrinted.close();
     await _lengthHistoryRefusals.close();
     await _mixSettingsFailures.close();

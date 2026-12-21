@@ -40,6 +40,7 @@
 #include "rt_alloc.h" /* le_rt_alloc(_prefaulted) / le_rt_prefault / le_rt_free */
 #include "segno_engine_api.h"
 #include "instrument_devices.h"
+#include "wavetable_voice.h" /* le_wavetable_prepare_table */
 #include "synth_voice.h"
 
 enum {
@@ -209,6 +210,7 @@ void le_instruments_reset(le_engine* e, int32_t sample_rate) {
       le_inst_devices[i].set_voice_limit(dev_at(e, i, k), LE_INST_DEFAULT_VOICE_LIMIT);
     }
     e->inst_device[k] = LE_INST_DEVICE_NONE;
+    e->inst_device_slots &= ~(1u << k);
     e->inst_device_requested[k] = LE_INST_DEVICE_NONE;
     e->inst_device_request[k] = 0;
     e->dev_param_seen[k] = 0;
@@ -392,6 +394,37 @@ LE_EXPORT int32_t le_engine_set_instrument_device_param(le_engine* engine,
   publish_device_params(engine, slot, device, engine->inst_device_request[slot], v,
                         device_params(device));
   return LE_OK;
+}
+
+LE_EXPORT int32_t le_engine_set_instrument_device_params(le_engine* engine,
+                                                         int32_t slot,
+                                                         const float* values) {
+  if (engine == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS || values == NULL) {
+    return LE_ERR_INVALID;
+  }
+  if (!configured(engine)) return LE_ERR_NOT_RUNNING;
+  const int32_t device = engine->inst_device_requested[slot];
+  if (device == LE_INST_DEVICE_NONE) return LE_ERR_NO_INSTRUMENT;
+  const int32_t n = device_params(device);
+  float v[LE_INST_DEVICE_MAX_PARAMS];
+  for (int p = 0; p < n; ++p) {
+    if (values[p] != values[p]) return LE_ERR_INVALID;
+    v[p] = device_clamp(device, p, values[p]);
+  }
+  publish_device_params(engine, slot, device, engine->inst_device_request[slot], v, n);
+  return LE_OK;
+}
+
+LE_EXPORT int32_t le_engine_set_instrument_wavetable(le_engine* engine, int32_t slot,
+                                                     int32_t osc, const float* samples,
+                                                     int32_t frames) {
+  if (engine == NULL || slot < 0 || slot >= LE_MAX_INSTRUMENTS || osc < 0 || osc > 1 ||
+      frames < 0 || frames > LE_WT_FRAMES_MAX || (frames > 0 && samples == NULL)) {
+    return LE_ERR_INVALID;
+  }
+  const le_inst_device* dv = le_inst_device_find(LE_INST_DEVICE_WAVETABLE);
+  le_wavetable* w = (le_wavetable*)dev_at(engine, (int)(dv - le_inst_devices), slot);
+  return le_wavetable_prepare_table(w, osc, samples, frames) == 0 ? LE_OK : LE_ERR_INVALID;
 }
 
 LE_EXPORT int32_t le_engine_set_instrument_param(le_engine* engine, int32_t slot,
@@ -629,7 +662,7 @@ static void slot_note_on(le_engine* e, le_synth* s, int32_t k, uint32_t origin,
 /* A note-off reaches every instrument, whatever it plays. */
 static void all_note_off(le_engine* e, le_synth* s, uint32_t origin) {
   le_synth_note_off(s, origin);
-  for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
+  for (int k = 0; (e->inst_device_slots >> k) != 0u; ++k) {
     void* d = NULL;
     const le_inst_device* dv = slot_device(e, k, &d);
     if (dv != NULL) dv->note_off(d, origin);
@@ -648,7 +681,7 @@ static int slot_sustain(le_engine* e, le_synth* s, int32_t k, uint32_t origin,
 
 static void all_sustain_off(le_engine* e, le_synth* s, uint32_t origin) {
   le_synth_sustain_off(s, origin);
-  for (int k = 0; k < LE_MAX_INSTRUMENTS; ++k) {
+  for (int k = 0; (e->inst_device_slots >> k) != 0u; ++k) {
     void* d = NULL;
     const le_inst_device* dv = slot_device(e, k, &d);
     if (dv != NULL) dv->sustain(d, origin, 0);
@@ -965,6 +998,7 @@ static void end_device(le_engine* e, int32_t k) {
   if (e->inst_device[k] == LE_INST_DEVICE_NONE) return;
   cut_devices(e, k);
   e->inst_device[k] = LE_INST_DEVICE_NONE;
+  e->inst_device_slots &= ~(1u << k);
   e->dev_request[k] = 0;
   e->dev_values_wait[k] = 0;
   store_i32(&e->a_inst_device[k], LE_INST_DEVICE_NONE);
@@ -1017,6 +1051,7 @@ static void apply_event(le_engine* e, le_synth* s, const le_inst_event* ev) {
       /* the next configure re-initialises it */
       e->inst_dev_used[ev->slot][ev->note - LE_INST_DEVICE_DRIFT] = 1;
       e->inst_device[ev->slot] = ev->note;
+      e->inst_device_slots |= 1u << ev->slot;
       e->dev_request[ev->slot] = ev->seq;
       store_i32(&e->a_inst_device[ev->slot], ev->note);
       e->dev_values_wait[ev->slot] = slot_device_fading(e, ev->slot) > 0;

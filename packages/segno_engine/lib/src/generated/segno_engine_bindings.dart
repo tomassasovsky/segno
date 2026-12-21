@@ -459,16 +459,17 @@ external int le_engine_commands_settled(ffi.Pointer<le_engine> engine);
 
 /// Establishes the master loop at `base_frames` and parks every imported track
 /// (EMPTY with a loaded length) STOPPED at its whole-loop multiple
-/// (length / base_frames, or length / its imported span; a base/2 or base/4
-/// track is that Sync division). Restores exactly `loop_beats` musical beats
+/// (length / base_frames, or length / its imported span; a base/2 track is
+/// the Sync half division). Restores exactly `loop_beats` musical beats
 /// (denominator notes; #1168: a sub-bar loop a Divide left keeps its beats)
 /// over that span; zero keeps the loop grid-free even when a tempo is known.
 /// The caller restores tempo/source/signature before this commit, so a
 /// whole-bar loop passes bars * ts_num. Does not infer beats from BPM or
 /// change audio length. Requires base_frames > 0 and loop_beats in
 /// 0..INT32_MAX/15, and every staged track a whole multiple of base_frames
-/// or exactly base/2 or base/4 (LE_ERR_INVALID otherwise, before anything is
-/// posted). Free and Song have no shared loop (SEG-108): there the commit
+/// or exactly base/2 (LE_ERR_INVALID otherwise, before anything is posted),
+/// and every such track must fit the mode's span rule against base_frames
+/// (le_engine_set_looper_mode; LE_ERR_MODE_MISMATCH otherwise). Free and Song have no shared loop (SEG-108): there the commit
 /// takes base_frames 0 and loop_beats 0 (LE_ERR_INVALID for any other pair),
 /// leaves the master dormant and parks every imported track STOPPED on its
 /// own clock at its own length, one lap, without span or anchor. Posts one
@@ -569,7 +570,8 @@ external int le_engine_discard_prepared_plugin(
 /// PLAYING or STOPPED, or a half of a length below 2; LE_ERR_CAPACITY when the
 /// result exceeds max_loop_frames or the pool has no slot; LE_ERR_MODE_MISMATCH
 /// when it would not fit the mode, a re-clock would leave a fractional bar
-/// count, or the track is the crowned Sync/Band primary of other content;
+/// count, the song plays at another tempo than the take was recorded at, or
+/// the track is the crowned Sync/Band primary of other content;
 /// LE_ERR_NOT_READY while the track captures, drains a layer, has an arm,
 /// launch, pending state, clock or lane command or an unfiled length edit,
 /// while the callback may still write its loop (a seam fold or punch tail), or
@@ -1323,6 +1325,26 @@ external int le_engine_looper_mode_gate(
   int mode,
 );
 
+/// The tracks to clear so that the recorded spans fit [mode]: a channel mask
+/// (bit c is track c, >= 0), 0 when they fit already, when nothing is
+/// recorded, and for SONG and FREE. LE_ERR_INVALID for a bad handle/mode and
+/// LE_ERR_NOT_RUNNING for an unconfigured engine.
+///
+/// It is the smallest clearing: every recorded track in turn is tried as the
+/// base the others are measured against (the shortest take for MULTI, the
+/// timing track for SYNC and BAND), and the base that leaves the most takes
+/// wins. Of two clearings of the same size, SYNC and BAND keep today's timing
+/// track; otherwise the lowest-numbered track the two disagree on is kept, so
+/// tracks 0-1 of one length against tracks 2-3 of another clears 2 and 3.
+/// Lengths are the effective ones le_engine_looper_mode_gate measures, so the
+/// gate stops reading LE_MODE_GATE_SPANS once these tracks are cleared. It
+/// only measures: nothing is posted.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
+external int le_engine_looper_mode_unfit(
+  ffi.Pointer<le_engine> engine,
+  int mode,
+);
+
 /// Flips the published device-present flag to 0 while the engine keeps
 /// running — what the backend's device-lost notification does — so a host
 /// driving the device-free pump can rehearse its reconnect path (a stop,
@@ -1474,7 +1496,8 @@ external void le_engine_process(
 );
 
 /// Consumes one completed Fade, Reverse, Speed, Transpose, length, Follow
-/// tempo or Pitch result. Returns NOT_READY before callback publication,
+/// tempo, Pitch or Bounce result. Returns NOT_READY before callback publication
+/// (a Bounce over a sounding effect tail lands only when the tail has ended),
 /// INVALID for an absent/consumed/retired id; otherwise OK and fills result.
 @ffi.Native<
   ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Uint64, ffi.Pointer<ffi.Int32>)
@@ -1906,14 +1929,6 @@ external int le_engine_set_clock_sync(
   int loss_policy,
 );
 
-/// Sets the global default loop length used by tracks that inherit (target 0):
-/// [multiple] whole base loops (>= 1), or 0 to auto-round-up on stop.
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
-external int le_engine_set_default_multiple(
-  ffi.Pointer<le_engine> engine,
-  int multiple,
-);
-
 /// Follow tempo (#1179 Part 4a). With content on a bar grid, a song-tempo
 /// change (le_engine_set_tempo, a tap pair) retimes the shared clock: the
 /// master length becomes the recorded length scaled by recorded / new tempo
@@ -2003,7 +2018,8 @@ external int le_engine_set_input_mask(
 
 /// Sets hardware input [input]'s capture trim (accepted design, slice 3):
 /// a linear gain, default 1, applied to the sample a lane RECORDS from that
-/// input and to nothing else — the monitor path, the input meters, the clip
+/// input and to what the Harmonizer's Auto mode hears its chord in (SEG-85),
+/// and to nothing else — the monitor path, the input meters, the clip
 /// detector, the sound-activated trigger and the tuner all read the
 /// untrimmed raw device input. Clamped to 0..LE_MAX_INPUT_TRIM. Takes effect
 /// on the next block (a direct store, so it works while stopped); reset to 1
@@ -2037,10 +2053,10 @@ external int le_engine_set_instrument(
 );
 
 /// Gives `slot` device `device` (LE_INST_DEVICE_DRIFT, _OPERATOR, _MELD,
-/// _ANALOG, _ELECTRIC, _TENSION or _COLLISION) with `values` (the device's
-/// parameter count of them, in its le_<device>_param order:
+/// _ANALOG, _ELECTRIC, _TENSION, _COLLISION or _WAVETABLE) with `values` (the
+/// device's parameter count of them, in its le_<device>_param order:
 /// LE_DRIFT_PARAMS, LE_OPERATOR_PARAMS, LE_MELD_PARAMS, LE_ANALOG_PARAMS,
-/// LE_ELECTRIC_PARAMS, LE_TENSION_PARAMS or LE_COLLISION_PARAMS; NULL: the
+/// LE_ELECTRIC_PARAMS, LE_TENSION_PARAMS, LE_COLLISION_PARAMS or LE_WT_PARAMS; NULL: the
 /// device's defaults; each clamped to its range). Ends a patch or device the slot
 /// played (its voices fade). Returns LE_OK, LE_ERR_INVALID (a bad slot,
 /// device or NaN value), LE_ERR_CAPACITY (the note-on ring is full: nothing
@@ -2074,6 +2090,21 @@ external int le_engine_set_instrument_device_param(
   double value,
 );
 
+/// Sets every parameter of the device `slot` plays to `values` (the device's
+/// parameter count of them, as le_engine_set_instrument_device takes them, each
+/// clamped to its range), applied together from the next block; its voices
+/// sound on. For several parameters at once: Operator builds a drawn wave once,
+/// not once per harmonic. Returns LE_OK, LE_ERR_INVALID (a bad slot, NULL or a
+/// NaN value: nothing changed), LE_ERR_NO_INSTRUMENT or LE_ERR_NOT_RUNNING.
+@ffi.Native<
+  ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Pointer<ffi.Float>)
+>()
+external int le_engine_set_instrument_device_params(
+  ffi.Pointer<le_engine> engine,
+  int slot,
+  ffi.Pointer<ffi.Float> values,
+);
+
 /// Sets family parameter `param` (0..2) of `slot` to `value` (0..100, clamped),
 /// applied from the next block. Returns LE_OK, LE_ERR_INVALID,
 /// LE_ERR_NO_INSTRUMENT (the slot has no patch) or LE_ERR_NOT_RUNNING.
@@ -2102,13 +2133,39 @@ external int le_engine_set_instrument_routes(
   ffi.Pointer<le_inst_routes> routes,
 );
 
+/// Hands Wavetable oscillator `osc` (0, 1) of slot `slot` its wavetable:
+/// `frames` frames of 1024 samples, frame after frame (at most 256; 0 frames
+/// goes back to the built-in table: a sine, a triangle, a saw and a square).
+/// Built into spectra on the calling thread, off the audio thread, and taken
+/// up at the slot's next block; the slot keeps it until another is handed
+/// over, whatever device it plays meanwhile. Returns LE_OK or LE_ERR_INVALID
+/// (a bad slot, oscillator or frame count, or NULL samples for frames).
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Pointer<ffi.Float>,
+    ffi.Int32,
+  )
+>()
+external int le_engine_set_instrument_wavetable(
+  ffi.Pointer<le_engine> engine,
+  int slot,
+  int osc,
+  ffi.Pointer<ffi.Float> samples,
+  int frames,
+);
+
 /// Internal structural count command. Valid count is 1..LE_MAX_LANES.
 /// Allocates only newly needed inactive buffers on the control thread and
 /// queues activation; LE_OK means accepted, not published. Await commandsSettled
 /// before depending on the count or importing. A prior count command retains
 /// its buffer lifetime through the end of the callback block. Shrinking refuses
-/// recoverable lanes. Retained routing and effects remain attached to their
-/// lane identities. User routing edits use the atomic mix transaction instead.
+/// recoverable lanes. A track with a Bounce still to land refuses any count
+/// (LE_ERR_INVALID), also once the commands settled. Retained routing and
+/// effects remain attached to their lane identities. User routing edits use the
+/// atomic mix transaction instead.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
 external int le_engine_set_lane_count(
   ffi.Pointer<le_engine> engine,
@@ -2623,7 +2680,7 @@ external int le_engine_set_monitor_plugin(
 /// Sets track [channel]'s One Shot flag (0/1). Rejects only an out-of-range
 /// channel; accepted and live in every looper mode (see the class doc
 /// above). A SETTING, not content: like
-/// a_length_preset_bars and target_multiple, it is untouched by clear /
+/// a_length_preset_bars, it is untouched by clear /
 /// undo-to-empty / mode switches — handle_clear's per-track reset
 /// (engine_process.c) deliberately does not include it, the same "cleared
 /// content starts fresh, configured PREFERENCES survive" split every other
@@ -3079,16 +3136,6 @@ external int le_engine_set_track_length_presets(
   int count,
 );
 
-/// Fixes track [channel]'s loop length to [multiple] whole base loops (>= 1), or
-/// 0 to inherit the global default (le_engine_set_default_multiple). Applies to
-/// the next recording; existing content is unchanged.
-@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
-external int le_engine_set_track_multiple(
-  ffi.Pointer<le_engine> engine,
-  int channel,
-  int multiple,
-);
-
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()
 external int le_engine_set_track_mute(
   ffi.Pointer<le_engine> engine,
@@ -3534,6 +3581,18 @@ external int le_fx_param_info(
   int type,
   int param,
   ffi.Pointer<le_fx_param_desc> out,
+);
+
+/// Reads the value each parameter of device `device` (LE_INST_DEVICE_*) starts
+/// at, in its le_<device>_param order, into `out`: `count` floats, exactly the
+/// device's parameter count. The same values le_engine_set_instrument_device
+/// gives a slot for NULL. A pure read, from any thread. Returns LE_OK or
+/// LE_ERR_INVALID (no such device, a wrong count or a NULL `out`).
+@ffi.Native<ffi.Int32 Function(ffi.Int32, ffi.Pointer<ffi.Float>, ffi.Int32)>()
+external int le_inst_device_defaults(
+  int device,
+  ffi.Pointer<ffi.Float> out,
+  int count,
 );
 
 /// Sets one switch (le_interface_control) of input or phantom group `index`
@@ -4384,6 +4443,8 @@ const int LE_INST_DEVICE_OPERATOR = 2;
 
 const int LE_INST_DEVICE_TENSION = 6;
 
+const int LE_INST_DEVICE_WAVETABLE = 8;
+
 const int LE_INST_EVENT_CAPACITY = 256;
 
 const int LE_INST_MAX_REMAPS = 32;
@@ -4665,6 +4726,104 @@ const int LE_SYNTH_KEY_CHARS = 16;
 const int LE_SYNTH_PATCHES = 19;
 
 const int LE_VIZ_POINTS = 512;
+
+const int LE_WAVETABLE_FRAME = 1024;
+
+const int LE_WAVETABLE_FRAMES_MAX = 256;
+
+const int LE_WT_AMP_FIELDS = 8;
+
+const int LE_WT_AMP_LOOP_MODE = 7;
+
+const int LE_WT_AMP_SUSTAIN = 6;
+
+const int LE_WT_ENV_ATTACK = 0;
+
+const int LE_WT_ENV_ATTACK_SLOPE = 3;
+
+const int LE_WT_ENV_DECAY = 1;
+
+const int LE_WT_ENV_DECAY_SLOPE = 4;
+
+const int LE_WT_ENV_FIELDS = 11;
+
+const int LE_WT_ENV_FINAL = 9;
+
+const int LE_WT_ENV_INITIAL = 6;
+
+const int LE_WT_ENV_LOOP_MODE = 10;
+
+const int LE_WT_ENV_PEAK = 7;
+
+const int LE_WT_ENV_RELEASE = 2;
+
+const int LE_WT_ENV_RELEASE_SLOPE = 5;
+
+const int LE_WT_ENV_SUSTAIN = 8;
+
+const int LE_WT_FILTER_CIRCUIT_BPNOMO = 3;
+
+const int LE_WT_FILTER_CIRCUIT_LPHP = 2;
+
+const int LE_WT_FILTER_DRIVE = 7;
+
+const int LE_WT_FILTER_FIELDS = 9;
+
+const int LE_WT_FILTER_FREQUENCY = 5;
+
+const int LE_WT_FILTER_MORPH = 8;
+
+const int LE_WT_FILTER_ON = 0;
+
+const int LE_WT_FILTER_RESONANCE = 6;
+
+const int LE_WT_FILTER_SLOPE = 4;
+
+const int LE_WT_FILTER_TYPE = 1;
+
+const int LE_WT_LFO_AMOUNT = 2;
+
+const int LE_WT_LFO_ATTACK = 8;
+
+const int LE_WT_LFO_FIELDS = 9;
+
+const int LE_WT_LFO_PHASE_OFFSET = 4;
+
+const int LE_WT_LFO_RATE = 6;
+
+const int LE_WT_LFO_RETRIGGER = 0;
+
+const int LE_WT_LFO_SHAPING = 3;
+
+const int LE_WT_LFO_SYNC = 5;
+
+const int LE_WT_LFO_SYNCED_RATE = 7;
+
+const int LE_WT_LFO_TYPE = 1;
+
+const int LE_WT_MOD_SOURCES = 13;
+
+const int LE_WT_MOD_TARGETS = 52;
+
+const int LE_WT_OSC_DETUNE = 2;
+
+const int LE_WT_OSC_EFFECT1 = 5;
+
+const int LE_WT_OSC_EFFECT2 = 6;
+
+const int LE_WT_OSC_EFFECT_MODE = 4;
+
+const int LE_WT_OSC_FIELDS = 9;
+
+const int LE_WT_OSC_GAIN = 8;
+
+const int LE_WT_OSC_ON = 0;
+
+const int LE_WT_OSC_PAN = 7;
+
+const int LE_WT_OSC_POSITION = 3;
+
+const int LE_WT_OSC_TRANSPOSE = 1;
 
 const int LE_XRUN_KINDS = 4;
 
@@ -8193,14 +8352,20 @@ final class le_snapshot extends ffi.Struct {
 
   /// Added latency (frames) of the highest-latency audible or monitored lane
   /// chain: each chain's enabled effects summed (they run in series), the
-  /// largest chain taken. The octaver family adds LE_PV_LATENCY frames at
+  /// largest chain taken. The octaver adds LE_PV_LATENCY frames at
   /// 48 kHz (engine_fx.h; both PV and PSOLA modes); at any other rate its
   /// kernel runs at 48 kHz between two resamplers, whose filters add to it
-  /// (1188 frames at 44.1 kHz, 2568 at 96 kHz). The oversampled waveshapers
-  /// (Distortion, Vinyl) add 2 to 4 frames, depending on the rate (#1547).
-  /// The Whammy adds 404 frames at 48 kHz (371 at 44.1 kHz, 806 at 96 kHz),
-  /// its delay at unison, the least it delays; Smart Tune adds 898 at
-  /// 48 kHz (826 at 44.1 kHz, 1787 at 96 kHz). Every other effect adds 0.
+  /// (1188 frames at 44.1 kHz, 2568 at 96 kHz). The Distortion adds 2 to 4
+  /// frames, depending on the rate (#1547).
+  /// The Degrade adds 7 at 96 kHz, where it runs at 48 kHz between
+  /// half-bands.
+  /// The Whammy, the Dual Octaver and the Studio Pitch Shift add 404 frames
+  /// at 48 kHz (371 at 44.1 kHz, 806 at 96 kHz), their delay at unison, the
+  /// least they delay; Smart Tune adds 898 at 48 kHz (826 at 44.1 kHz, 1787
+  /// at 96 kHz). The Vocal Pitch Shift adds 1536 at 48 kHz (1411 at 44.1 kHz,
+  /// 3072 at 96 kHz), its delay at unison. The Harmonizer adds 815 at 48 kHz
+  /// (748 at 44.1 kHz, 1631 at 96 kHz), counted also with a Voice Delay of
+  /// 18 ms or more, when its lead is on time. Every other effect adds 0.
   /// The Dart layer
   /// divides by sample_rate to show milliseconds and warn a performer
   /// monitoring through such a chain. PURELY informational: this
@@ -9352,8 +9517,8 @@ final class le_track_snapshot extends ffi.Struct {
 
   /// Trailing (B3, D16): 0 = this track's length is an ordinary multiple of
   /// the base loop (see `multiple` above — the common case in every mode,
-  /// including Sync/Band multiples). 2 or 4 = this track is a SYNC DIVISION:
-  /// it plays a repeating 1/2 or 1/4 slice of the primary track's length,
+  /// including Sync/Band multiples). 2 = this track is a SYNC DIVISION:
+  /// it plays a repeating half slice of the primary track's length,
   /// phase-locked to the primary's loop top (`multiple` reads 1, inertly, for
   /// a division track). Only ever nonzero in Sync/Band mode on a non-primary
   /// track. See le_sync_quantize_active (engine_private.h) for how it's set.
@@ -9539,10 +9704,13 @@ final class le_track_snapshot extends ffi.Struct {
   external int capture_target_frames;
 
   /// Trailing (#1936): how many of the track's LE_VIZ_POINTS waveform buckets
-  /// hold the take in flight while RECORDING, 0 otherwise. Toward a target
-  /// the buckets span the target and fill from the left; without one they
-  /// span what is captured so far, the take compressing as it grows. When the
-  /// take closes, its shape is mapped onto the finished loop.
+  /// hold the take in flight while RECORDING, 0 otherwise. A defining take
+  /// fills them from the left: they span its target, or without one what is
+  /// captured so far, the take compressing as it grows. Over a master all of
+  /// them hold it, each frame at its place in the loop (SEG-202): they span
+  /// the target, which the take wraps at, or without one 1, 2, 4 or 8 loops
+  /// from the loop top, as many as the take has reached. When the take closes,
+  /// its shape is mapped onto the finished loop.
   @ffi.Int32()
   external int capture_viz_points;
 }
@@ -9571,6 +9739,104 @@ enum le_track_state {
     3 => LE_TRACK_PLAYING,
     4 => LE_TRACK_STOPPED,
     _ => throw ArgumentError('Unknown value for le_track_state: $value'),
+  };
+}
+
+enum le_wavetable_param {
+  LE_WT_OSC1(0),
+  LE_WT_OSC2(9),
+
+  /// 0/1
+  LE_WT_SUB_ON(18),
+
+  /// 0..1
+  LE_WT_SUB_TONE(19),
+
+  /// 0..1
+  LE_WT_SUB_GAIN(20),
+
+  /// octaves down, 0..2
+  LE_WT_SUB_TRANSPOSE(21),
+  LE_WT_FILTER1(22),
+  LE_WT_FILTER2(31),
+  LE_WT_AMP_ENV(40),
+  LE_WT_ENV2(48),
+  LE_WT_ENV3(59),
+  LE_WT_LFO1(70),
+  LE_WT_LFO2(79),
+
+  /// -1..1
+  LE_WT_TIME_SCALE(88),
+
+  /// 0..2: the matrix's depth
+  LE_WT_MOD_AMOUNT_ALL(89),
+
+  /// 0 None, 1 Classic, 2 Shimmer, 3 Noise, 4 Phase Sync, 5 Position Spread, 6 Random Note
+  LE_WT_UNISON_MODE(90),
+
+  /// 2..8
+  LE_WT_UNISON_VOICES(91),
+
+  /// 0..1
+  LE_WT_UNISON_AMOUNT(92),
+
+  /// semitones, -48..48
+  LE_WT_TRANSPOSE(93),
+
+  /// 0 Serial, 1 Parallel, 2 Split
+  LE_WT_FILTER_ROUTING(94),
+
+  /// seconds, 0..20
+  LE_WT_GLIDE(95),
+
+  /// 0..1
+  LE_WT_VOLUME(96),
+
+  /// 0 Mono, 1 Poly
+  LE_WT_MONO_POLY(97),
+
+  /// 0..6: 2, 3, 4, 5, 6, 7, 8
+  LE_WT_POLY_VOICES(98),
+
+  /// 0/1
+  LE_WT_HIGH_QUALITY(99),
+
+  /// the matrix: LE_WT_MOD_INDEX
+  LE_WT_MOD(100),
+  LE_WT_PARAMS(776);
+
+  final int value;
+  const le_wavetable_param(this.value);
+
+  static le_wavetable_param fromValue(int value) => switch (value) {
+    0 => LE_WT_OSC1,
+    9 => LE_WT_OSC2,
+    18 => LE_WT_SUB_ON,
+    19 => LE_WT_SUB_TONE,
+    20 => LE_WT_SUB_GAIN,
+    21 => LE_WT_SUB_TRANSPOSE,
+    22 => LE_WT_FILTER1,
+    31 => LE_WT_FILTER2,
+    40 => LE_WT_AMP_ENV,
+    48 => LE_WT_ENV2,
+    59 => LE_WT_ENV3,
+    70 => LE_WT_LFO1,
+    79 => LE_WT_LFO2,
+    88 => LE_WT_TIME_SCALE,
+    89 => LE_WT_MOD_AMOUNT_ALL,
+    90 => LE_WT_UNISON_MODE,
+    91 => LE_WT_UNISON_VOICES,
+    92 => LE_WT_UNISON_AMOUNT,
+    93 => LE_WT_TRANSPOSE,
+    94 => LE_WT_FILTER_ROUTING,
+    95 => LE_WT_GLIDE,
+    96 => LE_WT_VOLUME,
+    97 => LE_WT_MONO_POLY,
+    98 => LE_WT_POLY_VOICES,
+    99 => LE_WT_HIGH_QUALITY,
+    100 => LE_WT_MOD,
+    776 => LE_WT_PARAMS,
+    _ => throw ArgumentError('Unknown value for le_wavetable_param: $value'),
   };
 }
 

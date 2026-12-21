@@ -25,8 +25,13 @@ externalFeedbackText(
   if (feedback.targetCount > 1) {
     final actions = feedback.actions
         .map(
-          (action) =>
-              _actionText(l10n, trackNames, action.action, action.channels),
+          (action) => _actionText(
+            l10n,
+            trackNames,
+            rig,
+            action.action,
+            action.channels,
+          ),
         )
         .join(' · ');
     return (
@@ -54,7 +59,7 @@ externalFeedbackText(
   if (feedback.actions.isNotEmpty) {
     final action = feedback.actions.first;
     return (
-      title: _actionText(l10n, trackNames, action.action, action.channels),
+      title: _actionText(l10n, trackNames, rig, action.action, action.channels),
       body: null,
       rows: const [],
     );
@@ -84,6 +89,7 @@ externalFeedbackText(
 String _actionText(
   AppLocalizations l10n,
   List<String> trackNames,
+  ControlRig rig,
   ControlAction action,
   List<int> channels,
 ) {
@@ -100,7 +106,12 @@ String _actionText(
       l10n.trackName(trackNames, hit),
       controlActionLabel(l10n, trackNames, action),
     ),
-    _ => controlActionLabel(l10n, trackNames, action),
+    _ => controlActionLabel(
+      l10n,
+      trackNames,
+      action,
+      instruments: rig.instrumentNames,
+    ),
   };
 }
 

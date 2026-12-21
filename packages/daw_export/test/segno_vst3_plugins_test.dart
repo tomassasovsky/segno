@@ -43,14 +43,15 @@ void main() {
     test('encodes the bytes segno_fx_state.h encodes', () {
       // encodeState of the same state, from the plugin's own header.
       const golden =
-          '53474658010000001B0000000300000080000000005ED0B20000000000A04240'
-          '0300000001000000000080BE0000C03F0000000003000000508DD73E0000003F'
-          'CDCC4C3E';
+          '53474658020000001B0000000300000080000000005ED0B20000000000A04240'
+          '0300000001000000000080BE0000C03F000000004200000003000000508DD73E'
+          '0000003FCDCC4C3E';
       const state = SegnoPluginState(
         type: 27,
         params: [0.421, 0.5, 0.2],
         slot: 3,
         hopSeed: 128,
+        owner: 66,
         clockOffset: 3000000000,
         beatOffset: 37.25,
         input: 3,

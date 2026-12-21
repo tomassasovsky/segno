@@ -111,13 +111,6 @@ void main() {
     syncTempo: false,
     recDub: true,
     autoRecord: true,
-    defaultMultiple: 3,
-    // The pedal remap (schema v6) — opaque here exactly like the chain
-    // strings above; a binding-set shape stands in for the real
-    // `PedalBindingSet.encode()` output the control layer produces.
-    pedalBindings:
-        r'[{"button":"stop","target":"{\"stage\":\"track\",'
-        r'\"index\":5}","behavior":"momentary"}]',
   );
 
   group('SessionTrack Fade amount', () {
@@ -497,10 +490,10 @@ void main() {
       );
     });
 
-    test('serializes the manifest version (v21) and the grid in beats', () {
+    test('serializes the manifest version (v23) and the grid in beats', () {
       final json = session.toJson();
       expect(json['version'], Session.formatVersion);
-      expect(json['version'], 21);
+      expect(json['version'], 23);
       // Constructed with bars only, the beats are the bars' (#1168).
       expect(json['loopBeats'], session.loopBars * session.tsNum);
       expect(json['baseLengthFrames'], 96000);
@@ -656,6 +649,7 @@ void main() {
             SessionKeyMapping(key: 'S', notes: [62, 66]),
           ],
         ),
+        buttonNotes: [48, 55, 64],
       );
       const bass = SessionInstrument(
         id: 'a1-1',
@@ -667,6 +661,7 @@ void main() {
         ),
         midi: SessionMidiInput(enabled: false, low: 0, high: 127),
         keys: SessionComputerKeys(enabled: false, mappings: []),
+        buttonNotes: [60],
       );
       const instruments = SessionInstruments(
         definitions: [pad, bass],
@@ -715,6 +710,7 @@ void main() {
                   deviceId: 'other',
                 ),
                 keys: bass.keys,
+                buttonNotes: bass.buttonNotes,
               ),
             ],
             tombstones: instruments.tombstones,
@@ -823,6 +819,18 @@ void main() {
             'tombstones': <Object>[],
           },
           {
+            'definitions': [instrument({})..remove('buttonNotes')],
+            'tombstones': <Object>[],
+          },
+          {
+            'definitions': [
+              instrument({
+                'buttonNotes': <Object>['C3'],
+              }),
+            ],
+            'tombstones': <Object>[],
+          },
+          {
             'definitions': [
               midi({'channel': '2'}),
             ],
@@ -886,6 +894,7 @@ void main() {
         ),
         midi: SessionMidiInput(enabled: false, low: 0, high: 127),
         keys: SessionComputerKeys(enabled: false, mappings: []),
+        buttonNotes: [60],
       );
       const unknown = SessionInstrument(
         id: 'a1-3',
@@ -898,6 +907,7 @@ void main() {
         ),
         midi: SessionMidiInput(enabled: false, low: 0, high: 127),
         keys: SessionComputerKeys(enabled: false, mappings: []),
+        buttonNotes: [60],
       );
       const instruments = SessionInstruments(definitions: [drift, unknown]);
 
@@ -936,6 +946,7 @@ void main() {
               ),
               midi: drift.midi,
               keys: drift.keys,
+              buttonNotes: drift.buttonNotes,
             ),
           ),
         );
@@ -1146,42 +1157,8 @@ void main() {
       });
     });
 
-    group('pedal remap blob (schema 9)', () {
-      test('round-trips byte-intact — the control layer compares these '
-          'strings for equality, so a single character of drift would look '
-          'like an edit', () {
-        final json = jsonDecode(jsonEncode(session.toJson()));
-        final loaded = Session.fromJson(json as Map<String, dynamic>);
-        expect(loaded.pedalBindings, session.pedalBindings);
-        expect(loaded, session);
-      });
-
-      test('is opaque to this package — a payload it cannot interpret still '
-          'survives a round-trip', () {
-        const opaque = Session(
-          sampleRate: 48000,
-          channels: 1,
-          baseLengthFrames: 0,
-          tracks: [],
-          pedalBindings: 'not-json-at-all',
-        );
-        final json = jsonDecode(jsonEncode(opaque.toJson()));
-        expect(
-          Session.fromJson(json as Map<String, dynamic>).pedalBindings,
-          'not-json-at-all',
-        );
-      });
-
-      test('a missing required remap field is corrupt schema 9', () {
-        final json = session.toJson()..remove('pedalBindings');
-        expect(() => Session.fromJson(json), throwsA(isA<TypeError>()));
-      });
-
-      test('participates in equality — two sessions differing only in their '
-          'remap are not the same session', () {
-        final json = session.toJson()..['pedalBindings'] = '[]';
-        expect(Session.fromJson(json), isNot(session));
-      });
+    test('writes no pedal map: the console owns the pedal map (SEG-197)', () {
+      expect(session.toJson(), isNot(contains('pedalBindings')));
     });
 
     test('rejects malformed and duplicate output destinations', () {
@@ -1291,7 +1268,6 @@ void main() {
       expect(loaded.syncTempo, isFalse);
       expect(loaded.recDub, isTrue);
       expect(loaded.autoRecord, isTrue);
-      expect(loaded.defaultMultiple, 3);
     });
 
     test('rejects invalid whole-track gain facts', () {
@@ -1344,7 +1320,6 @@ void main() {
         'syncTempo': true,
         'recDub': false,
         'autoRecord': false,
-        'defaultMultiple': 2,
         'trackRecordTimingOverrides': {'0': 'bar'},
         'trackOverdubDecayOverrides': {'0': 30},
         'trackOneShotOverrides': {'0': true},
@@ -1873,7 +1848,6 @@ void main() {
         'tempoBpm': 96,
         'tempoSource': 'manual',
         'countInBars': 2,
-        'pedalBindings': 'remap',
         'instruments': const {
           'definitions': <Object>[],
           'tombstones': [

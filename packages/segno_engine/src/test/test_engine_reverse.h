@@ -8,6 +8,10 @@ static void rev_process(le_engine* e, float* out, int frames, int block);
 static le_engine* reverse_fixture(int sr, int len, int base) {
   le_engine* e = le_engine_create();
   CHECK(le_engine_configure(e, sr, 1, 1, 4000) == LE_OK);
+  if (len != base) { /* a 2x or 4x take: Multi holds one loop (SEG-200) */
+    CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+    drain(e);
+  }
   float pcm[2048];
   for (int i = 0; i < len; ++i) pcm[i] = (float)i;
   CHECK(le_engine_import_track(e, 0, pcm, len) == LE_OK);
@@ -180,29 +184,30 @@ static void test_reverse_sync_divisions(void) {
   printf("test_reverse_sync_divisions\n");
   le_engine* e = le_engine_create();
   CHECK(le_engine_configure(e, 48000, 1, 1, 4000) == LE_OK);
+  /* Sync before the import: Multi holds no division, and the half is the
+   * only one (SEG-200). */
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
   float pcm[1024];
   for (int i = 0; i < 1024; ++i) pcm[i] = (float)i;
   CHECK(le_engine_import_track(e, 0, pcm, 1024) == LE_OK);
   CHECK(le_engine_import_track(e, 1, pcm, 512) == LE_OK);
-  CHECK(le_engine_import_track(e, 2, pcm, 256) == LE_OK);
   CHECK(le_engine_commit_session(e, 1024, 0) == LE_OK);
-  drain(e);
-  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
   drain(e);
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
-  CHECK(s.tracks[1].sync_divisor == 2 && s.tracks[2].sync_divisor == 4);
+  CHECK(s.tracks[1].sync_divisor == 2);
   static float out[2048];
   /* Play from the held transport unparks every stopped track, so the mono
-   * output is the sum of the three read indices: the primary's phase p, the
-   * half division's p % 512 and the quarter's p % 256. */
+   * output is the sum of the two read indices: the primary's phase p and
+   * the half division's p % 512. */
   CHECK(le_engine_play(e, 1) == LE_OK);
   rev_process(e, out, 600, 512);
   for (int p = 0; p < 600; ++p) {
     /* Only the primary is long enough to fade in (#1400); the divisions,
      * under two fades long, snap. */
     CHECK(fabsf(out[p] - ((float)p * rev_fade(48000, p, 0) +
-                          (float)(p % 512 + p % 256))) < 1e-3f);
+                          (float)(p % 512))) < 1e-3f);
   }
   /* Division 2 mirrors the folded phase; 512 is shorter than two turn
    * windows, so the turn snaps. */
@@ -211,32 +216,54 @@ static void test_reverse_sync_divisions(void) {
   rev_process(e, out, 1100, 512);
   for (int k = 0; k < 1100; ++k) {
     const int p = 600 + k;
-    CHECK(out[k] == (float)(p % 1024 + p % 256) + (float)rev_expect(1, 600 % 512, k, 512, 0));
+    CHECK(out[k] == (float)(p % 1024) + (float)rev_expect(1, 600 % 512, k, 512, 0));
   }
   fade_result(e, id, LE_OK);
   /* With the origin parked by a hold, the reversed lap starts at len - 1 on
    * the primary's loop top and completes exactly two laps per primary cycle. */
-  for (int t = 0; t < 3; ++t) CHECK(le_engine_stop_track(e, t) == LE_OK);
+  for (int t = 0; t < 2; ++t) CHECK(le_engine_stop_track(e, t) == LE_OK);
   rev_process(e, out, 480 + 4, 512); /* the Stops' fade-outs (#1400) */
   CHECK(le_engine_play(e, 0) == LE_OK);
   rev_process(e, out, 1024, 512);
   for (int p = 0; p < 1024; ++p) {
     CHECK(fabsf(out[p] - ((float)p * rev_fade(48000, p, 0) +
-                          (float)(511 - p % 512 + p % 256))) < 1e-3f);
+                          (float)(511 - p % 512))) < 1e-3f);
   }
-  /* Division 4, toggled while stopped and launched in the next block: it
-   * re-enters at index 0 and runs back; the others keep their directions. */
-  for (int t = 0; t < 3; ++t) CHECK(le_engine_stop_track(e, t) == LE_OK);
+  /* The primary, toggled while stopped and launched in the next block: it
+   * re-enters at index 0 and runs back; the division keeps its direction.
+   * (The quarter division that took this toggle before SEG-200 is gone.) */
+  for (int t = 0; t < 2; ++t) CHECK(le_engine_stop_track(e, t) == LE_OK);
   rev_process(e, out, 480 + 4, 512);
-  CHECK(le_engine_toggle_reverse(e, 2, &id) == LE_OK);
+  CHECK(le_engine_toggle_reverse(e, 0, &id) == LE_OK);
   drain(e);
   fade_result(e, id, LE_OK);
-  CHECK(le_engine_play(e, 2) == LE_OK);
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  rev_process(e, out, 600, 512);
+  for (int p = 0; p < 600; ++p) {
+    CHECK(fabsf(out[p] - ((float)((1024 - p) % 1024) * rev_fade(48000, p, 0) +
+                          (float)(511 - p % 512))) < 1e-3f);
+  }
+  le_engine_destroy(e);
+
+  /* The half division, toggled while stopped and launched in the next
+   * block: it re-enters at index 0 and runs back; the primary keeps its
+   * direction. (Before SEG-200 the quarter took this toggle.) */
+  e = le_engine_create();
+  CHECK(le_engine_configure(e, 48000, 1, 1, 4000) == LE_OK);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
+  CHECK(le_engine_import_track(e, 0, pcm, 1024) == LE_OK);
+  CHECK(le_engine_import_track(e, 1, pcm, 512) == LE_OK);
+  CHECK(le_engine_commit_session(e, 1024, 0) == LE_OK);
+  drain(e);
+  CHECK(le_engine_toggle_reverse(e, 1, &id) == LE_OK);
+  drain(e);
+  fade_result(e, id, LE_OK);
+  CHECK(le_engine_play(e, 1) == LE_OK);
   rev_process(e, out, 600, 512);
   for (int p = 0; p < 600; ++p) {
     CHECK(fabsf(out[p] - ((float)p * rev_fade(48000, p, 0) +
-                          (float)(511 - p % 512 + (256 - p % 256) % 256))) <
-          1e-3f);
+                          (float)((512 - p % 512) % 512))) < 1e-3f);
   }
   le_engine_destroy(e);
 }

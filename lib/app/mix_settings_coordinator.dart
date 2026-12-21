@@ -472,7 +472,7 @@ class MixSettingsCoordinator {
     return result;
   }
 
-  Future<MixSettingsOutcome> _reject() => Future.value(
+  Future<MixSettingsOutcome> _reject() => Future.syncValue(
     _report(
       const MixSettingsOutcome(
         MixSettingsStatus.rejected,
@@ -488,9 +488,9 @@ class MixSettingsCoordinator {
     _GainEdit? gain,
   }) {
     final _ = durableSnapshot;
-    if (_recovery case final recovery?) return Future.value(recovery);
+    if (_recovery case final recovery?) return Future.syncValue(recovery);
     if (!acceptingEdits) {
-      return Future.value(
+      return Future.syncValue(
         _report(const MixSettingsOutcome(MixSettingsStatus.superseded)),
       );
     }
@@ -524,7 +524,7 @@ class MixSettingsCoordinator {
       if (target.$1 == _Control.soloToggle) {
         if (previous?.$1 == _Control.soloToggle) {
           // Two unsubmitted presses cancel, without retaining a closure chain.
-          return _draining ?? Future.value(_applied);
+          return _draining ?? Future.syncValue(_applied);
         }
         final control = switch (previous?.$1) {
           _Control.soloOn => _Control.soloOff,
@@ -543,7 +543,7 @@ class MixSettingsCoordinator {
         apply: queuedGain?.call ?? queuedEdit,
         gain: queuedGain,
       );
-    return drain ? _startDrain() : Future.value(_applied);
+    return drain ? _startDrain() : Future.syncValue(_applied);
   }
 
   Future<MixSettingsOutcome> _startDrain() =>

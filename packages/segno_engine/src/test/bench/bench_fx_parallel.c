@@ -256,7 +256,7 @@ static void eds_rack(le_fx_recipe* r) {
       r->params[s][0] = 0.935f; /* Full Drive Power, the 4x12" */
       r->params[s][4] = 7.0f / 11.0f;
     } else if (k == LE_FX_ROOM_VERB) {
-      r->params[s][2] = 3.0f / 15.0f; /* BOX: the most early taps */
+      r->params[s][2] = 3.0f / 18.0f; /* BOX: the most early taps */
     } else if (k == LE_FX_MODE_DELAY) {
       r->params[s][0] = 9.0f / 19.0f;
       r->params[s][3] = 7.0f / 13.0f; /* RES LO L/R: both taps voiced */
@@ -272,8 +272,8 @@ static void eds_rack(le_fx_recipe* r) {
   }
 }
 
-/* A harmonic bass line (bench_fx_cpu's), so the Dual Octaver's low band
- * works. */
+/* A harmonic bass line (bench_fx_cpu's), what Ed's Rack's presets with the
+ * Dual Octaver are for. */
 static float* make_bass(int32_t frames, int32_t sr) {
   float* s = (float*)calloc((size_t)frames, sizeof(float));
   if (s == NULL) return NULL;
@@ -324,6 +324,7 @@ static int host_create(host* h, const bench_opts* o, int index) {
   h->fx = (le_fx_state*)calloc(1, sizeof(le_fx_state));
   if (h->fx == NULL) return 0;
   h->fx->hop_seed = le_fx_lane_hop_seed(index, 0);
+  h->fx->owner_id = le_fx_lane_owner_id(index, 0);
   h->fx->clocked = 1;
   h->tempo.qpf = (float)(120.0 / 60.0 / o->rate);
   h->tempo.num = 4;

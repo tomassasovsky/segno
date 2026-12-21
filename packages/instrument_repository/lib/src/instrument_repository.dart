@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:audio_values/audio_values.dart';
 import 'package:instrument_repository/src/ableton_devices.dart';
@@ -12,6 +13,13 @@ import 'package:instrument_repository/src/note_dispatcher.dart';
 import 'package:instrument_repository/src/route_compiler.dart';
 import 'package:segno_engine/segno_engine.dart' hide EngineResult;
 import 'package:segno_engine/segno_engine.dart' as le show EngineResult;
+
+/// Reads one of Live's wavetables by the name Live gives it (`Basic
+/// Shapes`): whole frames of `kWavetableFrame` samples, or null when this
+/// console does not hold it.
+typedef WavetableReader = Future<Float32List?> Function(String name);
+
+Future<Float32List?> _noWavetables(String name) async => null;
 
 /// What one engine slot was last given: a patch index and its three
 /// parameters, a device, the saved sound its values come from and its
@@ -66,8 +74,10 @@ class InstrumentRepository {
     required AudioEngine engine,
     required Stream<EngineSnapshot> snapshots,
     required OpenMidiCaptures midiCaptures,
+    WavetableReader wavetables = _noWavetables,
     int defaultVoiceLimit = 32,
   }) : _engine = engine,
+       _readWavetable = wavetables,
        _captures = midiCaptures,
        _defaultLimit = defaultVoiceLimit {
     _state = InstrumentsState(voiceLimit: defaultVoiceLimit);
@@ -79,7 +89,7 @@ class InstrumentRepository {
           Instrument(id: newAuditionId, slot: slot, name: '', sound: sound),
       ],
       started: _noteStarted,
-      sustainChanged: _reconcile,
+      holdsChanged: _onHoldsChanged,
     );
     _subscription = snapshots.listen(_onSnapshot);
     _captureChanges = midiCaptures.changes.listen((_) => _reconcile());
@@ -89,6 +99,7 @@ class InstrumentRepository {
   static const int minimumVoiceLimit = 8;
 
   final AudioEngine _engine;
+  final WavetableReader _readWavetable;
   final OpenMidiCaptures _captures;
   final int _defaultLimit;
   late final StreamSubscription<EngineSnapshot> _subscription;
@@ -96,6 +107,7 @@ class InstrumentRepository {
   final _states = StreamController<InstrumentsState>.broadcast();
   final _reductions = StreamController<int>.broadcast();
   final _monitorPeaks = StreamController<List<double>>.broadcast();
+  final _holdChanges = StreamController<void>.broadcast();
   List<double> _lastMonitorPeaks = const [];
   late InstrumentsState _state;
   bool _limitSent = false;
@@ -107,6 +119,11 @@ class InstrumentRepository {
   /// Each voice limit the overload policy lowered to, for the toast
   /// "Polyphony reduced to N to keep audio running".
   Stream<int> get polyphonyReductions => _reductions.stream;
+
+  /// Fires when what controls hold through [notes] changes, whoever ended
+  /// it: the control, a removed instrument, Cut all sound or a new synth
+  /// epoch.
+  Stream<void> get holdChanges => _holdChanges.stream;
   SynthCatalogue? _catalogue;
 
   /// The engine input port each device holds (device id to port).
@@ -116,12 +133,30 @@ class InstrumentRepository {
   /// new synth epoch so every port is attached again.
   final _attached = <String, int>{};
   final _sent = List<_SlotImage?>.filled(kMaxInstruments, null);
+
+  /// The wavetable each slot's oscillators were handed, by name ('' the
+  /// built-in one), or asked for and still being read.
+  final _tablesSent = List<List<String>>.generate(
+    kMaxInstruments,
+    (_) => ['', ''],
+  );
+
+  var _disposed = false;
+
+  /// Wavetables read, by name, most recently used last.
+  final _tableCache = <String, Float32List>{};
   List<InstrumentRoute>? _publishedRoutes;
   int _epoch = 0;
+
+  /// The engine's count of Cut all sound at the last snapshot.
+  int? _cuts;
 
   /// The slots a sustain contributor held at the last snapshot: a CC64 the
   /// engine took from a MIDI device as much as Dart's own.
   int _engineSustain = 0;
+
+  /// [parametersOfDevice]'s answers: they never change for a build.
+  final _deviceParameters = <String, List<AbletonParameter>>{};
 
   /// The engine's sounds.
   SynthCatalogue get _sounds => _catalogue ??= _engine.synthCatalogue();
@@ -169,8 +204,13 @@ class InstrumentRepository {
   /// The parameters of Live device [device] (its element name, `Drift`) in
   /// the order the engine takes them, or empty when this build does not play
   /// it.
-  List<AbletonParameter> parametersOfDevice(String device) =>
-      abletonDevices[device]?.editable ?? const [];
+  List<AbletonParameter> parametersOfDevice(String device) {
+    final table = abletonDevices[device];
+    if (table == null) return const [];
+    return _deviceParameters[device] ??= table.editable(
+      _engine.instrumentDeviceDefaults(table.engine),
+    );
+  }
 
   /// Each instrument slot's live monitor peak, `0..1`, on every snapshot
   /// that changes one; zero while its Hear live is off or muted.
@@ -222,15 +262,6 @@ class InstrumentRepository {
   /// is adopted and every slot and the table are reconciled, those the engine
   /// cannot take yet retried on later snapshots.
   EngineResult apply(InstrumentsWorkingCopy next) {
-    final valid = next.instruments.every(
-      (i) => switch (i.sound) {
-        PatchSound(:final params) =>
-          params.length == kSynthFamilyParams &&
-              params.every((v) => v >= 0 && v <= 100),
-        AbletonSound(:final values) => values.values.every((v) => v.isFinite),
-      },
-    );
-    if (!valid) return EngineResult.invalid;
     // An audition or draft survives only while its instrument's saved sound
     // and parameters stay as they were: writing them commits or replaces it.
     bool unchanged(String id) {
@@ -239,12 +270,8 @@ class InstrumentRepository {
       return before != null && after != null && before.sound == after.sound;
     }
 
-    _state = _state.copyWith(
-      workingCopy: next,
-      unavailable: {
-        for (final i in next.instruments)
-          if (!plays(i.sound)) i.id,
-      },
+    return _adopt(
+      next,
       auditions: {
         for (final e in _state.auditions.entries)
           if (unchanged(e.key)) e.key: e.value,
@@ -258,8 +285,72 @@ class InstrumentRepository {
           if (unchanged(e.key)) e.key: e.value,
       },
     );
+  }
+
+  /// Adopts [next], which differs from the working copy only in patch
+  /// parameters a controller moved. Unlike [apply], it does not end what is
+  /// being previewed: an audition stays, and a draft keeps the parameters it
+  /// changed and takes the rest from [next]. Returns as [apply] does.
+  EngineResult applyParams(InstrumentsWorkingCopy next) {
+    List<double> rebased(String id, List<double> draft) {
+      final before = workingCopy.byId(id)?.sound;
+      final after = next.byId(id)?.sound;
+      // A draft made on an audition is that sound's, not the saved one's.
+      if (_state.auditions.containsKey(id) ||
+          before is! PatchSound ||
+          after is! PatchSound) {
+        return draft;
+      }
+      return List.unmodifiable([
+        for (final (p, value) in draft.indexed)
+          if (value == before.params[p]) after.params[p] else value,
+      ]);
+    }
+
+    return _adopt(
+      next,
+      auditions: _state.auditions,
+      drafts: {
+        for (final MapEntry(key: id, value: draft) in _state.drafts.entries)
+          id: rebased(id, draft),
+      },
+      deviceDrafts: _state.deviceDrafts,
+    );
+  }
+
+  EngineResult _adopt(
+    InstrumentsWorkingCopy next, {
+    required Map<String, Sound> auditions,
+    required Map<String, List<double>> drafts,
+    required Map<String, AbletonSound> deviceDrafts,
+  }) {
+    final valid = next.instruments.every(
+      (i) => switch (i.sound) {
+        PatchSound(:final params) =>
+          params.length == kSynthFamilyParams &&
+              params.every((v) => v >= 0 && v <= 100),
+        AbletonSound(:final values) => values.values.every((v) => v.isFinite),
+      },
+    );
+    if (!valid) return EngineResult.invalid;
+    _state = _state.copyWith(
+      workingCopy: next,
+      unavailable: {
+        for (final i in next.instruments)
+          if (!plays(i.sound)) i.id,
+      },
+      auditions: auditions,
+      drafts: drafts,
+      deviceDrafts: deviceDrafts,
+    );
+    notes.letGoWhere((_, id) => next.byId(id) == null);
     _reconcile();
     return EngineResult.ok;
+  }
+
+  void _onHoldsChanged() {
+    _reconcile();
+    if (!_holdChanges.isClosed) _holdChanges.add(null);
   }
 
   /// Previews [sound] (a patch with its values, or a device sound) on
@@ -327,31 +418,33 @@ class InstrumentRepository {
   }
 
   /// Sets parameter [name] of the device sound [id] plays to [value] as a
-  /// draft: audible at once (that one parameter is sent), not saved until
-  /// the definition is written. The value is kept within the parameter's
-  /// range, and whole for a stepped one. [EngineResult.invalid] for an
-  /// unknown instrument, one that plays no device sound this build plays or
-  /// is auditioning a patch, a parameter the device does not offer, or a
-  /// value that is not finite. An audition drops the draft, as it drops a
-  /// patch's.
-  EngineResult setDeviceParamDraft(String id, String name, double value) {
+  /// draft, as [setDeviceParamDrafts] does.
+  EngineResult setDeviceParamDraft(String id, String name, double value) =>
+      setDeviceParamDrafts(id, {name: value});
+
+  /// Sets the parameters [values] names of the device sound [id] plays as a
+  /// draft: audible at once and together, not saved until the definition is
+  /// written. Each value is kept within its parameter's range, and whole for
+  /// a stepped one. [EngineResult.invalid], changing nothing, for an unknown
+  /// instrument, one that plays no device sound this build plays or is
+  /// auditioning a patch, a parameter the device does not offer, or a value
+  /// that is not finite. An audition drops the draft, as it drops a patch's.
+  EngineResult setDeviceParamDrafts(String id, Map<String, double> values) {
     final instrument = workingCopy.byId(id);
     final sound = _state.deviceDrafts[id] ?? instrument?.sound;
     if (sound is! AbletonSound ||
         !plays(sound) ||
-        !value.isFinite ||
         _state.auditions.containsKey(id)) {
       return EngineResult.invalid;
     }
-    final parameter = parametersOfDevice(sound.device)
-        .where((p) => p.name == name)
-        .firstOrNull;
-    if (parameter == null) return EngineResult.invalid;
+    final settled = {
+      for (final p in parametersOfDevice(sound.device))
+        if (values[p.name] case final value? when value.isFinite)
+          p.name: p.settle(value),
+    };
+    if (settled.length != values.length) return EngineResult.invalid;
     _state = _state.copyWith(
-      deviceDrafts: {
-        ..._state.deviceDrafts,
-        id: sound.withValue(name, parameter.settle(value)),
-      },
+      deviceDrafts: {..._state.deviceDrafts, id: sound.withValues(settled)},
     );
     _reconcile();
     return EngineResult.ok;
@@ -380,6 +473,7 @@ class InstrumentRepository {
   /// Stops observing snapshots and captures, and detaches every port this
   /// attached.
   Future<void> dispose() async {
+    _disposed = true;
     await _captureChanges.cancel();
     _ports.values.forEach(_engine.detachMidiInput);
     _ports.clear();
@@ -388,6 +482,7 @@ class InstrumentRepository {
     await _states.close();
     await _reductions.close();
     await _monitorPeaks.close();
+    await _holdChanges.close();
   }
 
   void _runtime({
@@ -457,6 +552,9 @@ class InstrumentRepository {
       // previews end with it.
       _epoch = instruments.synthEpoch;
       _sent.fillRange(0, kMaxInstruments, null);
+      for (final tables in _tablesSent) {
+        tables.fillRange(0, tables.length, '');
+      }
       _publishedRoutes = null;
       _attached.clear();
       _limitSent = false;
@@ -470,6 +568,11 @@ class InstrumentRepository {
         voiceLimitReduced: false,
       );
     }
+    // Cut all sound ended every voice, so no control holds one on.
+    if (_cuts case final before? when before != snapshot.tailResetRev) {
+      notes.letGoWhere((_, _) => true);
+    }
+    _cuts = snapshot.tailResetRev;
     _engineSustain = instruments.sustainMask;
     _state = _state.copyWith(
       voices: {
@@ -637,6 +740,9 @@ class InstrumentRepository {
   /// (every parameter with it): another patch or device, or another saved
   /// device sound, whatever its preset's name.
   void _sendSlot(int slot, _SlotImage want) {
+    if (want.device == InstrumentDevice.wavetable) {
+      _sendTables(slot, want.saved?.wavetables ?? const []);
+    }
     final sent = _sent[slot];
     final playing =
         sent != null && sent.patch == want.patch && sent.device == want.device;
@@ -662,21 +768,86 @@ class InstrumentRepository {
       if (result.isOk) _sent[slot] = want;
       return;
     }
+    if (want.device case final device?) {
+      final changed = [
+        for (var p = 0; p < want.values.length; p++)
+          if (sent.values[p] != want.values[p]) p,
+      ];
+      final result = changed.length == 1
+          ? _engine.setInstrumentDeviceParam(
+              slot: slot,
+              param: changed.single,
+              value: want.values[changed.single],
+            )
+          : _engine.setInstrumentDeviceParams(
+              slot: slot,
+              device: device,
+              values: want.values,
+            );
+      if (result.isOk) _sent[slot] = want;
+      return;
+    }
     var all = true;
     for (var p = 0; p < want.values.length; p++) {
       final value = want.values[p];
       if (sent.values[p] == value) continue;
-      final result = want.device == null
-          ? _engine.setInstrumentParam(slot: slot, param: p, value: value)
-          : _engine.setInstrumentDeviceParam(
-              slot: slot,
-              param: p,
-              value: value,
-            );
-      all &= result.isOk;
+      all &= _engine
+          .setInstrumentParam(slot: slot, param: p, value: value)
+          .isOk;
     }
     if (all) _sent[slot] = want;
   }
+
+  /// Hands [slot]'s two oscillators the wavetables [names] give, each once
+  /// read; a name this console does not hold plays the built-in table.
+  void _sendTables(int slot, List<String> names) {
+    for (var osc = 0; osc < 2; osc++) {
+      final name = osc < names.length ? names[osc] : '';
+      if (_tablesSent[slot][osc] == name) continue;
+      _tablesSent[slot][osc] = name;
+      unawaited(_sendTable(slot, osc, name));
+    }
+  }
+
+  Future<void> _sendTable(int slot, int osc, String name) async {
+    final frames = name.isEmpty ? null : await _readTable(name);
+    // Another table was asked for meanwhile, or the engine started over.
+    if (_disposed || _tablesSent[slot][osc] != name) return;
+    final result = _engine.setInstrumentWavetable(
+      slot: slot,
+      oscillator: osc,
+      samples: frames ?? Float32List(0),
+    );
+    if (!result.isOk) _tablesSent[slot][osc] = '';
+  }
+
+  Future<Float32List?> _readTable(String name) async {
+    if (_tableCache.remove(name) case final frames?) {
+      return _tableCache[name] = frames;
+    }
+    Float32List? frames;
+    try {
+      frames = await _readWavetable(name);
+    } on Object {
+      frames = null;
+    }
+    if (frames != null &&
+        (frames.isEmpty ||
+            frames.length % kWavetableFrame != 0 ||
+            frames.length > kWavetableFrame * kWavetableFramesMax)) {
+      frames = null;
+    }
+    // One this console does not hold yet may be copied in later.
+    if (frames == null) return null;
+    _tableCache[name] = frames;
+    while (_tableCache.length > _tableCacheSize) {
+      _tableCache.remove(_tableCache.keys.first);
+    }
+    return frames;
+  }
+
+  /// How many wavetables are kept read: each is at most 1 MiB.
+  static const _tableCacheSize = 16;
 }
 
 bool _listEquals<T>(List<T> a, List<T>? b) {

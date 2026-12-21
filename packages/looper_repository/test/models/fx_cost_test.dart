@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno_engine/segno_engine.dart'
     show FxDraining, FxOwner, MockAudioEngine;
@@ -146,7 +147,6 @@ void main() {
       for (final type in [
         TrackEffectType.overdrive,
         TrackEffectType.distortion,
-        TrackEffectType.vinyl,
       ]) {
         for (final period in [32, 64]) {
           expect(
@@ -419,6 +419,37 @@ void main() {
         FxControlReach(moves: {const FxParamKey(track, 'other', 4)}),
       ]);
       expect(repo.fxCostNs, base);
+    });
+
+    test("a binding on the Dub EQ's Mid Freq charges the band whose gain it "
+        'moves (SEG-214)', () {
+      final dub = fxModuleEntry(
+        kFxModules.firstWhere((m) => m.name == 'Parametric EQ'),
+        const FxPreset(
+          family: 'Dub Rack',
+          name: 'p',
+          id: 'p',
+          type: 0,
+          params: {},
+        ),
+      ).copyWith(slotId: 'eq');
+      // Its gain at 0 dB, so the band does not run by itself.
+      final flat = dub.copyWith(params: [...dub.params]..[7] = 0.5);
+      expect(
+        repo.setTrackEffects(channel: 0, effects: [flat]),
+        EngineResult.ok,
+      );
+      const track = FxAddress(stage: FxStage.track);
+      final rest = repo.fxCostNs;
+      repo.setFxReach([
+        FxControlReach(moves: {const FxParamKey(track, 'eq', 7)}),
+      ]);
+      final gain = repo.fxCostNs;
+      expect(gain, greaterThan(rest));
+      repo.setFxReach([
+        FxControlReach(moves: {const FxParamKey(track, 'eq', 15)}),
+      ]);
+      expect(repo.fxCostNs, gain);
     });
 
     test("a binding on a row an EQ's rack variant hides charges nothing "
@@ -954,7 +985,7 @@ void main() {
     }
 
     test("Ed's Rack charges what the console's table makes it", () {
-      expect(rackNs, 2325);
+      expect(rackNs, 2440);
       expect(fxBudgetNs(96000), 6834);
     });
 
@@ -1008,13 +1039,22 @@ void main() {
         }
       });
 
-      test('at 44.1 kHz two rigs are lost at 32 frames and four at 64', () {
-        expect(lost(44100, 32), ['w2 i4 t1 o1', 'w3 i1 t4 o1']);
+      test('at 44.1 kHz two rigs are lost at 32 frames and thirteen at 64', () {
+        expect(lost(44100, 32), ['w1 i0 t3 o1', 'w2 i1 t3 o1']);
         expect(lost(44100, 64), [
-          'w1 i1 t7 o0',
-          'w1 i2 t2 o1',
-          'w2 i1 t4 o1',
-          'w2 i2 t9 o0',
+          'w0 i0 t0 o2',
+          'w0 i0 t5 o0',
+          'w0 i1 t4 o0',
+          'w0 i2 t3 o0',
+          'w0 i3 t2 o0',
+          'w0 i4 t1 o0',
+          'w1 i0 t0 o2',
+          'w1 i4 t0 o1',
+          'w2 i0 t0 o2',
+          'w2 i3 t2 o1',
+          'w2 i4 t7 o0',
+          'w3 i0 t0 o2',
+          'w3 i3 t3 o1',
         ]);
       });
 
@@ -1040,11 +1080,12 @@ void main() {
     });
 
     test("at the owner's 48 kHz / 32, five of Ed's Racks fit the callback "
-        'alone and fourteen fit the inputs with two workers (#1755: three '
-        'and seven before it)', () {
+        'alone and thirteen fit the inputs with two workers (#1755: three '
+        'and seven before it; fourteen before SEG-130 raised the Wah '
+        'charge)', () {
       final ns = fxChainCostNs(rack, period: 32, sampleRate: 48000);
       final budget = fxBudgetNs(48000, period: 32);
-      expect(ns, 2618);
+      expect(ns, 2733);
       expect(budget, 14622);
       expect(5 * ns, lessThanOrEqualTo(budget));
       expect(6 * ns, greaterThan(budget));
@@ -1054,8 +1095,8 @@ void main() {
         workers: 2,
         period: 32,
       );
-      expect(load(14), lessThanOrEqualTo(budget));
-      expect(load(15), greaterThan(budget));
+      expect(load(13), lessThanOrEqualTo(budget));
+      expect(load(14), greaterThan(budget));
     });
 
     // In the app on the console (build 279, 48 kHz / 32, two workers, ten
@@ -1068,7 +1109,12 @@ void main() {
     test("at 48 kHz / 32 with two workers, beside Ed's Racks on all four "
         'inputs, racks on seven tracks fit and on eight do not; one on the '
         'output fits and two do not (#1724)', () {
+      // Those runs charged Ed's Rack 2624 ns a frame. SEG-129's EQ and
+      // SEG-130's Wah bring the charge to 2733, which still admits those
+      // rigs, and beside the four inputs and one on the output it now admits
+      // one track, not two.
       final ns = fxChainCostNs(rack, period: 32, sampleRate: 48000);
+      expect(ns, 2733);
       final budget = fxBudgetNs(48000, period: 32);
       int load(int inputs, int tracks, {int outputs = 0}) => fxLoadNs(
         serial: outputs * ns,
@@ -1082,9 +1128,9 @@ void main() {
       expect(load(4, 8), greaterThan(budget));
       expect(load(4, 0, outputs: 1), lessThanOrEqualTo(budget));
       expect(load(4, 0, outputs: 2), greaterThan(budget));
-      // Beside the four and one on the output: two tracks, not three.
-      expect(load(4, 2, outputs: 1), lessThanOrEqualTo(budget));
-      expect(load(4, 3, outputs: 1), greaterThan(budget));
+      // Beside the four and one on the output: one track, not two.
+      expect(load(4, 1, outputs: 1), lessThanOrEqualTo(budget));
+      expect(load(4, 2, outputs: 1), greaterThan(budget));
       // The rigs that dropped out are refused too.
       expect(load(4, 0, outputs: 3), greaterThan(budget));
       expect(load(4, 6, outputs: 1), greaterThan(budget));

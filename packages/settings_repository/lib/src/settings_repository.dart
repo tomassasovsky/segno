@@ -905,27 +905,7 @@ class SettingsRepository {
   Future<void> saveRecDub({required bool value}) =>
       _store.setBool(_recDubKey, value: value);
 
-  static const String _defaultMultipleKey = 'looper.default_multiple';
-
-  /// Loads the global default loop length (`0` = auto), or `0` if unset.
-  Future<int> loadDefaultMultiple() async =>
-      await _store.getInt(_defaultMultipleKey) ?? 0;
-
-  /// Saves the global default loop length (`0` = auto).
-  Future<void> saveDefaultMultiple(int multiple) =>
-      _store.setInt(_defaultMultipleKey, multiple);
-
   static const String _autoRecordKey = 'looper.auto_record';
-
-  String _trackMultipleKey(int channel) => 'track_multiple.$channel';
-
-  /// Loads track [channel]'s forced loop multiple (`0` = auto; `0` if unset).
-  Future<int> loadTrackMultiple(int channel) async =>
-      await _store.getInt(_trackMultipleKey(channel)) ?? 0;
-
-  /// Saves track [channel]'s forced loop multiple (`0` = auto).
-  Future<void> saveTrackMultiple(int channel, int multiple) =>
-      _store.setInt(_trackMultipleKey(channel), multiple);
 
   // ---- tempo grid (A1) + click/count-in (A2) ----
   //

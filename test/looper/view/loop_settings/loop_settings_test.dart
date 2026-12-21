@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/playback_settings.dart';
@@ -21,6 +22,7 @@ import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
+import '../../../helpers/double_tap.dart';
 import '../../../helpers/helpers.dart';
 import '../../../helpers/test_log.dart';
 
@@ -406,8 +408,10 @@ void main() {
         .thenAnswer((_) async => EngineResult.ok);
     states = StreamController<LooperState>.broadcast();
     rigReplaced = StreamController<void>.broadcast();
-    when(() => repository.looperModeGate(any()))
-        .thenReturn(LooperModeGate.open);
+    when(() => repository.looperModeBlock(any()))
+        .thenReturn(const LooperModeBlock(LooperModeGate.open));
+    when(() => repository.clearLooperModeBlock(any()))
+        .thenReturn(const LooperModeBlock(LooperModeGate.open));
     when(() => repository.looperState).thenAnswer(
       (_) => states.stream.map((state) {
         currentRig = state;
@@ -489,9 +493,6 @@ void main() {
       () =>
           when(() => repository.setRecDub(enabled: any(named: 'enabled')))
               .thenReturn(EngineResult.ok),
-      () => when(
-        () => repository.setDefaultMultiple(multiple: any(named: 'multiple')),
-      ).thenReturn(EngineResult.ok),
       () =>
           when(() => repository.setDefaultLengthPreset(any()))
               .thenAnswer((call) {
@@ -889,6 +890,58 @@ void main() {
     await tester.pumpAndSettle();
     expect(previews.length, greaterThan(1));
     expect(commits, hasLength(2));
+  });
+
+  testWidgets('a double tap drops an open keyboard draft and resets', (
+    tester,
+  ) async {
+    var value = 0.5;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(
+          extensions: const [
+            SurfaceTheme.dark,
+            SpacingTheme.standard,
+            NoticeTheme.standard,
+          ],
+        ),
+        home: Scaffold(
+          body: Center(
+            child: StatefulBuilder(
+              builder: (context, setState) => LoopSlider(
+                key: const Key('test_loop_slider'),
+                value: value,
+                width: 300,
+                semanticLabel: 'Test level',
+                onChanged: (next) => setState(() => value = next),
+                onEditCancel: (opening) => setState(() => value = opening),
+                onDoubleTap: () => setState(() => value = 0.25),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final slider = find.byKey(const Key('test_loop_slider'));
+    Focus.of(
+      tester.element(
+        find
+            .descendant(of: slider, matching: find.byType(GestureDetector))
+            .first,
+      ),
+    ).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(value, greaterThan(0.5));
+
+    await doubleTap(tester, slider);
+    expect(value, 0.25);
+    // Nothing is left for Escape to undo.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(value, 0.25);
   });
 
   testWidgets('slider with a max stops there for touch, drag and keys', (
@@ -1312,8 +1365,6 @@ void main() {
         'loop_recording_overdub',
         'loop_length_auto',
         'loop_length_bars',
-        'loop_default_multiple_0',
-        'loop_default_multiple_2',
         for (final timing in RecordTiming.values) 'loop_timing_${timing.name}',
       ])) {
         expect(button.enabled, isFalse, reason: button.label);
@@ -1329,10 +1380,8 @@ void main() {
       );
       clearInteractions(repository);
       await tester.tap(find.byKey(const Key('loop_recording_overdub')));
-      await tester.tap(find.byKey(const Key('loop_default_multiple_2')));
       await tester.pumpAndSettle();
       expect(options.state.recDub, isFalse);
-      expect(options.state.defaultMultiple, 0);
     });
 
     testWidgets('the locked Recording layout ends inside the frame', (
@@ -1371,14 +1420,13 @@ void main() {
 
   group('merged pages (#1659)', () {
     testWidgets('Recording: start and second press side by side over the '
-        'selector, then length, later tracks and timing', (tester) async {
+        'selector, then length and timing', (tester) async {
       await pump(tester, initial: LoopSettingsTab.recording);
       Rect at(Finder finder) => tester.getRect(finder);
       final pedal = at(find.byKey(const Key('loop_recording_pedal')));
       final play = at(find.byKey(const Key('loop_recording_play')));
       final selector = at(find.byKey(const Key('loop_scope_defaults')));
       final length = at(find.byKey(const Key('loop_length_auto')));
-      final later = at(find.byKey(const Key('loop_default_multiple_0')));
       final timing = at(find.byKey(const Key('loop_timing_immediately')));
       expect(pedal.top, play.top);
       expect(pedal.left, 32);
@@ -1393,9 +1441,8 @@ void main() {
       expect(selector.bottom, lessThan(length.top));
       expect(
         at(find.byKey(const Key('loop_length_note'))).bottom,
-        lessThan(later.top),
+        lessThan(timing.top),
       );
-      expect(later.bottom, lessThan(timing.top));
       expect(
         at(find.byKey(const Key('loop_timing_sixteenth'))).right,
         moreOrLessEquals(1920 - 32),
@@ -1428,8 +1475,53 @@ void main() {
   });
 
   group('Loop mode', () {
-    testWidgets('an open mode dispatches the change; the current one is '
-        'marked', (tester) async {
+    // Track 1 and Track 2 hold four bars and Track 3 three, at 120 bpm.
+    const lengths = LooperState(
+      tracks: [
+        Track(state: TrackState.stopped, lengthFrames: 384000),
+        Track(channel: 1, state: TrackState.stopped, lengthFrames: 384000),
+        Track(channel: 2, state: TrackState.stopped, lengthFrames: 288000),
+      ],
+      transport: TransportState(
+        deviceRunning: true,
+        tempoBpm: 120,
+        tempoSource: TempoSource.manual,
+        looperMode: LooperMode.song,
+      ),
+      status: EngineStatus(sampleRate: 48000),
+    );
+
+    LooperState inMode(LooperState state, LooperMode mode) => LooperState(
+      tracks: state.tracks,
+      transport: TransportState(
+        deviceRunning: state.transport.deviceRunning,
+        tempoBpm: state.transport.tempoBpm,
+        tempoSource: state.transport.tempoSource,
+        masterLengthFrames: state.transport.masterLengthFrames,
+        looperMode: mode,
+      ),
+      status: state.status,
+    );
+
+    /// The engine reads [block] for [mode], and the panel's action leaves
+    /// [after] behind.
+    void blocked(
+      LooperMode mode,
+      LooperModeBlock block, {
+      LooperModeBlock after = const LooperModeBlock(LooperModeGate.open),
+    }) {
+      when(() => repository.looperModeBlock(mode)).thenReturn(block);
+      when(() => repository.clearLooperModeBlock(mode)).thenAnswer((_) {
+        when(() => repository.looperModeBlock(mode)).thenReturn(after);
+        return block;
+      });
+    }
+
+    String label(WidgetTester tester, String key) =>
+        tester.widget<LoopOutlinedButton>(find.byKey(Key(key))).label!;
+
+    testWidgets('an open mode switches at once and says so; the current one '
+        'is marked', (tester) async {
       await pump(tester);
       final l10n = l10nOf(tester);
       expect(find.byKey(const Key('loop_mode_song')), findsOneWidget);
@@ -1439,54 +1531,408 @@ void main() {
       // The page writes the mode through the Record length owner.
       expect(confirmedMode, LooperMode.free);
       expect(store.values['looper.mode'], LooperMode.free.code);
+      expect(find.byKey(const Key('loop_mode_panel')), findsNothing);
+
+      states.add(inMode(_rig, LooperMode.free));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.loopModeSwitched('Free')), findsOneWidget);
     });
 
-    testWidgets('a refused mode shows its reason and dispatches nothing', (
-      tester,
-    ) async {
-      when(() => repository.looperModeGate(LooperMode.multi))
-          .thenReturn(LooperModeGate.spans);
-      when(() => repository.looperModeGate(LooperMode.band))
-          .thenReturn(LooperModeGate.capturing);
-      await pump(tester);
+    testWidgets('a refused card is dimmed and locked, keeps its description '
+        'and says why under it', (tester) async {
+      blocked(
+        LooperMode.multi,
+        const LooperModeBlock(LooperModeGate.spans, channels: [2]),
+      );
+      blocked(
+        LooperMode.band,
+        const LooperModeBlock(LooperModeGate.capturing, channels: [1]),
+      );
+      blocked(
+        LooperMode.sync,
+        const LooperModeBlock(LooperModeGate.queued, channels: [0]),
+      );
+      await pump(tester, state: lengths);
       final l10n = l10nOf(tester);
-      expect(find.text(l10n.loopModeReasonEqualLengths), findsOneWidget);
-      expect(find.text(l10n.modeChangeBlockedCapturing), findsOneWidget);
-      await tester.tap(find.byKey(const Key('loop_mode_multi')));
-      await tester.pumpAndSettle();
-      expect(confirmedMode, isNot(LooperMode.multi));
+      for (final (mode, reason) in [
+        (LooperMode.multi, l10n.loopModeReasonEqualLengths),
+        (LooperMode.band, l10n.loopModeReasonCapturing),
+        (LooperMode.sync, l10n.loopModeReasonQueued),
+      ]) {
+        final card = find.byKey(Key('loop_mode_${mode.name}'));
+        expect(
+          find.descendant(of: card, matching: find.text(reason)),
+          findsOneWidget,
+        );
+        expect(find.byKey(Key('loop_mode_${mode.name}_lock')), findsOneWidget);
+        expect(find.byKey(Key('loop_mode_${mode.name}_how')), findsOneWidget);
+        expect(
+          tester
+              .widget<Opacity>(
+                find.descendant(of: card, matching: find.byType(Opacity)),
+              )
+              .opacity,
+          lessThan(1),
+        );
+      }
+      expect(find.text(l10n.loopModeMultiDesc), findsOneWidget);
+      expect(find.text(l10n.loopModeBandDesc), findsOneWidget);
+      // An available card has neither.
+      expect(find.byKey(const Key('loop_mode_free_lock')), findsNothing);
+      expect(find.byKey(const Key('loop_mode_free_how')), findsNothing);
     });
 
-    testWidgets('playing loops ask before the switch, in the pen dialog', (
+    testWidgets('the Undo the panel names is one the engine takes: Song and '
+        'Free take any length back, the other modes send it to Free', (
       tester,
     ) async {
-      when(() => repository.looperModeGate(LooperMode.multi))
-          .thenReturn(LooperModeGate.playing);
+      blocked(
+        LooperMode.multi,
+        const LooperModeBlock(LooperModeGate.spans, channels: [0]),
+      );
+      blocked(
+        LooperMode.sync,
+        const LooperModeBlock(LooperModeGate.spans, channels: [0]),
+      );
+      await pump(tester, state: lengths);
+      for (final (current, target, undo) in [
+        (LooperMode.song, LooperMode.multi, 'switch back to Song and press'),
+        (LooperMode.free, LooperMode.multi, 'switch back to Free and press'),
+        (LooperMode.sync, LooperMode.multi, 'switch to Free and press Undo.'),
+        (LooperMode.band, LooperMode.multi, 'switch to Free and press Undo.'),
+        (LooperMode.multi, LooperMode.sync, 'switch to Free and press Undo.'),
+      ]) {
+        states.add(inMode(lengths, current));
+        await tester.pumpAndSettle();
+        final card = find.byKey(Key('loop_mode_${target.name}'));
+        await tester.tap(card);
+        await tester.pumpAndSettle();
+        expect(find.textContaining(undo), findsOneWidget, reason: '$current');
+        await tester.tap(find.byKey(const Key('loop_mode_panel_keep')));
+        await tester.pumpAndSettle();
+      }
+    });
+
+    testWidgets('lengths that do not fit: the panel names the track, Keep '
+        'changes nothing, and the action clears it and switches', (
+      tester,
+    ) async {
+      blocked(
+        LooperMode.multi,
+        const LooperModeBlock(LooperModeGate.spans, channels: [2]),
+      );
+      await pump(tester, state: lengths);
+      final l10n = l10nOf(tester);
+      await tester.tap(find.byKey(const Key('loop_mode_multi')));
+      await tester.pumpAndSettle();
+
+      expect(find.text(l10n.loopModeLengthsTitle('Multi')), findsOneWidget);
+      expect(
+        find.textContaining('TRACK 3 does not fit the other tracks.'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('switch back to Song and press Undo.'),
+        findsOneWidget,
+      );
+      expect(label(tester, 'loop_mode_panel_keep'), 'Keep Song');
+      expect(label(tester, 'loop_mode_panel_fix'), 'Clear TRACK 3 and switch');
+      // Each recorded track's length, the one to clear said apart.
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('loop_mode_length_0')),
+          matching: find.text('4 bars'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('loop_mode_length_2')),
+          matching: find.text('3 bars'),
+        ),
+        findsOneWidget,
+      );
+      expect(confirmedMode, LooperMode.song);
+
+      await tester.tap(find.byKey(const Key('loop_mode_panel_keep')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('loop_mode_panel')), findsNothing);
+      verifyNever(() => repository.clearLooperModeBlock(any()));
+      expect(confirmedMode, LooperMode.song);
+
+      await tester.tap(find.byKey(const Key('loop_mode_multi')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('loop_mode_panel_fix')));
+      await tester.pumpAndSettle();
+      verifyInOrder([
+        () => repository.clearLooperModeBlock(LooperMode.multi),
+        () => repository.setLengthSettings(
+          defaultBars: any(named: 'defaultBars'),
+          overrides: any(named: 'overrides'),
+          mode: LooperMode.multi,
+          released: any(named: 'released'),
+        ),
+      ]);
+      expect(confirmedMode, LooperMode.multi);
+
+      states.add(inMode(lengths, LooperMode.multi));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('loop_mode_panel')), findsNothing);
+      expect(
+        find.text(l10n.loopModeSwitchedCleared(1, 'Multi', 'TRACK 3')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a take in progress: the action ends it, and the switch '
+        'waits for the take to end', (tester) async {
+      const take = LooperModeBlock(LooperModeGate.capturing, channels: [1]);
+      final recording = LooperState(
+        tracks: [
+          lengths.tracks[0],
+          const Track(channel: 1, state: TrackState.recording),
+          lengths.tracks[2],
+        ],
+        transport: lengths.transport,
+        status: lengths.status,
+      );
+      blocked(LooperMode.sync, take, after: take);
+      await pump(tester, state: recording);
+      final l10n = l10nOf(tester);
+      await tester.tap(find.byKey(const Key('loop_mode_sync')));
+      await tester.pumpAndSettle();
+
+      expect(find.text(l10n.loopModeRecordingTitle(1, 'TRACK 2')), findsOne);
+      expect(find.text(l10n.loopModeChipRecording('TRACK 2')), findsOne);
+      expect(label(tester, 'loop_mode_panel_keep'), l10n.loopModeTakeKeep);
+      expect(
+        label(tester, 'loop_mode_panel_fix'),
+        'Stop the take and switch to Sync',
+      );
+
+      await tester.tap(find.byKey(const Key('loop_mode_panel_fix')));
+      await tester.pump();
+      verify(() => repository.clearLooperModeBlock(LooperMode.sync)).called(1);
+      expect(confirmedMode, LooperMode.song);
+      expect(label(tester, 'loop_mode_panel_fix'), l10n.loopModeTakeFinishing);
+      // The take is ending either way: Keep now only keeps the mode.
+      expect(label(tester, 'loop_mode_panel_keep'), 'Keep Song');
+      expect(
+        tester
+            .widget<LoopOutlinedButton>(
+              find.byKey(const Key('loop_mode_panel_fix')),
+            )
+            .onTap,
+        isNull,
+      );
+
+      // The take ends: the gate opens and the held switch goes through.
+      when(() => repository.looperModeBlock(LooperMode.sync))
+          .thenReturn(const LooperModeBlock(LooperModeGate.playing));
+      states.add(
+        LooperState(
+          tracks: [
+            lengths.tracks[0],
+            const Track(
+              channel: 1,
+              state: TrackState.playing,
+              lengthFrames: 384000,
+            ),
+            lengths.tracks[2],
+          ],
+          transport: lengths.transport,
+          status: lengths.status,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(confirmedMode, LooperMode.sync);
+      verifyNever(() => repository.clearLooperModeBlock(LooperMode.sync));
+
+      states.add(inMode(lengths, LooperMode.sync));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(l10n.loopModeSwitchedTake('TRACK 2', 'Sync')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a count-in: the panel offers to cancel it', (tester) async {
+      blocked(LooperMode.sync, const LooperModeBlock(LooperModeGate.capturing));
+      await pump(tester, state: lengths);
+      final l10n = l10nOf(tester);
+      await tester.tap(find.byKey(const Key('loop_mode_sync')));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.loopModeCountInTitle), findsOneWidget);
+      expect(
+        label(tester, 'loop_mode_panel_fix'),
+        'Cancel the count-in and switch to Sync',
+      );
+      await tester.tap(find.byKey(const Key('loop_mode_panel_fix')));
+      await tester.pumpAndSettle();
+      expect(confirmedMode, LooperMode.sync);
+      states.add(inMode(lengths, LooperMode.sync));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.loopModeSwitchedCountIn('Sync')), findsOneWidget);
+    });
+
+    testWidgets('a queued action: the panel names what the track waits for, '
+        'and the action cancels it and switches', (tester) async {
+      final armed = LooperState(
+        tracks: [
+          lengths.tracks[0],
+          lengths.tracks[1],
+          const Track(
+            channel: 2,
+            pending: true,
+            pendingTrigger: ArmTrigger.sound,
+          ),
+        ],
+        transport: lengths.transport,
+        status: lengths.status,
+      );
+      blocked(
+        LooperMode.free,
+        const LooperModeBlock(LooperModeGate.queued, channels: [2]),
+      );
+      await pump(tester, state: armed);
+      final l10n = l10nOf(tester);
+      await tester.tap(find.byKey(const Key('loop_mode_free')));
+      await tester.pumpAndSettle();
+
+      expect(find.text(l10n.loopModeQueuedTitle(1, 'TRACK 3')), findsOne);
+      expect(find.text(l10n.loopModeChipSound('TRACK 3')), findsOne);
+      expect(label(tester, 'loop_mode_panel_keep'), l10n.consoleKeepIt);
+      expect(
+        label(tester, 'loop_mode_panel_fix'),
+        'Cancel it and switch to Free',
+      );
+      expect(confirmedMode, LooperMode.song);
+
+      await tester.tap(find.byKey(const Key('loop_mode_panel_fix')));
+      await tester.pumpAndSettle();
+      verify(() => repository.clearLooperModeBlock(LooperMode.free)).called(1);
+      expect(confirmedMode, LooperMode.free);
+      states.add(inMode(lengths, LooperMode.free));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(l10n.loopModeSwitchedQueued('TRACK 3', 'Free')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('playing loops ask before the switch in the panel, with no '
+        'dialog', (tester) async {
+      blocked(
+        LooperMode.multi,
+        const LooperModeBlock(LooperModeGate.playing),
+        after: const LooperModeBlock(LooperModeGate.playing),
+      );
       await pump(tester);
       final l10n = l10nOf(tester);
       await tester.tap(find.byKey(const Key('loop_mode_multi')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('loop_mode_confirm')), findsOneWidget);
+      expect(find.byKey(const Key('loop_mode_panel')), findsOneWidget);
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.text(l10n.modeChangeStopTitle('Multi')), findsOneWidget);
       expect(find.text(l10n.modeChangeStopBody), findsOneWidget);
-      await tester.tap(find.byKey(const Key('loop_mode_confirm_cancel')));
+      // The card is not drawn as refused: it only has to stop the loops.
+      expect(find.byKey(const Key('loop_mode_multi_lock')), findsNothing);
+      await tester.tap(find.byKey(const Key('loop_mode_panel_keep')));
       await tester.pumpAndSettle();
+      expect(find.byKey(const Key('loop_mode_panel')), findsNothing);
       expect(confirmedMode, isNot(LooperMode.multi));
 
       await tester.tap(find.byKey(const Key('loop_mode_multi')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('loop_mode_confirm_switch')));
+      expect(label(tester, 'loop_mode_panel_fix'), l10n.modeChangeStopConfirm);
+      await tester.tap(find.byKey(const Key('loop_mode_panel_fix')));
       await tester.pumpAndSettle();
       expect(confirmedMode, LooperMode.multi);
+      states.add(inMode(_rig, LooperMode.multi));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.loopModeSwitchedStopped('Multi')), findsOneWidget);
+    });
+
+    testWidgets('picking another card moves the panel; the open card again '
+        'closes it', (tester) async {
+      blocked(
+        LooperMode.multi,
+        const LooperModeBlock(LooperModeGate.spans, channels: [2]),
+      );
+      blocked(LooperMode.sync, const LooperModeBlock(LooperModeGate.capturing));
+      await pump(tester, state: lengths);
+      final l10n = l10nOf(tester);
+      await tester.tap(find.byKey(const Key('loop_mode_multi')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('loop_mode_sync')));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.loopModeCountInTitle), findsOneWidget);
+      expect(find.text(l10n.loopModeLengthsTitle('Multi')), findsNothing);
+      await tester.tap(find.byKey(const Key('loop_mode_sync')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('loop_mode_panel')), findsNothing);
+    });
+
+    testWidgets('leaving the tab closes the panel and drops a held switch', (
+      tester,
+    ) async {
+      const take = LooperModeBlock(LooperModeGate.capturing, channels: [1]);
+      blocked(LooperMode.sync, take, after: take);
+      await pump(tester, state: lengths);
+      await tester.tap(find.byKey(const Key('loop_mode_sync')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('loop_mode_panel_fix')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('loop_settings_tab_recording')));
+      await tester.pumpAndSettle();
+      when(() => repository.looperModeBlock(LooperMode.sync))
+          .thenReturn(const LooperModeBlock(LooperModeGate.open));
+      await tester.tap(find.byKey(const Key('loop_settings_tab_mode')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('loop_mode_panel')), findsNothing);
+      expect(confirmedMode, LooperMode.song);
+    });
+
+    testWidgets('a switch the engine rejects says so with the mode, not the '
+        'length advice (SEG-158)', (tester) async {
+      final failures = StreamController<EngineResult>.broadcast(sync: true);
+      addTearDown(failures.close);
+      when(() => repository.lengthSettingsFailures)
+          .thenAnswer((_) => failures.stream);
+      when(
+        () => repository.setLengthSettings(
+          defaultBars: any(named: 'defaultBars'),
+          overrides: any(named: 'overrides'),
+          mode: LooperMode.free,
+          released: any(named: 'released'),
+        ),
+      ).thenAnswer((_) {
+        failures.add(EngineResult.invalid);
+        return EngineResult.invalid;
+      });
+      await pump(tester);
+      final l10n = l10nOf(tester);
+      await tester.tap(find.byKey(const Key('loop_mode_free')));
+      await tester.pumpAndSettle();
+
+      expect(confirmedMode, LooperMode.song);
+      expect(said.shown.last.id, AppNoticeId.looperMode);
+      expect(said.titles.last, l10n.modeChangeRefused('Free'));
+      expect(find.text(l10n.loopModeSwitched('Free')), findsNothing);
+      // The length advice does not come back once the mode notice passes.
+      await tester.pump(const Duration(seconds: 12));
+      expect(notices.state.message, isNull);
     });
 
     testWidgets('a take that starts after an open gate measures again and '
         'shows the capturing reason', (tester) async {
       await pump(tester);
       final l10n = l10nOf(tester);
-      expect(find.text(l10n.modeChangeBlockedCapturing), findsNothing);
+      expect(find.text(l10n.loopModeReasonCapturing), findsNothing);
 
-      when(() => repository.looperModeGate(any()))
-          .thenReturn(LooperModeGate.capturing);
+      when(() => repository.looperModeBlock(any())).thenReturn(
+        const LooperModeBlock(LooperModeGate.capturing, channels: [0]),
+      );
       states.add(
         LooperState(
           tracks: [
@@ -1500,7 +1946,7 @@ void main() {
 
       // Every card but the current mode's names the take.
       expect(
-        find.text(l10n.modeChangeBlockedCapturing),
+        find.text(l10n.loopModeReasonCapturing),
         findsNWidgets(LooperMode.values.length - 1),
       );
     });
@@ -1531,7 +1977,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      verifyNever(() => repository.looperModeGate(any()));
+      verifyNever(() => repository.looperModeBlock(any()));
     });
   });
 
@@ -2583,55 +3029,16 @@ void main() {
       await tester.tap(find.byKey(const Key('loop_timing_quarter')));
       await tester.pumpAndSettle();
       expect(timing.state.defaultTiming, RecordTiming.immediately);
-      await tester.tap(find.byKey(const Key('loop_default_multiple_2')));
-      await tester.pumpAndSettle();
-      verifyNever(() => repository.setDefaultMultiple(multiple: 2));
-      expect(options.state.defaultMultiple, 0);
     });
 
-    testWidgets('Defaults sets how long later tracks record; a track scope '
-        'does not offer it', (tester) async {
+    testWidgets('Recording offers no later-tracks length (SEG-200)', (
+      tester,
+    ) async {
       await pump(tester, initial: LoopSettingsTab.recording);
-      expect(find.byKey(const Key('loop_default_multiple')), findsOneWidget);
-
-      await tester.tap(find.byKey(const Key('loop_default_multiple_2')));
-      await tester.pumpAndSettle();
-      verify(() => repository.setDefaultMultiple(multiple: 2)).called(1);
-      expect(options.state.defaultMultiple, 2);
-      expect(await settings.loadDefaultMultiple(), 2);
-
-      await tester.tap(find.byKey(const Key('loop_default_multiple_0')));
-      await tester.pumpAndSettle();
-      expect(options.state.defaultMultiple, 0);
-      // What ×2 is a multiple of is said beside the choices.
-      expect(find.text(l10nOf(tester).loopDefaultMultipleNote), findsOneWidget);
-
+      expect(find.byKey(const Key('loop_default_multiple')), findsNothing);
       await tester.tap(find.byKey(const Key('loop_scope_track_0')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('loop_default_multiple')), findsNothing);
-    });
-
-    testWidgets('a capture keeps the later-tracks row inside the frame', (
-      tester,
-    ) async {
-      await pump(
-        tester,
-        state: const LooperState(
-          tracks: [Track(state: TrackState.recording, lengthFrames: 10)],
-        ),
-        initial: LoopSettingsTab.recording,
-      );
-      expect(find.byKey(const Key('loop_lock_banner')), findsOneWidget);
-      final row = tester.getRect(
-        find.byKey(const Key('loop_default_multiple')),
-      );
-      final timing = tester.getRect(
-        find.byKey(const Key('loop_timing_immediately')),
-      );
-      final note = tester.getRect(find.byKey(const Key('loop_timing_note')));
-      // Directly under Loop length, above Record timing (#1659).
-      expect(row.bottom, lessThan(timing.top));
-      expect(note.bottom, lessThanOrEqualTo(1080));
     });
   });
 

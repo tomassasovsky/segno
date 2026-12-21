@@ -174,6 +174,7 @@ class AppRuntime {
         recordTiming: timing,
         fade: fade,
         backing: backingSettings,
+        instruments: this.instruments,
       ),
       fadeSettings: fade,
       tunerSettings: tuner,
@@ -181,10 +182,11 @@ class AppRuntime {
       performance: performance,
       controller: controllers,
       midiDevices: midiDevices,
+      instruments: instruments,
       takeLocked: () => takeLocked,
       inputLocked: () => _closing || fxPersistence.sessionTransitionActive,
       // The session commands a control can be assigned, the Sessions face,
-      // and the pedal bindings a session saves and restores.
+      // each session load and the release of held momentaries.
       sessions: sessions.controls,
       // A pedal or MIDI arm records the same rig and names as the toolbar's.
       currentChains: currentChains,

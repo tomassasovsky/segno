@@ -21,6 +21,12 @@ const int kMaxSources = LE_MAX_SOURCES;
 /// native `LE_INST_MAX_VOICES`.
 const int kMaxVoiceLimit = LE_INST_MAX_VOICES;
 
+/// The samples in one wavetable frame.
+const int kWavetableFrame = LE_WAVETABLE_FRAME;
+
+/// The most frames a wavetable holds.
+const int kWavetableFramesMax = LE_WAVETABLE_FRAMES_MAX;
+
 /// The notes one chord note-on carries, mirroring the native
 /// `LE_INST_CHORD_NOTES`.
 const int kMaxChordNotes = LE_INST_CHORD_NOTES;
@@ -59,7 +65,10 @@ enum InstrumentDevice {
   tension(LE_INST_DEVICE_TENSION),
 
   /// Collision (`le_collision_param`).
-  collision(LE_INST_DEVICE_COLLISION);
+  collision(LE_INST_DEVICE_COLLISION),
+
+  /// Wavetable (`le_wavetable_param`).
+  wavetable(LE_INST_DEVICE_WAVETABLE);
 
   new(this.id);
 
@@ -75,6 +84,7 @@ enum InstrumentDevice {
     electric => le_electric_param.LE_ELECTRIC_PARAMS.value,
     tension => le_tension_param.LE_TENSION_PARAMS.value,
     collision => le_collision_param.LE_COLLISION_PARAMS.value,
+    wavetable => le_wavetable_param.LE_WT_PARAMS.value,
   };
 }
 

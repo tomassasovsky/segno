@@ -4,6 +4,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ableton_preset/src/ableton_preset.dart';
+import 'package:ableton_preset/src/live_wavetables.dart';
 import 'package:ableton_preset/src/preset_reader.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
@@ -67,7 +68,9 @@ final class PresetLibrary {
   };
 
   /// Walks [root] and reads every `.adv` and `.adg` under it, each file
-  /// once. Hidden files and folders (names starting with `.`, such as the
+  /// once. With [wavetablesInto], each of Live's wavetables found on the
+  /// way ([LiveWavetables.nameOf]) is copied there ([LiveWavetables.keep]).
+  /// Hidden files and folders (names starting with `.`, such as the
   /// `._` files macOS leaves on FAT drives), [systemFolders], links,
   /// folders that cannot be listed, and entries a listing reports as an
   /// error are skipped; the rest of that folder is still walked. Entries
@@ -90,6 +93,7 @@ final class PresetLibrary {
     bool Function()? stopped,
     Future<void>? stopRequested,
     void Function()? filesRead,
+    LiveWavetables? wavetablesInto,
     @visibleForTesting DecodeRunner runElsewhere = _onNewIsolate,
   }) async {
     var asked = false;
@@ -98,6 +102,7 @@ final class PresetLibrary {
       () => asked || (stopped?.call() ?? false),
       stopRequested,
       runElsewhere,
+      wavetablesInto,
     );
     await walk.folder(root, const []);
     filesRead?.call();
@@ -142,11 +147,17 @@ typedef _Read = ({
 /// One walk of a library: what was found so far, and the files read but
 /// not yet decoded.
 final class _Walk {
-  new(this._stopped, this._stopRequested, this._runElsewhere);
+  new(
+    this._stopped,
+    this._stopRequested,
+    this._runElsewhere,
+    this._wavetablesInto,
+  );
 
   final bool Function() _stopped;
   final Future<void>? _stopRequested;
   final DecodeRunner _runElsewhere;
+  final LiveWavetables? _wavetablesInto;
   final entries = <LibraryEntry>[];
   final _pending = <_Read>[];
   var _pendingBytes = 0;
@@ -184,6 +195,12 @@ final class _Walk {
         await folder(child, List.unmodifiable([...folders, base]));
       } else if (child is File) {
         final extension = p.extension(base).toLowerCase();
+        if (_wavetablesInto case final into?
+            when LiveWavetables.nameOf(base) != null) {
+          _check();
+          await into.keep(child);
+          continue;
+        }
         if (extension != '.adv' && extension != '.adg') continue;
         await _file(child, folders);
       }

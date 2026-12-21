@@ -97,7 +97,7 @@ void main() {
   });
 
   test("Ed's Rack charges what the tests assume", () {
-    expect(fxChainCostNs(_rack()), 2325);
+    expect(fxChainCostNs(_rack()), 2440);
     expect(fxBudgetNs(96000), 6834);
   });
 

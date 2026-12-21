@@ -211,6 +211,25 @@ void main() {
     await shoot(tester, 'presets');
   }, skip: !rendersScreenshots);
 
+  testWidgets('3b Instruments, a Tension instrument', (tester) async {
+    await tester.runAsync(() async {
+      await rig.settings.addAbletonPreset(
+        sound: AbletonSound(
+          device: 'StringStudio',
+          presetName: 'Nylon Pluck',
+          values: {
+            for (final p in rig.instruments.parametersOfDevice('StringStudio'))
+              p.name: p.min,
+          },
+        ),
+        name: 'Nylon Pluck',
+      );
+      await rig.tick();
+    });
+    await pumpInstruments(tester, rig);
+    await shoot(tester, 'tension_instrument');
+  }, skip: !rendersScreenshots);
+
   testWidgets('2 no Ableton presets', (tester) async {
     await tester.runAsync(() => seedPenInstruments(rig));
     await listPresets(tester, const []);
@@ -237,8 +256,192 @@ void main() {
       await seedDrift(tester);
       await pumpInstruments(tester, rig);
       await tapKey(tester, 'instruments_edit_sound');
-      await tapKey(tester, 'drift_tab_$tab');
+      await tapKey(tester, 'editor_tab_$tab');
       await shoot(tester, 'editor_$tab');
+    }, skip: !rendersScreenshots);
+  }
+
+  for (final tab in const ['mallet', 'fork', 'damperPickup', 'voice']) {
+    testWidgets('6 Electric editor, $tab', (tester) async {
+      await tester.runAsync(() async {
+        await rig.settings.addAbletonPreset(
+          sound: AbletonSound(
+            device: 'LoungeLizard',
+            presetName: 'Soft Tines',
+            values: {
+              for (final (i, p)
+                  in rig.instruments.parametersOfDevice('LoungeLizard').indexed)
+                p.name: p.settle(p.min + (p.max - p.min) * (0.3 + i % 5 / 10)),
+              'Polyphony': 14,
+              'KeyboardTranspose': 12,
+              'KeyboardFineTune': 0.5,
+              'KeyboardStretch': 0.5,
+              'PitchBendRange': 1 / 6,
+            },
+          ),
+          name: 'Electric piano',
+        );
+        await rig.tick();
+      });
+      await pumpInstruments(tester, rig);
+      await tapKey(tester, 'instruments_edit_sound');
+      await tapKey(tester, 'editor_tab_$tab');
+      await shoot(tester, 'editor_electric_$tab');
+    }, skip: !rendersScreenshots);
+  }
+
+  for (final (device, name, tabs) in const [
+    (
+      'Operator',
+      'operator',
+      ['oscillators', 'envelopes', 'filter', 'lfo', 'voice', 'drawnWave'],
+    ),
+    (
+      'InstrumentMeld',
+      'meld',
+      ['oscillators', 'filters', 'envelopes', 'lfos', 'voice', 'modulation'],
+    ),
+    (
+      'UltraAnalog',
+      'analog',
+      ['oscillators', 'filters', 'envelopes', 'lfos', 'voice'],
+    ),
+    (
+      'StringStudio',
+      'tension',
+      ['exciter', 'string', 'filter', 'body', 'voice'],
+    ),
+    (
+      'Collision',
+      'collision',
+      ['exciters', 'resonator1', 'resonator2', 'lfos', 'voice'],
+    ),
+    (
+      'InstrumentVector',
+      'wavetable',
+      ['oscillators', 'filters', 'envelopes', 'lfos', 'voice', 'modulation'],
+    ),
+  ]) {
+    for (final tab in tabs) {
+      testWidgets('7 $name editor, $tab', (tester) async {
+        await tester.runAsync(() async {
+          await rig.settings.addAbletonPreset(
+            sound: editorSound(
+              device,
+              rig.instruments.parametersOfDevice(device),
+            ),
+            name: 'Night Garden',
+          );
+          await rig.tick();
+        });
+        await pumpInstruments(tester, rig);
+        await tapKey(tester, 'instruments_edit_sound');
+        await tapKey(tester, 'editor_tab_$tab');
+        await shoot(tester, 'editor_${name}_$tab');
+      }, skip: !rendersScreenshots);
+    }
+  }
+
+  for (final (device, name, tabs) in const [
+    (
+      'Operator',
+      'operator',
+      ['oscillators', 'envelopes', 'filter', 'lfo', 'voice'],
+    ),
+    ('InstrumentMeld', 'meld', ['oscillators', 'envelopes', 'lfos', 'voice']),
+    ('StringStudio', 'tension', ['exciter', 'string', 'filter', 'voice']),
+    ('Collision', 'collision', ['exciters', 'resonator1', 'lfos', 'voice']),
+    (
+      'UltraAnalog',
+      'analog',
+      ['oscillators', 'filters', 'envelopes', 'lfos', 'voice'],
+    ),
+    (
+      'InstrumentVector',
+      'wavetable',
+      ['oscillators', 'filters', 'envelopes', 'lfos'],
+    ),
+  ]) {
+    for (final (tab, end) in [
+      for (final tab in tabs) ...[(tab, false), (tab, true)],
+    ]) {
+      final shot = end ? '${tab}_more_end' : '${tab}_more';
+      testWidgets('8 $name editor, $shot', (tester) async {
+        await tester.runAsync(() async {
+          await rig.settings.addAbletonPreset(
+            sound: editorSound(
+              device,
+              rig.instruments.parametersOfDevice(device),
+            ),
+            name: 'Night Garden',
+          );
+          await rig.tick();
+        });
+        await pumpInstruments(tester, rig);
+        await tapKey(tester, 'instruments_edit_sound');
+        await tapKey(tester, 'editor_tab_$tab');
+        await tapKey(tester, 'editor_more');
+        if (end) {
+          final scroll = tester
+              .state<ScrollableState>(find.byType(Scrollable).last)
+              .position;
+          scroll.jumpTo(scroll.maxScrollExtent);
+          await tester.pump();
+        }
+        await shoot(tester, 'editor_${name}_$shot');
+      }, skip: !rendersScreenshots);
+    }
+  }
+
+  for (final (device, shot, taps) in const [
+    (
+      'Operator',
+      'operator_drawnWave_unheard',
+      ['editor_tab_drawnWave', 'editor_wave_B'],
+    ),
+    (
+      'Operator',
+      'operator_drawnWave_keyboard',
+      ['editor_tab_drawnWave', 'editor_keyboard'],
+    ),
+    (
+      'InstrumentMeld',
+      'meld_modulation_source',
+      ['editor_tab_modulation', 'editor_row_lfo1A'],
+    ),
+    (
+      'InstrumentMeld',
+      'meld_modulation_sources',
+      ['editor_tab_modulation', 'editor_mod_source'],
+    ),
+    (
+      'InstrumentVector',
+      'wavetable_modulation_source',
+      ['editor_tab_modulation', 'editor_row_env2'],
+    ),
+    (
+      'InstrumentMeld',
+      'meld_modulation_none',
+      ['editor_tab_modulation', 'editor_mod_page_engineB'],
+    ),
+  ]) {
+    testWidgets('9 $shot', (tester) async {
+      await tester.runAsync(() async {
+        await rig.settings.addAbletonPreset(
+          sound: editorSound(
+            device,
+            rig.instruments.parametersOfDevice(device),
+          ),
+          name: 'Night Garden',
+        );
+        await rig.tick();
+      });
+      await pumpInstruments(tester, rig);
+      await tapKey(tester, 'instruments_edit_sound');
+      for (final tap in taps) {
+        await tapKey(tester, tap);
+      }
+      await shoot(tester, 'editor_$shot');
     }, skip: !rendersScreenshots);
   }
 
@@ -248,10 +451,10 @@ void main() {
     await seedDrift(tester);
     await pumpInstruments(tester, rig);
     await tapKey(tester, 'instruments_edit_sound');
-    await tapKey(tester, 'drift_keyboard');
-    await tapKey(tester, 'drift_tab_filter');
+    await tapKey(tester, 'editor_keyboard');
+    await tapKey(tester, 'editor_tab_filter');
     final slider = find.descendant(
-      of: find.byKey(const Key('drift_control_Filter_Frequency')),
+      of: find.byKey(const Key('editor_control_Filter_Frequency')),
       matching: find.byType(LoopSlider),
     );
     final gesture = await tester.startGesture(tester.getCenter(slider));

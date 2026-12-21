@@ -65,6 +65,8 @@ sealed class ControlValueTarget extends Equatable {
     DefaultFadeTarget() => true,
     TrackFadeTarget(:final channel) => channel >= 0 && channel < 8,
     BackingLevelTarget() || BackingPanTarget() || ClickPanTarget() => true,
+    InstrumentParamTarget(:final instrument, :final param) =>
+      instrument.isNotEmpty && param.isNotEmpty,
   };
 
   /// Where a new mapping's top endpoint sits: unity gain on a level fader,
@@ -132,6 +134,17 @@ sealed class ControlValueTarget extends Equatable {
       }
       if (ctl == 'clickPan') {
         return raw.length == 1 ? const ClickPanTarget() : null;
+      }
+      if (ctl == 'instrument') {
+        final id = raw['id'];
+        final param = raw['param'];
+        return raw.length == 3 &&
+                id is String &&
+                id.isNotEmpty &&
+                param is String &&
+                param.isNotEmpty
+            ? InstrumentParamTarget(id, param)
+            : null;
       }
       // An instrument source is named by its instrument, never its slot
       // (#1197, D7).
@@ -998,4 +1011,43 @@ final class ClickPanTarget extends OwnedPanTarget {
 
   @override
   List<Object?> get props => ['clickPan'];
+}
+
+/// One parameter of an instrument's patch (#1197), keyed by the instrument's
+/// id and the parameter's key (`cutoff`):
+/// `{"ctl":"instrument","id":"<id>","param":"<key>"}`. Travel 0..1 is the
+/// whole range the instrument page's slider covers. It is unavailable while
+/// the instrument plays a sound without that parameter.
+final class InstrumentParamTarget extends OwnedValueTarget {
+  /// Creates the target of [instrument]'s parameter [param].
+  const new(this.instrument, this.param);
+
+  /// The instrument's id.
+  final String instrument;
+
+  /// The parameter's key.
+  final String param;
+
+  @override
+  OwnedSetting get family => OwnedSetting.instruments;
+
+  @override
+  double coerce(double normalized) =>
+      normalized.isFinite ? normalized.clamp(0.0, 1.0) : normalized;
+
+  /// Converts normalized travel to the parameter's setting, 0..100.
+  double toDomain(double normalized) => normalized.clamp(0.0, 1.0) * 100;
+
+  /// Converts a setting to normalized travel.
+  double fromDomain(double setting) => (setting / 100).clamp(0.0, 1.0);
+
+  @override
+  double get relativeStep => 0.01;
+
+  @override
+  String canonicalString() =>
+      jsonEncode({'ctl': 'instrument', 'id': instrument, 'param': param});
+
+  @override
+  List<Object?> get props => [instrument, param];
 }

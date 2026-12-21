@@ -222,6 +222,89 @@ static void test_mode_delay_follows_the_tempo(void) {
   }
 }
 
+/* Where the loudest frame of the first echo of a click lies, at [p] and
+ * [sr] on [t]. */
+static int md_echo_at(const le_fx_tempo* t, int sr, const float* p) {
+  const int start = sr / 2;
+  const int n = start + sr + 100;
+  float* x = (float*)calloc((size_t)n, sizeof(float));
+  float* y = (float*)malloc(sizeof(float) * (size_t)n);
+  x[start] = 0.5f;
+  le_fx_state* fx = md_state_at(t, sr);
+  md_run_span(fx, sr, p, x, y, NULL, 0, n);
+  le_fx_state_free_buffers(fx);
+  free(fx);
+  int at = 0;
+  float pk = 0.0f;
+  for (int i = start + 1; i < n; ++i) {
+    if (fabsf(y[i]) > pk) pk = fabsf(y[i]), at = i - start;
+  }
+  free(x);
+  free(y);
+  return at;
+}
+
+/* The setting that reads [ms] on the Mode delay's time. */
+static float md_ms(double ms) { return (float)(log(ms) / log(1000.0)); }
+
+/* Set in ms (SEG-218), the echo is that far away at every rate, whatever the
+ * tempo and the note it keeps. */
+static void test_mode_delay_by_time(void) {
+  printf("test_mode_delay_by_time\n");
+  static const int kRate[3] = {44100, 48000, 96000};
+  static const double kMs[4] = {1.0, 33.0, 300.0, 1000.0};
+  static const double kBpm[3] = {120.0, 47.0, 0.0};
+  for (int r = 0; r < 3; ++r) {
+    for (int m = 0; m < 4; ++m) {
+      const int want = (int)floor(kMs[m] * kRate[r] / 1000.0 + 0.5);
+      for (int b = 0; b < 3; ++b) {
+        const le_fx_tempo t = md_tempo(kBpm[b], kRate[r]);
+        const float p[LE_FX_PARAMS] = {md_choice(3 + 6 * b, 20), 0.0f, 0.5f,
+                                       0, 0, 0, 0, 0, 0, 1.0f, md_ms(kMs[m])};
+        const int at = md_echo_at(&t, kRate[r], p);
+        if (at != want) {
+          printf("  %d Hz, %.0f ms at %.0f BPM: %d frames (want %d)\n",
+                 kRate[r], kMs[m], kBpm[b], at, want);
+        }
+        CHECK(at == want);
+      }
+    }
+  }
+}
+
+/* In ms at a note's own length it is the note, in every mode; and a tempo
+ * change while it plays moves nothing. */
+static void test_mode_delay_time_equals_its_note(void) {
+  printf("test_mode_delay_time_equals_its_note\n");
+  const int n = MD_SR * 2;
+  float* x = (float*)malloc(sizeof(float) * (size_t)n);
+  float* out[4];
+  for (int k = 0; k < 4; ++k) out[k] = (float*)malloc(sizeof(float) * (size_t)n);
+  for (int i = 0; i < n; ++i) x[i] = md_sig(i);
+  for (int mode = 0; mode < 14; ++mode) {
+    le_fx_tempo t = md_tempo(120.0, MD_SR);
+    float p[LE_FX_PARAMS];
+    le_fx_defaults(LE_FX_MODE_DELAY, p);
+    p[3] = md_choice(mode, 14);
+    p[2] = 0.5f;
+    le_fx_state* fx = md_state(&t);
+    md_run(fx, p, x, out[0], out[1], n);
+    le_fx_state_free_buffers(fx);
+    free(fx);
+    p[9] = 1.0f; /* the time it starts at: 1/8D at 120 BPM */
+    fx = md_state(&t);
+    md_run_span(fx, MD_SR, p, x, out[2], out[3], 0, n / 2);
+    t = md_tempo(73.0, MD_SR);
+    md_run_span(fx, MD_SR, p, x, out[2], out[3], n / 2, n);
+    le_fx_state_free_buffers(fx);
+    free(fx);
+    CHECK(memcmp(out[0], out[2], sizeof(float) * (size_t)n) == 0);
+    CHECK(memcmp(out[1], out[3], sizeof(float) * (size_t)n) == 0);
+  }
+  for (int k = 0; k < 4; ++k) free(out[k]);
+  free(x);
+}
+
 /* A reset or a ring clear after the first echo leaves nothing old to
  * hear: the echo stops at once and the second never comes (what the line
  * writes from silence, 1e-8 a frame, stays below -120 dBFS). */
@@ -319,6 +402,8 @@ static void run_mode_delay_tests(void) {
   test_mode_delay_matches_the_port();
   test_mode_delay_at_rates();
   test_mode_delay_follows_the_tempo();
+  test_mode_delay_by_time();
+  test_mode_delay_time_equals_its_note();
   test_mode_delay_clear_reads_nothing_old();
   test_mode_delay_reenable_skips_the_spacing();
 }

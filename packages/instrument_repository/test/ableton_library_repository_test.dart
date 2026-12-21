@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:ableton_preset/ableton_preset.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -46,7 +47,25 @@ void main() {
     writePreset(
       usb,
       'Instruments/Operator/Keys/Tine.adv',
-      devicePreset('Operator', const {'Volume': '0.5'}),
+      devicePreset('Operator', deviceStored('Operator')),
+    );
+    writePreset(
+      usb,
+      'Instruments/Operator/Keys/Vintage.adv',
+      devicePreset(
+        'Operator',
+        deviceStored('Operator')..['Globals/LegacyMode'] = 'true',
+      ),
+    );
+    writePreset(
+      usb,
+      'Instruments/Analog/Bass/Round.adv',
+      devicePreset('UltraAnalog', deviceStored('UltraAnalog')),
+    );
+    writePreset(
+      usb,
+      'Instruments/Impulse/Kit/Glide.adv',
+      devicePreset('InstrumentImpulse', const {'Volume': '0.5'}),
     );
     writePreset(usb, 'Racks/Layer.adg', rackPreset());
   });
@@ -71,6 +90,9 @@ void main() {
     repository = AbletonLibraryRepository(
       scan: scan,
       internalRoot: internalRoot ?? () async => internal.path,
+      wavetables: internalWavetablesFolder(
+        internalRoot ?? () async => internal.path,
+      ),
       drives: drives.stream,
       beginDriveRead: (generation) {
         final hold = _Hold();
@@ -115,11 +137,20 @@ void main() {
     drives.add([mounted()]);
     final library = await settled();
     expect(library.devices.map((d) => d.device), [
+      // By the names Live shows: Analog, Drift, Operator; then the rest.
+      'UltraAnalog',
       'Drift',
-      'InstrumentGroupDevice',
       'Operator',
+      'InstrumentImpulse',
+      'InstrumentGroupDevice',
     ]);
-    expect(library.devices.map((d) => d.playable), [true, false, false]);
+    expect(library.devices.map((d) => d.playable), [
+      true,
+      true,
+      true,
+      false,
+      false,
+    ]);
     expect(presetNames(library, 'Drift'), [
       'Bass/Acid',
       'Bass/Bass One',
@@ -132,11 +163,22 @@ void main() {
     final broken = drift.folders.last.presets.single;
     expect(broken.playable, isFalse);
     expect(broken.unplayable, PresetUnplayable.valuesUnreadable);
-    // Every device but Drift, and every rack: not supported yet.
-    final operator = library.byDevice('Operator')!;
-    final tine = operator.folders.single.presets.single;
-    expect(tine.playable, isFalse);
-    expect(tine.unplayable, PresetUnplayable.deviceNotSupported);
+    final [tine, vintage] = library
+        .byDevice('Operator')!
+        .folders
+        .single
+        .presets;
+    expect(tine.sound!.device, 'Operator');
+    expect(vintage.unplayable, PresetUnplayable.partNotSupported);
+    // A device this build does not have, and every rack: not supported yet.
+    final glide = library
+        .byDevice('InstrumentImpulse')!
+        .folders
+        .single
+        .presets
+        .single;
+    expect(glide.playable, isFalse);
+    expect(glide.unplayable, PresetUnplayable.deviceNotSupported);
     expect(presetNames(library, 'InstrumentGroupDevice'), ['Racks/Layer']);
     final rack = library.byDevice('InstrumentGroupDevice')!;
     expect(
@@ -145,6 +187,32 @@ void main() {
     );
     // The drive's read was let go once it was read.
     expect(holds[drive]!.single.released, isTrue);
+  });
+
+  test("a drive's wavetables are copied to Internal, which plays them "
+      'after the drive goes', () async {
+    final frames = Float32List(2048)..[5] = 0.5;
+    File('${usb.path}/Samples/Vector_Sprite_Basics Glass.wav')
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(wavetableFile(frames));
+    File('${usb.path}/Samples/Glass.wav').writeAsBytesSync(const [1, 2]);
+    await start();
+    drives.add([mounted()]);
+    await settled();
+    expect(
+      Directory('${internal.path}/Wavetables')
+          .listSync()
+          .map((f) => f.uri.pathSegments.last),
+      ['Vector_Sprite_Basics Glass.wav'],
+    );
+    usb
+      ..deleteSync(recursive: true)
+      ..createSync();
+    final read = internalWavetables(
+      internalWavetablesFolder(() async => internal.path),
+    );
+    expect(await read('Glass'), frames);
+    expect(await read('Other'), isNull);
   });
 
   test('a removed drive takes its presets out at once; an instrument keeps '
@@ -171,18 +239,25 @@ void main() {
     final reading = Completer<void>();
     final stops = <bool>[];
     await start(
-      scan: (root, {required stopped, stopRequested, filesRead}) async {
-        if (root.path == usb.path) {
-          await reading.future;
-          stops.add(stopped());
-        }
-        return await PresetLibrary.scan(
-          root,
-          stopped: stopped,
-          stopRequested: stopRequested,
-          filesRead: filesRead,
-        );
-      },
+      scan:
+          (
+            root, {
+            required stopped,
+            stopRequested,
+            filesRead,
+            wavetablesInto,
+          }) async {
+            if (root.path == usb.path) {
+              await reading.future;
+              stops.add(stopped());
+            }
+            return await PresetLibrary.scan(
+              root,
+              stopped: stopped,
+              stopRequested: stopRequested,
+              filesRead: filesRead,
+            );
+          },
     );
     drives.add([mounted()]);
     await Future<void>.delayed(Duration.zero);
@@ -200,15 +275,22 @@ void main() {
       'go, listing nothing from it', () async {
     final reading = Completer<void>();
     await start(
-      scan: (root, {required stopped, stopRequested, filesRead}) async {
-        if (root.path == usb.path) await reading.future;
-        return await PresetLibrary.scan(
-          root,
-          stopped: stopped,
-          stopRequested: stopRequested,
-          filesRead: filesRead,
-        );
-      },
+      scan:
+          (
+            root, {
+            required stopped,
+            stopRequested,
+            filesRead,
+            wavetablesInto,
+          }) async {
+            if (root.path == usb.path) await reading.future;
+            return await PresetLibrary.scan(
+              root,
+              stopped: stopped,
+              stopRequested: stopRequested,
+              filesRead: filesRead,
+            );
+          },
     );
     drives.add([mounted()]);
     await Future<void>.delayed(Duration.zero);
@@ -252,8 +334,13 @@ void main() {
     'a scan that throws lists nothing, is logged, and ends the scan',
     () async {
       final library = await start(
-        scan: (root, {required stopped, stopRequested, filesRead}) async =>
-            throw StateError('broken'),
+        scan: (
+          root, {
+          required stopped,
+          stopRequested,
+          filesRead,
+          wavetablesInto,
+        }) async => throw StateError('broken'),
       );
       expect(library.scanning, isFalse);
       expect(library.devices, isEmpty);
@@ -339,16 +426,23 @@ void main() {
       'is still decoded', () async {
     final decoded = Completer<void>();
     await start(
-      scan: (root, {required stopped, stopRequested, filesRead}) async {
-        final found = await PresetLibrary.scan(
-          root,
-          stopped: stopped,
-          stopRequested: stopRequested,
-          filesRead: filesRead,
-        );
-        if (root.path == usb.path) await decoded.future;
-        return found;
-      },
+      scan:
+          (
+            root, {
+            required stopped,
+            stopRequested,
+            filesRead,
+            wavetablesInto,
+          }) async {
+            final found = await PresetLibrary.scan(
+              root,
+              stopped: stopped,
+              stopRequested: stopRequested,
+              filesRead: filesRead,
+            );
+            if (root.path == usb.path) await decoded.future;
+            return found;
+          },
     );
     drives.add([mounted()]);
     while (holds[drive] == null || !holds[drive]!.single.released) {
@@ -361,6 +455,77 @@ void main() {
       'Bass/Bass One',
       'Pad/Broken',
     ]);
+  });
+
+  test('the screen gets a turn between presets while a library is typed, '
+      'and a removed drive ends it', () async {
+    final preset = AbletonPresetReader.decode(
+      devicePreset('Operator', deviceStored('Operator')),
+      name: 'Tine',
+    );
+    const count = 20;
+    const drive = DrivePresets(generation: 1, label: 'KIT', path: '/kit');
+    var scanned = 0;
+    repository = AbletonLibraryRepository(
+      scan:
+          (
+            root, {
+            required stopped,
+            stopRequested,
+            filesRead,
+            wavetablesInto,
+          }) async {
+            filesRead?.call();
+            if (root.path != drive.path) return const PresetLibrary([]);
+            scanned++;
+            return PresetLibrary([
+              for (var i = 0; i < count; i++)
+                LibraryEntry(
+                  path: '/kit/$i.adv',
+                  name: '$i',
+                  folderPath: const [],
+                  preset: preset,
+                ),
+            ]);
+          },
+      internalRoot: () async => '/presets',
+      drives: drives.stream,
+      beginDriveRead: (_) =>
+          (release: () {}, stopRequested: Completer<void>().future),
+    );
+    Future<void> turn() => Future<void>.delayed(Duration.zero);
+    drives.add(const [drive]);
+    while (scanned == 0) {
+      await turn();
+    }
+    var turns = 0;
+    while (repository.library.scanning) {
+      await turn();
+      turns++;
+    }
+    expect(turns, greaterThanOrEqualTo(count - 1));
+    expect(
+      repository.library.byDevice('Operator')!.folders.single.presets,
+      hasLength(count),
+    );
+
+    // Read again, and pulled out half way through.
+    unawaited(repository.rescan());
+    while (scanned == 1) {
+      await turn();
+    }
+    for (var i = 0; i < count ~/ 2; i++) {
+      await turn();
+    }
+    expect(repository.library.scanning, isTrue);
+    drives.add(const []);
+    while (repository.library.scanning) {
+      await turn();
+    }
+    for (var i = 0; i < count; i++) {
+      await turn();
+    }
+    expect(repository.library.devices, isEmpty);
   });
 
   test('a missing Internal folder lists nothing', () async {

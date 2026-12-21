@@ -153,6 +153,14 @@ typedef struct le_command {
       float bpm;
       int32_t length, position, bars;
     } retime_log;
+    struct { /* LE_PLOG_CLOCK_SLIP (#1228 Part 3a): the frames the shared
+              * clock moved, the turn window, the position and length after,
+              * and the tracks that re-anchored. */
+      int16_t slip;
+      uint16_t turn_frames;
+      int32_t position, length;
+      uint32_t turned;
+    } clock_slip_log;
     struct { /* LE_PLOG_FX_TEMPO: the chains' musical time from this frame
               * (le_fx_tempo): the beat in quarter notes (a double's bits),
               * the quarter notes a frame advances and the time signature. */
@@ -225,14 +233,15 @@ typedef struct le_command {
       uint32_t revision;
     } timing;
     struct { /* LE_CMD_RESTORE_CLEAR: undo of an undoable clear. `state` is the
-              * pre-clear LE_TRACK_*; `master_len` re-establishes the grid when
-              * the clear emptied the last track and reset the clock (0 = the
-              * clear left the grid standing). The multiple is derived from the
+              * pre-clear LE_TRACK_*; `span` is the loop length the take
+              * counted its laps against at the clear (le_hist_entry.span),
+              * which re-establishes the grid when the rig has none (0: the
+              * take's own len does). The multiple is derived from the
               * base, exactly as LE_CMD_REDO_FROM_EMPTY does. `anchor` is the
               * lap the take was played on (le_track_anchor, #854).
               * LE_CMD_REDO_FROM_EMPTY and LE_EVT_TAKE_CANCELLED carry the
               * channel, the take's len and its anchor here too. */
-      int32_t channel, len, state, master_len, anchor;
+      int32_t channel, len, state, span, anchor;
       float fade_amount;
     } restore;
   };

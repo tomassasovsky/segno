@@ -193,26 +193,26 @@ static void test_speed_multiples_and_divisions(void) {
   }
   le_engine* e = le_engine_create();
   CHECK(le_engine_configure(e, 48000, 1, 1, 4000) == LE_OK);
+  /* Sync before the import: Multi holds no division (SEG-200). */
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
+  drain(e);
   float pcm[1024];
   for (int i = 0; i < 1024; ++i) pcm[i] = (float)i;
   CHECK(le_engine_import_track(e, 0, pcm, 1024) == LE_OK);
   CHECK(le_engine_import_track(e, 1, pcm, 512) == LE_OK);
-  CHECK(le_engine_import_track(e, 2, pcm, 256) == LE_OK);
   CHECK(le_engine_commit_session(e, 1024, 0) == LE_OK);
-  drain(e);
-  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_SYNC) == LE_OK);
   drain(e);
   const int factors[][2] = {{1, 2}, {2, 1}};
   for (int f = 0; f < 2; ++f) {
     const uint64_t id = speed_set(e, factors[f][0], factors[f][1]);
     drain(e);
     fade_result(e, id, LE_OK);
-    CHECK(le_engine_play(e, 0) == LE_OK); /* unparks all three */
+    CHECK(le_engine_play(e, 0) == LE_OK); /* unparks both */
     rev_process(e, out, 4096, 512);
     for (int p = 0; p < 4096; ++p) {
       double want = 0;
-      const int lens[] = {1024, 512, 256};
-      for (int t = 0; t < 3; ++t) {
+      const int lens[] = {1024, 512};
+      for (int t = 0; t < 2; ++t) {
         /* Only the primary is long enough to fade in (#1400). */
         want += (f == 0 ? speed_ramp_at(fmod(0.5 * p, lens[t]), lens[t])
                         : speed_box_at((2 * p) % lens[t], 2, lens[t])) *
@@ -220,7 +220,7 @@ static void test_speed_multiples_and_divisions(void) {
       }
       CHECK(fabs(out[p] - want) < 4e-3);
     }
-    for (int t = 0; t < 3; ++t) CHECK(le_engine_stop_track(e, t) == LE_OK);
+    for (int t = 0; t < 2; ++t) CHECK(le_engine_stop_track(e, t) == LE_OK);
     rev_process(e, out, 480 + 4, 512); /* the Stops' fade-outs end */
   }
   le_engine_destroy(e);

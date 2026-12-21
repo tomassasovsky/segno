@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:operation_guards/operation_guards.dart';
-import 'package:segno/control/binding/pedal_binding_set.dart';
 import 'package:segno/session/session_mapping.dart';
 import 'package:segno_engine/segno_engine.dart'
     show MockAudioEngine, PumpedNativeEngine;
@@ -51,40 +50,34 @@ void main() {
       if (effect is BuiltInEffect) effect.type else null,
   ];
 
-  test('a schema-7 bundle from master maps with its chains, monitors and '
-      'bindings', () async {
-    final opened = await SessionRepository(
-      guards: GuardRegistry(),
-      engine: engine,
-      syncDirectory: (_) {},
-    ).open(copyFixture('v7_master_full'));
-    final rig = rigFromBundle(opened.bundle);
+  test(
+    'a schema-7 bundle from master maps with its chains and monitors',
+    () async {
+      final opened = await SessionRepository(
+        guards: GuardRegistry(),
+        engine: engine,
+        syncDirectory: (_) {},
+      ).open(copyFixture('v7_master_full'));
+      final rig = rigFromBundle(opened.bundle);
 
-    expect(MixSettingsSnapshot.fromRig(rig).isValid, isTrue);
-    expect(
-      typesOf(decodeFxChain(opened.bundle.session.allTracksChain).entries),
-      [TrackEffectType.filter],
-    );
-    expect(typesOf(rig.laneChains[(0, 0)]!.entries), [
-      TrackEffectType.delay,
-      TrackEffectType.reverb,
-    ]);
-    expect(rig.laneChains[(0, 1)]!.chainEnabled, isFalse);
-    expect(typesOf(rig.trackChains[1]!.entries), [TrackEffectType.tremolo]);
-    expect(rig.monitors.map((m) => m.mode), [MonitorMode.auto, MonitorMode.on]);
-    expect(typesOf(rig.monitors.first.effects), [TrackEffectType.echo]);
-
-    // Both bindings survive; the one on the retired Master stage follows
-    // its chain to All tracks.
-    final bindings = PedalBindingSet.decode(
-      opened.bundle.session.pedalBindings,
-    );
-    expect(bindings.length, 2);
-    expect(bindings.bindings.map((b) => b.decodeTarget()?.address.stage), [
-      FxStage.loop,
-      FxStage.allTracks,
-    ]);
-  });
+      expect(MixSettingsSnapshot.fromRig(rig).isValid, isTrue);
+      expect(
+        typesOf(decodeFxChain(opened.bundle.session.allTracksChain).entries),
+        [TrackEffectType.filter],
+      );
+      expect(typesOf(rig.laneChains[(0, 0)]!.entries), [
+        TrackEffectType.delay,
+        TrackEffectType.reverb,
+      ]);
+      expect(rig.laneChains[(0, 1)]!.chainEnabled, isFalse);
+      expect(typesOf(rig.trackChains[1]!.entries), [TrackEffectType.tremolo]);
+      expect(rig.monitors.map((m) => m.mode), [
+        MonitorMode.auto,
+        MonitorMode.on,
+      ]);
+      expect(typesOf(rig.monitors.first.effects), [TrackEffectType.echo]);
+    },
+  );
 
   for (final name in const [
     'v1_loopy_8547affe7',
@@ -110,6 +103,8 @@ void main() {
     'v19_heard',
     'v20_instruments',
     'v21_ableton',
+    'v22_button_notes',
+    'v23_console_pedals',
   ]) {
     test('$name maps to a valid rig', () async {
       final opened = await SessionRepository(
@@ -121,7 +116,7 @@ void main() {
       expect(MixSettingsSnapshot.fromRig(rig).isValid, isTrue);
       expect(
         opened.conversion?.fromVersion,
-        name.startsWith('v21') ? isNull : isNotNull,
+        name.startsWith('v23') ? isNull : isNotNull,
       );
     });
   }
@@ -221,9 +216,34 @@ void main() {
       expect(native.snapshot().tracks[1].lanes[0].heard, isFalse);
     });
 
+    // v1 and v2 predate the stored looper mode, so they open in Multi with a
+    // 2x track. Multi holds one loop length (SEG-200) and the engine refuses
+    // them at commit; there is no migration.
+    for (final name in const ['v1_loopy_8547affe7', 'v2_loopy_93f2f0cb5']) {
+      test('$name is refused: Multi holds one loop length', () async {
+        final opened = await SessionRepository(
+          guards: GuardRegistry(),
+          engine: native,
+          syncDirectory: (_) {},
+        ).open(copyFixture(name));
+
+        await expectLater(
+          nativeLooper.applySession(
+            rigFromBundle(opened.bundle),
+            clearPollInterval: const Duration(milliseconds: 1),
+          ),
+          throwsA(
+            isA<LooperModeMismatch>().having(
+              (e) => e.result,
+              'result',
+              'modeMismatch',
+            ),
+          ),
+        );
+      });
+    }
+
     for (final (name, lengths) in const [
-      ('v1_loopy_8547affe7', [2400, 4800]),
-      ('v2_loopy_93f2f0cb5', [2400, 4800]),
       ('v4_loopy_fb8d7cc2b', [2400, 4800]),
     ]) {
       test('$name applies with its tracks', () async {

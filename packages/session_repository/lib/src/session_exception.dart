@@ -88,6 +88,24 @@ class SessionCorruptLayers extends SessionException {
       'session track $channel lane $lane has a corrupt layer stack: $reason';
 }
 
+/// A track's saved length does not fit the session's looper mode: a quarter
+/// of the base in Sync or Band, which the engine no longer records
+/// (SEG-200). The bundle is left exactly as it was.
+class SessionModeMismatch extends SessionException {
+  /// Creates a [SessionModeMismatch].
+  const new({required this.channel, required this.reason});
+
+  /// Track channel of the offending track.
+  final int channel;
+
+  /// A short description of what does not fit.
+  final String reason;
+
+  @override
+  String toString() =>
+      'session track $channel does not fit its looper mode: $reason';
+}
+
 /// A save-as, rename, duplicate or new folder targeted a name another session
 /// or folder already carries (compared case-sensitively on the sanitized
 /// [slug], as on the appliance's case-sensitive file system). The catalog

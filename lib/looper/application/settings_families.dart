@@ -620,7 +620,7 @@ final class DecayFamily implements SettingsFamily<DecaySnapshot, int?> {
   }
 
   @override
-  Future<EngineResult> settle() => Future.value(EngineResult.ok);
+  Future<EngineResult> settle() => Future.syncValue(EngineResult.ok);
 
   @override
   EngineResult recover() => EngineResult.ok;
@@ -1401,7 +1401,7 @@ final class FadeFamily implements SettingsFamily<FadeDurations, String?> {
   }
 
   @override
-  Future<EngineResult> settle() => Future.value(EngineResult.ok);
+  Future<EngineResult> settle() => Future.syncValue(EngineResult.ok);
 
   @override
   EngineResult recover() => EngineResult.ok;
@@ -1535,7 +1535,7 @@ final class BackingMixFamily implements SettingsFamily<BackingMix, String?> {
   }
 
   @override
-  Future<EngineResult> settle() => Future.value(EngineResult.ok);
+  Future<EngineResult> settle() => Future.syncValue(EngineResult.ok);
 
   @override
   EngineResult recover() => EngineResult.ok;
@@ -1641,7 +1641,7 @@ final class ClickPanFamily implements SettingsFamily<double, double?> {
   }
 
   @override
-  Future<EngineResult> settle() => Future.value(EngineResult.ok);
+  Future<EngineResult> settle() => Future.syncValue(EngineResult.ok);
 
   @override
   EngineResult recover() => EngineResult.ok;

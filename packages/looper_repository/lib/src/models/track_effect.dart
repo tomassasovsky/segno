@@ -240,6 +240,10 @@ enum FxParamCurve {
   /// `(v + atMin) / (1 - v)`, at most `atMax`: the Looper X's reverb time
   /// display.
   reverbTime,
+
+  /// `atMax + 60 log10(v)`, at least `atMin`: the decibels of a level that
+  /// follows the cube of its setting.
+  cubeDb,
 }
 
 /// One built-in effect parameter: what its normalized `0..1` setting means.
@@ -262,6 +266,7 @@ class FxParamInfo extends Equatable {
     this.steps = 0,
     this.curve = FxParamCurve.linear,
     this.off = FxParamOff.none,
+    this.heard = true,
   }) : _source = null;
 
   new _fromEngine(engine.FxParamInfo p)
@@ -277,6 +282,7 @@ class FxParamInfo extends Equatable {
         engine.FxParamOff.atMin => FxParamOff.atMin,
         engine.FxParamOff.atMax => FxParamOff.atMax,
       },
+      heard = p.heard,
       _source = p;
 
   /// The engine descriptor this mirrors, kept so the mapping below does not
@@ -309,6 +315,9 @@ class FxParamInfo extends Equatable {
 
   /// Where the parameter turns its effect off.
   final FxParamOff off;
+
+  /// Whether the parameter reaches the sound (see the engine's `heard`).
+  final bool heard;
 
   /// Whether [setting] is where the effect is off.
   bool isOffAt(double setting) => switch (off) {
@@ -358,6 +367,7 @@ class FxParamInfo extends Equatable {
       FxParamCurve.exponential => engine.FxParamCurve.exponential,
       FxParamCurve.reciprocal => engine.FxParamCurve.reciprocal,
       FxParamCurve.reverbTime => engine.FxParamCurve.reverbTime,
+      FxParamCurve.cubeDb => engine.FxParamCurve.cubeDb,
     },
     off: switch (off) {
       FxParamOff.none => engine.FxParamOff.none,
@@ -422,13 +432,13 @@ enum TrackEffectType {
   /// The Looper X's high-pass gate (#887 part 5).
   hpGate(12),
 
-  /// The Looper X's doubler (#887 part 6).
+  /// The Looper X's doubler, matched to its output (SEG-130).
   doubler(13),
 
   /// The Looper X's chorus (#887 part 6).
   chorus(14),
 
-  /// The Looper X's wah (#887 part 6).
+  /// The Looper X's wah, matched to its output (SEG-130). No latency.
   wah(15),
 
   /// The Looper X's overdrive (#887 part 7).
@@ -438,10 +448,13 @@ enum TrackEffectType {
   /// builds it since #1737 and #1743; chains saved with it keep it.
   distortion(17),
 
-  /// The Looper X's vinyl (#887 part 7).
+  /// The Looper X's vinyl, matched to its output (SEG-206), then a 5 Hz
+  /// high-pass that takes out the DC offset the pedal's carries. No latency.
   vinyl(18),
 
-  /// The Looper X's degrade (#887 part 7).
+  /// The Looper X's degrade, matched to its output (SEG-130). No latency at
+  /// 44.1 and 48 kHz; at 96 kHz it runs at 48 kHz between half-band filters
+  /// and adds 7 frames.
   degrade(19),
 
   /// The Looper X's low-pass filter (#887 part 7).
@@ -469,7 +482,7 @@ enum TrackEffectType {
   /// The Looper X's delay (#887 part 10).
   modeDelay(27),
 
-  /// The Looper X's Dual Octaver (#887 part 11).
+  /// The Looper X's Dual Octaver (SEG-207).
   dualOctaver(28),
 
   /// The Looper X's Amp with its cabinet (#887 part 12).
@@ -482,7 +495,16 @@ enum TrackEffectType {
   roomVerb(31),
 
   /// The Looper X's Smart Tune (#1480).
-  smartTune(32);
+  smartTune(32),
+
+  /// The Looper X's Studio Rack Pitch Shift (SEG-135).
+  studioPitch(33),
+
+  /// The Looper X's Vocal Rack Pitch Shift (SEG-208).
+  vocalPitch(34),
+
+  /// The Looper X's Harmonizer (SEG-85).
+  harmonizer(35);
 
   new(this.code);
 
@@ -924,6 +946,7 @@ FxParamCurve _curveFromEngine(engine.FxParamCurve curve) => switch (curve) {
   engine.FxParamCurve.exponential => FxParamCurve.exponential,
   engine.FxParamCurve.reciprocal => FxParamCurve.reciprocal,
   engine.FxParamCurve.reverbTime => FxParamCurve.reverbTime,
+  engine.FxParamCurve.cubeDb => FxParamCurve.cubeDb,
 };
 
 /// Maps a domain [FxChannels] to the engine value at the boundary.

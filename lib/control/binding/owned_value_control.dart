@@ -158,6 +158,9 @@ final class OwnedValueSnapshots implements OwnedValueReadout {
     FadeValueTarget() => fadeDurations != null && target.isStructurallyValid,
     BackingLevelTarget() || BackingPanTarget() => backingMix != null,
     ClickPanTarget() => clickPan != null,
+    // Offered from the rig, which knows each instrument's sound, and read
+    // from its owner.
+    InstrumentParamTarget() => false,
   };
 
   @override
@@ -189,6 +192,7 @@ final class OwnedValueSnapshots implements OwnedValueReadout {
       BackingLevelTarget() => target.fromDomain(backingMix!.level),
       BackingPanTarget() => target.fromDomain(backingMix!.pan),
       ClickPanTarget() => target.fromDomain(clickPan!),
+      InstrumentParamTarget() => null,
     };
   }
 }

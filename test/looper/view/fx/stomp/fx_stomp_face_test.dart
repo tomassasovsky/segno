@@ -6,6 +6,7 @@ import 'package:fx_catalogue/fx_catalogue.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/fx_art.dart';
+import 'package:segno/looper/model/fx_editor_controls.dart';
 import 'package:segno/looper/view/fx/stomp/fx_stomp_face.dart';
 import 'package:segno/looper/view/fx/stomp/fx_stomp_spec.dart';
 
@@ -142,8 +143,9 @@ void main() {
           final where = '${module.name} in ${preset.family}/${preset.name}';
           expect(face.spec, kFxStompSpecs[module.name], reason: where);
           final room = face.spec.face.maxKnobs;
-          // A real control, never one the pedal does not have.
-          final controls = fxEntryControls(entry);
+          // A real control, never one the pedal does not have, and one knob
+          // for a time set by note or by time.
+          final controls = fxPedalControls(entry);
           final count = controls.keys.length;
           expect(face.knobs.length, count.clamp(0, room), reason: where);
           expect(
@@ -222,6 +224,22 @@ void main() {
       ]);
     });
 
+    test('a delay set to a time keeps its knobs, the first at the time', () {
+      final note = pedal('Dub delay', 'Dub Rack');
+      final time = note.copyWith(
+        params: [...note.params]
+          ..[9] = 1
+          ..[10] = .25,
+      );
+
+      expect(
+        faceOf(time).knobs.map((k) => k.label),
+        faceOf(note).knobs.map((k) => k.label),
+      );
+      expect(faceOf(note).knobs.first.setting, note.params[0]);
+      expect(faceOf(time).knobs.first.setting, .25);
+    });
+
     test('a rocker shows none', () {
       final face = faceOf(pedal('Whammy', 'Guitar Rack'));
 
@@ -275,13 +293,6 @@ void main() {
       isNot(fxEntryArt(entry, live: true)),
     );
     expect(faceOf(turned, live: false).knobs, faceOf(entry, live: false).knobs);
-  });
-
-  test('a module the engine cannot build has no knobs, never dead ones', () {
-    final face = faceOf(pedal('Harmonizer', 'Vocal Tuner Rack'));
-
-    expect(face.knobs, isEmpty);
-    expect(face.spec.name, 'Harmony');
   });
 
   test(

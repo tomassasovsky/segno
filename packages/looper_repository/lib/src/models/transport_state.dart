@@ -41,7 +41,6 @@ class TransportState extends Equatable {
     this.overdubDecay = 0,
     this.defaultOneShot = false,
     this.defaultLengthPresetBars = 0,
-    this.defaultMultiple = 0,
     this.recordTiming = RecordTiming.immediately,
   });
 
@@ -175,9 +174,6 @@ class TransportState extends Equatable {
   /// Default length for future recordings: zero is Auto, otherwise bars.
   final int defaultLengthPresetBars;
 
-  /// Shared future recording length; zero means Auto.
-  final int defaultMultiple;
-
   /// The default record timing the repository holds and re-applies
   /// (accepted design, Length & quantize): the one setting [quantize] and the
   /// division pair into. Held beside [quantizeDiv] (the engine's live
@@ -247,7 +243,6 @@ class TransportState extends Equatable {
     overdubDecay,
     defaultOneShot,
     defaultLengthPresetBars,
-    defaultMultiple,
     recordTiming,
   ];
 }

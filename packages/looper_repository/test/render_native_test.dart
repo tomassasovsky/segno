@@ -32,6 +32,10 @@ void main() {
       EngineResult.ok,
     );
     engine.pump(frames: 0);
+    // Free: two takes of their own lengths. Multi holds one loop length
+    // (SEG-200).
+    expect(engine.setLooperMode(le.LooperMode.free), le.EngineResult.ok);
+    engine.pump(frames: 0);
     expect(
       engine.importTrack(
         0,
@@ -46,7 +50,7 @@ void main() {
       ),
       le.EngineResult.ok,
     );
-    expect(engine.commitSession(8, loopBeats: 0), le.EngineResult.ok);
+    expect(engine.commitSession(0, loopBeats: 0), le.EngineResult.ok);
     engine.pump(frames: 0);
 
     const render = SelectedRender(sources: {0, 1}, tails: RenderTailRule.cut);

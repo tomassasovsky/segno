@@ -71,6 +71,17 @@ class _EncoderNavigationState extends State<EncoderNavigation> {
       final node = FocusManager.instance.primaryFocus;
       if (node == null) return;
       delta > 0 ? node.nextFocus() : node.previousFocus();
+      // Moving focus scrolls only the way the turn goes. From the last
+      // control round to the first, or back, the page scrolls the other way.
+      final next = node.nearestScope?.focusedChild?.context;
+      if (next != null) {
+        Scrollable.ensureVisible(
+          next,
+          alignmentPolicy: delta > 0
+              ? ScrollPositionAlignmentPolicy.keepVisibleAtStart
+              : ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        );
+      }
     }
   }
 

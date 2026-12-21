@@ -24,7 +24,7 @@ import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/control/view/midi_controls/midi_controls_page.dart';
 import 'package:segno/control/view/midi_controls/midi_segmented.dart';
-import 'package:segno/control/view/pedal_setup/external_controls_editor.dart';
+import 'package:segno/control/view/pedal_setup/external_control_target_list.dart';
 import 'package:segno/control/view/pedal_setup/pedal_choice_picker.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/fade_settings.dart';
@@ -209,8 +209,6 @@ void main() {
       ),
     ).thenReturn(EngineResult.ok);
     when(() => looper.setRecDub(enabled: any(named: 'enabled')))
-        .thenReturn(EngineResult.ok);
-    when(() => looper.setDefaultMultiple(multiple: any(named: 'multiple')))
         .thenReturn(EngineResult.ok);
     when(() => devices.connection).thenReturn(_connection);
     when(() => devices.sessions)
@@ -1928,6 +1926,31 @@ void main() {
               as MidiParameterControl)
           .key,
       activation.canonicalString(),
+    );
+  });
+
+  testWidgets('a While held note on a control that cannot hold it says why '
+      'and cannot be saved', (tester) async {
+    const key = 'instrument:a:notes:60:held';
+    await pump(
+      tester,
+      savedMapping: MidiMapping(
+        id: 'm1',
+        source: _source,
+        behavior: MidiBehavior.momentary,
+        controls: [MidiActionControl(key: key, trigger: MidiEdge.release)],
+      ),
+    );
+    await tap(tester, 'midi_row_edit_m1');
+    expect(
+      find.text('While held needs a momentary Note or CC, on Pressed.'),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<LoopOutlinedButton>(find.byKey(const Key('midi_save')))
+          .onTap,
+      isNull,
     );
   });
 }

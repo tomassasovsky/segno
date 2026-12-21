@@ -1310,36 +1310,6 @@ void main() {
       },
     );
 
-    test('restores the saved global default loop multiple on launch', () async {
-      await settings.saveAudioConfig(
-        const StoredAudioConfig(sampleRate: 48000, bufferFrames: 128),
-      );
-      // Forced ×1: loops must stay one base loop, not auto-round-up to ×2/×4.
-      await settings.saveDefaultMultiple(1);
-      engine.nextSnapshot = const EngineSnapshot(
-        isRunning: true,
-        sampleRate: 48000,
-        bufferFrames: 128,
-        framesProcessed: 0,
-        xrunCount: 0,
-        inputRms: 0,
-        inputPeak: 0,
-        outputRms: 0,
-        latencyState: le.LatencyState.idle,
-        measuredLatencyMs: -1,
-        tracks: _emptyTrackSlots,
-      );
-
-      final started = await tryAutoStartEngine(
-        mixSettings: testMixSettings(repository, settings: settings),
-        repository: repository,
-        settings: settings,
-      );
-
-      expect(started.started, isTrue);
-      expect(engine.lastDefaultMultiple, 1);
-    });
-
     for (final key in [
       'looper.mode',
       'looper.default_length_bars',

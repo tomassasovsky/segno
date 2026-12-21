@@ -8,6 +8,10 @@ enum ControllerKind {
 
   /// The computer key mappings (pen `Uv25f`), on desktop builds only (D9).
   keys,
+
+  /// The notes pedals and MIDI buttons play (pen `J2uTq`): the mapping
+  /// editor alone, with no control to learn.
+  buttons,
 }
 
 /// What the mapping editor's Learn waits for.
@@ -234,6 +238,11 @@ class ControllerEditorState extends Equatable {
       ? ControllerPage.remaps
       : ControllerPage.main;
 
+  /// The sheet's own page, where Back closes it.
+  ControllerPage get sheet => kind == ControllerKind.buttons
+      ? ControllerPage.mapping
+      : ControllerPage.main;
+
   /// The sources of the rows the mapping editor adds to, in order.
   List<MappingSource> get sources => kind == ControllerKind.keys
       ? [for (final k in keys) KeySource(k.key.toUpperCase())]
@@ -260,7 +269,7 @@ class ControllerEditorState extends Equatable {
   bool get canKeep {
     final draft = editor;
     return draft != null &&
-        draft.source != null &&
+        (kind == ControllerKind.buttons || draft.source != null) &&
         draft.notes.isNotEmpty &&
         !conflict;
   }

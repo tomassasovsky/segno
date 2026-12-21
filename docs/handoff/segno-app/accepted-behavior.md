@@ -282,16 +282,37 @@ Sources:
 
 ## 4. Built-in, custom, external, expression and MIDI controls
 
-1. Pedals lives in Settings alongside Loop settings. Layout A is the sole accepted
-   setup layout: hardware map remains visible while editing the chosen pedal's
-   Press and Hold together. In Track controls, fixed Stop/Undo/Clear/Bank actions
-   are dimmed and unavailable; the four track pedals edit as one group. Mode
-   defaults to Mute on Press and Custom on Hold. Custom fixes Mode to Exit and
-   Bank to paging; shared transport assignments do not duplicate across banks,
-   while the four track positions have A/B assignments.
-2. Save/Cancel applies to setup drafts. Clear custom assignments covers both banks
-   and gestures, preserves fixed controls and LED colors, and offers Restore
-   within the draft. Unrelated saves cannot apply unfinished assignments.
+1. Pedals lives in Settings alongside Loop settings. It has two tabs, Pedals
+   and LED colors (SEG-197). On the Pedals tab the pedal map, at three
+   quarters of the LED colors size, stays visible above the editor of the
+   pedal tapped on it, and every pedal can be tapped. The editor shows what
+   that pedal does: an assignable pedal (Rec/Play, Stop, Undo, Clear and the
+   four track pedals) has its Custom mode Press and Hold, its Active and
+   Pressed colours, and a Record and Mute place under its name. There the
+   track pedals share one field for the hold all four do in Record and Mute
+   (Arm overdub by default), Rec/Play has a field for its own hold, and Stop,
+   Undo and Clear say their action is fixed. MODE has the modes its Press and
+   its Hold enter, defaulting to Mute on Press and Custom on Hold, and a note
+   that in Custom, FX and the other modes it exits. BANK has a note that it
+   switches the track pedals between bank A and bank B and, outside Custom
+   mode, held, starts and stops performance recording; neither can be changed.
+   Tapping BANK again while it is selected shows the other bank; a track
+   pedal then edits that bank's pair. Shared transport assignments do not
+   duplicate across banks, while the four track positions have A/B
+   assignments. The two CTRL jacks are tiles on the same map, beside BANK;
+   selecting one edits it below, as selecting a pedal does. A jack's setup is
+   the same in every mode.
+2. Save/Cancel in the title row applies to the one draft of every setting on
+   both tabs, the CTRL jacks included; one Save stores the whole setup. The
+   title row shows one message at a time beside them, the first of these that
+   applies: a pedal or jack switch whose Press sounds an instrument While held
+   with a Hold beside it, named, which keeps Save off until its Hold is None; a
+   Save whose result is not known; a Save refused because the controls are more
+   than the pedals can hold, which keeps the draft and shows until a jack is
+   edited; a Save that failed; a saved setup that cannot be read; or Saved.
+   Clear custom assignments covers both banks and gestures, preserves fixed
+   controls and LED colors, and offers Restore within the draft. Unrelated
+   saves cannot apply unfinished assignments.
    A console that has never saved a pedal setup starts with the default Custom
    map (bank A: Record / Play; Stop; Undo, Hold Redo; Clear as Mute, Hold Clear
    all; 1 Reverse; 2 FX, Hold Tuner; 3 Fade, Hold Peel; 4 Mixer, Hold Record
@@ -325,7 +346,7 @@ Sources:
    except Clear, which keeps the red it always showed while held. In Custom
    mode MODE and Bank follow the Custom map, and every assignable pedal takes
    its own colour for Active (its function is on) and Pressed, set beside its
-   Press/Hold in Custom controls and keyed like the assignment (track pedals
+   Press/Hold on the Pedals tab and keyed like the assignment (track pedals
    per bank). Changing a colour never resets active state. Selection feedback
    in setup must not masquerade as a saved performance latch.
 5. Performance functions retain the same physical map and a foot Exit. Their
@@ -349,9 +370,9 @@ Sources:
 | Sessions | Lists every saved session the player has not hidden from the pedal, whatever folder it is in, in name order (digits compared as numbers), four to a page over the four track pedals. A press on a track pedal shows that session in a readout above the pedals (loop mode, tempo, loop length, recorded tracks, effects) without opening it and without sound; a session saved with a setup and no recordings is shown as that setup, not as empty. A hold opens the session, and the pedal's LED fills left to right while the hold is pending. One hold at a time: a second track pedal going down cancels both. The open session's pedal shows it and has no hold. Clear shows the previous page and Bank the next, on contact, wrapping. Undo saves on release; hold Undo starts a New session. Record/Play and Stop keep the transport. The face states what opening a session would end (playback, a take, a performance recording) before any press; the hold is the confirmation, with no second press. The face closes after Open, Save or New session and returns to the mode it was entered from. A failed Open keeps the face, marks its session and is named in the notice. When the open session is hidden, the readout names it. LED: the pedal under the open session, and Bank past the first page. |
 | New session / Save session / Record performance | Preserve-and-start-fresh, save, and start/finish recording work directly by foot, including failure retry. New session and Save session are assignable on their own as well as on the Sessions face. A New session by foot says which session it kept. Save on a rig with no session takes the automatic name. A performance recording that a session change ends is finished and saved, and says so without a completion dialog over the new session; a take that did not come out whole still opens it. |
 
-6. External pedals configures CTRL 1/2 as Expression, Single or Dual switch using
+6. The Pedals screen configures CTRL 1/2 as Expression, Single or Dual switch using
    the accepted generic high-resolution artwork. Dual buttons have independent
-   hit targets/actions; fixed Track 5/6 pedal actions work while built-ins remain
+   actions and controls, chosen under the jack's name; fixed Track 5/6 pedal actions work while built-ins remain
    on Bank A. Track N pedal selects and advances that track's Record/Play; Select
    track N only selects. These must be separate named actions.
 7. Expression may target multiple controls with individual heel/toe values and
@@ -362,7 +383,7 @@ Sources:
 8. Each external button can map multiple controls, including effect activation
    and individual parameter values. Each mapping has On/Off or Held/Released
    semantics/endpoints. Momentary and physically latching hardware are explicit.
-   External assignments are edited in External pedals only, not added back to
+   External assignments are edited on the Pedals screen, not added back to
    FX Activation. Instrument note/chord and sustain actions use this same system.
 9. MIDI Learn uses the selected device, channel 1–16 or All, explicit source
    identity, and multiple actions/parameters with independent ranges/pickup.
@@ -507,12 +528,17 @@ Sources:
    Complete appliance backup separately reviews sessions, recordings, backing,
    presets and settings; Restore and restart explicitly replaces appliance data.
 9. Recall restores musical setup: audio/layers/history, timing, FX, routes,
-   input pair/trim, mix/performing state, instruments, pedal colors/actions,
-   expression ranges, musical MIDI assignments and prepared backing. It preserves
-   current physical interface/format/latency, input/output aliases, CTRL hardware
+   input pair/trim, mix/performing state, instruments, expression ranges,
+   musical MIDI assignments and prepared backing. It preserves current physical
+   interface/format/latency, input/output aliases, CTRL hardware
    type/calibration, real connections, global MIDI enable/sync settings, catalogues,
-   performance recordings and appliance preferences. No held contacts or running
-   gestures are restored. Files retain stable identities across copies/references.
+   performance recordings and appliance preferences. The pedal setup belongs to
+   the console, not the session (SEG-197): a session carries no pedal map, so
+   opening one keeps the console's FX pedal assignments, Custom actions and
+   colours. A session saved with its own FX pedal map still opens; that map is
+   not applied. No held contacts or running gestures are restored: a load ends
+   every gesture in flight and forgets the last Custom action each pedal ran.
+   Files retain stable identities across copies/references.
 10. Recovery opens from the pending Library transaction. Missing/damaged recorded
     audio identifies track/layer and accepts only exact original/intact backup
     identity/integrity/format/duration, including Undo/Redo dependencies. Same name

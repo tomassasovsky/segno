@@ -418,6 +418,41 @@ void main() {
       });
     });
 
+    group("an instrument's parameter (#1197)", () {
+      const cutoff = InstrumentParamTarget('pad-1', 'cutoff');
+
+      test('names the instrument and the parameter by its key', () {
+        expect(
+          cutoff.canonicalString(),
+          '{"ctl":"instrument","id":"pad-1","param":"cutoff"}',
+        );
+        expect(ControlValueTarget.tryParse(cutoff.canonicalString()), cutoff);
+        expect(cutoff.isStructurallyValid, isTrue);
+        expect(
+          const InstrumentParamTarget('', 'cutoff').isStructurallyValid,
+          isFalse,
+        );
+      });
+
+      test('a malformed one decodes to null', () {
+        for (final raw in [
+          '{"ctl":"instrument","id":"","param":"cutoff"}',
+          '{"ctl":"instrument","id":"a","param":""}',
+          '{"ctl":"instrument","id":"a"}',
+          '{"ctl":"instrument","id":3,"param":"cutoff"}',
+          '{"ctl":"instrument","id":"a","param":"cutoff","index":0}',
+        ]) {
+          expect(ControlValueTarget.tryParse(raw), isNull, reason: raw);
+        }
+      });
+
+      test("travels over the slider's whole range", () {
+        expect(cutoff.toDomain(0), 0);
+        expect(cutoff.toDomain(1), 100);
+        expect(cutoff.fromDomain(42), closeTo(.42, 1e-9));
+      });
+    });
+
     test('equal targets encode byte-identically', () {
       const a = FxParamTarget(
         address: FxAddress(stage: FxStage.output),

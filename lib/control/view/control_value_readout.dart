@@ -48,6 +48,7 @@ String controlValueReadout(
   ),
   MasterGainTarget() => signalGainReadout(normalized),
   BackingLevelTarget() => signalGainReadout(target.toDomain(normalized)),
+  InstrumentParamTarget() => '${target.toDomain(normalized).round()}%',
   OwnedPanTarget() => routingPlacementLabel(l10n, target.toDomain(normalized)),
 };
 

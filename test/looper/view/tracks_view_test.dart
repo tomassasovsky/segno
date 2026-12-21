@@ -1292,8 +1292,7 @@ void main() {
       expect(
         said.titles,
         contains(
-          'That length does not fit the other loops, or would leave half a '
-          'beat.',
+          'That length does not fit the other loops or the current tempo.',
         ),
       );
       expect(control.state.footLengthFailure, 1);
@@ -3055,6 +3054,33 @@ void main() {
       Rect rect(String key) => tester.getRect(find.byKey(Key(key)));
       expect(rect('stage_footer').left, rect('stage_library').left);
       expect(rect('stage_footer_mode').right, rect('stage_settings').right);
+    });
+
+    testWidgets('the stage shows no Loop speed marker at 1x', (tester) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      expect(find.byKey(const Key('stage_footer_speed')), findsNothing);
+    });
+
+    testWidgets('the Loop speed marker stands before the loop mode, which '
+        'keeps the footer end (pen 15/05)', (tester) async {
+      seed(const LooperState(tracks: [Track()], speed: SpeedFactor.twice));
+      await pump(tester);
+      final marker = find.byKey(const Key('stage_footer_speed'));
+      Rect rect(String key) => tester.getRect(find.byKey(Key(key)));
+      expect(
+        find.descendant(of: marker, matching: find.text('Loop speed')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: marker, matching: find.text('2×')),
+        findsOneWidget,
+      );
+      expect(rect('stage_footer_mode').right, rect('stage_settings').right);
+      expect(
+        rect('stage_footer_speed').right,
+        lessThan(rect('stage_footer_mode').left),
+      );
     });
 
     testWidgets("the Mixer's Reset is boxed like its neighbours (#1590 "

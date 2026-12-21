@@ -5,10 +5,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_art/instrument_art.dart';
 import 'package:looper_repository/looper_repository.dart' show MonitorMode;
 import 'package:material_ui/material_ui.dart';
+import 'package:pedal_repository/pedal_repository.dart';
+import 'package:segno/control/control.dart';
 import 'package:segno/instruments/view/instruments_page.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 
 import '../helpers/screenshot_fonts.dart';
+import '../instruments/helpers/instruments_control.dart';
 import '../instruments/helpers/instruments_harness.dart';
 import '../instruments/helpers/instruments_rig.dart';
 
@@ -135,6 +138,70 @@ void main() {
       () => tester.tap(find.byKey(const Key('instruments_mapping_edit_0'))),
     );
     await shoot(tester, 'learn_notes');
+  }, skip: !rendersScreenshots);
+
+  Future<void> shootControls(
+    WidgetTester tester,
+    String name, {
+    bool assigned = false,
+    String? tap,
+  }) async {
+    late final InstrumentsControl control;
+    await tester.runAsync(() async {
+      await seedPenInstruments(rig);
+      control = InstrumentsControl(rig);
+      await control.load();
+      if (!assigned) return;
+      final keys = rig.settings.confirmed.instruments.first.id;
+      await control.cubit.setPedalSetup(
+        const PedalSetup()
+            .withCustom(
+              PedalButton.track1,
+              bank: 0,
+              pair: ControlGesturePair(
+                press: InstrumentNoteAction(
+                  instrument: keys,
+                  notes: const [60, 64, 67],
+                  hold: InstrumentHold.held,
+                ),
+              ),
+            )
+            .withCustom(
+              PedalButton.track2,
+              bank: 0,
+              pair: ControlGesturePair(
+                press: InstrumentSustainAction(
+                  instrument: keys,
+                  hold: InstrumentHold.latch,
+                ),
+              ),
+            ),
+      );
+    });
+    await pumpInstruments(tester, rig, control: control.cubit);
+    await act(
+      tester,
+      () => tester.tap(find.byKey(const Key('instruments_pedals'))),
+    );
+    if (tap != null) await act(tester, () => tester.tap(find.byKey(Key(tap))));
+    await shoot(tester, name);
+    await tester.runAsync(control.close);
+  }
+
+  testWidgets('pedals and controls (J2uTq)', (tester) async {
+    await shootControls(tester, 'pedals_controls');
+  }, skip: !rendersScreenshots);
+
+  testWidgets('pedals and controls, assigned', (tester) async {
+    await shootControls(tester, 'pedals_controls_assigned', assigned: true);
+  }, skip: !rendersScreenshots);
+
+  testWidgets('notes played by buttons', (tester) async {
+    await shootControls(
+      tester,
+      'button_notes',
+      tap: 'instruments_button_notes',
+    );
   }, skip: !rendersScreenshots);
 
   testWidgets('appliance, no computer keys', (tester) async {

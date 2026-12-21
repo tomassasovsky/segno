@@ -81,7 +81,13 @@ void main() {
     final reading = Completer<void>();
     final atDrive = Completer<void>();
     var stoppedWhenResumed = false;
-    build((root, {required stopped, stopRequested, filesRead}) async {
+    build((
+      root, {
+      required stopped,
+      stopRequested,
+      filesRead,
+      wavetablesInto,
+    }) async {
       if (root.path == drive.path) {
         atDrive.complete();
         await reading.future;
@@ -117,7 +123,13 @@ void main() {
     'a finished scan lets the drive go, so an eject files at once',
     () async {
       var driveScans = 0;
-      build((root, {required stopped, stopRequested, filesRead}) async {
+      build((
+        root, {
+        required stopped,
+        stopRequested,
+        filesRead,
+        wavetablesInto,
+      }) async {
         final found = await PresetLibrary.scan(
           root,
           stopped: stopped,

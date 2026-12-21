@@ -18,7 +18,6 @@ const _live = SessionSettings(
   syncTempo: false,
   recDub: true,
   autoRecord: true,
-  defaultMultiple: 4,
   recordTiming: RecordTiming.loopStart,
   trackRecordTimingOverrides: {3: RecordTiming.bar},
   defaultFollowTempo: false,
@@ -59,6 +58,19 @@ void main() {
   Map<String, dynamic> manifestOf(String dir) =>
       jsonDecode(File('$dir/${Session.manifestName}').readAsStringSync())
           as Map<String, dynamic>;
+
+  /// [original] as the current schema opens it: every instrument's buttons
+  /// play C3, and the session carries no pedal map (SEG-197).
+  Map<String, dynamic> withButtonNotes(Map<String, dynamic> original) {
+    final converted = jsonDecode(jsonEncode(original)) as Map<String, dynamic>
+      ..remove('pedalBindings');
+    converted['version'] = Session.formatVersion;
+    final instruments = converted['instruments'] as Map<String, dynamic>;
+    for (final definition in instruments['definitions'] as List) {
+      (definition as Map)['buttonNotes'] = [60];
+    }
+    return converted;
+  }
 
   test('every schema from the oldest convertible one has exactly one step '
       'up to the current schema', () {
@@ -134,11 +146,6 @@ void main() {
         expect(session.monitors.map((m) => m.mode), ['auto', 'on']);
         expect(session.monitors.map((m) => m.volume), [1, 0.75]);
         expect(session.monitors[1].muted, isTrue);
-        // The pedal bound to the Master chain follows it to All tracks.
-        expect(_bindingTargets(session.pedalBindings), [
-          {'stage': 'loop', 'index': 0, 'lane': 0},
-          {'stage': 'allTracks', 'index': 0},
-        ]);
         expect(conversion!.changes, {
           SessionConversionChange.masterEffectsMoved,
           SessionConversionChange.monitorLevelLowered,
@@ -166,7 +173,6 @@ void main() {
         expect(session.syncTempo, isFalse);
         expect(session.recDub, isTrue);
         expect(session.autoRecord, isTrue);
-        expect(session.defaultMultiple, 4);
         expect(session.recordTiming, RecordTiming.loopStart);
         // Master had no per-track timing; the live session's does not leak.
         expect(session.trackRecordTimingOverrides, isEmpty);
@@ -261,12 +267,6 @@ void main() {
         );
         expect(session.monitors.map((m) => m.mode), ['auto', 'on']);
         expect(session.monitors[0].volume, lessThanOrEqualTo(1));
-        // In schemas 8 and 9 the Master stage was output bus 0, and so its
-        // pedal. From 10 on a Master binding was already inert as written.
-        expect(_bindingTargets(session.pedalBindings).last, {
-          'stage': version <= 9 ? 'output' : 'master',
-          'index': 0,
-        });
         expect(session.defaultFadeDurationMs, version >= 10 ? 6000 : 4000);
         // No schema before 13 saved a direction: every track comes back
         // forward, as it always recalled.
@@ -288,7 +288,6 @@ void main() {
           // The slices saved record timing but kept the rest global.
           expect(session.recordTiming, RecordTiming.immediately);
           expect(session.recDub, _live.recDub);
-          expect(session.defaultMultiple, _live.defaultMultiple);
         }
       });
     }
@@ -499,8 +498,12 @@ void main() {
         liveSettings: () => _live,
       );
       expect(conversion!.fromVersion, 18);
-      // Schema 19 filled nothing in; schema 20 adds no instruments.
-      expect(conversion.notes, ['instruments: defaulted']);
+      // Schema 19 filled nothing in; schema 20 adds no instruments; schema
+      // 23 drops the pedal map (SEG-197).
+      expect(conversion.notes, [
+        'instruments: defaulted',
+        "pedalBindings: dropped; the console's pedal map applies",
+      ]);
       expect(bundle.heardStems, isEmpty);
       for (final track in bundle.session.tracks) {
         for (final lane in track.lanes) {
@@ -518,27 +521,40 @@ void main() {
         liveSettings: () => _live,
       );
       expect(conversion!.fromVersion, 19);
-      expect(conversion.notes, ['instruments: defaulted']);
+      expect(conversion.notes, [
+        'instruments: defaulted',
+        "pedalBindings: dropped; the console's pedal map applies",
+      ]);
       expect(bundle.session.instruments, const SessionInstruments());
       expect(conversion.manifest['instruments'], {
         'definitions': <Object>[],
         'tombstones': <Object>[],
       });
       // Nothing else changed: the converted manifest is the original with
-      // the new version and the new field.
-      expect({...conversion.manifest}..remove('instruments'), {
-        ...original,
-        'version': Session.formatVersion,
-      });
+      // the new version and the new field, and without the pedal map
+      // (SEG-197).
+      expect(
+        {...conversion.manifest}..remove('instruments'),
+        {...original, 'version': Session.formatVersion}
+          ..remove('pedalBindings'),
+      );
       // And the session writes back byte for byte what schema 19 wrote,
-      // apart from the version and the new field, which comes last.
+      // apart from the version, the new field, which comes last, Later
+      // tracks, which is no longer read (SEG-200), and the pedal map.
       expect(
         jsonEncode(bundle.session.toJson()),
-        jsonEncode({
-          ...original,
-          'version': Session.formatVersion,
-          'instruments': {'definitions': <Object>[], 'tombstones': <Object>[]},
-        }),
+        jsonEncode(
+          {
+              ...original,
+              'version': Session.formatVersion,
+              'instruments': {
+                'definitions': <Object>[],
+                'tombstones': <Object>[],
+              },
+            }
+            ..remove('defaultMultiple')
+            ..remove('pedalBindings'),
+        ),
       );
     });
 
@@ -572,6 +588,7 @@ void main() {
         'monitors: dropped those on an instrument source',
         'inputSetup.pan: dropped those on an instrument source',
         'laneInputs: dropped routes from an instrument source',
+        "pedalBindings: dropped; the console's pedal map applies",
       ]);
       final session = bundle.session;
       expect(session.monitors.map((m) => m.input), [0, 1]);
@@ -600,23 +617,68 @@ void main() {
         liveSettings: () => _live,
       );
       expect(conversion!.fromVersion, 20);
-      expect(conversion.notes, isEmpty);
-      expect(conversion.changes, isEmpty);
-      expect(conversion.manifest, {...original, 'version': 21});
       final definitions = bundle.session.instruments.definitions;
       expect(definitions.map((i) => i.sound), const [
         SessionPatchSound(soundId: 'synth-bass', params: [30, 55, 70]),
         SessionPatchSound(soundId: 'pad', params: [42, 60, 72]),
       ]);
-      // It writes back byte for byte what schema 20 wrote, but the version.
+      // It writes back byte for byte what schema 20 wrote, but the version,
+      // the button notes schema 22 added (#1197), Later tracks, which is no
+      // longer read (SEG-200), and the pedal map schema 23 dropped (SEG-197).
       expect(
         jsonEncode(bundle.session.toJson()),
-        jsonEncode({...original, 'version': 21}),
+        jsonEncode(withButtonNotes(original)..remove('defaultMultiple')),
       );
     });
 
-    test('the current schema opens with no conversion', () async {
+    test("schema 21 opens with C3 as the notes each instrument's buttons "
+        'play (#1197)', () async {
       final dir = copyFixture('v21_ableton');
+      final original = manifestOf(dir);
+      final (:bundle, :conversion) = await repo().open(
+        dir,
+        liveSettings: () => _live,
+      );
+      expect(conversion!.fromVersion, 21);
+      expect(conversion.manifest, withButtonNotes(original));
+      expect(conversion.changes, isEmpty);
+      expect(conversion.notes, [
+        for (var slot = 0; slot < 3; slot++)
+          'instruments[$slot].buttonNotes: defaulted',
+        "pedalBindings: dropped; the console's pedal map applies",
+      ]);
+      expect(bundle.session.instruments.definitions.map((i) => i.buttonNotes), [
+        [60],
+        [60],
+        [60],
+      ]);
+    });
+
+    test('schema 22 opens with its pedal map dropped, not applied: the '
+        "console's map is the only one (SEG-197)", () async {
+      final dir = copyFixture('v22_button_notes');
+      final original = manifestOf(dir);
+      expect(original['pedalBindings'], isNotEmpty);
+      final (:bundle, :conversion) = await repo().open(dir);
+      expect(conversion!.fromVersion, 22);
+      expect(
+        conversion.manifest,
+        <String, dynamic>{...original}
+          ..remove('pedalBindings')
+          ..['version'] = Session.formatVersion,
+      );
+      expect(conversion.changes, isEmpty);
+      expect(conversion.notes, [
+        "pedalBindings: dropped; the console's pedal map applies",
+      ]);
+      expect(bundle.session.toJson(), isNot(contains('pedalBindings')));
+      // Everything else is what the same rig saved without a map reads as.
+      final current = await repo().read(copyFixture('v23_console_pedals'));
+      expect(bundle.session, current.session);
+    });
+
+    test('the current schema opens with no conversion', () async {
+      final dir = copyFixture('v23_console_pedals');
       final before = snapshotOf(dir);
       final (:bundle, :conversion) = await repo().open(dir);
       expect(conversion, isNull);
@@ -695,6 +757,11 @@ void main() {
       );
       expect(instruments.definitions[1].midi.deviceId, isNotNull);
       expect(instruments.definitions[1].midi.remaps.single.notes, [60, 64, 67]);
+      expect(instruments.definitions.map((i) => i.buttonNotes), [
+        [36],
+        [60, 64, 67],
+        [60],
+      ]);
       expect(instruments.tombstones, const [
         SessionTombstone(slot: 3, name: 'Electric keys'),
       ]);
@@ -718,7 +785,7 @@ void main() {
             .remove('recordedInput'),
         (m) => m.remove('instruments'),
       ]) {
-        final manifest = manifestOf(copyFixture('v21_ableton'));
+        final manifest = manifestOf(copyFixture('v23_console_pedals'));
         edit(manifest);
         expect(
           () => decodeSessionManifest(jsonEncode(manifest)),
@@ -1178,10 +1245,6 @@ void main() {
           version >= 5 ? original['masterChain'] : '',
         );
         expect(session.trackChains, hasLength(version >= 5 ? 1 : 0));
-        expect(
-          _bindingTargets(session.pedalBindings),
-          version == 6 ? hasLength(2) : isEmpty,
-        );
       });
     }
   });
@@ -1245,15 +1308,6 @@ void main() {
     });
   });
 }
-
-/// The decoded target of every pedal binding in a session blob.
-List<Map<String, dynamic>> _bindingTargets(String blob) => blob.isEmpty
-    ? const []
-    : [
-        for (final binding in jsonDecode(blob) as List<dynamic>)
-          jsonDecode((binding as Map<String, dynamic>)['target'] as String)
-              as Map<String, dynamic>,
-      ];
 
 Map<String, dynamic> _first(Object? list) =>
     (list! as List<dynamic>).first as Map<String, dynamic>;

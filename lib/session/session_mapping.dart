@@ -177,7 +177,6 @@ SessionSettings settingsFromLooper(
     countInBars: recordStart.countInBars,
     recDub: transport.recDub,
     autoRecord: recordStart.soundStart,
-    defaultMultiple: transport.defaultMultiple,
     looperMode: transport.looperMode,
     primaryTrack: transport.primaryTrack,
     backing: backing,
@@ -231,6 +230,7 @@ SessionInstruments sessionInstrumentsOf(InstrumentsWorkingCopy copy) =>
                   SessionKeyMapping(key: m.key, notes: m.notes),
               ],
             ),
+            buttonNotes: i.buttonNotes,
           ),
       ],
       tombstones: [
@@ -285,6 +285,7 @@ InstrumentsWorkingCopy instrumentsFromSession(
               KeyMapping(key: m.key, notes: m.notes),
           ],
         ),
+        buttonNotes: i.buttonNotes,
       ),
   ]..sort((a, b) => a.slot.compareTo(b.slot)),
   tombstones: [
@@ -456,7 +457,6 @@ SessionRig rigFromBundle(SessionBundle bundle) => SessionRig(
   countInBars: bundle.session.countInBars,
   recDub: bundle.session.recDub,
   autoRecord: bundle.session.autoRecord,
-  defaultMultiple: bundle.session.defaultMultiple,
   recordTiming: bundle.session.recordTiming,
   overdubDecay: bundle.session.overdubDecay,
   // The input setup (slice 3): trims, pans and pairs. The monitors' pans are

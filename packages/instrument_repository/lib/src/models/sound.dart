@@ -30,6 +30,7 @@ final class AbletonSound extends Sound {
     required this.device,
     required this.presetName,
     required this.values,
+    this.wavetables = const [],
   });
 
   /// Decodes [json]; throws [FormatException] when it is malformed.
@@ -47,10 +48,15 @@ final class AbletonSound extends Sound {
       }
       values[key] = value.toDouble();
     }
+    final tables = json['wavetables'] ?? const <Object?>[];
+    if (tables is! List || tables.any((name) => name is! String)) {
+      throw FormatException('Malformed Ableton sound wavetables', json);
+    }
     return AbletonSound(
       device: device,
       presetName: preset,
       values: Map.unmodifiable(values),
+      wavetables: List.unmodifiable(tables.cast<String>()),
     );
   }
 
@@ -62,16 +68,28 @@ final class AbletonSound extends Sound {
   /// The preset's name as Live's browser shows it.
   final String presetName;
 
-  /// Every parameter's value by its name in the preset, in the units the
+  /// Each parameter's value by its name in the preset, in the units the
   /// preset stores them in (Hz, seconds, linear gain, semitones, `0`/`1` for
-  /// a switch, an option's stored index for a choice).
+  /// a switch, an option's stored index for a choice). The amounts of Meld's
+  /// matrix and Operator's drawn harmonics are held only when they are not
+  /// zero.
   final Map<String, double> values;
 
+  /// The wavetables Wavetable's two oscillators play, by the names Live
+  /// gives its own (`Basic Shapes`), in the order of the oscillators; empty
+  /// for another device. An empty name plays the built-in table.
+  final List<String> wavetables;
+
   /// This sound with parameter [name] at [value].
-  AbletonSound withValue(String name, double value) => AbletonSound(
+  AbletonSound withValue(String name, double value) =>
+      withValues({name: value});
+
+  /// This sound with the parameters [changed] names at its values.
+  AbletonSound withValues(Map<String, double> changed) => AbletonSound(
     device: device,
     presetName: presetName,
-    values: Map.unmodifiable({...values, name: value}),
+    values: Map.unmodifiable({...values, ...changed}),
+    wavetables: wavetables,
   );
 
   /// The JSON form.
@@ -79,8 +97,9 @@ final class AbletonSound extends Sound {
     'device': device,
     'preset': presetName,
     'values': values,
+    if (wavetables.isNotEmpty) 'wavetables': wavetables,
   };
 
   @override
-  List<Object?> get props => [device, presetName, values];
+  List<Object?> get props => [device, presetName, values, wavetables];
 }

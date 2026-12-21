@@ -191,4 +191,66 @@ void main() {
       expect(ActionScope.tryParse('everything'), isNull);
     });
   });
+
+  group('instrument actions', () {
+    test('round-trip through their stored keys', () {
+      final offered = instrumentActions({
+        '1f-0': [60],
+        '1f-1': [48, 55, 64],
+      });
+      expect(offered.map((action) => action.key), [
+        for (final (id, notes) in [('1f-0', '60'), ('1f-1', '48,55,64')]) ...[
+          'instrument:$id:notes:$notes:held',
+          'instrument:$id:notes:$notes:latch',
+          'instrument:$id:sustain:held',
+          'instrument:$id:sustain:latch',
+        ],
+      ]);
+      for (final action in offered) {
+        expect(ControlAction.tryParse(action.key), action, reason: action.key);
+        expect(action.group, ControlActionGroup.instruments);
+      }
+      expect(instrumentActions(const {}), isEmpty);
+    });
+
+    test('a malformed key names nothing', () {
+      for (final key in [
+        'instrument',
+        'instrument:a',
+        'instrument::sustain:held',
+        'instrument:a:sustain:forever',
+        'instrument:a:sustain:60:held',
+        'instrument:a:vibrato:held',
+        'instrument:a:notes:held',
+        'instrument:a:notes::held',
+        'instrument:a:notes:sixty:held',
+        'instrument:a:notes:060:held',
+        'instrument:a:notes:128:held',
+        'instrument:a:notes:-1:held',
+        'instrument:a:notes:64,60:held',
+        'instrument:a:notes:60,60:held',
+        'instrument:a:notes:${List.generate(40, (i) => i).join(',')}:held',
+      ]) {
+        expect(ControlAction.tryParse(key), isNull, reason: key);
+      }
+    });
+
+    test('only While held needs a press and a release', () {
+      const held = InstrumentSustainAction(
+        instrument: 'a',
+        hold: InstrumentHold.held,
+      );
+      const latch = InstrumentSustainAction(
+        instrument: 'a',
+        hold: InstrumentHold.latch,
+      );
+      expect(soundsWhileHeld(held), isTrue);
+      expect(soundsWhileHeld(latch), isFalse);
+      expect(
+        soundsWhileHeld(const CommandAction(ControlCommand.stop)),
+        isFalse,
+      );
+      expect(soundsWhileHeld(null), isFalse);
+    });
+  });
 }

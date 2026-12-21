@@ -11,13 +11,14 @@
 /// ## What is in it, and what is not yet
 ///
 /// The catalogue lists what the rig can actually DO. An entry whose operation
-/// has no implementation would be a control that reads as assigned and stomps
-/// as nothing, which is worse than an absent one — so the seven performance
-/// operations with no engine behind them (Reverse, Speed, Fade, Transpose,
-/// Multiply, Divide and Bounce) are absent here, and the part
-/// that builds each one adds its entries with it. [ControlActionGroup] carries
-/// the accepted headings, including the ones no entry sits under yet, so a
-/// later part adds actions rather than re-deciding the shape of the picker.
+/// is not wired would be a control that reads as assigned and stomps as
+/// nothing, which is worse than an absent one — so the performance operations
+/// not wired to a control yet (Transpose and Bounce) are absent here, and the
+/// part that wires each one adds its entries with it. Reverse, Fade, Multiply
+/// and Divide are in (see [TrackOperation]), and Speed is in as
+/// [ControlCommand]s. [ControlActionGroup] carries the accepted headings,
+/// including the ones no entry sits under yet, so a later part adds actions
+/// rather than re-deciding the shape of the picker.
 ///
 /// ## Identity
 ///
@@ -29,6 +30,9 @@
 library;
 
 import 'package:equatable/equatable.dart';
+import 'package:instrument_repository/instrument_repository.dart'
+    show maxMappingNotes;
+import 'package:looper_repository/looper_repository.dart' show SpeedFactor;
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
@@ -70,6 +74,10 @@ enum ControlActionGroup {
 
   /// Session commands: New session and Save.
   sessions,
+
+  /// Each instrument's button notes and sustain (#1197). Empty while the rig
+  /// has no instrument.
+  instruments,
 }
 
 /// Which track a catalogue action acts on.
@@ -256,7 +264,22 @@ enum ControlCommand {
 
   /// Save the live rig to the open session, or under the next automatic
   /// name when none is open (#1910).
-  saveSession('session:save');
+  saveSession('session:save'),
+
+  /// Play every recorded track at half speed, an octave down (#1179).
+  speedHalf('speed:half'),
+
+  /// Play every recorded track at its recorded speed.
+  speedNormal('speed:normal'),
+
+  /// Play every recorded track at double speed, an octave up.
+  speedDouble('speed:double'),
+
+  /// Play every recorded track at four times the speed.
+  speedFourfold('speed:fourfold'),
+
+  /// Play every recorded track at eight times the speed.
+  speedEightfold('speed:eightfold');
 
   new(this.key);
 
@@ -265,6 +288,16 @@ enum ControlCommand {
   /// prefix the bank with `command:` and a vocabulary shared across three
   /// surfaces has to match it exactly.
   final String key;
+
+  /// The factor a Speed command sets, or `null` for every other command.
+  SpeedFactor? get speedFactor => switch (this) {
+    ControlCommand.speedHalf => SpeedFactor.half,
+    ControlCommand.speedNormal => SpeedFactor.normal,
+    ControlCommand.speedDouble => SpeedFactor.twice,
+    ControlCommand.speedFourfold => SpeedFactor.fourfold,
+    ControlCommand.speedEightfold => SpeedFactor.eightfold,
+    _ => null,
+  };
 
   /// Parses a [key] back to a command, or `null`.
   static ControlCommand? fromKey(String key) {
@@ -316,6 +349,8 @@ sealed class ControlAction extends Equatable {
         // name, it is a key no build ever wrote.
         if (scope is AllTracksScope && !operation.allowsAllTracks) return null;
         return TrackOperationAction(operation: operation, scope: scope);
+      case 'instrument':
+        return InstrumentAction._tryParse(parts);
       default:
         return null;
     }
@@ -389,6 +424,7 @@ final class ModeAction extends ControlAction {
     InteractionMode.mixer => 'mixer',
     InteractionMode.fade => 'fade',
     InteractionMode.reverse => 'reverse',
+    InteractionMode.speed => 'speed',
     InteractionMode.peel => 'peel',
     InteractionMode.tuner => 'tuner',
     InteractionMode.multiply => 'multiply',
@@ -424,6 +460,8 @@ final class CommandAction extends ControlAction {
     ControlCommand.trackFxOn => ControlActionGroup.fx,
     ControlCommand.newLoop ||
     ControlCommand.saveSession => ControlActionGroup.sessions,
+    // Speed applies to every recorded track at once.
+    _ when command.speedFactor != null => ControlActionGroup.allTracks,
     _ => ControlActionGroup.transport,
   };
 
@@ -494,7 +532,119 @@ final class TrackOperationAction extends ControlAction {
   List<Object?> get props => [operation, scope];
 }
 
-/// The whole catalogue, in picker order.
+/// How long an instrument action sounds for.
+enum InstrumentHold {
+  /// While the control is held down.
+  held,
+
+  /// From one press to the next.
+  latch;
+
+  static InstrumentHold? _fromToken(String token) =>
+      values.where((hold) => hold.name == token).firstOrNull;
+}
+
+/// Plays an instrument, or holds its sustain, from a control (#1197).
+///
+/// It names the instrument by its id, never its slot, so a removed
+/// instrument's assignment is unavailable and is never moved to whatever
+/// takes its slot.
+sealed class InstrumentAction extends ControlAction {
+  const new({required this.instrument, required this.hold});
+
+  /// Parses `instrument:<id>:notes:<n,n,…>:<hold>` or
+  /// `instrument:<id>:sustain:<hold>`, already split into [parts].
+  static InstrumentAction? _tryParse(List<String> parts) {
+    if (parts.length < 4 || parts[1].isEmpty) return null;
+    final hold = InstrumentHold._fromToken(parts.last);
+    if (hold == null) return null;
+    if (parts.length == 4 && parts[2] == 'sustain') {
+      return InstrumentSustainAction(instrument: parts[1], hold: hold);
+    }
+    if (parts.length != 5 || parts[2] != 'notes') return null;
+    final tokens = parts[3].split(',');
+    if (tokens.length > maxMappingNotes) return null;
+    final notes = <int>[];
+    for (final token in tokens) {
+      final note = int.tryParse(token);
+      // One spelling per set of notes: ascending, each once.
+      if (note == null ||
+          '$note' != token ||
+          note < 0 ||
+          note > 127 ||
+          (notes.isNotEmpty && note <= notes.last)) {
+        return null;
+      }
+      notes.add(note);
+    }
+    return InstrumentNoteAction(instrument: parts[1], notes: notes, hold: hold);
+  }
+
+  /// The instrument's id.
+  final String instrument;
+
+  /// How long it sounds for.
+  final InstrumentHold hold;
+
+  @override
+  ControlActionGroup get group => ControlActionGroup.instruments;
+}
+
+/// Plays a note or chord on an instrument.
+final class InstrumentNoteAction extends InstrumentAction {
+  /// Creates an [InstrumentNoteAction].
+  const new({
+    required super.instrument,
+    required this.notes,
+    required super.hold,
+  });
+
+  /// The notes, ascending. The assignment keeps them when the instrument's
+  /// own button notes change.
+  final List<int> notes;
+
+  @override
+  String get key =>
+      'instrument:$instrument:notes:${notes.join(',')}:'
+      '${hold.name}';
+
+  @override
+  List<Object?> get props => [instrument, notes, hold];
+}
+
+/// Holds an instrument's sustain, one contributor beside its MIDI pedal and
+/// any other control's.
+final class InstrumentSustainAction extends InstrumentAction {
+  /// Creates an [InstrumentSustainAction].
+  const new({required super.instrument, required super.hold});
+
+  @override
+  String get key => 'instrument:$instrument:sustain:${hold.name}';
+
+  @override
+  List<Object?> get props => [instrument, hold];
+}
+
+/// Whether [action] sounds only while its control is held down, so the
+/// control must report both a press and a release.
+bool soundsWhileHeld(ControlAction? action) =>
+    action is InstrumentAction && action.hold == InstrumentHold.held;
+
+/// What the catalogue offers for the instruments in [buttonNotes] (each
+/// instrument's notes by its id): its notes and its sustain, While held or
+/// Latch.
+List<ControlAction> instrumentActions(Map<String, List<int>> buttonNotes) => [
+  for (final MapEntry(key: instrument, value: notes)
+      in buttonNotes.entries) ...[
+    for (final hold in InstrumentHold.values)
+      InstrumentNoteAction(instrument: instrument, notes: notes, hold: hold),
+    for (final hold in InstrumentHold.values)
+      InstrumentSustainAction(instrument: instrument, hold: hold),
+  ],
+];
+
+/// The whole catalogue that does not depend on the rig, in picker order;
+/// [instrumentActions] adds what the rig's instruments offer.
 ///
 /// Built rather than hand-listed, so a track count or an operation added in
 /// one place reaches every surface. The order within a group is the accepted
