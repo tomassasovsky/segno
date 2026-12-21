@@ -28,7 +28,8 @@ extension PumpApp on WidgetTester {
   ///
   /// Pass [notices] to drive the notice centre every route reads, as the
   /// app's root provides it. [repositories] sit above the navigator too, so
-  /// a dialog route reads them as it does under the app's root.
+  /// a dialog route reads them as it does under the app's root. [locale]
+  /// picks the app's language; English when null.
   ///
   /// Setup › Appearance is app-wide, as in the app: pass [appearance] to
   /// drive it, or the stage reads the defaults.
@@ -38,6 +39,7 @@ extension PumpApp on WidgetTester {
     NoticesCubit? notices,
     AppearanceCubit? appearance,
     List<RepositoryProvider<Object>> repositories = const [],
+    Locale? locale,
   }) async {
     final next = theme ?? AppTheme.neon;
     final mounted = _mountedTheme();
@@ -49,6 +51,7 @@ extension PumpApp on WidgetTester {
         // The real app theme, so widgets resolving design tokens from
         // `Theme.of(context)` (LooperTheme, SurfaceTheme) work under test.
         theme: next,
+        locale: locale,
         localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         builder: (context, child) {

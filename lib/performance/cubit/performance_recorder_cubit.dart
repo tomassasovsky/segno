@@ -285,43 +285,6 @@ class PerformanceRecorderCubit({
     });
   }
 
-  /// Opens the take folder at [path] in the host's file manager: the
-  /// completion sheet's Show in Finder.
-  void revealTake(String path) => unawaited(_performance.revealTake(path));
-
-  /// Renames the just-delivered capture to [to] (D-NAME) — the completion
-  /// sheet's rename action. A no-op when not currently
-  /// [PerformanceRecorderCompleted] with a delivered result. Rethrows
-  /// [ArgumentError] / [PerformanceNameCollision] so the caller can show an
-  /// inline error, same as `SessionCubit.renameSession`'s callers.
-  Future<void> renameCompletedCapture(String to) async {
-    final current = state;
-    if (current is! PerformanceRecorderCompleted) return;
-    final result = current.result;
-    if (result == null) return;
-    final oldPath = switch (result) {
-      PerformanceRecordDone(:final path) => path,
-      PerformanceRecordPartial(:final path) => path,
-      PerformanceRecordStoppedEarly(:final path) => path,
-    };
-    final newPath = await _performance.renameCapture(oldPath, to);
-    final renamed = switch (result) {
-      PerformanceRecordDone() => PerformanceRecordDone(newPath),
-      PerformanceRecordPartial() => PerformanceRecordPartial(newPath),
-      PerformanceRecordStoppedEarly(:final reason) =>
-        PerformanceRecordStoppedEarly(newPath, reason),
-    };
-    _emit(
-      PerformanceRecorderCompleted(
-        renamed,
-        tracks: current.tracks,
-        duration: current.duration,
-        hadGlitch: current.hadGlitch,
-        endedBySessionChange: current.endedBySessionChange,
-      ),
-    );
-  }
-
   /// Arms or disarms depending on the current state; refused, with the
   /// reason, while a take finalizes, recovers or renders (no queue, #1633).
   /// That refusal is enforced authoritatively by [PerformanceRepository.arm]
@@ -515,11 +478,16 @@ class PerformanceRecorderCubit({
             refusal: ++_refusals,
           ),
         );
-      case PerformanceRecorderFinalizing():
+      case PerformanceRecorderFinalizing(
+        :final elapsed,
+        :final endedBySessionChange,
+      ):
         _emit(
           PerformanceRecorderFinalizing(
             refusal: ++_refusals,
             refusedWith: refusal,
+            elapsed: elapsed,
+            endedBySessionChange: endedBySessionChange,
           ),
         );
       case PerformanceRecorderRendering(
@@ -587,7 +555,16 @@ class PerformanceRecorderCubit({
         _armedTicker = null;
         _deliveryHold ??= _performance.holdArm();
         _endedBySessionChange = _performance.endedBySessionChange;
-        _emit(PerformanceRecorderFinalizing(refusal: _refusals));
+        _emit(
+          PerformanceRecorderFinalizing(
+            refusal: _refusals,
+            elapsed: switch (state) {
+              PerformanceRecorderArmed(:final elapsed) => elapsed,
+              _ => Duration.zero,
+            },
+            endedBySessionChange: _endedBySessionChange,
+          ),
+        );
       case PerformanceCaptureStatus.done:
         // One last read, and the only one that can see the whole capture.
         // The armed ticker stopped at `finalizing`, but the drain thread's

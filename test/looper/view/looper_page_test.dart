@@ -17,6 +17,8 @@ import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/settings_mix_persistence.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
+import 'package:segno/backing/cubit/backing_cubit.dart';
+import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/application/playback_settings.dart';
@@ -271,6 +273,8 @@ void main() {
                 ),
               ),
               BlocProvider<AudioSetupCubit>.value(value: audioSetup),
+              BlocProvider<BackingCubit>.value(value: stageBacking()),
+              BlocProvider<BackingMixCubit>.value(value: stageBackingMix()),
             ],
             child: const LooperPage(),
           ),
