@@ -4132,7 +4132,6 @@
             }
         }
     },
-<<<<<<< HEAD
     "readoutTileOverdub": "Overdub",
     "@readoutTileOverdub": {
         "description": "A track tile's state word on the readout's Tracks view (SEG-237)."
@@ -4464,8 +4463,212 @@
             }
         }
     },
-=======
->>>>>>> origin/master
+    "deviceEditorSectionControl": "{section} · {control}",
+    "@deviceEditorSectionControl": {
+        "description": "A control's name with its section, on a Main tile and the encoder strip.",
+        "placeholders": {
+            "section": {
+                "type": "String"
+            },
+            "control": {
+                "type": "String"
+            }
+        }
+    },
+    "deviceEditorTurnHint": "Turn to change · push to reset",
+    "@deviceEditorTurnHint": {
+        "description": "The encoder strip's hint for a control."
+    },
+    "deviceEditorDragHint": "Turn, or drag {handle} on the drawing",
+    "@deviceEditorDragHint": {
+        "description": "The encoder strip's hint while a drawing's point is turned.",
+        "placeholders": {
+            "handle": {
+                "type": "String"
+            }
+        }
+    },
+    "deviceEditorDragPointHint": "Turn, or drag the point on the drawing",
+    "@deviceEditorDragPointHint": {
+        "description": "The encoder strip's hint while the filter drawing's point is turned."
+    },
+    "deviceEditorEncoder": "Encoder",
+    "@deviceEditorEncoder": {
+        "description": "The encoder strip's first word: the console's knob turns what follows."
+    },
+    "deviceEditorNoTarget": "Touch a control to turn it",
+    "@deviceEditorNoTarget": {
+        "description": "The encoder strip before a control is touched."
+    },
+    "deviceEditorRevert": "Revert",
+    "@deviceEditorRevert": {
+        "description": "Puts the sound back as it was when the editor opened."
+    },
+    "deviceEditorDone": "Done",
+    "@deviceEditorDone": {
+        "description": "Closes the instrument editor; changes are already kept."
+    },
+    "deviceEditorEdited": "{device} · edited",
+    "@deviceEditorEdited": {
+        "description": "The editor's subtitle once the sound differs from when it opened.",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            }
+        }
+    },
+    "deviceEditorDragCaption": "{name} · drag a point",
+    "@deviceEditorDragCaption": {
+        "description": "Caption over an envelope drawing.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "deviceEditorDragPointCaption": "{name} · drag the point",
+    "@deviceEditorDragPointCaption": {
+        "description": "Caption over a filter drawing on its own tab.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "deviceEditorModSources": "Sources",
+    "@deviceEditorModSources": {
+        "description": "Caption of the Modulation tab's list of sources."
+    },
+    "deviceEditorModMoves": "{source} moves",
+    "@deviceEditorModMoves": {
+        "description": "Title over what one modulation source moves.",
+        "placeholders": {
+            "source": {
+                "type": "String"
+            }
+        }
+    },
+    "deviceEditorModAdd": "+ Add a control for {source} to move",
+    "@deviceEditorModAdd": {
+        "description": "Adds a destination to a modulation source.",
+        "placeholders": {
+            "source": {
+                "type": "String"
+            }
+        }
+    },
+    "deviceEditorModRemove": "Remove",
+    "@deviceEditorModRemove": {
+        "description": "Sets a modulation amount back to zero."
+    },
+    "deviceEditorModNothing": "{source} moves nothing yet.",
+    "@deviceEditorModNothing": {
+        "description": "A modulation source with no amounts.",
+        "placeholders": {
+            "source": {
+                "type": "String"
+            }
+        }
+    },
+    "deviceEditorModAddTitle": "What {source} moves",
+    "@deviceEditorModAddTitle": {
+        "description": "Title of the list of controls a modulation source can move.",
+        "placeholders": {
+            "source": {
+                "type": "String"
+            }
+        }
+    },
+    "deviceEditorTheWave": "The wave",
+    "@deviceEditorTheWave": {
+        "description": "Caption over the drawn wave."
+    },
+    "deviceEditorHarmonicsCaption": "Harmonics · drag the bars",
+    "@deviceEditorHarmonicsCaption": {
+        "description": "Caption over the harmonics' bars."
+    },
+    "deviceEditorDrawHint": "Turn to change · drag across the bars to draw",
+    "@deviceEditorDrawHint": {
+        "description": "The encoder strip's hint on the drawn wave."
+    },
+    "deviceEditorOscillator": "Oscillator",
+    "@deviceEditorOscillator": {
+        "description": "Before the drawn wave's oscillator switch."
+    },
+    "deviceEditorModRoute": "{source} → {target}",
+    "@deviceEditorModRoute": {
+        "description": "A modulation amount on the encoder strip: the source and what it moves.",
+        "placeholders": {
+            "source": {
+                "type": "String"
+            },
+            "target": {
+                "type": "String"
+            }
+        }
+    },
+    "deviceEditorZeroHint": "Turn to change · push for 0",
+    "@deviceEditorZeroHint": {
+        "description": "The encoder strip's hint for a modulation amount."
+    },
+    "deviceEditorModTag": "MOD",
+    "@deviceEditorModTag": {
+        "description": "The tag on an editor tile that a modulation source moves."
+    },
+    "deviceEditorModulate": "Modulate",
+    "@deviceEditorModulate": {
+        "description": "The encoder strip's button that lists every source that can move the touched control."
+    },
+    "deviceEditorModulateTitle": "Modulate {control}",
+    "@deviceEditorModulateTitle": {
+        "description": "The Modulate sheet's title.",
+        "placeholders": {
+            "control": {
+                "type": "String"
+            }
+        }
+    },
+    "deviceEditorModulateCount": "{count, plural, =0{No sources} =1{1 source} other{{count} sources}}",
+    "@deviceEditorModulateCount": {
+        "description": "Beside the Modulate sheet's title: how many sources move the control.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "deviceEditorModulateAmount": "{control} · {source} amount",
+    "@deviceEditorModulateAmount": {
+        "description": "The encoder strip's label while it turns one source's amount in the Modulate sheet.",
+        "placeholders": {
+            "control": {
+                "type": "String"
+            },
+            "source": {
+                "type": "String"
+            }
+        }
+    },
+    "deviceEditorModulateHint": "Turn to change · push for 0",
+    "@deviceEditorModulateHint": {
+        "description": "The encoder strip's hint while it turns a modulation amount."
+    },
+    "deviceEditorSaveAsSound": "Save as sound",
+    "@deviceEditorSaveAsSound": {
+        "description": "Instrument editor header: adds a copy of the sound as it plays to the sound list."
+    },
+    "deviceEditorSavedAsSound": "Saved",
+    "@deviceEditorSavedAsSound": {
+        "description": "Instrument editor: Save as sound's label for a moment after the copy is stored."
+    },
+    "deviceEditorSaveAsFailed": "Not saved",
+    "@deviceEditorSaveAsFailed": {
+        "description": "Instrument editor: Save as sound's label for a moment when the copy could not be stored."
+    },
+    "instrumentsSavedSounds": "Saved",
+    "@instrumentsSavedSounds": {
+        "description": "Choose a sound, Imported: the folder of sounds saved from the instrument editor."
+    },
     "librarySessions": "Sessions",
     "@librarySessions": {
         "description": "The Library crumb tab that lists saved sessions."
@@ -8379,7 +8582,6 @@
     "@stageMenuBackingNone": {
         "description": "Stage menu Backing track line with no file loaded."
     },
-<<<<<<< HEAD
     "libraryMySounds": "My sounds · {saved} saved, {onDrive} on {drive}",
     "@libraryMySounds": {
         "description": "The Backups page's My sounds card heading (LibBackups): how many sounds are saved on the console and how many on the drive.",
@@ -8511,8 +8713,6 @@
             }
         }
     },
-=======
->>>>>>> origin/master
     "footMixerPlaybackVolume": "Playback volume",
     "@footMixerPlaybackVolume": {
         "description": "Foot Mixer performance surface: footMixerPlaybackVolume."
@@ -10722,6 +10922,10 @@
     "@instrumentsNoticeNotCleared": {
         "description": "Removed, but some of its routing stayed."
     },
+    "instrumentsNoticeAuditionFailed": "Could not play this sound. Tap it again to try again.",
+    "@instrumentsNoticeAuditionFailed": {
+        "description": "Choose a sound: the picked sound could not be heard on the touch keys."
+    },
     "instrumentsKeyClaimed": "The {key} key plays {instrument}, so it is not a Tracks shortcut while its computer keys are on.",
     "@instrumentsKeyClaimed": {
         "description": "Tracks' message the first time a key an instrument plays is pressed there.",
@@ -11783,8 +11987,6 @@
     "footSpeedBank": "Bank",
     "@footSpeedBank": {
         "description": "The Bank switch on the Speed face, inert there: Speed acts on the whole loop."
-<<<<<<< HEAD
-=======
     },
     "instrumentsClose": "Close Instruments",
     "@instrumentsClose": {
@@ -12053,678 +12255,5 @@
     "instrumentsEffectsNone": "None",
     "@instrumentsEffectsNone": {
         "description": "The Effects row's value on the Instruments page when the instrument's live chain is empty."
-    },
-    "instrumentsNoticeAuditionFailed": "Could not play this sound. Tap it again to try again.",
-    "@instrumentsNoticeAuditionFailed": {
-        "description": "Choose a sound: the picked sound could not be heard on the touch keys."
-    },
-    "readoutTileOverdub": "Overdub",
-    "@readoutTileOverdub": {
-        "description": "A track tile's state word on the readout's Tracks view (SEG-237)."
-    },
-    "readoutTimeBarBeat": "bar . beat",
-    "@readoutTimeBarBeat": {
-        "description": "Under the bar and beat on the readout's Time view, as the board writes it."
-    },
-    "readoutTimeOf": "of",
-    "@readoutTimeOf": {
-        "description": "Before the loop's length on the readout's Time view: 'of 4 bars'."
-    },
-    "readoutSectionBarsLeft": "{count, plural, =1{1 bar left} other{{count} bars left}}",
-    "@readoutSectionBarsLeft": {
-        "description": "The Song section that plays: whole bars it has left.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "readoutSectionNext": "NEXT",
-    "@readoutSectionNext": {
-        "description": "The Song section waiting to start, on the readout's Song view."
-    },
-    "readoutCountdownIn": "in",
-    "@readoutCountdownIn": {
-        "description": "After the two sections on the readout's countdown: 'Verse → Chorus in'."
-    },
-    "readoutCountdownCancel": "{count, plural, =1{beat} other{beats}} · press {pedal} again to cancel",
-    "@readoutCountdownCancel": {
-        "description": "Under the countdown of a waiting Song section: the unit, and the pedal that cancels it.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            },
-            "pedal": {
-                "type": "String"
-            }
-        }
-    },
-    "readoutCountIn": "Count-in",
-    "@readoutCountIn": {
-        "description": "Over the readout's countdown while a count-in runs."
-    },
-    "readoutCountInBeats": "{count, plural, =1{beat} other{beats}}",
-    "@readoutCountInBeats": {
-        "description": "Under the readout's count-in countdown.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "readoutTunerFlat": "{cents} cents · tune up",
-    "@readoutTunerFlat": {
-        "description": "The readout's tuner under a flat note; cents carries a real minus.",
-        "placeholders": {
-            "cents": {
-                "type": "String"
-            }
-        }
-    },
-    "readoutTunerSharp": "{cents} cents · tune down",
-    "@readoutTunerSharp": {
-        "description": "The readout's tuner under a sharp note; cents carries a plus.",
-        "placeholders": {
-            "cents": {
-                "type": "String"
-            }
-        }
-    },
-    "readoutViewsTitle": "Readout views",
-    "@readoutViewsTitle": {
-        "description": "Setup › Displays › Readout views: the page, and the button on Displays that opens it."
-    },
-    "readoutViewsViews": "Views",
-    "@readoutViewsViews": {
-        "description": "The Readout views page's list of views."
-    },
-    "readoutViewsViewsHelp": "Drag to change the order. A swipe on the readout goes to the next view that is on.",
-    "@readoutViewsViewsHelp": {
-        "description": "Under Views."
-    },
-    "readoutViewsAlwaysOn": "Always on",
-    "@readoutViewsAlwaysOn": {
-        "description": "Beside the Selected track view, which cannot be turned off."
-    },
-    "readoutViewsStartsOn": "Starts on",
-    "@readoutViewsStartsOn": {
-        "description": "The Readout views page's choice of the first view."
-    },
-    "readoutViewsStartsOnHelp": "Shown when the console starts and after a take-over ends.",
-    "@readoutViewsStartsOnHelp": {
-        "description": "Under Starts on."
-    },
-    "readoutViewSelectedTrack": "Selected track",
-    "@readoutViewSelectedTrack": {
-        "description": "A readout view."
-    },
-    "readoutViewSelectedTrackSub": "Its name, state and wave",
-    "@readoutViewSelectedTrackSub": {
-        "description": "What the Selected track view shows."
-    },
-    "readoutViewTracks": "Tracks",
-    "@readoutViewTracks": {
-        "description": "A readout view."
-    },
-    "readoutViewTracksSub": "Every track's state at once",
-    "@readoutViewTracksSub": {
-        "description": "What the Tracks view shows."
-    },
-    "readoutViewTime": "Time",
-    "@readoutViewTime": {
-        "description": "A readout view."
-    },
-    "readoutViewTimeSub": "Bar and beat, large",
-    "@readoutViewTimeSub": {
-        "description": "What the Time view shows."
-    },
-    "readoutViewSong": "Song",
-    "@readoutViewSong": {
-        "description": "A readout view."
-    },
-    "readoutViewSongSub": "Sections, in Song mode",
-    "@readoutViewSongSub": {
-        "description": "What the Song view shows."
-    },
-    "readoutViewPedals": "Pedals",
-    "@readoutViewPedals": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutViewPedalsSub": "What each pedal does now",
-    "@readoutViewPedalsSub": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutViewLevels": "Levels",
-    "@readoutViewLevels": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutViewLevelsSub": "Input and output meters",
-    "@readoutViewLevelsSub": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutViewsFootModes": "Foot modes",
-    "@readoutViewsFootModes": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutViewsFollow": "Follow the foot mode",
-    "@readoutViewsFollow": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutViewsFollowHelp": "Shows Pedals in any foot mode but Tracks, and the tuner in Tuner mode.",
-    "@readoutViewsFollowHelp": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutFootModeTitle": "{mode} mode",
-    "@readoutFootModeTitle": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
-        "placeholders": {
-            "mode": {
-                "type": "String"
-            }
-        }
-    },
-    "readoutFootModeTracks": "Tracks",
-    "@readoutFootModeTracks": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutPedalUndo": "Undo",
-    "@readoutPedalUndo": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutPedalClear": "Clear",
-    "@readoutPedalClear": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutPedalMode": "Mode",
-    "@readoutPedalMode": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutPedalBank": "Bank",
-    "@readoutPedalBank": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutPedalModes": "Modes",
-    "@readoutPedalModes": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutPedalMuteTrack": "Mute {name}",
-    "@readoutPedalMuteTrack": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "readoutPedalTrackFx": "{name} FX",
-    "@readoutPedalTrackFx": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "readoutPedalFadeTrack": "Fade {name}",
-    "@readoutPedalFadeTrack": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "readoutPedalReverseTrack": "Reverse {name}",
-    "@readoutPedalReverseTrack": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "readoutPedalPeelTrack": "Peel {name}",
-    "@readoutPedalPeelTrack": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "readoutPedalHelpRecord": "Track pedals select and record. Stop mutes the selected track.",
-    "@readoutPedalHelpRecord": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutPedalHelpMute": "Press a track pedal to mute or unmute that track. Rec/Play and Stop work as usual.",
-    "@readoutPedalHelpMute": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutPedalHelpFx": "Each pedal runs its effect for this bank. Mode goes back.",
-    "@readoutPedalHelpFx": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutPedalHelpCustom": "Each pedal does what Setup › Pedals gave it. Mode goes back.",
-    "@readoutPedalHelpCustom": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutPedalHelpMixer": "Press a track pedal to pick it. Undo and Clear turn it down and up; hold either to reset.",
-    "@readoutPedalHelpMixer": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutPedalHelpFade": "Press a track pedal to fade that track in or out. Rec/Play and Stop work as usual.",
-    "@readoutPedalHelpFade": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutPedalHelpReverse": "Press a track pedal to turn that track around where it plays. Rec/Play and Stop work as usual.",
-    "@readoutPedalHelpReverse": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutPedalHelpSpeed": "Undo plays the loop at its recorded speed; the track pedals play it at ½×, 2×, 4× and 8×.",
-    "@readoutPedalHelpSpeed": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutPedalHelpPeel": "Press a track pedal to take off that track's newest overdub. Rec/Play and Stop work as usual.",
-    "@readoutPedalHelpPeel": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutPedalHelpTuner": "The track pedals pick the input to tune; Stop mutes it.",
-    "@readoutPedalHelpTuner": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutPedalHelpMultiply": "Press a track pedal to pick a track, then Clear doubles its length.",
-    "@readoutPedalHelpMultiply": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutPedalHelpDivide": "Press a track pedal to pick a track. Undo keeps its first half, Clear its last half.",
-    "@readoutPedalHelpDivide": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutPedalHelpSessions": "Press a track pedal to see a session and hold it to open it. Clear and Bank turn the page.",
-    "@readoutPedalHelpSessions": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutLevelsInputs": "INPUTS",
-    "@readoutLevelsInputs": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutLevelsOutputs": "OUTPUTS",
-    "@readoutLevelsOutputs": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutLevelsClip": "CLIP",
-    "@readoutLevelsClip": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237)."
-    },
-    "readoutLevelsInputClipped": "{name} clipped {seconds} s ago. Turn its gain knob down.",
-    "@readoutLevelsInputClipped": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            },
-            "seconds": {
-                "type": "int"
-            }
-        }
-    },
-    "readoutLevelsOutputClipped": "{name} clipped {seconds} s ago. Turn the output down.",
-    "@readoutLevelsOutputClipped": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            },
-            "seconds": {
-                "type": "int"
-            }
-        }
-    },
-    "readoutPedalRecordTrack": "Record {name}",
-    "@readoutPedalRecordTrack": {
-        "description": "A track pedal's job in Tracks mode on the readout's Pedals view (SEG-237).",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "deviceEditorSectionControl": "{section} · {control}",
-    "@deviceEditorSectionControl": {
-        "description": "A control's name with its section, on a Main tile and the encoder strip.",
-        "placeholders": {
-            "section": {
-                "type": "String"
-            },
-            "control": {
-                "type": "String"
-            }
-        }
-    },
-    "deviceEditorTurnHint": "Turn to change · push to reset",
-    "@deviceEditorTurnHint": {
-        "description": "The encoder strip's hint for a control."
-    },
-    "deviceEditorDragHint": "Turn, or drag {handle} on the drawing",
-    "@deviceEditorDragHint": {
-        "description": "The encoder strip's hint while a drawing's point is turned.",
-        "placeholders": {
-            "handle": {
-                "type": "String"
-            }
-        }
-    },
-    "deviceEditorDragPointHint": "Turn, or drag the point on the drawing",
-    "@deviceEditorDragPointHint": {
-        "description": "The encoder strip's hint while the filter drawing's point is turned."
-    },
-    "deviceEditorEncoder": "Encoder",
-    "@deviceEditorEncoder": {
-        "description": "The encoder strip's first word: the console's knob turns what follows."
-    },
-    "deviceEditorNoTarget": "Touch a control to turn it",
-    "@deviceEditorNoTarget": {
-        "description": "The encoder strip before a control is touched."
-    },
-    "deviceEditorRevert": "Revert",
-    "@deviceEditorRevert": {
-        "description": "Puts the sound back as it was when the editor opened."
-    },
-    "deviceEditorDone": "Done",
-    "@deviceEditorDone": {
-        "description": "Closes the instrument editor; changes are already kept."
-    },
-    "deviceEditorEdited": "{device} · edited",
-    "@deviceEditorEdited": {
-        "description": "The editor's subtitle once the sound differs from when it opened.",
-        "placeholders": {
-            "device": {
-                "type": "String"
-            }
-        }
-    },
-    "deviceEditorDragCaption": "{name} · drag a point",
-    "@deviceEditorDragCaption": {
-        "description": "Caption over an envelope drawing.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "deviceEditorDragPointCaption": "{name} · drag the point",
-    "@deviceEditorDragPointCaption": {
-        "description": "Caption over a filter drawing on its own tab.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "deviceEditorModSources": "Sources",
-    "@deviceEditorModSources": {
-        "description": "Caption of the Modulation tab's list of sources."
-    },
-    "deviceEditorModMoves": "{source} moves",
-    "@deviceEditorModMoves": {
-        "description": "Title over what one modulation source moves.",
-        "placeholders": {
-            "source": {
-                "type": "String"
-            }
-        }
-    },
-    "deviceEditorModAdd": "+ Add a control for {source} to move",
-    "@deviceEditorModAdd": {
-        "description": "Adds a destination to a modulation source.",
-        "placeholders": {
-            "source": {
-                "type": "String"
-            }
-        }
-    },
-    "deviceEditorModRemove": "Remove",
-    "@deviceEditorModRemove": {
-        "description": "Sets a modulation amount back to zero."
-    },
-    "deviceEditorModNothing": "{source} moves nothing yet.",
-    "@deviceEditorModNothing": {
-        "description": "A modulation source with no amounts.",
-        "placeholders": {
-            "source": {
-                "type": "String"
-            }
-        }
-    },
-    "deviceEditorModAddTitle": "What {source} moves",
-    "@deviceEditorModAddTitle": {
-        "description": "Title of the list of controls a modulation source can move.",
-        "placeholders": {
-            "source": {
-                "type": "String"
-            }
-        }
-    },
-    "deviceEditorTheWave": "The wave",
-    "@deviceEditorTheWave": {
-        "description": "Caption over the drawn wave."
-    },
-    "deviceEditorHarmonicsCaption": "Harmonics · drag the bars",
-    "@deviceEditorHarmonicsCaption": {
-        "description": "Caption over the harmonics' bars."
-    },
-    "deviceEditorDrawHint": "Turn to change · drag across the bars to draw",
-    "@deviceEditorDrawHint": {
-        "description": "The encoder strip's hint on the drawn wave."
-    },
-    "deviceEditorOscillator": "Oscillator",
-    "@deviceEditorOscillator": {
-        "description": "Before the drawn wave's oscillator switch."
-    },
-    "deviceEditorModRoute": "{source} → {target}",
-    "@deviceEditorModRoute": {
-        "description": "A modulation amount on the encoder strip: the source and what it moves.",
-        "placeholders": {
-            "source": {
-                "type": "String"
-            },
-            "target": {
-                "type": "String"
-            }
-        }
-    },
-    "deviceEditorZeroHint": "Turn to change · push for 0",
-    "@deviceEditorZeroHint": {
-        "description": "The encoder strip's hint for a modulation amount."
-    },
-    "deviceEditorModTag": "MOD",
-    "@deviceEditorModTag": {
-        "description": "The tag on an editor tile that a modulation source moves."
-    },
-    "deviceEditorModulate": "Modulate",
-    "@deviceEditorModulate": {
-        "description": "The encoder strip's button that lists every source that can move the touched control."
-    },
-    "deviceEditorModulateTitle": "Modulate {control}",
-    "@deviceEditorModulateTitle": {
-        "description": "The Modulate sheet's title.",
-        "placeholders": {
-            "control": {
-                "type": "String"
-            }
-        }
-    },
-    "deviceEditorModulateCount": "{count, plural, =0{No sources} =1{1 source} other{{count} sources}}",
-    "@deviceEditorModulateCount": {
-        "description": "Beside the Modulate sheet's title: how many sources move the control.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "deviceEditorModulateAmount": "{control} · {source} amount",
-    "@deviceEditorModulateAmount": {
-        "description": "The encoder strip's label while it turns one source's amount in the Modulate sheet.",
-        "placeholders": {
-            "control": {
-                "type": "String"
-            },
-            "source": {
-                "type": "String"
-            }
-        }
-    },
-    "deviceEditorModulateHint": "Turn to change · push for 0",
-    "@deviceEditorModulateHint": {
-        "description": "The encoder strip's hint while it turns a modulation amount."
-    },
-    "deviceEditorSaveAsSound": "Save as sound",
-    "@deviceEditorSaveAsSound": {
-        "description": "Instrument editor header: adds a copy of the sound as it plays to the sound list."
-    },
-    "deviceEditorSavedAsSound": "Saved",
-    "@deviceEditorSavedAsSound": {
-        "description": "Instrument editor: Save as sound's label for a moment after the copy is stored."
-    },
-    "deviceEditorSaveAsFailed": "Not saved",
-    "@deviceEditorSaveAsFailed": {
-        "description": "Instrument editor: Save as sound's label for a moment when the copy could not be stored."
-    },
-    "instrumentsSavedSounds": "Saved",
-    "@instrumentsSavedSounds": {
-        "description": "Choose a sound, Imported: the folder of sounds saved from the instrument editor."
-    },
-    "libraryMySounds": "My sounds · {saved} saved, {onDrive} on {drive}",
-    "@libraryMySounds": {
-        "description": "The Backups page's My sounds card heading (LibBackups): how many sounds are saved on the console and how many on the drive.",
-        "placeholders": {
-            "saved": {
-                "type": "int"
-            },
-            "onDrive": {
-                "type": "int"
-            },
-            "drive": {
-                "type": "String"
-            }
-        }
-    },
-    "libraryMySoundsNote": "Sounds you saved from a chain",
-    "@libraryMySoundsNote": {
-        "description": "The My sounds card's note at the right of its heading."
-    },
-    "libraryMySoundsLine": "Adding copies the drive’s sounds into My sounds. A name already there asks first.",
-    "@libraryMySoundsLine": {
-        "description": "The My sounds card's line beside its buttons."
-    },
-    "libraryAddFromUsb": "Add {count} from USB",
-    "@libraryAddFromUsb": {
-        "description": "Adds the drive's saved sounds to My sounds.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "libraryCopyToUsb": "Copy {count} to USB",
-    "@libraryCopyToUsb": {
-        "description": "Copies the console's saved sounds to the drive.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "libraryCopiedToUsb": "{count, plural, =1{Copied 1 sound to the drive.} other{Copied {count} sounds to the drive.}}",
-    "@libraryCopiedToUsb": {
-        "description": "The My sounds line after a copy to the drive.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "libraryCopyToUsbFailed": "Could not copy to the drive. Nothing there was replaced.",
-    "@libraryCopyToUsbFailed": {
-        "description": "The My sounds line when the drive refused the copy."
-    },
-    "libraryCopyToUsbBusy": "The drive is busy with another copy. Try again when it ends.",
-    "@libraryCopyToUsbBusy": {
-        "description": "The My sounds line when another write holds the drive."
-    },
-    "libraryAddedFromUsb": "{count, plural, =1{Added 1 sound to My sounds.} other{Added {count} sounds to My sounds.}}",
-    "@libraryAddedFromUsb": {
-        "description": "The My sounds line after adding the drive's sounds.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "libraryReplacedFromUsb": "{count, plural, =1{Replaced 1 sound in My sounds.} other{Replaced {count} sounds in My sounds.}}",
-    "@libraryReplacedFromUsb": {
-        "description": "The My sounds line after Add from USB with Replace, when nothing new was added.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "libraryAddedReplacedFromUsb": "Added {added} and replaced {replaced} in My sounds.",
-    "@libraryAddedReplacedFromUsb": {
-        "description": "The My sounds line after Add from USB with Replace, when some were new and some replaced saved ones.",
-        "placeholders": {
-            "added": {
-                "type": "int"
-            },
-            "replaced": {
-                "type": "int"
-            }
-        }
-    },
-    "libraryAddFromUsbFailed": "Could not add the drive’s sounds. My sounds is as it was.",
-    "@libraryAddFromUsbFailed": {
-        "description": "The My sounds line when saving the drive's sounds into My sounds failed."
-    },
-    "librarySoundsClashTitle": "{count, plural, other{Already in My sounds}}",
-    "@librarySoundsClashTitle": {
-        "description": "Title of the sheet that asks before adding the drive's sounds when some names are already saved (LibSoundsClash). count is how many names are.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "librarySoundsKeepMine": "Keep mine",
-    "@librarySoundsKeepMine": {
-        "description": "Keeps the saved sounds and adds only the drive's new names."
-    },
-    "librarySoundsReplace": "Replace",
-    "@librarySoundsReplace": {
-        "description": "Replaces the saved sounds with the drive's of the same name."
-    },
-    "librarySoundsClashMore": "and {count} more",
-    "@librarySoundsClashMore": {
-        "description": "Under the clashing names when there are more than the sheet lists.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "librarySoundsClashReplaceLine": "Replace puts the drive’s version in its place.",
-    "@librarySoundsClashReplaceLine": {
-        "description": "The name sheet's line: what Replace does."
-    },
-    "librarySoundsClashKeepLine": "Keep mine leaves yours as it is and adds the other {count}.",
-    "@librarySoundsClashKeepLine": {
-        "description": "The name sheet's line, after the Replace sentence, when the drive has other sounds: what Keep mine does.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
->>>>>>> origin/master
     }
 }
