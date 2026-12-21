@@ -10902,5 +10902,32 @@
                 "type": "String"
             }
         }
+    },
+    "footReverseOn": "Reverse",
+    "footReverseTurns": "Turns around where it is in the loop.",
+    "footReverseBackwards": "Playing backwards. Overdubbing waits until it plays forward again.",
+    "footReverseBusy": "Recording now. Reverse works once the take ends.",
+    "footPeelHeading": "Layers, newest first",
+    "footPeelLayer": "Layer {number}",
+    "@footPeelLayer": {
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "footPeelOriginal": "Original",
+    "footPeelNext": "Peels next",
+    "footPeelStays": "Stays",
+    "footPeelUndoNote": "Undo in Tracks brings it back.",
+    "footPeelBusyNote": "Overdubbing now. Peel works once the overdub ends.",
+    "footPeelOriginalNote": "Original only: nothing to peel.",
+    "footPeelLayerAction": "Peel layer {number}",
+    "@footPeelLayerAction": {
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
     }
 }

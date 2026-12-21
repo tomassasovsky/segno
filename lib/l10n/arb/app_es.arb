@@ -2717,7 +2717,7 @@
     "actionModeReverse": "Reversa",
     "actionOperationReverse": "Reversa",
     "footReversePlaybackDirection": "Sentido de reproducción",
-    "footReverseForward": "Normal",
+    "footReverseForward": "Adelante",
     "footReverseReversed": "Reversa",
     "footReverseSwitchBank": "Cambiar banco",
     "footReverseFailure": "No se pudo cambiar el sentido de la pista. Inténtalo de nuevo.",
@@ -3288,5 +3288,18 @@
     "footFadeResetDefault": "Restablecer predeterminado",
     "footFadeDefaultTimeShort": "Tiempo predeterminado",
     "footFadeMixerLevel": "Nivel del mezclador",
-    "footFadeSecondsSpaced": "{value} s"
+    "footFadeSecondsSpaced": "{value} s",
+    "footReverseOn": "Reversa",
+    "footReverseTurns": "Da la vuelta donde está en el loop.",
+    "footReverseBackwards": "Suena al revés. La sobregrabación espera a que vuelva a sonar hacia adelante.",
+    "footReverseBusy": "Grabando. Reversa funciona cuando termine la toma.",
+    "footPeelHeading": "Capas, la más nueva primero",
+    "footPeelLayer": "Capa {number}",
+    "footPeelOriginal": "Original",
+    "footPeelNext": "Se quita primero",
+    "footPeelStays": "Se queda",
+    "footPeelUndoNote": "Deshacer en Pistas la recupera.",
+    "footPeelBusyNote": "Sobregrabando. Peel funciona cuando termine la sobregrabación.",
+    "footPeelOriginalNote": "Solo la original: no hay nada para quitar.",
+    "footPeelLayerAction": "Quitar capa {number}"
 }

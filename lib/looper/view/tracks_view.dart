@@ -18,7 +18,6 @@ import 'package:segno/looper/view/foot_fx_view.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
 import 'package:segno/looper/view/foot_mode_view.dart';
 import 'package:segno/looper/view/foot_peel_view.dart';
-import 'package:segno/looper/view/foot_reverse_view.dart';
 import 'package:segno/looper/view/foot_sessions_view.dart';
 import 'package:segno/looper/view/mixer_column.dart';
 import 'package:segno/looper/view/stage_db_scale.dart';
@@ -346,11 +345,7 @@ class _TracksBody extends StatelessWidget {
                     fit: StackFit.expand,
                     children: [
                       Positioned.fill(
-                        child: mode == InteractionMode.reverse
-                            ? const FootReverseView()
-                            : mode == InteractionMode.peel
-                            ? const FootPeelView()
-                            : mode == InteractionMode.tuner
+                        child: mode == InteractionMode.tuner
                             ? const FootTunerView()
                             : mode == InteractionMode.sessions
                             ? const FootSessionsView()

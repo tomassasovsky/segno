@@ -7,11 +7,9 @@ import 'package:mocktail/mocktail.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_peel.dart';
-import 'package:segno/control/view/pedal_setup/pedal_hardware_face.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/foot_peel_view.dart';
-import 'package:segno/theme/theme.dart';
 
 import '../../helpers/helpers.dart';
 
@@ -82,152 +80,54 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpApp(
-      MultiBlocProvider(
+      RepositoryProvider<LooperRepository>.value(
+        value: liveLooperRepository(),
+        child: MultiBlocProvider(
         providers: [
           BlocProvider<ControlCubit>.value(value: control),
           BlocProvider<LooperBloc>.value(value: looper),
           BlocProvider<TracksCubit>.value(value: tracks),
         ],
         child: const Scaffold(body: FootPeelView()),
+        ),
       ),
     );
   }
 
   Finder pedal(PedalButton button) =>
-      find.byKey(Key('foot_peel_pedal_${button.name}'));
+      find.byKey(Key('foot_pedal_${button.name}'));
 
-  Finder overview(int channel) =>
-      find.byKey(Key('foot_peel_overview_$channel'));
-
-  Semantics pedalSemantics(WidgetTester tester, PedalButton button) => find
-      .ancestor(of: pedal(button), matching: find.byType(Semantics))
-      .evaluate()
-      .map((element) => element.widget as Semantics)
-      .firstWhere((semantics) => semantics.properties.button ?? false);
-
-  testWidgets('the overview and pedals read every track’s layers', (
-    tester,
-  ) async {
+  testWidgets('each column lists its layers, newest first', (tester) async {
     given(const ControlState(mode: InteractionMode.peel));
     await pump(tester);
-    expect(find.byType(PedalHardwareFace), findsNWidgets(10));
-    expect(find.text('Layers'), findsOneWidget);
-    for (final (channel, word) in [
-      (0, '3 layers'),
-      (1, 'Original only'),
-      // A busy recorded track reads its real layers, never "Empty".
-      (2, '2 layers'),
-      (3, 'Empty'),
-      (4, '2 layers'),
-      (7, 'Empty'),
-    ]) {
-      expect(
-        find.descendant(of: overview(channel), matching: find.text(word)),
-        findsOneWidget,
-        reason: 'track ${channel + 1}',
-      );
-    }
+    expect(find.text('Layer 3'), findsOneWidget);
+    expect(find.text('Peels next'), findsOneWidget);
+    expect(find.text('Original'), findsNWidgets(3));
+    expect(find.text('Undo in Tracks brings it back.'), findsOneWidget);
+    expect(find.text('Original only: nothing to peel.'), findsOneWidget);
     expect(
-      find.descendant(
-        of: pedal(PedalButton.track3),
-        matching: find.text('2 layers'),
-      ),
+      find.text('Overdubbing now. Peel works once the overdub ends.'),
       findsOneWidget,
     );
-    expect(find.text('Switch bank'), findsOneWidget);
-    // The selection bar mirrors the LED: lit only where a press would peel.
-    for (final (button, lit) in [
-      (PedalButton.track1, true),
-      (PedalButton.track2, false),
-      (PedalButton.track3, false),
-      (PedalButton.track4, false),
+    expect(find.text('Exit'), findsNothing);
+  });
+
+  testWidgets('only a peelable track admits a contact', (tester) async {
+    given(const ControlState(mode: InteractionMode.peel));
+    await pump(tester);
+    for (final button in [
+      PedalButton.track2,
+      PedalButton.track3,
+      PedalButton.track4,
     ]) {
-      expect(
-        pedalSemantics(tester, button).properties.selected,
-        lit,
-        reason: button.name,
-      );
-    }
-  });
-
-  testWidgets('a busy recorded track reads dimmer than a peelable one', (
-    tester,
-  ) async {
-    given(const ControlState(mode: InteractionMode.peel));
-    await pump(tester);
-    Color? colorOf(int channel, String word) => tester
-        .widget<Text>(
-          find.descendant(of: overview(channel), matching: find.text(word)),
-        )
-        .style
-        ?.color;
-    final surface = tester.element(overview(0)).surface;
-    expect(colorOf(0, '3 layers'), surface.textPrimary);
-    expect(colorOf(2, '2 layers'), surface.textSecondary);
-    expect(colorOf(3, 'Empty'), surface.textMuted);
-  });
-
-  testWidgets('Undo, Clear and empty tracks admit no contact; recorded '
-      'tracks do', (tester) async {
-    given(const ControlState(mode: InteractionMode.peel));
-    await pump(tester);
-    for (final button in [PedalButton.undo, PedalButton.clear]) {
-      expect(pedalSemantics(tester, button).properties.enabled, isFalse);
-      await tester.tap(pedal(button), warnIfMissed: false);
-      await tester.pump();
+      await tester.tap(pedal(button));
       verifyNever(() => control.footPeelPressed(button, any()));
     }
-    // A recorded track that cannot peel now still takes the press, so the
-    // refusal can say why.
-    for (final button in [PedalButton.track2, PedalButton.track3]) {
-      expect(pedalSemantics(tester, button).properties.enabled, isTrue);
-      await tester.tap(pedal(button));
-      await tester.pump();
-      verify(() => control.footPeelPressed(button, any())).called(1);
-    }
-    // An empty track's pedal is dimmed and silent, as on Fade and Reverse.
-    expect(
-      pedalSemantics(tester, PedalButton.track4).properties.enabled,
-      isFalse,
-    );
-    await tester.tap(pedal(PedalButton.track4), warnIfMissed: false);
-    await tester.pump();
-    verifyNever(() => control.footPeelPressed(PedalButton.track4, any()));
-  });
-
-  testWidgets('pedals follow the shared bank', (tester) async {
-    given(const ControlState(mode: InteractionMode.peel, activeBank: 1));
-    await pump(tester);
-    expect(find.text('Bank B'), findsOneWidget);
-    expect(
-      pedalSemantics(tester, PedalButton.bank).properties.selected,
-      isTrue,
-    );
-    expect(
-      find.descendant(
-        of: pedal(PedalButton.track1),
-        matching: find.text('TRACK 5'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      pedalSemantics(tester, PedalButton.track1).properties.selected,
-      isTrue,
-    );
-  });
-
-  testWidgets('a contact is admitted, then completed by its own token', (
-    tester,
-  ) async {
-    given(const ControlState(mode: InteractionMode.peel));
-    await pump(tester);
     final gesture = await tester.startGesture(
       tester.getCenter(pedal(PedalButton.track1)),
     );
-    await tester.pump();
     verify(() => control.footPeelPressed(PedalButton.track1, any())).called(1);
     await gesture.up();
-    await tester.pump();
     verify(
       () => control.footPeelReleased(
         PedalButton.track1,
@@ -236,11 +136,11 @@ void main() {
     ).called(1);
   });
 
-  testWidgets('the header Exit returns to Tracks', (tester) async {
-    given(const ControlState(mode: InteractionMode.peel));
+  testWidgets('columns follow the shared bank', (tester) async {
+    given(const ControlState(mode: InteractionMode.peel, activeBank: 1));
     await pump(tester);
-    await tester.tap(find.byKey(const Key('foot_peel_exit')));
-    verify(() => control.setMode(InteractionMode.record)).called(1);
+    expect(find.text('TRACK 5'), findsOneWidget);
+    expect(find.text('Layer 2'), findsOneWidget);
   });
 
   testWidgets('every refusal has its own notice, in English and Spanish', (
