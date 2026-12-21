@@ -96,6 +96,7 @@ void main() {
     final seen = <DriveExportProgress>[];
     final subscription = repo.exports.listen(seen.add);
     addTearDown(subscription.cancel);
+    final told = <double>[];
 
     await repo.exportToDrive(
       DriveExportPlan(
@@ -111,8 +112,11 @@ void main() {
       generation: 1,
       policy: ConflictPolicy.ask,
       purpose: WritePurpose.backup,
+      onProgress: told.add,
     );
 
+    // The caller is told each step too.
+    expect(told, [0.75, 1]);
     expect(seen.map((p) => p.title).toSet(), {'Evening loop'});
     expect(seen.map((p) => p.purpose).toSet(), {WritePurpose.backup});
     expect(seen.map((p) => p.fraction), [0, 0.75, 1, 1]);
