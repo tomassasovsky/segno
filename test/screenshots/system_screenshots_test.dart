@@ -100,6 +100,8 @@ void main() {
         await tester.pump();
       }
       await tester.pump();
+      // Past the capture's 120 ms fade into the test.
+      await tester.pump(const Duration(milliseconds: 200));
       final line = await tester.startGesture(const Offset(413, 313));
       for (final point in const [
         Offset(443, 325),
@@ -298,12 +300,8 @@ void main() {
             BlocProvider<PedalCubit>.value(value: pedal),
             BlocProvider<AudioSetupCubit>.value(value: audio),
           ],
-          child: const Stack(
-            fit: StackFit.expand,
-            children: [
-              ColoredBox(color: Color(0xFF16161B)),
-              StartupCover(),
-            ],
+          child: const StartupCover(
+            child: ColoredBox(color: Color(0xFF16161B)),
           ),
         ),
       );

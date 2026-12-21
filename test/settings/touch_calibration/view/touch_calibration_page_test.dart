@@ -109,7 +109,7 @@ void main() {
         strings.touchCalibrationDrawInstruction,
       );
       expect(target, findsNothing);
-      expect(find.text(strings.touchCalibrationKeepsOld), findsOneWidget);
+      expect(find.text(strings.touchCalibrationKeepsOldIn(30)), findsOneWidget);
 
       // The dots follow the finger, one every 32 px of the line.
       final line = await tester.startGesture(const Offset(400, 300));
@@ -169,7 +169,13 @@ void main() {
         await tester.tapAt(tester.getCenter(target));
         await tester.pumpAndSettle();
       }
-      await tester.pump(const Duration(seconds: 29));
+      // The line under the buttons counts down to the revert.
+      await tester.pump(const Duration(seconds: 1));
+      expect(
+        find.text(l10n(tester).touchCalibrationKeepsOldIn(29)),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 28));
       expect(find.byType(TouchCalibrationPage), findsOneWidget);
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();

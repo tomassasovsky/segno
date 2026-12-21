@@ -81,7 +81,18 @@ class _MainCalibrationViewState extends State<MainCalibrationView> {
   Widget build(BuildContext context) {
     final cubit = context.read<TouchCalibrationCubit>();
     final state = context.watch<TouchCalibrationCubit>().state;
-    final testing = state.phase == .test;
+    // The test's middle stays through Keep, a revert and the close that
+    // follows: going back to the targets there would look like a new
+    // capture.
+    final testing = switch (state.phase) {
+      .test || .saving || .reverting || .kept || .reverted => true,
+      _ => false,
+    };
+    // A failure or a refusal says so over a clear screen, with no targets.
+    final targeting = switch (state.phase) {
+      .loading || .capture || .applying => true,
+      _ => false,
+    };
     final targets = widget.targets;
     return Scaffold(
       backgroundColor: SystemPalette.ground,
@@ -114,7 +125,7 @@ class _MainCalibrationViewState extends State<MainCalibrationView> {
                       ),
                     ),
                   )
-              else
+              else if (targeting)
                 for (var i = 0; i < targets.length; i++)
                   Positioned(
                     left: targets[i].x * screen.width - _Target.span / 2,
@@ -152,6 +163,11 @@ class _MainCalibrationViewState extends State<MainCalibrationView> {
                       alignment: Alignment.topCenter,
                       child: testing
                           ? _TestMiddle(
+                              // Shown while it counts; after Keep or a
+                              // revert there is no time left to tell.
+                              secondsLeft: state.phase == .test
+                                  ? state.secondsLeft
+                                  : null,
                               onStartAgain: _startAgain,
                               onKeep: cubit.keep,
                             )
@@ -231,8 +247,15 @@ class _CaptureMiddle extends StatelessWidget {
 /// The instruction to draw, Start again and Keep calibration, and what
 /// leaving does, while the new calibration is tried.
 class _TestMiddle extends StatelessWidget {
-  const new({required this.onStartAgain, required this.onKeep});
+  const new({
+    required this.secondsLeft,
+    required this.onStartAgain,
+    required this.onKeep,
+  });
 
+  /// Until the old calibration comes back on its own; null hides the line
+  /// and keeps its place.
+  final int? secondsLeft;
   final VoidCallback onStartAgain;
   final VoidCallback onKeep;
 
@@ -273,10 +296,14 @@ class _TestMiddle extends StatelessWidget {
             ],
           ),
         ),
-        AppText(
-          l10n.touchCalibrationKeepsOld,
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: SystemPalette.faint, fontSize: 24),
+        Opacity(
+          opacity: secondsLeft == null ? 0 : 1,
+          child: AppText(
+            l10n.touchCalibrationKeepsOldIn(secondsLeft ?? 0),
+            key: const Key('touch_calibration_keeps_old'),
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: SystemPalette.faint, fontSize: 24),
+          ),
         ),
       ],
     );

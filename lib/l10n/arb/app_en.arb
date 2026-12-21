@@ -9636,9 +9636,14 @@
     "@touchCalibrationDrawInstruction": {
         "description": "While a new main-display touch calibration is tried: dots appear where the finger draws."
     },
-    "touchCalibrationKeepsOld": "Keeps the old one if you leave now.",
-    "@touchCalibrationKeepsOld": {
-        "description": "Under Start again and Keep calibration: leaving puts the previous calibration back."
+    "touchCalibrationKeepsOldIn": "Keeps the old one if you leave now, or in {seconds} s.",
+    "@touchCalibrationKeepsOldIn": {
+        "description": "Under the calibration test: the old calibration comes back on leaving, or when the countdown ends.",
+        "placeholders": {
+            "seconds": {
+                "type": "int"
+            }
+        }
     },
     "touchCalibrationPrevious": "Previous calibration stays available.",
     "@touchCalibrationPrevious": {

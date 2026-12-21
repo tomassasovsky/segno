@@ -3043,7 +3043,7 @@
     "touchCalibrationTestStep": "Prueba {step} de {steps}",
     "touchCalibrationTestDone": "El táctil funciona",
     "touchCalibrationDrawInstruction": "Dibujá en cualquier lado: los puntos siguen tu dedo",
-    "touchCalibrationKeepsOld": "Si salís ahora, queda la anterior.",
+    "touchCalibrationKeepsOldIn": "Si salís ahora, o en {seconds} s, queda la anterior.",
     "touchCalibrationPrevious": "La calibración anterior sigue disponible.",
     "touchCalibrationCountdown": "{seconds} s",
     "touchCalibrationRestart": "Empezar de nuevo",
