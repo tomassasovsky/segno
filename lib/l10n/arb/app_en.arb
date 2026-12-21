@@ -1423,88 +1423,27 @@
             }
         }
     },
-    "perfFinalizing": "Finalizing capture…",
-    "perfRendering": "Rendering… {percent}%",
-    "@perfRendering": {
+    "perfSaved": "Recording saved",
+    "@perfSaved": {
+        "description": "The band's message when a performance recording has been saved."
+    },
+    "perfSavedFacts": "{duration} · {count, plural, =1{1 track} other{{count} tracks}}",
+    "@perfSavedFacts": {
+        "description": "Under Recording saved: how long the take ran and the looper tracks it recorded.",
         "placeholders": {
-            "percent": {
-                "type": "int"
-            }
-        }
-    },
-    "perfDone": "Capture saved",
-    "perfSavedBySessionChange": "Recording saved",
-    "@perfSavedBySessionChange": {
-        "description": "Stage notice title when opening a session or starting a new session ended a running performance recording: it is kept, and no completion dialog opens over the new session."
-    },
-    "perfSavedFindInLibrary": "Find it in Library > Audio.",
-    "@perfSavedFindInLibrary": {
-        "description": "Stage notice body under 'Recording saved': where the finished recording is."
-    },
-    "perfSavedSubtitle": "{name} — {count, plural, =1{1 track} other{{count} tracks}}, {duration}. Written to the session folder.",
-    "@perfSavedSubtitle": {
-        "description": "Completion dialog subtitle: capture name, exported track count, wall-clock length (M:SS).",
-        "placeholders": {
-            "name": {
+            "duration": {
                 "type": "String"
             },
             "count": {
                 "type": "int"
-            },
-            "duration": {
-                "type": "String"
             }
         }
     },
-    "perfSavedSubtitleTimed": "{name} — {duration}. Written to the session folder.",
-    "@perfSavedSubtitleTimed": {
-        "description": "Completion dialog subtitle when the length is known but the export produced no DAW tracks.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            },
-            "duration": {
-                "type": "String"
-            }
-        }
-    },
-    "perfSavedSubtitlePlain": "{name} — written to the session folder.",
-    "@perfSavedSubtitlePlain": {
-        "description": "Completion dialog subtitle when the track count or length is unknown (a recovered boot capture).",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "perfRenderingTitle": "Rendering… {percent}%",
-    "@perfRenderingTitle": {
-        "description": "Title of the rendering dialog while the offline mixdown/stems render runs.",
-        "placeholders": {
-            "percent": {
-                "type": "int"
-            }
-        }
-    },
-    "perfRenderingSubtitleNamed": "{name} — writing the mixdown and the per-track stems. You can keep playing; arming another capture waits until this finishes.",
-    "@perfRenderingSubtitleNamed": {
-        "description": "Rendering dialog subtitle when the capture name is known.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "perfRenderingSubtitle": "Writing the mixdown and the per-track stems. You can keep playing; arming another capture waits until this finishes.",
-    "perfHide": "Hide",
-    "perfRevealMacos": "Show in Finder",
-    "perfRevealOther": "Show in file manager",
     "perfPartial": "Some tracks failed to render, but the rest of the capture is intact.",
     "perfStoppedDiskFull": "Capture stopped early — the disk could not be written.",
     "perfStoppedDeviceChange": "Capture stopped early — the audio device changed.",
     "perfCaptureGlitch": "Dropped audio frames detected during capture.",
     "perfDiscarded": "Capture was too short to keep — discarded.",
-    "perfLowDisk": "Low disk space — the capture may run out of room.",
     "perfLowDiskBlocked": "Not enough disk space to start a capture. Free some space and try again.",
     "@perfLowDiskBlocked": {
         "description": "Snackbar shown when arming a performance capture is refused because the export volume is already below the free-space floor."
@@ -1542,23 +1481,6 @@
     "@perfTakeNotFinished": {
         "description": "A finalized performance take whose delivery (render result, DAW project) failed: its files are kept, and Capture is available again (#1639)."
     },
-    "perfStoppedLowDisk": "Capture stopped — the disk was running out of space. What was recorded has been saved.",
-    "@perfStoppedLowDisk": {
-        "description": "Shown when a running capture stopped itself on the free-space floor and finalized what it had."
-    },
-    "perfArmDisabledRendering": "Can't arm while the previous capture is still rendering.",
-    "perfRenameTitle": "Rename capture",
-    "perfRenameHint": "Capture name",
-    "perfRenameInvalid": "Enter a valid name.",
-    "perfRenameDuplicate": "A capture named “{name}” already exists.",
-    "@perfRenameDuplicate": {
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "perfRenameButton": "Rename",
     "timeSignatureNoteValueLabel": "Note value",
     "clickVolumeLabel": "Click volume",
     "countInOffLabel": "Off",
@@ -3966,10 +3888,6 @@
     "@stageTempoPanelLabel": {
         "description": "Accessible name of the panel the stage footer's tempo opens."
     },
-    "stageTempoHeading": "Tempo",
-    "@stageTempoHeading": {
-        "description": "Heading of the tempo row in the stage's tempo panel."
-    },
     "stageTempoSlower": "1 BPM slower",
     "@stageTempoSlower": {
         "description": "Accessible name of the minus button in the stage's tempo panel."
@@ -3981,6 +3899,181 @@
     "stageTempoAllSettings": "All loop settings",
     "@stageTempoAllSettings": {
         "description": "Button in the stage's tempo panel that opens Loop settings on Tempo & click."
+    },
+    "stageTempoTypeHint": "Tap the number to type one · {min} to {max}",
+    "@stageTempoTypeHint": {
+        "description": "Under the tempo panel's tempo: tapping the figure opens the number pad, and the range.",
+        "placeholders": {
+            "min": {
+                "type": "int"
+            },
+            "max": {
+                "type": "int"
+            }
+        }
+    },
+    "a11yStageTempoType": "Tempo {bpm} BPM, tap to type one",
+    "@a11yStageTempoType": {
+        "description": "Screen reader name of the tempo panel's tempo figure.",
+        "placeholders": {
+            "bpm": {
+                "type": "String"
+            }
+        }
+    },
+    "stageTempoHalf": "Half the tempo",
+    "@stageTempoHalf": {
+        "description": "Screen reader name of the tempo panel's ÷2 button."
+    },
+    "stageTempoDouble": "Double the tempo",
+    "@stageTempoDouble": {
+        "description": "Screen reader name of the tempo panel's ×2 button."
+    },
+    "stageClickFirstTake": "First take",
+    "@stageClickFirstTake": {
+        "description": "Hear click choice on the tempo panel: the click plays until the first loop sets the tempo."
+    },
+    "stageClickAlways": "Always",
+    "@stageClickAlways": {
+        "description": "Hear click choice on the tempo panel: the click always plays."
+    },
+    "stageTempoFoot": "{signature} · {allSettings} ›",
+    "@stageTempoFoot": {
+        "description": "The tempo panel's foot: the time signature and the link to all loop settings.",
+        "placeholders": {
+            "signature": {
+                "type": "String"
+            },
+            "allSettings": {
+                "type": "String"
+            }
+        }
+    },
+    "stageRecLabel": "REC",
+    "@stageRecLabel": {
+        "description": "The band's recording timer while a performance records."
+    },
+    "stageSavingLabel": "SAVING",
+    "@stageSavingLabel": {
+        "description": "The band's recording timer while the recorded performance is saved."
+    },
+    "a11yStageRecording": "Recording the performance, {time}. Tap to stop",
+    "@a11yStageRecording": {
+        "description": "Screen reader name of the band's recording timer.",
+        "placeholders": {
+            "time": {
+                "type": "String"
+            }
+        }
+    },
+    "a11yStageSaving": "Saving the recording",
+    "@a11yStageSaving": {
+        "description": "Screen reader name of the band's timer while the take is finished."
+    },
+    "a11yStageSavingPercent": "Saving the recording, {percent}%",
+    "@a11yStageSavingPercent": {
+        "description": "Screen reader name of the band's timer while the take is written.",
+        "placeholders": {
+            "percent": {
+                "type": "int"
+            }
+        }
+    },
+    "a11yStageBacking": "Backing {name}, {at} of {length}. Tap for the backing panel",
+    "@a11yStageBacking": {
+        "description": "Screen reader name of the band's backing pill.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "at": {
+                "type": "String"
+            },
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "stageBackingTitle": "Backing",
+    "@stageBackingTitle": {
+        "description": "The backing panel's title."
+    },
+    "stageBackingStop": "Stop",
+    "@stageBackingStop": {
+        "description": "Backing panel: stop the backing and rewind; also the At the end choice that stops."
+    },
+    "stageBackingRestart": "Restart",
+    "@stageBackingRestart": {
+        "description": "Backing panel: play the loaded backing from its start."
+    },
+    "stageBackingMissing": "Missing",
+    "@stageBackingMissing": {
+        "description": "Backing panel: a prepared file whose audio is gone; shown in capitals."
+    },
+    "stageBackingEmpty": "No backing files in this session.",
+    "@stageBackingEmpty": {
+        "description": "Backing panel: the list when the session has no backing files."
+    },
+    "stageBackingAddHint": "Add files from Library › Audio.",
+    "@stageBackingAddHint": {
+        "description": "Backing panel: where backing files come from."
+    },
+    "stageBackingLevel": "Level",
+    "@stageBackingLevel": {
+        "description": "Backing panel: the backing's level slider."
+    },
+    "stageBackingCentre": "Centre",
+    "@stageBackingCentre": {
+        "description": "Backing panel: the pan readout in the middle."
+    },
+    "stageBackingEnd": "At the end",
+    "@stageBackingEnd": {
+        "description": "Backing panel: what happens when the file ends."
+    },
+    "stageBackingRepeat": "Repeat",
+    "@stageBackingRepeat": {
+        "description": "Backing panel At the end choice: play it again."
+    },
+    "stageBackingNext": "Next",
+    "@stageBackingNext": {
+        "description": "Backing panel At the end choice: play the next file in the list."
+    },
+    "stageBackingRoute": "Plays on {outputs} · Routing ›",
+    "@stageBackingRoute": {
+        "description": "Backing panel foot: the outputs the backing sounds on, and the link to Audio routing.",
+        "placeholders": {
+            "outputs": {
+                "type": "String"
+            }
+        }
+    },
+    "stageBackingRouteNone": "Plays on no output · Routing ›",
+    "@stageBackingRouteNone": {
+        "description": "Backing panel foot when the backing is routed nowhere."
+    },
+    "a11yStageBackingRow": "{name}, {state}",
+    "@a11yStageBackingRow": {
+        "description": "Screen reader name of a backing panel row.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "state": {
+                "type": "String"
+            }
+        }
+    },
+    "a11yStageBackingPlaying": "playing",
+    "@a11yStageBackingPlaying": {
+        "description": "Backing panel row state: the loaded file sounds."
+    },
+    "a11yStageBackingLoaded": "loaded, tap to play",
+    "@a11yStageBackingLoaded": {
+        "description": "Backing panel row state: the loaded file is stopped."
+    },
+    "a11yStageBackingOther": "tap to play",
+    "@a11yStageBackingOther": {
+        "description": "Backing panel row state: a file that is not loaded."
     },
     "stageQueueRecord": "Record",
     "stageQueueOverdub": "Overdub",
@@ -5077,9 +5170,6 @@
     },
     "routingSourceClick": "Click",
     "routingSourceBacking": "Backing track",
-    "mixerBackingClick": "Backing & click",
-    "mixerBackingChannel": "Backing",
-    "mixerBackingNothingLoaded": "Nothing loaded",
     "mixerBackingVolume": "Backing volume",
     "mixerBackingPan": "Backing pan",
     "mixerClickPan": "Click pan",
@@ -8834,7 +8924,7 @@
     "@perfStoppedSlowStorage": {
         "description": "Completion banner when a capture stopped because the storage fell behind and a capture buffer overflowed."
     },
-    "perfStoppedIdle": "{minutes, plural, =1{Capture stopped after 1 idle minute.} other{Capture stopped after {minutes} idle minutes.}}",
+    "perfStoppedIdle": "{minutes, plural, =1{Recording stopped after 1 idle minute.} other{Recording stopped after {minutes} idle minutes.}}",
     "@perfStoppedIdle": {
         "description": "A capture stopped on its own because nothing happened for that long (no press, no input above the playing level, #1767). Said on the completion banner and, when the player comes back, as a passing notice; perfStoppedKept follows it.",
         "placeholders": {
@@ -8843,7 +8933,7 @@
             }
         }
     },
-    "perfStoppedLengthLimit": "Capture reached its longest length.",
+    "perfStoppedLengthLimit": "Recording reached its longest length.",
     "@perfStoppedLengthLimit": {
         "description": "A capture stopped on its own at its longest length (3 hours, #1767). Said like perfStoppedIdle; perfStoppedKept follows it."
     },
@@ -10667,9 +10757,36 @@
     "@stageMenuRecordStop": {
         "description": "The stage's top band, menu and touch lock (SEG-228)."
     },
+    "stageMenuRecordSaving": "Saving the take",
+    "@stageMenuRecordSaving": {
+        "description": "Stage menu record row while the stopped take is saved."
+    },
     "stageMenuRecordNote": "or hold Bank",
     "@stageMenuRecordNote": {
         "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuBacking": "Backing track",
+    "@stageMenuBacking": {
+        "description": "Stage menu card that opens the backing panel."
+    },
+    "stageMenuBackingLine": "{name} · {at} of {length}",
+    "@stageMenuBackingLine": {
+        "description": "Stage menu Backing track line: the loaded file and where it is.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "at": {
+                "type": "String"
+            },
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "stageMenuBackingNone": "Add files from Library › Audio",
+    "@stageMenuBackingNone": {
+        "description": "Stage menu Backing track line with no file loaded."
     },
     "stageStartsImmediately": "Starts at once",
     "@stageStartsImmediately": {

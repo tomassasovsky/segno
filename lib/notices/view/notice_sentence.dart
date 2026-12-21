@@ -13,8 +13,8 @@ import 'package:segno/theme/theme.dart';
 /// second part, in a wide bar or a narrow one.
 ///
 /// Where the surface can grow ([wraps]), a sentence too long for one line
-/// is said whole instead, wrapped over as many lines as it needs, so
-/// nothing a message says is lost.
+/// is said whole instead, wrapped over as many lines as it needs, or over
+/// [maxLines] at most, so nothing a message says is lost.
 class NoticeSentence extends StatelessWidget {
   /// Creates a [NoticeSentence].
   const new({
@@ -27,6 +27,8 @@ class NoticeSentence extends StatelessWidget {
     this.bodyMinWidth,
     this.scale = 1,
     this.wraps = false,
+    this.maxLines,
+    this.wrappedFontSize,
     super.key,
   });
 
@@ -60,6 +62,14 @@ class NoticeSentence extends StatelessWidget {
   /// leaving its body out.
   final bool wraps;
 
+  /// The most lines a wrapped sentence takes; past them it ends in an
+  /// ellipsis. Null: as many as it needs.
+  final int? maxLines;
+
+  /// The type size of a wrapped sentence, where it differs from one line's:
+  /// the band's two lines are smaller so they hold more words.
+  final double? wrappedFontSize;
+
   /// The wrapped sentence's line height.
   static const double _wrappedLineHeight = 1.3;
 
@@ -85,22 +95,54 @@ class NoticeSentence extends StatelessWidget {
                 width(title, titleStyle) +
                 (body == null ? 0 : gap + bodyWidth) <=
             constraints.maxWidth;
-        if (wraps && !oneLine) {
-          // Spaced for reading over several lines, and the gaps as spaces:
-          // a wrapped paragraph has no room for a fixed gap at a line start.
-          TextStyle? spaced(TextStyle? style) =>
-              style?.copyWith(height: _wrappedLineHeight);
-          return AppText.rich(
-            TextSpan(
-              children: [
-                if (source != null)
-                  TextSpan(text: '$source  ', style: spaced(sourceStyle)),
-                TextSpan(text: title, style: spaced(titleStyle)),
-                if (body != null)
-                  TextSpan(text: '  $body', style: spaced(bodyStyle)),
-              ],
+        // Spaced for reading over several lines, and the gaps as spaces:
+        // a wrapped paragraph has no room for a fixed gap at a line start.
+        TextStyle? spaced(TextStyle? style) => style?.copyWith(
+          height: _wrappedLineHeight,
+          fontSize: wrappedFontSize,
+        );
+        TextSpan sentence({required bool withBody}) => TextSpan(
+          children: [
+            if (source != null)
+              TextSpan(text: '$source  ', style: spaced(sourceStyle)),
+            TextSpan(text: title, style: spaced(titleStyle)),
+            if (body != null && withBody)
+              TextSpan(text: '  $body', style: spaced(bodyStyle)),
+          ],
+        );
+        // Whether the sentence, with its body or without, holds in
+        // [maxLines]. With no cap every sentence does.
+        bool holds({required bool withBody}) {
+          final lines = maxLines;
+          if (lines == null) return true;
+          final painter = TextPainter(
+            text: TextSpan(
+              style: DefaultTextStyle.of(context).style,
+              children: [sentence(withBody: withBody)],
             ),
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
+            maxLines: lines,
+          )..layout(maxWidth: constraints.maxWidth);
+          final exceeds = painter.didExceedMaxLines;
+          painter.dispose();
+          return !exceeds;
+        }
+
+        // Past the line cap the body gives way first, whole, as it does on
+        // one line; only a title longer than the cap is cut.
+        final wrapsWithBody = wraps && !oneLine && holds(withBody: true);
+        final titleOneLine =
+            lead + width(title, titleStyle) <= constraints.maxWidth;
+        if (wrapsWithBody || (wraps && !oneLine && !titleOneLine)) {
+          return AppText.rich(
+            sentence(withBody: wrapsWithBody),
             key: const Key('notice_sentence_wrapped'),
+            maxLines: maxLines,
+            overflow: maxLines == null ? null : TextOverflow.ellipsis,
+            // As wide as its longest line, so a message centred on its
+            // surface stays centred when it wraps.
+            textWidthBasis: TextWidthBasis.longestLine,
           );
         }
         final showsBody = body != null && oneLine;
