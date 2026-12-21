@@ -11110,5 +11110,64 @@
     "footSessionsHoldToOpen": "Hold to open",
     "@footSessionsHoldToOpen": {
         "description": "Over the bar that fills while a track pedal is held to open its session."
+    },
+    "footTunerTuning": "Tuning",
+    "@footTunerTuning": {
+        "description": "Tuner foot mode, first line: before the input being tuned."
+    },
+    "footTunerMutedLower": "input muted",
+    "@footTunerMutedLower": {
+        "description": "Tuner foot mode first line: the tuned input is silent."
+    },
+    "footTunerAudibleLower": "input audible",
+    "@footTunerAudibleLower": {
+        "description": "Tuner foot mode first line: the tuned input is heard."
+    },
+    "footTunerUnmuteOf": "Unmute {name}",
+    "@footTunerUnmuteOf": {
+        "description": "Stop in the Tuner foot mode: lets the tuned input be heard.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footTunerMuteOf": "Mute {name}",
+    "@footTunerMuteOf": {
+        "description": "Stop in the Tuner foot mode: silences the tuned input.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footTunerA4Down": "A4 − 1 Hz",
+    "@footTunerA4Down": {
+        "description": "Undo in the Tuner foot mode: lowers the reference."
+    },
+    "footTunerA4Up": "A4 + 1 Hz",
+    "@footTunerA4Up": {
+        "description": "Clear in the Tuner foot mode: raises the reference."
+    },
+    "footTunerTuningCard": "Tuning",
+    "@footTunerTuningCard": {
+        "description": "Card of the track pedal whose input is being tuned."
+    },
+    "footTunerTune": "Tune {name}",
+    "@footTunerTune": {
+        "description": "Card of a track pedal that switches the tuner to its input.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footTunerTuningNow": "tuning now",
+    "@footTunerTuningNow": {
+        "description": "After the channel of the input being tuned."
+    },
+    "footTunerNoInput": "No input in this slot",
+    "@footTunerNoInput": {
+        "description": "Tuner foot mode: a column past the last input."
     }
 }
