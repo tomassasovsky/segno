@@ -98,17 +98,6 @@ void main() {
     expect(frames.single.samples, isEmpty);
   });
 
-  test(
-    'a refusal it knows reaches the panel, one it does not is dropped',
-    () async {
-      final refusals = <ReadoutRefusal>[];
-      repository.refusals.listen(refusals.add);
-      await send({'op': ScreenLinkOp.refused, 'refusal': 'tempoClearStopped'});
-      await send({'op': ScreenLinkOp.refused, 'refusal': 'mystery'});
-      expect(refusals, [ReadoutRefusal.tempoClearStopped]);
-    },
-  );
-
   test('a calibration step shows, and a garbled one ends it', () async {
     final steps = <ReadoutCalibration?>[];
     repository.calibrations.listen(steps.add);
@@ -160,17 +149,15 @@ void main() {
     expect(repository.frame.samples, isEmpty);
   });
 
-  test('touches, commands and taps go back to the main screen', () async {
+  test('touches and taps go back to the main screen', () async {
     await pumpEventQueue();
     fromReadout.clear();
     repository
       ..sendActivity()
-      ..sendCommand(const LengthSet(8))
       ..sendCalibrationTap((x: 0.5, y: 0.25));
     await pumpEventQueue();
     expect(fromReadout, [
       {'op': ScreenLinkOp.activity},
-      {'op': ScreenLinkOp.command, 'command': const LengthSet(8).toMap()},
       {'op': ScreenLinkOp.calibrationTap, 'x': 0.5, 'y': 0.25},
     ]);
   });

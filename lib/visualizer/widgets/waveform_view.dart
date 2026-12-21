@@ -1,7 +1,93 @@
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/theme/readout_palette.dart';
 import 'package:segno/theme/theme.dart';
+
+/// How a [WaveformView] draws its playhead and bar ruler. [stage] is the
+/// stage's; [readout] is the 7" readout's (SEG-237): a 4 px playhead in the
+/// readout's ink, 2 px bar lines and 26 px bar numbers over the wave.
+class WaveformLook {
+  /// Creates a [WaveformLook].
+  const new({
+    this.playheadWidth = 2,
+    this.playheadColor = Colors.white,
+    this.lineWidth = 1,
+    this.lineColor,
+    this.labelSize = 18,
+    this.labelColor,
+    this.labelFont = SurfaceTheme.monoFont,
+    this.labelInset = BarRulerPainter.labelInset,
+    this.labelLift = 0,
+    this.rulerStrip = WaveformPainter.rulerHeight,
+    this.color,
+  });
+
+  /// The stage's look.
+  static const stage = WaveformLook();
+
+  /// The readout's look, as the Readout views board draws it.
+  static const readout = WaveformLook(
+    playheadWidth: 4,
+    playheadColor: StagePalette.ink,
+    lineWidth: 2,
+    lineColor: ReadoutPalette.rule,
+    labelSize: 26,
+    labelColor: ReadoutPalette.faint,
+    labelFont: SurfaceTheme.displayFont,
+    labelInset: 10,
+    labelLift: 4,
+    rulerStrip: 0,
+  );
+
+  /// The playhead's width.
+  final double playheadWidth;
+
+  /// The playhead's colour.
+  final Color playheadColor;
+
+  /// A bar line's width.
+  final double lineWidth;
+
+  /// A bar line's colour; null for the stage's faint white.
+  final Color? lineColor;
+
+  /// A bar number's size.
+  final double labelSize;
+
+  /// A bar number's colour; null for the theme's muted text.
+  final Color? labelColor;
+
+  /// A bar number's face.
+  final String labelFont;
+
+  /// A bar number's inset from its line.
+  final double labelInset;
+
+  /// How far a bar number sits above the bottom.
+  final double labelLift;
+
+  /// The strip the wave leaves free for the numbers; `0` draws them over it.
+  final double rulerStrip;
+
+  /// The wave's colour for every state; null for the theme's state colour.
+  final Color? color;
+
+  /// This look with the wave drawn in [color].
+  WaveformLook withColor(Color color) => WaveformLook(
+    playheadWidth: playheadWidth,
+    playheadColor: playheadColor,
+    lineWidth: lineWidth,
+    lineColor: lineColor,
+    labelSize: labelSize,
+    labelColor: labelColor,
+    labelFont: labelFont,
+    labelInset: labelInset,
+    labelLift: labelLift,
+    rulerStrip: rulerStrip,
+    color: color,
+  );
+}
 
 /// Paints a mirrored, centered loop waveform from peak [samples] (index 0 =
 /// loop start, each in `0..1`) with a white playhead bar at [progress]
@@ -19,11 +105,15 @@ class WaveformView extends StatelessWidget {
     this.progress = 0,
     this.bars = 0,
     this.semanticLabel,
+    this.look = WaveformLook.stage,
     super.key,
   });
 
   /// Loop waveform peaks, index 0 = loop start, each in `0..1`.
   final Float32List samples;
+
+  /// How the playhead and the ruler are drawn.
+  final WaveformLook look;
 
   /// Playhead position in `0..1`; the white bar is hidden when `<= 0`.
   final double progress;
@@ -60,7 +150,8 @@ class WaveformView extends StatelessWidget {
       painter: WaveformPainter(
         samples: samples,
         bars: bars,
-        color: looper?.waveformColor(state) ?? Colors.tealAccent,
+        color: look.color ?? looper?.waveformColor(state) ?? Colors.tealAccent,
+        rulerStrip: look.rulerStrip,
       ),
       size: Size.infinite,
     );
@@ -73,6 +164,9 @@ class WaveformView extends StatelessWidget {
         progress: progress,
         bars: bars,
         background: background,
+        width: look.playheadWidth,
+        color: look.playheadColor,
+        rulerStrip: look.rulerStrip,
       ),
       size: Size.infinite,
     );
@@ -86,7 +180,13 @@ class WaveformView extends StatelessWidget {
               key: const Key('waveform_view_ruler'),
               painter: BarRulerPainter(
                 bars: bars,
-                color: surface?.textMuted ?? Colors.grey,
+                color: look.labelColor ?? surface?.textMuted ?? Colors.grey,
+                lineColor: look.lineColor,
+                lineWidth: look.lineWidth,
+                labelSize: look.labelSize,
+                labelFont: look.labelFont,
+                inset: look.labelInset,
+                lift: look.labelLift,
               ),
               size: Size.infinite,
             ),
@@ -113,14 +213,22 @@ class WaveformView extends StatelessWidget {
 /// The wave of [WaveformView]; public so it can be unit-tested.
 class WaveformPainter extends CustomPainter {
   /// Creates a [WaveformPainter].
-  new({required this.samples, required this.color, this.bars = 0});
+  new({
+    required this.samples,
+    required this.color,
+    this.bars = 0,
+    this.rulerStrip = rulerHeight,
+  });
 
   /// Loop waveform peaks, index 0 = loop start, each in `0..1`.
   final Float32List samples;
 
-  /// Whole bars across the loop; `> 0` leaves [rulerHeight] free at the
+  /// Whole bars across the loop; `> 0` leaves [rulerStrip] free at the
   /// bottom for the [BarRulerPainter] layer over this one.
   final int bars;
+
+  /// The strip left free for the bar numbers.
+  final double rulerStrip;
 
   /// Waveform color.
   final Color color;
@@ -129,13 +237,16 @@ class WaveformPainter extends CustomPainter {
   static const double rulerHeight = 28;
 
   /// The height the wave and the playhead take in [size], above the ruler.
-  static double waveHeightIn(Size size, {required int bars}) =>
-      bars > 0 ? size.height - rulerHeight : size.height;
+  static double waveHeightIn(
+    Size size, {
+    required int bars,
+    double strip = rulerHeight,
+  }) => bars > 0 ? size.height - strip : size.height;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.width <= 0 || size.height <= 0) return;
-    final waveHeight = waveHeightIn(size, bars: bars);
+    final waveHeight = waveHeightIn(size, bars: bars, strip: rulerStrip);
     if (waveHeight <= 0) return;
     final midY = waveHeight / 2;
 
@@ -166,14 +277,31 @@ class WaveformPainter extends CustomPainter {
   bool shouldRepaint(WaveformPainter oldDelegate) =>
       !identical(oldDelegate.samples, samples) ||
       oldDelegate.bars != bars ||
-      oldDelegate.color != color;
+      oldDelegate.color != color ||
+      oldDelegate.rulerStrip != rulerStrip;
 }
 
 /// The white playhead bar over [WaveformPainter]'s wave, at [progress]
 /// (`0..1`); hidden when `<= 0`.
 class PlayheadPainter extends CustomPainter {
   /// Creates a [PlayheadPainter].
-  new({required this.progress, required this.background, this.bars = 0});
+  new({
+    required this.progress,
+    required this.background,
+    this.bars = 0,
+    this.width = 2,
+    this.color = Colors.white,
+    this.rulerStrip = WaveformPainter.rulerHeight,
+  });
+
+  /// The bar's width.
+  final double width;
+
+  /// The bar's colour.
+  final Color color;
+
+  /// The strip the wave leaves free for the bar numbers.
+  final double rulerStrip;
 
   /// Playhead position in `0..1`.
   final double progress;
@@ -188,7 +316,11 @@ class PlayheadPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (progress <= 0 || size.width <= 0) return;
-    final waveHeight = WaveformPainter.waveHeightIn(size, bars: bars);
+    final waveHeight = WaveformPainter.waveHeightIn(
+      size,
+      bars: bars,
+      strip: rulerStrip,
+    );
     if (waveHeight <= 0) return;
     final x = progress.clamp(0.0, 1.0) * size.width;
     // A background-coloured gutter either side of the playhead. It vanishes
@@ -199,12 +331,12 @@ class PlayheadPainter extends CustomPainter {
     // stays a crisp 2px.
     canvas
       ..drawRect(
-        Rect.fromLTWH(x - 2, 0, 4, waveHeight),
+        Rect.fromLTWH(x - width / 2 - 1, 0, width + 2, waveHeight),
         Paint()..color = background,
       )
       ..drawRect(
-        Rect.fromLTWH(x - 1, 0, 2, waveHeight),
-        Paint()..color = Colors.white,
+        Rect.fromLTWH(x - width / 2, 0, width, waveHeight),
+        Paint()..color = color,
       );
   }
 
@@ -212,7 +344,10 @@ class PlayheadPainter extends CustomPainter {
   bool shouldRepaint(PlayheadPainter oldDelegate) =>
       oldDelegate.progress != progress ||
       oldDelegate.bars != bars ||
-      oldDelegate.background != background;
+      oldDelegate.background != background ||
+      oldDelegate.width != width ||
+      oldDelegate.color != color ||
+      oldDelegate.rulerStrip != rulerStrip;
 }
 
 /// The bar ruler over the wave: one faint line per bar across the full
@@ -225,13 +360,40 @@ class PlayheadPainter extends CustomPainter {
 /// into each other or past the end (#1524).
 class BarRulerPainter extends CustomPainter {
   /// Creates a [BarRulerPainter] for [bars] whole bars.
-  new({required this.bars, required this.color});
+  new({
+    required this.bars,
+    required this.color,
+    this.lineColor,
+    this.lineWidth = 1,
+    this.labelSize = 18,
+    this.labelFont = SurfaceTheme.monoFont,
+    this.inset = labelInset,
+    this.lift = 0,
+  });
 
   /// Whole bars across the loop; `0` paints nothing.
   final int bars;
 
   /// The label colour.
   final Color color;
+
+  /// A bar line's colour; null for a faint white.
+  final Color? lineColor;
+
+  /// A bar line's width.
+  final double lineWidth;
+
+  /// A number's size.
+  final double labelSize;
+
+  /// A number's face.
+  final String labelFont;
+
+  /// A number's inset from its line.
+  final double inset;
+
+  /// How far the numbers sit above the bottom.
+  final double lift;
 
   /// A number's inset from its bar line.
   static const double labelInset = 5;
@@ -242,10 +404,11 @@ class BarRulerPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (bars <= 0 || size.width <= 0 || size.height <= 0) return;
-    final line = Paint()..color = Colors.white.withValues(alpha: 0.09);
+    final line = Paint()
+      ..color = lineColor ?? Colors.white.withValues(alpha: 0.09);
     final style = TextStyle(
-      fontFamily: SurfaceTheme.monoFont,
-      fontSize: 18,
+      fontFamily: labelFont,
+      fontSize: labelSize,
       height: 1,
       color: color,
     );
@@ -265,10 +428,10 @@ class BarRulerPainter extends CustomPainter {
     }
     for (var bar = 0; bar < bars; bar++) {
       final x = bar * barWidth;
-      canvas.drawRect(Rect.fromLTWH(x, 0, 1, size.height), line);
+      canvas.drawRect(Rect.fromLTWH(x, 0, lineWidth, size.height), line);
       // The last numbered bar must also leave room for its number before
       // the end of the ruler.
-      if (bar % stride != 0 || (bars - bar) * barWidth < labelInset + widest) {
+      if (bar % stride != 0 || (bars - bar) * barWidth < inset + widest) {
         continue;
       }
       final label = TextPainter(
@@ -276,12 +439,19 @@ class BarRulerPainter extends CustomPainter {
         textDirection: TextDirection.ltr,
       )..layout();
       label
-        ..paint(canvas, Offset(x + labelInset, size.height - label.height))
+        ..paint(canvas, Offset(x + inset, size.height - lift - label.height))
         ..dispose();
     }
   }
 
   @override
   bool shouldRepaint(BarRulerPainter oldDelegate) =>
-      oldDelegate.bars != bars || oldDelegate.color != color;
+      oldDelegate.bars != bars ||
+      oldDelegate.color != color ||
+      oldDelegate.lineColor != lineColor ||
+      oldDelegate.lineWidth != lineWidth ||
+      oldDelegate.labelSize != labelSize ||
+      oldDelegate.labelFont != labelFont ||
+      oldDelegate.inset != inset ||
+      oldDelegate.lift != lift;
 }

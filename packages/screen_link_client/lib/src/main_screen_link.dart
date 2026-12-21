@@ -80,15 +80,6 @@ abstract interface class MainScreenLink {
   /// Each time a player touches the readout.
   Stream<void> get windowActivity;
 
-  /// Each change a player asks for on the readout, as the map the readout
-  /// sent. The caller decodes and applies it.
-  Stream<Map<Object?, Object?>> get readoutCommands;
-
-  /// Tells the readout the main screen refused a command it sent, by the
-  /// refusal's wire name. Dropped when the readout is not linked: the panel
-  /// that sent the command is gone with it.
-  void showRefusal(String refusal);
-
   /// Asks the readout whether it draws, for the boot health gate (#976):
   /// `true` once it has rasterized its first frame and answered.
   Future<bool> ping();
@@ -107,9 +98,6 @@ class NoopMainScreenLink implements MainScreenLink {
   Stream<({double x, double y})> get calibrationTaps => const Stream.empty();
 
   @override
-  Stream<Map<Object?, Object?>> get readoutCommands => const Stream.empty();
-
-  @override
   Future<bool> open() async => true;
 
   @override
@@ -123,9 +111,6 @@ class NoopMainScreenLink implements MainScreenLink {
 
   @override
   Future<void> pushReadout(Map<String, Object?> readout) async {}
-
-  @override
-  void showRefusal(String refusal) {}
 
   @override
   Future<bool> ping() async => false;
