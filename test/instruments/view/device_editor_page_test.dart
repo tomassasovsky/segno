@@ -11,6 +11,7 @@ import 'package:segno/instruments/view/operator_editor_layout.dart';
 import 'package:segno/instruments/view/operator_wave_panel.dart';
 import 'package:segno_engine/segno_engine.dart' show InstrumentDevice;
 
+import '../../helpers/text_fit.dart';
 import '../helpers/ableton_presets.dart';
 import '../helpers/instruments_harness.dart';
 import '../helpers/instruments_rig.dart';
@@ -660,6 +661,8 @@ void main() {
   });
 
   group('the tab strip', () {
+    setUpAll(loadBundledFonts);
+
     for (final device in ['InstrumentVector', 'InstrumentMeld']) {
       for (final locale in const [Locale('en'), Locale('es')]) {
         testPage('$device ${locale.languageCode}: seven tabs fit on a row '
@@ -688,6 +691,14 @@ void main() {
               expect(rect.left, greaterThanOrEqualTo(24));
               expect(rect.right, lessThanOrEqualTo(1920 - 24));
             }
+            // In the console's own fonts, no text is ellipsized or wider
+            // than its box: a long row name (Octavas abajo) wraps instead.
+            // Cards past the edge sit in the card row's scroll on purpose,
+            // so a text outside that clip is not a cut.
+            expect(
+              clippedTexts(tester).where((t) => !t.contains('past the clip')),
+              isEmpty,
+            );
             for (final key in [
               'editor_more',
               'editor_revert',

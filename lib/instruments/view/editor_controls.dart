@@ -613,12 +613,22 @@ class _EditorTileState extends State<EditorTile> {
                     ? Row(
                         spacing: 16,
                         children: [
-                          SizedBox(
-                            width: 150,
+                          // The name column is 150 wide. A longer name
+                          // (Octavas abajo) takes up to 200 from the bar, and
+                          // past that (Reset oscillator phase) wraps to a
+                          // second line at the same size rather than being
+                          // cut.
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minWidth: 150,
+                              maxWidth: 200,
+                            ),
                             child: BoardText(
                               name,
                               size: 22,
                               weight: FontWeight.w600,
+                              height: 1.1,
+                              maxLines: 2,
                               color: StagePalette.muted,
                             ),
                           ),
