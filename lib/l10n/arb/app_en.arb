@@ -10396,17 +10396,9 @@
     "@stageLock": {
         "description": "The stage's top band, menu and touch lock (SEG-228)."
     },
-    "a11yStageLock": "Lock the touchscreen. The pedals keep working.",
-    "@a11yStageLock": {
-        "description": "The stage's top band, menu and touch lock (SEG-228)."
-    },
-    "stageLockedHold": "Locked · hold to unlock",
+    "stageLockedHold": "Hold to unlock",
     "@stageLockedHold": {
         "description": "The stage's top band, menu and touch lock (SEG-228)."
-    },
-    "stageLockedKeepHolding": "Keep holding",
-    "@stageLockedKeepHolding": {
-        "description": "Shown on the lock button while a finger holds it, before the one-second hold unlocks the stage."
     },
     "stageMenuSessionNote": "{name} · {saved}",
     "@stageMenuSessionNote": {
