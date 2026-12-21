@@ -18,8 +18,50 @@ import 'package:segno/looper/view/stage_tempo_panel.dart';
 import 'package:segno/theme/stage_panel_palette.dart';
 import 'package:segno/theme/theme.dart';
 
+/// Hosts the backing panel for the band (SEG-232): the backing pill opens
+/// it, and so does the stage menu's Backing track, also while no file is
+/// loaded. Anything under it opens the panel with [open].
+class StageBackingPanelHost extends StatefulWidget {
+  /// Creates a [StageBackingPanelHost] around [child].
+  const new({required this.child, super.key});
+
+  /// The band.
+  final Widget child;
+
+  /// Opens the backing panel of the host above [context].
+  static void open(BuildContext context) => context
+      .getInheritedWidgetOfExactType<_BackingPanelScope>()
+      ?.controller
+      .show();
+
+  @override
+  State<StageBackingPanelHost> createState() => _StageBackingPanelHostState();
+}
+
+class _StageBackingPanelHostState extends State<StageBackingPanelHost> {
+  final OverlayPortalController _panel = OverlayPortalController();
+
+  @override
+  Widget build(BuildContext context) => OverlayPortal(
+    controller: _panel,
+    overlayChildBuilder: (_) => StageBackingPanelLayer(onClose: _panel.hide),
+    child: _BackingPanelScope(controller: _panel, child: widget.child),
+  );
+}
+
+class _BackingPanelScope extends InheritedWidget {
+  const new({required this.controller, required super.child});
+
+  final OverlayPortalController controller;
+
+  @override
+  bool updateShouldNotify(_BackingPanelScope oldWidget) =>
+      oldWidget.controller != controller;
+}
+
 /// The backing panel over the stage (SEG-232, `Backing: the backing
-/// panel`), opened from the band's backing pill: the session's backing
+/// panel`), opened from the band's backing pill or the stage menu: the
+/// session's backing
 /// files, the one playing, Stop and Restart, level and pan, what happens at
 /// the end, and where it plays.
 class StageBackingPanelLayer extends StatelessWidget {

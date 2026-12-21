@@ -10891,13 +10891,36 @@
     "@stageMenuRecordStop": {
         "description": "The stage's top band, menu and touch lock (SEG-228)."
     },
-    "stageMenuRecordSaving": "Saving the recording",
+    "stageMenuRecordSaving": "Saving the take",
     "@stageMenuRecordSaving": {
         "description": "Stage menu record row while the stopped take is saved."
     },
     "stageMenuRecordNote": "or hold Bank",
     "@stageMenuRecordNote": {
         "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuBacking": "Backing track",
+    "@stageMenuBacking": {
+        "description": "Stage menu card that opens the backing panel."
+    },
+    "stageMenuBackingLine": "{name} · {at} of {length}",
+    "@stageMenuBackingLine": {
+        "description": "Stage menu Backing track line: the loaded file and where it is.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "at": {
+                "type": "String"
+            },
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "stageMenuBackingNone": "Add files from Library › Audio",
+    "@stageMenuBackingNone": {
+        "description": "Stage menu Backing track line with no file loaded."
     },
     "stageStartsImmediately": "Starts at once",
     "@stageStartsImmediately": {

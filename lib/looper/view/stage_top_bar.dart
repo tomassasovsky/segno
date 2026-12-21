@@ -15,6 +15,7 @@ import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
+import 'package:segno/looper/view/stage_backing_panel.dart';
 import 'package:segno/looper/view/stage_band_status.dart';
 import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/looper/view/stage_lock_layer.dart';
@@ -75,32 +76,36 @@ class StageTopBar extends StatelessWidget {
           bottom: BorderSide(color: StagePalette.bandRule, width: 2),
         ),
       ),
+      // The backing panel hangs from the band: its pill and the menu's
+      // Backing track open it (SEG-232).
       child: NoticeBar(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: bandInset),
-          child: _NarrowScale(
-            child: Row(
-              children: [
-                Expanded(
-                  child: AbsorbPointer(
-                    absorbing: locked,
-                    child: const Row(
-                      children: [
-                        // The session name at the edge, and a message
-                        // centred on the band beside it (SEG-232).
-                        Expanded(child: _BandLeading()),
-                        SizedBox(width: _gap),
-                        StageBandStatus(),
-                        _TempoBlock(),
-                        SizedBox(width: 20),
-                        _LoopModeBlock(),
-                      ],
+        child: StageBackingPanelHost(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: bandInset),
+            child: _NarrowScale(
+              child: Row(
+                children: [
+                  Expanded(
+                    child: AbsorbPointer(
+                      absorbing: locked,
+                      child: const Row(
+                        children: [
+                          // The session name at the edge, and a message
+                          // centred on the band beside it (SEG-232).
+                          Expanded(child: _BandLeading()),
+                          SizedBox(width: _gap),
+                          StageBandStatus(),
+                          _TempoBlock(),
+                          SizedBox(width: 20),
+                          _LoopModeBlock(),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: _gap),
-                _TrailingButtons(locked: locked),
-              ],
+                  const SizedBox(width: _gap),
+                  _TrailingButtons(locked: locked),
+                ],
+              ),
             ),
           ),
         ),

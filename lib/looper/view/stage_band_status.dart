@@ -352,10 +352,7 @@ class _TimerPill extends StatelessWidget {
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: _pad),
-              child: Align(
-                widthFactor: 1,
-                child: StageMorph(child: contents),
-              ),
+              child: Align(widthFactor: 1, child: StageMorph(child: contents)),
             ),
           ],
         ),
@@ -424,8 +421,6 @@ class StageBackingPill extends StatefulWidget {
 }
 
 class _StageBackingPillState extends State<StageBackingPill> {
-  final OverlayPortalController _panel = OverlayPortalController();
-
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -440,62 +435,58 @@ class _StageBackingPillState extends State<StageBackingPill> {
     });
     final name = backing.name;
     final length = backing.length;
-    return OverlayPortal(
-      controller: _panel,
-      overlayChildBuilder: (_) => StageBackingPanelLayer(onClose: _panel.hide),
-      child: StageMorph(
-        child: name == null
-            ? const SizedBox.shrink(key: ValueKey('none'))
-            : StagePanelTap(
-                key: const ValueKey('backing'),
-                radius: 30,
-                semanticLabel: l10n.a11yStageBacking(
-                  name,
-                  _time(backing.at),
-                  _time(length),
-                ),
-                onTap: _panel.show,
-                child: _FillPill(
-                  key: const Key('stage_backing_pill'),
-                  fraction: length > Duration.zero
-                      ? backing.at.inMilliseconds / length.inMilliseconds
-                      : 0,
-                  fill: StagePanelPalette.backingFill,
-                  padding: 20,
-                  spacing: 14,
-                  children: [
-                    SizedBox.square(
-                      dimension: 20,
-                      child: CustomPaint(
-                        painter: StageTransportGlyph(playing: backing.playing),
-                      ),
-                    ),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 360),
-                      child: AppText(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: StagePalette.ink,
-                          fontSize: 24,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    AppText(
-                      '${_time(backing.at)} / ${_time(length)}',
-                      maxLines: 1,
-                      style: const TextStyle(
-                        color: StagePalette.muted,
-                        fontSize: 22,
-                        fontFeatures: [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
-                ),
+    return StageMorph(
+      child: name == null
+          ? const SizedBox.shrink(key: ValueKey('none'))
+          : StagePanelTap(
+              key: const ValueKey('backing'),
+              radius: 30,
+              semanticLabel: l10n.a11yStageBacking(
+                name,
+                _time(backing.at),
+                _time(length),
               ),
-      ),
+              onTap: () => StageBackingPanelHost.open(context),
+              child: _FillPill(
+                key: const Key('stage_backing_pill'),
+                fraction: length > Duration.zero
+                    ? backing.at.inMilliseconds / length.inMilliseconds
+                    : 0,
+                fill: StagePanelPalette.backingFill,
+                padding: 20,
+                spacing: 14,
+                children: [
+                  SizedBox.square(
+                    dimension: 20,
+                    child: CustomPaint(
+                      painter: StageTransportGlyph(playing: backing.playing),
+                    ),
+                  ),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 360),
+                    child: AppText(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: StagePalette.ink,
+                        fontSize: 24,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  AppText(
+                    '${_time(backing.at)} / ${_time(length)}',
+                    maxLines: 1,
+                    style: const TextStyle(
+                      color: StagePalette.muted,
+                      fontSize: 22,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+            ),
     );
   }
 }
