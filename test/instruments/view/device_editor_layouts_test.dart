@@ -92,8 +92,7 @@ List<EditorRow> _rowsOf(EditorTab tab) => [
     for (final page in matrix.pages)
       for (final source in matrix.sources) ...matrix.rowsOf(page, source),
   if (tab.slots case final slots?)
-    for (var slot = 0; slot < slots.keys.length; slot++)
-      ...slots.rowsOf(slot),
+    for (var slot = 0; slot < slots.keys.length; slot++) ...slots.rowsOf(slot),
 ];
 
 void main() {
