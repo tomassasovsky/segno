@@ -10,6 +10,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/high_contrast_cubit.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/settings/appearance/view/track_view_preview.dart';
+import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -53,7 +54,7 @@ class AppearancePage extends StatelessWidget {
             // need a few pixels more than it has, so the body scrolls
             // rather than squeezing a card's content past its edge.
             Expanded(
-              child: _ScrollWhenTall(
+              child: SetupBodyFloor(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(24, 14, 24, 18),
                   child: Column(

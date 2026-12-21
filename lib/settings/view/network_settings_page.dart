@@ -1,12 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/console_rename_sheet.dart';
+import 'package:segno/common/svg_path.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/logging/app_log.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
+import 'package:segno/settings/view/setup_kit.dart';
+import 'package:segno/system/cubit/console_facts_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/wifi/cubit/wifi_cubit.dart';
 import 'package:segno/wifi/view/network_dialogs.dart';
@@ -15,8 +16,9 @@ import 'package:segno/wifi/wifi_error_message.dart';
 import 'package:segno/wifi/wifi_network_visibility.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
-/// Settings > Network (pen 29): the Wi-Fi switch in the title row, the
-/// connection card, and every network the console can see or has saved.
+/// Setup > Network, the SetupNetwork board: the Wi-Fi block (the switch, the
+/// network the console is on and Manage), This console (its name), and
+/// Other networks under them with Scan.
 ///
 /// Owns its [WifiCubit] for as long as it is open, so the radio is followed
 /// and scanned, and the internet checked, only while the page is on screen
@@ -24,10 +26,6 @@ import 'package:wifi_repository/wifi_repository.dart';
 class NetworkSettingsPage extends StatelessWidget {
   /// Creates a [NetworkSettingsPage] over the provided [WifiRepository].
   const new({super.key});
-
-  /// The content's inset in the frame's content box: its full width,
-  /// under the title row.
-  static const EdgeInsets inset = EdgeInsets.fromLTRB(0, 120, 0, 40);
 
   @override
   Widget build(BuildContext context) => BlocProvider(
@@ -94,7 +92,8 @@ class _NetworkViewState extends State<_NetworkView> {
         change: change,
       );
 
-  /// The card's Try again: the failed join of [ssid] again, with its key.
+  /// The Wi-Fi block's Try again: the failed join of [ssid] again, with its
+  /// key.
   Future<void> _retry(String ssid) =>
       _follow(ssid, (cubit) => cubit.retry(), change: _failedChange == ssid);
 
@@ -155,21 +154,37 @@ class _NetworkViewState extends State<_NetworkView> {
   }
 
   void _open(WifiNetwork network) {
-    final saved = network.saved;
     // A secured network the console holds no key for has one thing to do:
     // take a password. Everything else opens its details.
-    if (network.secured && !saved) {
+    if (network.secured && !network.saved) {
       unawaited(_askPassword(network.ssid));
     } else {
       unawaited(_details(network.ssid));
     }
   }
 
+  /// Names the console, as About's Rename does.
+  Future<void> _rename(String current) async {
+    final l10n = context.l10n;
+    final facts = context.read<ConsoleFactsCubit>();
+    final name = await showConsoleRenameSheet(
+      context,
+      title: l10n.aboutRenameTitle,
+      subtitle: l10n.aboutNameRow,
+      current: current,
+      fieldLabel: l10n.aboutNameRow,
+      // An empty name hands the console back the name it shipped with.
+      allowEmpty: true,
+    );
+    if (name == null) return;
+    await facts.rename(name);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final state = context.watch<WifiCubit>().state;
-    final title = l10n.settingsNetworkTitle;
+    final facts = context.watch<ConsoleFactsCubit>().state;
     final on = state.status.enabled;
     final idle = !state.busy && state.connectingSsid == null;
 
@@ -186,72 +201,81 @@ class _NetworkViewState extends State<_NetworkView> {
               before.connectingSsid != null ||
               before.disconnecting),
       listener: (_, _) => unawaited(_cubit.checkConnectivity()),
-      child: Scaffold(
-        body: LoopSettingsFrame(
-          crumb: l10n.settingsCrumb(title),
-          title: title,
-          onBack: () => Navigator.maybePop(context),
-          onStage: () => Navigator.popUntil(context, (route) => route.isFirst),
-          actions: state.supported
-              ? LoopSwitch(
-                  key: const Key('network_wifi_switch'),
-                  label: l10n.networkWifiLabel,
-                  semanticLabel: l10n.networkWifiLabel,
-                  value: on,
-                  autofocus: true,
-                  onChanged: state.busy
-                      ? null
-                      : (value) => unawaited(_setEnabled(value)),
-                )
-              : null,
+      child: SetupFrame(
+        title: l10n.settingsNetworkTitle,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Positioned.fill(
-              child: Padding(
-                padding: NetworkSettingsPage.inset,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _ConnectionCard(
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    flex: 13,
+                    child: _WifiBlock(
                       state: state,
+                      onEnabled: state.busy
+                          ? null
+                          : (value) => unawaited(_setEnabled(value)),
                       onManage: (ssid) => unawaited(_details(ssid)),
                       onReconnect: (ssid) => unawaited(_connect(ssid)),
                       onRetry: (ssid) => unawaited(_retry(ssid)),
                     ),
-                    if (state.supported) ...[
-                      const SizedBox(height: 28),
-                      Row(
+                  ),
+                  // A name hangs off the serial, so a build that read none
+                  // has no name of its own to show or change.
+                  if (facts.facts.serial.isNotEmpty) ...[
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 10,
+                      child: SetupBlock(
+                        key: const Key('network_console'),
+                        title: l10n.setupThisConsole,
+                        gap: 0,
                         children: [
-                          Semantics(
-                            header: true,
-                            child: LoopSectionLabel(
-                              l10n.networkNetworksHeading,
-                            ),
-                          ),
-                          const Spacer(),
-                          LoopOutlinedButton(
-                            key: const Key('network_scan'),
-                            width: 200,
-                            label: state.scanning
-                                ? l10n.networkScanning
-                                : l10n.networkScan,
-                            onTap: on && idle && !state.scanning
-                                ? () => unawaited(_cubit.scan())
-                                : null,
+                          SetupLinkRow(
+                            key: const Key('network_console_name'),
+                            label: l10n.aboutNameRow,
+                            value: facts.consoleName.isEmpty
+                                ? l10n.aboutDefaultName
+                                : facts.consoleName,
+                            last: true,
+                            onTap: () => unawaited(_rename(facts.consoleName)),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 20),
-                      Expanded(
-                        child: _NetworkList(
-                          state: state,
-                          onOpen: idle ? _open : null,
-                        ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (state.supported) ...[
+              const SizedBox(height: 12),
+              Expanded(
+                child: SetupBlock(
+                  key: const Key('network_others'),
+                  title: l10n.networkNetworksHeading,
+                  headRight: SetupMorphButton(
+                    key: const Key('network_scan'),
+                    anchor: SetupMorphAnchor.end,
+                    label: state.scanning
+                        ? l10n.networkScanning
+                        : l10n.networkScan,
+                    onTap: on && idle && !state.scanning
+                        ? () => unawaited(_cubit.scan())
+                        : null,
+                  ),
+                  children: [
+                    Expanded(
+                      child: _NetworkList(
+                        state: state,
+                        onOpen: idle ? _open : null,
                       ),
-                    ],
+                    ),
                   ],
                 ),
               ),
-            ),
+            ],
           ],
         ),
       ),
@@ -259,25 +283,20 @@ class _NetworkViewState extends State<_NetworkView> {
   }
 }
 
-/// The signal glyph for [signal]: three bars, two, or one.
-IconData _signalIcon(int signal) => switch (wifiSignalBars(signal)) {
-  3 => LucideIcons.wifi,
-  2 => LucideIcons.wifiHigh,
-  _ => LucideIcons.wifiLow,
-};
-
-/// The connection card: what the console is on, or why it is on nothing, and
-/// the one thing to do about it (Manage, Reconnect), with a failed join's
-/// reason and Try again under it.
-class _ConnectionCard extends StatelessWidget {
+/// The Wi-Fi block: the switch at its head, then the network the console is
+/// on (or why it is on none) with the one thing to do about it (Manage,
+/// Reconnect), and a failed join's reason with Try again under it.
+class _WifiBlock extends StatelessWidget {
   const new({
     required this.state,
+    required this.onEnabled,
     required this.onManage,
     required this.onReconnect,
     required this.onRetry,
   });
 
   final WifiState state;
+  final ValueChanged<bool>? onEnabled;
   final ValueChanged<String> onManage;
   final ValueChanged<String> onReconnect;
   final ValueChanged<String> onRetry;
@@ -285,7 +304,6 @@ class _ConnectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final surface = context.surface;
     final status = state.status;
     // The page's own join, or one NetworkManager started by itself (a
     // saved network coming back, segno-wifi-retry), followed live.
@@ -310,16 +328,19 @@ class _ConnectionCard extends StatelessWidget {
         : connected
         ? (
             status.ssid,
-            state.noInternet
-                ? l10n.networkConnectedNoInternet
-                : l10n.networkConnected,
+            switch ((state.noInternet, status.ip.isEmpty)) {
+              (false, true) => l10n.networkConnected,
+              (true, true) => l10n.networkConnectedNoInternet,
+              (false, false) => l10n.networkConnectedAt(status.ip),
+              (true, false) => l10n.networkConnectedNoInternetAt(status.ip),
+            },
           )
         : lost != null
         ? (l10n.networkLostTitle, lost)
         : (l10n.networkIdleTitle, l10n.networkIdleDetail);
 
-    // A join's own failure is told on the card; the unsupported card already
-    // says what went wrong in its line.
+    // A join's own failure is told here; the unavailable line already says
+    // what went wrong.
     final failedSsid = state.failedSsid;
     final reason = state.joinError;
     final error = !state.supported || joining != null
@@ -339,113 +360,129 @@ class _ConnectionCard extends StatelessWidget {
         ? failedSsid
         : null;
 
+    // Manage and Reconnect are one button that turns into the other.
     final action = !state.supported || !status.enabled
         ? null
         : joining != null
         ? const NetworkProgressBar(width: 160)
         : connected
-        ? LoopOutlinedButton(
-            key: const Key('network_manage'),
-            width: 180,
+        ? SetupMorphButton(
+            key: const Key('network_card_action'),
+            anchor: SetupMorphAnchor.end,
             label: l10n.networkManage,
             onTap: idle ? () => onManage(status.ssid) : null,
           )
         : lost != null
-        ? LoopOutlinedButton(
-            key: const Key('network_reconnect'),
-            width: 200,
-            tone: LoopButtonTone.accent,
+        ? SetupMorphButton(
+            key: const Key('network_card_action'),
+            anchor: SetupMorphAnchor.end,
             label: l10n.networkReconnect,
             onTap: idle ? () => onReconnect(lost) : null,
           )
         : null;
 
-    return Container(
+    return SetupBlock(
       key: const Key('network_connection_card'),
-      constraints: const BoxConstraints(minHeight: 112),
-      padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 22),
-      decoration: BoxDecoration(
-        color: surface.card,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: surface.line),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            !status.enabled
-                ? LucideIcons.wifiOff
-                : connected
-                ? _signalIcon(status.signal)
-                : LucideIcons.wifi,
-            size: 44,
-            color: connected ? surface.textPrimary : surface.textTertiary,
-          ),
-          const SizedBox(width: 26),
-          Expanded(
-            child: MergeSemantics(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  AppText(
-                    title,
-                    key: const Key('network_card_title'),
-                    style: TextStyle(
-                      color: surface.textPrimary,
-                      fontSize: 28,
-                      height: 1.2,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 26,
-                    crossAxisAlignment: WrapCrossAlignment.center,
+      title: l10n.networkWifiLabel,
+      headRight: state.supported
+          ? SetupSwitch(
+              key: const Key('network_wifi_switch'),
+              semanticLabel: l10n.networkWifiLabel,
+              on: status.enabled,
+              autofocus: true,
+              onChanged: onEnabled,
+            )
+          : null,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            children: [
+              WifiBars(
+                bars: connected && joining == null
+                    ? wifiSignalBars(status.signal)
+                    : 0,
+              ),
+              const SizedBox(width: 20),
+              Expanded(
+                child: MergeSemantics(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      AppText(
+                      Text(
+                        title,
+                        key: const Key('network_card_title'),
+                        style: const TextStyle(
+                          fontSize: 30,
+                          fontWeight: FontWeight.w700,
+                          color: SetupPalette.ink,
+                          height: 1.2,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
                         detail,
                         key: const Key('network_card_detail'),
-                        style: TextStyle(
-                          color: surface.textSecondary,
-                          fontSize: 22,
-                          height: 1.4,
+                        style: const TextStyle(
+                          fontSize: 20,
+                          color: SetupPalette.muted,
+                          height: 1.2,
                         ),
                       ),
-                      if (connected && joining == null && status.ip.isNotEmpty)
-                        NetworkIpChip(ip: status.ip),
                     ],
                   ),
-                  if (error != null) ...[
-                    const SizedBox(height: 10),
-                    Semantics(
-                      liveRegion: true,
-                      child: AppText(
-                        error,
-                        key: const Key('network_card_error'),
-                        style: TextStyle(
-                          color: surface.warning,
-                          fontSize: 22,
-                          height: 1.4,
-                        ),
-                      ),
-                    ),
-                  ],
-                  if (retry != null) ...[
-                    const SizedBox(height: 16),
-                    LoopOutlinedButton(
-                      key: const Key('network_retry'),
-                      width: 200,
-                      tone: LoopButtonTone.accent,
-                      label: l10n.networkTryAgain,
-                      onTap: idle ? () => onRetry(retry) : null,
-                    ),
-                  ],
-                ],
+                ),
               ),
-            ),
+              const SizedBox(width: 20),
+              // Holds the button's height whatever the slot shows, so the
+              // block does not jump when a join starts or ends.
+              SizedBox(
+                height: 64,
+                child: AnimatedSwitcher(
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : SetupMorphButton.duration,
+                  switchInCurve: Curves.easeOut,
+                  switchOutCurve: Curves.easeOut,
+                  layoutBuilder: (current, previous) => Stack(
+                    alignment: Alignment.centerRight,
+                    children: [...previous, ?current],
+                  ),
+                  child: action ?? const SizedBox.shrink(),
+                ),
+              ),
+            ],
           ),
-          if (action != null) ...[const SizedBox(width: 26), action],
-        ],
-      ),
+        ),
+        if (error != null)
+          Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    error,
+                    key: const Key('network_card_error'),
+                    style: const TextStyle(
+                      fontSize: 20,
+                      color: SetupPalette.amber,
+                      height: 1.3,
+                    ),
+                  ),
+                ),
+              ),
+              if (retry != null) ...[
+                const SizedBox(width: 20),
+                SetupButton(
+                  key: const Key('network_retry'),
+                  label: l10n.networkTryAgain,
+                  onTap: idle ? () => onRetry(retry) : null,
+                ),
+              ],
+            ],
+          ),
+      ],
     );
   }
 }
@@ -461,7 +498,6 @@ class _NetworkList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final surface = context.surface;
     final networks = visibleWifiNetworks(state);
     if (!state.status.enabled || networks.isEmpty) {
       final message = !state.status.enabled
@@ -473,24 +509,23 @@ class _NetworkList extends StatelessWidget {
           : l10n.networkListNoOthers;
       return Align(
         alignment: Alignment.topLeft,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 34),
-          child: AppText(
-            message,
-            key: const Key('network_list_empty'),
-            style: TextStyle(color: surface.textSecondary, fontSize: 24),
-          ),
+        child: Text(
+          message,
+          key: const Key('network_list_empty'),
+          style: SetupText.rowValue,
         ),
       );
     }
     return ListView.builder(
       key: const Key('network_list'),
+      padding: EdgeInsets.zero,
       itemCount: networks.length,
       itemBuilder: (context, index) {
         final network = networks[index];
         final open = onOpen;
         return _NetworkRow(
           network: network,
+          last: index == networks.length - 1,
           onTap: open == null ? null : () => open(network),
         );
       },
@@ -498,17 +533,18 @@ class _NetworkList extends StatelessWidget {
   }
 }
 
+/// One network: its bars, its name (and Saved under it), a lock when it
+/// takes a password, and the chevron.
 class _NetworkRow extends StatelessWidget {
-  const new({required this.network, required this.onTap});
+  const new({required this.network, required this.last, required this.onTap});
 
   final WifiNetwork network;
+  final bool last;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final surface = context.surface;
-    final onTap = this.onTap;
     final note = !network.saved
         ? null
         : network.inRange
@@ -523,83 +559,114 @@ class _NetworkRow extends StatelessWidget {
         if (network.secured && !network.saved) l10n.networkSecured,
       ].join(', '),
       excludeSemantics: true,
-      child: LoopFocusable(
+      child: SetupFocusable(
         key: Key('network_row_${network.ssid}'),
-        enabled: onTap != null,
-        onActivate: onTap ?? () {},
-        child: InkWell(
-          canRequestFocus: false,
-          onTap: onTap,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 94),
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: surface.line)),
-            ),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 44,
-                  child: Icon(
-                    network.inRange
-                        ? _signalIcon(network.signal)
-                        : LucideIcons.wifiOff,
-                    size: 36,
-                    color: surface.textSecondary,
+        onActivate: onTap,
+        child: Container(
+          // 84 inside the 2 px rule, as the board's rows are.
+          constraints: const BoxConstraints(minHeight: 86),
+          decoration: last
+              ? null
+              : const BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(color: SetupPalette.rule, width: 2),
                   ),
                 ),
-                const SizedBox(width: 24),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      AppText(
-                        network.ssid,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: surface.textPrimary,
-                          fontSize: 28,
-                          height: 1.2,
-                        ),
-                      ),
-                      if (note != null) ...[
-                        const SizedBox(height: 10),
-                        AppText(
-                          note,
-                          style: TextStyle(
-                            color: surface.textSecondary,
-                            fontSize: 20,
-                            height: 1,
-                          ),
-                        ),
-                      ],
+          child: Row(
+            children: [
+              WifiBars(
+                bars: network.inRange ? wifiSignalBars(network.signal) : 0,
+              ),
+              const SizedBox(width: 18),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      network.ssid,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: SetupText.rowLabel.copyWith(fontSize: 24),
+                    ),
+                    if (note != null) ...[
+                      const SizedBox(height: 3),
+                      Text(note, style: SetupText.rowSub),
                     ],
-                  ),
+                  ],
                 ),
-                const SizedBox(width: 24),
-                SizedBox(
-                  width: 24,
-                  child: network.secured
-                      ? Icon(
-                          LucideIcons.lock,
-                          size: 24,
-                          color: surface.textSecondary,
-                        )
-                      : null,
-                ),
-                const SizedBox(width: 24),
-                Icon(
-                  LucideIcons.chevronRight,
-                  size: 28,
-                  color: surface.textSecondary,
+              ),
+              if (network.secured) ...[
+                const SizedBox(width: 18),
+                const SetupGlyphIcon(
+                  SetupGlyph.lock,
+                  size: 24,
+                  stroke: 2.2,
+                  color: SetupPalette.dim,
                 ),
               ],
-            ),
+              const SizedBox(width: 18),
+              const SetupGlyphIcon(
+                SetupGlyph.chevron,
+                size: 26,
+                stroke: 2.6,
+                color: SetupPalette.dim,
+              ),
+            ],
           ),
         ),
       ),
     );
   }
+}
+
+/// The board's Wi-Fi mark, 40 square: three arcs and a dot, the first
+/// [bars] arcs (from the dot out) in ink and the rest in the track grey.
+/// With no bars the whole mark is grey.
+class WifiBars extends StatelessWidget {
+  /// Creates a [WifiBars].
+  const new({required this.bars, super.key});
+
+  /// How many arcs are lit, 0 to 3.
+  final int bars;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: const Size.square(40),
+    painter: _WifiBarsPainter(bars: bars),
+  );
+}
+
+class _WifiBarsPainter extends CustomPainter {
+  const new({required this.bars});
+
+  final int bars;
+
+  /// The arcs from the dot out, in the board's 24-unit box.
+  static const _arcs = [
+    'M8 15.5a5.5 5.5 0 0 1 8 0',
+    'M5 12.5a10 10 0 0 1 14 0',
+    'M2 9.3a14.5 14.5 0 0 1 20 0',
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 24, size.height / 24);
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.4
+      ..strokeCap = StrokeCap.round;
+    for (final (i, d) in _arcs.indexed) {
+      stroke.color = i < bars ? SetupPalette.ink : SetupPalette.trackFill;
+      canvas.drawPath(svgPath(d), stroke);
+    }
+    canvas.drawCircle(
+      const Offset(12, 19),
+      1.6,
+      Paint()..color = bars > 0 ? SetupPalette.ink : SetupPalette.trackFill,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_WifiBarsPainter oldDelegate) => oldDelegate.bars != bars;
 }

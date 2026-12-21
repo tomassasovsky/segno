@@ -9,6 +9,45 @@ import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/wifi/cubit/wifi_cubit.dart';
 
+/// Shows a Network page dialog: it fades in over 160 ms and out over 120,
+/// ease-out, as Setup's sheets do (a fade alone, so reduced motion changes
+/// nothing).
+Future<T?> showNetworkDialog<T>(
+  BuildContext context, {
+  required WidgetBuilder builder,
+  bool barrierDismissible = true,
+}) {
+  final navigator = Navigator.of(context);
+  return navigator.push(
+    _NetworkDialogRoute<T>(
+      context: context,
+      builder: builder,
+      barrierColor: context.surface.scrim,
+      barrierDismissible: barrierDismissible,
+      themes: InheritedTheme.capture(from: context, to: navigator.context),
+    ),
+  );
+}
+
+class _NetworkDialogRoute<T> extends DialogRoute<T> {
+  new({
+    required super.context,
+    required super.builder,
+    required super.barrierColor,
+    required super.barrierDismissible,
+    required super.themes,
+  }) : super(
+         animationStyle: const AnimationStyle(
+           duration: Duration(milliseconds: 160),
+           curve: Curves.easeOut,
+           reverseCurve: Curves.easeOut,
+         ),
+       );
+
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 120);
+}
+
 /// A Network page dialog on the pen canvas: a card-toned panel [width] wide,
 /// centred on the 1920 x 1080 page and scaled with it, so the appliance draws
 /// it 1:1 and a desktop window sees it smaller.
@@ -170,10 +209,9 @@ Future<void> showNetworkConnectingDialog(
   required WifiCubit cubit,
   required String ssid,
   required String? previous,
-}) => showDialog<void>(
-  context: context,
+}) => showNetworkDialog<void>(
+  context,
   barrierDismissible: false,
-  barrierColor: context.surface.scrim,
   builder: (_) => BlocProvider.value(
     value: cubit,
     child: _ConnectingDialog(ssid: ssid, previous: previous),
@@ -290,9 +328,8 @@ Future<NetworkDetailsAction?> showNetworkDetailsDialog(
   BuildContext context, {
   required WifiCubit cubit,
   required String ssid,
-}) => showDialog<NetworkDetailsAction>(
-  context: context,
-  barrierColor: context.surface.scrim,
+}) => showNetworkDialog<NetworkDetailsAction>(
+  context,
   builder: (_) => BlocProvider.value(
     value: cubit,
     child: _DetailsDialog(ssid: ssid),
@@ -567,9 +604,8 @@ Future<bool> showNetworkForgetDialog(
   BuildContext context, {
   required String ssid,
 }) async {
-  final confirmed = await showDialog<bool>(
-    context: context,
-    barrierColor: context.surface.scrim,
+  final confirmed = await showNetworkDialog<bool>(
+    context,
     builder: (context) {
       final l10n = context.l10n;
       return NetworkDialogFrame(

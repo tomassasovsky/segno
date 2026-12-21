@@ -21,9 +21,21 @@ import 'package:segno/system/cubit/console_facts_cubit.dart';
 /// button to press and fail; the board is brought onto the firmware an image
 /// ships by the boot-time flasher, which is why the way forward is Software
 /// updates.
-class ControllerFirmwarePage extends StatelessWidget {
+class ControllerFirmwarePage extends StatefulWidget {
   /// Creates a [ControllerFirmwarePage].
   const new({super.key});
+
+  @override
+  State<ControllerFirmwarePage> createState() => _ControllerFirmwarePageState();
+}
+
+class _ControllerFirmwarePageState extends State<ControllerFirmwarePage> {
+  // Opened from Updates: the flash record is read here, not left to About.
+  @override
+  void initState() {
+    super.initState();
+    unawaited(context.read<ConsoleFactsCubit>().load());
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -46,7 +58,7 @@ class ControllerFirmwarePage extends StatelessWidget {
         children: [
           Positioned(
             left: 0,
-            top: AboutSettingsPage.top,
+            top: 120,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

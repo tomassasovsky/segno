@@ -28,6 +28,7 @@ import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
+import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
@@ -583,9 +584,7 @@ void main() {
       );
       expect(
         tester
-            .widget<LoopOutlinedButton>(
-              find.byKey(const Key('pedal_setup_save')),
-            )
+            .widget<SetupMorphButton>(find.byKey(const Key('pedal_setup_save')))
             .onTap,
         isNull,
       );
@@ -597,9 +596,7 @@ void main() {
       await pump(tester);
       expect(
         tester
-            .widget<LoopOutlinedButton>(
-              find.byKey(const Key('pedal_setup_save')),
-            )
+            .widget<SetupMorphButton>(find.byKey(const Key('pedal_setup_save')))
             .onTap,
         isNull,
         reason: 'nothing to save yet',
@@ -649,11 +646,13 @@ void main() {
         choice: 'command:stop',
       );
 
+      await tap(tester, 'setup_leading');
       await tap(tester, 'pedal_setup_jack_ctrl2');
       // CTRL 2 is untouched: its own type, its own switch.
       expect(find.byKey(const Key('external_button_1')), findsNothing);
       expect(find.text('Stop'), findsNothing);
 
+      await tap(tester, 'setup_leading');
       await tap(tester, 'pedal_setup_jack_ctrl1');
       expect(find.byKey(const Key('external_button_1')), findsOneWidget);
       expect(find.text('Stop'), findsOneWidget);
@@ -706,17 +705,22 @@ void main() {
       store.pending = Completer<void>();
       await tester.tap(find.byKey(const Key('pedal_setup_save')));
       await tester.pump();
-      expect(tester.widget<PopScope>(find.byType(PopScope)).canPop, isFalse);
       expect(
         tester
-            .widget<LoopOutlinedButton>(
-              find.byKey(const Key('pedal_setup_save')),
+            .widget<PopScope<Object?>>(
+              find.byWidgetPredicate((widget) => widget is PopScope),
             )
+            .canPop,
+        isFalse,
+      );
+      expect(
+        tester
+            .widget<SetupMorphButton>(find.byKey(const Key('pedal_setup_save')))
             .onTap,
         isNull,
       );
       await tester.tap(
-        find.byKey(const Key('loop_settings_back')),
+        find.byKey(const Key('setup_leading')),
         warnIfMissed: false,
       );
       await tester.pump();
@@ -728,7 +732,17 @@ void main() {
         saved(PedalCtrlJack.ctrl1).single.gestures.press,
         const CommandAction(ControlCommand.stop),
       );
-      expect(tester.widget<PopScope>(find.byType(PopScope)).canPop, isTrue);
+      // The jack stays open after its Save; Back returns to the board.
+      expect(find.byKey(const Key('pedal_setup_jack')), findsOneWidget);
+      await tap(tester, 'setup_leading');
+      expect(
+        tester
+            .widget<PopScope<Object?>>(
+              find.byWidgetPredicate((widget) => widget is PopScope),
+            )
+            .canPop,
+        isTrue,
+      );
     });
 
     testWidgets('runtime-unsaved intent offers a no-draft retry', (
@@ -741,9 +755,7 @@ void main() {
       expect(find.byKey(const Key('pedal_setup_save_failed')), findsOneWidget);
       expect(
         tester
-            .widget<LoopOutlinedButton>(
-              find.byKey(const Key('pedal_setup_save')),
-            )
+            .widget<SetupMorphButton>(find.byKey(const Key('pedal_setup_save')))
             .onTap,
         isNotNull,
       );
@@ -801,9 +813,7 @@ void main() {
       );
       expect(
         tester
-            .widget<LoopOutlinedButton>(
-              find.byKey(const Key('pedal_setup_save')),
-            )
+            .widget<SetupMorphButton>(find.byKey(const Key('pedal_setup_save')))
             .onTap,
         isNull,
       );

@@ -50,8 +50,10 @@ void main() {
         ),
       );
       // The title column takes more than half the row, and the value stays
-      // at the row's right edge.
-      expect(sub.size.width, greaterThan(row.width / 2));
+      // at the row's right edge. The width offered to the subtitle, not the
+      // width it fills: with the real fonts loaded (another test in the same
+      // isolate) the sentence is narrower than its column.
+      expect(sub.constraints.maxWidth, greaterThan(row.width / 2));
       expect(
         tester.getTopRight(find.text('5 min')).dx,
         greaterThan(row.right - row.width / 4),

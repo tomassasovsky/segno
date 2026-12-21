@@ -92,8 +92,12 @@ class ConsoleLedsCubit({
     double offset,
   ) => settings.copyWith(offset: offset.clamp(-1.0, 1.0));
 
-  /// Drops a slider draft: the LEDs go back to the saved settings.
-  void cancelDraft() => _show(state.drafting(null));
+  /// Drops a slider draft: the LEDs go back to the saved settings. A slider
+  /// may report a cut-short drag after the cubit closed, which is ignored.
+  void cancelDraft() {
+    if (isClosed) return;
+    _show(state.drafting(null));
+  }
 
   /// Takes the current reading as the dark calibration point, when
   /// [ConsoleLedsState.canSetDark].

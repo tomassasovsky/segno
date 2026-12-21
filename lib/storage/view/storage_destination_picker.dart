@@ -47,47 +47,23 @@ class StorageDestinationPicker extends StatelessWidget {
   /// Whether the choice can change now.
   final bool enabled;
 
-  String _label(BuildContext context, RemovableVolume volume) =>
-      volume.label.isEmpty ? context.l10n.storageUsbUnnamed : volume.label;
-
-  /// Why [volume] cannot take the write, or null when it can.
-  String? _refusal(BuildContext context, RemovableVolume volume) {
-    final l10n = context.l10n;
-    final label = _label(context, volume);
-    final required = requiredBytesPerSecond;
-    final measured = volume.writeBytesPerSecond;
-    return switch (volume.status) {
-      RemovableVolumeStatus.readOnly => l10n.storageUsbReadOnly(label),
-      RemovableVolumeStatus.unsupported ||
-      RemovableVolumeStatus.mountFailed => l10n.saveToUnsupported(label),
-      RemovableVolumeStatus.mounted when required != null && measured == null =>
-        l10n.saveToMeasuring(label),
-      RemovableVolumeStatus.mounted
-          when required != null && measured! < required =>
-        l10n.saveToTooSlow(label),
-      _ => null,
-    };
-  }
-
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final offered = [
-      for (final volume in volumes)
-        if (volume.status != RemovableVolumeStatus.ejecting &&
-            volume.status != RemovableVolumeStatus.ejected)
-          volume,
-    ];
+    final offered = offeredDestinations(volumes);
     final chosen = switch (value) {
       InternalDestination() => l10n.storageInternalTitle,
       RemovableDestination(:final generation) =>
         offered
                 .where((v) => v.generation == generation)
-                .map((v) => _label(context, v))
+                .map((v) => volumeLabel(l10n, v))
                 .firstOrNull ??
             l10n.storageUsbTitle,
     };
-    final refusals = [for (final volume in offered) ?_refusal(context, volume)];
+    final refusals = [
+      for (final volume in offered)
+        ?destinationRefusal(l10n, volume, requiredBytesPerSecond),
+    ];
     return Column(
       key: const Key('save_to'),
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -119,11 +95,17 @@ class StorageDestinationPicker extends StatelessWidget {
                 for (final volume in offered)
                   _DestinationPill(
                     key: Key('save_to_usb_${volume.generation}'),
-                    label: _label(context, volume),
+                    label: volumeLabel(l10n, volume),
                     selected:
                         value ==
                         StorageDestination.removable(volume.generation),
-                    onTap: _refusal(context, volume) == null
+                    onTap:
+                        destinationRefusal(
+                              l10n,
+                              volume,
+                              requiredBytesPerSecond,
+                            ) ==
+                            null
                         ? () => onChanged(
                             StorageDestination.removable(volume.generation),
                           )
@@ -146,6 +128,43 @@ class StorageDestinationPicker extends StatelessWidget {
       ],
     );
   }
+}
+
+/// The drives a destination choice offers: every volume but one being
+/// ejected or already ejected.
+List<RemovableVolume> offeredDestinations(List<RemovableVolume> volumes) => [
+  for (final volume in volumes)
+    if (volume.status != RemovableVolumeStatus.ejecting &&
+        volume.status != RemovableVolumeStatus.ejected)
+      volume,
+];
+
+/// A drive's name: its label, or `Unnamed drive`.
+String volumeLabel(AppLocalizations l10n, RemovableVolume volume) =>
+    volume.label.isEmpty ? l10n.storageUsbUnnamed : volume.label;
+
+/// Why [volume] cannot take a write that needs [requiredBytesPerSecond]
+/// (read-only, not supported, still being measured, too slow), or null when
+/// it can. Null [requiredBytesPerSecond]: no rate requirement.
+String? destinationRefusal(
+  AppLocalizations l10n,
+  RemovableVolume volume,
+  int? requiredBytesPerSecond,
+) {
+  final label = volumeLabel(l10n, volume);
+  final required = requiredBytesPerSecond;
+  final measured = volume.writeBytesPerSecond;
+  return switch (volume.status) {
+    RemovableVolumeStatus.readOnly => l10n.storageUsbReadOnly(label),
+    RemovableVolumeStatus.unsupported ||
+    RemovableVolumeStatus.mountFailed => l10n.saveToUnsupported(label),
+    RemovableVolumeStatus.mounted when required != null && measured == null =>
+      l10n.saveToMeasuring(label),
+    RemovableVolumeStatus.mounted
+        when required != null && measured! < required =>
+      l10n.saveToTooSlow(label),
+    _ => null,
+  };
 }
 
 class _SaveToHeading extends StatelessWidget {

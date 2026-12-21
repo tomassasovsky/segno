@@ -245,8 +245,6 @@
     "trackStatePlaying": "playing",
     "trackStateStopped": "stopped",
     "trackStateMuted": "muted",
-    "measuringLowercase": "measuring…",
-    "noLoopback": "no loopback",
     "emDash": "—",
     "interactionModeRec": "REC",
     "interactionModeMute": "MUTE",
@@ -727,7 +725,6 @@
         }
     },
     "startEngine": "Start engine",
-    "roundTripLatencyLabel": "Round-trip latency",
     "measuringEllipsis": "Measuring…",
     "stopEngine": "Stop engine",
     "setupBlurbEngine": "Pick the resolution and the latency / stability trade-off.",
@@ -1913,7 +1910,7 @@
     "@networkConnected": {
         "description": "Status line of the connected network."
     },
-    "networkConnectedNoInternet": "Connected · No internet",
+    "networkConnectedNoInternet": "Connected. No internet",
     "@networkConnectedNoInternet": {
         "description": "Status line when Wi-Fi is associated but the internet check got no answer (pen 29/08)."
     },
@@ -1934,7 +1931,7 @@
     "@networkReconnect": {
         "description": "Joins the lost network again from the connection card."
     },
-    "networkNetworksHeading": "Networks",
+    "networkNetworksHeading": "Other networks",
     "@networkNetworksHeading": {
         "description": "Heading over the list of nearby and saved networks."
     },
@@ -1958,7 +1955,7 @@
     "@networkSaved": {
         "description": "Line under a saved network in the list."
     },
-    "networkSavedNotInRange": "Saved · Not in range",
+    "networkSavedNotInRange": "Saved. Not in range",
     "@networkSavedNotInRange": {
         "description": "Line under a saved network the last scan did not see."
     },
@@ -2260,17 +2257,11 @@
             }
         }
     },
-    "audioDeviceUnplugged": "unplugged",
-    "@audioDeviceUnplugged": {
-        "description": "A pinned device that is no longer connected. Still listed and still checked: dropping it would read as a device you never had."
-    },
     "audioSampleRateGroup": "SAMPLE RATE",
     "audioBufferGroup": "BUFFER",
     "audioSampleRateCost96": "halves the buffer headroom",
     "audioNoInputs": "This device has no inputs.",
     "audioNoOutputsBanner": "No outputs are enabled — nothing will be heard. Tap a greyed output to turn it back on.",
-    "audioMaxLoopTitle": "Maximum loop length",
-    "audioMaxLoopSubtitle": "A higher cap reserves more memory per track. Changing it reopens the device.",
     "audioRenameInputTitle": "Rename input",
     "inputOrdinal": "input {number}",
     "@inputOrdinal": {
@@ -2282,15 +2273,6 @@
         }
     },
     "a11yInputRenameField": "Input name",
-    "audioRecordOffsetSub": "record offset {frames} frames",
-    "@audioRecordOffsetSub": {
-        "description": "Subtitle of the round-trip latency row. The offset is a CONSEQUENCE of the measurement, not a setting, so it rides the row that measures it rather than taking one of its own.",
-        "placeholders": {
-            "frames": {
-                "type": "int"
-            }
-        }
-    },
     "audioRefusedConfig": "The device could not open at {asked}. Running at {actual}.",
     "@audioRefusedConfig": {
         "description": "Failure banner when the device would not run the requested config. The selection has already snapped to what it did give, so the banner is the only place the request is still named.",
@@ -2443,22 +2425,6 @@
     "@audioCableRetry": {
         "description": "Button that runs the cable test again after no pulse came back."
     },
-    "devicePageTitle": "Audio device",
-    "@devicePageTitle": {
-        "description": "Title of Settings > Device (pen 28/01)."
-    },
-    "deviceInputsOutputs": "{inputs} inputs · {outputs} outputs",
-    "@deviceInputsOutputs": {
-        "description": "The interface's channel counts under its name.",
-        "placeholders": {
-            "inputs": {
-                "type": "int"
-            },
-            "outputs": {
-                "type": "int"
-            }
-        }
-    },
     "deviceConnected": "Connected",
     "@deviceConnected": {
         "description": "Status pill: the interface is open."
@@ -2479,26 +2445,6 @@
     "@deviceBufferSize": {
         "description": "Heading of the buffer chips."
     },
-    "deviceSamples": "samples",
-    "@deviceSamples": {
-        "description": "Unit beside the buffer heading."
-    },
-    "deviceLowerLatency": "Lower latency",
-    "@deviceLowerLatency": {
-        "description": "Under the smallest buffer chip."
-    },
-    "deviceMoreHeadroom": "More headroom",
-    "@deviceMoreHeadroom": {
-        "description": "Under the largest buffer chip."
-    },
-    "deviceMs": "ms",
-    "@deviceMs": {
-        "description": "Milliseconds, after the period figure."
-    },
-    "devicePerBuffer": "per buffer",
-    "@devicePerBuffer": {
-        "description": "After the period figure: how long one buffer lasts."
-    },
     "deviceMeasureNote": "Measure to align new recordings.",
     "@deviceMeasureNote": {
         "description": "Under the latency while nothing is measured."
@@ -2510,30 +2456,6 @@
     "deviceApplyBeforeMeasuring": "Apply audio settings before measuring.",
     "@deviceApplyBeforeMeasuring": {
         "description": "Why Measure is disabled while settings are drafted."
-    },
-    "deviceDropouts": "Audio dropouts",
-    "@deviceDropouts": {
-        "description": "Health row: dropouts since the interface opened."
-    },
-    "deviceEngine": "Audio engine",
-    "@deviceEngine": {
-        "description": "Health row: whether the engine runs."
-    },
-    "deviceEngineRunning": "Running",
-    "@deviceEngineRunning": {
-        "description": "Audio engine state."
-    },
-    "deviceEngineStopped": "Stopped",
-    "@deviceEngineStopped": {
-        "description": "Audio engine state."
-    },
-    "deviceEngineOffline": "Offline",
-    "@deviceEngineOffline": {
-        "description": "Audio engine state: running but the interface is gone."
-    },
-    "deviceApplyNote": "Changes apply together. Your recordings stay intact.",
-    "@deviceApplyNote": {
-        "description": "The Apply row's note while settings are drafted."
     },
     "deviceApply": "Apply",
     "@deviceApply": {
@@ -2618,8 +2540,6 @@
     "@updatesUsbBack": {
         "description": "Leaves a USB failure for the package list."
     },
-    "systemThisConsoleGroup": "THIS CONSOLE",
-    "systemHousekeepingGroup": "HOUSEKEEPING",
     "systemHardwareGroup": "HARDWARE",
     "systemLegalGroup": "LEGAL",
     "systemRefreshRateTitle": "UI refresh rate",
@@ -2633,18 +2553,7 @@
     },
     "storageSessionsTitle": "Sessions and takes",
     "storageCapturesTitle": "Captures",
-    "storageCapturesSubtitle": "exports and stems",
-    "storagePluginsTitle": "Plugins",
-    "storagePluginsSubtitle": "{count, plural, =1{1 installed} other{{count} installed}}",
-    "@storagePluginsSubtitle": {
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
     "storageSystemTitle": "System and updates",
-    "storageSystemSubtitle": "includes the standby system",
     "storageGigabytes": "{value} GB",
     "@storageGigabytes": {
         "description": "One figure of the disk breakdown. Formatted rather than pre-printed, so the decimal separator is the locale's — the sample rate beside it in About already is.",
@@ -2663,14 +2572,6 @@
         "description": "Replaces the whole breakdown when the disk cannot be read. Zeroes drawn as facts would be worse than saying nothing."
     },
     "storageDeleteCapturesTitle": "Delete old captures",
-    "storageDeleteCapturesSubtitle": "Captures older than {days} days",
-    "@storageDeleteCapturesSubtitle": {
-        "placeholders": {
-            "days": {
-                "type": "int"
-            }
-        }
-    },
     "storageDeleteCapturesConfirmBody": "Every capture older than {days} days is permanently deleted. Sessions and takes are untouched.",
     "@storageDeleteCapturesConfirmBody": {
         "placeholders": {
@@ -2699,18 +2600,6 @@
     "aboutPedalFirmwareRow": "Pedal firmware",
     "aboutPedalFirmwareSubtitle": "console board link up",
     "aboutAudioInterfaceRow": "Audio interface",
-    "aboutAudioInterfaceSubtitle": "{rate} kHz · {frames} frames",
-    "@aboutAudioInterfaceSubtitle": {
-        "placeholders": {
-            "rate": {
-                "type": "double",
-                "format": "decimalPattern"
-            },
-            "frames": {
-                "type": "int"
-            }
-        }
-    },
     "aboutPanelRow": "Panel",
     "aboutLicenceRow": "Licence",
     "aboutLicenceValue": "GPLv3",
@@ -3852,6 +3741,28 @@
     "@stageTrackStopped": {
         "description": "The word in a stopped track's meter well, under the stop square (SEG-229)."
     },
+    "setupAppearanceSummaryOf": "{view}, Setup {opens}",
+    "@setupAppearanceSummaryOf": {
+        "description": "The Appearance tile's line on the Setup home: the track view, then how Setup opens.",
+        "placeholders": {
+            "view": {
+                "type": "String"
+            },
+            "opens": {
+                "type": "String"
+            }
+        }
+    },
+    "setupAppearanceOpensSheet": "as a sheet",
+    "@setupAppearanceOpensSheet": {
+        "description": "End of the Appearance tile's line when Setup opens as a sheet over the stage.",
+        "placeholders": {}
+    },
+    "setupAppearanceOpensFull": "full screen",
+    "@setupAppearanceOpensFull": {
+        "description": "End of the Appearance tile's line when Setup opens full screen.",
+        "placeholders": {}
+    },
     "footMuteClearTrack": "Clear {name}",
     "@footMuteClearTrack": {
         "description": "A track pedal's hold in the Mute foot mode when the track hold clears the track.",
@@ -4567,6 +4478,1134 @@
     "instrumentsSavedSounds": "Saved",
     "@instrumentsSavedSounds": {
         "description": "Choose a sound, Imported: the folder of sounds saved from the instrument editor."
+    },
+    "setupTitle": "Setup",
+    "@setupTitle": {
+        "description": "The Setup home's title (SetupHome board)."
+    },
+    "setupHint": "The loops keep playing while you are here.",
+    "@setupHint": {
+        "description": "The line at the far end of the Setup home's band."
+    },
+    "setupAppearanceTitle": "Appearance",
+    "@setupAppearanceTitle": {
+        "description": "Setup tile: how the stage looks."
+    },
+    "setupLoopTitle": "Loop",
+    "@setupLoopTitle": {
+        "description": "Setup tile and page: the loop's settings."
+    },
+    "setupIoTitle": "Inputs and outputs",
+    "@setupIoTitle": {
+        "description": "Setup tile and page: the audio interface, inputs and outputs."
+    },
+    "setupSoundsTitle": "My sounds",
+    "@setupSoundsTitle": {
+        "description": "Setup tile and page: the saved effect chains."
+    },
+    "setupLoopSummary": "{mode} mode, {rule}",
+    "@setupLoopSummary": {
+        "description": "The Loop tile's line: the loop mode and when a new take starts.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            },
+            "rule": {
+                "type": "String"
+            }
+        }
+    },
+    "setupStartsAtOnce": "starts at once",
+    "@setupStartsAtOnce": {
+        "description": "The Loop tile's start rule: a take starts at the press."
+    },
+    "setupStartsOnBar": "starts on the bar",
+    "@setupStartsOnBar": {
+        "description": "The Loop tile's start rule: a take starts on the next bar."
+    },
+    "setupStartsAtLoopEnd": "starts at loop end",
+    "@setupStartsAtLoopEnd": {
+        "description": "The Loop tile's start rule: a take starts at the loop's end."
+    },
+    "setupStartsOnNote": "starts on the next {note}",
+    "@setupStartsOnNote": {
+        "description": "The Loop tile's start rule: a take starts on the next note value.",
+        "placeholders": {
+            "note": {
+                "type": "String"
+            }
+        }
+    },
+    "setupConnected": "Connected",
+    "@setupConnected": {
+        "description": "A device's status in Setup: connected."
+    },
+    "setupNotConnected": "Not connected",
+    "@setupNotConnected": {
+        "description": "A device's status in Setup: not connected."
+    },
+    "setupSoundsSaved": "{count, plural, =0{None saved} other{{count} saved}}",
+    "@setupSoundsSaved": {
+        "description": "The My sounds tile's line: how many chains are saved.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "setupBrightnessSummary": "Brightness {percent}%",
+    "@setupBrightnessSummary": {
+        "description": "The Displays tile's line: the stage's brightness.",
+        "placeholders": {
+            "percent": {
+                "type": "int"
+            }
+        }
+    },
+    "setupStorageFree": "{percent}% free",
+    "@setupStorageFree": {
+        "description": "The Storage tile's line.",
+        "placeholders": {
+            "percent": {
+                "type": "int"
+            }
+        }
+    },
+    "setupStorageFreeOf": "{free} GB of {total} GB free",
+    "@setupStorageFreeOf": {
+        "description": "The Storage tile picture's line: free space of the whole disk.",
+        "placeholders": {
+            "free": {
+                "type": "int"
+            },
+            "total": {
+                "type": "int"
+            }
+        }
+    },
+    "setupUpToDate": "Up to date",
+    "@setupUpToDate": {
+        "description": "The Updates tile's line when the console runs the newest build."
+    },
+    "setupUpdateReady": "Update ready",
+    "@setupUpdateReady": {
+        "description": "The Updates tile's line when an update is available or staged."
+    },
+    "setupVersion": "Version {version}",
+    "@setupVersion": {
+        "description": "The Updates tile picture's line: the running version.",
+        "placeholders": {
+            "version": {
+                "type": "String"
+            }
+        }
+    },
+    "setupThisVersion": "This version",
+    "@setupThisVersion": {
+        "description": "Setup > Updates: the block with the running version."
+    },
+    "setupSegnoVersion": "Segno {version}",
+    "@setupSegnoVersion": {
+        "description": "Setup > Updates: the running version, large.",
+        "placeholders": {
+            "version": {
+                "type": "String"
+            }
+        }
+    },
+    "setupUpToDateSentence": "Up to date.",
+    "@setupUpToDateSentence": {
+        "description": "Setup > Updates: the sentence under the version when no newer one exists."
+    },
+    "setupCheckNow": "Check now",
+    "@setupCheckNow": {
+        "description": "Setup > Updates: looks for a newer version."
+    },
+    "setupInstallFromUsb": "Install from USB",
+    "@setupInstallFromUsb": {
+        "description": "Setup > Updates: opens the USB install panel."
+    },
+    "setupCheckForUpdates": "Check for updates",
+    "@setupCheckForUpdates": {
+        "description": "Setup > Updates: block title for the automatic check."
+    },
+    "setupCheckForUpdatesHelp": "Never downloads or installs by itself. It asks first.",
+    "@setupCheckForUpdatesHelp": {
+        "description": "Setup > Updates: help under Check for updates."
+    },
+    "setupAutomatically": "Automatically",
+    "@setupAutomatically": {
+        "description": "Setup > Updates: check for updates on its own."
+    },
+    "setupOnlyWhenIAsk": "Only when I ask",
+    "@setupOnlyWhenIAsk": {
+        "description": "Setup > Updates: check only when asked."
+    },
+    "setupUpdateChannel": "Update channel",
+    "@setupUpdateChannel": {
+        "description": "Setup > Updates: block title for the channel."
+    },
+    "setupUpdateChannelHelp": "Experimental gets new features first and may have bugs.",
+    "@setupUpdateChannelHelp": {
+        "description": "Setup > Updates: help under Update channel."
+    },
+    "setupStable": "Stable",
+    "@setupStable": {
+        "description": "Setup > Updates: the production channel."
+    },
+    "setupExperimental": "Experimental",
+    "@setupExperimental": {
+        "description": "Setup > Updates: the experimental channel."
+    },
+    "setupThisConsole": "This console",
+    "@setupThisConsole": {
+        "description": "Setup > Updates: block with About and the pedal board firmware."
+    },
+    "setupAboutSegno": "About Segno",
+    "@setupAboutSegno": {
+        "description": "Setup > Updates: row that opens About."
+    },
+    "setupAboutSegnoSub": "Versions, licences, serial number",
+    "@setupAboutSegnoSub": {
+        "description": "Setup > Updates: the line under About Segno."
+    },
+    "setupPedalBoardFirmware": "Pedal board firmware",
+    "@setupPedalBoardFirmware": {
+        "description": "Setup > Updates: row that opens the controller's firmware page."
+    },
+    "setupStorageGb": "{value} GB",
+    "@setupStorageGb": {
+        "description": "A whole number of gigabytes: the Storage page's free figure and a drive's size.",
+        "placeholders": {
+            "value": {
+                "type": "int"
+            }
+        }
+    },
+    "setupStorageInternal": "Internal storage",
+    "@setupStorageInternal": {
+        "description": "The Storage page's first block."
+    },
+    "setupStorageFreeOfTotal": "free of {total}.",
+    "@setupStorageFreeOfTotal": {
+        "description": "After the big free figure: the disk's size, already worded (\"59 GB\").",
+        "placeholders": {
+            "total": {
+                "type": "String"
+            }
+        }
+    },
+    "setupStorageHours": "About {hours, plural, =1{1 hour} other{{hours} hours}} of stereo recording.",
+    "@setupStorageHours": {
+        "description": "How long a stereo recording still fits on Internal, in whole hours.",
+        "placeholders": {
+            "hours": {
+                "type": "int"
+            }
+        }
+    },
+    "setupStorageMinutes": "About {minutes, plural, =1{1 minute} other{{minutes} minutes}} of stereo recording.",
+    "@setupStorageMinutes": {
+        "description": "How long a stereo recording still fits on Internal, under an hour.",
+        "placeholders": {
+            "minutes": {
+                "type": "int"
+            }
+        }
+    },
+    "setupStorageNoRecording": "No room left to record.",
+    "@setupStorageNoRecording": {
+        "description": "Internal has no recording time left after its reserve."
+    },
+    "setupStoragePlugins": "Plug-ins",
+    "@setupStoragePlugins": {
+        "description": "The storage legend's plug-in bundles."
+    },
+    "setupStorageFreeLegend": "Free",
+    "@setupStorageFreeLegend": {
+        "description": "The storage legend's free space."
+    },
+    "setupStorageUsbHelp": "USB is offered only for a drive fast enough to keep up.",
+    "@setupStorageUsbHelp": {
+        "description": "The USB drive block's help."
+    },
+    "setupStorageNoDrive": "No drive plugged in",
+    "@setupStorageNoDrive": {
+        "description": "The USB drive block with no drive."
+    },
+    "setupStorageNoDriveBody": "Plug one in to bring audio in or to copy sessions, takes and sounds out.",
+    "@setupStorageNoDriveBody": {
+        "description": "Under No drive plugged in."
+    },
+    "setupStorageSaveTo": "Performance recordings save to",
+    "@setupStorageSaveTo": {
+        "description": "The heading over the performance recorder's destination choice."
+    },
+    "setupStorageFreeUp": "Free up space",
+    "@setupStorageFreeUp": {
+        "description": "The Storage page's housekeeping block."
+    },
+    "setupStorageCaptures": "Captures are exports and stems. They take {size} in all.",
+    "@setupStorageCaptures": {
+        "description": "What captures are, and their size, already worded (\"6.2 GB\").",
+        "placeholders": {
+            "size": {
+                "type": "String"
+            }
+        }
+    },
+    "setupStorageCapturesPlain": "Captures are exports and stems.",
+    "@setupStorageCapturesPlain": {
+        "description": "What captures are, while their size is being read."
+    },
+    "setupStorageDeleteCaptures": "Delete captures over {days} days",
+    "@setupStorageDeleteCaptures": {
+        "description": "The housekeeping button.",
+        "placeholders": {
+            "days": {
+                "type": "int"
+            }
+        }
+    },
+    "setupStorageSessionsSub": "Open the Library to delete or move sessions",
+    "@setupStorageSessionsSub": {
+        "description": "Under Sessions and takes, the row that opens the Library."
+    },
+    "setupStorageDriveSpace": "{free} free of {total}",
+    "@setupStorageDriveSpace": {
+        "description": "A USB drive's space, both already worded (\"24.2 GB\", \"32 GB\").",
+        "placeholders": {
+            "free": {
+                "type": "String"
+            },
+            "total": {
+                "type": "String"
+            }
+        }
+    },
+    "networkConnectedAt": "Connected. Address {address}",
+    "@networkConnectedAt": {
+        "description": "Setup > Network, the Wi-Fi block's line under the network the console is on, with its IPv4 address.",
+        "placeholders": {
+            "address": {
+                "type": "String"
+            }
+        }
+    },
+    "networkConnectedNoInternetAt": "Connected. No internet. Address {address}",
+    "@networkConnectedNoInternetAt": {
+        "description": "Setup > Network, the Wi-Fi block's line when the connection is up but the internet did not answer, with the IPv4 address.",
+        "placeholders": {
+            "address": {
+                "type": "String"
+            }
+        }
+    },
+    "setupInputsInUse": "{count, plural, =0{No inputs in use} =1{1 input in use} other{{count} inputs in use}}",
+    "@setupInputsInUse": {
+        "description": "Setup home: the Inputs and outputs tile's line, how many of the interface's inputs the tracks record.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "setupTempoFromClock": "Tempo from MIDI clock",
+    "@setupTempoFromClock": {
+        "description": "Setup home: the MIDI tile's line while the tempo follows an incoming MIDI clock."
+    },
+    "setupTempoTyped": "Tempo set by hand",
+    "@setupTempoTyped": {
+        "description": "Setup home: the MIDI tile's line while the tempo was typed in."
+    },
+    "setupTempoTapped": "Tempo tapped in",
+    "@setupTempoTapped": {
+        "description": "Setup home: the MIDI tile's line while the tempo was tapped."
+    },
+    "setupTempoFromLoop": "Tempo from the first loop",
+    "@setupTempoFromLoop": {
+        "description": "Setup home: the MIDI tile's line while the tempo comes from the first recorded loop."
+    },
+    "setupNoTempo": "No tempo yet",
+    "@setupNoTempo": {
+        "description": "Setup home: the MIDI tile's line before any tempo is set."
+    },
+    "setupBpmIn": "{bpm} BPM in",
+    "@setupBpmIn": {
+        "description": "Setup home: drawn in the MIDI tile's picture, the tempo of the MIDI clock coming in.",
+        "placeholders": {
+            "bpm": {
+                "type": "int"
+            }
+        }
+    },
+    "setupSessionsCount": "{count, plural, =1{1 session} other{{count} sessions}}",
+    "@setupSessionsCount": {
+        "description": "Setup home: drawn in the Storage tile's picture, how many sessions are saved.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "setupChecking": "Checking…",
+    "@setupChecking": {
+        "description": "Setup home: a tile's line while its value is still being read."
+    },
+    "setupNotAvailable": "Not available",
+    "@setupNotAvailable": {
+        "description": "Setup home: a tile's line when this build or console cannot report it."
+    },
+    "setupNotCheckedYet": "Not checked yet",
+    "@setupNotCheckedYet": {
+        "description": "Setup home: the Updates tile's line before any check has run."
+    },
+    "setupUpdateAvailable": "Update available",
+    "@setupUpdateAvailable": {
+        "description": "Setup home: the Updates tile's line when a newer version is on offer."
+    },
+    "setupUpdateDownloading": "Downloading {percent}%",
+    "@setupUpdateDownloading": {
+        "description": "Setup home: the Updates tile's line while an update downloads.",
+        "placeholders": {
+            "percent": {
+                "type": "int"
+            }
+        }
+    },
+    "setupUpdatePaused": "Update paused",
+    "@setupUpdatePaused": {
+        "description": "Setup home: the Updates tile's line when an install was cut off and waits to be retried."
+    },
+    "setupUpdateFailed": "Update failed",
+    "@setupUpdateFailed": {
+        "description": "Setup home: the Updates tile's line when the last check or install failed."
+    },
+    "setupIoInterface": "Audio interface",
+    "@setupIoInterface": {
+        "description": "Setup > Inputs and outputs: the block that names the audio interface."
+    },
+    "setupIoChannels": "{inputs} inputs, {outputs} outputs",
+    "@setupIoChannels": {
+        "description": "The interface's channel counts under its name.",
+        "placeholders": {
+            "inputs": {
+                "type": "int"
+            },
+            "outputs": {
+                "type": "int"
+            }
+        }
+    },
+    "setupIoRateHelp": "Restarts the audio for a moment.",
+    "@setupIoRateHelp": {
+        "description": "Help under Sample rate."
+    },
+    "setupIoDelay": "Delay through the console",
+    "@setupIoDelay": {
+        "description": "Block title: the measured round trip."
+    },
+    "setupIoDelayUnit": "ms there and back",
+    "@setupIoDelayUnit": {
+        "description": "Beside the measured round trip figure."
+    },
+    "setupIoMeasureAgain": "Measure again",
+    "@setupIoMeasureAgain": {
+        "description": "Measures the round trip again after a measurement."
+    },
+    "setupIoDelayNote": "Recordings are moved back by this much so they land in time.",
+    "@setupIoDelayNote": {
+        "description": "Under the measured round trip."
+    },
+    "setupIoDropouts": "{count, plural, =0{No dropouts since start.} =1{1 dropout since start.} other{{count} dropouts since start.}}",
+    "@setupIoDropouts": {
+        "description": "How many audio dropouts since the engine started.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "setupIoBufferHelp": "Samples per block. Smaller is quicker; larger stops clicks on a busy chain.",
+    "@setupIoBufferHelp": {
+        "description": "Help under Buffer size."
+    },
+    "setupIoBufferMs": "{ms} ms",
+    "@setupIoBufferMs": {
+        "description": "One buffer's length in milliseconds, under its size.",
+        "placeholders": {
+            "ms": {
+                "type": "String"
+            }
+        }
+    },
+    "setupIoClickLevel": "Click level",
+    "@setupIoClickLevel": {
+        "description": "Block title: how loud the click is."
+    },
+    "setupIoLongestLoop": "Longest loop",
+    "@setupIoLongestLoop": {
+        "description": "Block title: how long a loop may grow."
+    },
+    "setupIoLongestLoopHelp": "Longer loops reserve more memory for every track. Restarts the audio.",
+    "@setupIoLongestLoopHelp": {
+        "description": "Help under Longest loop."
+    },
+    "setupIoSignal": "Signal",
+    "@setupIoSignal": {
+        "description": "Block title: the ways into input setup, routing and output setup."
+    },
+    "setupIoInputSetupSub": "Gain, 48 V phantom power, stereo pairs, names",
+    "@setupIoInputSetupSub": {
+        "description": "Under the Input setup row."
+    },
+    "setupIoRouting": "Routing",
+    "@setupIoRouting": {
+        "description": "The row that opens what each track records and where it goes."
+    },
+    "setupIoRoutingSub": "What each track records and where it goes",
+    "@setupIoRoutingSub": {
+        "description": "Under the Routing row."
+    },
+    "setupIoOutputSetupSub": "Main and Monitor: stereo or mono, level, balance",
+    "@setupIoOutputSetupSub": {
+        "description": "Under the Output setup row."
+    },
+    "setupIoRefusedBuffer": "{device} could not open at {asked} samples. It is running at {actual}.",
+    "@setupIoRefusedBuffer": {
+        "description": "Beside Buffer size when the interface opened at another buffer.",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            },
+            "asked": {
+                "type": "int"
+            },
+            "actual": {
+                "type": "int"
+            }
+        }
+    },
+    "setupIoRefusedRate": "{device} could not open at {asked}. It is running at {actual}.",
+    "@setupIoRefusedRate": {
+        "description": "Beside Sample rate when the interface opened at another rate.",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            },
+            "asked": {
+                "type": "String"
+            },
+            "actual": {
+                "type": "String"
+            }
+        }
+    },
+    "setupIoApplyNote": "Changes apply together. Your recordings stay as they are.",
+    "@setupIoApplyNote": {
+        "description": "Beside Cancel and Apply while settings are changed but not applied."
+    },
+    "setupInputsHead": "{device} · {count} inputs",
+    "@setupInputsHead": {
+        "description": "Input setup: the block that lists the interface's inputs.",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            },
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "setupInputsHelp": "Set the gain knob so your loudest playing peaks in the green band. Tap a row to rename it or pair it with the next.",
+    "@setupInputsHelp": {
+        "description": "Help under the input list."
+    },
+    "setupInputsIn": "In {number}",
+    "@setupInputsIn": {
+        "description": "An input jack's short label in the input list.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "setupInputsStereo": "STEREO {first}–{second}",
+    "@setupInputsStereo": {
+        "description": "The chip on both inputs of a stereo pair.",
+        "placeholders": {
+            "first": {
+                "type": "int"
+            },
+            "second": {
+                "type": "int"
+            }
+        }
+    },
+    "setupInputName": "Name",
+    "@setupInputName": {
+        "description": "Input detail: the block with the input's name."
+    },
+    "setupPhantomBodyOne": "48 V will reach input {input}. Use it only for a condenser microphone that needs it.",
+    "@setupPhantomBodyOne": {
+        "description": "The 48 V question, for a switch that powers one input.",
+        "placeholders": {
+            "input": {
+                "type": "int"
+            }
+        }
+    },
+    "setupPhantomBodyRange": "48 V will reach inputs {first}–{last}. Use it only for condenser microphones that need it.",
+    "@setupPhantomBodyRange": {
+        "description": "The 48 V question, for a switch that powers several inputs.",
+        "placeholders": {
+            "first": {
+                "type": "int"
+            },
+            "last": {
+                "type": "int"
+            }
+        }
+    },
+    "setupPhantomNote": "Plug or unplug microphones only while it is off.",
+    "@setupPhantomNote": {
+        "description": "Under the 48 V question."
+    },
+    "setupOutputsStereoNote": "Left and right stay apart.",
+    "@setupOutputsStereoNote": {
+        "description": "Output setup: what Stereo does for an output."
+    },
+    "setupOutputsMute": "Mute",
+    "@setupOutputsMute": {
+        "description": "Output setup: the switch beside an output's name that silences it."
+    },
+    "setupDisplaysReadout": "Readout",
+    "@setupDisplaysReadout": {
+        "description": "Setup > Displays: the block for the console's 7-inch screen."
+    },
+    "setupDisplaysReadoutHelp": "7-inch screen. Shows the views you pick.",
+    "@setupDisplaysReadoutHelp": {
+        "description": "Setup > Displays: the line under the Readout block's title."
+    },
+    "setupDisplaysReadoutArtTrack": "1 GUITAR",
+    "@setupDisplaysReadoutArtTrack": {
+        "description": "Setup > Displays: the track name drawn in the small picture of the readout screen."
+    },
+    "setupDisplaysStage": "Stage",
+    "@setupDisplaysStage": {
+        "description": "Setup > Displays: the block for the console's 15.6-inch main screen."
+    },
+    "setupDisplaysStageHelp": "15.6-inch screen. Tracks, panels and Setup.",
+    "@setupDisplaysStageHelp": {
+        "description": "Setup > Displays: the line under the Stage block's title."
+    },
+    "setupDisplaysLightsHelp": "Pedal and encoder lights.",
+    "@setupDisplaysLightsHelp": {
+        "description": "Setup > Displays: the line under the Console lights block's title."
+    },
+    "setupDisplaysTouch": "Touch",
+    "@setupDisplaysTouch": {
+        "description": "Setup > Displays: the block that holds touch calibration."
+    },
+    "setupDisplaysCalibrateReadout": "Calibrate the readout",
+    "@setupDisplaysCalibrateReadout": {
+        "description": "Setup > Displays > Touch: the row that calibrates the 7-inch screen's touch."
+    },
+    "setupDisplaysCalibrateStage": "Calibrate the stage",
+    "@setupDisplaysCalibrateStage": {
+        "description": "Setup > Displays > Touch: the row that calibrates the main screen's touch."
+    },
+    "setupDisplaysCalibrateHelp": "If taps land off target",
+    "@setupDisplaysCalibrateHelp": {
+        "description": "Setup > Displays > Touch: the line under a Calibrate row."
+    },
+    "setupMidiControllers": "Controllers",
+    "@setupMidiControllers": {
+        "description": "Title of the MIDI page's block listing the MIDI controllers."
+    },
+    "setupMidiPlugAnother": "Plug in another to add it",
+    "@setupMidiPlugAnother": {
+        "description": "Dashed tile after the MIDI controllers: plugging in another controller adds it."
+    },
+    "setupMidiListen": "Listen to MIDI",
+    "@setupMidiListen": {
+        "description": "Title of the MIDI page's block that turns MIDI control on or off."
+    },
+    "setupMidiListenHelp": "Off ignores every controller without losing the mappings.",
+    "@setupMidiListenHelp": {
+        "description": "Help under Listen to MIDI."
+    },
+    "setupMidiMappings": "Mappings",
+    "@setupMidiMappings": {
+        "description": "Title of the MIDI page's block listing the selected controller's mappings."
+    },
+    "setupMidiMappingsHelp": "Move a knob or press a key on the controller, then tap what it should change.",
+    "@setupMidiMappingsHelp": {
+        "description": "Help under Mappings on the MIDI page."
+    },
+    "setupMidiLearnControl": "Learn a control",
+    "@setupMidiLearnControl": {
+        "description": "Button that starts a new MIDI mapping by learning a control."
+    },
+    "setupMidiLastPress": "last press",
+    "@setupMidiLastPress": {
+        "description": "Beside a button mapping's green dot: the last press it received."
+    },
+    "setupMidiNoMessage": "no message yet",
+    "@setupMidiNoMessage": {
+        "description": "A mapping row whose control has sent nothing yet."
+    },
+    "setupMidiSourceOnChannel": "{source}, ch {channel}",
+    "@setupMidiSourceOnChannel": {
+        "description": "A MIDI control on one channel, as a mapping row names it (CC 21, ch 1).",
+        "placeholders": {
+            "source": {
+                "type": "String"
+            },
+            "channel": {
+                "type": "int"
+            }
+        }
+    },
+    "setupMidiSourceOnOmni": "{source}, omni",
+    "@setupMidiSourceOnOmni": {
+        "description": "A MIDI control on every channel, as a mapping row names it.",
+        "placeholders": {
+            "source": {
+                "type": "String"
+            }
+        }
+    },
+    "setupMidiSourceNote": "Note {name}",
+    "@setupMidiSourceNote": {
+        "description": "A MIDI note named by pitch (Note C1), as a mapping row names it.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "setupMidiLeaveTitle": "Leave this mapping?",
+    "@setupMidiLeaveTitle": {
+        "description": "Sheet asked before leaving a MIDI mapping with unsaved changes."
+    },
+    "setupMidiLeaveBody": "Your changes to it are not saved yet.",
+    "@setupMidiLeaveBody": {
+        "description": "Body of the sheet asked before leaving a MIDI mapping with unsaved changes."
+    },
+    "setupMidiKeepEditing": "Keep editing",
+    "@setupMidiKeepEditing": {
+        "description": "Closes the leave sheet and stays on the MIDI mapping."
+    },
+    "setupMidiLeave": "Leave without saving",
+    "@setupMidiLeave": {
+        "description": "Drops the MIDI mapping's unsaved changes and leaves it."
+    },
+    "setupPedalsBoardTitle": "Pedal board",
+    "@setupPedalsBoardTitle": {
+        "description": "Setup > Pedals: the block with the drawing of the console's ten pedals."
+    },
+    "setupPedalsBoardHelp": "Tap a pedal to change what it does.",
+    "@setupPedalsBoardHelp": {
+        "description": "Setup > Pedals: the line under Pedal board."
+    },
+    "setupPedalsConnected": "Connected",
+    "@setupPedalsConnected": {
+        "description": "Setup > Pedals: the pedal board's link is up."
+    },
+    "setupPedalsNotConnected": "Not connected",
+    "@setupPedalsNotConnected": {
+        "description": "Setup > Pedals: no pedal board is talking to the console."
+    },
+    "setupPedalsIncompatible": "Needs a firmware update",
+    "@setupPedalsIncompatible": {
+        "description": "Setup > Pedals: the pedal board speaks another link protocol; its firmware must be updated."
+    },
+    "setupPedalsBehindUndo": "behind Undo",
+    "@setupPedalsBehindUndo": {
+        "description": "Setup > Pedals: caption under the raised CLEAR pedal, which sits behind UNDO."
+    },
+    "setupPedalsBehindMode": "behind Mode",
+    "@setupPedalsBehindMode": {
+        "description": "Setup > Pedals: caption under the raised BANK pedal, which sits behind MODE."
+    },
+    "setupPedalsTitleRecPlay": "Rec/Play pedal",
+    "@setupPedalsTitleRecPlay": {
+        "description": "Setup > Pedals: title of the selected pedal's block."
+    },
+    "setupPedalsTitleStop": "Stop pedal",
+    "@setupPedalsTitleStop": {
+        "description": "Setup > Pedals: title of the selected pedal's block."
+    },
+    "setupPedalsTitleUndo": "Undo pedal",
+    "@setupPedalsTitleUndo": {
+        "description": "Setup > Pedals: title of the selected pedal's block."
+    },
+    "setupPedalsTitleClear": "Clear pedal",
+    "@setupPedalsTitleClear": {
+        "description": "Setup > Pedals: title of the selected pedal's block."
+    },
+    "setupPedalsTitleMode": "Mode pedal",
+    "@setupPedalsTitleMode": {
+        "description": "Setup > Pedals: title of the selected pedal's block."
+    },
+    "setupPedalsTitleBank": "Bank pedal",
+    "@setupPedalsTitleBank": {
+        "description": "Setup > Pedals: title of the selected pedal's block."
+    },
+    "setupPedalsTitleTrack": "Track {number} pedal",
+    "@setupPedalsTitleTrack": {
+        "description": "Setup > Pedals: title of the selected track pedal's block; the number is the track it drives in the bank shown.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "setupPedalsModeHelp": "FX and Sessions exit to the mode they were opened from; every other mode exits to Tracks.",
+    "@setupPedalsModeHelp": {
+        "description": "Setup > Pedals: what the Mode pedal does outside Tracks, which cannot be changed."
+    },
+    "setupPedalsPressTracks": "Press, in Tracks",
+    "@setupPedalsPressTracks": {
+        "description": "Setup > Pedals: row for what a press of the pedal does in Tracks (Record and Mute)."
+    },
+    "setupPedalsHoldTracks": "Hold, in Tracks",
+    "@setupPedalsHoldTracks": {
+        "description": "Setup > Pedals: row for what a hold of the pedal does in Tracks (Record and Mute)."
+    },
+    "setupPedalsPressCustom": "Press, in Custom",
+    "@setupPedalsPressCustom": {
+        "description": "Setup > Pedals: row for what a press of the pedal runs in Custom mode."
+    },
+    "setupPedalsHoldCustom": "Hold, in Custom",
+    "@setupPedalsHoldCustom": {
+        "description": "Setup > Pedals: row for what a hold of the pedal runs in Custom mode."
+    },
+    "setupPedalsColour": "Colour, {state}",
+    "@setupPedalsColour": {
+        "description": "Setup > Pedals: row for the pedal's light colour in Custom mode in one state (Active, Pressed).",
+        "placeholders": {
+            "state": {
+                "type": "String"
+            }
+        }
+    },
+    "setupPedalsTrackHoldSub": "The same for all four track pedals",
+    "@setupPedalsTrackHoldSub": {
+        "description": "Setup > Pedals: under a track pedal's Hold, in Tracks row."
+    },
+    "setupPedalsCustomHelp": "In Tracks it keeps its own job. Choose what it runs in Custom.",
+    "@setupPedalsCustomHelp": {
+        "description": "Setup > Pedals: help of the Stop, Undo or Clear pedal's block."
+    },
+    "setupPedalsHoldHelp": "Choose what its hold does in Tracks, and what it runs in Custom.",
+    "@setupPedalsHoldHelp": {
+        "description": "Setup > Pedals: help of the Rec/Play pedal's block."
+    },
+    "setupPedalsTrackHelp": "Choose what its hold does in Tracks, and what it runs in Custom in bank {bank}.",
+    "@setupPedalsTrackHelp": {
+        "description": "Setup > Pedals: help of a track pedal's block; bank is A or B.",
+        "placeholders": {
+            "bank": {
+                "type": "String"
+            }
+        }
+    },
+    "setupPedalsBankShows": "Track pedals show",
+    "@setupPedalsBankShows": {
+        "description": "Setup > Pedals: on the Bank pedal's block, the row that switches which bank the track pedals are edited in."
+    },
+    "setupPedalsBankValue": "Bank {bank}",
+    "@setupPedalsBankValue": {
+        "description": "Setup > Pedals: the bank the track pedals show, A or B.",
+        "placeholders": {
+            "bank": {
+                "type": "String"
+            }
+        }
+    },
+    "setupPedalsLightsTitle": "Pedal lights",
+    "@setupPedalsLightsTitle": {
+        "description": "Setup > Pedals: the block with the track pedals' light colours."
+    },
+    "setupPedalsLightOverdub": "Overdub",
+    "@setupPedalsLightOverdub": {
+        "description": "Setup > Pedals: under the colour a track pedal lights while overdubbing."
+    },
+    "setupPedalsColours": "Pedal colours",
+    "@setupPedalsColours": {
+        "description": "Setup > Pedals: row that opens the pedal light colours."
+    },
+    "setupPedalsColoursSub": "Each pedal's own colour, used in foot modes",
+    "@setupPedalsColoursSub": {
+        "description": "Setup > Pedals: under Pedal colours."
+    },
+    "setupPedalsColoursCustom": "Custom",
+    "@setupPedalsColoursCustom": {
+        "description": "Setup > Pedals: Pedal colours' value when any colour differs from the defaults."
+    },
+    "setupPedalsColoursDefault": "Default",
+    "@setupPedalsColoursDefault": {
+        "description": "Setup > Pedals: Pedal colours' value when every colour is the default."
+    },
+    "setupPedalsExternalTitle": "External pedals",
+    "@setupPedalsExternalTitle": {
+        "description": "Setup > Pedals: the block with the two CTRL jacks."
+    },
+    "setupLoopModeTitle": "Loop mode",
+    "@setupLoopModeTitle": {
+        "description": "Setup > Loop: the block that picks the looper mode"
+    },
+    "setupLoopModeMulti": "Every track the same length",
+    "@setupLoopModeMulti": {
+        "description": "Setup > Loop: the Multi mode card's line"
+    },
+    "setupLoopModeSync": "Different lengths, in time",
+    "@setupLoopModeSync": {
+        "description": "Setup > Loop: the Sync mode card's line"
+    },
+    "setupLoopModeSong": "One section at a time",
+    "@setupLoopModeSong": {
+        "description": "Setup > Loop: the Song mode card's line"
+    },
+    "setupLoopModeBand": "Rhythm under changing sections",
+    "@setupLoopModeBand": {
+        "description": "Setup > Loop: the Band mode card's line"
+    },
+    "setupLoopModeFree": "Each track loops on its own",
+    "@setupLoopModeFree": {
+        "description": "Setup > Loop: the Free mode card's line"
+    },
+    "setupLoopTempoHelp": "Set by the first loop until you change it.",
+    "@setupLoopTempoHelp": {
+        "description": "Setup > Loop: the help under the Tempo block's title"
+    },
+    "setupLoopSignature": "{signature} time",
+    "@setupLoopSignature": {
+        "description": "Setup > Loop: the time signature button, e.g. 4/4 time",
+        "placeholders": {
+            "signature": {
+                "type": "String"
+            }
+        }
+    },
+    "setupLoopClickTitle": "Hear the click",
+    "@setupLoopClickTitle": {
+        "description": "Setup > Loop: the block that says when the click sounds"
+    },
+    "setupLoopClickFirst": "First loop",
+    "@setupLoopClickFirst": {
+        "description": "Setup > Loop: the click sounds while the first loop records"
+    },
+    "setupLoopClickAlways": "Always",
+    "@setupLoopClickAlways": {
+        "description": "Setup > Loop: the click sounds while playing and recording"
+    },
+    "setupLoopTakesTitle": "New takes start",
+    "@setupLoopTakesTitle": {
+        "description": "Setup > Loop: the block that says when a record or overdub press starts the take"
+    },
+    "setupLoopTakesAtOnce": "At once",
+    "@setupLoopTakesAtOnce": {
+        "description": "Setup > Loop: a new take starts at once"
+    },
+    "setupLoopTakesNextBar": "Next bar",
+    "@setupLoopTakesNextBar": {
+        "description": "Setup > Loop: a new take starts on the next bar"
+    },
+    "setupLoopTakesLoopEnd": "Loop end",
+    "@setupLoopTakesLoopEnd": {
+        "description": "Setup > Loop: a new take starts at the loop's end"
+    },
+    "setupLoopTakesNoteTitle": "Or on the next note",
+    "@setupLoopTakesNoteTitle": {
+        "description": "Setup > Loop: the block with the shorter steps a new take can wait for"
+    },
+    "setupLoopStartsTitle": "Recording starts on",
+    "@setupLoopStartsTitle": {
+        "description": "Setup > Loop: the block that says what starts the first recording"
+    },
+    "setupLoopStartsPedal": "Pedal press",
+    "@setupLoopStartsPedal": {
+        "description": "Setup > Loop: recording starts on the pedal press"
+    },
+    "setupLoopStartsSound": "First sound",
+    "@setupLoopStartsSound": {
+        "description": "Setup > Loop: recording waits for the first sound"
+    },
+    "setupLoopSecondTitle": "Second Rec/Play press",
+    "@setupLoopSecondTitle": {
+        "description": "Setup > Loop: the block that says what the second press during a recording does"
+    },
+    "setupLoopSecondPlays": "Plays",
+    "@setupLoopSecondPlays": {
+        "description": "Setup > Loop: the second press plays the loop"
+    },
+    "setupLoopSecondOverdubs": "Overdubs",
+    "@setupLoopSecondOverdubs": {
+        "description": "Setup > Loop: the second press overdubs"
+    },
+    "setupLoopLengthTitle": "First loop length",
+    "@setupLoopLengthTitle": {
+        "description": "Setup > Loop: the block that sets how long the first loop records"
+    },
+    "setupLoopLengthSet": "Set",
+    "@setupLoopLengthSet": {
+        "description": "Setup > Loop: the first loop has a set length in bars"
+    },
+    "setupLoopLengthHelpSet": "{bars, plural, =1{Set: recording stops by itself after 1 bar.} other{Set: recording stops by itself after {bars} bars.}}",
+    "@setupLoopLengthHelpSet": {
+        "description": "Setup > Loop: the help under First loop length when it is set",
+        "placeholders": {
+            "bars": {
+                "type": "int"
+            }
+        }
+    },
+    "setupLoopLengthHelpAuto": "Auto: press Rec/Play again to end the first loop.",
+    "@setupLoopLengthHelpAuto": {
+        "description": "Setup > Loop: the help under First loop length when it is Auto"
+    },
+    "setupLoopPlaysTitle": "Loops play",
+    "@setupLoopPlaysTitle": {
+        "description": "Setup > Loop: the block that says whether a loop repeats"
+    },
+    "setupLoopPlaysAgain": "Again and again",
+    "@setupLoopPlaysAgain": {
+        "description": "Setup > Loop: a loop repeats until stopped"
+    },
+    "setupLoopLayersTitle": "Older layers when overdubbing",
+    "@setupLoopLayersTitle": {
+        "description": "Setup > Loop: the block with the overdub decay slider"
+    },
+    "setupLoopLayersKeep": "Keep",
+    "@setupLoopLayersKeep": {
+        "description": "Setup > Loop: the decay slider's left end"
+    },
+    "setupLoopLayersReplace": "Replace",
+    "@setupLoopLayersReplace": {
+        "description": "Setup > Loop: the decay slider's right end"
+    },
+    "setupLoopTempoMoveTitle": "Move the tempo",
+    "@setupLoopTempoMoveTitle": {
+        "description": "Setup > Loop: the block with the tempo slider"
+    },
+    "setupLoopTempoToolsTitle": "Bars and tempo",
+    "@setupLoopTempoToolsTitle": {
+        "description": "Setup > Loop: the block with halve, double and Clear tempo"
+    },
+    "setupLoopTempoToolsHelp": "÷2 and ×2 read the loop as half or twice its bars.",
+    "@setupLoopTempoToolsHelp": {
+        "description": "Setup > Loop: the help under Bars and tempo"
+    },
+    "setupLoopFollowTitle": "When the tempo changes",
+    "@setupLoopFollowTitle": {
+        "description": "Setup > Loop: the block that says whether loops follow a tempo change"
+    },
+    "setupLoopFollowOn": "Loops follow it",
+    "@setupLoopFollowOn": {
+        "description": "Setup > Loop: loops follow the session tempo"
+    },
+    "setupLoopFollowOff": "Loops keep their speed",
+    "@setupLoopFollowOff": {
+        "description": "Setup > Loop: loops keep their recorded speed"
+    },
+    "setupLoopTracksTitle": "Each track",
+    "@setupLoopTracksTitle": {
+        "description": "Setup > Loop: the block that opens one track's own settings"
+    },
+    "setupLoopTracksHelp": "A track can keep its own length, start, playback and pitch.",
+    "@setupLoopTracksHelp": {
+        "description": "Setup > Loop: the help under Each track"
+    },
+    "setupLoopTrackDefaults": "Uses the defaults",
+    "@setupLoopTrackDefaults": {
+        "description": "Setup > Loop: a track with no settings of its own"
+    },
+    "setupLoopTrackOwn": "{count, plural, =1{1 own setting} other{{count} own settings}}",
+    "@setupLoopTrackOwn": {
+        "description": "Setup > Loop: how many settings a track has of its own",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "setupLoopCountInSound": "Recording starts on First sound. A count-in switches it to Pedal press.",
+    "@setupLoopCountInSound": {
+        "description": "Setup > Loop: the help under Count-in while recording starts on sound"
+    },
+    "setupSoundsSelected": "{saved}. {name} selected.",
+    "@setupSoundsSelected": {
+        "description": "My sounds' status line: how many are saved, and the one chosen (SetupPresets board).",
+        "placeholders": {
+            "saved": {
+                "type": "String"
+            },
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "setupSoundsAddToChain": "Add to a chain",
+    "@setupSoundsAddToChain": {
+        "description": "My sounds: opens the effects page to add the chosen sound to a chain."
+    },
+    "setupSoundsSaveChain": "Save a chain",
+    "@setupSoundsSaveChain": {
+        "description": "My sounds' last tile: how a sound gets saved."
+    },
+    "setupSoundsSaveChainSub": "From a block's options",
+    "@setupSoundsSaveChainSub": {
+        "description": "Under Save a chain: where saving happens."
+    },
+    "setupSoundsImport": "Import from USB",
+    "@setupSoundsImport": {
+        "description": "My sounds: bring saved sounds in from a USB drive."
+    },
+    "setupSoundsExport": "Export all to USB",
+    "@setupSoundsExport": {
+        "description": "My sounds: copy every saved sound to a USB drive."
+    },
+    "keyboardClear": "Clear",
+    "@keyboardClear": {
+        "description": "The keyboard panel's field: the button that empties it."
+    },
+    "keyboardRename": "Rename",
+    "@keyboardRename": {
+        "description": "The keyboard's action key when it renames something (KeyboardRename board)."
+    },
+    "keyboardRenameTrackTitle": "Rename track {number}",
+    "@keyboardRenameTrackTitle": {
+        "description": "The keyboard panel's title over a track's name.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "keyboardRenameTrackHint": "The track's colour and pedal stay the same.",
+    "@keyboardRenameTrackHint": {
+        "description": "Under the track name field: what renaming leaves alone."
+    },
+    "keyboardJoinTitle": "Join {ssid}",
+    "@keyboardJoinTitle": {
+        "description": "The keyboard panel's title over a Wi-Fi password.",
+        "placeholders": {
+            "ssid": {
+                "type": "String"
+            }
+        }
+    },
+    "keyboardPasswordHint": "At least {count} characters.",
+    "@keyboardPasswordHint": {
+        "description": "Under the Wi-Fi password field: the shortest password.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
     },
     "librarySessions": "Sessions",
     "@librarySessions": {
@@ -5644,10 +6683,6 @@
     "@routingTrimNote": {
         "description": "Note under the recording trim."
     },
-    "routingSignal": "Recording signal",
-    "@routingSignal": {
-        "description": "Name of the input meter."
-    },
     "routingClipNote": "Input is clipping. Lower the source level.",
     "@routingClipNote": {
         "description": "Note shown while an input is clipping."
@@ -5655,10 +6690,6 @@
     "routingLockedFormat": "Finish recording to change mono or stereo.",
     "@routingLockedFormat": {
         "description": "Why the recording format cannot change right now."
-    },
-    "routingLockedSetup": "Finish recording to change these settings.",
-    "@routingLockedSetup": {
-        "description": "Why both the recording format and the interface's switches cannot change right now."
     },
     "routingLockedInterface": "Finish recording to change the interface's switches.",
     "@routingLockedInterface": {
@@ -5740,38 +6771,9 @@
     "@routingPhantomTitle": {
         "description": "Title of the confirmation before phantom power turns on."
     },
-    "routingPhantomBodyOne": "48 V will reach input {input}. Use it only for a condenser microphone that needs it, and plug or unplug microphones only while it is off.",
-    "@routingPhantomBodyOne": {
-        "placeholders": {
-            "input": {
-                "type": "int"
-            }
-        },
-        "description": "Body of the phantom power confirmation for a switch that powers one input."
-    },
-    "routingPhantomBodyRange": "48 V will reach inputs {first}–{last}. Use it only for condenser microphones that need it, and plug or unplug microphones only while it is off.",
-    "@routingPhantomBodyRange": {
-        "placeholders": {
-            "first": {
-                "type": "int"
-            },
-            "last": {
-                "type": "int"
-            }
-        },
-        "description": "Body of the phantom power confirmation for a switch that powers several inputs."
-    },
     "routingPhantomConfirm": "Turn on 48 V",
     "@routingPhantomConfirm": {
         "description": "Confirm button that turns phantom power on."
-    },
-    "routingTagInst": "Inst",
-    "@routingTagInst": {
-        "description": "Tag on an input card whose interface input is set to instrument (Hi-Z)."
-    },
-    "routingTagPhantom": "48 V",
-    "@routingTagPhantom": {
-        "description": "Tag on an input card that the interface powers with 48 V phantom power."
     },
     "routingRecordFrom": "Record from",
     "@routingRecordFrom": {
@@ -6462,26 +7464,9 @@
     "@routingOutputMonoNote": {
         "description": "What Mono does to a destination."
     },
-    "routingOutputMute": "Mute output",
-    "@routingOutputMute": {
-        "description": "Silences everything routed to this destination."
-    },
-    "routingOutputMuted": "Muted",
-    "@routingOutputMuted": {
-        "description": "The destination is silenced."
-    },
     "routingOutputLevel": "Level",
     "@routingOutputLevel": {
         "description": "How loud a destination is."
-    },
-    "routingOutputLevelPercent": "{percent}%",
-    "@routingOutputLevelPercent": {
-        "placeholders": {
-            "percent": {
-                "type": "int"
-            }
-        },
-        "description": "A destination level as a percentage."
     },
     "routingOutputDbfs": "{db} dBFS",
     "@routingOutputDbfs": {
@@ -6495,10 +7480,6 @@
     "routingOutputSilent": "−∞",
     "@routingOutputSilent": {
         "description": "A meter reading below the scale: nothing is coming out."
-    },
-    "routingOutputAppliesNote": "Applies to everything routed here.",
-    "@routingOutputAppliesNote": {
-        "description": "That these settings are the destination\\u2019s, not one source\\u2019s."
     },
     "routingInputNames": "Input names",
     "@routingInputNames": {
@@ -6528,10 +7509,6 @@
     "routingNoPortsYet": "No ports until an interface is open.",
     "@routingNoPortsYet": {
         "description": "Shown on a names page with no device open."
-    },
-    "routingRowSubtitle": "Inputs, recording, destinations and output setup",
-    "@routingRowSubtitle": {
-        "description": "What the Audio routing row leads to."
     },
     "routingInputOrdinalSide": "Input {number} · {side}",
     "@routingInputOrdinalSide": {
@@ -6791,10 +7768,6 @@
     "@pedalSetupTitle": {
         "description": "Title of the built-in footswitch setup page."
     },
-    "pedalSetupCrumb": "SETTINGS / Pedals",
-    "@pedalSetupCrumb": {
-        "description": "Breadcrumb over the Pedals setup page title."
-    },
     "pedalSetupSave": "Save",
     "@pedalSetupSave": {
         "description": "Applies the Pedals setup draft."
@@ -6829,39 +7802,9 @@
     "@pedalSetupHold": {
         "description": "Label over a control's hold assignment."
     },
-    "pedalSetupSubCustom": "Custom mode",
-    "@pedalSetupSubCustom": {
-        "description": "Under a built-in pedal's name on the Pedals tab: the mode its Press and Hold apply in."
-    },
-    "pedalSetupSubCustomBank": "Custom mode · Bank {bank}",
-    "@pedalSetupSubCustomBank": {
-        "description": "Under a track pedal's name on the Pedals tab: the mode its Press and Hold apply in, and the bank being edited.",
-        "placeholders": {
-            "bank": {
-                "type": "String"
-            }
-        }
-    },
     "pedalSetupSubEveryMode": "Every mode",
     "@pedalSetupSubEveryMode": {
         "description": "Under a CTRL jack's name on the Pedals page: what is plugged in does the same in every mode."
-    },
-    "pedalSetupSubRecordMute": "Record and Mute",
-    "@pedalSetupSubRecordMute": {
-        "description": "Under MODE's name on the Pedals tab, and over a pedal's Record and Mute setting: the modes that setting applies in."
-    },
-    "pedalSetupSubBankShowing": "Bank {bank} is showing",
-    "@pedalSetupSubBankShowing": {
-        "description": "Under BANK's name on the Pedals tab: the bank the track pedals on the map show.",
-        "placeholders": {
-            "bank": {
-                "type": "String"
-            }
-        }
-    },
-    "pedalSetupRecordMuteTracks": "Record and Mute · all track pedals",
-    "@pedalSetupRecordMuteTracks": {
-        "description": "Over the track pedals' hold setting on the Pedals tab: it applies in Record and Mute, and to all four track pedals."
     },
     "pedalSetupHoldValue": "Hold · {action}",
     "@pedalSetupHoldValue": {
@@ -6872,17 +7815,9 @@
             }
         }
     },
-    "pedalSetupModeNote": "In Custom, FX and the other modes, MODE exits. That cannot be changed.",
-    "@pedalSetupModeNote": {
-        "description": "Under MODE's Press and Hold on the Pedals tab."
-    },
     "pedalSetupBankNote": "BANK switches the four track pedals between bank A and bank B. Outside Custom mode, holding it starts and stops performance recording. Neither can be changed.",
     "@pedalSetupBankNote": {
         "description": "What BANK does, shown on the Pedals tab when BANK is selected."
-    },
-    "pedalSetupBankNoteAgain": "Press it here again to see the other bank.",
-    "@pedalSetupBankNoteAgain": {
-        "description": "Under the BANK note on the Pedals tab: a second tap on BANK on the map shows the other bank."
     },
     "pedalSetupTrackGroup": "Track pedals",
     "@pedalSetupTrackGroup": {
@@ -6935,14 +7870,6 @@
                 "type": "String"
             }
         }
-    },
-    "pedalSetupFixedNote": "This control has a fixed action.",
-    "@pedalSetupFixedNote": {
-        "description": "Shown in place of the editor when a dimmed, unassignable footswitch is selected."
-    },
-    "pedalSetupContextLeds": "LED colors",
-    "@pedalSetupContextLeds": {
-        "description": "Opens the LED colors context of the Pedals setup: per mode, a color for every state each pedal group can show."
     },
     "pedalLedModeRecord": "Record",
     "@pedalLedModeRecord": {
@@ -7438,10 +8365,6 @@
     "@midiActionsNeedButton": {
         "description": "Notice when Knob / fader is chosen while the mapping drives actions."
     },
-    "midiAddMapping": "Add mapping",
-    "@midiAddMapping": {
-        "description": "Starts a new MIDI mapping on the selected controller."
-    },
     "midiButton": "Button",
     "@midiButton": {
         "description": "A plain CC read as a press and release."
@@ -7467,41 +8390,17 @@
     "@midiControlBehavior": {
         "description": "Accessible name of the Knob / fader or Button choice."
     },
-    "midiControlOff": "MIDI control Off",
-    "@midiControlOff": {
-        "description": "The MIDI controls switch while remote MIDI assignments are paused."
-    },
-    "midiControlOn": "MIDI control On",
-    "@midiControlOn": {
-        "description": "The MIDI controls switch while remote MIDI assignments dispatch."
-    },
     "midiControlSettingFailed": "Could not save MIDI control setting",
     "@midiControlSettingFailed": {
         "description": "Notice when writing the MIDI control switch failed."
-    },
-    "midiControllerDisconnected": "Controller disconnected",
-    "@midiControllerDisconnected": {
-        "description": "Notice under the mapping list when the selected controller is not connected."
-    },
-    "midiControlsCrumb": "SETTINGS / MIDI",
-    "@midiControlsCrumb": {
-        "description": "Breadcrumb over the MIDI controls page title."
     },
     "midiControlsEmpty": "Choose what this control changes.",
     "@midiControlsEmpty": {
         "description": "Placeholder when a mapping drives nothing yet."
     },
-    "midiControlsEnabled": "MIDI controls enabled",
-    "@midiControlsEnabled": {
-        "description": "Notice after MIDI control is turned on."
-    },
     "midiControlsHeading": "Controls",
     "@midiControlsHeading": {
         "description": "Heading over what a MIDI mapping drives."
-    },
-    "midiControlsPaused": "MIDI controls paused",
-    "@midiControlsPaused": {
-        "description": "Notice after MIDI control is turned off."
     },
     "midiControlsTitle": "MIDI controls",
     "@midiControlsTitle": {
@@ -7826,7 +8725,6 @@
     "@actionTapTempo": {
         "description": "Shared action for setting tempo by tapping a control."
     },
-    "midiRetryOff": "Retry Off",
     "midiRetryDevice": "Retry device",
     "@midiRetryDevice": {
         "description": "Retry saving the selected MIDI device after persistence failed."
@@ -7835,7 +8733,6 @@
     "@midiDeviceSettingFailed": {
         "description": "Persistent warning when the selected MIDI input was not durably confirmed."
     },
-    "midiResumeOn": "Resume On",
     "midiResetConfiguration": "Reset mappings",
     "midiConfigurationUnavailable": "Saved mappings could not be read. Reset them to start again.",
     "powerRetry": "Retry",
@@ -9423,10 +10320,6 @@
             }
         }
     },
-    "settingsDeviceTitle": "Device",
-    "@settingsDeviceTitle": {
-        "description": "Title of the Device settings page: the audio interface, rate, buffer and latency."
-    },
     "settingsNetworkTitle": "Network",
     "@settingsNetworkTitle": {
         "description": "Title of the Network settings page."
@@ -9443,35 +10336,11 @@
     "@displaysMainDisplay": {
         "description": "Heading of the Displays page card for the large panel that shows the stage and pages."
     },
-    "displaysTrackRole": "Selected track and waveform",
-    "@displaysTrackRole": {
-        "description": "What the Track display shows, under its heading."
-    },
-    "displaysMainRole": "Stage and settings",
-    "@displaysMainRole": {
-        "description": "What the Main display shows, under its heading."
-    },
-    "displaysTrackPanel": "7″",
-    "@displaysTrackPanel": {
-        "description": "The Track display's panel size, drawn in its preview."
-    },
-    "displaysMainPanel": "15.6″",
-    "@displaysMainPanel": {
-        "description": "The Main display's panel size, drawn in its preview."
-    },
-    "displaysConnected": "Connected",
-    "@displaysConnected": {
-        "description": "A display card's status when its panel is plugged in."
-    },
     "displaysNotConnected": "Not connected",
     "@displaysNotConnected": {
         "description": "A display card's status when its panel is unplugged."
     },
-    "displaysCalibrateTouch": "Calibrate touch",
-    "@displaysCalibrateTouch": {
-        "description": "Button on a display card that starts touch calibration for that panel."
-    },
-    "displaysDimWhileIdle": "Dim while idle",
+    "displaysDimWhileIdle": "Dim when idle",
     "@displaysDimWhileIdle": {
         "description": "Heading of the idle dimming choice on the Displays page."
     },
@@ -9479,15 +10348,11 @@
     "@displaysDimNever": {
         "description": "Idle dimming choice: the displays never dim."
     },
-    "displaysDimNote": "Playing or recording keeps both displays awake. A touch, the encoder, a pedal or MIDI wakes them.",
+    "displaysDimNote": "Playing or recording keeps both screens on. A touch, the encoder, a pedal or MIDI wakes them.",
     "@displaysDimNote": {
         "description": "Note under the idle dimming choice explaining what keeps the displays awake and what wakes them."
     },
-    "displaysOptions": "Display options",
-    "@displaysOptions": {
-        "description": "Heading of the row of other display settings on the Displays page."
-    },
-    "displaysTrackWindow": "Track display window",
+    "displaysTrackWindow": "Readout window",
     "@displaysTrackWindow": {
         "description": "Switch that opens or closes the Track display window."
     },
@@ -9508,21 +10373,135 @@
     "@settingsUpdatesTitle": {
         "description": "Title of the Updates settings page."
     },
-    "settingsAboutTitle": "About Segno",
-    "@settingsAboutTitle": {
-        "description": "Title of the About page, and the row on the Updates page that opens it."
-    },
     "aboutThisConsolePanel": "This console",
     "@aboutThisConsolePanel": {
         "description": "Heading of the About page's panel of facts about the console itself."
     },
-    "aboutControllerPanel": "Controller",
-    "@aboutControllerPanel": {
-        "description": "Heading of the About page's panel about the console board (the controller)."
-    },
-    "aboutLicensesPanel": "Licenses",
+    "aboutLicensesPanel": "Licences",
     "@aboutLicensesPanel": {
         "description": "Heading of the About page's panel that opens the open-source notices."
+    },
+    "aboutTitle": "About",
+    "@aboutTitle": {
+        "description": "The About page's title (SysAbout)."
+    },
+    "aboutConnectedBlock": "Connected",
+    "@aboutConnectedBlock": {
+        "description": "About's block of what is plugged into the console."
+    },
+    "aboutPedalBoardRow": "Pedal board",
+    "@aboutPedalBoardRow": {
+        "description": "About's row for the pedal board."
+    },
+    "aboutPedalFirmwareValue": "Firmware {version}",
+    "@aboutPedalFirmwareValue": {
+        "description": "The pedal board's firmware version on About.",
+        "placeholders": {
+            "version": {
+                "type": "String"
+            }
+        }
+    },
+    "aboutInterfaceValue": "{device} · {rate}",
+    "@aboutInterfaceValue": {
+        "description": "The audio interface and the rate it runs at, on About.",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            },
+            "rate": {
+                "type": "String"
+            }
+        }
+    },
+    "aboutScreenRow": "{count, plural, =1{Screen} other{Screens}}",
+    "@aboutScreenRow": {
+        "description": "About's row naming the console's screens.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "aboutVersionValue": "{version} · {channel}",
+    "@aboutVersionValue": {
+        "description": "The installed version and its update channel, on About.",
+        "placeholders": {
+            "version": {
+                "type": "String"
+            },
+            "channel": {
+                "type": "String"
+            }
+        }
+    },
+    "aboutSegnoLicenceRow": "Segno",
+    "@aboutSegnoLicenceRow": {
+        "description": "About's licence row for the app itself."
+    },
+    "usbUpdateOnDrive": "On {drive}",
+    "@usbUpdateOnDrive": {
+        "description": "Install from USB's block title: the drive the packages are on.",
+        "placeholders": {
+            "drive": {
+                "type": "String"
+            }
+        }
+    },
+    "usbUpdateOlder": "Older than the installed {version}",
+    "@usbUpdateOlder": {
+        "description": "A USB package older than the installed version.",
+        "placeholders": {
+            "version": {
+                "type": "String"
+            }
+        }
+    },
+    "usbUpdateSame": "The version installed now",
+    "@usbUpdateSame": {
+        "description": "A USB package of the installed version."
+    },
+    "usbUpdateFoot": "Segno {version} is installed now. A package that cannot be verified changes nothing.",
+    "@usbUpdateFoot": {
+        "description": "Install from USB's line beside its button.",
+        "placeholders": {
+            "version": {
+                "type": "String"
+            }
+        }
+    },
+    "usbUpdateFootUnknown": "A package that cannot be verified changes nothing.",
+    "@usbUpdateFootUnknown": {
+        "description": "Install from USB's line when the installed version is not known."
+    },
+    "audioChooseTitle": "Audio interface",
+    "@audioChooseTitle": {
+        "description": "The page that chooses the audio interface (AudioChoose)."
+    },
+    "audioChooseKnown": "Plugged in and known",
+    "@audioChooseKnown": {
+        "description": "The block of interfaces plugged in now or used before."
+    },
+    "audioChooseInUse": "IN USE",
+    "@audioChooseInUse": {
+        "description": "Tag on the interface the console runs on."
+    },
+    "audioChooseNotPlugged": "Not plugged in",
+    "@audioChooseNotPlugged": {
+        "description": "An interface used before that is not plugged in."
+    },
+    "audioChooseFoot": "Inputs and outputs keep their names. Recordings stay as they are.",
+    "@audioChooseFoot": {
+        "description": "The line beside the Use button."
+    },
+    "audioChooseUse": "Use {device}",
+    "@audioChooseUse": {
+        "description": "Picks the chosen interface (applied with the page's other changes).",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            }
+        }
     },
     "aboutRename": "Rename",
     "@aboutRename": {
@@ -9535,10 +10514,6 @@
     "aboutSegnoVersionRow": "Segno version",
     "@aboutSegnoVersionRow": {
         "description": "About page row: the installed Segno software version."
-    },
-    "aboutDisplaysRow": "Displays",
-    "@aboutDisplaysRow": {
-        "description": "About page row: the attached panels, by the names their EDID reports."
     },
     "aboutConnectionRow": "Connection",
     "@aboutConnectionRow": {
@@ -9576,10 +10551,6 @@
     "@aboutNotReportedCaption": {
         "description": "Caption under the controller firmware when neither the board nor a flash record named a version."
     },
-    "aboutControllerFirmwareRow": "Controller firmware",
-    "@aboutControllerFirmwareRow": {
-        "description": "About page row that opens the Controller firmware page."
-    },
     "controllerFirmwareTitle": "Controller firmware",
     "@controllerFirmwareTitle": {
         "description": "Title of the Controller firmware page."
@@ -9599,23 +10570,6 @@
     "controllerSoftwareUpdates": "Software updates",
     "@controllerSoftwareUpdates": {
         "description": "Controller firmware page button that opens the Updates page."
-    },
-    "updatesPageInstalled": "Installed Segno {version}",
-    "@updatesPageInstalled": {
-        "description": "Updates page heading: the running version.",
-        "placeholders": {
-            "version": {
-                "type": "String"
-            }
-        }
-    },
-    "updatesPageCheck": "Check for updates",
-    "@updatesPageCheck": {
-        "description": "Updates page button that runs the read-only check."
-    },
-    "updatesPanelSoftware": "Software updates",
-    "@updatesPanelSoftware": {
-        "description": "Updates page status panel title when nothing is on offer."
     },
     "updatesPanelAvailable": "Update available",
     "@updatesPanelAvailable": {
@@ -9727,41 +10681,9 @@
     "@updatesPageDismiss": {
         "description": "Updates page button that dismisses the rollback notice."
     },
-    "updatesPageAutomaticPanel": "Automatic",
-    "@updatesPageAutomaticPanel": {
-        "description": "Updates page panel heading for the automatic check and the channel."
-    },
-    "updatesPageAutoCheck": "Check automatically",
-    "@updatesPageAutoCheck": {
-        "description": "Updates page row: whether the read-only check runs on its own."
-    },
-    "updatesPageAutoCheckCaption": "Never downloads or installs on its own.",
-    "@updatesPageAutoCheckCaption": {
-        "description": "Updates page caption under Check automatically."
-    },
-    "updatesPageChannel": "Update channel",
-    "@updatesPageChannel": {
-        "description": "Updates page row: which release channel the console follows."
-    },
-    "updatesPageChannelProduction": "Production",
-    "@updatesPageChannelProduction": {
-        "description": "Updates page channel choice: production releases."
-    },
-    "updatesPageChannelExperimental": "Experimental",
-    "@updatesPageChannelExperimental": {
-        "description": "Updates page channel choice: pre-release builds."
-    },
-    "updatesPageConsolePanel": "This console",
-    "@updatesPageConsolePanel": {
-        "description": "Updates page panel heading for the About and Controller firmware links."
-    },
     "settingsMidiTitle": "MIDI",
     "@settingsMidiTitle": {
         "description": "The MIDI tile on the Settings page."
-    },
-    "settingsPower": "Power",
-    "@settingsPower": {
-        "description": "Accessible name of the Settings page's power button."
     },
     "bootModeRetiredNotice": "Segno now always starts in Record mode",
     "@bootModeRetiredNotice": {
@@ -10212,11 +11134,9 @@
         }
     },
     "storageInternalTitle": "Internal",
-    "storageInternalSubtitle": "Sessions and audio",
-    "storageOpenLibrary": "Open library",
     "storageFreeGigabytes": "{value} GB free",
     "@storageFreeGigabytes": {
-        "description": "A volume's free space on the Storage page (pen 31). Decimal gigabytes, one place.",
+        "description": "A drive's free space in the Library's backup list. Decimal gigabytes, one place.",
         "placeholders": {
             "value": {
                 "type": "double",
@@ -10224,15 +11144,6 @@
                 "optionalParameters": {
                     "decimalDigits": 1
                 }
-            }
-        }
-    },
-    "storageOfGigabytes": "of {value} GB",
-    "@storageOfGigabytes": {
-        "description": "A volume's size beside its free space, in whole decimal gigabytes.",
-        "placeholders": {
-            "value": {
-                "type": "int"
             }
         }
     },
@@ -10240,48 +11151,8 @@
     "@storageCapacityUnavailable": {
         "description": "Where the free figure would be, when the volume cannot be measured (pen 47 T8ACW)."
     },
-    "storageRecordingRemaining": "{hours} hr {minutes} min recording remaining · estimated",
-    "@storageRecordingRemaining": {
-        "placeholders": {
-            "hours": {
-                "type": "int"
-            },
-            "minutes": {
-                "type": "int"
-            }
-        }
-    },
-    "storageNoRecordingSpace": "No recording space",
-    "storageRecordingTimeUnavailable": "Remaining time unavailable",
-    "@storageRecordingTimeUnavailable": {
-        "description": "Unknown capacity cannot claim available time (accepted behaviour 6.7)."
-    },
-    "storageRecordingFormat": "{rate} kHz · 24-bit · Stereo",
-    "@storageRecordingFormat": {
-        "description": "The format the recording estimate is made at: the applied rate, stereo 24-bit PCM.",
-        "placeholders": {
-            "rate": {
-                "type": "double",
-                "format": "decimalPattern"
-            }
-        }
-    },
-    "storageReserveNote": "Internal storage · {reserve} GB reserved. Extra recordings and Undo audio use more space.",
-    "@storageReserveNote": {
-        "placeholders": {
-            "reserve": {
-                "type": "double",
-                "format": "decimalPatternDigits",
-                "optionalParameters": {
-                    "decimalDigits": 1
-                }
-            }
-        }
-    },
     "storageLowInternal": "Internal storage is nearly full.",
     "storageUsbTitle": "USB drive",
-    "storageUsbNotConnected": "Not connected",
-    "storageUsbConnectHint": "Connect a drive to import or export audio.",
     "storageUsbUnnamed": "Unnamed drive",
     "@storageUsbUnnamed": {
         "description": "Stands in for a USB drive's label when it has none."
@@ -10664,15 +11535,15 @@
     "@weakChargerBody": {
         "description": "Under weakChargerToast (#1562)."
     },
-    "consoleLedsTitle": "Console LEDs",
+    "consoleLedsTitle": "Console lights",
     "@consoleLedsTitle": {
         "description": "Title of the Console LEDs page, and the button on the Displays page that opens it: the brightness of the pedal pills and the ring."
     },
-    "consoleLedsManual": "Manual",
+    "consoleLedsManual": "Fixed",
     "@consoleLedsManual": {
         "description": "Choice: the console LEDs keep the brightness the slider sets."
     },
-    "consoleLedsAutomatic": "Automatic",
+    "consoleLedsAutomatic": "Follow room light",
     "@consoleLedsAutomatic": {
         "description": "Choice: the console LEDs follow the light sensor."
     },
@@ -10693,11 +11564,7 @@
     "@consoleLedsNoteAutomatic": {
         "description": "Note while the console LEDs follow the light sensor."
     },
-    "consoleLedsNoteManual": "Automatic sets the LEDs from the light sensor on the console.",
-    "@consoleLedsNoteManual": {
-        "description": "Note while the console LEDs are on a manual brightness and a light sensor is fitted."
-    },
-    "consoleLedsNoteNoSensor": "Automatic needs a light sensor on J22 of the console board. None is fitted.",
+    "consoleLedsNoteNoSensor": "Following the room light needs a light sensor on J22 of the console board. None is fitted.",
     "@consoleLedsNoteNoSensor": {
         "description": "Note when the console board reports no light sensor."
     },
@@ -10705,7 +11572,7 @@
     "@consoleLedsNoteHolding": {
         "description": "Note while Automatic follows the last light reading because the console board has not reported one since it reconnected."
     },
-    "consoleLedsNoteNotReported": "The console board has not reported a light sensor. Automatic needs controller firmware 2.7 or later and a sensor on J22.",
+    "consoleLedsNoteNotReported": "The console board has not reported a light sensor. Following the room light needs controller firmware 2.7 or later and a sensor on J22.",
     "@consoleLedsNoteNotReported": {
         "description": "Note when the console board says nothing about a light sensor: it is disconnected or its firmware predates the sensor."
     },
@@ -12470,5 +13337,35 @@
     "instrumentsEffectsNone": "None",
     "@instrumentsEffectsNone": {
         "description": "The Effects row's value on the Instruments page when the instrument's live chain is empty."
+    },
+    "fxPresetRename": "Rename",
+    "@fxPresetRename": {
+        "description": "Renames a saved preset."
+    },
+    "fxPresetDelete": "Delete",
+    "@fxPresetDelete": {
+        "description": "Deletes a saved preset."
+    },
+    "fxModuleCount": "{count, plural, =1{1 effect} other{{count} effects}}",
+    "@fxModuleCount": {
+        "description": "How many pedals a rack holds, on its card's status line.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "fxPresetDeleteTitle": "Delete {name}?",
+    "@fxPresetDeleteTitle": {
+        "description": "Asked before deleting a saved preset.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "fxPresetDeleteBody": "Effects already added from it are not affected.",
+    "@fxPresetDeleteBody": {
+        "description": "What deleting a saved preset does not do."
     }
 }

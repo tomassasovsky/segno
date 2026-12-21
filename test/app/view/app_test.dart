@@ -816,6 +816,10 @@ void main() {
         guards: GuardRegistry(),
         engine: FakeAudioEngine(),
         syncDirectory: (_) {},
+        // A root that is never made, so the Setup home's session count lists
+        // nothing.
+        sessionsRoot: () async =>
+            '${Directory.systemTemp.path}/segno-app-test-no-sessions',
       );
       performanceRepository = PerformanceRepository(
         bootId: () => '',
@@ -3969,7 +3973,7 @@ void main() {
       expect(noticeUp(tester, AppNoticeId.update), isFalse);
       // Pop so the navigator's open-route guard clears for later tests in
       // this file that also open Settings.
-      await tester.tap(find.byKey(const Key('loop_settings_back')));
+      await tester.tap(find.byKey(const Key('setup_leading')));
       await tester.pumpAndSettle();
     });
 
@@ -4001,7 +4005,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(UpdatesSettingsPage), findsOneWidget);
       expect(noticeSaid(AppNoticeId.update), isFalse);
-      await tester.tap(find.byKey(const Key('loop_settings_back')));
+      await tester.tap(find.byKey(const Key('setup_leading')));
       await tester.pumpAndSettle();
     });
 
@@ -4217,6 +4221,11 @@ void main() {
 
     testWidgets('right-click opens Settings; disabling the waveform window '
         'on Displays closes it', (tester) async {
+      // The console's screen. Setup opens as a sheet, whose bodies scroll.
+      tester.view.physicalSize = const Size(1920, 1080);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       final windowService = _RecordingWindowService();
       await pumpApp(tester, windowService);
       expect(windowService.isOpen, isTrue);
@@ -4226,19 +4235,30 @@ void main() {
         buttons: kSecondaryButton,
       );
       await tester.pumpAndSettle();
-      expect(find.byType(SettingsHomePage), findsOneWidget);
+      expect(find.byType(SetupHomePage), findsOneWidget);
 
       // Disable the secondary waveform window from Displays; it closes
       // (Tracks is the only mode now, so the window follows this toggle).
-      await tester.tap(find.byKey(const Key('settings_tile_displays')));
+      await tester.ensureVisible(find.byKey(const Key('setup_tile_displays')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('setup_tile_displays')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('displays_waveform_switch')),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('displays_waveform_switch')));
       await tester.pumpAndSettle();
 
       expect(windowService.isOpen, isFalse);
 
-      // Back to the stage, so the open-route guard resets for the next test.
-      await tester.tap(find.byKey(const Key('loop_settings_stage')));
+      // Back to the Setup home, then closed to the stage, so the open-route
+      // guard resets for the next test. Setup opens as a sheet by default,
+      // and the home's sheet stays drawn under the page's.
+      await tester.tap(find.byKey(const Key('setup_leading')).last);
+      await tester.pumpAndSettle();
+      expect(find.byType(SetupHomePage), findsOneWidget);
+      await tester.tap(find.byKey(const Key('setup_leading')));
       await tester.pumpAndSettle();
 
       // The layout never swaps — Tracks is the only mode.
@@ -4436,12 +4456,12 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
       await tester.pumpAndSettle();
-      expect(find.byType(SettingsHomePage), findsOneWidget);
+      expect(find.byType(SetupHomePage), findsOneWidget);
 
       // Close it so the open-route guard resets for the next test.
-      await tester.tap(find.byKey(const Key('loop_settings_back')));
+      await tester.tap(find.byKey(const Key('setup_leading')));
       await tester.pumpAndSettle();
-      expect(find.byType(SettingsHomePage), findsNothing);
+      expect(find.byType(SetupHomePage), findsNothing);
     });
 
     // The successor to the device-lost BANNER tests the toast rewrite
@@ -5898,6 +5918,12 @@ void main() {
       'booted with the pinned device absent, the stage holds one strip that '
       'opens the Device page (#1270 Part 5)',
       (tester) async {
+        // Wide enough for the Device page's band in the Setup sheet, which
+        // the default 800 x 600 window is not.
+        tester.view.physicalSize = const Size(1600, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
         // The fake engine reports stopped with no devices, so the pinned
         // config is absent and the recovery cubit waits (and would auto-start
         // on arrival). pump (not pumpAndSettle) — the cubit holds a periodic

@@ -7,6 +7,7 @@ import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/view/foot_stage.dart';
+import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 
 /// Setup › Pedal colours (`SETUP / Pedal colours`): each pedal's own colour,
@@ -51,81 +52,83 @@ class _PedalColoursPageState extends State<PedalColoursPage> {
           children: [
             const _Header(),
             Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(24, 14, 24, 18),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 12,
-                  children: [
-                    Expanded(
-                      flex: 145,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: 12,
-                        children: [
-                          Expanded(
-                            child: _Section(
-                              title: l10n.pedalColoursPick,
-                              note: l10n.pedalColoursPickNote,
-                              child: Expanded(
-                                child: FittedBox(
-                                  child: _PedalBoard(
-                                    colours: colours,
-                                    selected: _pedal,
-                                    onPick: (pedal) =>
-                                        setState(() => _pedal = pedal),
+              child: SetupBodyFloor(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 14, 24, 18),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 12,
+                    children: [
+                      Expanded(
+                        flex: 145,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: 12,
+                          children: [
+                            Expanded(
+                              child: _Section(
+                                title: l10n.pedalColoursPick,
+                                note: l10n.pedalColoursPickNote,
+                                child: Expanded(
+                                  child: FittedBox(
+                                    child: _PedalBoard(
+                                      colours: colours,
+                                      selected: _pedal,
+                                      onPick: (pedal) =>
+                                          setState(() => _pedal = pedal),
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                          IntrinsicHeight(
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              spacing: 12,
-                              children: [
-                                Expanded(
-                                  child: _Section(
-                                    title: l10n.pedalColoursSet,
-                                    note: l10n.pedalColoursSetNote,
-                                    child: _SetChoices(
-                                      chosen: colours.set,
-                                      onChoose: (set) =>
-                                          change((now) => now.withSet(set)),
-                                    ),
-                                  ),
-                                ),
-                                Expanded(
-                                  child: _Section(
-                                    title: l10n.pedalColoursWhen,
-                                    child: AppText(
-                                      l10n.pedalColoursWhenNote,
-                                      style: const TextStyle(
-                                        fontSize: 21,
-                                        height: 1.4,
-                                        color: StagePalette.muted,
+                            IntrinsicHeight(
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                spacing: 12,
+                                children: [
+                                  Expanded(
+                                    child: _Section(
+                                      title: l10n.pedalColoursSet,
+                                      note: l10n.pedalColoursSetNote,
+                                      child: _SetChoices(
+                                        chosen: colours.set,
+                                        onChoose: (set) =>
+                                            change((now) => now.withSet(set)),
                                       ),
                                     ),
                                   ),
-                                ),
-                              ],
+                                  Expanded(
+                                    child: _Section(
+                                      title: l10n.pedalColoursWhen,
+                                      child: AppText(
+                                        l10n.pedalColoursWhenNote,
+                                        style: const TextStyle(
+                                          fontSize: 21,
+                                          height: 1.4,
+                                          color: StagePalette.muted,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                    Expanded(
-                      flex: 100,
-                      child: _PedalPanel(
-                        pedal: _pedal,
-                        colours: colours,
-                        onColour: (colour) =>
-                            change((now) => now.withColour(_pedal, colour)),
-                        onDefault: () =>
-                            change((now) => now.withDefault(_pedal)),
+                      Expanded(
+                        flex: 100,
+                        child: _PedalPanel(
+                          pedal: _pedal,
+                          colours: colours,
+                          onColour: (colour) =>
+                              change((now) => now.withColour(_pedal, colour)),
+                          onDefault: () =>
+                              change((now) => now.withDefault(_pedal)),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

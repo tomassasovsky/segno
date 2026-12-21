@@ -22,17 +22,21 @@ import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/console_leds/cubit/console_leds_cubit.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/high_contrast_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/record_options_cubit.dart';
+import 'package:segno/looper/cubit/record_timing_cubit.dart';
 import 'package:segno/looper/cubit/refresh_rate_cubit.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/record_options.dart';
 import 'package:segno/looper/model/record_options_view_state.dart';
+import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
+import 'package:segno/session/session.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
 import 'package:segno/theme/theme.dart';
@@ -65,6 +69,13 @@ class MockRecordOptionsCubit extends MockCubit<RecordOptionsViewState>
     implements RecordOptionsCubit;
 
 /// A mock for the destination harness.
+class MockRecordTimingCubit extends MockCubit<RecordTimingState>
+    implements RecordTimingCubit;
+
+/// A mock for the destination harness.
+class MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
+
+/// A mock for the destination harness.
 class MockTempoCubit extends MockCubit<TempoState> implements TempoCubit;
 
 /// A mock for the destination harness.
@@ -93,10 +104,14 @@ class MockRefreshRateCubit extends MockCubit<int> implements RefreshRateCubit;
 class CountingWifiClient extends UnsupportedWifiClient {
   int statusReads = 0;
 
+  /// What [status] answers instead of the unsupported radio, when set.
+  WifiStatus? reply;
+
   @override
   Future<WifiStatus> status() {
     statusReads++;
-    return super.status();
+    final reply = this.reply;
+    return reply == null ? super.status() : Future.syncValue(reply);
   }
 }
 
@@ -122,7 +137,7 @@ class FakeDisplayOutputs implements DisplayOutputs {
 class DestinationHarness {
   /// Creates a harness with fresh settings (over [store], when a test needs
   /// writes to fail), a stubbed audio cubit and a counting Wi-Fi client.
-  new({KeyValueStore? store})
+  new({KeyValueStore? store, this.setupOpensAs = SetupOpensAs.fullScreen})
     : settings = SettingsRepository(store: store ?? FakeKeyValueStore()) {
     when(audio.beginDeviceScan).thenReturn(null);
     when(audio.endDeviceScan).thenReturn(null);
@@ -130,6 +145,9 @@ class DestinationHarness {
 
   /// The settings store behind the real cubits.
   final SettingsRepository settings;
+
+  /// How Appearance says Setup opens.
+  final SetupOpensAs setupOpensAs;
 
   /// The audio setup the Device page reads.
   final MockAudioSetupCubit audio = MockAudioSetupCubit();
@@ -152,6 +170,9 @@ class DestinationHarness {
 
   /// The outputs the Displays page reads presence from.
   final FakeDisplayOutputs outputs = FakeDisplayOutputs();
+
+  /// The saved sounds My sounds shows.
+  late FxPresetsCubit presets;
 
   /// The touch calibration the Displays page offers. Unsupported unless a
   /// test sets one before [pump].
@@ -189,6 +210,8 @@ class DestinationHarness {
     Widget home = const SizedBox.shrink(),
     AudioSetupState audioState = const AudioSetupState(),
     UpdateState updateState = const UpdateState(),
+    LooperState looperState = const LooperState(),
+    SessionState sessionState = const SessionState(),
     ConsoleFactsClient? factsClient,
     PedalLink? pedalLink,
     WaveformWindowState waveformState = const WaveformWindowState(),
@@ -215,14 +238,29 @@ class DestinationHarness {
     whenListen(
       looper,
       const Stream<LooperState>.empty(),
-      initialState: const LooperState(),
+      initialState: looperState,
     );
+    final session = MockSessionCubit();
+    whenListen(
+      session,
+      const Stream<SessionState>.empty(),
+      initialState: sessionState,
+    );
+    when(session.refreshSessions).thenAnswer((_) async {});
     final options = MockRecordOptionsCubit();
     whenListen(
       options,
       const Stream<RecordOptionsViewState>.empty(),
       initialState: const RecordOptionsViewState(options: RecordOptions()),
     );
+    final timing = MockRecordTimingCubit();
+    whenListen(
+      timing,
+      const Stream<RecordTimingState>.empty(),
+      initialState: const RecordTimingState(defaultTiming: RecordTiming.bar),
+    );
+    presets = FxPresetsCubit(settings: settings);
+    addTearDown(() => unawaited(presets.close()));
     final tempo = MockTempoCubit();
     whenListen(
       tempo,
@@ -247,7 +285,9 @@ class DestinationHarness {
     whenListen(
       appearance,
       const Stream<AppearanceSettings>.empty(),
-      initialState: const AppearanceSettings(),
+      // The pages are checked against their full-screen boards; the sheet
+      // has its own tests.
+      initialState: AppearanceSettings(setupOpensAs: setupOpensAs),
     );
     control = MockControlCubit();
     whenListen(
@@ -296,7 +336,6 @@ class DestinationHarness {
           ),
           RepositoryProvider<GuardRegistry>.value(value: guards),
           RepositoryProvider.value(value: ReadoutRepository(link: link)),
-          // Not the console: Settings shows no Power.
           RepositoryProvider.value(
             value: const ApplianceHost(isConsole: false),
           ),
@@ -306,8 +345,11 @@ class DestinationHarness {
             BlocProvider<AudioSetupCubit>.value(value: audio),
             BlocProvider<InputsCubit>.value(value: inputs),
             BlocProvider<LooperBloc>.value(value: looper),
+            BlocProvider<SessionCubit>.value(value: session),
             BlocProvider<RecordOptionsCubit>.value(value: options),
             BlocProvider<TempoCubit>.value(value: tempo),
+            BlocProvider<RecordTimingCubit>.value(value: timing),
+            BlocProvider.value(value: presets),
             BlocProvider<UpdateCubit>.value(value: update),
             BlocProvider<WaveformWindowCubit>.value(value: waveform),
             BlocProvider<HighContrastCubit>.value(value: contrast),

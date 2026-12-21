@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/audio_setup/view/device_page.dart';
+import 'package:segno/audio_setup/view/input_setup_page.dart';
+import 'package:segno/audio_setup/view/output_setup_page.dart';
 import 'package:segno/control/view/midi_controls/midi_controls_page.dart';
 import 'package:segno/control/view/pedal_colours/pedal_colours_page.dart';
 import 'package:segno/control/view/pedal_setup/pedal_setup_page.dart';
@@ -15,15 +17,18 @@ import 'package:segno/looper/view/fx/fx_pedal_assignments_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 import 'package:segno/looper/view/stage_backing_panel.dart';
+import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/settings/appearance/view/appearance_page.dart';
 import 'package:segno/settings/settings.dart';
+import 'package:segno/settings/view/setup_sheet.dart';
 import 'package:segno/theme/page_transitions.dart';
+import 'package:settings_repository/settings_repository.dart';
 
 /// The root navigator key, so settings can be opened from outside the widget
 /// tree (e.g. the macOS system menu bar) as well as from in-app gestures.
 final GlobalKey<NavigatorState> segnoNavigatorKey = GlobalKey<NavigatorState>();
 
-/// Route name for the Settings page (the ten destinations).
+/// Route name for the Setup home (the ten categories).
 const String segnoSettingsRouteName = 'segno/settings';
 
 /// Route name for the Loop settings pages.
@@ -57,6 +62,12 @@ Future<void> openLibrary() => _pushOnce(
 /// Route name for the Device settings page.
 const String segnoDeviceSettingsRouteName = 'segno/settings/device';
 
+/// Route name for Input setup, under Inputs and outputs.
+const String segnoInputSetupRouteName = 'segno/settings/device/inputs';
+
+/// Route name for Output setup, under Inputs and outputs.
+const String segnoOutputSetupRouteName = 'segno/settings/device/outputs';
+
 /// Route name for the Network settings page.
 const String segnoNetworkSettingsRouteName = 'segno/settings/network';
 
@@ -75,10 +86,16 @@ const String segnoStorageSettingsRouteName = 'segno/settings/storage';
 /// Route name for the Updates settings page.
 const String segnoUpdateSettingsRouteName = 'segno/settings/updates';
 
+/// Route name for Setup › My sounds.
+const String segnoSoundsSettingsRouteName = 'segno/settings/sounds';
+
 /// Route name for the About page, opened from Updates.
 const String segnoAboutSettingsRouteName = 'segno/settings/about';
 
-/// Route name for the Controller firmware page, opened from About.
+/// Route name for Install from USB, opened from Updates.
+const String segnoUsbUpdateRouteName = 'segno/settings/updates/usb';
+
+/// Route name for the Controller firmware page, opened from Updates.
 const String segnoControllerFirmwareRouteName =
     'segno/settings/about/controller';
 
@@ -144,12 +161,59 @@ Future<void> _pushOnce(
   try {
     final builder = await page();
     if (builder == null || segnoNavigatorKey.currentState == null) return;
+    final settings = RouteSettings(name: name);
     await navigator.push(
-      desktopPageRoute<void>(builder, settings: RouteSettings(name: name)),
+      _opensAsSheet(name)
+          ? setupSheetRoute<void>(
+              builder,
+              // The first Setup page slides the sheet up; the rest change
+              // inside it.
+              first: !_openRoutes.any(
+                (open) => open != name && _setupRoutes.contains(open),
+              ),
+              settings: settings,
+            )
+          : desktopPageRoute<void>(builder, settings: settings),
     );
   } finally {
     _openRoutes.remove(name);
   }
+}
+
+/// The Setup home and the pages it leads to: what Appearance › Setup opens
+/// as puts in a sheet over the stage or across the whole screen.
+const Set<String> _setupRoutes = {
+  segnoSettingsRouteName,
+  segnoLoopSettingsRouteName,
+  segnoPedalSetupRouteName,
+  segnoMidiControlsRouteName,
+  segnoDeviceSettingsRouteName,
+  segnoInputSetupRouteName,
+  segnoOutputSetupRouteName,
+  segnoNetworkSettingsRouteName,
+  segnoDisplaySettingsRouteName,
+  segnoAppearanceRouteName,
+  segnoPedalColoursRouteName,
+  segnoStorageSettingsRouteName,
+  segnoUpdateSettingsRouteName,
+  segnoSoundsSettingsRouteName,
+  segnoAboutSettingsRouteName,
+  segnoUsbUpdateRouteName,
+  segnoControllerFirmwareRouteName,
+};
+
+/// Whether the route [name] opens in a sheet: a Setup route while
+/// Appearance says Setup opens as a sheet.
+bool _opensAsSheet(String name) {
+  if (!_setupRoutes.contains(name)) return false;
+  // The sheet is off for now (owner, 2026-12-21): Setup opens full screen.
+  if (_setupRoutes.isNotEmpty) return false;
+  // Read as optional: a test that mounts a page without the app's providers
+  // gets the full screen.
+  final appearance = segnoNavigatorKey.currentContext
+      ?.read<AppearanceCubit?>()
+      ?.state;
+  return appearance?.setupOpensAs == SetupOpensAs.sheet;
 }
 
 /// Pushes Pedals in FX mode (`FxPedals`): what each footswitch turns on or
@@ -165,7 +229,7 @@ Future<void> openFxPedalAssignments() => _pushOnce(
 /// when [instruments] is set (the stage menu's Instruments, SEG-228);
 /// guarded against stacking duplicates like [openLoopSettings].
 Future<void> openAudioRouting({
-  AudioRoutingTab initial = AudioRoutingTab.setup,
+  AudioRoutingTab initial = AudioRoutingTab.record,
   bool instruments = false,
 }) => _pushOnce(
   segnoAudioRoutingRouteName,
@@ -175,37 +239,27 @@ Future<void> openAudioRouting({
 
 /// Pushes the Pedals setup route (the accepted Layout A) onto the root
 /// navigator; guarded against stacking duplicates like [openLoopSettings].
-Future<void> openPedalSetup({VoidCallback? onStage}) => _pushOnce(
+Future<void> openPedalSetup() => _pushOnce(
   segnoPedalSetupRouteName,
   () =>
-      (_) => PedalSetupPage(onStage: onStage),
+      (_) => const PedalSetupPage(),
 );
 
-/// Opens the shared MIDI assignment editor without stacking duplicate routes.
-Future<void> openMidiControls({VoidCallback? onStage}) => _pushOnce(
+/// Opens Setup > MIDI, the shared MIDI assignment editor, without stacking
+/// duplicate routes.
+Future<void> openMidiControls() => _pushOnce(
   segnoMidiControlsRouteName,
   () =>
-      (_) => MidiControlsPage(onStage: onStage),
+      (_) => const MidiControlsPage(),
 );
 
-/// The Loop settings tab the player last had open, where the next visit
-/// opens when no tab is asked for. Kept for the run, not saved.
-LoopSettingsTab _loopSettingsTab = LoopSettingsTab.mode;
-
-/// Pushes the Loop settings route (four tabs, #1659) onto the root
-/// navigator, opened on [initial] or else the tab last open; guarded against
-/// stacking duplicates like [openSegnoSettings].
-Future<void> openLoopSettings({
-  LoopSettingsTab? initial,
-  VoidCallback? onStage,
-}) => _pushOnce(segnoLoopSettingsRouteName, () {
-  final tab = _loopSettingsTab = initial ?? _loopSettingsTab;
-  return (_) => LoopSettingsPage(
-    initial: tab,
-    onTab: (tab) => _loopSettingsTab = tab,
-    onStage: onStage,
-  );
-});
+/// Pushes Setup > Loop onto the root navigator with the encoder on
+/// [initial]; guarded against stacking duplicates like [openSegnoSettings].
+Future<void> openLoopSettings({LoopSettingsTab? initial}) => _pushOnce(
+  segnoLoopSettingsRouteName,
+  () =>
+      (_) => LoopSettingsPage(initial: initial ?? LoopSettingsTab.mode),
+);
 
 /// Pushes the Device settings page: the audio interface, its rate, buffer and
 /// latency, and what recording keeps in memory.
@@ -216,6 +270,20 @@ Future<void> openDeviceSettings() => _pushOnce(
   segnoDeviceSettingsRouteName,
   () =>
       (_) => const DevicePage(),
+);
+
+/// Pushes Input setup, under Inputs and outputs.
+Future<void> openInputSetup() => _pushOnce(
+  segnoInputSetupRouteName,
+  () =>
+      (_) => const InputSetupPage(),
+);
+
+/// Pushes Output setup, under Inputs and outputs.
+Future<void> openOutputSetup() => _pushOnce(
+  segnoOutputSetupRouteName,
+  () =>
+      (_) => const OutputSetupPage(),
 );
 
 /// Pushes the Network settings page.
@@ -230,6 +298,13 @@ Future<void> openDisplaySettings() => _pushOnce(
   segnoDisplaySettingsRouteName,
   () =>
       (_) => const DisplaysSettingsPage(),
+);
+
+/// Pushes Setup › My sounds, the saved effect chains.
+Future<void> openSoundsSettings() => _pushOnce(
+  segnoSoundsSettingsRouteName,
+  () =>
+      (_) => const SetupSoundsPage(),
 );
 
 /// Pushes Setup › Appearance.
@@ -267,6 +342,13 @@ Future<void> openAboutSettings() => _pushOnce(
       (_) => const AboutSettingsPage(),
 );
 
+/// Pushes Install from USB.
+Future<void> openUsbUpdate() => _pushOnce(
+  segnoUsbUpdateRouteName,
+  () =>
+      (_) => const UsbUpdatePage(),
+);
+
 /// Pushes the Controller firmware page.
 Future<void> openControllerFirmware() => _pushOnce(
   segnoControllerFirmwareRouteName,
@@ -294,23 +376,19 @@ Future<void> showUpdateSettings() async {
 ///
 /// The guard is module-level and only released when a route pops, so a
 /// widget test that leaves a route open wedges it for every later test in the
-/// file: the open call then returns early and the page never appears. The
-/// remembered Loop settings tab goes back to Loop mode for the same reason.
+/// file: the open call then returns early and the page never appears.
 @visibleForTesting
-void resetSegnoNavigatorForTest() {
-  _openRoutes.clear();
-  _loopSettingsTab = LoopSettingsTab.mode;
-}
+void resetSegnoNavigatorForTest() => _openRoutes.clear();
 
 /// Whether the Updates page is on screen (skip the update message).
 bool get isSegnoUpdatesSettingsOpen =>
     _openRoutes.contains(segnoUpdateSettingsRouteName);
 
-/// Pushes the Settings page, the ten destinations, onto the root navigator,
+/// Pushes the Setup home, the ten categories, onto the root navigator,
 /// guarding against stacking duplicates from rapid triggers (the header
 /// icon, a key and a menu item in one frame).
 Future<void> openSegnoSettings() => _pushOnce(
   segnoSettingsRouteName,
   () =>
-      (_) => const SettingsHomePage(),
+      (_) => const SetupHomePage(),
 );
