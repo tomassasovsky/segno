@@ -414,6 +414,74 @@ static void test_sampler_steal_waits(void) {
  * unchanged; letting it go moves
  * the voice back to the note still held. Glide slides a new voice from
  * the last note's key. */
+/* A One-Shot voice stolen for a waiting note fades over 1 ms; the waiting
+ * note starts on the sample after the fade's last, in the next block when
+ * the fade ends on a block's last sample. */
+static void test_sampler_oneshot_steal_start(void) {
+  printf("test_sampler_oneshot_steal_start\n");
+  const int32_t ms = OPR_SR / 1000;
+  static float l[256], r[256];
+  for (int32_t split = 0; split < 2; ++split) {
+    smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+    smp_set(&g_smp, LE_SMP_VOICES, 0.0f);
+    smp_set(&g_smp, LE_SMP_PLAYBACK_MODE, 1.0f);
+    CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+    le_sampler_render(&g_smp, l, r, 64);
+    CHECK(le_sampler_note_on(&g_smp, 2, 60, 100, 0) == 0);
+    CHECK(g_smp.queue_n == 1);
+    if (split) {
+      le_sampler_render(&g_smp, l, r, ms);
+      CHECK(g_smp.queue_n == 1 && le_sampler_fading(&g_smp) == 0);
+      le_sampler_render(&g_smp, l, r, 1);
+    } else {
+      le_sampler_render(&g_smp, l, r, ms + 1);
+    }
+    CHECK(g_smp.queue_n == 0);
+    const le_smp_voice* v = NULL;
+    for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+      if (g_smp.voices[i].state != 0) v = &g_smp.voices[i];
+    }
+    CHECK(v != NULL && v->origin == 2 && v->rd.pos == (int64_t)1 << 32);
+  }
+}
+
+/* The modulation ticks fall on the device's grid of steps: a note that
+ * starts between two points takes its first tick at the next. A note that
+ * waited starts on a point of the grid while another note plays: it joins
+ * the running ticks there and takes that tick at once, its LFO a step on. */
+static void test_sampler_tick_grid(void) {
+  printf("test_sampler_tick_grid\n");
+  static float l[256], r[256];
+  smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+  le_sampler_render(&g_smp, l, r, 5);
+  CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+  CHECK(g_smp.voices[0].tick == 11);
+  for (int32_t other = 0; other < 2; ++other) {
+    smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+    smp_set(&g_smp, LE_SMP_VOICES, 7.0f);
+    smp_set(&g_smp, LE_SMP_RETRIGGER, 1.0f);
+    smp_set(&g_smp, LE_SMP_LFO_ON, 1.0f);
+    smp_set(&g_smp, LE_SMP_LFO_RETRIGGER, 1.0f);
+    smp_set(&g_smp, LE_SMP_LFO_RATE, 5.0f);
+    CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+    if (other) CHECK(le_sampler_note_on(&g_smp, 2, 64, 100, 0) == 0);
+    le_sampler_render(&g_smp, l, r, 64);
+    CHECK(le_sampler_note_on(&g_smp, 3, 60, 100, 0) == 0);
+    CHECK(g_smp.queue_n == 1);
+    le_sampler_render(&g_smp, l, r, OPR_SR / 1000 + 1);
+    CHECK(g_smp.queue_n == 0);
+    const le_smp_voice* v = NULL;
+    for (int32_t i = 0; i < LE_SMP_VOICE_SLOTS; ++i) {
+      if (g_smp.voices[i].state != 0 && g_smp.voices[i].origin == 3) v = &g_smp.voices[i];
+    }
+    CHECK(v != NULL);
+    const double step = v->lfo.inc[0];
+    const double ph = v->lfo.phase[0];
+    if (other) CHECK(fabs(ph - step) < 1e-9);
+    else CHECK(ph < 1e-9 || ph > 512.0 - 1e-9);
+  }
+}
+
 static void test_sampler_portamento(void) {
   printf("test_sampler_portamento\n");
   enum { N = 64 };
@@ -620,6 +688,27 @@ static void test_sampler_lfo_stereo_phase(void) {
   smp_set(&g_smp, lfo2 + LE_SMP_AUX_LFO_RETRIGGER, 0.0f);
   CHECK(le_sampler_note_on(&g_smp, 2, 62, 100, 0) == 0);
   CHECK(smp_voice_of(2)->aux[0].out[0] == smp_voice_of(2)->aux[0].out[1]);
+}
+
+/* A modulation tick's new rate and cutoff reach the voice from the sample
+ * after the tick's own: with a step of 16, the voice's first 16 samples
+ * keep the note's rate and filter, the 17th takes the transpose and the
+ * cutoff set during them. */
+static void test_sampler_tick_applies_next_sample(void) {
+  printf("test_sampler_tick_applies_next_sample\n");
+  float l[1], r[1];
+  smp_reference(&g_smp, 0, (double)OPR_SR, 1);
+  smp_set(&g_smp, LE_SMP_FILTER_ON, 1.0f);
+  CHECK(le_sampler_note_on(&g_smp, 1, 60, 100, 0) == 0);
+  const le_smp_voice* v = &g_smp.voices[0];
+  const int64_t start = v->rd.pos;
+  smp_set(&g_smp, LE_SMP_TRANSPOSE, 12.0f);
+  smp_set(&g_smp, LE_SMP_FILTER_FREQ, 1000.0f);
+  for (int32_t i = 0; i < 16; ++i) le_sampler_render(&g_smp, l, r, 1);
+  CHECK(v->rd.pos - start == (int64_t)16 << 32);
+  CHECK(v->f_dg[0] != 0.0f);
+  le_sampler_render(&g_smp, l, r, 1);
+  CHECK(v->rd.pos - start == (int64_t)18 << 32);
 }
 
 static void test_sampler_connections(void) {
@@ -1236,10 +1325,13 @@ static void run_sampler_tests(void) {
   test_sampler_voices();
   test_sampler_snap();
   test_sampler_steal_waits();
+  test_sampler_oneshot_steal_start();
+  test_sampler_tick_grid();
   test_sampler_portamento();
   test_sampler_extremes();
   test_sampler_legacy_filter_level();
   test_sampler_crossfade_rate();
+  test_sampler_tick_applies_next_sample();
   test_sampler_connections();
   test_sampler_lfo_stereo_phase();
   test_sampler_oscillator();

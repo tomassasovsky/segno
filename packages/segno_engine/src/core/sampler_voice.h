@@ -211,6 +211,7 @@ typedef struct le_sampler {
   int32_t held_note[LE_SMP_HELD_MAX];
   le_smp_queued queue[LE_SMP_QUEUE_MAX];
   int32_t queue_n;
+  int32_t freed_at_end; /* a slot freed on the last block's last sample */
   int32_t voice_limit;
   uint32_t stolen;
   uint32_t rng;
