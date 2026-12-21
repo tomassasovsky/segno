@@ -168,11 +168,12 @@ class _RemoveButton extends StatelessWidget {
       semanticLabel: label,
       radius: 8,
       onTap: () => unawaited(_remove(context)),
-      builder: (context, pressed) => BoardText(
-        label,
-        size: 20,
-        weight: FontWeight.w700,
-        color: pressed ? StagePalette.ink : StagePalette.muted,
+      builder: (context, pressed) => TweenAnimationBuilder<Color?>(
+        tween: ColorTween(end: pressed ? StagePalette.ink : StagePalette.muted),
+        duration: boardPressEase(pressed),
+        curve: Curves.easeOut,
+        builder: (context, color, _) =>
+            BoardText(label, size: 20, weight: FontWeight.w700, color: color!),
       ),
     );
   }
@@ -329,11 +330,12 @@ class _QuietAction extends StatelessWidget {
     semanticLabel: label,
     radius: 8,
     onTap: onTap,
-    builder: (context, pressed) => BoardText(
-      label,
-      size: 21,
-      weight: FontWeight.w700,
-      color: pressed ? StagePalette.muted : StagePalette.ink,
+    builder: (context, pressed) => TweenAnimationBuilder<Color?>(
+      tween: ColorTween(end: pressed ? StagePalette.muted : StagePalette.ink),
+      duration: boardPressEase(pressed),
+      curve: Curves.easeOut,
+      builder: (context, color, _) =>
+          BoardText(label, size: 21, weight: FontWeight.w700, color: color!),
     ),
   );
 }

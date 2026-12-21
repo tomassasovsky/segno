@@ -196,7 +196,7 @@ class _TrackChip extends StatelessWidget {
     selected: on,
     onTap: onTap,
     builder: (context, pressed) => AnimatedContainer(
-      duration: MediaQuery.disableAnimationsOf(context)
+      duration: pressed || MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
           : const Duration(milliseconds: 160),
       curve: Curves.easeOut,

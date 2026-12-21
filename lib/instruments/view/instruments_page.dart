@@ -271,7 +271,7 @@ class _InstrumentChip extends StatelessWidget {
     selected: selected,
     onTap: onTap,
     builder: (context, pressed) => AnimatedContainer(
-      duration: MediaQuery.disableAnimationsOf(context)
+      duration: pressed || MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
           : const Duration(milliseconds: 160),
       curve: Curves.easeOut,

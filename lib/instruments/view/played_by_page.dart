@@ -350,7 +350,9 @@ class _AssignmentRow extends StatelessWidget {
       semanticLabel: '${assignment.control}, ${assignment.does}',
       radius: 4,
       onTap: onTap,
-      builder: (context, pressed) => Container(
+      builder: (context, pressed) => AnimatedContainer(
+        duration: boardPressEase(pressed),
+        curve: Curves.easeOut,
         constraints: const BoxConstraints(minHeight: 76),
         decoration: BoxDecoration(
           color: pressed ? StagePalette.buttonPressed : null,

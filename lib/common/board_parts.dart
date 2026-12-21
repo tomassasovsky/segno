@@ -4,6 +4,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/theme/theme.dart';
 
+/// How long a pressed control takes to show or drop its pressed look: at
+/// once on touch-down, easing back over 150 ms when the finger lifts
+/// (owner, SEG-227: iOS-like touch feedback, no ink ripple).
+Duration boardPressEase(bool pressed) =>
+    pressed ? Duration.zero : const Duration(milliseconds: 150);
+
 /// The parts the redesign's Setup-style pages share (SEG-238: the
 /// Instruments page, Choose a sound, Played by), drawn as the boards'
 /// page helpers draw them: a 112 px header, rounded blocks, 64 px buttons,
@@ -349,8 +355,17 @@ class BoardHeader extends StatelessWidget {
             key: const Key('board_header_leading'),
             semanticLabel: leadingLabel,
             onTap: onLeading,
-            builder: (context, pressed) => SizedBox.square(
-              dimension: 64,
+            builder: (context, pressed) => AnimatedContainer(
+              duration: boardPressEase(pressed),
+              curve: Curves.easeOut,
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: pressed
+                    ? StagePalette.buttonPressed
+                    : StagePalette.buttonPressed.withValues(alpha: 0),
+                borderRadius: BorderRadius.circular(12),
+              ),
               child: Center(
                 child: BoardGlyphView(
                   glyph: leading,
@@ -537,7 +552,9 @@ class BoardButton extends StatelessWidget {
           ? StagePalette.muted
           : StagePalette.buttonInk;
       final face = AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
+        // The pressed look shows at once; every other change, a release
+        // included, eases.
+        duration: pressed ? Duration.zero : const Duration(milliseconds: 160),
         curve: Curves.easeOut,
         height: 64,
         // A changing label that is wider than the button for a moment stays
@@ -640,7 +657,9 @@ class BoardOption extends StatelessWidget {
     selected: selected,
     radius: 14,
     onTap: onTap,
-    builder: (context, pressed) => Container(
+    builder: (context, pressed) => AnimatedContainer(
+      duration: boardPressEase(pressed),
+      curve: Curves.easeOut,
       constraints: BoxConstraints(minHeight: minHeight),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: BoxDecoration(
@@ -766,7 +785,9 @@ class BoardLinkRow extends StatelessWidget {
     semanticLabel: [label, ?value].join(', '),
     radius: 4,
     onTap: onTap,
-    builder: (context, pressed) => Container(
+    builder: (context, pressed) => AnimatedContainer(
+      duration: boardPressEase(pressed),
+      curve: Curves.easeOut,
       constraints: const BoxConstraints(minHeight: 76),
       decoration: BoxDecoration(
         color: pressed ? StagePalette.buttonPressed : null,
@@ -1025,7 +1046,9 @@ class BoardRow extends StatelessWidget {
       selected: selected,
       radius: 14,
       onTap: onTap,
-      builder: (context, pressed) => Container(
+      builder: (context, pressed) => AnimatedContainer(
+        duration: boardPressEase(pressed),
+        curve: Curves.easeOut,
         constraints: BoxConstraints(minHeight: height),
         // The boards' 10 px pad sits on the browser's tighter line boxes;
         // Flutter's are taller, so the pad is what keeps a two-line row at
