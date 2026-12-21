@@ -7366,15 +7366,19 @@ static le_engine* snap_close(int32_t off, int32_t rec_off, int rec_dub,
   ana_feed(e, x + *press, extra);
   CHECK(ana_wait_settled(e, 3000));
   /* Until control has handled the close (filed its Undo entry or not). */
+  /* The cache worker makes the take readable first: give it time. */
   float zero[64] = {0}, out[64];
-  for (int i = 0; i < 1000; ++i) {
+  int handled = 0;
+  for (int i = 0; i < 5000 && !handled; ++i) {
     le_engine_drain_events(e);
-    if (e->snap_rec_seen ==
-        atomic_load_explicit(&e->a_snap_rec_seq, memory_order_acquire)) {
-      break;
+    handled = e->snap_rec_seen ==
+              atomic_load_explicit(&e->a_snap_rec_seq, memory_order_acquire);
+    if (!handled) {
+      le_engine_process(e, out, zero, 64);
+      ana_sleep_us(1000);
     }
-    le_engine_process(e, out, zero, 64);
   }
+  CHECK(handled);
   free(x);
   return e;
 }
@@ -41362,18 +41366,21 @@ static le_engine* snap_heard_close(int on, int32_t at, int32_t extra) {
     const int32_t k = end - f < 512 ? end - f : 512;
     le_engine_process(e, o, x + f, (uint32_t)k);
     if (k < 512) f -= 512 - k; /* the next block starts at the at */
-    if ((f / 512) % 16 == 15) ana_sleep_us(5000);
+    ana_pace(f);
   }
   CHECK(ana_wait_settled(e, 3000));
   float zero[64] = {0};
-  for (int i = 0; i < 1000; ++i) {
+  int handled = 0;
+  for (int i = 0; i < 5000 && !handled; ++i) {
     le_engine_drain_events(e);
-    if (e->snap_rec_seen ==
-        atomic_load_explicit(&e->a_snap_rec_seq, memory_order_acquire)) {
-      break;
+    handled = e->snap_rec_seen ==
+              atomic_load_explicit(&e->a_snap_rec_seq, memory_order_acquire);
+    if (!handled) {
+      le_engine_process(e, o, zero, 64);
+      ana_sleep_us(1000);
     }
-    le_engine_process(e, o, zero, 64);
   }
+  CHECK(handled);
   free(x);
   return e;
 }

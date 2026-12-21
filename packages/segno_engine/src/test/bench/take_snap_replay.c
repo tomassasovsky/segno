@@ -116,7 +116,7 @@ static void feed(le_engine* e, const float* x, int64_t len, int64_t at,
       in[i] = j >= 0 && j < len ? x[j] : 0.0f;
     }
     le_engine_process(e, out, in, (uint32_t)k);
-    if ((f / 512) % 16 == 15) sleep_ms(5);
+    if ((f / 512) % 16 == 15) sleep_ms(40); /* about 4x real time */
   }
 }
 
