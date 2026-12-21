@@ -214,9 +214,9 @@ class TrackColumn extends StatelessWidget {
   /// when it is not select").
   final String? pedalVerb;
 
-  /// How long the held pedal clearing this track takes, while it is held;
-  /// null when nothing clears it.
-  final Duration? clearFill;
+  /// The held pedal clearing this track, while it is held; null when
+  /// nothing clears it.
+  final TrackClearHold? clearFill;
 
   /// The column's corner radius.
   static const double radius = 18;
@@ -414,7 +414,8 @@ class TrackColumn extends StatelessWidget {
                 child: ClearingBar(
                   key: Key('tracks_clearing_${track.channel}'),
                   name: name,
-                  fillTime: fill,
+                  fillTime: fill.fillTime,
+                  elapsed: fill.elapsed,
                 ),
               ),
           ],
@@ -743,65 +744,64 @@ class _MuteChipState extends State<MuteChip>
     final l10n = context.l10n;
     final still = MediaQuery.disableAnimationsOf(context);
     final muted = widget.muted;
-    return PressDim(
-      child: FocusableTapTarget(
-        semanticLabel: muted
-            ? l10n.a11yUnmuteTrack(widget.name)
-            : l10n.a11yMuteTrack(widget.name),
-        focusColor: StagePalette.focus,
-        borderRadius: 10,
-        onTap: widget.onTap,
-        child: AnimatedBuilder(
-          animation: _change,
-          builder: (context, _) {
-            final t = _change.value;
-            // How far the button has gone toward its new look.
-            final look = still ? 1.0 : Curves.easeOut.transform(t);
-            final toward = muted ? look : 1 - look;
-            final showsMuted = t >= 0.5 ? muted : !muted;
-            final glyph = t >= 0.5
-                ? Curves.easeOut.transform((t - 0.5) * 2)
-                : 1 - Curves.easeOut.transform(t * 2);
-            return Container(
-              width: TrackColumnHeader.boxSize,
-              height: TrackColumnHeader.boxSize,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
+    // The column's own press dim covers the chip: one dim, not two.
+    return FocusableTapTarget(
+      semanticLabel: muted
+          ? l10n.a11yUnmuteTrack(widget.name)
+          : l10n.a11yMuteTrack(widget.name),
+      focusColor: StagePalette.focus,
+      borderRadius: 10,
+      onTap: widget.onTap,
+      child: AnimatedBuilder(
+        animation: _change,
+        builder: (context, _) {
+          final t = _change.value;
+          // How far the button has gone toward its new look.
+          final look = still ? 1.0 : Curves.easeOut.transform(t);
+          final toward = muted ? look : 1 - look;
+          final showsMuted = t >= 0.5 ? muted : !muted;
+          final glyph = t >= 0.5
+              ? Curves.easeOut.transform((t - 0.5) * 2)
+              : 1 - Curves.easeOut.transform(t * 2);
+          return Container(
+            width: TrackColumnHeader.boxSize,
+            height: TrackColumnHeader.boxSize,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: Color.lerp(
+                StagePalette.ink.withValues(alpha: 0),
+                StagePalette.ink,
+                toward,
+              ),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
                 color: Color.lerp(
-                  StagePalette.ink.withValues(alpha: 0),
+                  StagePalette.inkSoft,
                   StagePalette.ink,
                   toward,
-                ),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: Color.lerp(
-                    StagePalette.inkSoft,
-                    StagePalette.ink,
-                    toward,
-                  )!,
-                  width: 2,
+                )!,
+                width: 2,
+              ),
+            ),
+            child: Opacity(
+              opacity: _change.isCompleted ? 1 : glyph,
+              child: SizedBox.square(
+                dimension: 28,
+                child: CustomPaint(
+                  painter: showsMuted
+                      ? const SpeakerPainter(
+                          colour: StagePalette.ground,
+                          muted: true,
+                        )
+                      : const SpeakerPainter(
+                          colour: StagePalette.inkSoft,
+                          muted: false,
+                        ),
                 ),
               ),
-              child: Opacity(
-                opacity: _change.isCompleted ? 1 : glyph,
-                child: SizedBox.square(
-                  dimension: 28,
-                  child: CustomPaint(
-                    painter: showsMuted
-                        ? const SpeakerPainter(
-                            colour: StagePalette.ground,
-                            muted: true,
-                          )
-                        : const SpeakerPainter(
-                            colour: StagePalette.inkSoft,
-                            muted: false,
-                          ),
-                  ),
-                ),
-              ),
-            );
-          },
-        ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -1557,13 +1557,21 @@ class _QueuedWhen extends StatelessWidget {
 /// is being cleared, and a white fill that reaches the end as the hold does.
 class ClearingBar extends StatefulWidget {
   /// Creates a [ClearingBar].
-  const new({required this.name, required this.fillTime, super.key});
+  const new({
+    required this.name,
+    required this.fillTime,
+    this.elapsed = Duration.zero,
+    super.key,
+  });
 
   /// The track's name.
   final String name;
 
   /// How long the hold takes.
   final Duration fillTime;
+
+  /// How far the hold had already run when the bar appeared.
+  final Duration elapsed;
 
   /// The bar's height.
   static const double height = 120;
@@ -1577,6 +1585,9 @@ class _ClearingBarState extends State<ClearingBar>
   late final AnimationController _fill = AnimationController(
     vsync: this,
     duration: widget.fillTime,
+    value: widget.fillTime == Duration.zero
+        ? 1
+        : widget.elapsed.inMicroseconds / widget.fillTime.inMicroseconds,
   )..forward();
 
   @override

@@ -8,6 +8,7 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/capture_count.dart';
 import 'package:segno/looper/view/live_playhead.dart';
 import 'package:segno/looper/view/loop_count_words.dart';
+import 'package:segno/looper/view/track_capture_count.dart';
 import 'package:segno/looper/view/track_column.dart'
     show TrackBarSegments, TrackEmptyHint;
 import 'package:segno/theme/theme.dart';
@@ -87,34 +88,38 @@ class TrackRingBody extends StatelessWidget {
         ),
       );
     }
-    return Stack(
-      alignment: Alignment.center,
-      children: [
-        SizedBox.square(
-          key: Key('tracks_ring_$channel'),
-          dimension: size,
-          child: live,
-        ),
-        SizedBox.square(
-          dimension: size,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 90),
-            child: Center(
-              child: empty
-                  ? const TrackEmptyHint()
-                  : RingCount(
-                      channel: channel,
-                      recording: recording,
-                      muted: state == LooperMeterState.muted,
-                      bars: bars,
-                      beats: beats,
-                      layers: track.layers,
-                      framesPerBar: framesPerBar,
-                    ),
+    // A column narrower than the ring scales it down whole, so it stays round.
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          SizedBox.square(
+            key: Key('tracks_ring_$channel'),
+            dimension: size,
+            child: live,
+          ),
+          SizedBox.square(
+            dimension: size,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 90),
+              child: Center(
+                child: empty
+                    ? const TrackEmptyHint()
+                    : RingCount(
+                        channel: channel,
+                        recording: recording,
+                        muted: state == LooperMeterState.muted,
+                        bars: bars,
+                        beats: beats,
+                        layers: track.layers,
+                        framesPerBar: framesPerBar,
+                      ),
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -159,24 +164,36 @@ class RingCount extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     if (recording) {
-      return LivePlayhead<int>(
-        key: ValueKey(('ring_take', channel, framesPerBar)),
-        select: (playhead) {
-          final perBar = framesPerBar;
-          if (perBar == null || perBar <= 0) return 0;
-          return captureCountOf(
-            playhead.capture(channel),
-            framesPerBar: perBar,
-            sampleRate: 1,
-          ).bar;
-        },
-        builder: (context, sofar) => _RingFigure(
-          channel: channel,
-          figure: sofar > 0 ? '$sofar' : l10n.stageNoBars,
-          unit: l10n.stageBarsSoFarUnit(math.max(sofar, 1)),
-          layers: layers,
-          muted: muted,
+      // The same count as the Meters view's take: bars so far, a target, or
+      // the time on a take with no bar grid (a first take with no tempo).
+      final tsNum = context.select<LooperBloc, int>(
+        (bloc) => bloc.state.transport.tsNum,
+      );
+      final sampleRate = context.select<LooperBloc, int>(
+        (bloc) => bloc.state.status.sampleRate,
+      );
+      return LivePlayhead<CaptureCount>(
+        key: ValueKey(('ring_take', channel, framesPerBar, sampleRate, tsNum)),
+        select: (playhead) => captureCountOf(
+          playhead.capture(channel),
+          framesPerBar: framesPerBar,
+          sampleRate: sampleRate,
+          estimateFramesPerBar: estimateFramesPerBar(
+            playhead.tempoEstimateOf(channel),
+            tsNum,
+            sampleRate,
+          ),
         ),
+        builder: (context, count) {
+          final (figure, unit) = takeCountWords(l10n, count);
+          return _RingFigure(
+            channel: channel,
+            figure: figure,
+            unit: unit,
+            layers: layers,
+            muted: muted,
+          );
+        },
       );
     }
     final words = loopCountWords(l10n, bars: bars, beats: beats);

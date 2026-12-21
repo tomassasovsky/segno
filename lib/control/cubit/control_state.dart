@@ -546,16 +546,26 @@ class ControlState extends Equatable {
 /// clears and how long the fill takes from when it started.
 class TrackClearHold extends Equatable {
   /// Creates a [TrackClearHold].
-  const new({required this.channel, required this.fillTime});
+  const new({
+    required this.channel,
+    required this.fillTime,
+    this.elapsed = Duration.zero,
+  });
 
   /// No track is being cleared.
   static const none = TrackClearHold(channel: -1, fillTime: Duration.zero);
 
-  /// The channel the hold clears, or -1.
+  /// The channel the hold clears, or -1: the one its pedal was armed on, so
+  /// a bank switch during the hold does not move it.
   final int channel;
 
   /// How long the fill runs before the hold clears.
   final Duration fillTime;
+
+  /// How far the hold had run when this was projected, so a bar that shows
+  /// it again (after a newer hold settles first) starts where the hold is.
+  /// Not part of equality: it changes on every projection.
+  final Duration elapsed;
 
   @override
   List<Object?> get props => [channel, fillTime];

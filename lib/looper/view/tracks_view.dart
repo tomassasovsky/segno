@@ -438,9 +438,7 @@ class _TracksBody extends StatelessWidget {
                                                           .trackClearHold
                                                           .channel ==
                                                       channel
-                                                  ? overlay
-                                                        .trackClearHold
-                                                        .fillTime
+                                                  ? overlay.trackClearHold
                                                   : null,
                                             ),
                                         ],
@@ -570,7 +568,7 @@ class _TrackSlot extends StatelessWidget {
   final GridDivision quantizeDiv;
   final bool recDub;
   final LooperMode looperMode;
-  final Duration? clearFill;
+  final TrackClearHold? clearFill;
 
   @override
   Widget build(BuildContext context) {

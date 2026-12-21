@@ -207,5 +207,31 @@ void main() {
         ClearingBar.height,
       );
     });
+
+    testWidgets('starts where the hold already is', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.neon,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(
+            body: SizedBox(
+              width: 456,
+              child: ClearingBar(
+                name: 'BOOM',
+                fillTime: Duration(seconds: 1),
+                elapsed: Duration(milliseconds: 600),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(
+        tester
+            .widget<FractionallySizedBox>(find.byType(FractionallySizedBox))
+            .widthFactor,
+        closeTo(0.6, 0.01),
+      );
+    });
   });
 }
