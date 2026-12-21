@@ -242,7 +242,7 @@ class _NoteRange extends StatelessWidget {
                             (i + 1) * 128 / _cells > low &&
                                 i * 128 / _cells <= high
                             ? StagePalette.hold
-                            : const Color(0xFF2A2A32),
+                            : StagePalette.rangeOff,
                         borderRadius: BorderRadius.circular(3),
                       ),
                       child: const SizedBox.expand(),

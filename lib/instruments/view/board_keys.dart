@@ -26,7 +26,7 @@ enum BoardKeysLook {
     radius: 10,
     blackRadius: 8,
     blackDepth: 0.6,
-    black: Color(0xFF141418),
+    black: StagePalette.pageKeyBlack,
     labelSize: 18,
     labelBottom: 18,
   );

@@ -939,7 +939,7 @@ class BoardToggle extends StatelessWidget {
         width: 96,
         height: 52,
         decoration: BoxDecoration(
-          color: on ? StagePalette.ink : const Color(0xFF26262C),
+          color: on ? StagePalette.ink : StagePalette.toggleOff,
           borderRadius: BorderRadius.circular(26),
         ),
         child: AnimatedAlign(

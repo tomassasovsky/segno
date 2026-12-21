@@ -78,4 +78,19 @@ abstract final class StagePalette {
 
   /// A small tag's ground (`IN USE`, `MIDI`).
   static const Color tag = Color(0xFF1C1C22);
+
+  /// An off switch's ground.
+  static const Color toggleOff = Color(0xFF26262C);
+
+  /// A note-range cell outside the range.
+  static const Color rangeOff = Color(0xFF2A2A32);
+
+  /// Choose a sound's picked-sound panel.
+  static const Color detail = Color(0xFF0B0B0E);
+
+  /// The picked-sound panel's edge.
+  static const Color detailEdge = Color(0xFF1E1E24);
+
+  /// A full page keyboard's black keys.
+  static const Color pageKeyBlack = Color(0xFF141418);
 }
