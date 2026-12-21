@@ -1297,6 +1297,17 @@ void main() {
   });
 
   group('InputSetup', () {
+    test('a loaded session centres its instruments and keeps the inputs', () {
+      final setup = InputSetup(
+        trimDb: const {0: -3},
+        pan: const {0: -0.5, kInstrumentSourceBase: 0.8},
+        pairs: const {2: 0.5},
+      ).withInstrumentsCentred();
+      expect(setup.pan, {0: -0.5});
+      expect(setup.trimDb, {0: -3});
+      expect(setup.pairs, {2: 0.5});
+    });
+
     test('answers the image and the balance gain per input', () {
       final setup = InputSetup(pan: const {2: 0.4}, pairs: const {0: 1});
       expect(setup.pairOf(0), 0);

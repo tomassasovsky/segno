@@ -61,6 +61,7 @@ Future<void> pumpInstruments(
   AbletonLibraryRepository? ableton,
   bool computerKeys = false,
   ControlCubit? control,
+  Locale? locale,
   bool largeText = false,
 }) async {
   tester.view
@@ -106,6 +107,7 @@ Future<void> pumpInstruments(
                 ? (_, child) => ComputerKeysHost(child: child!)
                 : null,
             debugShowCheckedModeBanner: false,
+            locale: locale,
             localizationsDelegates: appLocalizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
             theme: ThemeData(

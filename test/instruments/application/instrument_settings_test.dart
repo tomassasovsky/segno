@@ -709,6 +709,18 @@ void main() {
     expect(looper.isSource(kInstrumentSourceBase + 1), isFalse);
   });
 
+  test('two quick Save as sound taps keep both copies', () async {
+    const sound = AbletonSound(device: 'Drift', presetName: 'Pad', values: {});
+    final gate = store.hold('instruments.saved_sounds');
+    final first = settings.saveSound(name: 'Pad', sound: sound);
+    await store.reached['instruments.saved_sounds']!.future;
+    final second = settings.saveSound(name: 'Pad', sound: sound);
+    gate.complete();
+    expect(await first, isTrue);
+    expect(await second, isTrue);
+    expect([for (final s in settings.savedSounds) s.name], ['Pad', 'Pad 2']);
+  });
+
   group('remove', () {
     /// Routes [channel]'s first lane to [input], through the mix.
     Future<void> routeFirstLane(int channel, int input) async {
