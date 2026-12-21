@@ -893,6 +893,9 @@ void main() {
         await tester.tap(find.byKey(const Key('power_shut_down')));
         await settle(tester);
         pedalEvents.add(const ButtonPressed(PedalButton.recPlay));
+        // The dialog closes first and the sheet after it, so its close needs
+        // frames of its own (no ink ripple schedules them).
+        await settle(tester);
         await settle(tester);
 
         expect(cubit.state.phase, PowerPhase.idle);
