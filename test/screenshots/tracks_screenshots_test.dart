@@ -491,7 +491,13 @@ void main() {
   // The accepted Fade Pen frames (docs/design/fade-previews/pen on the
   // docs/design-program-2026-09 branch of segno-design): shared
   // Default, a track override, Bank B, and the Spanish strings.
-  for (final scene in ['default', 'custom', 'bank', 'spanish']) {
+  for (final scene in [
+    'default',
+    'custom',
+    'bank',
+    'spanish',
+    'loop_colours',
+  ]) {
     testWidgets('Foot Fade $scene accepted scene', (tester) async {
       Track track(int channel, {bool faded = false}) => Track(
         channel: channel,
@@ -529,6 +535,14 @@ void main() {
       control.setMode(InteractionMode.fade);
       if (scene == 'custom') control.selectFootFadeTrackTime(1);
       if (scene == 'bank') control.browseBank(1);
+      // SEG-231: Appearance › Foot mode colours › Loop colours.
+      if (scene == 'loop_colours') {
+        await appearance.choose(
+          appearance.state.copyWith(
+            footModeColours: FootModeColours.loopColours,
+          ),
+        );
+      }
       await pump(
         tester,
         locale: scene == 'spanish' ? const Locale('es') : null,
@@ -1464,6 +1478,44 @@ void main() {
       matchesGoldenFile('goldens/tracks_main_window.png'),
     );
   }, skip: !rendersScreenshots);
+
+  // SEG-231: Appearance › Pedal strip › On, under the Tracks columns.
+  for (final locale in const ['en', 'es']) {
+    testWidgets('the Tracks pedal strip ($locale)', (tester) async {
+      const names = ['GUITAR', 'BOOM', 'RC20', 'VOX'];
+      for (var i = 0; i < names.length; i++) {
+        await tracks.rename(i, names[i]);
+      }
+      seed(
+        const LooperState(
+          status: EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 2,
+            outputChannels: 2,
+          ),
+          tracks: [
+            Track(state: TrackState.playing, lengthFrames: 96000),
+            Track(channel: 1, state: TrackState.stopped, lengthFrames: 96000),
+            Track(channel: 2),
+            Track(channel: 3),
+          ],
+        ),
+      );
+      control.selectTrack(1);
+      await appearance.choose(
+        appearance.state.copyWith(pedalStrip: PedalStripSetting.on),
+      );
+      await pump(tester, locale: Locale(locale));
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(TracksView),
+        matchesGoldenFile('goldens/tracks_pedal_strip_$locale.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
 
   // SEG-229: the header chips (option B) in Mute mode and a stopped well
   // (option 1), in English and Spanish.
