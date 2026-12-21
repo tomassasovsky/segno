@@ -565,8 +565,8 @@ class TrackClearHold extends Equatable {
   /// No track is being cleared.
   static const none = TrackClearHold(channel: -1, fillTime: Duration.zero);
 
-  /// The channel the hold clears, or -1: the one its pedal was armed on, so
-  /// a bank switch during the hold does not move it.
+  /// The channel the hold clears when it fires, or -1: the pedal's position
+  /// in the current bank, which a bank change during the hold moves.
   final int channel;
 
   /// How long the fill runs before the hold clears.

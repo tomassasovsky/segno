@@ -278,15 +278,7 @@ class _HoldGesture {
 /// clock from the fill's start, the time the fill runs, and whether it can
 /// still fire.
 class _ClearFill {
-  new({
-    required this.fillTime,
-    required this.stillValid,
-    required this.channel,
-  });
-
-  /// The track the hold clears, fixed when it was armed; -1 for a switch
-  /// that is not a track pedal.
-  final int channel;
+  new({required this.fillTime, required this.stillValid});
 
   final Stopwatch clock = Stopwatch()..start();
   final Duration fillTime;
@@ -4204,11 +4196,7 @@ class ControlCubit({
   ) {
     _clearFills
       ..remove(button)
-      ..[button] = _ClearFill(
-        fillTime: fillTime,
-        stillValid: stillValid,
-        channel: _trackPedalChannel(button),
-      );
+      ..[button] = _ClearFill(fillTime: fillTime, stillValid: stillValid);
     _pushProjected(); // the pill's base turns from pressed to its own state
     _sendClearFill();
     _clearFillTicker ??= Timer.periodic(
@@ -4487,6 +4475,8 @@ class ControlCubit({
     final pressOnRelease = armed && mute;
     if (!pressOnRelease) press();
     if (!armed) return;
+    // The hold follows the bank position until it fires, and so does the
+    // stage's clearing bar ([_trackClearHold]).
     int channelNow() => state.bankBaseChannel + _trackIndex(button);
     // [fresh] reads the engine now, for the one-shot action: a take can
     // begin in the native callback before the next poll. The fill's 20 ms
@@ -5195,23 +5185,18 @@ class ControlCubit({
   /// The newest running clear fill on a track pedal, as the track it clears
   /// (SEG-229): the column shows it.
   TrackClearHold _trackClearHold() {
-    for (final fill in _clearFills.values.toList().reversed) {
-      if (fill.channel < 0) continue;
+    for (final MapEntry(key: button, value: fill)
+        in _clearFills.entries.toList().reversed) {
+      final index = button.index - PedalButton.track1.index;
+      if (index < 0 || index >= ControlState.tracksPerBank) continue;
+      // The current bank position: the track the hold clears when it fires.
       return TrackClearHold(
-        channel: fill.channel,
+        channel: state.bankBaseChannel + index,
         fillTime: fill.fillTime,
         elapsed: fill.clock.elapsed,
       );
     }
     return TrackClearHold.none;
-  }
-
-  /// The channel [button] plays in the current bank, or -1 when it is not a
-  /// track pedal.
-  int _trackPedalChannel(PedalButton button) {
-    final index = button.index - PedalButton.track1.index;
-    if (index < 0 || index >= ControlState.tracksPerBank) return -1;
-    return state.bankBaseChannel + index;
   }
 
   static bool _sameLit(Map<PedalButton, bool> a, Map<PedalButton, bool> b) =>

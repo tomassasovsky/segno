@@ -1050,7 +1050,7 @@ class _FootPedalTargetState extends State<FootPedalTarget> {
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
                 width: 3,
-                color: _focused ? StagePalette.hold : Colors.transparent,
+                color: _focused ? StagePalette.focus : Colors.transparent,
               ),
             ),
             // The board draws no pressed fill: the content dims to 40 %.

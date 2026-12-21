@@ -102,6 +102,22 @@ void main() {
       );
     });
 
+    test('a reset while the read is out wins over it', () async {
+      await settings.saveAppearance(
+        const AppearanceSettings(
+          trackView: TrackView.waves,
+          motion: StageMotion.reduced,
+        ),
+      );
+      final cubit = AppearanceCubit(settings: settings);
+      addTearDown(cubit.close);
+      final loading = cubit.load();
+      await cubit.reset();
+      await loading;
+      expect(cubit.state, const AppearanceSettings());
+      expect(await settings.loadAppearance(), const AppearanceSettings());
+    });
+
     blocTest<AppearanceCubit, AppearanceSettings>(
       'choosing the current choices emits nothing',
       build: () => AppearanceCubit(settings: settings),

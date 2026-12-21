@@ -38,6 +38,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
+| SEG-237 | Redesign part 10: the 7" readout's views (Selected track, Tracks, Time, Song, Pedals, Levels) in a PageView, the count-in and section countdown, the tuner, the foot mode take-over, and Setup › Displays › Readout views with Follow the foot mode; the tempo strip and Loop panel removed. Custom "Next readout view" left for SEG-197 | in-review | needs-merge | `feat/redesign-readout` |
 | SEG-236 | Redesign part 9, system screens and audio interface: the power sheet, saving and goodbye faces, the main display's touch calibration, the apply and cable test sheets, and the startup screen as the System and Audio boards draw them (#2133); About, Install from USB and the interface choice on part 7's Setup kit (#2139, stacked on #2131) | in-review | needs-merge | `feat/redesign-system-screens` |
 | SEG-227 | Redesign: one stage you never leave (`docs/plan/2026-12-20-feat-redesign-plan.md`): Part 1 (SEG-228), the top band, the menu over the stage and the touch lock, in review; Parts 2-11 (SEG-229 to SEG-238) to follow | in-review | needs-merge | `feat/redesign-top-band` |
 | SEG-231 | Redesign part 4: foot modes inside the stage's columns, flat pedal cards, pedal colours | build | needs-merge | `feat/redesign-foot-modes` |

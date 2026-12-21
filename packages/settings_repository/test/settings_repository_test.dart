@@ -617,6 +617,28 @@ void main() {
     });
   });
 
+  group('readout views', () {
+    test('default to the selected track alone', () async {
+      expect(await repository.loadReadoutViews(), ReadoutViewSetup.defaults);
+    });
+
+    test('round-trip a saved setup', () async {
+      final setup = ReadoutViewSetup.defaults
+          .withView(ReadoutViewChoice.time, on: true)
+          .moved(2, 0)
+          .startingOn(ReadoutViewChoice.time);
+      await repository.saveReadoutViews(setup);
+      expect(await repository.loadReadoutViews(), setup);
+    });
+
+    test('a garbled record reads as the defaults', () async {
+      store.values['ui.readout_views'] = '{not json';
+      expect(await repository.loadReadoutViews(), ReadoutViewSetup.defaults);
+      store.values['ui.readout_views'] = '[1, 2]';
+      expect(await repository.loadReadoutViews(), ReadoutViewSetup.defaults);
+    });
+  });
+
   group('input names', () {
     test('round-trips a saved name', () async {
       await repository.saveInputName(device: 'Scarlett', input: 1, name: 'mic');
