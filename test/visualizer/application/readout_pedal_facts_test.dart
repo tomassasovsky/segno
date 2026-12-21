@@ -88,4 +88,25 @@ void main() {
       }
     });
   });
+
+  test('readoutModeToneOf gives each mode its chip colour family', () {
+    expect(readoutModeToneOf(InteractionMode.record), ReadoutModeTone.tracks);
+    expect(readoutModeToneOf(InteractionMode.mute), ReadoutModeTone.mute);
+    expect(readoutModeToneOf(InteractionMode.fx), ReadoutModeTone.fx);
+    expect(readoutModeToneOf(InteractionMode.custom), ReadoutModeTone.custom);
+    expect(readoutModeToneOf(InteractionMode.mixer), ReadoutModeTone.mixer);
+    for (final mode in [
+      InteractionMode.fade,
+      InteractionMode.reverse,
+      InteractionMode.speed,
+      InteractionMode.peel,
+      InteractionMode.tuner,
+      InteractionMode.multiply,
+      InteractionMode.divide,
+      InteractionMode.sessions,
+    ]) {
+      expect(readoutModeToneOf(mode), ReadoutModeTone.tool, reason: mode.name);
+    }
+    expect(of(InteractionMode.fx)!.tone, ReadoutModeTone.fx);
+  });
 }

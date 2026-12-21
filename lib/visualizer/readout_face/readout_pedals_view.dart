@@ -4,6 +4,17 @@ import 'package:segno/theme/readout_palette.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/visualizer/readout_face/readout_face_parts.dart';
 
+/// The colour [tone] is drawn in: the stage's mode chip colour, and ink for
+/// the Tracks mode, which has none.
+Color readoutModeColour(ReadoutModeTone tone) => switch (tone) {
+  ReadoutModeTone.tracks => StagePalette.ink,
+  ReadoutModeTone.mute => ReadoutPalette.modeMute,
+  ReadoutModeTone.fx => ReadoutPalette.modeFx,
+  ReadoutModeTone.custom => ReadoutPalette.modeCustom,
+  ReadoutModeTone.mixer => ReadoutPalette.modeMixer,
+  ReadoutModeTone.tool => ReadoutPalette.modeTool,
+};
+
 /// The Pedals view (SEG-237, `Readout views`): the foot mode's name, what
 /// its pedals do, and each pedal laid out like the console from Undo
 /// rightwards, Clear and Bank over Undo and Mode. Rec/Play and Stop keep
@@ -38,7 +49,7 @@ class ReadoutPedalsView extends StatelessWidget {
             style: readoutText(
               56,
               weight: FontWeight.w700,
-              color: ReadoutPalette.footMode,
+              color: readoutModeColour(pedals.tone),
               height: 1.2,
             ),
           ),
@@ -59,7 +70,10 @@ class ReadoutPedalsView extends StatelessWidget {
                   for (final button in row)
                     Expanded(
                       child: switch (button == null ? null : pedal(button)) {
-                        final ReadoutPedal pedal => _PedalCard(pedal: pedal),
+                        final ReadoutPedal pedal => _PedalCard(
+                          pedal: pedal,
+                          modeColour: readoutModeColour(pedals.tone),
+                        ),
                         null => const SizedBox.shrink(),
                       },
                     ),
@@ -75,13 +89,16 @@ class ReadoutPedalsView extends StatelessWidget {
 /// One pedal on the Pedals view: its name over its job, the way out in the
 /// mode's colour, a pedal with no job faded.
 class _PedalCard extends StatelessWidget {
-  const new({required this.pedal});
+  const new({required this.pedal, required this.modeColour});
 
   final ReadoutPedal pedal;
 
+  /// The foot mode's colour, for the way out.
+  final Color modeColour;
+
   @override
   Widget build(BuildContext context) {
-    final colour = pedal.exit ? ReadoutPalette.footMode : null;
+    final colour = pedal.exit ? modeColour : null;
     return Opacity(
       opacity: pedal.job.isEmpty ? 0.35 : 1,
       child: Container(
@@ -188,7 +205,7 @@ class ReadoutFootModeFace extends StatelessWidget {
             style: readoutText(
               56,
               weight: FontWeight.w800,
-              color: ReadoutPalette.footMode,
+              color: readoutModeColour(pedals.tone),
               letterSpacing: 1,
               height: 1.2,
             ),
@@ -196,6 +213,7 @@ class ReadoutFootModeFace extends StatelessWidget {
           _ChangedRow(
             buttons: const [null, null, 'clear', 'bank'],
             height: 74,
+            modeColour: readoutModeColour(pedals.tone),
             pedalOf: changed,
           ),
           // The front eight are one grid of two rows 12 apart.
@@ -206,7 +224,12 @@ class ReadoutFootModeFace extends StatelessWidget {
                 [null, null, 'undo', 'mode'],
                 ['track1', 'track2', 'track3', 'track4'],
               ])
-                _ChangedRow(buttons: row, height: 110, pedalOf: changed),
+                _ChangedRow(
+                  buttons: row,
+                  height: 110,
+                  modeColour: readoutModeColour(pedals.tone),
+                  pedalOf: changed,
+                ),
             ],
           ),
         ],
@@ -221,11 +244,15 @@ class _ChangedRow extends StatelessWidget {
   const new({
     required this.buttons,
     required this.height,
+    required this.modeColour,
     required this.pedalOf,
   });
 
   final List<String?> buttons;
   final double height;
+
+  /// The foot mode's colour, for the way out.
+  final Color modeColour;
   final ReadoutPedal? Function(String? button) pedalOf;
 
   @override
@@ -241,6 +268,7 @@ class _ChangedRow extends StatelessWidget {
               final ReadoutPedal pedal => _ChangedPedal(
                 pedal: pedal,
                 rear: height < 110,
+                modeColour: modeColour,
               ),
               null => const SizedBox.shrink(),
             },
@@ -252,16 +280,23 @@ class _ChangedRow extends StatelessWidget {
 
 /// One pedal on the foot mode take-over: its name over its job.
 class _ChangedPedal extends StatelessWidget {
-  const new({required this.pedal, required this.rear});
+  const new({
+    required this.pedal,
+    required this.rear,
+    required this.modeColour,
+  });
 
   final ReadoutPedal pedal;
+
+  /// The foot mode's colour, for the way out.
+  final Color modeColour;
 
   /// Whether it is one of the rear pair, drawn lower.
   final bool rear;
 
   @override
   Widget build(BuildContext context) {
-    final colour = pedal.exit ? ReadoutPalette.footMode : null;
+    final colour = pedal.exit ? modeColour : null;
     return Container(
       key: Key('readout_changed_${pedal.button}'),
       padding: EdgeInsets.symmetric(horizontal: 14, vertical: rear ? 8 : 10),

@@ -61,9 +61,22 @@ abstract final class ReadoutPalette {
   /// The selection tick.
   static const Color sky = Color(0xFF38BDF8);
 
-  /// A foot mode's name and its way out on the Pedals view and the foot
-  /// mode take-over.
-  static const Color footMode = Color(0xFF2DD4BF);
+  /// The Mixer mode's colour, for its name and its way out on the Pedals
+  /// view and the foot mode take-over, as the stage's mode chip draws it.
+  static const Color modeMixer = Color(0xFF2DD4BF);
+
+  /// The FX mode's colour.
+  static const Color modeFx = Color(0xFFA78BFA);
+
+  /// The Custom mode's colour.
+  static const Color modeCustom = Color(0xFFF472B6);
+
+  /// The Mute mode's colour.
+  static const Color modeMute = Color(0xFF4CDA4A);
+
+  /// The tool modes' shared colour (Fade, Reverse, Speed, Peel, Multiply,
+  /// Divide, Sessions, Tuner).
+  static const Color modeTool = Color(0xFF93C5FD);
 
   /// A level meter's empty well.
   static const Color meterWell = Color(0xFF15151A);

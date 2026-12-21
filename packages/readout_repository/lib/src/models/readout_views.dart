@@ -115,7 +115,12 @@ class ReadoutTuner extends Equatable {
 /// screen words it: the Pedals view and the take-over a mode change shows.
 class ReadoutPedals extends Equatable {
   /// Creates a [ReadoutPedals].
-  const new({required this.title, required this.help, this.pedals = const []});
+  const new({
+    required this.title,
+    required this.help,
+    this.tone = ReadoutModeTone.tracks,
+    this.pedals = const [],
+  });
 
   /// The pedals in [map], or null when it carries none.
   static ReadoutPedals? fromMap(Object? map) {
@@ -127,6 +132,9 @@ class ReadoutPedals extends Equatable {
     return ReadoutPedals(
       title: title,
       help: help,
+      tone:
+          ReadoutModeTone.values.asNameMap()[map['tone']] ??
+          ReadoutModeTone.tracks,
       pedals: List.unmodifiable([
         if (raw is List<Object?>)
           for (final pedal in raw) ?ReadoutPedal.fromMap(pedal),
@@ -140,6 +148,9 @@ class ReadoutPedals extends Equatable {
   /// One line on what the mode's pedals do.
   final String help;
 
+  /// The colour family of the mode, as the stage's mode chip draws it.
+  final ReadoutModeTone tone;
+
   /// Each pedal the views draw, Rec/Play and Stop left out.
   final List<ReadoutPedal> pedals;
 
@@ -147,11 +158,34 @@ class ReadoutPedals extends Equatable {
   Map<String, Object?> toMap() => {
     'title': title,
     'help': help,
+    'tone': tone.name,
     'pedals': [for (final pedal in pedals) pedal.toMap()],
   };
 
   @override
-  List<Object?> get props => [title, help, pedals];
+  List<Object?> get props => [title, help, tone, pedals];
+}
+
+/// The colour a foot mode is drawn in. The tools (Fade, Reverse, Speed,
+/// Peel, Multiply, Divide, Sessions, Tuner) share one.
+enum ReadoutModeTone {
+  /// The Tracks mode, which has no colour of its own.
+  tracks,
+
+  /// The Mute mode.
+  mute,
+
+  /// The FX mode.
+  fx,
+
+  /// The Custom mode.
+  custom,
+
+  /// The Mixer mode.
+  mixer,
+
+  /// Any of the tool modes.
+  tool,
 }
 
 /// One pedal and what it does now.

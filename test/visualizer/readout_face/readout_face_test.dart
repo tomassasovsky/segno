@@ -3,7 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/theme/readout_palette.dart';
+import 'package:segno/theme/theme.dart';
 import 'package:segno/visualizer/readout_face/readout_face.dart';
+import 'package:segno/visualizer/readout_face/readout_pedals_view.dart';
 
 import '../../helpers/helpers.dart';
 
@@ -306,6 +308,7 @@ void main() {
       const fade = ReadoutPedals(
         title: 'FADE MODE',
         help: 'Press a track pedal to fade that track in or out.',
+        tone: ReadoutModeTone.tool,
         pedals: [
           ReadoutPedal(button: 'clear', name: 'Clear', job: 'Time +'),
           ReadoutPedal(button: 'bank', name: 'Bank', job: 'Next bank'),
@@ -368,7 +371,32 @@ void main() {
               )
               .style
               ?.color,
-          ReadoutPalette.footMode,
+          ReadoutPalette.modeTool,
+        );
+        expect(
+          tester.widget<Text>(find.text('FADE MODE')).style?.color,
+          ReadoutPalette.modeTool,
+        );
+      });
+
+      test('each mode tone has its chip colour, Tracks ink', () {
+        expect(readoutModeColour(ReadoutModeTone.tracks), StagePalette.ink);
+        expect(
+          readoutModeColour(ReadoutModeTone.mute),
+          ReadoutPalette.modeMute,
+        );
+        expect(readoutModeColour(ReadoutModeTone.fx), ReadoutPalette.modeFx);
+        expect(
+          readoutModeColour(ReadoutModeTone.custom),
+          ReadoutPalette.modeCustom,
+        );
+        expect(
+          readoutModeColour(ReadoutModeTone.mixer),
+          ReadoutPalette.modeMixer,
+        );
+        expect(
+          readoutModeColour(ReadoutModeTone.tool),
+          ReadoutPalette.modeTool,
         );
       });
 

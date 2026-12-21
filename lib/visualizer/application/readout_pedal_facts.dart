@@ -151,6 +151,7 @@ ReadoutPedals? readoutPedalsOf(
   return ReadoutPedals(
     title: l10n.readoutFootModeTitle(_modeName(l10n, mode)).toUpperCase(),
     help: _help(l10n, mode),
+    tone: readoutModeToneOf(mode),
     pedals: [
       for (final button in kReadoutPedals)
         ReadoutPedal(
@@ -163,6 +164,23 @@ ReadoutPedals? readoutPedalsOf(
     ],
   );
 }
+
+/// The colour family [mode] is drawn in on the readout.
+ReadoutModeTone readoutModeToneOf(InteractionMode mode) => switch (mode) {
+  InteractionMode.record => ReadoutModeTone.tracks,
+  InteractionMode.mute => ReadoutModeTone.mute,
+  InteractionMode.fx => ReadoutModeTone.fx,
+  InteractionMode.custom => ReadoutModeTone.custom,
+  InteractionMode.mixer => ReadoutModeTone.mixer,
+  InteractionMode.fade ||
+  InteractionMode.reverse ||
+  InteractionMode.speed ||
+  InteractionMode.peel ||
+  InteractionMode.tuner ||
+  InteractionMode.multiply ||
+  InteractionMode.divide ||
+  InteractionMode.sessions => ReadoutModeTone.tool,
+};
 
 String _modeName(AppLocalizations l10n, InteractionMode mode) => switch (mode) {
   InteractionMode.record => l10n.readoutFootModeTracks,

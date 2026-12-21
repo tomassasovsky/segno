@@ -57,6 +57,7 @@ void main() {
       const pedals = ReadoutPedals(
         title: 'FADE MODE',
         help: 'Press a track pedal.',
+        tone: ReadoutModeTone.tool,
         pedals: [
           ReadoutPedal(
             button: 'mode',
