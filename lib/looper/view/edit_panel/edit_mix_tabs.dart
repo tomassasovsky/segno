@@ -136,7 +136,7 @@ class TrackMixTab extends StatelessWidget {
       controls: [
         EditControl(
           tile: EditTileData(
-            name: l10n.mixerLevel,
+            name: l10n.editPanelLevel,
             value: editLevelText(l10n, track.volume),
             fraction: track.volume / 2,
             off: track.muted,
