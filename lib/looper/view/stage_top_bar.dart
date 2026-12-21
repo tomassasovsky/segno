@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show lerpDouble;
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -98,15 +97,20 @@ class StageTopBar extends StatelessWidget {
   }
 }
 
-/// Menu and Lock (`Top band: icon Lock`). Locking folds Menu away to the
-/// right in 160 ms, eased out, while Lock turns white in place
-/// ([StageLockButton]); unlocking unfolds it. Menu sits 16 from the loop
-/// mode, the board's 24 less its 8, and the white square the full 24. With
-/// reduced motion the change is instant.
+/// Menu and Lock (`Top band: icon Lock`). Nothing beside them moves
+/// sideways: locking fades Menu out where it sits in 160 ms, eased out,
+/// while Lock turns white in place ([StageLockButton]); unlocking fades it
+/// back. The held pill grows to the left over Menu's place and the loop
+/// mode, which fades out under it ([opened]) and back as it closes. Menu
+/// sits 16 from the loop mode, the board's 24 less its 8, and 10 from Lock.
+/// With reduced motion the change is instant.
 class _TrailingButtons extends StatelessWidget {
-  const new({required this.locked});
+  const new({required this.locked, required this.opened});
 
   final bool locked;
+
+  /// How far the held pill is open.
+  final ValueNotifier<double> opened;
 
   @override
   Widget build(BuildContext context) => Row(
@@ -119,57 +123,114 @@ class _TrailingButtons extends StatelessWidget {
             : StageLockButton.morph,
         curve: Curves.easeOut,
         builder: (context, folded, menu) =>
-            _MenuFold(folded: folded, locked: locked, child: menu!),
+            _MenuFade(folded: folded, locked: locked, child: menu!),
         child: const _MenuButton(),
       ),
-      const StageLockButton(),
+      // The held pill is wider than Lock: it overflows to the left, over
+      // Menu's place and the loop mode, and takes no room in the row.
+      SizedBox.square(
+        dimension: StageLockButton.size,
+        child: OverflowBox(
+          alignment: Alignment.centerRight,
+          minWidth: 0,
+          maxWidth: double.infinity,
+          child: StageLockButton(opened: opened),
+        ),
+      ),
     ],
   );
 }
 
-/// Menu at a point of its fold: [folded] 0 is Menu with 16 before it and 10
-/// after, 1 is nothing but the 24 before the locked square. Locked, Menu
-/// takes no touch, focus or reader: a tap on Menu just after Lock must not
-/// open the menu over the locked stage.
-class _MenuFold extends StatelessWidget {
+/// Menu at a point of its fade: [folded] 0 is Menu, 1 is its empty place.
+/// Locked, Menu takes no touch, focus or reader: a tap on Menu just after
+/// Lock must not open the menu over the locked stage.
+class _MenuFade extends StatelessWidget {
   const new({required this.folded, required this.locked, required this.child});
 
   final double folded;
   final bool locked;
   final Widget child;
 
-  /// Menu's slot unfolded: 16, Menu's 64 and the 10 before Lock.
-  static const double _open = 90;
+  /// Menu's place: 16, Menu's 64 and the 10 before Lock.
+  static const double slot = 16 + StageLockButton.size + 10;
 
   @override
-  Widget build(BuildContext context) {
-    final menu = Padding(
-      padding: const EdgeInsets.only(left: 16, right: 10),
-      child: IgnorePointer(
-        ignoring: locked,
-        child: ExcludeFocus(
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: 16, right: 10),
+    child: IgnorePointer(
+      ignoring: locked,
+      child: ExcludeFocus(
+        excluding: locked,
+        child: ExcludeSemantics(
           excluding: locked,
-          child: ExcludeSemantics(
-            excluding: locked,
-            child: Opacity(opacity: 1 - folded, child: child),
-          ),
+          child: Opacity(opacity: 1 - folded, child: child),
         ),
       ),
-    );
-    // Unfolded, nothing is clipped, so Menu's focus ring shows.
-    return ClipRect(
-      clipBehavior: folded == 0 ? Clip.none : Clip.hardEdge,
-      child: SizedBox(
-        width: lerpDouble(_open, StageTopBar._gap, folded),
-        child: OverflowBox(
-          alignment: Alignment.centerRight,
-          minWidth: 0,
-          maxWidth: double.infinity,
-          child: menu,
-        ),
-      ),
-    );
+    ),
+  );
+}
+
+/// The band's tempo, loop mode and buttons. It owns how far the held pill
+/// is open, so the loop mode fades under the pill as it grows.
+class _BandTail extends StatefulWidget {
+  const new({required this.locked});
+
+  final bool locked;
+
+  @override
+  State<_BandTail> createState() => _BandTailState();
+}
+
+class _BandTailState extends State<_BandTail> {
+  final ValueNotifier<double> _opened = ValueNotifier(0);
+
+  @override
+  void dispose() {
+    _opened.dispose();
+    super.dispose();
   }
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      AbsorbPointer(
+        absorbing: widget.locked,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const _TempoBlock(),
+            const SizedBox(width: 20),
+            ValueListenableBuilder<double>(
+              valueListenable: _opened,
+              builder: (context, opened, mode) =>
+                  Opacity(opacity: 1 - opened, child: mode),
+              // At least as wide as the held pill reaches past Menu's
+              // place, so the pill never covers the tempo: only a short
+              // rule under long words (`Empieza al instante`) needs it.
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minWidth: math.max(
+                    0,
+                    StageLockButton.heldWidthOf(context) -
+                        StageLockButton.size -
+                        _MenuFade.slot -
+                        20,
+                  ),
+                ),
+                child: const Align(
+                  alignment: Alignment.centerRight,
+                  widthFactor: 1,
+                  child: _LoopModeBlock(),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      _TrailingButtons(locked: widget.locked, opened: _opened),
+    ],
+  );
 }
 
 /// Lays the band's row out at [StageTopBar.rowWidth] and scales it down
@@ -475,23 +536,7 @@ class _BandRow extends StatelessWidget {
       ),
       LayoutId(
         id: _Band.tail,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AbsorbPointer(
-              absorbing: locked,
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _TempoBlock(),
-                  SizedBox(width: 20),
-                  _LoopModeBlock(),
-                ],
-              ),
-            ),
-            _TrailingButtons(locked: locked),
-          ],
-        ),
+        child: _BandTail(locked: locked),
       ),
       // Last, so it is drawn over the readouts when they crowd the centre
       // (a count-in, the REC timer and a backing pill all up).
@@ -837,9 +882,6 @@ class _LoopSpeed extends StatelessWidget {
 class _LoopModeBlock extends StatelessWidget {
   const new();
 
-  /// The block's width: `Empieza al inicio del loop` at 20.
-  static const double width = 260;
-
   static String startRule(AppLocalizations l10n, RecordTiming timing) =>
       switch (timing) {
         RecordTiming.immediately => l10n.stageStartsImmediately,
@@ -873,11 +915,11 @@ class _LoopModeBlock extends StatelessWidget {
     return _BandReadout(
       semanticLabel: '${l10n.a11yStageLoopMode(label)}, $rule',
       onTap: () => unawaited(openLoopSettings(initial: LoopSettingsTab.mode)),
-      // A fixed box sized for the longest rule in Spanish, so a mode or rule
-      // change moves nothing beside it (#1308).
-      child: SizedBox(
+      // As wide as its words, so the tempo sits the board's 20 from them
+      // (owner, 2026-12-21). A mode or rule change moves the tempo; the
+      // buttons on the right never move.
+      child: KeyedSubtree(
         key: const Key('stage_band_mode'),
-        width: width,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.end,
