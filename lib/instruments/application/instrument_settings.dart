@@ -116,8 +116,69 @@ class InstrumentSettings {
   /// The stored definitions.
   InstrumentsWorkingCopy get confirmed => owner.durable;
 
-  /// Restores the stored definitions into the engine.
-  Future<void> load() => owner.load();
+  /// Restores the stored definitions into the engine, and reads the saved
+  /// sounds.
+  Future<void> load() async {
+    await owner.load();
+    await _loadSavedSounds();
+  }
+
+  final _savedSounds = StreamController<List<SavedSound>>.broadcast();
+  List<SavedSound> _saved = const [];
+
+  /// The sounds saved from the editor (Save as sound), oldest first.
+  List<SavedSound> get savedSounds => _saved;
+
+  /// [savedSounds] each time a sound is saved.
+  Stream<List<SavedSound>> get savedSoundsChanges => _savedSounds.stream;
+
+  Future<void> _loadSavedSounds() async {
+    try {
+      _saved = decodeSavedSounds(await _settings.loadSavedSounds());
+    } on FormatException {
+      // A record this build cannot read lists nothing; the next save
+      // replaces it.
+      _saved = const [];
+    }
+    _savedSounds.add(_saved);
+  }
+
+  /// Adds a copy of [sound] to the saved sounds as [name] (numbered when a
+  /// saved sound has it), and stores the list. False when the write failed;
+  /// the list is then as it was.
+  Future<bool> saveSound({
+    required String name,
+    required AbletonSound sound,
+  }) async {
+    final taken = {for (final s in _saved) s.name};
+    var unique = name;
+    for (var n = 2; taken.contains(unique); n++) {
+      unique = '$name $n';
+    }
+    final next = List<SavedSound>.unmodifiable([
+      ..._saved,
+      SavedSound(
+        id: _mintId(),
+        name: unique,
+        // The copy plays under its own name.
+        sound: AbletonSound(
+          device: sound.device,
+          presetName: unique,
+          values: sound.values,
+          wavetables: sound.wavetables,
+          zones: sound.zones,
+        ),
+      ),
+    ]);
+    try {
+      await _settings.saveSavedSounds(encodeSavedSounds(next));
+    } on Object {
+      return false;
+    }
+    _saved = next;
+    _savedSounds.add(next);
+    return true;
+  }
 
   /// Adds an instrument named [name] playing [soundId] with its defaults in
   /// the first free slot, or says why it cannot; [_addSound] says how.
@@ -545,7 +606,10 @@ class InstrumentSettings {
   }
 
   /// Ends the owner.
-  Future<void> close() => owner.close();
+  Future<void> close() async {
+    await _savedSounds.close();
+    await owner.close();
+  }
 
   Future<SettingOutcome> _edit(
     String id,

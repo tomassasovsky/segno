@@ -1,6 +1,15 @@
 import 'package:equatable/equatable.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 
+/// How the last Save as sound went, shown on its button for a moment.
+enum SavedAsSound {
+  /// The copy is in the sound list.
+  saved,
+
+  /// It could not be stored.
+  failed,
+}
+
 /// The device editor's state (SEG-109 P6): the instrument being edited, the
 /// values it plays now, the values it had when the editor opened, and the
 /// control being moved.
@@ -14,7 +23,11 @@ class DeviceEditorState extends Equatable {
     this.moving,
     this.saveFailed = false,
     this.opened = const {},
+    this.savedAs,
   });
+
+  /// How the last Save as sound went, for a moment after it; else null.
+  final SavedAsSound? savedAs;
 
   /// The instrument the editor edits.
   final String instrumentId;
@@ -74,6 +87,7 @@ class DeviceEditorState extends Equatable {
     String? Function()? moving,
     bool? saveFailed,
     Map<String, double>? opened,
+    SavedAsSound? Function()? savedAs,
   }) => DeviceEditorState(
     instrumentId: instrumentId,
     instrument: instrument != null ? instrument() : this.instrument,
@@ -82,6 +96,7 @@ class DeviceEditorState extends Equatable {
     moving: moving != null ? moving() : this.moving,
     saveFailed: saveFailed ?? this.saveFailed,
     opened: opened ?? this.opened,
+    savedAs: savedAs != null ? savedAs() : this.savedAs,
   );
 
   @override
@@ -93,5 +108,6 @@ class DeviceEditorState extends Equatable {
     moving,
     saveFailed,
     opened,
+    savedAs,
   ];
 }

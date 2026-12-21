@@ -499,7 +499,9 @@ class _ImportedLevel extends StatelessWidget {
             _Spaced(
               child: BoardRow(
                 key: Key('ableton_folder_${f.name}'),
-                name: f.name.isEmpty
+                name: f.saved
+                    ? l10n.instrumentsSavedSounds
+                    : f.name.isEmpty
                     ? l10n.instrumentsAbletonOtherPresets
                     : f.name,
                 sub: l10n.instrumentsAbletonPresetCount(f.presets.length),

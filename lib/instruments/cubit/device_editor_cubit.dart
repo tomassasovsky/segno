@@ -157,8 +157,40 @@ class DeviceEditorCubit extends Cubit<DeviceEditorState> {
     await commitAll(values, moving: '');
   }
 
+  Timer? _savedAsShown;
+
+  /// Adds a copy of the sound as it plays now to the sound list (Save as
+  /// sound), named as the sound is; [DeviceEditorState.savedAs] says how
+  /// it went for two seconds.
+  Future<void> saveAsSound() async {
+    final sound = state.sound;
+    if (sound == null) return;
+    final copy = AbletonSound(
+      device: sound.device,
+      presetName: sound.presetName,
+      values: Map.unmodifiable(state.values),
+      wavetables: sound.wavetables,
+      zones: sound.zones,
+    );
+    final saved = await _settings.saveSound(
+      name: sound.presetName,
+      sound: copy,
+    );
+    if (isClosed) return;
+    emit(
+      state.copyWith(
+        savedAs: () => saved ? SavedAsSound.saved : SavedAsSound.failed,
+      ),
+    );
+    _savedAsShown?.cancel();
+    _savedAsShown = Timer(const Duration(seconds: 2), () {
+      if (!isClosed) emit(state.copyWith(savedAs: () => null));
+    });
+  }
+
   @override
   Future<void> close() async {
+    _savedAsShown?.cancel();
     // A draft left behind (the editor closed mid-move) is not saved.
     if (_instruments.state.deviceDrafts.containsKey(_id)) {
       _instruments.discardDraft(_id);

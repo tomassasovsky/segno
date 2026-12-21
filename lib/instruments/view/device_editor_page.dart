@@ -168,6 +168,12 @@ class _DeviceEditorPageState extends State<DeviceEditorPage> {
                               unawaited(cubit.revert());
                             }
                           : null,
+                      savedAs: state.savedAs,
+                      onSaveAs: () {
+                        // The turns still settling are part of the copy.
+                        _encoder.flush();
+                        unawaited(cubit.saveAsSound());
+                      },
                     ),
                     const SizedBox(height: 18),
                     Expanded(
@@ -222,6 +228,8 @@ class _Header extends StatelessWidget {
     required this.more,
     required this.onMore,
     required this.onRevert,
+    required this.savedAs,
+    required this.onSaveAs,
   });
 
   final String title;
@@ -235,6 +243,10 @@ class _Header extends StatelessWidget {
   final bool? more;
   final VoidCallback onMore;
   final VoidCallback? onRevert;
+
+  /// How the last Save as sound went, shown on its button for a moment.
+  final SavedAsSound? savedAs;
+  final VoidCallback onSaveAs;
 
   @override
   Widget build(BuildContext context) {
@@ -329,6 +341,19 @@ class _Header extends StatelessWidget {
             key: const Key('editor_revert'),
             label: l10n.deviceEditorRevert,
             onTap: onRevert,
+          ),
+          const SizedBox(width: 16),
+          // One button: its label turns to Saved (or Not saved) for a
+          // moment, and back.
+          BoardButton(
+            key: const Key('editor_save_as'),
+            label: switch (savedAs) {
+              SavedAsSound.saved => l10n.deviceEditorSavedAsSound,
+              SavedAsSound.failed => l10n.deviceEditorSaveAsFailed,
+              null => l10n.deviceEditorSaveAsSound,
+            },
+            anchor: AlignmentDirectional.centerEnd,
+            onTap: savedAs == null ? onSaveAs : null,
           ),
           const SizedBox(width: 16),
           BoardButton(

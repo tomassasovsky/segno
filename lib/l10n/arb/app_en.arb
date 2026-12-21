@@ -11400,5 +11400,21 @@
     "instrumentsNoticeAuditionFailed": "Could not play this sound. Tap it again to try again.",
     "@instrumentsNoticeAuditionFailed": {
         "description": "Choose a sound: the picked sound could not be heard on the touch keys."
+    },
+    "deviceEditorSaveAsSound": "Save as sound",
+    "@deviceEditorSaveAsSound": {
+        "description": "Instrument editor header: adds a copy of the sound as it plays to the sound list."
+    },
+    "deviceEditorSavedAsSound": "Saved",
+    "@deviceEditorSavedAsSound": {
+        "description": "Instrument editor: Save as sound's label for a moment after the copy is stored."
+    },
+    "deviceEditorSaveAsFailed": "Not saved",
+    "@deviceEditorSaveAsFailed": {
+        "description": "Instrument editor: Save as sound's label for a moment when the copy could not be stored."
+    },
+    "instrumentsSavedSounds": "Saved",
+    "@instrumentsSavedSounds": {
+        "description": "Choose a sound, Imported: the folder of sounds saved from the instrument editor."
     }
 }

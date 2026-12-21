@@ -655,6 +655,34 @@ void main() {
     });
   });
 
+  group('Save as sound', () {
+    testPage('adds a copy of the sound as it plays, and says so for a '
+        'moment', (tester) async {
+      await openDevice(tester, 'InstrumentMeld');
+      final sound = rig.stored.instruments.single.sound as AbletonSound;
+      expect(rig.settings.savedSounds, isEmpty);
+      await tapKey(tester, 'editor_save_as');
+      expect(text(tester, 'editor_save_as'), 'Saved');
+      final saved = rig.settings.savedSounds.single;
+      expect(saved.name, sound.presetName);
+      expect(saved.sound.device, 'InstrumentMeld');
+      expect(saved.sound.values, sound.values);
+      // The label goes back after two seconds (the save's own timer runs
+      // where the rig's file work does).
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 2100)),
+      );
+      await tester.pumpAndSettle();
+      expect(text(tester, 'editor_save_as'), 'Save as sound');
+      // A second copy is numbered.
+      await tapKey(tester, 'editor_save_as');
+      expect(
+        rig.settings.savedSounds.last.name,
+        '${sound.presetName} 2',
+      );
+    });
+  });
+
   group('the Modulate sheet', () {
     /// The control [amount] moves.
     String targetOf(String amount) => RegExp(
