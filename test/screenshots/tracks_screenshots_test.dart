@@ -1488,6 +1488,52 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  // SEG-229: the header chips (option B) in Mute mode and a stopped well
+  // (option 1), in English and Spanish.
+  for (final locale in const ['en', 'es']) {
+    testWidgets('Mute mode chips and a stopped well ($locale)', (tester) async {
+      const names = ['GUITAR', 'BOOM', 'RC20', 'VOX'];
+      for (var i = 0; i < names.length; i++) {
+        await tracks.rename(i, names[i]);
+      }
+      levels(
+        const MeterLevels(
+          tracks: [TrackLevels(peak: 0.9), TrackLevels(peak: 0.68)],
+        ),
+      );
+      seed(
+        const LooperState(
+          status: EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 2,
+            outputChannels: 2,
+          ),
+          tracks: [
+            Track(state: TrackState.playing, lengthFrames: 96000),
+            Track(
+              channel: 1,
+              state: TrackState.playing,
+              muted: true,
+              lengthFrames: 96000,
+            ),
+            Track(channel: 2, state: TrackState.stopped, lengthFrames: 96000),
+            Track(channel: 3),
+          ],
+        ),
+      );
+      control.setMode(InteractionMode.mute);
+      await pump(tester, locale: Locale(locale));
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(TracksView),
+        matchesGoldenFile('goldens/tracks_mute_stopped_$locale.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
   // SEG-194: the tempo panel above the footer (STAGE / Tempo panel), with
   // the footer naming the count-in and the click beside the tempo.
   for (final scene in const ['open', 'locked', 'sound', 'spanish']) {
