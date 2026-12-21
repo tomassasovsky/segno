@@ -204,6 +204,13 @@ player hears.
 - `feat/first-take-snap-engine-p1`: tasks 1 to 3, 5 and 6.
 - `feat/first-take-snap-engine-p2`: tasks 4 and 7.
 
+Task 4 as built: the entry is filed once the take is settled and still
+holds the recorded image. A close into rec/dub starts the overdub at once,
+which writes the image, so that snap has no entry of its own: Undo peels the
+overdub, then empties the track. A saved Session keeps the entry as a plain
+length edit, whose Undo the beat rule then refuses (and reports). Task 7 is
+`src/test/bench/take_snap_replay.sh`.
+
 Task 1 as built: aubio's beat tracker was not used. The worker finds onsets
 in its own spectral-flux curve, timed to 32-frame energy bins, takes a
 coarse beat from a comb over that curve, and fits a line through the

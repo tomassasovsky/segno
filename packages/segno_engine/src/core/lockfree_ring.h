@@ -216,6 +216,7 @@ typedef struct le_command {
           start;
       uint32_t image_id;
       uint32_t audio_rev; /* the content revision the image was read at */
+      int32_t retempo; /* the entry's le_hist_entry.retempo (SEG-226) */
     } length;
     struct { /* LE_PLOG_LENGTH (#1168): the slot now live at `len` frames and
               * the image staged for it (0 = none). */

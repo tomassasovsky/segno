@@ -7332,6 +7332,155 @@ static void test_take_snap_wait_presses(void) {
   }
 }
 
+/* SEG-226: a free first take of clicks at 120 BPM, pressed [off] frames
+ * after its 8th beat (before it when negative), with the snap [on], the
+ * record offset [rec_off] and rec/dub [rec_dub]. The clicks go on under the
+ * press for [extra] frames; then the tempo answer settles. *[press] is the
+ * press's length. */
+static le_engine* snap_close(int32_t off, int32_t rec_off, int rec_dub,
+                             int on, int32_t extra, int32_t* press) {
+  const int sr = 48000;
+  le_engine* e = tg_make_engine_cap(sr, sr * 20);
+  le_engine_set_take_snap(e, on);
+  le_engine_set_record_offset(e, rec_off);
+  le_engine_set_rec_dub(e, rec_dub);
+  int len = 0;
+  float* x = ana_clicks(sr, 120.0, 4, &len);
+  *press = 8 * sr / 2 + off;
+  le_engine_record(e, 0);
+  ana_feed(e, x, *press);
+  le_engine_record(e, 0);
+  ana_feed(e, x + *press, extra);
+  CHECK(ana_wait_settled(e, 3000));
+  /* Until control has handled the close (filed its Undo entry or not). */
+  float zero[64] = {0}, out[64];
+  for (int i = 0; i < 1000; ++i) {
+    le_engine_drain_events(e);
+    if (e->snap_rec_seen ==
+        atomic_load_explicit(&e->a_snap_rec_seq, memory_order_acquire)) {
+      break;
+    }
+    le_engine_process(e, out, zero, 64);
+  }
+  free(x);
+  return e;
+}
+
+/* SEG-226: the first Undo of a snapped close returns the take as pressed,
+ * sample for sample the image and the tempo an unsnapped close at the press
+ * gives; a second Undo empties the track; Redo returns the press, then the
+ * snap and its tempo. Late and early, with and without a record offset. */
+static void test_take_snap_undo(void) {
+  printf("test_take_snap_undo\n");
+  const int sr = 48000;
+  const int32_t seam = sr / 100;
+  const int32_t loop = 8 * sr / 2;
+  const int32_t offs[] = {150 * 48, -100 * 48};
+  const int32_t rec_offs[] = {0, 240};
+  float zero[512] = {0}, out[512];
+  for (size_t r = 0; r < 2; ++r) {
+    for (size_t o = 0; o < 2; ++o) {
+      const int32_t off = offs[o];
+      int32_t press = 0;
+      le_engine* a = snap_close(off, rec_offs[r], 0, 1,
+                                (off < 0 ? -off : 0) + seam + 64, &press);
+      le_engine* b = snap_close(off, rec_offs[r], 0, 0, seam + 64, &press);
+      le_snapshot sa, sb;
+      le_engine_get_snapshot(a, &sa);
+      le_engine_get_snapshot(b, &sb);
+      printf("  %+d ms, offset %d: snap %d (%.3f BPM), press %d (%.3f BPM)\n",
+             off / 48, rec_offs[r], sa.master_length_frames, sa.tempo_bpm,
+             sb.master_length_frames, sb.tempo_bpm);
+      CHECK(sa.master_length_frames == loop);
+      CHECK(sa.tracks[0].take_snaps == 1u);
+      CHECK(sb.master_length_frames == press);
+      const float snap_bpm = sa.tempo_bpm;
+      le_track* t = &a->tracks[0];
+      CHECK(t->undo_count == 1);
+      if (t->undo_count == 1) {
+        CHECK(t->undo_stack[0].kind == LE_HIST_LENGTH);
+        CHECK(t->undo_stack[0].len == press);
+        CHECK(t->undo_stack[0].retempo == 1);
+      }
+      /* Undo: the take as pressed. */
+      CHECK(le_engine_undo(a, 0) == LE_OK);
+      le_engine_process(a, out, zero, 512);
+      le_engine_drain_events(a);
+      le_engine_get_snapshot(a, &sa);
+      CHECK(sa.master_length_frames == press);
+      CHECK(fabsf(sa.tempo_bpm - sb.tempo_bpm) < 0.01f);
+      const float* ia = t->lanes[0].pool[load_i32(&t->lanes[0].a_live)];
+      const le_track* tb = &b->tracks[0];
+      const float* ib = tb->lanes[0].pool[load_i32(&tb->lanes[0].a_live)];
+      float worst = 0.0f;
+      for (int32_t i = 0; ia != NULL && ib != NULL && i < press; ++i) {
+        const float d = fabsf(ia[i] - ib[i]);
+        if (d > worst) worst = d;
+      }
+      CHECK(ia != NULL && ib != NULL && worst < 1e-6f);
+      /* Undo again: empty. Redo: the press, then the snap. */
+      CHECK(le_engine_undo(a, 0) == LE_OK);
+      le_engine_process(a, out, zero, 512);
+      le_engine_drain_events(a);
+      le_engine_get_snapshot(a, &sa);
+      CHECK(sa.tracks[0].state == LE_TRACK_EMPTY);
+      CHECK(le_engine_redo(a, 0) == LE_OK);
+      le_engine_process(a, out, zero, 512);
+      le_engine_drain_events(a);
+      le_engine_get_snapshot(a, &sa);
+      CHECK(sa.master_length_frames == press);
+      CHECK(le_engine_redo(a, 0) == LE_OK);
+      le_engine_process(a, out, zero, 512);
+      le_engine_drain_events(a);
+      le_engine_get_snapshot(a, &sa);
+      CHECK(sa.master_length_frames == loop);
+      CHECK(fabsf(sa.tempo_bpm - snap_bpm) < 0.01f);
+      le_engine_destroy(a);
+      le_engine_destroy(b);
+    }
+  }
+}
+
+/* SEG-226: with rec/dub a late snapped close runs on into overdub in time,
+ * from the frames past the line. The overdub writes the take, so its Undo
+ * entry is not filed: Undo peels the overdub, then empties the track. */
+static void test_take_snap_rec_dub(void) {
+  printf("test_take_snap_rec_dub\n");
+  const int sr = 48000;
+  const int32_t seam = sr / 100;
+  const int32_t loop = 8 * sr / 2;
+  const int32_t extra = seam + 64;
+  int32_t press = 0;
+  le_engine* e = snap_close(150 * 48, 0, 1, 1, extra, &press);
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.master_length_frames == loop);
+  CHECK(s.tracks[0].state == LE_TRACK_OVERDUBBING);
+  CHECK(s.tracks[0].take_snaps == 1u);
+  le_track* t = &e->tracks[0];
+  for (int k = 0; k < t->undo_count; ++k) {
+    CHECK(t->undo_stack[k].kind != LE_HIST_LENGTH);
+  }
+  le_engine_destroy(e);
+  /* In time: the same close's position, measured before the settle runs
+   * the clock on. */
+  le_engine* f = tg_make_engine_cap(sr, sr * 20);
+  le_engine_set_take_snap(f, 1);
+  le_engine_set_rec_dub(f, 1);
+  int len = 0;
+  float* x = ana_clicks(sr, 120.0, 4, &len);
+  le_engine_record(f, 0);
+  ana_feed(f, x, press);
+  le_engine_record(f, 0);
+  ana_feed(f, x + press, extra);
+  le_engine_get_snapshot(f, &s);
+  CHECK(s.tracks[0].state == LE_TRACK_OVERDUBBING);
+  CHECK(abs(s.master_position_frames - (1 + press + extra - loop - seam)) <=
+        1);
+  free(x);
+  le_engine_destroy(f);
+}
+
 /* SEG-226: a held tone has no beat to snap to. */
 static void test_take_snap_no_beat(void) {
   printf("test_take_snap_no_beat\n");
@@ -26940,6 +27089,83 @@ static void test_perf_render_fresh_midloop_second_track_phase(void) {
   le_engine_destroy(e);
 }
 
+/* SEG-226: a late snapped close goes on from the frames past its beat
+ * line, and the performance render replays it there: the lock fact carries
+ * that position, so the offline master holds parity with the live one. */
+static void test_perf_render_take_snap_phase(void) {
+  printf("test_perf_render_take_snap_phase\n");
+  const char* dir = render_test_dir("takesnap");
+  const int32_t sr = 48000;
+  const int32_t loop = 8 * sr / 2; /* 8 beats at 120 */
+  const int32_t press = loop + 150 * 48;
+  le_engine* e = le_engine_create();
+  le_engine_configure(e, sr, 1, 1, sr * 20);
+  le_engine_set_take_snap(e, 1);
+  CHECK(perf_arm_dir_long(e, dir) == LE_OK);
+  drain(e);
+  int len = 0;
+  float* x = ana_clicks(sr, 120.0, 4, &len);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  ana_feed(e, x, press);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  ana_feed(e, x + press, sr / 2); /* the phrase goes on under the close */
+  float zero[512] = {0}, out[512];
+  for (int32_t f = 0; f < sr; f += 512) le_engine_process(e, out, zero, 512);
+  drain(e);
+  le_snapshot snap;
+  le_engine_get_snapshot(e, &snap);
+  CHECK(snap.master_length_frames == loop);
+  CHECK(snap.tracks[0].take_snaps == 1u);
+  const uint64_t capture_frames = (uint64_t)snap.perf_frames;
+  float* lane0 = (float*)calloc((size_t)loop, sizeof(float));
+  CHECK(le_engine_export_track_lane(e, 0, 0, lane0, loop) == loop);
+  char wav_path[700];
+  snprintf(wav_path, sizeof(wav_path), "%s/track0-lane0.wav", dir);
+  test_write_wav_mono(wav_path, lane0, loop, sr);
+  CHECK(le_perf_disarm(e) == LE_OK);
+  char manifest[1200];
+  snprintf(manifest, sizeof(manifest),
+           "{\"sample_rate\": %d, \"capture_frames\": %llu, "
+           "\"armSnapshot\": {\"followOutput\": false, \"captureMask\": 1, "
+           "\"masterGain\": 1.0, \"limiterOn\": false, "
+           "\"limiterCeiling\": 0.99, \"tracks\": []}, "
+           "\"disarmSnapshot\": {\"tracks\": ["
+           "{\"channel\": 0, \"volume\": 1.0, \"muted\": false, \"lanes\": "
+           "[{\"lane\": 0, \"deferred\": false, \"takeId\": %d, \"pcmRef\": "
+           "\"track0-lane0.wav\", \"effects\": []}]}]}, "
+           "\"layers\": []}",
+           sr, (unsigned long long)capture_frames,
+           snap.tracks[0].settled_take_id);
+  test_write_manifest(dir, manifest);
+  CHECK(le_perf_render_begin(e, dir) == LE_OK);
+  test_wait_for_render(e, 20000);
+  char pcm_path[700];
+  snprintf(pcm_path, sizeof(pcm_path), "%s/master-001.wav", dir);
+  FILE* pf = perf_fopen_payload(pcm_path);
+  CHECK(pf != NULL);
+  float* live = (float*)calloc((size_t)capture_frames, sizeof(float));
+  float* offline = (float*)calloc((size_t)capture_frames, sizeof(float));
+  size_t live_n = 0;
+  if (pf != NULL) {
+    live_n = fread(live, sizeof(float), (size_t)capture_frames, pf);
+    fclose(pf);
+  }
+  CHECK(live_n == capture_frames);
+  CHECK(test_read_master_stem(dir, offline, (int32_t)capture_frames) ==
+        (int32_t)capture_frames);
+  /* After the close the loop plays: compare from the press on. */
+  uint64_t bad = 0;
+  for (uint64_t f = (uint64_t)press; f < live_n; ++f) {
+    if (fabsf(offline[f] - live[f]) >= 1e-4f) ++bad;
+  }
+  CHECK(live_n == capture_frames && bad == 0);
+  free(live);
+  free(offline);
+  free(lane0);
+  free(x);
+  le_engine_destroy(e);
+}
+
 /* #255 re-review residual (PR #260), and SEG-200 part 2: a later take's DAW
  * export lines up with the live output, sample for sample. A take spanning k
  * base loops plays live relative to its OWN start iteration
@@ -41806,6 +42032,8 @@ int main(void) {
   SHARD(test_take_snap_window);
   SHARD(test_take_snap_no_beat);
   SHARD(test_take_snap_wait_presses);
+  SHARD(test_take_snap_undo);
+  SHARD(test_take_snap_rec_dub);
   SHARD(test_analysis_first_take);
   SHARD(test_analysis_after_clear);
   SHARD(test_analysis_skips_set_tempo);
@@ -42005,6 +42233,7 @@ int main(void) {
   SHARD(test_perf_render_wet_multi_slot_and_count_shrink);
   SHARD(test_perf_render_wet_plugin_passthrough);
   SHARD(test_perf_render_fresh_midloop_second_track_phase);
+  SHARD(test_perf_render_take_snap_phase);
   SHARD(test_perf_render_fresh_multiloop_second_track_phase);
   SHARD(test_perf_render_aborted_take_does_not_claim_disarm_image);
   SHARD(test_finalize_take_ends_live_take_at_call_frame);

@@ -1681,6 +1681,18 @@ static void finalize_master(le_engine* e, le_track* t, int32_t end_state,
   if (phase < 0 || phase >= len) phase = 0;
   if (t->snap_press > 0 && len == t->snap_cut && len != t->snap_press) {
     atomic_fetch_add_explicit(&t->a_take_snaps, 1u, memory_order_relaxed);
+    /* What its Undo needs, published at the next block start (once the
+     * heard post-pass has folded and saved this block's images). */
+    const int32_t ch = (int32_t)(t - e->tracks);
+    e->snap_rec_ch = ch;
+    e->snap_rec_press = t->snap_press;
+    e->snap_rec_len = len;
+    e->snap_rec_n =
+        e->snap_save_ch == ch && e->snap_save_len == len ? e->snap_save_n : 0;
+    e->snap_rec_slot = load_i32(&t->lanes[0].a_live);
+    e->snap_rec_ready = 1;
+  } else {
+    e->snap_save_ch = -1;
   }
   le_take_snap_reset(t);
   /* The master loop length is established (or re-established, on a hand-off
@@ -4701,6 +4713,43 @@ static void handle_clear(le_engine* e, int32_t ch, int freeze, uint64_t frame) {
  * (S1). The cross-TU surface and the PV/PSOLA tuning constants live in
  * engine_fx.h. */
 
+/* SEG-226: keeps every lane's clean head as it is before a snapped close's
+ * seam fold rewrites it, for the close's Undo; the heard planes' heads are
+ * kept as their fold runs (le_take_snap_save_heard). */
+static void le_take_snap_save(le_engine* e, le_track* t, int32_t len) {
+  const int32_t F = seam_xfade_frames(e);
+  e->snap_save_ch = -1;
+  if (e->snap_head == NULL || F > e->snap_head_cap) return;
+  const int32_t cap = e->snap_head_cap;
+  for (int32_t l = 0; l < le_lanes_active(t); ++l) {
+    const int32_t live = load_i32(&t->lanes[l].a_live);
+    const float* b = t->lanes[l].pool[live];
+    float* d = e->snap_head + (size_t)(l * 3) * (size_t)cap;
+    if (b != NULL && t->lanes[l].pool_cap[live] >= len + F) {
+      memcpy(d, b, (size_t)F * sizeof(float));
+    } else {
+      memset(d, 0, (size_t)F * sizeof(float));
+    }
+  }
+  e->snap_save_ch = (int32_t)(t - e->tracks);
+  e->snap_save_len = len;
+  e->snap_save_n = F;
+  e->snap_save_heard = 0u;
+}
+
+/* SEG-226: publishes a snapped close's Undo material at the block start
+ * after it, once the post-pass has folded its heard images. */
+static void le_take_snap_publish(le_engine* e) {
+  if (!e->snap_rec_ready) return;
+  e->snap_rec_ready = 0;
+  le_track* t = &e->tracks[e->snap_rec_ch];
+  e->snap_rec_heard = e->snap_rec_n > 0 ? e->snap_save_heard : 0u;
+  e->snap_rec_rev = atomic_load_explicit(&t->a_audio_rev,
+                                         memory_order_relaxed);
+  e->snap_save_ch = -1;
+  atomic_fetch_add_explicit(&e->a_snap_rec_seq, 1u, memory_order_release);
+}
+
 /* Completes a deferred crossfade-finalize of the defining master (set up by
  * request_master_finalize once xfade_capture frames of overlap are captured):
  * folds that overlap into the head with the shared equal-gain seam fold, then
@@ -4708,6 +4757,7 @@ static void handle_clear(le_engine* e, int32_t ch, int freeze, uint64_t frame) {
  * preserved — the overlap is scratch, never part of the loop). */
 static void finalize_master_xfade(le_engine* e, le_track* t, uint64_t frame) {
   const int32_t len = t->xfade_len;
+  if (t->snap_press > 0 && t->snap_cut == len) le_take_snap_save(e, t, len);
   le_seam_fold(t, len, seam_xfade_frames(e));
   le_heard_seam_fold(e, t, len, seam_xfade_frames(e), 0);
   /* The loop plays from 0 here, F frames past the press, as every deferred
@@ -5014,7 +5064,7 @@ static void le_length_apply(le_engine* e, le_track* t, const le_command* cmd,
     t->free_clock.position = pos;
   } else if (cmd->length.reclock > 0) {
     le_plog_push(e, frame, (le_command){.code = LE_PLOG_LOOP_LENGTH_LOCKED,
-                                       .arg_i = len});
+                                       .lock_log = {len, pos}});
     le_back_laps_move(e, e->clock.length, len);
     le_loop_clock_set_length(&e->clock, len);
     e->clock.position = pos;
@@ -5022,6 +5072,16 @@ static void le_length_apply(le_engine* e, le_track* t, const le_command* cmd,
     t->start_iter = 0;
     store_i32(&e->a_master_len, len);
     le_restore_musical_grid(e, fit->beats); /* the verdict kept the tempo */
+    /* A snapped close's entry (SEG-226) keeps the beat count instead, and
+     * the tempo follows the length, as the take's own close derived it. */
+    if (cmd->length.retempo && fit->beats > 0 &&
+        load_i32(&e->a_tempo_source) == LE_TEMPO_SOURCE_DERIVED) {
+      const int32_t sr = e->sample_rate > 0 ? e->sample_rate : 48000;
+      const double bpm = 60.0 * sr * (double)fit->beats / (double)len;
+      if (bpm >= LE_GRID_TEMPO_MIN && bpm <= LE_GRID_TEMPO_MAX) {
+        store_f32(&e->a_tempo_bpm_bits, (float)bpm);
+      }
+    }
     /* The edited take is the loop now: its lap and the recorded length both
      * move with it (SEG-209). */
     le_span_set(t, 0);
@@ -6499,7 +6559,8 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
         }
         verdict = le_length_fit_check(load_i32(&e->a_looper_mode),
                                       e->clock.length, le_track_lap(e, t),
-                                      load_i32(&e->a_loop_beats), others,
+                                      load_i32(&e->a_loop_beats),
+                                      cmd->length.retempo, others,
                                       load_i32(&e->a_primary_track) == ch,
                                       cmd->length.len, e->max_loop_frames,
                                       &fit);
@@ -12054,6 +12115,7 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
   atomic_store_explicit(&e->obus_time.a_frame, e->fx_clock_base,
                         memory_order_relaxed);
 
+  le_take_snap_publish(e); /* SEG-226 */
   le_command cmd;
 #if LE_PROFILE_SECTIONS
   uint32_t prof_ncmd = 0;

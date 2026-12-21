@@ -279,9 +279,12 @@ static inline int32_t le_reclock_whole_beats(int32_t base, int32_t beats,
  * re-clock every dependent); any other track must fit the mode's span rule
  * against the unchanged base. `lap` is the loop length the take was recorded
  * on (le_track_lap): while the song plays at another tempo it is not `base`,
- * and the edit is refused until the tempo returns (SEG-209). */
+ * and the edit is refused until the tempo returns (SEG-209). [retempo]
+ * (SEG-226): a snapped close's entry keeps the beat count and lets the
+ * tempo follow `len`, so the whole-beat rule does not apply to it. */
 static inline int32_t le_length_fit_check(int32_t mode, int32_t base,
-                                          int32_t lap, int32_t beats, int others,
+                                          int32_t lap, int32_t beats,
+                                          int retempo, int others,
                                           int primary, int32_t len,
                                           int32_t cap, le_length_fit* out) {
   out->len = len;
@@ -295,7 +298,9 @@ static inline int32_t le_length_fit_check(int32_t mode, int32_t base,
   if (lap != base) return LE_ERR_MODE_MISMATCH;
   if (!others) {
     out->reclock = len;
-    if (beats > 0 && base > 0) {
+    if (retempo) {
+      out->beats = beats; /* the count stays; the tempo follows len */
+    } else if (beats > 0 && base > 0) {
       out->beats = le_reclock_whole_beats(base, beats, len);
       if (out->beats == 0) return LE_ERR_MODE_MISMATCH;
     }

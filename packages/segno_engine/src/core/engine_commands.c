@@ -1398,7 +1398,8 @@ static void le_collect_clear(le_engine* engine, le_track* t) {
 static void le_length_collect(le_engine* e, le_track* t);
 static int32_t le_length_history(le_engine* e, int32_t ch, int redo);
 static int32_t le_length_fit_ctl(le_engine* e, int32_t ch, int32_t len,
-                                 le_length_fit* fit);
+                                 int retempo, le_length_fit* fit);
+static void le_take_snap_collect(le_engine* e);
 
 void le_engine_drain_events(le_engine* engine) {
   le_fx_recipe_collect(engine, 0);
@@ -1409,6 +1410,7 @@ void le_engine_drain_events(le_engine* engine) {
     le_handle_event(engine, &evt, 1);
   }
   le_heard_tail_poll(engine); /* #1713 part 3 */
+  le_take_snap_collect(engine); /* SEG-226 */
   le_bounce_collect(engine);
   le_release_removed_lanes(engine);
   le_collect_retired(engine, 0);
@@ -2987,7 +2989,8 @@ int32_t le_engine_history_mode_gate(le_engine* engine, uint32_t channels,
              : (t->undo_count > 0 ? &t->undo_stack[t->undo_count - 1] : NULL);
     if (top != NULL && top->kind == LE_HIST_LENGTH) {
       le_length_fit fit;
-      const int32_t rc = le_length_fit_ctl(engine, c, top->len, &fit);
+      const int32_t rc =
+          le_length_fit_ctl(engine, c, top->len, top->retempo, &fit);
       if (rc != LE_OK) return rc;
       continue;
     }
@@ -3777,7 +3780,7 @@ static int le_length_busy(le_engine* e, int32_t ch) {
  * (le_length_fit_check). A re-clock also moves the grid every sibling arm,
  * launch or Count-in waits on, so it waits for them. */
 static int32_t le_length_fit_ctl(le_engine* e, int32_t ch, int32_t len,
-                                 le_length_fit* fit) {
+                                 int retempo, le_length_fit* fit) {
   int others = 0;
   for (int32_t c = 0; c < e->track_count; ++c) {
     if (c != ch && le_effective_state(&e->tracks[c]) != LE_TRACK_EMPTY) {
@@ -3786,7 +3789,8 @@ static int32_t le_length_fit_ctl(le_engine* e, int32_t ch, int32_t len,
   }
   const int32_t rc = le_length_fit_check(
       load_i32(&e->a_looper_mode), le_rig_effective_master_len(e),
-      le_effective_lap(e, &e->tracks[ch]), load_i32(&e->a_loop_beats), others, load_i32(&e->a_primary_track) == ch,
+      le_effective_lap(e, &e->tracks[ch]), load_i32(&e->a_loop_beats), retempo,
+      others, load_i32(&e->a_primary_track) == ch,
       len, e->max_loop_frames, fit);
   if (rc != LE_OK || fit->reclock == 0) return rc;
   if (load_i32(&e->a_counting_in)) return LE_ERR_NOT_READY;
@@ -3814,7 +3818,8 @@ static int32_t le_length_post(le_engine* e, int32_t ch, int32_t slot,
   const uint32_t image_id = le_stage_source_image(e, ch, slot, len);
   le_command cmd = {.code = LE_CMD_SET_LENGTH,
                     .length = {ch, -1, slot, len, fit->multiple, fit->divisor,
-                               fit->reclock, start, image_id, audio_rev}};
+                               fit->reclock, start, image_id, audio_rev,
+                               file.retempo}};
   const int32_t rc = request
       ? le_request_admit(e, &cmd, &cmd.length.receipt, request)
       : le_push_cmd(e, cmd);
@@ -3905,7 +3910,7 @@ int32_t le_engine_edit_length(le_engine* e, int32_t channel, int32_t edit,
       : old_len > INT32_MAX / 2 ? INT32_MAX : 2 * old_len;
   const int32_t start = edit == LE_LENGTH_LAST_HALF ? old_len - half : 0;
   le_length_fit fit;
-  const int32_t rc = le_length_fit_ctl(e, channel, len, &fit);
+  const int32_t rc = le_length_fit_ctl(e, channel, len, 0, &fit);
   if (rc != LE_OK) return rc;
   /* Everything that can refuse the post is checked before the first change:
    * a free receipt, room in the ring (control is its only producer) and a
@@ -3999,15 +4004,152 @@ static int32_t le_length_history(le_engine* e, int32_t ch, int redo) {
   const le_hist_entry top = redo ? t->redo_stack[t->redo_count - 1]
                                  : t->undo_stack[t->undo_count - 1];
   le_length_fit fit;
-  const int32_t rc = le_length_fit_ctl(e, ch, top.len, &fit);
+  const int32_t rc = le_length_fit_ctl(e, ch, top.len, top.retempo, &fit);
   if (rc != LE_OK) return rc;
   le_hist_entry file =
       le_hist_kind_entry(LE_HIST_LENGTH, load_i32(&t->lanes[0].a_live), 0);
   file.len = load_i32(&t->lanes[0].a_len);
   file.start = -top.start;
+  file.retempo = top.retempo; /* its Redo derives the tempo again too */
   return le_length_post(
       e, ch, top.slot, top.len, top.start, &fit, redo ? 2 : 1, file,
       atomic_load_explicit(&t->a_audio_rev, memory_order_acquire), NULL);
+}
+
+/* One buffer of a snapped close's as-pressed image (SEG-226): the frames
+ * [0, P) of the recorded image [src], with the head [head] it had before
+ * the close's seam fold put back, and the seam [P, P + n) folded into it, as
+ * a close at P would have made it. */
+static void le_take_snap_build(float* dst, const float* src, const float* head,
+                               int32_t P, int32_t n) {
+  memcpy(dst, src, (size_t)P * sizeof(float));
+  if (n <= 0) return;
+  memcpy(dst, head, (size_t)n * sizeof(float));
+  if (P >= 2 * n) le_seam_fold_head(dst, src + P, n);
+}
+
+/* SEG-226: files the Undo entry of a snapped close (control thread, from the
+ * event drain). The callback published the close at the block start after
+ * it: the press's length P, the snapped length G, the live slot and the
+ * take's audio revision. While the take still holds that image untouched,
+ * the as-pressed image is built in a free slot and filed as a LENGTH entry
+ * that derives the tempo again from its length, so the first Undo returns
+ * the take as pressed. A take that changed first (an overdub, a rec/dub
+ * close, a Clear), or no free slot, leaves the snap without its entry. */
+static void le_take_snap_collect(le_engine* e) {
+  const uint32_t seq =
+      atomic_load_explicit(&e->a_snap_rec_seq, memory_order_acquire);
+  if (seq == e->snap_rec_seen) return;
+  const int32_t ch = e->snap_rec_ch;
+  const int32_t P = e->snap_rec_press;
+  const int32_t n = e->snap_rec_n;
+  const int32_t live = e->snap_rec_slot;
+  const uint32_t heard = e->snap_rec_heard;
+  const uint32_t rev = e->snap_rec_rev;
+  if (ch < 0 || ch >= e->track_count) {
+    e->snap_rec_seen = seq;
+    return;
+  }
+  le_track* t = &e->tracks[ch];
+  const int32_t st = le_effective_state(t);
+  if ((st != LE_TRACK_PLAYING && st != LE_TRACK_STOPPED) ||
+      load_i32(&t->lanes[0].a_live) != live ||
+      atomic_load_explicit(&t->a_audio_rev, memory_order_acquire) != rev ||
+      P <= 0 || n > e->snap_head_cap || t->undo_count >= LE_POOL_SLOTS) {
+    e->snap_rec_seen = seq; /* the take moved on: the snap stands alone */
+    return;
+  }
+  /* Not while something is about to write or a tempo answer is pending:
+   * the entry waits for the next drain. */
+  if (le_length_busy(e, ch) || load_i32(&e->a_tempo_settling) ||
+      !atomic_load_explicit(&t->a_cache_source_readable,
+                            memory_order_acquire)) {
+    return;
+  }
+  e->snap_rec_seen = seq;
+  const int32_t lanes = le_lanes_active(t);
+  for (int32_t l = 0; l < lanes; ++l) {
+    const le_lane* ln = &t->lanes[l];
+    if (ln->pool[live] != NULL && ln->pool_cap[live] < P + n) return;
+    /* A heard image whose head was not kept cannot be put back. */
+    if (n > 0 && le_heard_has(e, ch, l, live) && !(heard & (1u << l))) return;
+  }
+  int evict;
+  const int32_t slot = track_select_slot(t, t->undo_count, t->redo_count,
+                                         t->outstanding_count, &evict);
+  if (slot < 0) return;
+  const int32_t want = le_layer_slot_frames(e, P);
+  float* fresh[LE_MAX_LANES] = {0};
+  float* hfresh[LE_MAX_LANES][LE_HEARD_PLANES] = {{0}};
+  int failed = 0;
+  for (int32_t l = 0; l < lanes && !failed; ++l) {
+    const int reuse =
+        t->lanes[l].pool[slot] != NULL && t->lanes[l].pool_cap[slot] >= want;
+    if (!reuse) {
+      fresh[l] = (float*)le_rt_alloc((size_t)want * sizeof(float));
+      failed = fresh[l] == NULL;
+    }
+    if (!failed && le_heard_has(e, ch, l, live)) {
+      failed = !le_heard_alloc_planes(reuse ? t->lanes[l].pool_cap[slot] : want,
+                                      &hfresh[l][0], &hfresh[l][1]);
+    }
+  }
+  if (failed || track_acquire_slot(t) != slot) {
+    for (int32_t l = 0; l < lanes; ++l) {
+      le_rt_free(fresh[l]);
+      le_rt_free(hfresh[l][0]);
+      le_rt_free(hfresh[l][1]);
+    }
+    return;
+  }
+  for (int32_t l = 0; l < lanes; ++l) {
+    if (fresh[l] != NULL) {
+      le_free_audio_buffer(e, t->lanes[l].pool[slot]);
+      t->lanes[l].pool[slot] = fresh[l];
+      t->lanes[l].pool_cap[slot] = want;
+    }
+    if (hfresh[l][0] != NULL) {
+      le_heard_adopt(e, ch, l, slot, hfresh[l][0], hfresh[l][1],
+                     t->lanes[l].pool_cap[slot]);
+    } else {
+      (void)le_heard_match(e, ch, l, slot, 0, LE_HEARD_FREE);
+    }
+  }
+  const int32_t cap = e->snap_head_cap;
+  for (int32_t l = 0; l < lanes; ++l) {
+    le_lane* ln = &t->lanes[l];
+    const float* head = e->snap_head + (size_t)(l * 3) * (size_t)cap;
+    if (ln->pool[live] == NULL) {
+      memset(ln->pool[slot], 0, (size_t)P * sizeof(float));
+    } else {
+      le_take_snap_build(ln->pool[slot], ln->pool[live], head, P, n);
+    }
+    float* dl;
+    float* dr;
+    float* sl;
+    float* sr;
+    if (le_heard_planes(e, ch, l, slot, &dl, &dr) &&
+        le_heard_planes(e, ch, l, live, &sl, &sr)) {
+      le_take_snap_build(dl, sl, head + cap, P, n);
+      le_take_snap_build(dr, sr, head + 2 * cap, P, n);
+    }
+  }
+  /* The callback may have written the take while it was read: then the
+   * image is not the take's, and the slot (on no stack) is free again. */
+  if (atomic_load_explicit(&t->a_audio_rev, memory_order_acquire) != rev ||
+      load_i32(&t->lanes[0].a_live) != live ||
+      atomic_load_explicit(&e->a_snap_rec_seq, memory_order_acquire) != seq) {
+    for (int32_t l = 0; l < lanes; ++l) {
+      (void)le_heard_match(e, ch, l, slot, 0, LE_HEARD_FREE);
+    }
+    return;
+  }
+  le_hist_entry entry = le_hist_kind_entry(LE_HIST_LENGTH, slot, 0);
+  entry.len = P;
+  entry.start = 0; /* the playhead keeps its index, wrapped into P */
+  entry.retempo = 1;
+  t->undo_stack[t->undo_count++] = entry;
+  le_publish_undo_depth(t);
 }
 
 /* Counts an Undo or Redo tap on a length edit that did nothing where its

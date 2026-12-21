@@ -888,6 +888,16 @@ static void le_engine_reset_runtime(le_engine* engine, int32_t sample_rate,
       (size_t)engine->lat_buf_cap * sizeof(float));
   engine->lat_buf_pos = 0;
   if (engine->lat_buf == NULL) engine->lat_buf_cap = 0;
+  /* A snapped close's saved heads (SEG-226): every lane's clean and heard
+   * planes, one seam each. Prefaulted: the callback writes them. */
+  le_rt_free(engine->snap_head);
+  engine->snap_head_cap = sample_rate / 100;
+  engine->snap_head = (float*)le_rt_alloc_prefaulted(
+      (size_t)LE_MAX_LANES * 3u * (size_t)engine->snap_head_cap *
+      sizeof(float));
+  if (engine->snap_head == NULL) engine->snap_head_cap = 0;
+  engine->snap_save_ch = -1;
+  engine->snap_rec_ready = 0;
   /* Transport POSITION only: the loop clock's length is material
    * (le_engine_reset_material). A new session always starts at the loop
    * head, which is also where a retained reopen parks its stopped loops. */
@@ -1637,6 +1647,7 @@ void le_engine_destroy(le_engine* engine) {
   }
   le_fx_free_kind_table(&engine->all_tracks.fx);
   le_rt_free(engine->lat_buf);
+  le_rt_free(engine->snap_head);
   le_instruments_destroy(engine); /* the synth and its buses (#1197) */
   /* The device is already closed (no audio thread), so the performance-capture
    * rings — including any left retracted-but-allocated by a disarm that could

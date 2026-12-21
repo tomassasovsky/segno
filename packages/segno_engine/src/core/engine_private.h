@@ -1425,6 +1425,11 @@ typedef struct {
                     * bottom), restoring the exact pre-peel stack. */
   int32_t start; /* LENGTH: the playhead map into `slot`'s image, index
                   * (i - start) mod len for live index i. */
+  int32_t retempo; /* LENGTH (SEG-226): applying it keeps the beat count and
+                    * derives the tempo again from its length, as a first
+                    * take's close does; 0 keeps the tempo (a length edit).
+                    * Not saved with a Session: a loaded entry keeps the
+                    * tempo, and an Undo the beat rule refuses is reported. */
   /* BOUNCE (#1202) only, besides len/state/master_len/muted_mask/fade_amount:
    * the Sync divisor, the read direction, the segment origin, and the
    * bounce's group (one per bounce; Clear sources joins sources in Part 4b). */
@@ -3532,6 +3537,30 @@ struct le_engine {
   /* SEG-226: a free first take's close snaps to its own beat. Control-
    * thread default, read on the audio thread at the press. */
   _Atomic int32_t a_take_snap;
+  /* SEG-226: what the Undo of a snapped close needs. Only the defining take
+   * snaps, so there is one at a time. snap_head holds, per lane, the clean
+   * head and both heard planes' heads as they were before the seam fold:
+   * plane (l * 3 + p) at snap_head + (l * 3 + p) * snap_head_cap, where
+   * snap_head_cap is the seam (sample rate / 100). Prefaulted at configure;
+   * the callback writes it. */
+  float* snap_head;
+  int32_t snap_head_cap;
+  /* Audio thread: the fold being saved (snap_save_ch -1 for none), its
+   * frames, the lanes whose heard heads were saved, and whether a snapped
+   * close waits to be published at the next block start, once the heard
+   * post-pass has folded its images. */
+  int32_t snap_save_ch, snap_save_len, snap_save_n;
+  uint32_t snap_save_heard;
+  int snap_rec_ready;
+  /* Published at a block start, then a_snap_rec_seq is raised (release):
+   * the track, the press's length P, the snapped length G, the head frames
+   * saved, the live slot, the lanes with heard heads, and the track's
+   * a_audio_rev then. Control files the Undo entry while that revision and
+   * slot stand (le_take_snap_collect); snap_rec_seen is its last seq. */
+  int32_t snap_rec_ch, snap_rec_press, snap_rec_len, snap_rec_n, snap_rec_slot;
+  uint32_t snap_rec_heard, snap_rec_rev;
+  _Atomic uint32_t a_snap_rec_seq;
+  uint32_t snap_rec_seen;
 
   /* Loop-viz bucketing (audio-thread-local): peaks accumulate within the
    * current loop bucket and publish when the playhead crosses into the next. */
