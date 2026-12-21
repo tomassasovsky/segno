@@ -63,11 +63,12 @@ List<SavedSound> decodeSavedSounds(String? record) {
   if (list is! List) {
     throw const FormatException('Saved sounds are a list');
   }
-  return List.unmodifiable([
-    for (final item in list)
-      if (item is Map<String, dynamic>)
-        SavedSound.fromJson(item)
-      else
-        throw const FormatException('A saved sound is an object'),
-  ]);
+  return List.unmodifiable([for (final item in list) _savedSoundOf(item)]);
+}
+
+SavedSound _savedSoundOf(Object? item) {
+  if (item is! Map<String, dynamic>) {
+    throw const FormatException('A saved sound is an object');
+  }
+  return SavedSound.fromJson(item);
 }

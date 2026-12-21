@@ -13,6 +13,11 @@ void main() {
     expect(decodeSavedSounds(encodeSavedSounds(const [saved])), [saved]);
     expect(decodeSavedSounds(null), isEmpty);
     expect(() => decodeSavedSounds('{}'), throwsFormatException);
+    expect(() => decodeSavedSounds('[1]'), throwsFormatException);
+  });
+
+  test('the saved place is one place', () {
+    expect(const SavedPresets().props, isEmpty);
   });
 
   group('AbletonLibrary.withSaved', () {
@@ -38,6 +43,16 @@ void main() {
       final library = const AbletonLibrary().withSaved(const [saved]);
       expect(library.devices.single.device, 'Drift');
       expect(library.devices.single.playable, isTrue);
+    });
+
+    test('leaves a device with nothing saved as it was', () {
+      const other = AbletonLibrary(
+        devices: [
+          AbletonDeviceGroup(device: 'Operator', playable: true, folders: []),
+        ],
+      );
+      final operator = other.withSaved(const [saved]).byDevice('Operator');
+      expect(operator, same(other.devices.single));
     });
 
     test('is the library itself with nothing saved', () {
