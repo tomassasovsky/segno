@@ -5888,9 +5888,9 @@ void main() {
       'booted with the pinned device absent, the stage holds one strip that '
       'opens the Device page (#1270 Part 5)',
       (tester) async {
-        // The console's screen: the Device page opens in the Setup sheet at
-        // its full width.
-        tester.view.physicalSize = const Size(1920, 1080);
+        // Wide enough for the Device page's band in the Setup sheet, which
+        // the default 800 x 600 window is not.
+        tester.view.physicalSize = const Size(1600, 900);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
