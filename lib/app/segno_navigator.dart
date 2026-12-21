@@ -157,11 +157,12 @@ Future<void> openPedalSetup({VoidCallback? onStage}) => _pushOnce(
       (_) => PedalSetupPage(onStage: onStage),
 );
 
-/// Opens the shared MIDI assignment editor without stacking duplicate routes.
-Future<void> openMidiControls({VoidCallback? onStage}) => _pushOnce(
+/// Opens Setup > MIDI, the shared MIDI assignment editor, without stacking
+/// duplicate routes.
+Future<void> openMidiControls() => _pushOnce(
   segnoMidiControlsRouteName,
   () =>
-      (_) => MidiControlsPage(onStage: onStage),
+      (_) => const MidiControlsPage(),
 );
 
 /// The Loop settings tab the player last had open, where the next visit

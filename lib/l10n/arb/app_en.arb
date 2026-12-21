@@ -6943,10 +6943,6 @@
     "@midiActionsNeedButton": {
         "description": "Notice when Knob / fader is chosen while the mapping drives actions."
     },
-    "midiAddMapping": "Add mapping",
-    "@midiAddMapping": {
-        "description": "Starts a new MIDI mapping on the selected controller."
-    },
     "midiButton": "Button",
     "@midiButton": {
         "description": "A plain CC read as a press and release."
@@ -6972,41 +6968,17 @@
     "@midiControlBehavior": {
         "description": "Accessible name of the Knob / fader or Button choice."
     },
-    "midiControlOff": "MIDI control Off",
-    "@midiControlOff": {
-        "description": "The MIDI controls switch while remote MIDI assignments are paused."
-    },
-    "midiControlOn": "MIDI control On",
-    "@midiControlOn": {
-        "description": "The MIDI controls switch while remote MIDI assignments dispatch."
-    },
     "midiControlSettingFailed": "Could not save MIDI control setting",
     "@midiControlSettingFailed": {
         "description": "Notice when writing the MIDI control switch failed."
-    },
-    "midiControllerDisconnected": "Controller disconnected",
-    "@midiControllerDisconnected": {
-        "description": "Notice under the mapping list when the selected controller is not connected."
-    },
-    "midiControlsCrumb": "SETTINGS / MIDI",
-    "@midiControlsCrumb": {
-        "description": "Breadcrumb over the MIDI controls page title."
     },
     "midiControlsEmpty": "Choose what this control changes.",
     "@midiControlsEmpty": {
         "description": "Placeholder when a mapping drives nothing yet."
     },
-    "midiControlsEnabled": "MIDI controls enabled",
-    "@midiControlsEnabled": {
-        "description": "Notice after MIDI control is turned on."
-    },
     "midiControlsHeading": "Controls",
     "@midiControlsHeading": {
         "description": "Heading over what a MIDI mapping drives."
-    },
-    "midiControlsPaused": "MIDI controls paused",
-    "@midiControlsPaused": {
-        "description": "Notice after MIDI control is turned off."
     },
     "midiControlsTitle": "MIDI controls",
     "@midiControlsTitle": {
@@ -7331,7 +7303,6 @@
     "@actionTapTempo": {
         "description": "Shared action for setting tempo by tapping a control."
     },
-    "midiRetryOff": "Retry Off",
     "midiRetryDevice": "Retry device",
     "@midiRetryDevice": {
         "description": "Retry saving the selected MIDI device after persistence failed."
@@ -7340,7 +7311,6 @@
     "@midiDeviceSettingFailed": {
         "description": "Persistent warning when the selected MIDI input was not durably confirmed."
     },
-    "midiResumeOn": "Resume On",
     "midiResetConfiguration": "Reset mappings",
     "midiConfigurationUnavailable": "Saved mappings could not be read. Reset them to start again.",
     "powerRetry": "Retry",
@@ -11464,5 +11434,87 @@
             }
         }
     },
-    "maxLoopDefault1m": "Default (1 min)"
+    "maxLoopDefault1m": "Default (1 min)",
+    "setupMidiControllers": "Controllers",
+    "@setupMidiControllers": {
+        "description": "Title of the MIDI page's block listing the MIDI controllers."
+    },
+    "setupMidiPlugAnother": "Plug in another to add it",
+    "@setupMidiPlugAnother": {
+        "description": "Dashed tile after the MIDI controllers: plugging in another controller adds it."
+    },
+    "setupMidiListen": "Listen to MIDI",
+    "@setupMidiListen": {
+        "description": "Title of the MIDI page's block that turns MIDI control on or off."
+    },
+    "setupMidiListenHelp": "Off ignores every controller without losing the mappings.",
+    "@setupMidiListenHelp": {
+        "description": "Help under Listen to MIDI."
+    },
+    "setupMidiMappings": "Mappings",
+    "@setupMidiMappings": {
+        "description": "Title of the MIDI page's block listing the selected controller's mappings."
+    },
+    "setupMidiMappingsHelp": "Move a knob or press a key on the controller, then tap what it should change.",
+    "@setupMidiMappingsHelp": {
+        "description": "Help under Mappings on the MIDI page."
+    },
+    "setupMidiLearnControl": "Learn a control",
+    "@setupMidiLearnControl": {
+        "description": "Button that starts a new MIDI mapping by learning a control."
+    },
+    "setupMidiLastPress": "last press",
+    "@setupMidiLastPress": {
+        "description": "Beside a button mapping's green dot: the last press it received."
+    },
+    "setupMidiNoMessage": "no message yet",
+    "@setupMidiNoMessage": {
+        "description": "A mapping row whose control has sent nothing yet."
+    },
+    "setupMidiSourceOnChannel": "{source}, ch {channel}",
+    "@setupMidiSourceOnChannel": {
+        "description": "A MIDI control on one channel, as a mapping row names it (CC 21, ch 1).",
+        "placeholders": {
+            "source": {
+                "type": "String"
+            },
+            "channel": {
+                "type": "int"
+            }
+        }
+    },
+    "setupMidiSourceOnOmni": "{source}, omni",
+    "@setupMidiSourceOnOmni": {
+        "description": "A MIDI control on every channel, as a mapping row names it.",
+        "placeholders": {
+            "source": {
+                "type": "String"
+            }
+        }
+    },
+    "setupMidiSourceNote": "Note {name}",
+    "@setupMidiSourceNote": {
+        "description": "A MIDI note named by pitch (Note C1), as a mapping row names it.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "setupMidiLeaveTitle": "Leave this mapping?",
+    "@setupMidiLeaveTitle": {
+        "description": "Sheet asked before leaving a MIDI mapping with unsaved changes."
+    },
+    "setupMidiLeaveBody": "Your changes to it are not saved yet.",
+    "@setupMidiLeaveBody": {
+        "description": "Body of the sheet asked before leaving a MIDI mapping with unsaved changes."
+    },
+    "setupMidiKeepEditing": "Keep editing",
+    "@setupMidiKeepEditing": {
+        "description": "Closes the leave sheet and stays on the MIDI mapping."
+    },
+    "setupMidiLeave": "Leave without saving",
+    "@setupMidiLeave": {
+        "description": "Drops the MIDI mapping's unsaved changes and leaves it."
+    }
 }
