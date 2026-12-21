@@ -224,8 +224,22 @@ void main() {
     await tester.pump();
     verify(() => control.footCustomPressed(PedalButton.track1, any()))
         .called(1);
+    // Pressed at once: the content dims, with no ink.
+    double opacity() => tester
+        .widget<AnimatedOpacity>(
+          find
+              .descendant(
+                of: pedal(PedalButton.track1),
+                matching: find.byType(AnimatedOpacity),
+              )
+              .first,
+        )
+        .opacity;
+    expect(opacity(), 0.4);
+    expect(find.byType(InkWell), findsNothing);
     await gesture.up();
     await tester.pump();
+    expect(opacity(), 1);
     verify(
       () => control.footCustomReleased(
         PedalButton.track1,

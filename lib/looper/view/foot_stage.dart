@@ -1007,24 +1007,32 @@ class _FootPedalTargetState extends State<FootPedalTarget> {
   ({Object source, Object token})? _contact;
   bool _focused = false;
 
+  /// Down at once on a contact, back over 150 ms when it ends (rule 10:
+  /// touch feedback as on iOS, no ink).
+  static const Duration _release150 = Duration(milliseconds: 150);
+
   void _press(Object source) {
     if (_contact != null || !widget.pedal.enabled) return;
     final token = Object();
-    _contact = (source: source, token: token);
+    setState(() => _contact = (source: source, token: token));
     widget.contacts.pressed(widget.pedal.button, token);
   }
 
   void _release(Object source) {
     final contact = _contact;
     if (contact == null || contact.source != source) return;
-    _contact = null;
+    setState(() => _contact = null);
     widget.contacts.released(widget.pedal.button, contact.token);
   }
 
-  void _cancel([Object? source]) {
+  void _cancel([Object? source, bool disposing = false]) {
     final contact = _contact;
     if (contact == null || (source != null && contact.source != source)) return;
-    _contact = null;
+    if (disposing) {
+      _contact = null;
+    } else {
+      setState(() => _contact = null);
+    }
     widget.contacts.cancelled(widget.pedal.button, contact.token);
   }
 
@@ -1036,7 +1044,7 @@ class _FootPedalTargetState extends State<FootPedalTarget> {
 
   @override
   void dispose() {
-    _cancel();
+    _cancel(null, true);
     super.dispose();
   }
 
@@ -1086,7 +1094,13 @@ class _FootPedalTargetState extends State<FootPedalTarget> {
                 color: _focused ? StagePalette.hold : Colors.transparent,
               ),
             ),
-            child: widget.child,
+            // The board draws no pressed fill: the content dims to 40 %.
+            child: AnimatedOpacity(
+              opacity: _contact == null ? 1 : 0.4,
+              duration: _contact == null ? _release150 : Duration.zero,
+              curve: Curves.easeOut,
+              child: widget.child,
+            ),
           ),
         ),
       ),
