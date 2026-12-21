@@ -10836,5 +10836,126 @@
                 "type": "String"
             }
         }
+    },
+    "setupTitle": "Setup",
+    "@setupTitle": {
+        "description": "The Setup home's title (SetupHome board)."
+    },
+    "setupHint": "The loops keep playing while you are here.",
+    "@setupHint": {
+        "description": "The line at the far end of the Setup home's band."
+    },
+    "setupAppearanceTitle": "Appearance",
+    "@setupAppearanceTitle": {
+        "description": "Setup tile: how the stage looks."
+    },
+    "setupLoopTitle": "Loop",
+    "@setupLoopTitle": {
+        "description": "Setup tile and page: the loop's settings."
+    },
+    "setupIoTitle": "Inputs and outputs",
+    "@setupIoTitle": {
+        "description": "Setup tile and page: the audio interface, inputs and outputs."
+    },
+    "setupSoundsTitle": "My sounds",
+    "@setupSoundsTitle": {
+        "description": "Setup tile and page: the saved effect chains."
+    },
+    "setupLoopSummary": "{mode} mode, {rule}",
+    "@setupLoopSummary": {
+        "description": "The Loop tile's line: the loop mode and when a new take starts.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            },
+            "rule": {
+                "type": "String"
+            }
+        }
+    },
+    "setupStartsAtOnce": "starts at once",
+    "@setupStartsAtOnce": {
+        "description": "The Loop tile's start rule: a take starts at the press."
+    },
+    "setupStartsOnBar": "starts on the bar",
+    "@setupStartsOnBar": {
+        "description": "The Loop tile's start rule: a take starts on the next bar."
+    },
+    "setupStartsAtLoopEnd": "starts at loop end",
+    "@setupStartsAtLoopEnd": {
+        "description": "The Loop tile's start rule: a take starts at the loop's end."
+    },
+    "setupStartsOnNote": "starts on the next {note}",
+    "@setupStartsOnNote": {
+        "description": "The Loop tile's start rule: a take starts on the next note value.",
+        "placeholders": {
+            "note": {
+                "type": "String"
+            }
+        }
+    },
+    "setupConnected": "Connected",
+    "@setupConnected": {
+        "description": "A device's status in Setup: connected."
+    },
+    "setupNotConnected": "Not connected",
+    "@setupNotConnected": {
+        "description": "A device's status in Setup: not connected."
+    },
+    "setupSoundsSaved": "{count, plural, =0{None saved} other{{count} saved}}",
+    "@setupSoundsSaved": {
+        "description": "The My sounds tile's line: how many chains are saved.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "setupBrightnessSummary": "Brightness {percent}%",
+    "@setupBrightnessSummary": {
+        "description": "The Displays tile's line: the stage's brightness.",
+        "placeholders": {
+            "percent": {
+                "type": "int"
+            }
+        }
+    },
+    "setupStorageFree": "{percent}% free",
+    "@setupStorageFree": {
+        "description": "The Storage tile's line.",
+        "placeholders": {
+            "percent": {
+                "type": "int"
+            }
+        }
+    },
+    "setupStorageFreeOf": "{free} GB of {total} GB free",
+    "@setupStorageFreeOf": {
+        "description": "The Storage tile picture's line: free space of the whole disk.",
+        "placeholders": {
+            "free": {
+                "type": "int"
+            },
+            "total": {
+                "type": "int"
+            }
+        }
+    },
+    "setupUpToDate": "Up to date",
+    "@setupUpToDate": {
+        "description": "The Updates tile's line when the console runs the newest build."
+    },
+    "setupUpdateReady": "Update ready",
+    "@setupUpdateReady": {
+        "description": "The Updates tile's line when an update is available or staged."
+    },
+    "setupVersion": "Version {version}",
+    "@setupVersion": {
+        "description": "The Updates tile picture's line: the running version.",
+        "placeholders": {
+            "version": {
+                "type": "String"
+            }
+        }
     }
 }

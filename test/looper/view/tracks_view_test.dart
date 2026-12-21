@@ -351,6 +351,7 @@ void main() {
           // The root key, so Settings and its destinations push over the stage.
           navigatorKey: segnoNavigatorKey,
           navigatorObservers: navigatorObservers,
+          builder: setupHomeBuilder,
           theme: AppTheme.neon,
           locale: locale,
           localizationsDelegates: appLocalizationsDelegates,
@@ -655,7 +656,7 @@ void main() {
       await pump(tester);
       await tester.tap(find.byKey(const Key('stage_settings')));
       await tester.pumpAndSettle();
-      expect(find.byType(SettingsHomePage), findsOneWidget);
+      expect(find.byType(SetupHomePage), findsOneWidget);
     });
 
     testWidgets('from the foot Mixer', (tester) async {
@@ -670,7 +671,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.byType(SettingsHomePage), findsOneWidget);
+      expect(find.byType(SetupHomePage), findsOneWidget);
     });
   });
 
@@ -704,7 +705,7 @@ void main() {
         await tester.pump();
         await tester.sendKeyEvent(activation);
         await tester.pumpAndSettle();
-        expect(find.byType(SettingsHomePage), findsOneWidget);
+        expect(find.byType(SetupHomePage), findsOneWidget);
         verifyNever(() => bloc.add(const LooperPlayAllPressed()));
       },
     );

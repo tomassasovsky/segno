@@ -21,14 +21,17 @@ import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/console_leds/cubit/console_leds_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/high_contrast_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/record_options_cubit.dart';
+import 'package:segno/looper/cubit/record_timing_cubit.dart';
 import 'package:segno/looper/cubit/refresh_rate_cubit.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/record_options.dart';
 import 'package:segno/looper/model/record_options_view_state.dart';
+import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
@@ -59,6 +62,10 @@ class MockLooperBloc extends MockBloc<LooperEvent, LooperState>
 /// A mock for the destination harness.
 class MockRecordOptionsCubit extends MockCubit<RecordOptionsViewState>
     implements RecordOptionsCubit;
+
+/// A mock for the destination harness.
+class MockRecordTimingCubit extends MockCubit<RecordTimingState>
+    implements RecordTimingCubit;
 
 /// A mock for the destination harness.
 class MockTempoCubit extends MockCubit<TempoState> implements TempoCubit;
@@ -142,6 +149,9 @@ class DestinationHarness {
   /// The outputs the Displays page reads presence from.
   final FakeDisplayOutputs outputs = FakeDisplayOutputs();
 
+  /// The saved sounds My sounds shows.
+  late FxPresetsCubit presets;
+
   /// The touch calibration the Displays page offers. Unsupported unless a
   /// test sets one before [pump].
   TouchCalibrationClient touch = const UnsupportedTouchCalibrationClient();
@@ -202,6 +212,14 @@ class DestinationHarness {
       const Stream<RecordOptionsViewState>.empty(),
       initialState: const RecordOptionsViewState(options: RecordOptions()),
     );
+    final timing = MockRecordTimingCubit();
+    whenListen(
+      timing,
+      const Stream<RecordTimingState>.empty(),
+      initialState: const RecordTimingState(defaultTiming: RecordTiming.bar),
+    );
+    presets = FxPresetsCubit(settings: settings);
+    addTearDown(() => unawaited(presets.close()));
     final tempo = MockTempoCubit();
     whenListen(
       tempo,
@@ -273,6 +291,8 @@ class DestinationHarness {
             BlocProvider<LooperBloc>.value(value: looper),
             BlocProvider<RecordOptionsCubit>.value(value: options),
             BlocProvider<TempoCubit>.value(value: tempo),
+            BlocProvider<RecordTimingCubit>.value(value: timing),
+            BlocProvider.value(value: presets),
             BlocProvider<UpdateCubit>.value(value: update),
             BlocProvider<WaveformWindowCubit>.value(value: waveform),
             BlocProvider<HighContrastCubit>.value(value: contrast),

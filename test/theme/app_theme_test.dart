@@ -566,7 +566,6 @@ List<Color> _colors(SurfaceTheme s) => [
   s.chromeBar,
   s.meterTrack,
   s.pageGlow,
-  s.menuArtGround,
   s.menuArtLine,
   s.menuPowerLine,
   s.encoderFocus,

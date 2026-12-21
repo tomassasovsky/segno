@@ -29,7 +29,7 @@ void main() {
     // With Power, as the console draws it (a desktop build has none).
     'home': () => segnoNavigatorKey.currentState!.push<void>(
       MaterialPageRoute(
-        builder: (_) => const SettingsHomePage(powerAvailable: true),
+        builder: (_) => const SetupHomePage(powerAvailable: true),
       ),
     ),
     'device': openDeviceSettings,
@@ -46,22 +46,6 @@ void main() {
     testWidgets(name, (tester) async {
       await DestinationHarness().pump(tester);
       unawaited(open());
-      await tester.pumpAndSettle();
-      // The tile art decodes off the test's fake clock; let the real decode
-      // finish so the golden is not an empty picture.
-      final context = tester.element(find.byType(Scaffold).last);
-      await tester.runAsync(() async {
-        for (final destination in SettingsDestination.values) {
-          await precacheImage(
-            ResizeImage(
-              AssetImage(destination.artAsset),
-              width: SettingsTile.artSize.round(),
-              height: SettingsTile.artSize.round(),
-            ),
-            context,
-          );
-        }
-      });
       await tester.pumpAndSettle();
       await expectLater(
         find.byType(MaterialApp),

@@ -19,7 +19,7 @@ import 'package:segno/theme/page_transitions.dart';
 /// tree (e.g. the macOS system menu bar) as well as from in-app gestures.
 final GlobalKey<NavigatorState> segnoNavigatorKey = GlobalKey<NavigatorState>();
 
-/// Route name for the Settings page (the ten destinations).
+/// Route name for the Setup home (the ten categories).
 const String segnoSettingsRouteName = 'segno/settings';
 
 /// Route name for the Loop settings pages.
@@ -258,11 +258,11 @@ void resetSegnoNavigatorForTest() {
 bool get isSegnoUpdatesSettingsOpen =>
     _openRoutes.contains(segnoUpdateSettingsRouteName);
 
-/// Pushes the Settings page, the ten destinations, onto the root navigator,
+/// Pushes the Setup home, the ten categories, onto the root navigator,
 /// guarding against stacking duplicates from rapid triggers (the header
 /// icon, a key and a menu item in one frame).
 Future<void> openSegnoSettings() => _pushOnce(
   segnoSettingsRouteName,
   () =>
-      (_) => const SettingsHomePage(),
+      (_) => const SetupHomePage(),
 );

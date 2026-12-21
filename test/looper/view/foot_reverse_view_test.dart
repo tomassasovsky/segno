@@ -128,6 +128,7 @@ void main() {
         ],
         child: MaterialApp(
           navigatorKey: segnoNavigatorKey,
+          builder: setupHomeBuilder,
           theme: AppTheme.neon,
           localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
@@ -142,7 +143,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(SettingsHomePage), findsOneWidget);
+    expect(find.byType(SetupHomePage), findsOneWidget);
   });
 
   testWidgets('the overview and pedals read every direction', (tester) async {

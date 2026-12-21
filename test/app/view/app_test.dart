@@ -4195,11 +4195,11 @@ void main() {
         buttons: kSecondaryButton,
       );
       await tester.pumpAndSettle();
-      expect(find.byType(SettingsHomePage), findsOneWidget);
+      expect(find.byType(SetupHomePage), findsOneWidget);
 
       // Disable the secondary waveform window from Displays; it closes
       // (Tracks is the only mode now, so the window follows this toggle).
-      await tester.tap(find.byKey(const Key('settings_tile_displays')));
+      await tester.tap(find.byKey(const Key('setup_tile_displays')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('displays_waveform_switch')));
       await tester.pumpAndSettle();
@@ -4403,12 +4403,12 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
       await tester.pumpAndSettle();
-      expect(find.byType(SettingsHomePage), findsOneWidget);
+      expect(find.byType(SetupHomePage), findsOneWidget);
 
       // Close it so the open-route guard resets for the next test.
       await tester.tap(find.byKey(const Key('loop_settings_back')));
       await tester.pumpAndSettle();
-      expect(find.byType(SettingsHomePage), findsNothing);
+      expect(find.byType(SetupHomePage), findsNothing);
     });
 
     // The successor to the device-lost BANNER tests the toast rewrite

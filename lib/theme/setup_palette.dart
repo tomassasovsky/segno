@@ -1,0 +1,70 @@
+import 'package:material_ui/material_ui.dart';
+
+/// Setup's colours as the redesign boards draw them (SEG-234, the `Library
+/// and Setup` and `Setup pages` canvas pages, written by
+/// `gen_setup_pages.py`). Setup's frame, blocks, options and rows use these
+/// values exactly.
+abstract final class SetupPalette {
+  /// The page ground and the band.
+  static const Color ground = Color(0xFF050506);
+
+  /// The rule under the band, a block's edge and a row's divider.
+  static const Color rule = Color(0xFF1A1A1F);
+
+  /// Primary text.
+  static const Color ink = Color(0xFFF3F4F7);
+
+  /// Secondary text: a block's help, a row's value.
+  static const Color muted = Color(0xFFA0A0AA);
+
+  /// Quieter text: the home's hint, a chevron.
+  static const Color dim = Color(0xFF8C8C96);
+
+  /// An outlined button's label.
+  static const Color buttonText = Color(0xFFD4D4DA);
+
+  /// An option's and an outlined button's edge.
+  static const Color line = Color(0xFF2E2E36);
+
+  /// A block's ground.
+  static const Color block = Color(0xFF08080A);
+
+  /// An option's ground.
+  static const Color option = Color(0xFF0D0D10);
+
+  /// A chosen option's ground.
+  static const Color optionChosen = Color(0xFF17171C);
+
+  /// A slider's track, and the stepper's buttons.
+  static const Color track = Color(0xFF15151A);
+
+  /// A slider's filled part.
+  static const Color trackFill = Color(0xFF3A3A44);
+
+  /// A switch's ground when off.
+  static const Color switchOff = Color(0xFF26262C);
+
+  /// A switch's knob when off.
+  static const Color knobOff = Color(0xFF6B6B75);
+
+  /// The encoder's focus: a block's edge while a control in it has focus.
+  static const Color focus = Color(0xFF38BDF8);
+
+  /// The ring outside the focus edge, the focus at 25%.
+  static const Color focusRing = Color(0x4038BDF8);
+
+  /// A home tile's ground, top to bottom.
+  static const List<Color> tileGround = [Color(0xFF121217), Color(0xFF0B0B0E)];
+
+  /// A home tile's edge.
+  static const Color tileEdge = Color(0xFF222228);
+
+  /// Green: connected, playing, a level.
+  static const Color green = Color(0xFF4CDA4A);
+
+  /// Amber: overdub.
+  static const Color amber = Color(0xFFFFB020);
+
+  /// Red: recording.
+  static const Color red = Color(0xFFFF3B4E);
+}
