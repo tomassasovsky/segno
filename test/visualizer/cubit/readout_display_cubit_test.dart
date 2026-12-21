@@ -1,18 +1,10 @@
-import 'dart:async';
-
 import 'package:bloc_test/bloc_test.dart';
-import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:screen_link_client/screen_link_client.dart';
 import 'package:segno/logging/log_sink.dart';
-import 'package:segno/looper/application/record_settings.dart';
-import 'package:segno/looper/application/record_timing_settings.dart';
-import 'package:segno/looper/application/tempo_settings.dart';
-import 'package:segno/looper/model/record_length.dart';
-import 'package:segno/visualizer/application/readout_commands.dart';
 import 'package:segno/visualizer/application/waveform_display_controller.dart';
 import 'package:segno/visualizer/cubit/readout_display_cubit.dart';
 
@@ -21,18 +13,10 @@ import '../../helpers/test_log.dart';
 
 class _MockLooper extends Mock implements LooperRepository;
 
-class _MockTempo extends Mock implements TempoSettings;
-
-class _MockRecord extends Mock implements RecordSettings;
-
-class _MockTiming extends Mock implements RecordTimingSettings;
-
-/// A Track display whose window never opens, and which records what it was
-/// told to say.
+/// A Track display whose window never opens.
 class _UnopenableWindow extends NoopMainScreenLink with LinkStreams {
   int opens = 0;
   bool failClose = false;
-  final refusals = <ReadoutRefusal>[];
 
   @override
   Future<bool> open() async {
@@ -44,10 +28,6 @@ class _UnopenableWindow extends NoopMainScreenLink with LinkStreams {
   Future<void> close() async {
     if (failClose) throw StateError('window enumeration failed');
   }
-
-  @override
-  void showRefusal(String refusal) =>
-      refusals.add(ReadoutRefusal.fromName(refusal)!);
 }
 
 const _context = WaveformDisplayContext(
@@ -59,30 +39,13 @@ const _context = WaveformDisplayContext(
   goodbye: ReadoutGoodbye.none,
 );
 
-const _dimmedContext = WaveformDisplayContext(
-  cursor: 0,
-  name: 'Track 1',
-  defaultName: true,
-  mode: 'record',
-  bank: 0,
-  goodbye: ReadoutGoodbye.none,
-  dimmed: true,
-);
-
 void main() {
   late _MockLooper looper;
   late _UnopenableWindow window;
-  late _MockRecord record;
-  late _MockTempo tempo;
 
   setUp(() {
     looper = _MockLooper();
     window = _UnopenableWindow();
-    record = _MockRecord();
-    tempo = _MockTempo();
-    when(() => record.setDefaultLengthBars(any())).thenAnswer(
-      (_) async => const RecordLengthOutcome(RecordLengthStatus.applied),
-    );
     when(() => looper.looperState)
         .thenAnswer((_) => const Stream<LooperState>.empty());
     when(() => looper.playheads).thenAnswer((_) => const Stream.empty());
@@ -93,59 +56,11 @@ void main() {
   ReadoutDisplayCubit build({LogSink log = silentLog}) => ReadoutDisplayCubit(
     log: log,
     repository: looper,
-    tempo: tempo,
-    record: record,
-    timing: _MockTiming(),
     readout: ReadoutRepository(link: window),
     displayContext: _context,
   );
 
   group('ReadoutDisplayCubit', () {
-    test('applies a command the readout sends', () async {
-      final cubit = build();
-      window.commands.add(const LengthSet(8).toMap());
-      verify(() => record.setDefaultLengthBars(8)).called(1);
-      await cubit.close();
-    });
-
-    test('drops a command while the context says the console is dimmed', () {
-      final cubit = build()..updateContext(_dimmedContext);
-      window.commands.add(const LengthSet(8).toMap());
-      verifyNever(() => record.setDefaultLengthBars(any()));
-      return cubit.close();
-    });
-
-    test('close releases the readout commands', () async {
-      await build().close();
-      expect(window.commands.hasListener, isFalse);
-    });
-
-    test('drops a command inside the waking touch, not after it', () {
-      fakeAsync((async) {
-        final cubit = build()..woke();
-        async.elapse(
-          ReadoutCommands.wakeGesture - const Duration(milliseconds: 1),
-        );
-        window.commands.add(const LengthSet(8).toMap());
-        verifyNever(() => record.setDefaultLengthBars(any()));
-        async.elapse(const Duration(milliseconds: 1));
-        window.commands.add(const LengthSet(8).toMap());
-        verify(() => record.setDefaultLengthBars(8)).called(1);
-        unawaited(cubit.close());
-        async.flushMicrotasks();
-      });
-    });
-
-    test('says a refused Clear tempo back to the readout', () async {
-      when(() => tempo.clearTempo())
-          .thenAnswer((_) async => EngineResult.notReady);
-      final cubit = build();
-      window.commands.add(const TempoClear().toMap());
-      await pumpEventQueue();
-      expect(window.refusals, [ReadoutRefusal.tempoClearLocked]);
-      await cubit.close();
-    });
-
     test('a display that fails to close still closes the cubit', () async {
       window.failClose = true;
       final log = RecordingLog();

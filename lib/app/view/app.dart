@@ -52,15 +52,10 @@ import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/instruments/view/computer_keys_host.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/logging/app_log.dart';
-import 'package:segno/looper/application/record_settings.dart';
-import 'package:segno/looper/application/record_timing_settings.dart';
-import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/looper_notices_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/owned_setting.dart';
-import 'package:segno/looper/model/record_options_view_state.dart';
-import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/stored_track_name.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/pedal/cubit/encoder_cubit.dart';
@@ -74,8 +69,11 @@ import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:segno/visualizer/application/readout_pedal_facts.dart';
+import 'package:segno/visualizer/application/readout_view_facts.dart';
 import 'package:segno/visualizer/application/waveform_display_controller.dart';
 import 'package:segno/visualizer/cubit/readout_display_cubit.dart';
+import 'package:segno/visualizer/cubit/readout_views_cubit.dart';
 import 'package:segno/visualizer/visualizer.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
@@ -754,6 +752,15 @@ class _AppState extends State<App> {
           ),
           BlocProvider(
             create: (context) {
+              final cubit = ReadoutViewsCubit(
+                settings: context.read<SettingsRepository>(),
+              );
+              unawaited(cubit.load());
+              return cubit;
+            },
+          ),
+          BlocProvider(
+            create: (context) {
               final cubit = RefreshRateCubit(
                 repository: context.read<LooperRepository>(),
                 settings: context.read<SettingsRepository>(),
@@ -913,11 +920,10 @@ class _AppState extends State<App> {
             create: (context) => ReadoutDisplayCubit(
               log: AppLog.sink,
               repository: context.read<LooperRepository>(),
-              tempo: context.read<TempoSettings>(),
-              record: context.read<RecordSettings>(),
-              timing: context.read<RecordTimingSettings>(),
               readout: context.read<ReadoutRepository>(),
-              displayContext: _readoutDisplayContext(context),
+              // Below [MaterialApp] nothing is localized yet; the shell
+              // pushes the context again once it is.
+              displayContext: _readoutDisplayContext(context, _platformL10n()),
             ),
           ),
           BlocProvider(
@@ -986,7 +992,37 @@ class _AppViewState extends State<_AppView> {
     if (localizedContext != null) {
       return localizedContext.l10n;
     }
-    return lookupAppLocalizations(PlatformDispatcher.instance.locale);
+    return _platformL10n();
+  }
+
+  /// The tuner's readings while the foot mode is Tuner, which the readout
+  /// shows (SEG-237). The tuner cubit is lazy, so it is read only then.
+  StreamSubscription<TunerState>? _tunerReadings;
+  ReadoutTuner? _readoutTuner;
+
+  void _followTuner(ControlState control) {
+    final on = control.mode == InteractionMode.tuner;
+    if (on == (_tunerReadings != null)) return;
+    if (!on) {
+      unawaited(_tunerReadings?.cancel());
+      _tunerReadings = null;
+      _readoutTuner = null;
+      return;
+    }
+    final tuner = context.read<TunerCubit>();
+    _readoutTuner = readoutTunerOf(tuner.state);
+    _tunerReadings = tuner.stream.listen((state) {
+      final next = readoutTunerOf(state);
+      if (next == _readoutTuner) return;
+      _readoutTuner = next;
+      _updateDisplayContext();
+    });
+  }
+
+  @override
+  void dispose() {
+    unawaited(_tunerReadings?.cancel());
+    super.dispose();
   }
 
   @override
@@ -1093,9 +1129,10 @@ class _AppViewState extends State<_AppView> {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  void _updateDisplayContext() => context
-      .read<ReadoutDisplayCubit>()
-      .updateContext(_readoutDisplayContext(context));
+  void _updateDisplayContext() =>
+      context.read<ReadoutDisplayCubit>().updateContext(
+        _readoutDisplayContext(context, _l10n, tuner: _readoutTuner),
+      );
 
   Future<void> _bootstrapWindow() async {
     await context.read<WaveformWindowCubit>().load();
@@ -1556,6 +1593,12 @@ class _AppViewState extends State<_AppView> {
           listener: (_, _) => _reconcileRestoreNotices(),
         ),
         BlocListener<ControlCubit, ControlState>(
+          listener: (_, control) {
+            _followTuner(control);
+            _updateDisplayContext();
+          },
+        ),
+        BlocListener<ReadoutViewsCubit, ReadoutViewSetup>(
           listener: (_, _) => _updateDisplayContext(),
         ),
         BlocListener<NoticesCubit, NoticesState>(
@@ -1584,14 +1627,12 @@ class _AppViewState extends State<_AppView> {
               .read<ControlCubit>()
               .showOverdubInRed(red: state.overdubColour == OverdubColour.red),
         ),
-        // The length and record timing the readout's Loop panel shows
-        // (#1654).
-        BlocListener<RecordOptionsCubit, RecordOptionsViewState>(
-          listenWhen: (previous, current) =>
-              previous.options != current.options,
+        BlocListener<InputsCubit, InputsState>(
+          listenWhen: (previous, current) => previous.names != current.names,
           listener: (_, _) => _updateDisplayContext(),
         ),
-        BlocListener<RecordTimingCubit, RecordTimingState>(
+        BlocListener<OutputsCubit, OutputsState>(
+          listenWhen: (previous, current) => previous.names != current.names,
           listener: (_, _) => _updateDisplayContext(),
         ),
         BlocListener<PowerCubit, PowerState>(
@@ -1671,16 +1712,13 @@ class _AppViewState extends State<_AppView> {
             _showWaveformWindowFailed();
           },
         ),
-        // A touch on the Track display wakes an idle-dimmed console, and the
-        // touch that wakes it presses nothing on the readout.
+        // A touch on the Track display wakes an idle-dimmed console; the
+        // readout takes no swipe while dimmed, so the waking touch turns
+        // nothing.
         BlocListener<ReadoutDisplayCubit, ReadoutDisplayState>(
           listenWhen: (previous, current) =>
               previous.touches != current.touches,
-          listener: (context, _) {
-            final idle = context.read<IdleDimCubit>();
-            if (idle.state.dimmed) context.read<ReadoutDisplayCubit>().woke();
-            idle.activity();
-          },
+          listener: (context, _) => context.read<IdleDimCubit>().activity(),
         ),
         BlocListener<BluetoothRetiredCubit, BluetoothRetiredState>(
           listenWhen: (previous, current) =>
@@ -1707,10 +1745,15 @@ class _AppViewState extends State<_AppView> {
 }
 
 /// The facts the Track display draws, read from the shell's cubits.
-WaveformDisplayContext _readoutDisplayContext(BuildContext context) {
+WaveformDisplayContext _readoutDisplayContext(
+  BuildContext context,
+  AppLocalizations l10n, {
+  ReadoutTuner? tuner,
+}) {
   final control = context.read<ControlCubit>().state;
   final power = context.read<PowerCubit>().state;
-  final name = context.read<TracksCubit>().state.nameOf(control.cursor);
+  final tracks = context.read<TracksCubit>().state;
+  final name = tracks.nameOf(control.cursor);
   return WaveformDisplayContext(
     cursor: control.cursor,
     name: name,
@@ -1733,25 +1776,32 @@ WaveformDisplayContext _readoutDisplayContext(BuildContext context) {
     brightness: context.read<DisplayBrightnessCubit>().state.softwareOf(
       DisplayRole.track,
     ),
-    loop: _readoutLoop(context, control.cursor),
     dimmed: context.read<IdleDimCubit>().state.dimmed,
+    names: tracks.names,
+    defaultNames: [
+      for (var channel = 0; channel < tracks.names.length; channel++)
+        tracks.names[channel] == storedDefaultTrackName(channel),
+    ],
+    views: readoutViewsOf(context.read<ReadoutViewsCubit>().state),
+    tuner: tuner,
+    pedals: readoutPedalsOf(
+      l10n,
+      mode: control.mode,
+      bank: control.activeBank,
+      trackNames: tracks.names,
+      pedalSetup: control.pedalSetup,
+    ),
+    inputNames: context.read<InputsCubit>().state.names,
+    outputNames: context.read<OutputsCubit>().state.names,
   );
 }
 
-/// The length and record timing the readout's Loop panel shows: the
-/// defaults it edits, and the selected track's own values, which it names.
-ReadoutLoopSettings _readoutLoop(BuildContext context, int cursor) {
-  final record = context.read<RecordOptionsCubit>().state.options;
-  final timing = context.read<RecordTimingCubit>().state;
-  return ReadoutLoopSettings(
-    lengthBars: record.defaultLengthBars,
-    // Multi shares the default: a track's own length does not apply there.
-    trackLengthBars: record.recordLengthMode == LooperMode.multi
-        ? null
-        : record.trackLengthPresetOverrides[cursor],
-    timing: timing.defaultTiming,
-    trackTiming: timing.trackOverrides[cursor],
-    captureLocked: record.recordLengthCaptureLocked || timing.captureLocked,
-    ready: record.recordLengthReady && timing.recordTimingReady,
-  );
-}
+/// The strings for the platform's locales, resolved the way [MaterialApp]
+/// resolves them, so a locale the app has no strings for falls back rather
+/// than throwing.
+AppLocalizations _platformL10n() => lookupAppLocalizations(
+  basicLocaleListResolution(
+    PlatformDispatcher.instance.locales,
+    AppLocalizations.supportedLocales,
+  ),
+);

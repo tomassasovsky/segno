@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show lerpDouble;
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -30,8 +31,8 @@ import 'package:segno/theme/theme.dart';
 /// settings on its Loop mode tab. Sessions, Sound, Instruments, Setup and
 /// Record performance are behind the menu button ([StageMenuLayer]).
 ///
-/// Locked, the readouts ignore touches and Menu and Lock turn into the white
-/// unlock button, the one way back ([StageUnlockButton]).
+/// Locked, the readouts ignore touches, Menu folds away and Lock turns into
+/// the white unlock square, the one way back ([StageLockButton]).
 ///
 /// Each element subscribes to its own slice, so a session rename rebuilds the
 /// name and a tempo change the tempo.
@@ -101,7 +102,6 @@ class StageTopBar extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: _gap),
                 _TrailingButtons(locked: locked),
               ],
             ),
@@ -112,58 +112,76 @@ class StageTopBar extends StatelessWidget {
   }
 }
 
-/// Menu and Lock, or the white unlock button in their place while locked.
-/// One turns into the other in 160 ms, eased out: the slot's width eases
-/// between them, so the readouts beside it slide over, while the old
-/// buttons fade out and then the new one fades in. With reduced motion they
-/// only cross-fade.
+/// Menu and Lock (`Top band: icon Lock`). Locking folds Menu away to the
+/// right in 160 ms, eased out, while Lock turns white in place
+/// ([StageLockButton]); unlocking unfolds it. Menu sits 16 from the loop
+/// mode, the board's 24 less its 8, and the white square the full 24. With
+/// reduced motion the change is instant.
 class _TrailingButtons extends StatelessWidget {
   const new({required this.locked});
 
   final bool locked;
 
-  static const Duration _morph = Duration(milliseconds: 160);
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      TweenAnimationBuilder<double>(
+        tween: Tween(end: locked ? 1 : 0),
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : StageLockButton.morph,
+        curve: Curves.easeOut,
+        builder: (context, folded, menu) =>
+            _MenuFold(folded: folded, locked: locked, child: menu!),
+        child: const _MenuButton(),
+      ),
+      const StageLockButton(),
+    ],
+  );
+}
+
+/// Menu at a point of its fold: [folded] 0 is Menu with 16 before it and 10
+/// after, 1 is nothing but the 24 before the locked square. Locked, Menu
+/// takes no touch, focus or reader: a tap on Menu just after Lock must not
+/// open the menu over the locked stage.
+class _MenuFold extends StatelessWidget {
+  const new({required this.folded, required this.locked, required this.child});
+
+  final double folded;
+  final bool locked;
+  final Widget child;
+
+  /// Menu's slot unfolded: 16, Menu's 64 and the 10 before Lock.
+  static const double _open = 90;
 
   @override
   Widget build(BuildContext context) {
-    final buttons = AnimatedSwitcher(
-      duration: _morph,
-      // The old buttons are gone by the middle; the new one comes in over
-      // the second half, so the two never read over each other.
-      switchInCurve: const Interval(0.5, 1, curve: Curves.easeOut),
-      switchOutCurve: const Interval(0.5, 1, curve: Curves.easeOut),
-      // The buttons on their way out take no taps: a tap on Menu just after
-      // Lock must not open the menu over the locked stage.
-      transitionBuilder: (child, animation) => AnimatedBuilder(
-        animation: animation,
-        builder: (context, faded) => IgnorePointer(
-          ignoring:
-              animation.status == AnimationStatus.reverse ||
-              animation.status == AnimationStatus.dismissed,
-          child: faded,
+    final menu = Padding(
+      padding: const EdgeInsets.only(left: 16, right: 10),
+      child: IgnorePointer(
+        ignoring: locked,
+        child: ExcludeFocus(
+          excluding: locked,
+          child: ExcludeSemantics(
+            excluding: locked,
+            child: Opacity(opacity: 1 - folded, child: child),
+          ),
         ),
-        child: FadeTransition(opacity: animation, child: child),
       ),
-      layoutBuilder: (current, previous) => Stack(
-        alignment: Alignment.centerRight,
-        children: [...previous, ?current],
-      ),
-      child: locked
-          ? const StageUnlockButton(key: ValueKey('unlock'))
-          : const Row(
-              key: ValueKey('menu_lock'),
-              mainAxisSize: MainAxisSize.min,
-              spacing: 10,
-              children: [_MenuButton(), _LockButton()],
-            ),
     );
-    if (MediaQuery.disableAnimationsOf(context)) return buttons;
-    return AnimatedSize(
-      duration: _morph,
-      curve: Curves.easeOut,
-      alignment: Alignment.centerRight,
-      clipBehavior: Clip.none,
-      child: buttons,
+    // Unfolded, nothing is clipped, so Menu's focus ring shows.
+    return ClipRect(
+      clipBehavior: folded == 0 ? Clip.none : Clip.hardEdge,
+      child: SizedBox(
+        width: lerpDouble(_open, StageTopBar._gap, folded),
+        child: OverflowBox(
+          alignment: Alignment.centerRight,
+          minWidth: 0,
+          maxWidth: double.infinity,
+          child: menu,
+        ),
+      ),
     );
   }
 }
@@ -290,7 +308,6 @@ class _MenuButtonState extends State<_MenuButton> {
         semanticLabel: open ? l10n.stageMenuClose : l10n.stageMenu,
         onTap: _toggle,
         inverted: open,
-        width: _BandButton.size,
         // The lines turn into the cross: a quarter turn and a cross-fade in
         // the menu's 160 ms, while the button fills white.
         child: AnimatedSwitcher(
@@ -322,44 +339,6 @@ class _MenuButtonState extends State<_MenuButton> {
   }
 }
 
-/// Lock, with its word: one tap locks the touchscreen.
-class _LockButton extends StatelessWidget {
-  const new();
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return _BandButton(
-      key: const Key('stage_lock'),
-      semanticLabel: l10n.a11yStageLock,
-      onTap: context.read<StageLockCubit>().lock,
-      child: Padding(
-        // The board's 18 inside the 2 px edge.
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 10,
-          children: [
-            const StageGlyphView(
-              glyph: StageGlyph.lock,
-              color: StagePalette.ink,
-            ),
-            AppText(
-              l10n.stageLock,
-              maxLines: 1,
-              style: const TextStyle(
-                color: StagePalette.ink,
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// A 64-high band button (`STAGE / Top band`): 12 radius, a 2 px edge, white
 /// when [inverted], and the board's pressed fill while a finger is on it.
 class _BandButton extends StatefulWidget {
@@ -368,7 +347,6 @@ class _BandButton extends StatefulWidget {
     required this.onTap,
     required this.child,
     this.inverted = false,
-    this.width,
     super.key,
   });
 
@@ -376,7 +354,6 @@ class _BandButton extends StatefulWidget {
   final VoidCallback onTap;
   final Widget child;
   final bool inverted;
-  final double? width;
 
   static const double size = 64;
 
@@ -419,7 +396,7 @@ class _BandButtonState extends State<_BandButton> {
           duration: _pressed ? Duration.zero : _BandButton.morph,
           curve: Curves.easeOut,
           height: _BandButton.size,
-          width: widget.width,
+          width: _BandButton.size,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: fill,
@@ -689,7 +666,8 @@ class _LoopSpeed extends StatelessWidget {
 }
 
 /// The loop mode in capitals, `MULTI`, with the rule a new take starts on
-/// under it, `Starts on the bar`. A tap opens Loop settings on its Loop mode
+/// under it, `Starts on the bar`, both against the box's right edge, beside
+/// Menu. A tap opens Loop settings on its Loop mode
 /// tab (#1653, #1659).
 class _LoopModeBlock extends StatelessWidget {
   const new();
@@ -737,11 +715,13 @@ class _LoopModeBlock extends StatelessWidget {
         width: width,
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.end,
           spacing: 4,
           children: [
             AppText(
               label.toUpperCase(),
+              key: const Key('stage_band_mode_name'),
+              textAlign: TextAlign.end,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
@@ -755,6 +735,7 @@ class _LoopModeBlock extends StatelessWidget {
             AppText(
               rule,
               key: const Key('stage_band_start_rule'),
+              textAlign: TextAlign.end,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: StagePalette.muted, fontSize: 20),

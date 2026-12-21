@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:readout_repository/readout_repository.dart';
+import 'package:segno/visualizer/application/readout_takeover.dart';
 
 /// What the readout screen draws, as the main screen last sent it.
 class ReadoutScreenState extends Equatable {
@@ -12,8 +13,8 @@ class ReadoutScreenState extends Equatable {
     this.visible = false,
     this.readout = const PerformanceReadout(),
     this.calibration,
-    this.refusals = 0,
-    this.refusal,
+    this.view = ReadoutView.selectedTrack,
+    this.footModeChanged = false,
   });
 
   /// Whether the main screen wants the readout drawn. False until it says
@@ -30,12 +31,15 @@ class ReadoutScreenState extends Equatable {
   /// being calibrated.
   final ReadoutCalibration? calibration;
 
-  /// How many commands the main screen refused, so each refusal is a new
-  /// state.
-  final int refusals;
+  /// The view on the readout while nothing takes it over (SEG-237).
+  final ReadoutView view;
 
-  /// Why the main screen refused the latest of them.
-  final ReadoutRefusal? refusal;
+  /// Whether the foot mode changed in the last 2 s, which shows its pedals.
+  final bool footModeChanged;
+
+  /// What takes the readout over now.
+  ReadoutTakeover get takeover =>
+      readoutTakeoverOf(readout, footModeChanged: footModeChanged);
 
   /// A copy with the given fields replaced.
   ReadoutScreenState copyWith({
@@ -43,15 +47,15 @@ class ReadoutScreenState extends Equatable {
     WaveformFrame? frame,
     PerformanceReadout? readout,
     ReadoutCalibration? Function()? calibration,
-    int? refusals,
-    ReadoutRefusal? refusal,
+    ReadoutView? view,
+    bool? footModeChanged,
   }) => ReadoutScreenState(
     visible: visible ?? this.visible,
     frame: frame ?? this.frame,
     readout: readout ?? this.readout,
     calibration: calibration == null ? this.calibration : calibration(),
-    refusals: refusals ?? this.refusals,
-    refusal: refusal ?? this.refusal,
+    view: view ?? this.view,
+    footModeChanged: footModeChanged ?? this.footModeChanged,
   );
 
   @override
@@ -60,14 +64,14 @@ class ReadoutScreenState extends Equatable {
     frame,
     readout,
     calibration,
-    refusals,
-    refusal,
+    view,
+    footModeChanged,
   ];
 }
 
 /// The readout screen's side of the Track display: what the main screen
-/// sends it to draw, and the touches, commands and calibration taps a
-/// player makes on it, which go back to the main screen.
+/// sends it to draw, the view a finger turns it to, and the touches and
+/// calibration taps a player makes on it, which go back to the main screen.
 class ReadoutScreenCubit extends Cubit<ReadoutScreenState> {
   /// Follows [repository], the readout screen's end of the screen link,
   /// starting from what it last received.
@@ -79,30 +83,81 @@ class ReadoutScreenCubit extends Cubit<ReadoutScreenState> {
           frame: repository.frame,
           readout: repository.readout,
           calibration: repository.calibration,
+          view: readoutStartViewOf(repository.readout),
         ),
       ) {
     _subscriptions.addAll([
       repository.visibility.listen((v) => emit(state.copyWith(visible: v))),
       repository.frames.listen((f) => emit(state.copyWith(frame: f))),
-      repository.readouts.listen((r) => emit(state.copyWith(readout: r))),
+      repository.readouts.listen(_onReadout),
       repository.calibrations.listen(
         (c) => emit(state.copyWith(calibration: () => c)),
-      ),
-      repository.refusals.listen(
-        (r) => emit(state.copyWith(refusals: state.refusals + 1, refusal: r)),
       ),
     ]);
   }
 
   final ReadoutScreenRepository _repository;
   final _subscriptions = <StreamSubscription<void>>[];
+  Timer? _footModeShown;
+
+  /// Follows a new readout. The view goes back to the one it starts on when
+  /// the views change, when the foot mode changes, when a take-over ends,
+  /// and when the one on is no longer shown. A foot mode change shows its
+  /// pedals for [kReadoutFootModeTakeover]; the first readout after a blank
+  /// one is not a change.
+  void _onReadout(PerformanceReadout readout) {
+    final before = state;
+    // The blank readout the screen starts from, and goes back to on a hide,
+    // has no foot mode of its own: the first real one is not a change.
+    final modeChanged =
+        before.readout != const PerformanceReadout() &&
+        readout.mode != before.readout.mode;
+    var footModeChanged = before.footModeChanged;
+    if (modeChanged) {
+      _footModeShown?.cancel();
+      footModeChanged = readoutShowsFootMode(readout);
+      if (footModeChanged) {
+        _footModeShown = Timer(kReadoutFootModeTakeover, _footModeShownEnds);
+      }
+    }
+    _settle(
+      state.copyWith(readout: readout, footModeChanged: footModeChanged),
+      restart:
+          modeChanged ||
+          readout.views != before.readout.views ||
+          !readoutViewsShownOf(readout).contains(state.view),
+    );
+  }
+
+  void _footModeShownEnds() {
+    if (isClosed) return;
+    _settle(state.copyWith(footModeChanged: false));
+  }
+
+  /// Emits [next], on the view it starts on when [restart] or when a
+  /// take-over just ended.
+  void _settle(ReadoutScreenState next, {bool restart = false}) {
+    final ended =
+        state.takeover != ReadoutTakeover.none &&
+        next.takeover == ReadoutTakeover.none;
+    emit(
+      restart || ended
+          ? next.copyWith(view: readoutStartViewOf(next.readout))
+          : next,
+    );
+  }
+
+  /// A finger settled the readout on [view]. A take-over holds the view,
+  /// and a view that is not on is not taken.
+  void showView(ReadoutView view) {
+    if (state.takeover != ReadoutTakeover.none) return;
+    if (!readoutViewsShownOf(state.readout).contains(view)) return;
+    emit(state.copyWith(view: view));
+  }
 
   /// A player touched the readout: activity on the Track display, which
   /// wakes an idle-dimmed console like a touch on the main one.
   void activity() => _repository.sendActivity();
-
-  /// A player asked for [command] on the readout's Loop panel.
-  void command(ReadoutCommand command) => _repository.sendCommand(command);
 
   /// A tap landed during calibration, at [tap] in the readout's normalized
   /// coordinates.
@@ -111,6 +166,7 @@ class ReadoutScreenCubit extends Cubit<ReadoutScreenState> {
 
   @override
   Future<void> close() async {
+    _footModeShown?.cancel();
     for (final subscription in _subscriptions) {
       await subscription.cancel();
     }
