@@ -1,10 +1,17 @@
 @Tags(['screenshots'])
 library;
 
+import 'dart:async';
+
+import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:operation_guards/operation_guards.dart';
+import 'package:segno/audio_setup/cubit/audio_setup_cubit.dart';
+import 'package:segno/audio_setup/view/apply_audio_sheet.dart';
+import 'package:segno/audio_setup/view/console/cable_test_dialog.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/settings/touch_calibration/cubit/touch_calibration_cubit.dart';
 import 'package:segno/settings/touch_calibration/view/touch_calibration_page.dart';
@@ -13,6 +20,9 @@ import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
 import '../helpers/helpers.dart';
 import '../settings/touch_calibration/fake_touch_calibration_client.dart';
+
+class _MockAudio extends MockCubit<AudioSetupState>
+    implements AudioSetupCubit;
 
 /// The redesign's System screens and Audio interface pages (SEG-236), each
 /// at the console's 1920 x 1080, to compare with its board.
@@ -128,6 +138,87 @@ void main() {
       await frames(10);
       await tester.tapAt(const Offset(120, 960));
       await frames(30);
+    }, skip: !rendersScreenshots);
+  });
+
+  group('audio interface sheets', () {
+    const changes = <AudioSettingChange>[
+      (label: 'Buffer size', was: '128', now: '64 samples'),
+      (label: 'Longest loop', was: '1 min', now: '4 min'),
+    ];
+
+    Future<BuildContext> ground(WidgetTester tester) async {
+      await pumpScreen(
+        tester,
+        const ColoredBox(
+          key: Key('audio_ground'),
+          color: SystemPalette.ground,
+          child: SizedBox.expand(),
+        ),
+      );
+      return tester.element(find.byKey(const Key('audio_ground')));
+    }
+
+    testWidgets('AudioApply', (tester) async {
+      final context = await ground(tester);
+      unawaited(showApplyAudioSheet(context, changes: changes));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await shot(tester, 'audio_apply');
+    }, skip: !rendersScreenshots);
+
+    testWidgets('AudioCable', (tester) async {
+      final audio = _MockAudio();
+      const state = AudioSetupState(
+        measurePhase: MeasurePhase.cable,
+        measureOutput: 3,
+        measureInput: 2,
+        engineStatus: EngineStatus(inputChannels: 18, outputChannels: 20),
+      );
+      whenListen(
+        audio,
+        const Stream<AudioSetupState>.empty(),
+        initialState: state,
+      );
+      await pumpScreen(
+        tester,
+        BlocProvider<AudioSetupCubit>.value(
+          value: audio,
+          child: const ColoredBox(
+            key: Key('audio_ground'),
+            color: SystemPalette.ground,
+            child: SizedBox.expand(),
+          ),
+        ),
+      );
+      unawaited(
+        showCableTestDialog(
+          tester.element(find.byKey(const Key('audio_ground'))),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await shot(tester, 'audio_cable');
+    }, skip: !rendersScreenshots);
+
+    testWidgets('the apply sheet, frame by frame', (tester) async {
+      final context = await ground(tester);
+      var frame = 0;
+      Future<void> frames(int count) async {
+        for (var i = 0; i < count; i++) {
+          await tester.pump(const Duration(microseconds: 16667));
+          await shot(
+            tester,
+            'anim/audio_apply/frame_${(frame++).toString().padLeft(4, '0')}',
+          );
+        }
+      }
+
+      await frames(6);
+      unawaited(showApplyAudioSheet(context, changes: changes));
+      await frames(30);
+      Navigator.of(context).pop(false);
+      await frames(24);
     }, skip: !rendersScreenshots);
   });
 }

@@ -246,6 +246,7 @@ class SystemButton extends StatelessWidget {
     required this.onPressed,
     this.primary = false,
     this.height = 64,
+    this.autofocus = false,
     super.key,
   });
 
@@ -261,6 +262,9 @@ class SystemButton extends StatelessWidget {
   /// The button's height.
   final double height;
 
+  /// Whether the encoder starts here.
+  final bool autofocus;
+
   @override
   Widget build(BuildContext context) {
     final enabled = onPressed != null;
@@ -268,6 +272,7 @@ class SystemButton extends StatelessWidget {
       onTap: onPressed,
       semanticLabel: label,
       borderRadius: 14,
+      autofocus: autofocus,
       child: Opacity(
         opacity: enabled ? 1 : 0.45,
         child: Container(
