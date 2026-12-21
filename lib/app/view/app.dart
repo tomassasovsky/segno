@@ -1103,6 +1103,40 @@ class _AppViewState extends State<_AppView> {
   /// it is one warning naming those tracks; the rig plays on. A return that
   /// cleared every loop stands as must-act, never here (#860: one notice per
   /// cause).
+  /// The devices the audio setup listed last, so a new listing can say
+  /// what appeared.
+  List<AudioDevice> _devicesSeen = const [];
+
+  /// Another audio interface plugged in (`Audio / another interface plugged
+  /// in`, SEG-230): its name and "Use it", which drafts it on the Device
+  /// page, where Apply takes it through the guarded apply.
+  void _showPlugged(
+    AudioSetupCubit audio,
+    PluggedInterface? plugged,
+    List<AudioDevice> devices,
+  ) {
+    _devicesSeen = devices;
+    if (plugged == null) return;
+    _notices.show(
+      Notice(
+        id: AppNoticeId.audioPlugged,
+        icon: NoticeIcon.plugZap,
+        title: (l10n) => l10n.audioPluggedTitle(plugged.name),
+        action: NoticeAction(
+          id: AppNoticeId.audioPluggedUse,
+          label: (l10n) => l10n.audioPluggedUse,
+          onPressed: () {
+            audio.editDevice(
+              playbackDeviceId: plugged.playbackDeviceId,
+              captureDeviceId: plugged.captureDeviceId,
+            );
+            unawaited(openDeviceSettings());
+          },
+        ),
+      ),
+    );
+  }
+
   void _showDeviceRestored(AudioSetupState state) {
     if (state.deviceConnectivity != _audioConnectivity) {
       _audioConnectivity = state.deviceConnectivity;
@@ -1581,6 +1615,19 @@ class _AppViewState extends State<_AppView> {
             _updateDisplayContext();
             _showDeviceRestored(state);
           },
+        ),
+        BlocListener<AudioSetupCubit, AudioSetupState>(
+          listenWhen: (previous, current) =>
+              previous.devices != current.devices,
+          listener: (context, state) => _showPlugged(
+            context.read<AudioSetupCubit>(),
+            pluggedInterface(
+              _devicesSeen,
+              state.devices,
+              playbackDeviceId: state.playbackDeviceId,
+            ),
+            state.devices,
+          ),
         ),
         BlocListener<MidiSetupCubit, MidiSetupState>(
           listenWhen: (previous, current) =>

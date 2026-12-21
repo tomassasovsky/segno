@@ -10816,5 +10816,18 @@
                 "type": "String"
             }
         }
+    },
+    "audioPluggedTitle": "{name} plugged in",
+    "@audioPluggedTitle": {
+        "description": "The stage band when another audio interface is plugged in (SEG-230); name is the interface.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "audioPluggedUse": "Use it",
+    "@audioPluggedUse": {
+        "description": "Button on the plugged-in message: drafts that interface on the Device page."
     }
 }

@@ -3265,5 +3265,7 @@
     "stageStartsBar": "Empieza en el compás",
     "stageStartsNote": "Empieza en la próxima {note}",
     "stageFootModeChip": "Modo {mode}",
-    "backupBandTitle": "Haciendo una copia de {name}"
+    "backupBandTitle": "Haciendo una copia de {name}",
+    "audioPluggedTitle": "{name} conectada",
+    "audioPluggedUse": "Usarla"
 }

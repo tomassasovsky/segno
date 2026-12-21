@@ -3958,6 +3958,45 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     });
 
+    testWidgets('one message giving way to another fades out, then the '
+        'next fades in, never both at once (SEG-230)', (tester) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      double opacityOf(String text) => tester
+          .widget<FadeTransition>(
+            find
+                .ancestor(
+                  of: find.text(text),
+                  matching: find.byType(FadeTransition),
+                )
+                .first,
+          )
+          .opacity
+          .value;
+      Notice said(String id, String label) => Notice(
+        id: id,
+        title: (_) => id,
+        action: NoticeAction(label: (_) => label, onPressed: () {}),
+      );
+
+      notices.show(said('Cleared', 'Undo'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(opacityOf('Undo'), 1);
+
+      notices.show(said('Restored', 'Redo'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(opacityOf('Undo'), inExclusiveRange(0, 1));
+      expect(find.text('Redo'), findsNothing);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('Undo'), findsNothing);
+      expect(opacityOf('Redo'), lessThan(1));
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(opacityOf('Redo'), 1);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
     testWidgets('with no count-in a standing must-act message keeps the '
         'line', (tester) async {
       seed(const LooperState(tracks: [Track()]));

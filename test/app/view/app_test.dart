@@ -4663,6 +4663,8 @@ void main() {
         ticker.add(null);
         await tester.pump();
         await tester.pump();
+        // The band's last message fades out before this one fades in.
+        await tester.pump(const Duration(milliseconds: 200));
         expect(find.byKey(deviceBanner), findsOneWidget);
         engine.nextSnapshot = snapshot(devicePresent: true);
         ticker.add(null);
@@ -5976,6 +5978,8 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 10));
         await tester.pump();
+        // The band's last message fades out before this one fades in.
+        await tester.pump(const Duration(milliseconds: 200));
 
         // One message for one cause: the must-act line, with no
         // engine-stopped message beside it.

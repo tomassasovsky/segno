@@ -89,6 +89,8 @@ abstract final class AppNoticeId {
   static const idleDimSave = 'idleDimSave';
   static const consoleLedsSave = 'consoleLedsSave';
   static const backup = 'backup';
+  static const audioPlugged = 'audioPlugged';
+  static const audioPluggedUse = 'audioPlugged_use';
 }
 
 /// Retry on the must-act recovery [id]: [retry] runs it, and the owner ends

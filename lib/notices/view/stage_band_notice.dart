@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -239,41 +240,100 @@ class _CentreOn extends SingleChildLayoutDelegate {
 }
 
 /// A message coming up rises 8 px as it fades in over 160 ms; one going
-/// fades out over 120 ms. With reduced motion they only fade.
-class _MessageMotion extends StatelessWidget {
+/// fades out over 120 ms. One message giving way to another is one change
+/// of 160 ms: the old one fades out over the first half and the new one
+/// fades in over the second, never both at once (brief rule 7), so a
+/// button whose label changes ("Undo", then "Redo") never shows two
+/// labels. With reduced motion they only fade.
+class _MessageMotion extends StatefulWidget {
   const new({required this.child});
 
+  /// The message, keyed by what it says; `notice_none` is no message.
   final Widget child;
+
+  @override
+  State<_MessageMotion> createState() => _MessageMotionState();
+}
+
+class _MessageMotionState extends State<_MessageMotion>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _fade = AnimationController(
+    vsync: this,
+    value: _isNone(widget.child) ? 0 : 1,
+  );
+
+  /// What is drawn: the message going while it fades, then the new one.
+  late Widget _shown = widget.child;
+
+  /// Whether the message drawn is rising in, so it moves as it fades.
+  bool _rising = false;
+
+  static bool _isNone(Widget child) =>
+      child.key == const ValueKey('notice_none');
+
+  @override
+  void didUpdateWidget(_MessageMotion oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = widget.child;
+    if (next.key == _shown.key) {
+      // The same message, said again or with new values: in place.
+      if (_fade.status != AnimationStatus.reverse) _shown = next;
+      return;
+    }
+    unawaited(_change(next));
+  }
+
+  Future<void> _change(Widget next) async {
+    final goes = !_isNone(_shown) && _fade.value > 0;
+    final comes = !_isNone(next);
+    final half = Duration(microseconds: stageNoticeIn.inMicroseconds ~/ 2);
+    if (goes) {
+      _rising = false;
+      await _fade
+          .animateBack(
+            0,
+            duration: comes ? half : stageNoticeOut,
+            curve: Curves.easeOut,
+          )
+          .orCancel
+          .catchError((Object _) {});
+      // A newer message took over while this one faded.
+      if (!mounted || widget.child.key != next.key) return;
+    }
+    setState(() {
+      _shown = widget.child;
+      _rising = comes;
+    });
+    if (!comes) return;
+    await _fade
+        .animateTo(
+          1,
+          duration: goes ? half : stageNoticeIn,
+          curve: Curves.easeOut,
+        )
+        .orCancel
+        .catchError((Object _) {});
+  }
+
+  @override
+  void dispose() {
+    _fade.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    return AnimatedSwitcher(
-      duration: stageNoticeIn,
-      reverseDuration: stageNoticeOut,
-      switchInCurve: Curves.easeOut,
-      switchOutCurve: Curves.easeOut,
-      layoutBuilder: (current, previous) =>
-          Stack(fit: StackFit.expand, children: [...previous, ?current]),
-      transitionBuilder: (child, animation) {
-        final faded = FadeTransition(opacity: animation, child: child);
-        if (still) return faded;
-        return AnimatedBuilder(
-          animation: animation,
-          builder: (context, child) => Transform.translate(
-            offset: Offset(
-              0,
-              // Only the incoming one rises; the outgoing one fades in place.
-              animation.status == AnimationStatus.reverse
-                  ? 0
-                  : 8 * (1 - animation.value),
-            ),
-            child: child,
-          ),
-          child: faded,
-        );
-      },
-      child: child,
+    final faded = FadeTransition(opacity: _fade, child: _shown);
+    if (still) return faded;
+    return AnimatedBuilder(
+      animation: _fade,
+      builder: (context, child) => Transform.translate(
+        // Only the incoming one rises; the outgoing one fades in place.
+        offset: Offset(0, _rising ? 8 * (1 - _fade.value) : 0),
+        child: child,
+      ),
+      child: faded,
     );
   }
 }
