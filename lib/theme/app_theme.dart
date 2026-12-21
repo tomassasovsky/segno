@@ -31,7 +31,7 @@ const _recordMeterColors = <LooperMeterState, Color>{
   // An empty track's bar is its input, while it is the track Record/Play
   // records next (#1936): a grey that clears 3:1 on the tile.
   LooperMeterState.empty: Color(0xFF6E6E73),
-  LooperMeterState.recording: Color(0xFFFF1744),
+  LooperMeterState.recording: Color(0xFFFF3B4E),
   LooperMeterState.overdubbing: Color(0xFFFFB020),
   LooperMeterState.playing: Color(0xFF4CDA4A),
   // A stopped loop holds its frozen level; show it (white) rather than hiding
@@ -43,7 +43,7 @@ const _recordMeterColors = <LooperMeterState, Color>{
 /// Track meter (peak bar) color per meter state while in **mute** mode.
 const _muteMeterColors = <LooperMeterState, Color>{
   LooperMeterState.empty: Color(0xFF6E6E73),
-  LooperMeterState.recording: Color(0xFFFF1744),
+  LooperMeterState.recording: Color(0xFFFF3B4E),
   LooperMeterState.overdubbing: Color(0xFFFFB020),
   LooperMeterState.playing: Color(0xFF4CDA4A),
   LooperMeterState.stopped: Color(0xFFFFFFFF),
@@ -132,7 +132,7 @@ const _hcMuteMeterColors = <LooperMeterState, Color>{
 /// would black out the mix.
 const _waveformColors = <LooperMeterState, Color>{
   LooperMeterState.empty: Color(0xB3FFFFFF),
-  LooperMeterState.recording: Color(0xFFFF1744),
+  LooperMeterState.recording: Color(0xFFFF3B4E),
   LooperMeterState.overdubbing: Color(0xFFFFB020),
   LooperMeterState.playing: Color(0xFF4CDA4A),
   LooperMeterState.stopped: Color(0xB3FFFFFF),
@@ -171,7 +171,7 @@ abstract final class AppTheme {
         tileBorder: Color(0xFF17171B),
         waveformColors: _waveformColors,
         waveformBackground: Color(0xFF060607),
-        recordColor: Color(0xFFFF1744),
+        recordColor: Color(0xFFFF3B4E),
         recordMeterColors: _recordMeterColors,
         muteMeterColors: _muteMeterColors,
         stageMeterGradients: _stageMeterGradients,
@@ -228,6 +228,30 @@ abstract final class AppTheme {
         // theme's white70 to clear the HC contrast threshold.
         toolbarIconColor: Color(0xFFD8D8D8),
       ),
+    );
+  }
+
+  /// [theme] with overdub drawn in the recording colour wherever a state
+  /// colour is drawn: Setup › Appearance › Overdub colour › Red (SEG-229).
+  static ThemeData overdubAsRecording(ThemeData theme) {
+    final looper = theme.extension<LooperTheme>()!;
+    Map<LooperMeterState, T> swap<T>(Map<LooperMeterState, T> table) => {
+      ...table,
+      LooperMeterState.overdubbing: ?table[LooperMeterState.recording],
+    };
+    return theme.copyWith(
+      extensions: [
+        for (final extension in theme.extensions.values)
+          if (extension is LooperTheme)
+            looper.copyWith(
+              waveformColors: swap(looper.waveformColors),
+              recordMeterColors: swap(looper.recordMeterColors),
+              muteMeterColors: swap(looper.muteMeterColors),
+              stageMeterGradients: swap(looper.stageMeterGradients),
+            )
+          else
+            extension,
+      ],
     );
   }
 

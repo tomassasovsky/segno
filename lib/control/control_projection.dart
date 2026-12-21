@@ -249,6 +249,7 @@ PedalStateFrame projectFrame(
   ({PedalButton button, int progress})? openFill,
   Set<PedalButton> pressed = const {},
   Set<PedalButton> clearFilling = const {},
+  bool overdubRed = false,
 }) {
   // A hold to open belongs to the Sessions face alone (#1921).
   final onSessions = overlay.mode == InteractionMode.sessions;
@@ -279,7 +280,8 @@ PedalStateFrame projectFrame(
   final global = anyRecording
       ? GlobalColor.red
       : anyOverdub
-      ? GlobalColor.amber
+      // Setup › Appearance › Overdub colour › Red draws it as a take.
+      ? (overdubRed ? GlobalColor.red : GlobalColor.amber)
       : anyPlaying
       ? GlobalColor.green
       : GlobalColor.off;
@@ -357,6 +359,7 @@ PedalStateFrame projectFrame(
           // A waiting section fills in the Record map's playing or
           // recording colour in every mode that shows it (#1323).
           mode: button == queued.button ? InteractionMode.record : null,
+          overdubRed: overdubRed,
         ),
     ],
     activeButtonMask: activeButtonMask,
@@ -529,16 +532,22 @@ List<PedalLedState?> projectPedalLights(
   return [for (final button in PedalButton.values) state(button)];
 }
 
-/// The colour [button] lights in for [state]: the mode's colour map, or the
+/// The colour [button] lights in for [lit]: the mode's colour map, or the
 /// pedal's own assignment colour for a Custom-assignable switch in Custom
 /// mode. A dark pedal carries its group's first colour, which the board
 /// does not show.
 PedalColor _colorOf(
   ControlState overlay,
   PedalButton button,
-  PedalLedState? state, {
+  PedalLedState? lit, {
   InteractionMode? mode,
+  bool overdubRed = false,
 }) {
+  // Overdub in red (Setup › Appearance) lights in the pedal's recording
+  // colour.
+  final state = overdubRed && lit == PedalLedState.overdubbing
+      ? PedalLedState.recording
+      : lit;
   final colors = overlay.pedalSetup.leds;
   final map = mode ?? overlay.mode;
   if (overlay.mode == InteractionMode.custom &&

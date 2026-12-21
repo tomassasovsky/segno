@@ -28,6 +28,7 @@ class ControlState extends Equatable {
     this.footPeelFailure = 0,
     this.footPeelRefusal = FootPeelRefusal.failed,
     this.customLit = const <PedalButton, bool>{},
+    this.trackClearHold = TrackClearHold.none,
     this.assignedActionFailure = 0,
     this.assignedActionRefusal,
     this.assignedActionLowDisk = false,
@@ -168,6 +169,11 @@ class ControlState extends Equatable {
   /// with the plate (#1229). Empty outside Custom mode. Derived by the cubit
   /// on every projection, never edited.
   final Map<PedalButton, bool> customLit;
+
+  /// The track a held pedal is clearing, while its fill runs (#1534): the
+  /// column draws the clearing bar from it (SEG-229). Derived by the cubit
+  /// on every projection, never edited.
+  final TrackClearHold trackClearHold;
 
   /// Each refused assigned action (a Custom switch, a CTRL switch or a MIDI
   /// control) that has no notice of its own notifies once; the notice names
@@ -364,6 +370,7 @@ class ControlState extends Equatable {
     int? footPeelFailure,
     FootPeelRefusal? footPeelRefusal,
     Map<PedalButton, bool>? customLit,
+    TrackClearHold? trackClearHold,
     int? assignedActionFailure,
     ControlAction? assignedActionRefusal,
     bool? assignedActionLowDisk,
@@ -421,6 +428,7 @@ class ControlState extends Equatable {
     footPeelFailure: footPeelFailure ?? this.footPeelFailure,
     footPeelRefusal: footPeelRefusal ?? this.footPeelRefusal,
     customLit: customLit ?? this.customLit,
+    trackClearHold: trackClearHold ?? this.trackClearHold,
     assignedActionFailure: assignedActionFailure ?? this.assignedActionFailure,
     assignedActionRefusal: assignedActionRefusal ?? this.assignedActionRefusal,
     assignedActionLowDisk: assignedActionLowDisk ?? this.assignedActionLowDisk,
@@ -479,6 +487,7 @@ class ControlState extends Equatable {
     footPeelFailure,
     footPeelRefusal,
     customLit,
+    trackClearHold,
     assignedActionFailure,
     assignedActionRefusal,
     assignedActionLowDisk,
@@ -515,4 +524,23 @@ class ControlState extends Equatable {
     midiSaveError,
     midiLevels,
   ];
+}
+
+/// A held track pedal's clear, while its fill runs: which [channel] it
+/// clears and how long the fill takes from when it started.
+class TrackClearHold extends Equatable {
+  /// Creates a [TrackClearHold].
+  const new({required this.channel, required this.fillTime});
+
+  /// No track is being cleared.
+  static const none = TrackClearHold(channel: -1, fillTime: Duration.zero);
+
+  /// The channel the hold clears, or -1.
+  final int channel;
+
+  /// How long the fill runs before the hold clears.
+  final Duration fillTime;
+
+  @override
+  List<Object?> get props => [channel, fillTime];
 }

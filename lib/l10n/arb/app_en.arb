@@ -10816,5 +10816,65 @@
                 "type": "String"
             }
         }
+    },
+    "stageBarsSoFarUnit": "{count, plural, =1{bar so far} other{bars so far}}",
+    "@stageBarsSoFarUnit": {
+        "description": "The unit after a recording track's bar count on its column (SEG-229).",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "stageTrackEmpty": "Empty",
+    "@stageTrackEmpty": {
+        "description": "The hint in an empty track's column (SEG-229)."
+    },
+    "stageTrackClearing": "Clearing {name} · keep holding",
+    "@stageTrackClearing": {
+        "description": "The bar along a track column's foot while a held pedal clears the track (SEG-229).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "stageQueueStartsIn": "{count, plural, =1{starts in 1 beat} other{starts in {count} beats}}",
+    "@stageQueueStartsIn": {
+        "description": "Under a queued action on its column: the beats left before it fires (SEG-229).",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "stageMeterZeroDb": "0 dB",
+    "@stageMeterZeroDb": {
+        "description": "The top mark on a track column's level meter (SEG-229)."
+    },
+    "a11yTrackPedal": "Track pedal {number}",
+    "@a11yTrackPedal": {
+        "description": "The pedal number box on a track column (SEG-229).",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "stagePedalMute": "Mute",
+    "@stagePedalMute": {
+        "description": "The chip on a track column naming what its track pedal does in Mute mode, while the track sounds (SEG-229)."
+    },
+    "stagePedalUnmute": "Unmute",
+    "@stagePedalUnmute": {
+        "description": "The chip on a track column naming what its track pedal does in Mute mode, while the track is muted (SEG-229)."
+    },
+    "stagePedalPlayNext": "Play next",
+    "@stagePedalPlayNext": {
+        "description": "The chip on a Song or Band section's column: its track pedal queues it to play after the one sounding (SEG-229)."
+    },
+    "stagePedalRecord": "Record",
+    "@stagePedalRecord": {
+        "description": "The chip on an empty Song or Band section's column: its track pedal records it (SEG-229)."
     }
 }

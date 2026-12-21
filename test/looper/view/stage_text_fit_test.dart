@@ -24,6 +24,7 @@ import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
@@ -77,6 +78,7 @@ void main() {
 
   late LooperBloc bloc;
   late TracksCubit tracks;
+  late AppearanceCubit appearance;
   late ControlCubit control;
   late LooperRepository repository;
   late SettingsRepository settings;
@@ -86,6 +88,7 @@ void main() {
     settings = SettingsRepository(store: FakeKeyValueStore());
     bloc = _MockLooperBloc();
     tracks = TracksCubit(settings: settings);
+    appearance = AppearanceCubit(settings: settings);
     repository = _MockLooperRepository();
     when(() => repository.meters).thenReturn(const MeterLevels());
     when(() => repository.meterLevels)
@@ -258,6 +261,7 @@ void main() {
             providers: [
               BlocProvider<LooperBloc>.value(value: bloc),
               BlocProvider<TracksCubit>.value(value: tracks),
+              BlocProvider<AppearanceCubit>.value(value: appearance),
               BlocProvider<ControlCubit>.value(value: control),
               BlocProvider<SessionCubit>.value(value: session),
               BlocProvider<PerformanceRecorderCubit>.value(value: recorder),
@@ -289,19 +293,28 @@ void main() {
 
   for (final locale in AppLocalizations.supportedLocales) {
     final language = locale.languageCode;
-    for (final view in StageView.values) {
+    for (final view in TrackView.values) {
       testWidgets(
         'the ${view.name} view shows every text in full ($language)',
         (tester) async {
           seedLongCounts();
-          tracks.showView(view);
+          await appearance.choose(appearance.state.copyWith(trackView: view));
           await pump(tester, locale);
-          // The seed's longest texts are on screen to be measured.
+          // The seed's longest texts are on screen to be measured: the
+          // Meters count row and the Rings centre carry the counts; Waves
+          // draws none.
           final l10n = lookupAppLocalizations(locale);
-          expect(find.text(l10n.stageBeatsUnit(7)), findsOneWidget);
-          expect(find.text(l10n.stageBarsUnit(128)), findsWidgets);
-          if (view == StageView.mixer) {
-            expect(find.text(l10n.routingPanLeftAmount(100)), findsOneWidget);
+          switch (view) {
+            case TrackView.meters:
+              expect(find.text(' ${l10n.stageBeatsUnit(7)}'), findsOneWidget);
+              expect(find.text(' ${l10n.stageBarsUnit(128)}'), findsWidgets);
+            case TrackView.rings:
+              expect(
+                find.textContaining(l10n.stageBarsUnit(128)),
+                findsWidgets,
+              );
+            case TrackView.waves:
+              break;
           }
           expect(tester.takeException(), isNull);
           expect(clippedTexts(tester), isEmpty);
@@ -339,6 +352,5 @@ void main() {
       expect(clippedTexts(tester, within: panel), isEmpty);
       expect(await unbundledTexts(tester, within: panel), isEmpty);
     });
-
   }
 }

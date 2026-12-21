@@ -10,7 +10,6 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/capture_count.dart';
 import 'package:segno/looper/view/track_capture_count.dart';
-import 'package:segno/looper/view/track_column.dart' show SlotFigure;
 import 'package:segno/theme/theme.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
@@ -157,8 +156,8 @@ void main() {
       ),
     );
 
-    SlotFigure figure(WidgetTester tester) =>
-        tester.widget<SlotFigure>(find.byType(SlotFigure));
+    CountFigure figure(WidgetTester tester) =>
+        tester.widget<CountFigure>(find.byType(CountFigure));
 
     testWidgets('reads bar of bars on a take toward a target', (tester) async {
       // 120 BPM at 1 kHz: a 2000-frame bar.
@@ -203,7 +202,7 @@ void main() {
       await pump(tester);
 
       expect(figure(tester).figure, '≈ 4');
-      expect(figure(tester).unit, 'bars');
+      expect(figure(tester).unit, 'bars so far');
     });
 
     testWidgets('shows no estimate on a take the analysis does not hear', (

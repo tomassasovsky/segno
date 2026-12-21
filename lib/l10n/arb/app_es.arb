@@ -3265,5 +3265,15 @@
     "stageStartsLoopStart": "Empieza al final del loop",
     "stageStartsBar": "Empieza en el compás",
     "stageStartsNote": "Empieza en la próxima {note}",
-    "stageFootModeChip": "Modo {mode}"
+    "stageFootModeChip": "Modo {mode}",
+    "stageBarsSoFarUnit": "{count, plural, =1{compás hasta ahora} other{compases hasta ahora}}",
+    "stageTrackEmpty": "Vacía",
+    "stageTrackClearing": "Borrando {name} · sigue manteniendo",
+    "stageQueueStartsIn": "{count, plural, =1{empieza en 1 tiempo} other{empieza en {count} tiempos}}",
+    "stageMeterZeroDb": "0 dB",
+    "a11yTrackPedal": "Pedal de pista {number}",
+    "stagePedalMute": "Silenciar",
+    "stagePedalUnmute": "Activar sonido",
+    "stagePedalPlayNext": "Tocar después",
+    "stagePedalRecord": "Grabar"
 }

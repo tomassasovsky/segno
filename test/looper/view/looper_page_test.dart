@@ -29,6 +29,7 @@ import 'package:segno/pedal/pedal.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
@@ -178,6 +179,9 @@ void main() {
               ),
               BlocProvider<RecordTimingCubit>(
                 create: (_) => RecordTimingCubit(settings: timing),
+              ),
+              BlocProvider<AppearanceCubit>(
+                create: (_) => AppearanceCubit(settings: settings),
               ),
               BlocProvider<TracksCubit>(
                 create: (_) => TracksCubit(settings: settings),

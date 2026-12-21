@@ -35,6 +35,7 @@ import 'package:segno/looper/view/shortcuts_help_sheet.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
@@ -124,6 +125,7 @@ void main() {
 
   late LooperBloc bloc;
   late TracksCubit tracks;
+  late AppearanceCubit appearance;
   late ControlCubit control;
   late LooperRepository repository;
 
@@ -170,6 +172,7 @@ void main() {
       initialState: const AudioSetupState(),
     );
     tracks = TracksCubit(settings: settings);
+    appearance = AppearanceCubit(settings: settings);
     repository = _MockLooperRepository();
     registerFallbackValue(<FxControlReach>[]);
     when(() => repository.fxReachFits(any())).thenReturn(true);
@@ -365,6 +368,7 @@ void main() {
             providers: [
               BlocProvider<LooperBloc>.value(value: bloc),
               BlocProvider<TracksCubit>.value(value: tracks),
+              BlocProvider<AppearanceCubit>.value(value: appearance),
               BlocProvider<ControlCubit>.value(value: control),
               BlocProvider<FadeDurationsCubit>(
                 create: (_) => FadeDurationsCubit(settings: fade),
@@ -1685,9 +1689,9 @@ void main() {
   }
 
   // #1936 part 2: a recording take counts toward its end, or shows the time
-  // a free take has run, in the Tracks and Wave views.
+  // a free take has run, in every track view.
   for (final scene in ['target', 'free', 'estimate', 'estimate_es']) {
-    for (final view in [StageView.track, StageView.wave]) {
+    for (final view in TrackView.values) {
       testWidgets('a recording take counts: $scene, ${view.name} view', (
         tester,
       ) async {
@@ -1750,7 +1754,7 @@ void main() {
           ),
         );
         control.selectTrack(3);
-        tracks.showView(view);
+        await appearance.choose(appearance.state.copyWith(trackView: view));
         await pump(
           tester,
           locale: scene.endsWith('_es') ? const Locale('es') : null,
@@ -1765,7 +1769,7 @@ void main() {
 
   // SEG-202: a take pressed half way through a running loop draws its
   // waveform and its bar where it plays in the loop.
-  for (final view in [StageView.track, StageView.wave]) {
+  for (final view in TrackView.values) {
     testWidgets('a take pressed half way through the loop, ${view.name} view', (
       tester,
     ) async {
@@ -1823,7 +1827,7 @@ void main() {
         ),
       );
       control.selectTrack(1);
-      tracks.showView(view);
+      await appearance.choose(appearance.state.copyWith(trackView: view));
       await pump(tester);
       await expectLater(
         find.byType(TracksView),
@@ -1933,7 +1937,7 @@ void main() {
 
   // #1524: the longest counts the stage prints, in Spanish, on every view,
   // and the view menu open over them. Every count and unit shows in full.
-  for (final view in StageView.values) {
+  for (final view in TrackView.values) {
     testWidgets('long counts in Spanish, ${view.name} view', (tester) async {
       Track track(int channel) => Track(
         channel: channel,
@@ -1962,7 +1966,7 @@ void main() {
           ],
         ),
       );
-      tracks.showView(view);
+      await appearance.choose(appearance.state.copyWith(trackView: view));
       await pump(tester, locale: const Locale('es'));
       await expectLater(
         find.byType(MaterialApp),
@@ -2002,74 +2006,6 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
-  testWidgets('the Mixer view (MAIN VIEWS / Mixer)', (tester) async {
-    const names = ['GUITAR', 'BOOM', 'RC20', 'VOX'];
-    for (var i = 0; i < names.length; i++) {
-      await tracks.rename(i, names[i]);
-    }
-    levels(
-      const MeterLevels(
-        tracks: [
-          TrackLevels(peakL: 0.9, peakR: 0.55),
-          TrackLevels(peakL: 0.62, peakR: 0.68),
-        ],
-      ),
-    );
-    seed(
-      const LooperState(
-        status: EngineStatus(
-          isConnected: true,
-          devicePresent: true,
-          deviceName: 'Segno',
-          sampleRate: 48000,
-          inputChannels: 2,
-          outputChannels: 2,
-        ),
-        tracks: [
-          // Panned left, a touch under unity, both sides metering.
-          Track(
-            state: TrackState.playing,
-            lengthFrames: 96000,
-            volume: 0.8,
-            pan: -0.4,
-            solo: true,
-          ),
-          // Soloed, above unity.
-          Track(
-            channel: 1,
-            state: TrackState.playing,
-            lengthFrames: 96000,
-            volume: 1.4,
-            solo: true,
-          ),
-          // Muted playback keeps its fader level but meters no signal.
-          Track(
-            channel: 2,
-            state: TrackState.playing,
-            lengthFrames: 96000,
-            muted: true,
-          ),
-          Track(channel: 3),
-        ],
-      ),
-    );
-    tracks.showView(StageView.mixer);
-    await pump(tester);
-    await expectLater(
-      find.byType(TracksView),
-      matchesGoldenFile('goldens/tracks_mixer_window.png'),
-    );
-    // The same scene must keep the shared meter scale aligned when the
-    // desktop window is smaller than the appliance panel.
-    tester.view.physicalSize = const Size(800, 600);
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    await expectLater(
-      find.byType(TracksView),
-      matchesGoldenFile('goldens/tracks_mixer_compact_window.png'),
-    );
-  }, skip: !rendersScreenshots);
-
   // #692: the FX-mode stage transform — the whole stage takes the FX purple,
   // meters recede to 40%, and each tile re-dresses with a power pill and its
   // chain's entries (or NO CHAIN). Same seed as the nominal decal, in FX mode
@@ -2080,13 +2016,13 @@ void main() {
   group('notices', () {
     Future<void> stage(
       WidgetTester tester, {
-      StageView view = StageView.track,
+      TrackView view = TrackView.meters,
     }) async {
       const names = ['GUITAR', 'BOOM', 'RC-20', 'VOX'];
       for (var i = 0; i < names.length; i++) {
         await tracks.rename(i, names[i]);
       }
-      tracks.showView(view);
+      await appearance.choose(appearance.state.copyWith(trackView: view));
       levels(
         const MeterLevels(
           tracks: [
@@ -2311,7 +2247,7 @@ void main() {
       await shoot(tester, 'must_act_warning');
     }, skip: !rendersScreenshots);
 
-    for (final view in StageView.values) {
+    for (final view in TrackView.values) {
       testWidgets("a track's message on its card, ${view.name} view", (
         tester,
       ) async {

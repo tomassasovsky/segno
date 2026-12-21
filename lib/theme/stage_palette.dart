@@ -142,4 +142,8 @@ abstract final class StagePalette {
 
   /// The top of an overdubbing column's tint.
   static const Color overdubTint = Color(0xFF2A1D05);
+
+  /// The playhead: the Waves line and the Rings dot (`TrackCol`,
+  /// `TrackRing`).
+  static const Color playhead = Color(0xFFFFFFFF);
 }
