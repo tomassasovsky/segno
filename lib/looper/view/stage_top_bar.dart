@@ -131,6 +131,18 @@ class _TrailingButtons extends StatelessWidget {
       // the second half, so the two never read over each other.
       switchInCurve: const Interval(0.5, 1, curve: Curves.easeOut),
       switchOutCurve: const Interval(0.5, 1, curve: Curves.easeOut),
+      // The buttons on their way out take no taps: a tap on Menu just after
+      // Lock must not open the menu over the locked stage.
+      transitionBuilder: (child, animation) => AnimatedBuilder(
+        animation: animation,
+        builder: (context, faded) => IgnorePointer(
+          ignoring:
+              animation.status == AnimationStatus.reverse ||
+              animation.status == AnimationStatus.dismissed,
+          child: faded,
+        ),
+        child: FadeTransition(opacity: animation, child: child),
+      ),
       layoutBuilder: (current, previous) => Stack(
         alignment: Alignment.centerRight,
         children: [...previous, ?current],
@@ -231,19 +243,47 @@ class _MenuButton extends StatefulWidget {
 class _MenuButtonState extends State<_MenuButton> {
   final OverlayPortalController _menu = OverlayPortalController();
 
-  void _toggle() => setState(_menu.isShowing ? _menu.hide : _menu.show);
+  /// Asks the open menu to run its closing motion.
+  final ValueNotifier<int> _closeRequests = ValueNotifier(0);
+
+  /// Whether the menu is open and not on its way out: the button shows the
+  /// cross. It turns back as soon as the menu starts to close.
+  bool _open = false;
+
+  void _toggle() {
+    if (_open) {
+      setState(() => _open = false);
+      _closeRequests.value++;
+    } else if (!_menu.isShowing) {
+      setState(() {
+        _open = true;
+        _menu.show();
+      });
+    }
+  }
 
   void _closed() {
-    if (mounted && _menu.isShowing) setState(_menu.hide);
+    if (!mounted) return;
+    setState(() {
+      _open = false;
+      if (_menu.isShowing) _menu.hide();
+    });
+  }
+
+  @override
+  void dispose() {
+    _closeRequests.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final open = _menu.isShowing;
+    final open = _open;
     return OverlayPortal(
       controller: _menu,
-      overlayChildBuilder: (_) => StageMenuLayer(onClose: _closed),
+      overlayChildBuilder: (_) =>
+          StageMenuLayer(onClose: _closed, closeRequests: _closeRequests),
       child: _BandButton(
         key: const Key('stage_menu_button'),
         semanticLabel: open ? l10n.stageMenuClose : l10n.stageMenu,
