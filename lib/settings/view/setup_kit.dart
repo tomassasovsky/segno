@@ -761,7 +761,9 @@ class SetupButton extends StatelessWidget {
         opacity: onTap == null ? 0.4 : 1,
         child: Container(
           height: 64,
-          padding: EdgeInsets.symmetric(horizontal: primary ? 26 : 22),
+          // The board's 26 a side: 26 inside a primary, 24 plus the 2 px
+          // edge outlined.
+          padding: EdgeInsets.symmetric(horizontal: primary ? 26 : 24),
           decoration: BoxDecoration(
             color: primary ? SetupPalette.ink : null,
             borderRadius: BorderRadius.circular(12),
@@ -878,6 +880,8 @@ class _SetupMorphButtonState extends State<SetupMorphButton>
   }
 
   static TextStyle _style({required bool primary}) => TextStyle(
+    // Measured in the face it is drawn in.
+    fontFamily: SurfaceTheme.displayFont,
     fontSize: 23,
     fontWeight: primary ? FontWeight.w800 : FontWeight.w700,
     height: 1.2,
@@ -896,8 +900,8 @@ class _SetupMorphButtonState extends State<SetupMorphButton>
     )..layout();
     final width = painter.width;
     painter.dispose();
-    // 26 inside a primary, 22 plus the 2 px edge outlined: 24 + 2 a side.
-    return width.ceilToDouble() + 2 * (look.primary ? 26 : 24);
+    // The board's 26 a side, edge included, primary or outlined.
+    return width.ceilToDouble() + 2 * 26;
   }
 
   @override
@@ -945,6 +949,8 @@ class _SetupMorphButtonState extends State<SetupMorphButton>
                   ),
                   height: 64,
                   alignment: Alignment.center,
+                  // A fading label wider than the narrowing box stays inside.
+                  clipBehavior: Clip.antiAlias,
                   decoration: BoxDecoration(
                     color: Color.lerp(fill(from), fill(to), t),
                     borderRadius: BorderRadius.circular(12),
@@ -1267,11 +1273,15 @@ class SetupSwitch extends StatelessWidget {
     required this.on,
     required this.onChanged,
     this.semanticLabel,
+    this.autofocus = false,
     super.key,
   });
 
   /// Whether it is on.
   final bool on;
+
+  /// Whether the encoder starts on it when its page opens.
+  final bool autofocus;
 
   /// Flips it; null shows it as a readout.
   final ValueChanged<bool>? onChanged;
@@ -1287,6 +1297,7 @@ class SetupSwitch extends StatelessWidget {
       label: semanticLabel,
       excludeSemantics: true,
       child: SetupFocusable(
+        autofocus: autofocus,
         onActivate: onChanged == null ? null : () => onChanged(!on),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),

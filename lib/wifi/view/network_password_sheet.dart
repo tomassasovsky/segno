@@ -27,10 +27,9 @@ Future<String?> showNetworkPasswordSheet(
   BuildContext context, {
   required String ssid,
   String? error,
-}) => showDialog<String>(
-  context: context,
+}) => showNetworkDialog<String>(
+  context,
   barrierDismissible: false,
-  barrierColor: context.surface.scrim,
   builder: (_) => _PasswordSheet(ssid: ssid, error: error),
 );
 

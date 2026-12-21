@@ -1,13 +1,19 @@
 import 'dart:async';
 
+import 'package:console_facts_client/console_facts_client.dart';
+import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:local_storage_client/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/settings/view/network_settings_page.dart';
+import 'package:segno/settings/view/setup_kit.dart';
+import 'package:segno/system/cubit/console_facts_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/wifi/cubit/wifi_cubit.dart';
+import 'package:settings_repository/settings_repository.dart';
 import 'package:wifi_client/wifi_client.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
@@ -159,6 +165,7 @@ void main() {
   Future<_PageWifiClient> pumpPage(
     WidgetTester tester, {
     _PageWifiClient? client,
+    ConsoleFactsClient? facts,
   }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
@@ -166,6 +173,14 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final wifi = client ?? _PageWifiClient();
+    final consoleFacts = ConsoleFactsCubit(
+      facts: ConsoleFactsRepository(
+        client: facts ?? FakeConsoleFactsClient(latency: Duration.zero),
+      ),
+      settings: SettingsRepository(store: FakeKeyValueStore()),
+    );
+    addTearDown(() => unawaited(consoleFacts.close()));
+    await consoleFacts.load();
     await tester.pumpWidget(
       RepositoryProvider<WifiRepository>.value(
         value: WifiRepository(client: wifi),
@@ -179,7 +194,10 @@ void main() {
             data: MediaQuery.of(context).copyWith(disableAnimations: true),
             child: child!,
           ),
-          home: const NetworkSettingsPage(),
+          home: BlocProvider.value(
+            value: consoleFacts,
+            child: const NetworkSettingsPage(),
+          ),
         ),
       ),
     );
@@ -188,6 +206,12 @@ void main() {
   }
 
   Finder row(String ssid) => find.byKey(Key('network_row_$ssid'));
+
+  /// The Wi-Fi block's button: Manage while connected, Reconnect when lost.
+  Finder action() => find.byKey(const Key('network_card_action'));
+
+  String cardText(WidgetTester tester, String key) =>
+      tester.widget<Text>(find.byKey(Key(key))).data!;
 
   Future<void> type(WidgetTester tester, String text) async {
     for (final key in text.split('')) {
@@ -221,16 +245,9 @@ void main() {
             .toggled,
         isTrue,
       );
-      expect(find.byKey(const Key('network_card_title')), findsOneWidget);
-      expect(
-        tester
-            .widget<AppText>(find.byKey(const Key('network_card_title')))
-            .data,
-        'HomeNet',
-      );
-      expect(find.text('Connected'), findsOneWidget);
-      expect(find.text('IP 10.0.0.4'), findsOneWidget);
-      expect(find.byKey(const Key('network_manage')), findsOneWidget);
+      expect(cardText(tester, 'network_card_title'), 'HomeNet');
+      expect(find.text('Connected. Address 10.0.0.4'), findsOneWidget);
+      expect(tester.widget<SetupMorphButton>(action()).label, 'Manage');
     });
 
     testWidgets('the list leaves out the connected network, saved first', (
@@ -245,7 +262,7 @@ void main() {
         'Cafe Free',
       ].map((ssid) => tester.getTopLeft(row(ssid)).dy).toList();
       expect(top, orderedEquals([...top]..sort()));
-      expect(find.text('Saved · Not in range'), findsOneWidget);
+      expect(find.text('Saved. Not in range'), findsOneWidget);
     });
   });
 
@@ -271,12 +288,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(client.joined, [('Studio 5G', 'segno123')]);
       expect(find.byKey(const Key('network_password_sheet')), findsNothing);
-      expect(
-        tester
-            .widget<AppText>(find.byKey(const Key('network_card_title')))
-            .data,
-        'Studio 5G',
-      );
+      expect(cardText(tester, 'network_card_title'), 'Studio 5G');
     });
 
     testWidgets("the sheet enforces WPA2's 8-character floor itself", (
@@ -502,8 +514,7 @@ void main() {
       client.monitor.add(null);
       await tester.pump(WifiCubit.changeSettle);
       await tester.pumpAndSettle();
-      expect(find.text('Connected'), findsOneWidget);
-      expect(find.text('IP 10.0.0.4'), findsOneWidget);
+      expect(find.text('Connected. Address 10.0.0.4'), findsOneWidget);
     });
 
     testWidgets('the list rescans on its own every 10 s', (tester) async {
@@ -539,7 +550,7 @@ void main() {
         'and Disconnect', (tester) async {
       await pumpPage(tester);
 
-      await tester.tap(find.byKey(const Key('network_manage')));
+      await tester.tap(action());
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('network_details_dialog')), findsOneWidget);
@@ -561,7 +572,7 @@ void main() {
     testWidgets('Connect automatically applies in place', (tester) async {
       final client = await pumpPage(tester);
 
-      await tester.tap(find.byKey(const Key('network_manage')));
+      await tester.tap(action());
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('network_auto_connect')));
       await tester.pumpAndSettle();
@@ -573,7 +584,7 @@ void main() {
     testWidgets('Disconnect does not ask', (tester) async {
       final client = await pumpPage(tester);
 
-      await tester.tap(find.byKey(const Key('network_manage')));
+      await tester.tap(action());
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('network_disconnect')));
       await tester.pumpAndSettle();
@@ -588,7 +599,7 @@ void main() {
     ) async {
       final client = await pumpPage(tester);
 
-      await tester.tap(find.byKey(const Key('network_manage')));
+      await tester.tap(action());
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('network_forget')));
       await tester.pumpAndSettle();
@@ -599,7 +610,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(client.forgotten, isEmpty);
 
-      await tester.tap(find.byKey(const Key('network_manage')));
+      await tester.tap(action());
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('network_forget')));
       await tester.pumpAndSettle();
@@ -613,7 +624,7 @@ void main() {
     ) async {
       final client = await pumpPage(tester);
 
-      await tester.tap(find.byKey(const Key('network_manage')));
+      await tester.tap(action());
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('network_change_password')));
       await tester.pumpAndSettle();
@@ -661,17 +672,15 @@ void main() {
       await pumpPage(tester, client: client);
 
       expect(find.text('Connection lost'), findsOneWidget);
-      expect(
-        tester
-            .widget<AppText>(find.byKey(const Key('network_card_detail')))
-            .data,
-        'HomeNet',
-      );
-      await tester.tap(find.byKey(const Key('network_reconnect')));
+      expect(cardText(tester, 'network_card_detail'), 'HomeNet');
+      expect(tester.widget<SetupMorphButton>(action()).label, 'Reconnect');
+      await tester.tap(action());
       await tester.pumpAndSettle();
 
       expect(client.joined, [('HomeNet', null)]);
-      expect(find.text('Connected'), findsOneWidget);
+      expect(find.text('Connected. Address 10.0.0.4'), findsOneWidget);
+      // The same button turned back into Manage.
+      expect(tester.widget<SetupMorphButton>(action()).label, 'Manage');
     });
   });
 
@@ -689,7 +698,7 @@ void main() {
       expect(find.text('No networks while Wi-Fi is off.'), findsOneWidget);
       expect(
         tester
-            .widget<LoopOutlinedButton>(find.byKey(const Key('network_scan')))
+            .widget<SetupMorphButton>(find.byKey(const Key('network_scan')))
             .onTap,
         isNull,
       );
@@ -702,11 +711,14 @@ void main() {
   });
 
   group('29/08 connected without internet', () {
-    testWidgets('reads "Connected · No internet"', (tester) async {
+    testWidgets('reads "Connected. No internet"', (tester) async {
       await pumpPage(tester, client: _PageWifiClient()..internet = false);
 
-      expect(find.text('Connected · No internet'), findsOneWidget);
-      expect(find.text('Connected'), findsNothing);
+      expect(
+        find.text('Connected. No internet. Address 10.0.0.4'),
+        findsOneWidget,
+      );
+      expect(find.text('Connected. Address 10.0.0.4'), findsNothing);
     });
   });
 
@@ -740,6 +752,56 @@ void main() {
       expect(find.text('Wi-Fi is not available'), findsOneWidget);
       expect(find.byKey(const Key('network_wifi_switch')), findsNothing);
       expect(find.byKey(const Key('network_scan')), findsNothing);
+    });
+
+    testWidgets('This console names the console and renames it', (
+      tester,
+    ) async {
+      await pumpPage(tester);
+
+      final name = find.byKey(const Key('network_console_name'));
+      expect(
+        find.descendant(of: name, matching: find.text('VAMP 16')),
+        findsOneWidget,
+      );
+      await tester.tap(name);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('console_rename_sheet')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('console_rename_cancel')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('console_rename_sheet')), findsNothing);
+    });
+
+    testWidgets('a build with no serial has no This console block', (
+      tester,
+    ) async {
+      await pumpPage(tester, facts: const UnsupportedConsoleFactsClient());
+
+      expect(find.byKey(const Key('network_console')), findsNothing);
+      expect(find.byKey(const Key('network_connection_card')), findsOneWidget);
+    });
+
+    testWidgets('the password sheet keeps one size whatever it shows', (
+      tester,
+    ) async {
+      await pumpPage(tester);
+      await tester.tap(row('Studio 5G'));
+      await tester.pumpAndSettle();
+      final sheet = find.byKey(const Key('network_password_sheet'));
+      Size panel() => tester.getSize(
+        find.descendant(of: sheet, matching: find.byType(Material)).first,
+      );
+      final size = panel();
+
+      await type(tester, 'abc');
+      await submitPassword(tester);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('network_password_message')), findsOne);
+      expect(panel(), size);
+
+      await tester.tap(find.byKey(const Key('network_password_visibility')));
+      await tester.pumpAndSettle();
+      expect(panel(), size);
     });
 
     testWidgets('the Wi-Fi switch holds encoder focus when the page opens', (

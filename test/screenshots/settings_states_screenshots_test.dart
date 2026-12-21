@@ -776,17 +776,35 @@ void main() {
     );
   }
 
+  /// Mounts the Network page over [client] (pen 29), with the console's
+  /// facts read for its This console block.
+  Future<void> mountNetwork(
+    WidgetTester tester,
+    _PreviewWifiClient client,
+  ) async {
+    await size(tester);
+    final rig = controlProviders(tester);
+    final system = systemProviders(
+      tester,
+      looper: rig.looper,
+      settings: SettingsRepository(store: FakeKeyValueStore()),
+    );
+    await system.facts.load();
+    await pumpPage(
+      tester,
+      page: const NetworkSettingsPage(),
+      wifi: WifiRepository(client: client),
+      control: rig,
+      system: system,
+    );
+  }
+
   /// Opens the Network page over [client] (pen 29), settled.
   Future<void> pumpNetwork(
     WidgetTester tester,
     _PreviewWifiClient client,
   ) async {
-    await size(tester);
-    await pumpPage(
-      tester,
-      page: const NetworkSettingsPage(),
-      wifi: WifiRepository(client: client),
-    );
+    await mountNetwork(tester, client);
     await tester.pumpAndSettle();
   }
 
@@ -871,13 +889,9 @@ void main() {
   }, skip: !rendersScreenshots);
 
   testWidgets('Network page, rejoining by itself', (tester) async {
-    await size(tester);
-    await pumpPage(
+    await mountNetwork(
       tester,
-      page: const NetworkSettingsPage(),
-      wifi: WifiRepository(
-        client: _PreviewWifiClient(connected: false, joining: true),
-      ),
+      _PreviewWifiClient(connected: false, joining: true),
     );
     // The progress bar sweeps for as long as the join runs: no settling.
     for (var i = 0; i < 4; i++) {
@@ -892,7 +906,7 @@ void main() {
 
   testWidgets('Network page, 29/05 saved network controls', (tester) async {
     await pumpNetwork(tester, _PreviewWifiClient());
-    await tester.tap(find.byKey(const Key('network_manage')));
+    await tester.tap(find.byKey(const Key('network_card_action')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('network_details_dialog')), findsOneWidget);
     await expectLater(
@@ -903,7 +917,7 @@ void main() {
 
   testWidgets('Network page, 29/06 connection lost', (tester) async {
     await pumpNetwork(tester, _PreviewWifiClient(connected: false));
-    expect(find.byKey(const Key('network_reconnect')), findsOneWidget);
+    expect(find.byKey(const Key('network_card_action')), findsOneWidget);
     await expectLater(
       find.byType(Scaffold),
       matchesGoldenFile('goldens/settings_network_wifi_lost.png'),
@@ -928,7 +942,7 @@ void main() {
 
   testWidgets('Network page, forget confirm', (tester) async {
     await pumpNetwork(tester, _PreviewWifiClient());
-    await tester.tap(find.byKey(const Key('network_manage')));
+    await tester.tap(find.byKey(const Key('network_card_action')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('network_forget')));
     await tester.pumpAndSettle();

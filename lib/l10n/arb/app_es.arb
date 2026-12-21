@@ -1103,7 +1103,7 @@
     "@networkConnected": {
         "description": "Status line of the connected network."
     },
-    "networkConnectedNoInternet": "Conectado · Sin internet",
+    "networkConnectedNoInternet": "Conectado. Sin internet",
     "@networkConnectedNoInternet": {
         "description": "Status line when Wi-Fi is associated but the internet check got no answer (pen 29/08)."
     },
@@ -1124,7 +1124,7 @@
     "@networkReconnect": {
         "description": "Joins the lost network again from the connection card."
     },
-    "networkNetworksHeading": "Redes",
+    "networkNetworksHeading": "Otras redes",
     "@networkNetworksHeading": {
         "description": "Heading over the list of nearby and saved networks."
     },
@@ -1148,7 +1148,7 @@
     "@networkSaved": {
         "description": "Line under a saved network in the list."
     },
-    "networkSavedNotInRange": "Guardada · Fuera de alcance",
+    "networkSavedNotInRange": "Guardada. Fuera de alcance",
     "@networkSavedNotInRange": {
         "description": "Line under a saved network the last scan did not see."
     },
@@ -3290,5 +3290,7 @@
     "setupStorageCapturesPlain": "Las capturas son exportaciones y stems.",
     "setupStorageDeleteCaptures": "Borrar capturas de más de {days} días",
     "setupStorageSessionsSub": "Abre la Biblioteca para borrar o mover sesiones",
-    "setupStorageDriveSpace": "{free} libres de {total}"
+    "setupStorageDriveSpace": "{free} libres de {total}",
+    "networkConnectedAt": "Conectado. Dirección {address}",
+    "networkConnectedNoInternetAt": "Conectado. Sin internet. Dirección {address}"
 }

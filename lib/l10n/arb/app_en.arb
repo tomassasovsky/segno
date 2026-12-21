@@ -2045,7 +2045,7 @@
     "@networkConnected": {
         "description": "Status line of the connected network."
     },
-    "networkConnectedNoInternet": "Connected · No internet",
+    "networkConnectedNoInternet": "Connected. No internet",
     "@networkConnectedNoInternet": {
         "description": "Status line when Wi-Fi is associated but the internet check got no answer (pen 29/08)."
     },
@@ -2066,7 +2066,7 @@
     "@networkReconnect": {
         "description": "Joins the lost network again from the connection card."
     },
-    "networkNetworksHeading": "Networks",
+    "networkNetworksHeading": "Other networks",
     "@networkNetworksHeading": {
         "description": "Heading over the list of nearby and saved networks."
     },
@@ -2090,7 +2090,7 @@
     "@networkSaved": {
         "description": "Line under a saved network in the list."
     },
-    "networkSavedNotInRange": "Saved · Not in range",
+    "networkSavedNotInRange": "Saved. Not in range",
     "@networkSavedNotInRange": {
         "description": "Line under a saved network the last scan did not see."
     },
@@ -11007,6 +11007,24 @@
                 "type": "String"
             },
             "total": {
+                "type": "String"
+            }
+        }
+    },
+    "networkConnectedAt": "Connected. Address {address}",
+    "@networkConnectedAt": {
+        "description": "Setup > Network, the Wi-Fi block's line under the network the console is on, with its IPv4 address.",
+        "placeholders": {
+            "address": {
+                "type": "String"
+            }
+        }
+    },
+    "networkConnectedNoInternetAt": "Connected. No internet. Address {address}",
+    "@networkConnectedNoInternetAt": {
+        "description": "Setup > Network, the Wi-Fi block's line when the connection is up but the internet did not answer, with the IPv4 address.",
+        "placeholders": {
+            "address": {
                 "type": "String"
             }
         }
