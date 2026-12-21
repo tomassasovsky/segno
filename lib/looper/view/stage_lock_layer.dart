@@ -214,12 +214,12 @@ class _StageLockButtonState extends State<StageLockButton>
     duration: StageLockButton.morph,
   );
 
-  late final Animation<double> _lockedCurve = CurvedAnimation(
+  late final CurvedAnimation _lockedCurve = CurvedAnimation(
     parent: _locked,
     curve: Curves.easeOut,
   );
 
-  late final Animation<double> _expandCurve = CurvedAnimation(
+  late final CurvedAnimation _expandCurve = CurvedAnimation(
     parent: _expand,
     curve: Curves.easeOut,
   );
@@ -263,6 +263,7 @@ class _StageLockButtonState extends State<StageLockButton>
   }
 
   void _down() {
+    if (!mounted) return;
     if (!_cubit.state.locked) {
       _pressed.value = 1;
       return;
@@ -279,6 +280,8 @@ class _StageLockButtonState extends State<StageLockButton>
   /// Drains the fill when the finger lifts early; the pill shrinks once it
   /// is empty. After a full hold the stage is already unlocked.
   void _up() {
+    // Over a foot view a full hold removes the button before the lift.
+    if (!mounted) return;
     if (!_cubit.state.locked) {
       _pressed.animateBack(0, duration: StageLockButton.morph);
       return;
@@ -296,6 +299,8 @@ class _StageLockButtonState extends State<StageLockButton>
 
   @override
   void dispose() {
+    _lockedCurve.dispose();
+    _expandCurve.dispose();
     _locked.dispose();
     _expand.dispose();
     _hold.dispose();
@@ -309,6 +314,14 @@ class _StageLockButtonState extends State<StageLockButton>
     final locked = context.select<StageLockCubit, bool>(
       (cubit) => cubit.state.locked,
     );
+    final label = l10n.stageLockedHold;
+    // The board's 300, or wider for words that need more inside its 20 of
+    // padding each side (`Mantén para desbloquear`). Measured here, not in
+    // every frame of the motion.
+    final heldWidth = math.max(
+      StageLockButton.heldWidth,
+      20 + 28 + 12 + noticeTextWidth(context, label, _LockFace.labelStyle) + 20,
+    );
     final face = AnimatedBuilder(
       animation: Listenable.merge([_locked, _expand, _hold, _pressed]),
       builder: (context, _) => _LockFace(
@@ -316,7 +329,8 @@ class _StageLockButtonState extends State<StageLockButton>
         expand: _expandCurve.value,
         hold: _hold.value,
         pressed: _pressed.value,
-        label: l10n.stageLockedHold,
+        label: label,
+        heldWidth: heldWidth,
       ),
     );
     // Raw pointer events, not a gesture: a long-press handler further up
@@ -359,6 +373,7 @@ class _LockFace extends StatelessWidget {
     required this.hold,
     required this.pressed,
     required this.label,
+    required this.heldWidth,
   });
 
   final double locked;
@@ -367,8 +382,11 @@ class _LockFace extends StatelessWidget {
   final double pressed;
   final String label;
 
+  /// The pill's width once open.
+  final double heldWidth;
+
   /// The pill's words: the board's 24/800.
-  static const TextStyle _labelStyle = TextStyle(
+  static const TextStyle labelStyle = TextStyle(
     color: StagePalette.ink,
     fontSize: 24,
     fontWeight: FontWeight.w800,
@@ -376,15 +394,7 @@ class _LockFace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The board's 300, or wider for words that need more inside its 20 of
-    // padding each side (`Mantén para desbloquear`).
-    final held = expand == 0
-        ? StageLockButton.heldWidth
-        : math.max(
-            StageLockButton.heldWidth,
-            20 + 28 + 12 + noticeTextWidth(context, label, _labelStyle) + 20,
-          );
-    final width = lerpDouble(StageLockButton.size, held, expand)!;
+    final width = lerpDouble(StageLockButton.size, heldWidth, expand)!;
     final ground = Color.lerp(
       Color.lerp(
         Color.lerp(StagePalette.button, StagePalette.buttonPressed, pressed),
@@ -448,7 +458,7 @@ class _LockFace extends StatelessWidget {
                           label,
                           key: const Key('stage_unlock_label'),
                           maxLines: 1,
-                          style: _labelStyle,
+                          style: labelStyle,
                         ),
                       ),
                   ],

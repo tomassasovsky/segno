@@ -957,6 +957,26 @@ void main() {
       expect(key('stage_lock_shield'), findsOneWidget);
     });
 
+    testWidgets('over a foot view, the lift after a full hold does nothing', (
+      tester,
+    ) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      await tester.tap(key('stage_lock'));
+      await tester.pumpAndSettle();
+      control.setMode(InteractionMode.mixer);
+      await tester.pumpAndSettle();
+      final hold = await tester.startGesture(
+        tester.getCenter(key('stage_unlock')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1100));
+      expect(key('stage_lock_shield'), findsNothing);
+      await hold.up();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('with reduced motion the pill opens and closes at once', (
       tester,
     ) async {
