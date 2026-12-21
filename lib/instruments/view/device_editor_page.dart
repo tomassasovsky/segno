@@ -71,7 +71,8 @@ class _DeviceEditorPageState extends State<DeviceEditorPage> {
     final cubit = context.read<DeviceEditorCubit>();
     final layout = sound == null ? null : deviceEditorLayoutOf(sound.device);
     final tab = layout?.tabs[_tab];
-    final rows = tab?.shownRows(all: _more) ?? const <EditorRow>[];
+    final rows =
+        tab?.shownRows(all: _more, values: state.values) ?? const <EditorRow>[];
     // The page has room for five rows, three with the keyboard shown; a
     // longer tab scrolls in its panel.
     final room = state.keyboard ? 3 : 5;

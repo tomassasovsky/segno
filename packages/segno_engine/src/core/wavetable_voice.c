@@ -905,7 +905,7 @@ static void filter_tick(le_wavetable* d, le_wt_voice* v, int32_t i, double* l, d
     if (f->key != key) {
       f->key = key;
       for (int32_t c = 0; c < 2; ++c) {
-        le_circuit_init(&f->circ[c], (double)sr, type, circuit, slope);
+        le_circuit_init(&f->circ[c], (double)sr, type, circuit, slope, 0.5f);
         le_circuit_set(&f->circ[c], hz, res, drive, 0.0f);
         if (type == 4) le_circuit_set_morph(&f->circ[c], morph, 0.0f);
         le_circuit_reset(&f->circ[c]);

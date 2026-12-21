@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:ableton_preset/ableton_preset.dart' show LiveSample;
 import 'package:audio_values/audio_values.dart';
 import 'package:instrument_repository/src/ableton_devices.dart';
 import 'package:instrument_repository/src/models/ableton_parameter.dart';
@@ -20,6 +21,12 @@ import 'package:segno_engine/segno_engine.dart' as le show EngineResult;
 typedef WavetableReader = Future<Float32List?> Function(String name);
 
 Future<Float32List?> _noWavetables(String name) async => null;
+
+/// Reads one of the samples Live's presets play by its place in Live's Core
+/// Library (`Samples/...`), or null when this console does not hold it.
+typedef SampleReader = Future<LiveSample?> Function(String place);
+
+Future<LiveSample?> _noSamples(String place) async => null;
 
 /// What one engine slot was last given: a patch index and its three
 /// parameters, a device, the saved sound its values come from and its
@@ -75,9 +82,11 @@ class InstrumentRepository {
     required Stream<EngineSnapshot> snapshots,
     required OpenMidiCaptures midiCaptures,
     WavetableReader wavetables = _noWavetables,
+    SampleReader samples = _noSamples,
     int defaultVoiceLimit = 32,
   }) : _engine = engine,
        _readWavetable = wavetables,
+       _readSample = samples,
        _captures = midiCaptures,
        _defaultLimit = defaultVoiceLimit {
     _state = InstrumentsState(voiceLimit: defaultVoiceLimit);
@@ -100,6 +109,7 @@ class InstrumentRepository {
 
   final AudioEngine _engine;
   final WavetableReader _readWavetable;
+  final SampleReader _readSample;
   final OpenMidiCaptures _captures;
   final int _defaultLimit;
   late final StreamSubscription<EngineSnapshot> _subscription;
@@ -140,6 +150,21 @@ class InstrumentRepository {
     kMaxInstruments,
     (_) => ['', ''],
   );
+
+  /// The zones each slot's sample player was handed, or asked for and still
+  /// being read; null when none were.
+  final _zonesSent = List<List<SampleZone>?>.filled(kMaxInstruments, null);
+
+  /// The samples each slot's zones name that this console did not hold
+  /// when they were sent: [retryMissingSamples] sends the zones again once
+  /// one of them can be read.
+  final _zonesMissing = List<Set<String>>.generate(
+    kMaxInstruments,
+    (_) => <String>{},
+  );
+
+  /// Samples read, by place, most recently used last.
+  final _sampleCache = <String, LiveSample>{};
 
   var _disposed = false;
 
@@ -555,6 +580,10 @@ class InstrumentRepository {
       for (final tables in _tablesSent) {
         tables.fillRange(0, tables.length, '');
       }
+      _zonesSent.fillRange(0, kMaxInstruments, null);
+      for (final places in _zonesMissing) {
+        places.clear();
+      }
       _publishedRoutes = null;
       _attached.clear();
       _limitSent = false;
@@ -743,6 +772,11 @@ class InstrumentRepository {
     if (want.device == InstrumentDevice.wavetable) {
       _sendTables(slot, want.saved?.wavetables ?? const []);
     }
+    // A slot that plays another device lets its samples go.
+    _sendZones(
+      slot,
+      want.device == InstrumentDevice.sampler ? want.saved : null,
+    );
     final sent = _sent[slot];
     final playing =
         sent != null && sent.patch == want.patch && sent.device == want.device;
@@ -848,6 +882,100 @@ class InstrumentRepository {
 
   /// How many wavetables are kept read: each is at most 1 MiB.
   static const _tableCacheSize = 16;
+
+  /// Hands [slot]'s sample player the zones [sound] plays, each sample once
+  /// read; a zone whose sample this console does not hold is left out.
+  void _sendZones(int slot, AbletonSound? sound) {
+    final zones = sound?.zones ?? const <SampleZone>[];
+    final sent = _zonesSent[slot];
+    if (sent == null ? zones.isEmpty : _listEquals(sent, zones)) return;
+    _zonesSent[slot] = zones;
+    unawaited(_sendZonesOf(slot, sound, zones));
+  }
+
+  Future<void> _sendZonesOf(
+    int slot,
+    AbletonSound? sound,
+    List<SampleZone> zones,
+  ) async {
+    final table = abletonDevices[sound?.device];
+    final out = <InstrumentSampleZone>[];
+    final missing = <String>{};
+    for (final zone in zones) {
+      final settings = table?.zoneValues(zone);
+      final sample = settings == null ? null : await _sample(zone.place);
+      if (settings != null && sample == null) missing.add(zone.place);
+      if (settings == null || sample == null) continue;
+      out.add(
+        InstrumentSampleZone(
+          settings: settings,
+          int16: sample.int16,
+          float32: sample.float32,
+          channels: sample.channels,
+          sampleRate: sample.sampleRate,
+          markers: sample.markers,
+        ),
+      );
+    }
+    // Other zones were asked for meanwhile, or the engine started over.
+    if (_disposed || !identical(_zonesSent[slot], zones)) return;
+    final result = _engine.setInstrumentSamples(slot: slot, zones: out);
+    if (!result.isOk) _zonesSent[slot] = null;
+    _zonesMissing[slot]
+      ..clear()
+      ..addAll(missing);
+  }
+
+  /// Sends again the zones of each slot that was handed them without a
+  /// sample ([_zonesMissing]) that can now be read: after a drive's samples
+  /// are copied in, say. A slot is sent nothing while its samples are still
+  /// missing, since a new set fades the notes it is playing.
+  Future<void> retryMissingSamples() async {
+    var any = false;
+    for (var slot = 0; slot < kMaxInstruments; slot++) {
+      final places = _zonesMissing[slot];
+      if (places.isEmpty) continue;
+      final sent = _zonesSent[slot];
+      for (final place in [...places]) {
+        if (await _sample(place) == null) continue;
+        if (_disposed || !identical(_zonesSent[slot], sent)) break;
+        places.clear();
+        _zonesSent[slot] = null;
+        any = true;
+        break;
+      }
+    }
+    if (any && !_disposed) _reconcile();
+  }
+
+  Future<LiveSample?> _sample(String place) async {
+    if (_sampleCache.remove(place) case final sample?) {
+      return _sampleCache[place] = sample;
+    }
+    LiveSample? sample;
+    try {
+      sample = await _readSample(place);
+    } on Object {
+      sample = null;
+    }
+    // One this console does not hold yet may be copied in later
+    // ([retryMissingSamples]).
+    if (sample == null) return null;
+    _sampleCache[place] = sample;
+    var bytes = 0;
+    for (final kept in _sampleCache.values) {
+      bytes += kept.int16?.lengthInBytes ?? kept.float32!.lengthInBytes;
+    }
+    while (bytes > _sampleCacheBytes && _sampleCache.length > 1) {
+      final oldest = _sampleCache.remove(_sampleCache.keys.first)!;
+      bytes -= oldest.int16?.lengthInBytes ?? oldest.float32!.lengthInBytes;
+    }
+    return sample;
+  }
+
+  /// How many bytes of samples are kept read; the engine holds its own copy
+  /// of the ones it plays.
+  static const int _sampleCacheBytes = 64 << 20;
 }
 
 bool _listEquals<T>(List<T> a, List<T>? b) {
