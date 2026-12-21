@@ -272,11 +272,15 @@ class _InputDetailState extends State<InputDetail> {
                       },
                       // A drag that never ended drops its preview and lets
                       // the next touch write again.
-                      onChangeCancel: () => setState(() {
-                        _dragPlacement = null;
-                        _placementBase = null;
-                        _placementCancelled = false;
-                      }),
+                      // The slider may report it after this page closed.
+                      onChangeCancel: () {
+                        if (!mounted) return;
+                        setState(() {
+                          _dragPlacement = null;
+                          _placementBase = null;
+                          _placementCancelled = false;
+                        });
+                      },
                       onChangeEnd: (v) {
                         if (_placementCancelled) {
                           _placementCancelled = false;
@@ -323,11 +327,14 @@ class _InputDetailState extends State<InputDetail> {
                     _trimBase ??= setup.trimDbOf(_input);
                     _dragTrim = db;
                   }),
-                  onCancel: () => setState(() {
-                    _dragTrim = null;
-                    _trimBase = null;
-                    _trimCancelled = false;
-                  }),
+                  onCancel: () {
+                    if (!mounted) return;
+                    setState(() {
+                      _dragTrim = null;
+                      _trimBase = null;
+                      _trimCancelled = false;
+                    });
+                  },
                   onCommit: (db) {
                     if (_trimCancelled) {
                       _trimCancelled = false;

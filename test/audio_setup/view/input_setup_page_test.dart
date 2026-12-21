@@ -439,6 +439,22 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
     });
 
+    testWidgets('closing the page during a drag is harmless', (tester) async {
+      await pump(tester);
+      await open(tester, 0);
+      final slider = key('routing_trim_slider');
+      final gesture = await tester.startGesture(
+        tester.getTopLeft(slider) + const Offset(600, 20),
+      );
+      await gesture.moveTo(tester.getTopLeft(slider) + const Offset(100, 20));
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      await gesture.cancel();
+      await tester.pump(const Duration(seconds: 1));
+    });
+
     testWidgets('a clipping input says so, and the meter reads CLIP', (
       tester,
     ) async {
