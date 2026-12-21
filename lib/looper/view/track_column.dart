@@ -391,7 +391,7 @@ class TrackColumn extends StatelessWidget {
                   cardAlpha: view == TrackView.waves ? 0.9 : 0.92,
                 ),
               ),
-            if (clearFill case final fill? when view != TrackView.rings)
+            if (clearFill case final fill?)
               Positioned(
                 left: 0,
                 right: 0,

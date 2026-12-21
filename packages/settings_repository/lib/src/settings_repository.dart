@@ -736,22 +736,30 @@ class SettingsRepository {
     );
   }
 
-  /// Saves the Setup › Appearance choices.
-  Future<void> saveAppearance(AppearanceSettings value) async {
-    final names = {
-      'trackView': value.trackView.name,
-      'overdubColour': value.overdubColour.name,
-      'textSize': value.textSize.name,
-      'pedalStrip': value.pedalStrip.name,
-      'mixerMode': value.mixerMode.name,
-      'motion': value.motion.name,
-      'setupOpensAs': value.setupOpensAs.name,
-      'footModeColours': value.footModeColours.name,
-    };
-    for (final MapEntry(:key, :value) in names.entries) {
+  /// Saves the Setup › Appearance choices. Given [previous], writes only the
+  /// choices that differ from it, so a choice made before the saved ones
+  /// were read never writes defaults over the others.
+  Future<void> saveAppearance(
+    AppearanceSettings value, {
+    AppearanceSettings? previous,
+  }) async {
+    final before = previous == null ? null : _appearanceNames(previous);
+    for (final MapEntry(:key, :value) in _appearanceNames(value).entries) {
+      if (before?[key] == value) continue;
       await _store.setString('$_appearanceKey.$key', value);
     }
   }
+
+  static Map<String, String> _appearanceNames(AppearanceSettings value) => {
+    'trackView': value.trackView.name,
+    'overdubColour': value.overdubColour.name,
+    'textSize': value.textSize.name,
+    'pedalStrip': value.pedalStrip.name,
+    'mixerMode': value.mixerMode.name,
+    'motion': value.motion.name,
+    'setupOpensAs': value.setupOpensAs.name,
+    'footModeColours': value.footModeColours.name,
+  };
 
   static const String _highContrastKey = 'ui.high_contrast';
 

@@ -12,21 +12,61 @@ class AppearanceCubit({required final SettingsRepository _settings})
 
   Future<void>? _loadFuture;
 
-  /// Restores the saved choices.
+  /// Restores the saved choices. A read that fails is reported through
+  /// [addError], leaves the choices as they are, and can be tried again.
   Future<void> load() => _loadFuture ??= _restore();
 
   Future<void> _restore() async {
-    final saved = await _settings.loadAppearance();
-    if (!isClosed) emit(saved);
+    final before = state;
+    final AppearanceSettings saved;
+    try {
+      saved = await _settings.loadAppearance();
+    } on Object catch (error, stackTrace) {
+      _loadFuture = null;
+      addError(error, stackTrace);
+      return;
+    }
+    if (isClosed) return;
+    // A choice made while the read was out wins over what was stored.
+    emit(_keepChanges(saved, before: before, after: state));
   }
 
-  /// Makes [value] the choices and saves them.
+  /// Makes [value] the choices and saves the ones that changed, so a choice
+  /// made before [load] finishes, or after it failed, never writes defaults
+  /// over the stored others.
   Future<void> choose(AppearanceSettings value) async {
     if (value == state) return;
+    final previous = state;
     emit(value);
-    await _settings.saveAppearance(value);
+    await _settings.saveAppearance(value, previous: previous);
   }
 
-  /// Puts every choice back to the board's default and saves it.
-  Future<void> reset() => choose(const AppearanceSettings());
+  /// Puts every choice back to the board's default and saves them all.
+  Future<void> reset() async {
+    emit(const AppearanceSettings());
+    await _settings.saveAppearance(const AppearanceSettings());
+  }
 }
+
+/// [saved] with every choice that moved from [before] to [after] taken from
+/// [after].
+AppearanceSettings _keepChanges(
+  AppearanceSettings saved, {
+  required AppearanceSettings before,
+  required AppearanceSettings after,
+}) => saved.copyWith(
+  trackView: after.trackView != before.trackView ? after.trackView : null,
+  overdubColour: after.overdubColour != before.overdubColour
+      ? after.overdubColour
+      : null,
+  textSize: after.textSize != before.textSize ? after.textSize : null,
+  pedalStrip: after.pedalStrip != before.pedalStrip ? after.pedalStrip : null,
+  mixerMode: after.mixerMode != before.mixerMode ? after.mixerMode : null,
+  motion: after.motion != before.motion ? after.motion : null,
+  setupOpensAs: after.setupOpensAs != before.setupOpensAs
+      ? after.setupOpensAs
+      : null,
+  footModeColours: after.footModeColours != before.footModeColours
+      ? after.footModeColours
+      : null,
+);
