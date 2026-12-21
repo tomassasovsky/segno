@@ -34,6 +34,7 @@ class NewLoopState extends Equatable {
     this.start = NewLoopStart.emptyTracks,
     this.eds = EdsSetupStatus.idle,
     this.template,
+    this.keepSetup = true,
   });
 
   /// The chosen start.
@@ -45,10 +46,21 @@ class NewLoopState extends Equatable {
   /// Ed's setup, once read.
   final NewLoopTemplate? template;
 
+  /// Whether the new session keeps the effects, tempo and pedal setup (the
+  /// sheet's toggle, on by default).
+  final bool keepSetup;
+
+  /// Where Ed's setup's sounds are, as far as Start new session is
+  /// concerned: over the budget only counts while the live effects stay.
+  EdsSetupStatus get edsForStart =>
+      eds == EdsSetupStatus.overBudget && !keepSetup
+      ? EdsSetupStatus.ready
+      : eds;
+
   /// The template Start new session applies: Ed's setup when it is chosen and
   /// ready, else none.
   NewLoopTemplate? get chosenTemplate =>
-      start == NewLoopStart.edsSetup && eds == EdsSetupStatus.ready
+      start == NewLoopStart.edsSetup && edsForStart == EdsSetupStatus.ready
       ? template
       : null;
 
@@ -61,12 +73,14 @@ class NewLoopState extends Equatable {
     NewLoopStart? start,
     EdsSetupStatus? eds,
     NewLoopTemplate? template,
+    bool? keepSetup,
   }) => NewLoopState(
     start: start ?? this.start,
     eds: eds ?? this.eds,
     template: template ?? this.template,
+    keepSetup: keepSetup ?? this.keepSetup,
   );
 
   @override
-  List<Object?> get props => [start, eds, template];
+  List<Object?> get props => [start, eds, template, keepSetup];
 }

@@ -3279,7 +3279,7 @@
     "@libraryNewLoopStaysUnnamed": {
         "description": "The New session sheet when the current session has no name yet: it is saved under the next automatic name if it changed."
     },
-    "libraryNewLoopKeeps": "Keep your effects, tempo and pedal setup.",
+    "libraryNewLoopKeeps": "Keep your effects, tempo and pedal setup",
     "@libraryNewLoopKeeps": {
         "description": "The New session sheet: what a new session keeps from the current one."
     },
@@ -3295,23 +3295,27 @@
     "@libraryNewLoopEmptyTracks": {
         "description": "The New session sheet: start with empty tracks, the plain New session."
     },
-    "libraryNewLoopEdsSetup": "Ed's setup",
+    "libraryNewLoopEdsSetup": "Ed’s setup",
     "@libraryNewLoopEdsSetup": {
         "description": "The New session sheet: start with Ed's setup, four named tracks each with an Ed's Rack sound. A product name, kept as is."
     },
-    "libraryNewLoopEdsSummary": "Tracks 1 to 4 become Guitar, Boom, RC20 and Vox, each with an Ed's Rack sound. Your other effects, tempo and pedal setup stay.",
+    "libraryNewLoopEmptySummary": "Four empty tracks with the names you use now.",
+    "@libraryNewLoopEmptySummary": {
+        "description": "The New session sheet's Empty tracks card (redesign LibNewSong board)."
+    },
+    "libraryNewLoopEdsSummary": "Tracks 1 to 4 become Guitar, Boom, RC20 and Vox, each with an Ed’s Rack sound.",
     "@libraryNewLoopEdsSummary": {
         "description": "The New session sheet with Ed's setup chosen: what it does. Guitar, Boom, RC20 and Vox are the track names it writes, which stay in English."
     },
-    "libraryNewLoopEdsLoading": "Loading the Ed's Rack sounds.",
+    "libraryNewLoopEdsLoading": "Loading the Ed’s Rack sounds.",
     "@libraryNewLoopEdsLoading": {
         "description": "The New session sheet with Ed's setup chosen, while its sounds are read; Start new session waits."
     },
-    "libraryNewLoopEdsMissing": "The Ed's Rack sounds could not be read, so Ed's setup cannot start.",
+    "libraryNewLoopEdsMissing": "The Ed’s Rack sounds could not be read, so Ed’s setup cannot start.",
     "@libraryNewLoopEdsMissing": {
         "description": "The New session sheet with Ed's setup chosen when one of its sounds is missing from this build."
     },
-    "libraryNewLoopEdsOverBudget": "Ed's setup would go over the effects budget. Remove some effects first.",
+    "libraryNewLoopEdsOverBudget": "Ed’s setup would go over the effects budget. Remove some effects first, or start without them.",
     "@libraryNewLoopEdsOverBudget": {
         "description": "The New session sheet with Ed's setup chosen when its four racks do not fit the effects budget."
     },
@@ -3416,10 +3420,6 @@
     "@libraryDeleteFolderBody": {
         "description": "Under the delete-folder question."
     },
-    "libraryManage": "Manage",
-    "@libraryManage": {
-        "description": "Preview action that opens the options for the selected session."
-    },
     "libraryNewFolder": "New folder",
     "@libraryNewFolder": {
         "description": "Library action that creates a folder."
@@ -3428,15 +3428,6 @@
     "@libraryMoveToFolder": {
         "description": "Manage option that moves the session to a folder."
     },
-    "libraryRowOptions": "Options for {name}",
-    "@libraryRowOptions": {
-        "description": "Library (#1921): the accessible name of the three-dot button on a session's row, which opens that session's options.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
     "libraryHideFromPedal": "Hide from pedal",
     "@libraryHideFromPedal": {
         "description": "Library row options (#1921): keeps the session off the list the Sessions pedal function pages through. It stays in the Library."
@@ -3444,10 +3435,6 @@
     "libraryShowOnPedal": "Show on pedal",
     "@libraryShowOnPedal": {
         "description": "Library row options (#1921): puts a hidden session back on the list the Sessions pedal function pages through."
-    },
-    "libraryHiddenFromPedal": "Hidden from pedal",
-    "@libraryHiddenFromPedal": {
-        "description": "Library (#1921): on the row of a session the player keeps off the Sessions pedal function's list, after its date and track count."
     },
     "libraryMoveTitle": "Move to folder",
     "@libraryMoveTitle": {
@@ -3508,9 +3495,166 @@
     "@libraryUsbMountFailed": {
         "description": "Why a plugged-in drive cannot be read: its mount failed."
     },
-    "libraryTitle": "Library",
-    "@libraryTitle": {
-        "description": "Title of the full-screen Library page."
+    "libraryNewSessionButton": "+ New session",
+    "@libraryNewSessionButton": {
+        "description": "The Sessions header's button that starts a new session (redesign Library board)."
+    },
+    "libraryColumnName": "Name",
+    "@libraryColumnName": {
+        "description": "The Sessions list's first column heading."
+    },
+    "libraryColumnTempo": "Tempo",
+    "@libraryColumnTempo": {
+        "description": "The Sessions list's tempo column heading."
+    },
+    "libraryColumnTracks": "Tracks",
+    "@libraryColumnTracks": {
+        "description": "The Sessions list's track count column heading."
+    },
+    "libraryColumnSaved": "Saved",
+    "@libraryColumnSaved": {
+        "description": "The Sessions list's last-save column heading."
+    },
+    "libraryLoaded": "LOADED",
+    "@libraryLoaded": {
+        "description": "The chip on the Sessions row of the session open on the stage."
+    },
+    "libraryNoTempo": "—",
+    "@libraryNoTempo": {
+        "description": "A Sessions row's tempo when the session has none."
+    },
+    "librarySavedMinutesAgo": "{count} min ago",
+    "@librarySavedMinutesAgo": {
+        "description": "A Sessions row's last save within the hour.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "librarySavedTodayAt": "Today, {time}",
+    "@librarySavedTodayAt": {
+        "description": "A Sessions row's last save earlier today, with its time (21:40).",
+        "placeholders": {
+            "time": {
+                "type": "String"
+            }
+        }
+    },
+    "librarySavedYesterday": "Yesterday",
+    "@librarySavedYesterday": {
+        "description": "A Sessions row's last save yesterday."
+    },
+    "libraryModeFact": "{mode} mode",
+    "@libraryModeFact": {
+        "description": "The selected session's loop mode in its facts row; the mode name is drawn bold.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "librarySavedToday": "Saved today, {time}.",
+    "@librarySavedToday": {
+        "description": "The selected session's line under its tracks: saved earlier today.",
+        "placeholders": {
+            "time": {
+                "type": "String"
+            }
+        }
+    },
+    "librarySavedYesterdayAt": "Saved yesterday, {time}.",
+    "@librarySavedYesterdayAt": {
+        "description": "The selected session's line under its tracks: saved yesterday.",
+        "placeholders": {
+            "time": {
+                "type": "String"
+            }
+        }
+    },
+    "librarySavedOn": "Saved {date}, {time}.",
+    "@librarySavedOn": {
+        "description": "The selected session's line under its tracks: saved on an earlier day (14 Dec).",
+        "placeholders": {
+            "date": {
+                "type": "String"
+            },
+            "time": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryTrackEmpty": "empty",
+    "@libraryTrackEmpty": {
+        "description": "A track card in the selected session that holds no audio."
+    },
+    "libraryLoadSession": "Load session",
+    "@libraryLoadSession": {
+        "description": "Loads the selected session on the stage."
+    },
+    "libraryDeleteSession": "Delete…",
+    "@libraryDeleteSession": {
+        "description": "Deletes the selected session, after asking."
+    },
+    "libraryMore": "More…",
+    "@libraryMore": {
+        "description": "Opens the selected session's other actions: save, folders, the pedal, USB."
+    },
+    "libraryBackupsOpen": "Backups on USB…",
+    "@libraryBackupsOpen": {
+        "description": "Opens the Backups page from the selected session's other actions."
+    },
+    "libraryBackingUpSaved": "Saving, then backing up {name}…",
+    "@libraryBackingUpSaved": {
+        "description": "Backing up the open session: it is saved first, so the drive holds what plays (SEG-177).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "sessionDuplicateName": "{name} copy",
+    "@sessionDuplicateName": {
+        "description": "The name a duplicate starts with on the keyboard sheet.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryBackupsTitle": "Backups",
+    "@libraryBackupsTitle": {
+        "description": "The Backups page's title (redesign LibBackups board)."
+    },
+    "libraryBackupsOn": "On {drive} · {count, plural, =1{1 backup} other{{count} backups}}",
+    "@libraryBackupsOn": {
+        "description": "The Backups page's heading: the drive's label and how many backups it holds.",
+        "placeholders": {
+            "drive": {
+                "type": "String"
+            },
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "libraryBackupFx": "{count} FX",
+    "@libraryBackupFx": {
+        "description": "A backup's effect count, in its line on the Backups page (14 Dec · 5 tracks · 3 FX).",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "libraryBackedUpToday": "Backed up today, {time}",
+    "@libraryBackedUpToday": {
+        "description": "When a backup made today was made, with its time (23:04).",
+        "placeholders": {
+            "time": {
+                "type": "String"
+            }
+        }
     },
     "librarySessions": "Sessions",
     "@librarySessions": {
@@ -3519,10 +3663,6 @@
     "libraryInternal": "Internal",
     "@libraryInternal": {
         "description": "Library location: the appliance's own storage."
-    },
-    "libraryUsb": "USB",
-    "@libraryUsb": {
-        "description": "Library location: a removable USB drive."
     },
     "libraryNewLoop": "New session",
     "@libraryNewLoop": {
@@ -3544,18 +3684,6 @@
     "@libraryCurrentSession": {
         "description": "Meta line of the session open on the stage."
     },
-    "librarySessionMeta": "{date} · {tracks}",
-    "@librarySessionMeta": {
-        "description": "Meta line of a saved session row: its saved date and track count.",
-        "placeholders": {
-            "date": {
-                "type": "String"
-            },
-            "tracks": {
-                "type": "String"
-            }
-        }
-    },
     "libraryTrackCount": "{count, plural, =0{no tracks} =1{1 track} other{{count} tracks}}",
     "@libraryTrackCount": {
         "description": "Recorded tracks in a saved session.",
@@ -3574,56 +3702,13 @@
             }
         }
     },
-    "libraryTrackName": "Track {number}",
-    "@libraryTrackName": {
-        "description": "A track in the session preview, numbered from 1.",
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
     "librarySecondsUnit": "sec",
     "@librarySecondsUnit": {
         "description": "Unit after a track length in seconds, when the session has no tempo."
     },
-    "libraryTrackFx": "FX {count}",
-    "@libraryTrackFx": {
-        "description": "Chip with a preview track's effect count.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "libraryFooterFacts": "{fx} FX · {backing}",
-    "@libraryFooterFacts": {
-        "description": "Preview footer: effect count and backing tracks.",
-        "placeholders": {
-            "fx": {
-                "type": "int"
-            },
-            "backing": {
-                "type": "String"
-            }
-        }
-    },
-    "libraryBackingCount": "{count, plural, =1{1 backing track} other{{count} backing tracks}}",
-    "@libraryBackingCount": {
-        "description": "Backing tracks in a saved session.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
     "libraryReturnToTracks": "Return to tracks",
     "@libraryReturnToTracks": {
         "description": "Preview footer action when the current session is selected."
-    },
-    "libraryOpenSession": "Open session",
-    "@libraryOpenSession": {
-        "description": "Preview footer action that opens the selected saved session."
     },
     "libraryConnectUsb": "Connect a USB drive",
     "@libraryConnectUsb": {
@@ -3648,10 +3733,6 @@
     "libraryPreviewUnreadable": "This session could not be read.",
     "@libraryPreviewUnreadable": {
         "description": "Preview card when the manifest does not decode."
-    },
-    "libraryNoTracks": "No recorded tracks.",
-    "@libraryNoTracks": {
-        "description": "Preview card of a session without recorded audio."
     },
     "stageSettings": "Settings",
     "stageBarsUnit": "{count, plural, =1{bar} other{bars}}",
@@ -4543,7 +4624,7 @@
     "@loopAudioPitchFollows": {
         "description": "Pitch choice."
     },
-    "loopAudioNoteOff": "Keeps its recorded speed, even when the song tempo changes.",
+    "loopAudioNoteOff": "Keeps its recorded speed, even when the session tempo changes.",
     "@loopAudioNoteOff": {
         "description": "Audio note."
     },
@@ -4551,7 +4632,7 @@
     "@loopAudioNotePitchUnchanged": {
         "description": "Audio note."
     },
-    "loopAudioNoteOn": "Recorded audio follows the song tempo.",
+    "loopAudioNoteOn": "Recorded audio follows the session tempo.",
     "@loopAudioNoteOn": {
         "description": "Note under Follow tempo when it is on."
     },
@@ -8110,10 +8191,6 @@
     "@libraryAudio": {
         "description": "The Library's Audio crumb tab."
     },
-    "libraryAudioTitle": "Audio library",
-    "@libraryAudioTitle": {
-        "description": "Title of Library > Audio (pen 18/01)."
-    },
     "libraryUsbDrive": "USB drive",
     "@libraryUsbDrive": {
         "description": "Library > Audio's USB location (pen 18/01)."
@@ -8391,26 +8468,6 @@
     "@libraryBackupRetry": {
         "description": "Repeats an interrupted backup with the same choices (pen 34)."
     },
-    "libraryBackupSession": "Session",
-    "@libraryBackupSession": {
-        "description": "The USB backup list's name column (pen 34)."
-    },
-    "libraryBackupSaved": "Saved",
-    "@libraryBackupSaved": {
-        "description": "The USB backup list's date column (pen 34)."
-    },
-    "libraryBackupMeta": "{tracks} · {fx} FX",
-    "@libraryBackupMeta": {
-        "description": "A backup row's facts.",
-        "placeholders": {
-            "tracks": {
-                "type": "String"
-            },
-            "fx": {
-                "type": "int"
-            }
-        }
-    },
     "libraryBackupsEmpty": "No sessions are backed up on this drive.",
     "@libraryBackupsEmpty": {
         "description": "The USB list with no backups."
@@ -8419,7 +8476,7 @@
     "@libraryRestore": {
         "description": "Adds the selected backup as a new session (pen 34)."
     },
-    "libraryRestoreAdds": "Adds a new session to Library.",
+    "libraryRestoreAdds": "Restoring adds a new session to your Library. Nothing there is replaced.",
     "@libraryRestoreAdds": {
         "description": "Beside Restore to Library (pen 34)."
     },

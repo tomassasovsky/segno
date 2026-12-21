@@ -186,5 +186,33 @@ void main() {
         expect(cubit.state.eds, EdsSetupStatus.overBudget);
       },
     );
+
+    group('Keep your effects, tempo and pedal setup', () {
+      blocTest<NewLoopCubit, NewLoopState>(
+        'is on until turned off',
+        build: build,
+        act: (cubit) => cubit.keepSetup(keep: false),
+        expect: () => [const NewLoopState(keepSetup: false)],
+      );
+
+      blocTest<NewLoopCubit, NewLoopState>(
+        "turned off, Ed's setup over the budget can start: the live effects "
+        'it was checked against go',
+        build: () {
+          growth = 101;
+          return build();
+        },
+        act: (cubit) async {
+          await cubit.choose(NewLoopStart.edsSetup);
+          cubit.keepSetup(keep: false);
+        },
+        verify: (cubit) {
+          expect(cubit.state.eds, EdsSetupStatus.overBudget);
+          expect(cubit.state.edsForStart, EdsSetupStatus.ready);
+          expect(cubit.state.canStart, isTrue);
+          expect(cubit.state.chosenTemplate, isNotNull);
+        },
+      );
+    });
   });
 }
