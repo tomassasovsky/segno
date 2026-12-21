@@ -3324,5 +3324,9 @@
     "footFxBoundHeld": "Asignado a {name}: suena mientras lo mantienes.",
     "footFxChainOn": "Prender cadena de {name}",
     "footFxChainOff": "Apagar cadena de {name}",
-    "footCustomStopAll": "Detener todo"
+    "footCustomStopAll": "Detener todo",
+    "footSessionsStageHint": "Pisa un pedal de pista para ver una sesión y mantenlo para abrirla. Los loops siguen sonando hasta entonces.",
+    "footSessionsPageLower": "página {page} de {pages}",
+    "footSessionsShown": "En pantalla · mantén para abrir",
+    "footSessionsHoldToOpen": "Mantén para abrir"
 }

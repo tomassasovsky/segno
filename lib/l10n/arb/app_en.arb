@@ -11086,5 +11086,29 @@
             }
         }
     },
-    "footCustomStopAll": "Stop all"
+    "footCustomStopAll": "Stop all",
+    "footSessionsStageHint": "Press a track pedal to see a session, hold it to open. The loops keep playing until you do.",
+    "@footSessionsStageHint": {
+        "description": "Sessions foot mode: how the track pedals work, beside the page."
+    },
+    "footSessionsPageLower": "page {page} of {pages}",
+    "@footSessionsPageLower": {
+        "description": "Sessions foot mode heading after the mode's name.",
+        "placeholders": {
+            "page": {
+                "type": "int"
+            },
+            "pages": {
+                "type": "int"
+            }
+        }
+    },
+    "footSessionsShown": "Shown · hold to open",
+    "@footSessionsShown": {
+        "description": "Under the name of the session a press showed."
+    },
+    "footSessionsHoldToOpen": "Hold to open",
+    "@footSessionsHoldToOpen": {
+        "description": "Over the bar that fills while a track pedal is held to open its session."
+    }
 }

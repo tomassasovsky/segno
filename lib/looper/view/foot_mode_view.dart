@@ -9,6 +9,7 @@ import 'package:segno/looper/view/foot_length_view.dart';
 import 'package:segno/looper/view/foot_mixer_view.dart';
 import 'package:segno/looper/view/foot_peel_view.dart';
 import 'package:segno/looper/view/foot_reverse_view.dart';
+import 'package:segno/looper/view/foot_sessions_view.dart';
 
 /// Whether [mode] draws its view inside the stage's columns, under the band.
 bool footModeOnStage(InteractionMode mode) => switch (mode) {
@@ -19,7 +20,8 @@ bool footModeOnStage(InteractionMode mode) => switch (mode) {
   InteractionMode.multiply ||
   InteractionMode.divide ||
   InteractionMode.fx ||
-  InteractionMode.custom => true,
+  InteractionMode.custom ||
+  InteractionMode.sessions => true,
   _ => false,
 };
 
@@ -73,6 +75,7 @@ class FootModeView extends StatelessWidget {
     InteractionMode.divide => const FootLengthView(),
     InteractionMode.fx => const FootFxView(),
     InteractionMode.custom => const FootCustomView(),
+    InteractionMode.sessions => const FootSessionsView(),
     _ => const SizedBox.shrink(),
   };
 }
