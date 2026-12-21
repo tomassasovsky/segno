@@ -95,17 +95,20 @@ class _EditorPictureViewState extends State<EditorPictureView> {
     final parameter = _parameterOf(role);
     if (control == null || parameter == null) return;
     final l10n = context.l10n;
-    EditorEncoderScope.read(context).point(
-      editorTargetOf(
-        context,
-        control: control,
-        parameter: parameter,
-        section: widget.section,
-        hint: widget.picture == EditorPicture.filter
-            ? l10n.deviceEditorDragPointHint
-            : l10n.deviceEditorDragHint(_handles[role]!),
-      ),
-    );
+    // The page takes focus, so the encoder's push resets this point.
+    EditorEncoderScope.read(context)
+      ..focus.requestFocus()
+      ..point(
+        editorTargetOf(
+          context,
+          control: control,
+          parameter: parameter,
+          section: widget.section,
+          hint: widget.picture == EditorPicture.filter
+              ? l10n.deviceEditorDragPointHint
+              : l10n.deviceEditorDragHint(_handles[role]!),
+        ),
+      );
   }
 
   _Geometry _geometry(Size size) => _Geometry(size, {

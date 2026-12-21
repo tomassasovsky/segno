@@ -61,6 +61,12 @@ class EditorEncoder extends ValueNotifier<EncoderTarget?> {
 
   Timer? _settle;
   bool _disposed = false;
+  final _holders = <String, int>{};
+
+  /// The page's focus for a control with no focus of its own (the picture,
+  /// the harmonic bars): it takes focus when that control takes the
+  /// encoder, so a push reaches [push].
+  final focus = FocusNode(debugLabel: 'editor_encoder', skipTraversal: true);
 
   /// How long after the last detent the turns are saved.
   static const settleAfter = Duration(milliseconds: 400);
@@ -88,7 +94,32 @@ class EditorEncoder extends ValueNotifier<EncoderTarget?> {
     value = target;
   }
 
-  /// Lets go of target [id] once its control goes (another tab).
+  /// The encoder's push: puts the target the strip shows back.
+  void push() => value?.reset?.call();
+
+  /// Marks a control on the page that can hold target [id]; [unhold] when
+  /// it goes. A control rebuilt in place (a reflow, More settings, a tab
+  /// shown again) holds [id] before the one it replaces lets go, so the
+  /// target stays.
+  void hold(String id) => _holders[id] = (_holders[id] ?? 0) + 1;
+
+  /// Lets go of [hold]: the target [id] goes once no control holds it.
+  /// A focused control replaced in place takes its focus with it; the page
+  /// takes focus then, where the turn and the push still reach [id].
+  void unhold(String id) {
+    final left = (_holders[id] ?? 1) - 1;
+    if (left > 0) {
+      _holders[id] = left;
+      if (!_disposed && value?.id == id && !focus.hasFocus) {
+        focus.requestFocus();
+      }
+      return;
+    }
+    _holders.remove(id);
+    release(id);
+  }
+
+  /// Lets go of target [id] now (another oscillator, a removed row).
   void release(String id) {
     if (_disposed || value?.id != id) return;
     flush();
@@ -100,6 +131,7 @@ class EditorEncoder extends ValueNotifier<EncoderTarget?> {
     _disposed = true;
     flush();
     _settle?.cancel();
+    focus.dispose();
     super.dispose();
   }
 }
@@ -305,9 +337,18 @@ class _EditorTileState extends State<EditorTile> {
   AbletonParameter get _parameter => widget.parameter;
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _encoder = EditorEncoderScope.read(context);
+  void initState() {
+    super.initState();
+    _encoder = EditorEncoderScope.read(context)..hold(_control.parameter);
+  }
+
+  @override
+  void didUpdateWidget(EditorTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.control.parameter == _control.parameter) return;
+    _encoder
+      ..hold(_control.parameter)
+      ..unhold(oldWidget.control.parameter);
   }
 
   @override
@@ -315,7 +356,7 @@ class _EditorTileState extends State<EditorTile> {
     final id = _control.parameter;
     final encoder = _encoder;
     // Not while the tree is being torn down: the strip listens.
-    WidgetsBinding.instance.addPostFrameCallback((_) => encoder.release(id));
+    WidgetsBinding.instance.addPostFrameCallback((_) => encoder.unhold(id));
     _focus.dispose();
     super.dispose();
   }
@@ -501,10 +542,11 @@ class _EditorTileState extends State<EditorTile> {
           );
     return Actions(
       actions: {
-        // The encoder's push puts the default back.
+        // The encoder's push puts back what the strip shows: this tile,
+        // pointed when it took focus.
         ActivateIntent: CallbackAction<ActivateIntent>(
           onInvoke: (_) {
-            _reset();
+            _encoder.push();
             return null;
           },
         ),

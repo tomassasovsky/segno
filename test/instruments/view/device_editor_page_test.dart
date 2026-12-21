@@ -615,6 +615,24 @@ void main() {
       expect(text(tester, 'editor_feedback'), 'Harmonic 14');
     });
 
+    testPage('the push sets the harmonic touched last to nothing', (
+      tester,
+    ) async {
+      await openDevice(tester, 'Operator');
+      await tapKey(tester, 'editor_tab_drawnWave');
+      await act(tester, () => tester.tapAt(at(tester, 10, 0.5)));
+      final name = operatorHarmonic(0, 10);
+      expect(storedOrZero(name), closeTo(0.5, 0.02));
+      await act(
+        tester,
+        () async => Actions.invoke(
+          FocusManager.instance.primaryFocus!.context!,
+          const ActivateIntent(),
+        ),
+      );
+      expect(storedOrZero(name), 0);
+    });
+
     testPage('a wave its oscillator does not play says so', (tester) async {
       await openDevice(tester, 'Operator');
       await tapKey(tester, 'editor_tab_drawnWave');
@@ -794,6 +812,26 @@ void main() {
       // The encoder is the control's again.
       expect(find.byKey(const Key('editor_modulate')), findsOneWidget);
     });
+
+    testPage('the push sets the source row the strip shows to nothing', (
+      tester,
+    ) async {
+      await openDevice(tester, 'InstrumentMeld');
+      final amount = meldAmount('modEnvA', 'filterFrequency');
+      await tapKey(tester, 'editor_tab_filters');
+      await tapKey(tester, 'editor_control_${targetOf(amount)}');
+      await tapKey(tester, 'editor_modulate');
+      await tapKey(tester, 'editor_modulate_modEnvA');
+      expect(storedOrZero(amount), isNot(0));
+      await act(
+        tester,
+        () async => Actions.invoke(
+          FocusManager.instance.primaryFocus!.context!,
+          const ActivateIntent(),
+        ),
+      );
+      expect(storedOrZero(amount), 0);
+    });
   });
 
   group('the oscillator cards', () {
@@ -826,6 +864,22 @@ void main() {
         findsOneWidget,
       );
     });
+  });
+
+  testPage("Sampler's modulation shows each amount's target", (tester) async {
+    await openDevice(tester, 'MultiSampler');
+    await tapKey(tester, 'editor_tab_modulation');
+    const lfo = 'AuxLfos.0/Slot/Value/SimplerAuxLfo/ModDst/ModConnections';
+    for (var i = 0; i < 2; i++) {
+      final target = find.byKey(Key('editor_control_$lfo.$i/Connection'));
+      final amount = control('$lfo.$i/Amount');
+      expect(target, findsOneWidget);
+      expect(amount, findsOneWidget);
+      expect(
+        tester.getTopLeft(target).dy,
+        lessThan(tester.getTopLeft(amount).dy),
+      );
+    }
   });
 
   group("Meld's modulation", () {
@@ -865,6 +919,34 @@ void main() {
       expect(control(pan), findsNothing);
     });
 
+    testPage('Remove takes away a control added with Add', (tester) async {
+      await openDevice(tester, 'InstrumentMeld');
+      await tapKey(tester, 'editor_tab_modulation');
+      await tapKey(tester, 'editor_mod_source_random');
+      final pitch = meldAmount('random', 'pitch');
+      await tapKey(tester, 'editor_mod_add');
+      await tapKey(tester, 'pedal_choice_$pitch');
+      expect(control(pitch), findsOneWidget);
+      await tapKey(tester, 'editor_mod_remove_$pitch');
+      expect(control(pitch), findsNothing);
+    });
+
+    testPage('a modulation amount resets on the push', (tester) async {
+      await openDevice(tester, 'InstrumentMeld');
+      await tapKey(tester, 'editor_tab_modulation');
+      final amount = meldAmount('modEnvA', 'filterFrequency');
+      expect(storedOrZero(amount), isNot(0));
+      await tapKey(tester, 'editor_control_$amount');
+      await act(
+        tester,
+        () async => Actions.invoke(
+          FocusManager.instance.primaryFocus!.context!,
+          const ActivateIntent(),
+        ),
+      );
+      expect(storedOrZero(amount), 0);
+    });
+
     testPage('a control is added for a source to move, then turned', (
       tester,
     ) async {
@@ -888,6 +970,78 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+  });
+
+  group('the encoder strip', () {
+    Future<void> push(WidgetTester tester) => act(
+      tester,
+      () async => Actions.invoke(
+        FocusManager.instance.primaryFocus!.context!,
+        const ActivateIntent(),
+      ),
+    );
+
+    testPage('a push after dragging the picture resets what the strip shows', (
+      tester,
+    ) async {
+      await openEditor(tester);
+      // A tile first, then the picture's point: the strip and the push
+      // follow the point, not the tile that had focus.
+      await tapKey(tester, 'editor_control_Oscillator1_Shape');
+      final shape = stored('Oscillator1_Shape');
+      final picture = find.byKey(const Key('editor_picture'));
+      await act(
+        tester,
+        () => tester.dragFrom(tester.getCenter(picture), const Offset(-120, 0)),
+      );
+      final cutoff = rig.instruments
+          .parametersOfDevice('Drift')
+          .firstWhere((p) => p.name == 'Filter_Frequency');
+      expect(stored(cutoff.name), isNot(cutoff.defaultValue));
+      expect(text(tester, 'editor_feedback'), contains('Frequency'));
+      await push(tester);
+      expect(stored(cutoff.name), cutoff.defaultValue);
+      expect(stored('Oscillator1_Shape'), shape);
+    });
+
+    testPage('a tile rebuilt by More settings keeps the encoder', (
+      tester,
+    ) async {
+      await act(
+        tester,
+        () => rig.settings.chooseAbletonPreset(
+          rig.stored.instruments.single.id,
+          editorSound(
+            'StringStudio',
+            rig.instruments.parametersOfDevice('StringStudio'),
+          ),
+        ),
+      );
+      await openEditor(tester);
+      await tapKey(tester, 'editor_tab_exciter');
+      Map<String, State> states() => {
+        for (final element in find.byType(EditorTile).evaluate())
+          (element.widget as EditorTile).control.parameter:
+              (element as StatefulElement).state,
+      };
+      // A tile that More settings moves into another row is built anew.
+      final fewer = states();
+      await tapKey(tester, 'editor_more');
+      final more = states();
+      final name = fewer.keys.firstWhere(
+        (p) => more.containsKey(p) && !identical(more[p], fewer[p]),
+      );
+      await tapKey(tester, 'editor_control_$name');
+      final label = text(tester, 'editor_feedback');
+      await tapKey(tester, 'editor_more');
+      expect(identical(states()[name], more[name]), isFalse);
+      // A frame for the replaced tile's let-go.
+      await tester.pump();
+      expect(text(tester, 'editor_feedback'), label);
+      final before = stored(name);
+      await turn(tester, 2);
+      expect(stored(name), isNot(before));
     });
   });
 

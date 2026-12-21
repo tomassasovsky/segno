@@ -143,10 +143,21 @@ class InstrumentSettings {
     _savedSounds.add(_saved);
   }
 
+  /// The last [saveSound] still writing; the next one waits for it.
+  Future<void> _saving = Future.value();
+
   /// Adds a copy of [sound] to the saved sounds as [name] (numbered when a
   /// saved sound has it), and stores the list. False when the write failed;
-  /// the list is then as it was.
-  Future<bool> saveSound({
+  /// the list is then as it was. Saves run one at a time, each from the
+  /// list the one before left, so two quick saves keep both copies.
+  Future<bool> saveSound({required String name, required AbletonSound sound}) {
+    final saved = _saving.then((_) => _saveSound(name: name, sound: sound));
+    // A save that throws does not stop the ones after it.
+    _saving = saved.then<void>((_) {}, onError: (Object _) {});
+    return saved;
+  }
+
+  Future<bool> _saveSound({
     required String name,
     required AbletonSound sound,
   }) async {

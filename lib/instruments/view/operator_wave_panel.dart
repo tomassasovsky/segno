@@ -58,16 +58,16 @@ class _OperatorWavePanelState extends State<OperatorWavePanel> {
   static const _undos = 50;
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _encoder = EditorEncoderScope.read(context);
+  void initState() {
+    super.initState();
+    _encoder = EditorEncoderScope.read(context)..hold(_targetId);
   }
 
   @override
   void dispose() {
     final encoder = _encoder;
     WidgetsBinding.instance.addPostFrameCallback(
-      (_) => encoder.release(_targetId),
+      (_) => encoder.unhold(_targetId),
     );
     _canUndo.dispose();
     super.dispose();
@@ -618,40 +618,51 @@ class _HarmonicBarsState extends State<_HarmonicBars> {
       return widget.valueOf(at, widget.levels[at]);
     }
 
-    return Focus(
-      focusNode: _focus,
-      canRequestFocus: widget.enabled,
-      onKeyEvent: _key,
-      onFocusChange: (focused) {
-        if (focused) widget.onFocus();
+    // The push sets the harmonic the strip shows to nothing.
+    return Actions(
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            EditorEncoderScope.read(context).push();
+            return null;
+          },
+        ),
       },
-      child: Semantics(
-        slider: true,
-        enabled: widget.enabled,
-        label: widget.label,
-        value: read(selected),
-        increasedValue: read(selected + 1),
-        decreasedValue: read(selected - 1),
-        onIncrease: widget.enabled && selected < last
-            ? () => widget.onStep(1)
-            : null,
-        onDecrease: widget.enabled && selected > 0
-            ? () => widget.onStep(-1)
-            : null,
-        child: Listener(
-          behavior: HitTestBehavior.opaque,
-          onPointerDown: widget.enabled ? _down : null,
-          onPointerMove: _move,
-          onPointerUp: _up,
-          onPointerCancel: _cancel,
-          child: Opacity(
-            opacity: widget.enabled ? 1 : 0.3,
-            child: CustomPaint(
-              size: Size.infinite,
-              painter: _BarsPainter(
-                levels: widget.levels,
-                selected: selected,
-                focused: widget.focused,
+      child: Focus(
+        focusNode: _focus,
+        canRequestFocus: widget.enabled,
+        onKeyEvent: _key,
+        onFocusChange: (focused) {
+          if (focused) widget.onFocus();
+        },
+        child: Semantics(
+          slider: true,
+          enabled: widget.enabled,
+          label: widget.label,
+          value: read(selected),
+          increasedValue: read(selected + 1),
+          decreasedValue: read(selected - 1),
+          onIncrease: widget.enabled && selected < last
+              ? () => widget.onStep(1)
+              : null,
+          onDecrease: widget.enabled && selected > 0
+              ? () => widget.onStep(-1)
+              : null,
+          child: Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: widget.enabled ? _down : null,
+            onPointerMove: _move,
+            onPointerUp: _up,
+            onPointerCancel: _cancel,
+            child: Opacity(
+              opacity: widget.enabled ? 1 : 0.3,
+              child: CustomPaint(
+                size: Size.infinite,
+                painter: _BarsPainter(
+                  levels: widget.levels,
+                  selected: selected,
+                  focused: widget.focused,
+                ),
               ),
             ),
           ),

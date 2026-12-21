@@ -57,6 +57,21 @@ class _ModulationPanelState extends State<ModulationPanel> {
         if (control.kind == EditorControlKind.slider) control,
   ];
 
+  /// Each amount's target picker, the control just before it in the
+  /// matrix's rows (Sampler's connections), by the amount's parameter.
+  Map<String, EditorControl> _pickersOf(String source) {
+    final controls = [
+      for (final row in widget.matrix.rowsOf(_page, source)) ...row.controls,
+    ];
+    return {
+      for (final (i, control) in controls.indexed)
+        if (i > 0 &&
+            control.kind == EditorControlKind.slider &&
+            controls[i - 1].kind == EditorControlKind.picker)
+          control.parameter: controls[i - 1],
+    };
+  }
+
   int _countOf(String source) =>
       _targetsOf(source).where((c) => _amount(c.parameter) != 0).length;
 
@@ -114,6 +129,7 @@ class _ModulationPanelState extends State<ModulationPanel> {
           control,
     ];
     final free = _targetsOf(source).length > shown.length;
+    final pickers = _pickersOf(source);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 16,
@@ -204,7 +220,23 @@ class _ModulationPanelState extends State<ModulationPanel> {
                             color: StagePalette.muted,
                           ),
                         ),
-                      for (final control in shown)
+                      for (final control in shown) ...[
+                        // An amount whose target is chosen (Sampler's
+                        // connections) shows its target's picker first.
+                        if (pickers[control.parameter] case final picker?)
+                          if (widget.state.parameter(picker.parameter)
+                              case final target?)
+                            SizedBox(
+                              height: _Destination.height,
+                              child: EditorTile(
+                                key: Key('editor_control_${picker.parameter}'),
+                                layout: widget.layout,
+                                control: picker,
+                                parameter: target,
+                                value: widget.state.valueOf(target),
+                                look: EditorTileLook.row,
+                              ),
+                            ),
                         if (widget.state.parameter(control.parameter)
                             case final parameter?)
                           _Destination(
@@ -213,7 +245,11 @@ class _ModulationPanelState extends State<ModulationPanel> {
                             control: control,
                             parameter: parameter,
                             value: widget.state.valueOf(parameter),
+                            onRemoved: () => setState(
+                              () => _added.remove(control.parameter),
+                            ),
                           ),
+                      ],
                       if (free)
                         BoardTappable(
                           key: const Key('editor_mod_add'),
@@ -323,6 +359,7 @@ class _Destination extends StatefulWidget {
     required this.control,
     required this.parameter,
     required this.value,
+    required this.onRemoved,
     super.key,
   });
 
@@ -330,6 +367,12 @@ class _Destination extends StatefulWidget {
   final EditorControl control;
   final AbletonParameter parameter;
   final double value;
+
+  /// Remove was tapped: the row goes, even one added with Add.
+  final VoidCallback onRemoved;
+
+  /// The row's height; a target's picker above it matches.
+  static const double height = 96;
 
   @override
   State<_Destination> createState() => _DestinationState();
@@ -341,16 +384,26 @@ class _DestinationState extends State<_Destination> {
   double _at = 0;
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _encoder = EditorEncoderScope.read(context);
+  void initState() {
+    super.initState();
+    _encoder = EditorEncoderScope.read(context)..hold(widget.control.parameter);
+  }
+
+  @override
+  void didUpdateWidget(_Destination oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final id = widget.control.parameter;
+    if (oldWidget.control.parameter == id) return;
+    _encoder
+      ..hold(id)
+      ..unhold(oldWidget.control.parameter);
   }
 
   @override
   void dispose() {
     final id = widget.control.parameter;
     final encoder = _encoder;
-    WidgetsBinding.instance.addPostFrameCallback((_) => encoder.release(id));
+    WidgetsBinding.instance.addPostFrameCallback((_) => encoder.unhold(id));
     _focus.dispose();
     super.dispose();
   }
@@ -400,10 +453,11 @@ class _DestinationState extends State<_Destination> {
     final readout = widget.control.readout(widget.value);
     return Actions(
       actions: {
+        // The push puts back what the strip shows: this amount, pointed
+        // when it took focus.
         ActivateIntent: CallbackAction<ActivateIntent>(
           onInvoke: (_) {
-            _point();
-            unawaited(cubit.commit(widget.control.parameter, 0));
+            _encoder.push();
             return null;
           },
         ),
@@ -454,7 +508,7 @@ class _DestinationState extends State<_Destination> {
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 160),
               curve: Curves.easeOut,
-              height: 96,
+              height: _Destination.height,
               padding: const EdgeInsets.symmetric(horizontal: 24),
               decoration: BoxDecoration(
                 color: focused ? StagePalette.focusFill : StagePalette.sheet,
@@ -496,6 +550,7 @@ class _DestinationState extends State<_Destination> {
                     onTap: () {
                       _encoder.release(widget.control.parameter);
                       unawaited(cubit.commit(widget.control.parameter, 0));
+                      widget.onRemoved();
                     },
                     builder: (context, pressed) =>
                         TweenAnimationBuilder<Color?>(

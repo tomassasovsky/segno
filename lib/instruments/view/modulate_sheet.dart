@@ -317,97 +317,108 @@ class _SourceRowState extends State<_SourceRow> {
     final share = reach == 0 ? 0.0 : (value / reach).clamp(-1.0, 1.0);
     final readout = _amount.readout(value);
     final name = l10n.deviceEditorRow(widget.source.source);
-    return Focus(
-      focusNode: _focus,
-      onKeyEvent: _key,
-      onFocusChange: (has) {
-        if (has) _point();
+    // The push sets the amount the strip shows to nothing.
+    return Actions(
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            _encoder.push();
+            return null;
+          },
+        ),
       },
-      child: Semantics(
-        slider: true,
-        label: name,
-        value: readout,
-        excludeSemantics: true,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () {
-            _focus.requestFocus();
-            _point();
-          },
-          // A drag moves the amount from where it stands, by the distance
-          // the finger travels along the bar; half the bar is the whole
-          // reach either way.
-          onHorizontalDragStart: (_) => _point(),
-          onHorizontalDragUpdate: (details) {
-            final from = _dragShare ?? share;
-            final next = (from + details.delta.dx / (_barWidth / 2)).clamp(
-              -1.0,
-              1.0,
-            );
-            _dragShare = next;
-            context.read<DeviceEditorCubit>().move(
-              _amount.parameter,
-              _valueAt(next),
-            );
-          },
-          onHorizontalDragEnd: (_) {
-            final moved = _dragShare;
-            _dragShare = null;
-            // A drag that never moved changes nothing.
-            if (moved == null) return;
-            unawaited(
-              context.read<DeviceEditorCubit>().commit(
+      child: Focus(
+        focusNode: _focus,
+        onKeyEvent: _key,
+        onFocusChange: (has) {
+          if (has) _point();
+        },
+        child: Semantics(
+          slider: true,
+          label: name,
+          value: readout,
+          excludeSemantics: true,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              _focus.requestFocus();
+              _point();
+            },
+            // A drag moves the amount from where it stands, by the distance
+            // the finger travels along the bar; half the bar is the whole
+            // reach either way.
+            onHorizontalDragStart: (_) => _point(),
+            onHorizontalDragUpdate: (details) {
+              final from = _dragShare ?? share;
+              final next = (from + details.delta.dx / (_barWidth / 2)).clamp(
+                -1.0,
+                1.0,
+              );
+              _dragShare = next;
+              context.read<DeviceEditorCubit>().move(
                 _amount.parameter,
-                _valueAt(moved),
+                _valueAt(next),
+              );
+            },
+            onHorizontalDragEnd: (_) {
+              final moved = _dragShare;
+              _dragShare = null;
+              // A drag that never moved changes nothing.
+              if (moved == null) return;
+              unawaited(
+                context.read<DeviceEditorCubit>().commit(
+                  _amount.parameter,
+                  _valueAt(moved),
+                ),
+              );
+            },
+            onHorizontalDragCancel: () {
+              if (_dragShare == null) return;
+              _dragShare = null;
+              context.read<DeviceEditorCubit>().dropMove();
+            },
+            child: Container(
+              height: _SourceRow.height,
+              decoration: const BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(color: StagePalette.drawRule, width: 2),
+                ),
               ),
-            );
-          },
-          onHorizontalDragCancel: () {
-            if (_dragShare == null) return;
-            _dragShare = null;
-            context.read<DeviceEditorCubit>().dropMove();
-          },
-          child: Container(
-            height: _SourceRow.height,
-            decoration: const BoxDecoration(
-              border: Border(
-                bottom: BorderSide(color: StagePalette.drawRule, width: 2),
+              child: Row(
+                spacing: 18,
+                children: [
+                  SizedBox(
+                    width: 210,
+                    child: BoardText(
+                      name,
+                      size: 24,
+                      weight: FontWeight.w700,
+                      color: value == 0 ? StagePalette.muted : StagePalette.ink,
+                    ),
+                  ),
+                  Expanded(
+                    child: SizedBox(
+                      height: 20,
+                      child: CustomPaint(painter: _AmountPainter(share)),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 80,
+                    child: BoardText(
+                      readout,
+                      size: 24,
+                      weight: FontWeight.w700,
+                      tabular: true,
+                      align: TextAlign.end,
+                      color: focused
+                          ? StagePalette.accent
+                          : value == 0
+                          ? StagePalette.keyLabel
+                          : StagePalette.ink,
+                    ),
+                  ),
+                ],
               ),
-            ),
-            child: Row(
-              spacing: 18,
-              children: [
-                SizedBox(
-                  width: 210,
-                  child: BoardText(
-                    name,
-                    size: 24,
-                    weight: FontWeight.w700,
-                    color: value == 0 ? StagePalette.muted : StagePalette.ink,
-                  ),
-                ),
-                Expanded(
-                  child: SizedBox(
-                    height: 20,
-                    child: CustomPaint(painter: _AmountPainter(share)),
-                  ),
-                ),
-                SizedBox(
-                  width: 80,
-                  child: BoardText(
-                    readout,
-                    size: 24,
-                    weight: FontWeight.w700,
-                    tabular: true,
-                    align: TextAlign.end,
-                    color: focused
-                        ? StagePalette.accent
-                        : value == 0
-                        ? StagePalette.keyLabel
-                        : StagePalette.ink,
-                  ),
-                ),
-              ],
             ),
           ),
         ),

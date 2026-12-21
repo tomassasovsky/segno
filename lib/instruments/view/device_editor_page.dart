@@ -129,97 +129,109 @@ class _DeviceEditorPageState extends State<DeviceEditorPage> {
                 isDrafting: () => _encoder.value != null,
                 onTurn: _encoder.turn,
               ),
+              // The push puts back what the strip shows, when the control
+              // that took the encoder has no focus of its own (the
+              // picture, the harmonic bars).
+              ActivateIntent: CallbackAction<ActivateIntent>(
+                onInvoke: (_) {
+                  _encoder.push();
+                  return null;
+                },
+              ),
             },
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (instrument != null &&
-                      sound != null &&
-                      layout != null) ...[
-                    _Header(
-                      title: sound.presetName,
-                      subtitle: state.saveFailed
-                          ? l10n.deviceEditorNotSaved
-                          : state.edited
-                          ? l10n.deviceEditorEdited(
-                              abletonDeviceName(sound.device),
-                            )
-                          : l10n.deviceEditorSubtitle(
-                              abletonDeviceName(sound.device),
-                              instrument.name,
-                            ),
-                      warning: state.saveFailed,
-                      tabs: [for (final tab in tabs) tab.name],
-                      selected: math.min(_tab, tabs.length - 1),
-                      onTab: _select,
-                      more: hasMore ? _more : null,
-                      onMore: () {
-                        // A control it hides while dragged would never be
-                        // let go. The encoder's turns are saved first.
-                        _encoder.flush();
-                        cubit.dropMove();
-                        setState(() => _more = !_more);
-                      },
-                      onRevert: state.edited
-                          ? () {
-                              _encoder.flush();
-                              unawaited(cubit.revert());
-                            }
-                          : null,
-                      savedAs: state.savedAs,
-                      onSaveAs: () {
-                        // The turns still settling are part of the copy.
-                        _encoder.flush();
-                        unawaited(cubit.saveAsSound());
-                      },
-                    ),
-                    // Seven tabs do not fit beside the header's buttons at
-                    // the board's type: they take a row of their own, out
-                    // of the controls' room (the keys keep theirs).
-                    if (tabs.length > _Header.maxTabs) ...[
+            child: Focus(
+              focusNode: _encoder.focus,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (instrument != null &&
+                        sound != null &&
+                        layout != null) ...[
+                      _Header(
+                        title: sound.presetName,
+                        subtitle: state.saveFailed
+                            ? l10n.deviceEditorNotSaved
+                            : state.edited
+                            ? l10n.deviceEditorEdited(
+                                abletonDeviceName(sound.device),
+                              )
+                            : l10n.deviceEditorSubtitle(
+                                abletonDeviceName(sound.device),
+                                instrument.name,
+                              ),
+                        warning: state.saveFailed,
+                        tabs: [for (final tab in tabs) tab.name],
+                        selected: math.min(_tab, tabs.length - 1),
+                        onTab: _select,
+                        more: hasMore ? _more : null,
+                        onMore: () {
+                          // A control it hides while dragged would never be
+                          // let go. The encoder's turns are saved first.
+                          _encoder.flush();
+                          cubit.dropMove();
+                          setState(() => _more = !_more);
+                        },
+                        onRevert: state.edited
+                            ? () {
+                                _encoder.flush();
+                                unawaited(cubit.revert());
+                              }
+                            : null,
+                        savedAs: state.savedAs,
+                        onSaveAs: () {
+                          // The turns still settling are part of the copy.
+                          _encoder.flush();
+                          unawaited(cubit.saveAsSound());
+                        },
+                      ),
+                      // Seven tabs do not fit beside the header's buttons at
+                      // the board's type: they take a row of their own, out
+                      // of the controls' room (the keys keep theirs).
+                      if (tabs.length > _Header.maxTabs) ...[
+                        const SizedBox(height: 18),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: _Tabs(
+                            tabs: [for (final tab in tabs) tab.name],
+                            selected: math.min(_tab, tabs.length - 1),
+                            onSelected: _select,
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 18),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: _Tabs(
-                          tabs: [for (final tab in tabs) tab.name],
-                          selected: math.min(_tab, tabs.length - 1),
-                          onSelected: _select,
+                      Expanded(
+                        child: _Body(
+                          key: ValueKey(selected!.name),
+                          layout: layout,
+                          tab: selected.tab,
+                          main: main,
+                          more: _more,
+                          state: state,
                         ),
                       ),
-                    ],
-                    const SizedBox(height: 18),
-                    Expanded(
-                      child: _Body(
-                        key: ValueKey(selected!.name),
-                        layout: layout,
-                        tab: selected.tab,
-                        main: main,
-                        more: _more,
+                      const SizedBox(height: 18),
+                      _EncoderStrip(
+                        instrument: instrument,
                         state: state,
+                        layout: layout,
+                      ),
+                    ] else
+                      const Spacer(),
+                    const SizedBox(height: 20),
+                    SizedBox(
+                      height: 244,
+                      child: BoardKeys(
+                        base: 60,
+                        look: BoardKeysLook.page,
+                        held: held,
+                        onDown: instruments.press,
+                        onUp: instruments.release,
                       ),
                     ),
-                    const SizedBox(height: 18),
-                    _EncoderStrip(
-                      instrument: instrument,
-                      state: state,
-                      layout: layout,
-                    ),
-                  ] else
-                    const Spacer(),
-                  const SizedBox(height: 20),
-                  SizedBox(
-                    height: 244,
-                    child: BoardKeys(
-                      base: 60,
-                      look: BoardKeysLook.page,
-                      held: held,
-                      onDown: instruments.press,
-                      onUp: instruments.release,
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
