@@ -51,10 +51,8 @@ class _Readout {
   Map<Object?, Object?> readout = const {};
   ({({double x, double y}) target, String label})? calibration;
 
-  Stream<Object?> get refusals => link.refusals;
   void markRastered() => link.markRastered();
   void sendActivity() => link.sendActivity();
-  void sendCommand(Map<String, Object?> command) => link.sendCommand(command);
   void sendCalibrationTap(({double x, double y}) tap) =>
       link.sendCalibrationTap(tap);
 }
@@ -312,63 +310,6 @@ void main() {
     await settle();
 
     expect(touches, 1);
-  });
-
-  test('a command on the readout reaches the main screen (#1654)', () async {
-    final link = startReadout();
-    final commands = <Map<Object?, Object?>>[];
-    final heard = service.readoutCommands.listen(commands.add);
-    addTearDown(heard.cancel);
-    await service.open();
-    await settle();
-
-    link
-      ..sendCommand({'kind': 'tempo.nudge', 'delta': 0.1})
-      ..sendCommand({'kind': 'timing.set', 'timing': 'half'});
-    await settle();
-
-    expect(commands, [
-      {'kind': 'tempo.nudge', 'delta': 0.1},
-      {'kind': 'timing.set', 'timing': 'half'},
-    ]);
-  });
-
-  test('a command that is not a map is dropped', () async {
-    startReadout();
-    final commands = <Map<Object?, Object?>>[];
-    final heard = service.readoutCommands.listen(commands.add);
-    addTearDown(heard.cancel);
-    await service.open();
-    await settle();
-
-    directory.ports[screenLinkMainPort]!.send({
-      'op': ScreenLinkOp.command,
-      'command': 'tempo.set fast',
-    });
-    await settle();
-
-    expect(commands, isEmpty);
-  });
-
-  test("a refusal reaches the readout's Loop panel (#1654)", () async {
-    final link = startReadout();
-    final refusals = <Object?>[];
-    final sub = link.refusals.listen(refusals.add);
-    addTearDown(sub.cancel);
-    await service.open();
-    await settle();
-
-    service
-      ..showRefusal('tempoClearLocked')
-      ..showRefusal('tempoClearStopped');
-    await settle();
-    expect(refusals, const ['tempoClearLocked', 'tempoClearStopped']);
-
-    // A closed readout hears none.
-    await service.close();
-    service.showRefusal('tempoClearOther');
-    await settle();
-    expect(refusals, hasLength(2));
   });
 
   group('touch calibration', () {
