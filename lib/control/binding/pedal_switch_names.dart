@@ -1,4 +1,5 @@
 import 'package:pedal_repository/pedal_repository.dart';
+import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/binding/pedal_button_legend.dart';
 import 'package:segno/l10n/l10n.dart';
 
@@ -24,10 +25,32 @@ String pedalSwitchLegend(AppLocalizations l10n, PedalButton button, int bank) {
   return l10n.controlTrackSwitchLegend(channel + 1);
 }
 
-/// What the console calls the CTRL [jack]: `CTRL 1`, on the External pedals
-/// page and wherever an assignment names it.
+/// What the console calls the CTRL [jack]: `CTRL 1`, on the Pedals page and
+/// wherever an assignment names it.
 String externalJackName(AppLocalizations l10n, PedalCtrlJack jack) =>
     switch (jack) {
       PedalCtrlJack.ctrl1 => l10n.externalJackCtrl1,
       PedalCtrlJack.ctrl2 => l10n.externalJackCtrl2,
     };
+
+/// What a jack's [type] of pedal is called.
+String externalTypeLabel(AppLocalizations l10n, ExternalJackType type) =>
+    switch (type) {
+      ExternalJackType.expression => l10n.externalTypeExpression,
+      ExternalJackType.singleSwitch => l10n.externalTypeSingle,
+      ExternalJackType.dualSwitch => l10n.externalTypeDual,
+    };
+
+/// What the switch at [index] on [jack] is called: `CTRL 1 · Button 2` on a
+/// dual switch, and the jack's own name on a single one.
+String externalSwitchName(
+  AppLocalizations l10n,
+  PedalCtrlJack jack,
+  ExternalJackType type,
+  int index,
+) {
+  final name = externalJackName(l10n, jack);
+  return type.switchCount > 1
+      ? l10n.actionScoped(name, l10n.externalButton(index + 1))
+      : name;
+}

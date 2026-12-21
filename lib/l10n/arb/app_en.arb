@@ -131,7 +131,7 @@
     "@sessionConvertedNotWritten": {
         "description": "Detail of a converted session whose conversion could not be saved (#1562)."
     },
-    "sessionConvertedMasterMoved": "Its Master effects, and pedals bound to them, now run on All tracks.",
+    "sessionConvertedMasterMoved": "Its Master effects now run on All tracks.",
     "sessionConvertedMonitorLowered": "A live input above 100% was lowered to 100%.",
     "sessionConvertedTempoFromLoop": "It saved no tempo, so its tempo was set from the loop length.",
     "sessionSave": "Save",
@@ -5365,6 +5365,61 @@
             }
         }
     },
+    "fxTest": "Test",
+    "@fxTest": {
+        "description": "Button beside an effect or rack in the library: plays it live without adding it."
+    },
+    "fxTestStop": "Stop",
+    "@fxTestStop": {
+        "description": "Button beside the effect being tested in the library: takes it off again."
+    },
+    "fxTestNamed": "Test {name}",
+    "@fxTestNamed": {
+        "description": "Announced name of the button that tests one effect.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "fxTestStopNamed": "Stop testing {name}",
+    "@fxTestStopNamed": {
+        "description": "Announced name of the button that stops testing one effect.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "fxTesting": "Testing {name}. Choose it to add it.",
+    "@fxTesting": {
+        "description": "Library status line: which effect is being tested, and that choosing its row adds it.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "fxTestEffectsOff": "Effects are off here, so you will not hear it.",
+    "@fxTestEffectsOff": {
+        "description": "Why a tested effect is silent: the chain's effects are switched off."
+    },
+    "fxTestHearLiveOff": "Hear live is off for this input, so you will not hear it.",
+    "@fxTestHearLiveOff": {
+        "description": "Why a tested effect is silent: the input is not monitored."
+    },
+    "fxTestHearLiveAuto": "Hear live is on Auto: you hear it while a track recording this input is armed.",
+    "@fxTestHearLiveAuto": {
+        "description": "When a tested effect is heard on an input whose Hear live is Auto."
+    },
+    "fxTestTrackStopped": "The track is stopped. Play it to hear the effect.",
+    "@fxTestTrackStopped": {
+        "description": "Why a tested effect is silent: the recorded track is not playing."
+    },
+    "fxTestTracksStopped": "The tracks are stopped. Play one to hear the effect.",
+    "@fxTestTracksStopped": {
+        "description": "Why a tested effect on All tracks is silent: no track is playing."
+    },
     "fxNoRoom": "{name} needs more processing than is left",
     "@fxNoRoom": {
         "description": "A library row note: adding this rack or effect would overload the audio processing.",
@@ -6393,6 +6448,10 @@
             }
         }
     },
+    "pedalSetupSubEveryMode": "Every mode",
+    "@pedalSetupSubEveryMode": {
+        "description": "Under a CTRL jack's name on the Pedals page: what is plugged in does the same in every mode."
+    },
     "pedalSetupSubRecordMute": "Record and Mute",
     "@pedalSetupSubRecordMute": {
         "description": "Under MODE's name on the Pedals tab, and over a pedal's Record and Mute setting: the modes that setting applies in."
@@ -6609,14 +6668,6 @@
             }
         }
     },
-    "externalPedalsTitle": "External pedals",
-    "@externalPedalsTitle": {
-        "description": "The subview of Pedals that sets up what is plugged into the two CTRL jacks."
-    },
-    "externalPedalsSub": "What is plugged into CTRL 1 and CTRL 2, and what it does",
-    "@externalPedalsSub": {
-        "description": "Subtitle of the row that opens External pedals."
-    },
     "externalJackCtrl1": "CTRL 1",
     "@externalJackCtrl1": {
         "description": "The first external control jack, named as the socket is silkscreened."
@@ -6624,6 +6675,61 @@
     "externalJackCtrl2": "CTRL 2",
     "@externalJackCtrl2": {
         "description": "The second external control jack."
+    },
+    "externalPedalType": "Pedal type",
+    "@externalPedalType": {
+        "description": "Accessible name of the field that says what is plugged into a CTRL jack."
+    },
+    "externalPedalTypeTitle": "{jack} · Pedal type",
+    "@externalPedalTypeTitle": {
+        "description": "Title of the picker for what is plugged into a CTRL jack.",
+        "placeholders": {
+            "jack": {
+                "type": "String"
+            }
+        }
+    },
+    "pedalControlsHeading": "{count, plural, =0{Controls} other{Controls · {count}}}",
+    "@pedalControlsHeading": {
+        "description": "Heading over the controls a pedal on a CTRL jack drives, and how many there are.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "pedalControlsMore": "{count} more",
+    "@pedalControlsMore": {
+        "description": "The ninth place in a pedal's controls: shows the next ones.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "pedalControlsRange": "{first}–{last} of {total}",
+    "@pedalControlsRange": {
+        "description": "Which of a pedal's controls are showing.",
+        "placeholders": {
+            "first": {
+                "type": "int"
+            },
+            "last": {
+                "type": "int"
+            },
+            "total": {
+                "type": "int"
+            }
+        }
+    },
+    "pedalControlsBackToFirst": "Back to the first {count}",
+    "@pedalControlsBackToFirst": {
+        "description": "The ninth place in a pedal's controls once the last ones are showing.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
     },
     "externalTypeExpression": "Expression",
     "@externalTypeExpression": {
@@ -6747,10 +6853,6 @@
     "@expressionUseCalibration": {
         "description": "Button that stages a captured travel into the draft."
     },
-    "expressionControls": "Controls",
-    "@expressionControls": {
-        "description": "Heading of the list of what an expression pedal sweeps."
-    },
     "expressionAddControl": "Add control",
     "@expressionAddControl": {
         "description": "Button that starts choosing something for the pedal to sweep."
@@ -6815,14 +6917,6 @@
                 "type": "String"
             }
         }
-    },
-    "externalPanelActions": "Actions",
-    "@externalPanelActions": {
-        "description": "Tab showing a button's Press, Hold or On change."
-    },
-    "externalPanelControls": "Controls",
-    "@externalPanelControls": {
-        "description": "Tab showing the effects and parameters a button drives."
     },
     "externalControlsEmpty": "Choose what this button controls.",
     "@externalControlsEmpty": {
@@ -6915,9 +7009,9 @@
     "@externalValueHeldReleased": {
         "description": "Value behavior: one value while held, the other when released."
     },
-    "controllerConsoleMappingsUnavailable": "These saved CTRL mappings are unavailable. Set up the jacks in External pedals.",
+    "controllerConsoleMappingsUnavailable": "These saved CTRL mappings are unavailable. Set up the jacks in Pedals.",
     "@controllerConsoleMappingsUnavailable": {
-        "description": "The retired generic CTRL rows are visible only for removal; External pedals is their only configuration owner."
+        "description": "The retired generic CTRL rows are visible only for removal; the Pedals page is their only configuration owner."
     },
     "a11yMidiDisableMapping": "Disable {name}",
     "@a11yMidiDisableMapping": {

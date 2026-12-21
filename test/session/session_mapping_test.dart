@@ -1643,7 +1643,6 @@ void main() {
       syncTempo: false,
       recDub: true,
       autoRecord: true,
-      pedalBindings: 'remap',
       inputSetup: const SessionInputSetup(
         trimDb: {0: 3},
         pan: {0: 0.5},
@@ -1712,7 +1711,6 @@ void main() {
         'syncTempo',
         'recDub',
         'autoRecord',
-        'pedalBindings',
         'inputSetup',
         'outputSetup',
         'backing',

@@ -15,11 +15,15 @@ class PedalFieldSurface extends StatelessWidget {
     required this.semanticValue,
     required this.onTap,
     required this.child,
+    this.boxHeight = height,
     super.key,
   });
 
   /// The field's height on the Pedals tab.
   static const double height = 72;
+
+  /// This box's height: [height], or less for a field beside a smaller one.
+  final double boxHeight;
 
   /// What the field edits, for a screen reader.
   final String semanticLabel;
@@ -53,7 +57,7 @@ class PedalFieldSurface extends StatelessWidget {
           child: InkWell(
             canRequestFocus: false,
             onTap: onTap,
-            child: SizedBox(height: height, child: child),
+            child: SizedBox(height: boxHeight, child: child),
           ),
         ),
       ),
@@ -102,6 +106,7 @@ class PedalField extends StatelessWidget {
     this.label,
     this.fontSize = 26,
     this.inset = 22,
+    this.height = PedalFieldSurface.height,
     super.key,
   });
 
@@ -122,6 +127,9 @@ class PedalField extends StatelessWidget {
 
   /// The space before the value.
   final double inset;
+
+  /// The box's height.
+  final double height;
 
   /// The chevron's size and the space after it.
   static const double _chevron = 24;
@@ -151,6 +159,7 @@ class PedalField extends StatelessWidget {
           semanticLabel: semanticLabel,
           semanticValue: value,
           onTap: onTap,
+          boxHeight: height,
           child: Row(
             children: [
               SizedBox(width: inset),
@@ -177,6 +186,57 @@ class PedalField extends StatelessWidget {
               ),
               const SizedBox(width: _chevronInset),
             ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// What the editor under the map is editing: its name, and in which modes it
+/// applies.
+class PedalEditorHeading extends StatelessWidget {
+  /// Creates a [PedalEditorHeading].
+  const new({required this.name, required this.sub, super.key});
+
+  /// The pedal's name, or the jack's.
+  final String name;
+
+  /// The modes it applies in.
+  final String sub;
+
+  @override
+  Widget build(BuildContext context) {
+    final surface = context.surface;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: 42,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: AppText(
+              name,
+              key: const Key('pedal_setup_selected'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: surface.textPrimary,
+                fontSize: 30,
+                height: 1,
+              ),
+            ),
+          ),
+        ),
+        AppText(
+          sub,
+          key: const Key('pedal_setup_selected_sub'),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: surface.textSecondary,
+            fontSize: 18,
+            height: 24 / 18,
           ),
         ),
       ],
