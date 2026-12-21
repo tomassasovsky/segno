@@ -30,6 +30,7 @@ import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/common/console_surface.dart';
 import 'package:segno/common/encoder_intents.dart';
+import 'package:segno/common/press_dim.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/instruments/cubit/computer_keys_cubit.dart';
@@ -4447,6 +4448,29 @@ void main() {
   });
 
   group('track views (SEG-229)', () {
+    testWidgets('a touch on a column dims it at once, eases back, and '
+        'selects the track (rule 10)', (tester) async {
+      seed(const LooperState(tracks: [Track(), Track(channel: 1)]));
+      await pump(tester);
+      final dim = find.descendant(
+        of: find.byKey(const Key('tracks_column_1')),
+        matching: find.byType(FadeTransition),
+      );
+      double opacity() =>
+          tester.widget<FadeTransition>(dim.first).opacity.value;
+
+      final finger = await tester.startGesture(
+        tester.getCenter(find.byKey(const Key('tracks_tile_1'))),
+      );
+      await tester.pump();
+      expect(opacity(), PressDim.pressedOpacity);
+      await finger.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 160));
+      expect(opacity(), 1);
+      expect(control.state.cursor, 1);
+    });
+
     const rig = LooperState(
       tracks: [
         Track(state: TrackState.playing, lengthFrames: 48000),

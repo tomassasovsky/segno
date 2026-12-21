@@ -5,6 +5,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/common/morphing_label.dart';
+import 'package:segno/common/press_dim.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
@@ -307,102 +308,111 @@ class TrackColumn extends StatelessWidget {
       state: meterState,
       selected: selected,
       noticeRing: noticeRing,
-      child: Stack(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(padding),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: gap,
-              children: [
-                TrackColumnHeader(
-                  channel: track.channel,
-                  name: name,
-                  muted: meterState == LooperMeterState.muted,
-                  fx: fx,
-                  pedalVerb: pedalVerb,
-                  verbFirst: view == TrackView.meters,
-                  showVerb: view != TrackView.rings,
-                ),
-                Expanded(
-                  child: FocusableTapTarget(
-                    key: Key('tracks_tile_${track.channel}'),
-                    // The tile hides its own text from a screen reader, so
-                    // its name carries the loop's bars and layers too.
-                    semanticLabel: [
-                      switch (mode) {
-                        InteractionMode.record => l10n.a11yTrackTile(
-                          name,
-                          stateWord,
-                        ),
-                        InteractionMode.mute => l10n.a11yTrackTileMute(
-                          name,
-                          stateWord,
-                        ),
-                        _ => l10n.a11yTrackTileCustom(name, stateWord),
+      // A touch anywhere on the column dims its content at once and eases
+      // it back on release (rule 10); the frame and its selection ring stay
+      // as they are.
+      child: PressDim(
+        child: Stack(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(padding),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: gap,
+                children: [
+                  TrackColumnHeader(
+                    channel: track.channel,
+                    name: name,
+                    muted: meterState == LooperMeterState.muted,
+                    fx: fx,
+                    pedalVerb: pedalVerb,
+                    verbFirst: view == TrackView.meters,
+                    showVerb: view != TrackView.rings,
+                  ),
+                  Expanded(
+                    child: FocusableTapTarget(
+                      key: Key('tracks_tile_${track.channel}'),
+                      // The tile hides its own text from a screen reader, so
+                      // its name carries the loop's bars and layers too.
+                      semanticLabel: [
+                        switch (mode) {
+                          InteractionMode.record => l10n.a11yTrackTile(
+                            name,
+                            stateWord,
+                          ),
+                          InteractionMode.mute => l10n.a11yTrackTileMute(
+                            name,
+                            stateWord,
+                          ),
+                          _ => l10n.a11yTrackTileCustom(name, stateWord),
+                        },
+                        if (meterState != LooperMeterState.empty)
+                          l10n.a11yStageTrackMeta(
+                            track.channel + 1,
+                            loopCountWords(
+                              l10n,
+                              bars: bars,
+                              beats: beats,
+                            ).spoken,
+                            l10n.stageLayersFigure(track.layers),
+                          ),
+                      ].join(', '),
+                      selected: selected,
+                      borderRadius: 10,
+                      focusColor: StagePalette.focus,
+                      onTap: () {
+                        context.read<ControlCubit>().selectTrack(track.channel);
+                        // The tap follows the mode, as the 1–8 number keys do:
+                        // mute/unmute in mute mode, selection otherwise —
+                        // Record/Play operates the selected track.
+                        if (mode == InteractionMode.mute) {
+                          bloc.add(LooperMuteToggled(track.channel));
+                        }
                       },
-                      if (meterState != LooperMeterState.empty)
-                        l10n.a11yStageTrackMeta(
-                          track.channel + 1,
-                          loopCountWords(l10n, bars: bars, beats: beats).spoken,
-                          l10n.stageLayersFigure(track.layers),
+                      child: GestureDetector(
+                        key: Key('tracks_tileStop_${track.channel}'),
+                        behavior: HitTestBehavior.opaque,
+                        onLongPress: () =>
+                            bloc.add(LooperStopPressed(track.channel)),
+                        // A message this track caused takes the loop's place
+                        // for as long as it is up (#1562), and steps aside for
+                        // a queued action's cue.
+                        child: TrackNotice(
+                          channel: track.channel,
+                          yields: queued,
+                          child: body,
                         ),
-                    ].join(', '),
-                    selected: selected,
-                    borderRadius: 10,
-                    focusColor: StagePalette.focus,
-                    onTap: () {
-                      context.read<ControlCubit>().selectTrack(track.channel);
-                      // The tap follows the mode, as the 1–8 number keys do:
-                      // mute/unmute in mute mode, selection otherwise —
-                      // Record/Play operates the selected track.
-                      if (mode == InteractionMode.mute) {
-                        bloc.add(LooperMuteToggled(track.channel));
-                      }
-                    },
-                    child: GestureDetector(
-                      key: Key('tracks_tileStop_${track.channel}'),
-                      behavior: HitTestBehavior.opaque,
-                      onLongPress: () =>
-                          bloc.add(LooperStopPressed(track.channel)),
-                      // A message this track caused takes the loop's place
-                      // for as long as it is up (#1562), and steps aside for
-                      // a queued action's cue.
-                      child: TrackNotice(
-                        channel: track.channel,
-                        yields: queued,
-                        child: body,
                       ),
                     ),
                   ),
+                ],
+              ),
+            ),
+            if (queued)
+              Align(
+                // The cue's centre sits at 52% of the column (54% on Waves).
+                alignment: Alignment(0, view == TrackView.waves ? 0.08 : 0.04),
+                child: QueuedCue(
+                  key: Key('tracks_queued_${track.channel}'),
+                  action: queueActionLabel(l10n, queueAction),
+                  timing: queueTiming,
+                  colour: queueColour,
+                  cardAlpha: view == TrackView.waves ? 0.9 : 0.92,
                 ),
-              ],
-            ),
-          ),
-          if (queued)
-            Align(
-              // The cue's centre sits at 52% of the column (54% on Waves).
-              alignment: Alignment(0, view == TrackView.waves ? 0.08 : 0.04),
-              child: QueuedCue(
-                key: Key('tracks_queued_${track.channel}'),
-                action: queueActionLabel(l10n, queueAction),
-                timing: queueTiming,
-                colour: queueColour,
-                cardAlpha: view == TrackView.waves ? 0.9 : 0.92,
               ),
-            ),
-          if (clearFill case final fill? when view != TrackView.rings)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: ClearingBar(
-                key: Key('tracks_clearing_${track.channel}'),
-                name: name,
-                fillTime: fill,
+            if (clearFill case final fill? when view != TrackView.rings)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: ClearingBar(
+                  key: Key('tracks_clearing_${track.channel}'),
+                  name: name,
+                  fillTime: fill,
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
