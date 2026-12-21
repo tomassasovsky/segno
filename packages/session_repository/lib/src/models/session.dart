@@ -1357,21 +1357,41 @@ class Session {
   ///
   /// A loop template (#1513) passes its own [trackChains] and [laneChains]
   /// in place of this session's.
+  ///
+  /// Without [keepSetup] (the New session sheet's `Keep your effects, tempo
+  /// and pedal setup` turned off, SEG-235) the effects and the tempo go too:
+  /// every chain stage is empty unless the template's [trackChains] and
+  /// [laneChains] say otherwise, the monitors keep their routing with no
+  /// chain, and the tempo is 0, for the first take to set. The pedal map is
+  /// the console's, not the session's, so it is not here to keep.
   Session forNewLoop({
     List<SessionTrackChain>? trackChains,
     List<SessionLaneChain>? laneChains,
+    bool keepSetup = true,
   }) => Session(
     sampleRate: sampleRate,
     channels: channels,
     baseLengthFrames: 0,
     tracks: const [],
-    laneChains: laneChains ?? this.laneChains,
-    monitors: monitors,
-    trackChains: trackChains ?? this.trackChains,
-    outputChains: outputChains,
-    allTracksChain: allTracksChain,
-    tempoBpm: tempoBpm,
-    tempoSource: tempoSource,
+    laneChains: laneChains ?? (keepSetup ? this.laneChains : const []),
+    monitors: keepSetup
+        ? monitors
+        : [
+            for (final monitor in monitors)
+              SessionMonitor(
+                input: monitor.input,
+                mode: monitor.mode,
+                outputMask: monitor.outputMask,
+                volume: monitor.volume,
+                muted: monitor.muted,
+                encoded: '',
+              ),
+          ],
+    trackChains: trackChains ?? (keepSetup ? this.trackChains : const []),
+    outputChains: keepSetup ? outputChains : const [],
+    allTracksChain: keepSetup ? allTracksChain : '',
+    tempoBpm: keepSetup ? tempoBpm : 0,
+    tempoSource: keepSetup ? tempoSource : TempoSource.none,
     tsNum: tsNum,
     tsDen: tsDen,
     quantizeDiv: quantizeDiv,

@@ -86,4 +86,8 @@ enum InteractionMode {
 
   /// Whether this is one of the two length surfaces, Multiply or Divide.
   bool get isLength => this == multiply || this == divide;
+
+  /// Whether this mode replaces the stage, band and all, with its own foot
+  /// view; Record and Mute play on the stage itself.
+  bool get hasFootView => this != record && this != mute;
 }

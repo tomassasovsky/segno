@@ -686,6 +686,7 @@ class SessionCubit({
   /// sets it: no sheet told the player the session stays (#1229, #1910).
   Future<void> newLoop({
     NewLoopTemplate? template,
+    bool keepSetup = true,
     bool announceKept = false,
   }) => _run(() async {
     SessionId? reserved;
@@ -698,7 +699,11 @@ class SessionCubit({
         // Checked before anything on the live rig changes, on the chains
         // as they are now: ending a take can have copied an input chain
         // onto a lane since the sheet checked.
-        if (template != null && !newLoopTemplateFits(_looper, template)) {
+        // Without the live setup, only the template's own chains remain,
+        // which the sheet's budget check has no live chains to add to.
+        if (template != null &&
+            keepSetup &&
+            !newLoopTemplateFits(_looper, template)) {
           throw const _SessionRefusal(SessionError.templateDoesNotFit);
         }
         // A held momentary belongs to the outgoing rig, not to the chains
@@ -723,7 +728,7 @@ class SessionCubit({
         await _applyRig(
           id: id,
           name: name,
-          rig: rigForNewLoop(live, template: template),
+          rig: rigForNewLoop(live, template: template, keepSetup: keepSetup),
           fade: FadeDurations(
             defaultMs: live.defaultFadeDurationMs,
             overrides: live.trackFadeDurationOverrides,

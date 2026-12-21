@@ -482,14 +482,23 @@ SessionRig rigFromBundle(SessionBundle bundle) => SessionRig(
 ///
 /// A [template] (#1513 D2) replaces the track chains of its channels with
 /// its own and drops their lane chains; every other chain stays.
-SessionRig rigForNewLoop(Session live, {NewLoopTemplate? template}) {
+///
+/// Without [keepSetup] the new session starts with no effects and no tempo
+/// ([Session.forNewLoop]); a template's chains still go on its tracks.
+SessionRig rigForNewLoop(
+  Session live, {
+  NewLoopTemplate? template,
+  bool keepSetup = true,
+}) {
   final channels = template?.trackChains.keys.toSet() ?? const <int>{};
   final session = template == null
-      ? live.forNewLoop()
+      ? live.forNewLoop(keepSetup: keepSetup)
       : live.forNewLoop(
+          keepSetup: keepSetup,
           trackChains: [
-            for (final chain in live.trackChains)
-              if (!channels.contains(chain.channel)) chain,
+            if (keepSetup)
+              for (final chain in live.trackChains)
+                if (!channels.contains(chain.channel)) chain,
             for (final entry in template.trackChains.entries)
               SessionTrackChain(
                 channel: entry.key,
@@ -497,8 +506,9 @@ SessionRig rigForNewLoop(Session live, {NewLoopTemplate? template}) {
               ),
           ],
           laneChains: [
-            for (final chain in live.laneChains)
-              if (!channels.contains(chain.channel)) chain,
+            if (keepSetup)
+              for (final chain in live.laneChains)
+                if (!channels.contains(chain.channel)) chain,
           ],
         );
   return rigFromBundle((

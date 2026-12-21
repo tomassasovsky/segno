@@ -894,6 +894,11 @@ void main() {
         await settle(tester);
         pedalEvents.add(const ButtonPressed(PedalButton.recPlay));
         await settle(tester);
+        // Both sheets are popped in one frame; their closes take longer
+        // than one settle.
+        await tester.pump(const Duration(milliseconds: 400));
+        // The sheet's close runs past one settle: let it finish.
+        await settle(tester);
 
         expect(cubit.state.phase, PowerPhase.idle);
         expect(find.byKey(const Key('console_rename_sheet')), findsNothing);
