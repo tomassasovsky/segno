@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 /// The colours the redesign's System screens, Audio interface boards and
-/// Setup pages draw that the stage chrome ([StagePalette]) does not
-/// (SEG-236). Everything else comes from [StagePalette].
+/// Setup pages draw that the stage chrome (`StagePalette`) does not
+/// (SEG-236). Everything else comes from `StagePalette`.
 abstract final class SystemPalette {
   /// A sheet's ground.
   static const Color sheet = Color(0xFF121216);

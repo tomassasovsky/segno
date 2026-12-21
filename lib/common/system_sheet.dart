@@ -9,6 +9,10 @@ const Duration kSystemSheetOpen = Duration(milliseconds: 160);
 /// How long a system sheet takes to close.
 const Duration kSystemSheetClose = Duration(milliseconds: 120);
 
+/// How long one page or screen state takes to fade into the next (the
+/// Setup motion board's page cross-fade).
+const Duration kSystemPageFade = Duration(milliseconds: 120);
+
 /// The band's height: a sheet dims what is under it from here down, so the
 /// band (or a Setup page's header) stays in view above it.
 const double kSystemSheetBand = 112;
