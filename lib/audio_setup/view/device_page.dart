@@ -5,6 +5,7 @@ import 'package:looper_repository/looper_repository.dart'
     show EngineStatus, LatencyState;
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/audio_setup/cubit/audio_setup_cubit.dart';
+import 'package:segno/audio_setup/view/apply_audio_sheet.dart';
 import 'package:segno/audio_setup/view/audio_device_scan_scope.dart';
 import 'package:segno/audio_setup/view/audio_interfaces.dart';
 import 'package:segno/audio_setup/view/console/audio_routing_card.dart';
@@ -112,15 +113,12 @@ class _DevicePageState extends State<DevicePage> {
     );
   }
 
-  /// "Apply audio settings?" (pen 28/04), asked when the apply would stop
+  /// "Apply audio settings?" (AudioApply), asked when the apply would stop
   /// the music. Focus starts on the dismissive answer.
   Future<void> _confirmApply(BuildContext context) async {
-    final l10n = context.l10n;
-    final confirmed = await showDeviceConfirmDialog(
+    final confirmed = await showApplyAudioSheet(
       context,
-      title: l10n.audioApplyTitle,
-      body: l10n.audioApplyBody,
-      confirmLabel: l10n.audioApplyConfirm,
+      changes: audioSettingChanges(context.l10n, _cubit.state),
     );
     if (confirmed) {
       _cubit.confirmApply();

@@ -40,6 +40,7 @@ import 'package:segno/appliance/power_off/cubit/power_inputs_cubit.dart';
 import 'package:segno/appliance/power_off/power_goodbye.dart';
 import 'package:segno/appliance/power_off/power_host.dart';
 import 'package:segno/appliance/software_brightness.dart';
+import 'package:segno/appliance/startup/startup_cover.dart';
 import 'package:segno/appliance/wifi_reconnect_hold_host.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
@@ -587,6 +588,9 @@ class _AppState extends State<App> {
         // build without instruments.
         if (_runtime.instruments case final instruments?)
           RepositoryProvider.value(value: instruments),
+        // What plays from MIDI, for the stage menu's Instruments tile.
+        if (widget.instrumentRepository case final repository?)
+          RepositoryProvider.value(value: repository),
         if (widget.abletonLibrary case final library?)
           RepositoryProvider.value(value: library),
         // The one guard table (#1198), for the owners the views build: the
@@ -669,24 +673,6 @@ class _AppState extends State<App> {
               unawaited(cubit.load());
               return cubit;
             },
-          ),
-          // The stage status bar's wall-clock transport timer (#678). Eager:
-          // its epoch is the transport's FIRST run, not the strip's first
-          // build — created lazily it would start counting only when the
-          // console face first reads it, missing a run a footswitch started
-          // before then. Passive (subscribes, arms nothing), so eager costs
-          // one stream listener.
-          BlocProvider(
-            lazy: false,
-            create: (context) => TransportClockCubit(
-              repository: context.read<LooperRepository>(),
-            ),
-          ),
-          // The stage footer's `OUT` readout, refreshed four times a second
-          // rather than on every 16 ms engine poll (#1301).
-          BlocProvider(
-            create: (context) =>
-                OutputLevelCubit(repository: context.read<LooperRepository>()),
           ),
           // Beside the track names and for the same reason: an input is called
           // what the player calls it on every surface that shows one — the
@@ -1467,7 +1453,7 @@ class _AppViewState extends State<_AppView> {
               previous.softwareOf(DisplayRole.main) !=
               current.softwareOf(DisplayRole.main),
           builder: (context, brightness) {
-            final dimmed = SoftwareBrightness(
+            final stage = SoftwareBrightness(
               brightness: brightness.softwareOf(DisplayRole.main),
               child: IdleDimHost(
                 child: PerformanceAutoStopNotice(
@@ -1483,7 +1469,12 @@ class _AppViewState extends State<_AppView> {
                 return Stack(
                   fit: StackFit.expand,
                   children: [
-                    dimmed,
+                    // The console's startup screen, over the stage until it
+                    // is ready; a desktop build starts straight on it.
+                    if (context.read<ApplianceHost>().isConsole)
+                      StartupCover(child: stage)
+                    else
+                      stage,
                     const OffscreenPassWarmup(),
                     PowerGoodbye(
                       state: power,

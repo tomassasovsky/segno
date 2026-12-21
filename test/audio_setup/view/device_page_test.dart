@@ -574,6 +574,10 @@ void main() {
 
       final l10n = l10nOf(tester);
       expect(find.text(l10n.audioApplyTitle), findsOneWidget);
+      // The sheet lists what changes: only the buffer was touched.
+      expect(find.text(l10n.deviceBufferSize), findsWidgets);
+      expect(find.text(l10n.audioApplySamples(256)), findsOneWidget);
+      expect(find.text(l10n.audioApplyLoopRow), findsNothing);
       expect(focused(const Key('device_confirm_cancel')), isTrue);
       verifyNever(() => repository.applyAudioConfig(any()));
 
@@ -814,17 +818,22 @@ void main() {
             .isNotEmpty;
       }
 
-      testWidgets('the encoder alone: output, input, Start test, Cancel', (
-        tester,
-      ) async {
+      testWidgets('the encoder alone: the output jacks, the input jacks, '
+          'Cancel, Start test', (tester) async {
         await pump(tester);
         await open(tester);
         expect(find.byKey(const Key('cable_test_dialog')), findsOneWidget);
-        expect(focused(const Key('cable_test_output')), isTrue);
+        expect(focused(const Key('cable_test_output_1')), isTrue);
         for (final key in const [
-          Key('cable_test_input'),
-          Key('cable_test_start'),
+          Key('cable_test_output_2'),
+          Key('cable_test_output_3'),
+          Key('cable_test_output_4'),
+          Key('cable_test_input_1'),
+          Key('cable_test_input_2'),
+          Key('cable_test_input_3'),
+          Key('cable_test_input_4'),
           Key('cable_test_cancel'),
+          Key('cable_test_primary'),
         ]) {
           FocusManager.instance.primaryFocus!.nextFocus();
           await tester.pump();
@@ -832,22 +841,33 @@ void main() {
         }
       });
 
-      testWidgets('a press steps the jack; Start test measures it, and DONE '
-          'closes the dialog', (tester) async {
+      testWidgets('a press picks a jack, a press on the picked one steps past '
+          'the four shown; Start test measures it, and DONE closes the sheet', (
+        tester,
+      ) async {
         await pump(tester);
         await open(tester);
-        for (final jack in const [
-          Key('cable_test_output'),
-          Key('cable_test_output'),
-          Key('cable_test_input'),
-        ]) {
-          await tester.tap(find.byKey(jack));
-          await tester.pump();
-        }
+        await tester.tap(find.byKey(const Key('cable_test_output_4')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('cable_test_output_4')));
+        await tester.pump();
+        // Out 5 is chosen, so the row shows Out 5 to Out 8.
+        expect(find.byKey(const Key('cable_test_output_1')), findsNothing);
+        await tester.pump();
+        // The encoder follows the step onto Out 5, not into nothing.
+        expect(focused(const Key('cable_test_output_5')), isTrue);
+        expect(find.byKey(const Key('cable_test_output_8')), findsOneWidget);
+        expect(
+          find.text(l10nOf(tester).audioCableNote('Out 5')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('cable_test_input_2')));
+        await tester.pump();
         await tester.tap(find.byKey(const Key('cable_test_start')));
         await tester.pump();
 
-        verify(() => repository.measureLatency(output: 2, input: 1)).called(1);
+        // The repository counts jacks from 0.
+        verify(() => repository.measureLatency(output: 4, input: 1)).called(1);
         expect(find.byKey(const Key('cable_test_measuring')), findsOneWidget);
         result.complete(
           const LatencyResult.done(offsetFrames: 240, latencyMs: 5),
@@ -886,12 +906,19 @@ void main() {
         when(() => repository.state).thenReturn(playingRig);
         await pump(tester, looper: playingRig);
         await open(tester);
-        expect(find.text(l10nOf(tester).audioCableNoteStops), findsOneWidget);
+        expect(
+          find.text(l10nOf(tester).audioCableNoteStops('Out 1')),
+          findsOneWidget,
+        );
       });
 
-      testWidgets('no return keeps the dialog open with Retry', (tester) async {
+      testWidgets('no return keeps the sheet open, at its size, with Retry', (
+        tester,
+      ) async {
         await pump(tester);
         await open(tester);
+        final sheet = find.byKey(const Key('cable_test_dialog'));
+        final size = tester.getSize(sheet);
         await tester.tap(find.byKey(const Key('cable_test_start')));
         await tester.pump();
         result.complete(const LatencyResult(LatencyOutcome.noReturn));
@@ -900,6 +927,10 @@ void main() {
         expect(find.byKey(const Key('cable_test_dialog')), findsOneWidget);
         expect(find.text(l10n.audioCableNoReturn), findsOneWidget);
         expect(find.text(l10n.audioCableRetry), findsOneWidget);
+        expect(find.byKey(const Key('cable_test_retry')), findsOneWidget);
+        // One size while the player tries again: the note's two lines are
+        // kept, and the button's swap does not change the height.
+        expect(tester.getSize(sheet), size);
       });
 
       testWidgets('leaving the page cancels a run', (tester) async {
