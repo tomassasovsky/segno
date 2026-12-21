@@ -361,5 +361,35 @@ void main() {
         cubit.state,
       );
     });
+
+    test(
+      'takes whether it is a rack from its effects, not from the file',
+      () async {
+        await cubit.addFromDrive([
+          FxUserPreset(
+            id: 'drive-one',
+            name: 'One',
+            // One effect outside any rack.
+            entries: [BuiltInEffect(type: TrackEffectType.delay, slotId: 'd')],
+            isRack: true,
+          ),
+          FxUserPreset(
+            id: 'drive-two',
+            name: 'Two',
+            entries: [
+              _instance('d', TrackEffectType.delay),
+              _instance('r', TrackEffectType.reverb),
+            ],
+            isRack: false,
+          ),
+        ], replaceSameNames: false);
+
+        expect(cubit.state.map((p) => (p.name, p.isRack)), [
+          ('Warm', true),
+          ('One', false),
+          ('Two', true),
+        ]);
+      },
+    );
   });
 }

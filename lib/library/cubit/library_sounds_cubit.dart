@@ -27,6 +27,10 @@ class LibrarySoundsCubit({required final StorageRepository _storage})
 
   StreamSubscription<List<RemovableVolume>>? _volumes;
 
+  /// The drive a copy in hand is writing, or null with none: one copy at a
+  /// time, and its result is shown only on that drive.
+  int? _copyingOn;
+
   /// Reads the drive now and again whenever a drive comes or goes.
   void watchDrives() {
     _volumes ??= _storage.volumes.listen((_) => readDrive());
@@ -52,7 +56,9 @@ class LibrarySoundsCubit({required final StorageRepository _storage})
         if (FxUserPreset.fromJson(jsonDecode(text)) case final preset?) {
           sounds.add(preset);
         }
-      } on FormatException {
+        // A file that is not a sound (bad JSON, a wrong type in it) is
+        // skipped; the others still show.
+      } on Object {
         continue;
       }
     }
@@ -60,8 +66,13 @@ class LibrarySoundsCubit({required final StorageRepository _storage})
     emit(
       state.copyWith(
         drive: drive.generation,
-        // A copy's result belongs to the drive it was written to.
-        copy: drive.generation == state.drive ? null : LibrarySoundsCopy.idle,
+        // A copy's result belongs to the drive it was written to; a copy
+        // still writing keeps Copy disabled whatever drive is shown.
+        copy: _copyingOn != null
+            ? LibrarySoundsCopy.copying
+            : drive.generation == state.drive
+            ? null
+            : LibrarySoundsCopy.idle,
         writable: drive.status == RemovableVolumeStatus.mounted,
         onDrive: sounds,
       ),
@@ -73,14 +84,16 @@ class LibrarySoundsCubit({required final StorageRepository _storage})
   Future<void> copyToDrive(List<FxUserPreset> sounds) async {
     final drive = state.drive;
     if (drive == null || !state.writable || sounds.isEmpty) return;
-    if (state.copy == LibrarySoundsCopy.copying) return;
+    if (_copyingOn != null) return;
+    _copyingOn = drive;
     emit(state.copyWith(copy: LibrarySoundsCopy.copying));
     var outcome = LibrarySoundsCopy.copied;
+    final files = _files(sounds);
     try {
       await _storage.writeDriveTexts(
         drive,
         AudioExportFolders.sounds,
-        _files(sounds),
+        files,
         extension: extension,
       );
     } on StorageBusy {
@@ -89,9 +102,16 @@ class LibrarySoundsCubit({required final StorageRepository _storage})
       outcome = LibrarySoundsCopy.failed;
     } on GuardRefused {
       outcome = LibrarySoundsCopy.busy;
+    } finally {
+      _copyingOn = null;
     }
     if (isClosed) return;
-    emit(state.copyWith(copy: outcome));
+    // Another drive came meanwhile: this copy's result is not about it.
+    emit(
+      state.drive == drive
+          ? state.copyWith(copy: outcome, copied: files.length)
+          : state.copyWith(copy: LibrarySoundsCopy.idle),
+    );
     readDrive();
   }
 

@@ -131,7 +131,7 @@ class FxPresetsCubit({required final SettingsRepository _settings})
         id: same?.id ?? SlotIds.mint(),
         name: same?.name ?? name,
         entries: _definition(sound.entries),
-        isRack: sound.isRack,
+        isRack: _isRack(sound.entries),
         art: sound.art,
       );
       if (same == null) {

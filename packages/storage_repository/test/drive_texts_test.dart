@@ -26,14 +26,18 @@ void main() {
     ..writeAsStringSync(text);
 
   group('drive texts', () {
-    test('reads the files of one extension in the folder, by name', () {
+    test('reads the files of one extension in the folder, by name, a '
+        'dot-named one too, but not staging or macOS ._ files', () {
       onDrive('$folder/Warm.json', '{"a":1}');
       onDrive('$folder/Bright.JSON', '{"b":2}');
       onDrive('$folder/notes.txt', 'no');
-      onDrive('$folder/.hidden.json', '{}');
+      onDrive('$folder/.Lofi.json', '{"c":3}');
+      onDrive('$folder/._Warm.json', 'mac');
+      onDrive('$folder/.segno-export-Sounds/Bright.json', '{}');
+      onDrive('$folder/.segno-export-x.json', '{}');
       expect(
         drive.readDriveTexts(drive.generation, folder, extension: '.json'),
-        {'Warm': '{"a":1}', 'Bright': '{"b":2}'},
+        {'Warm': '{"a":1}', 'Bright': '{"b":2}', '.Lofi': '{"c":3}'},
       );
     });
 

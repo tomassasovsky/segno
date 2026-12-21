@@ -21,6 +21,9 @@ class DriveTexts {
   /// The files in [folder] on the readable drive [generation] whose names end
   /// in [extension], by their name without it. A drive that is gone, a
   /// folder that does not exist and a file that cannot be read give nothing.
+  /// A name may start with a dot (a sound called `.Lofi`); an export's own
+  /// staging entries and the `._` files macOS leaves beside each file are
+  /// skipped.
   Map<String, String> read(
     int generation,
     String folder, {
@@ -41,7 +44,8 @@ class DriveTexts {
     for (final entity in entries) {
       final name = entity.uri.pathSegments.last;
       if (entity is! File ||
-          name.startsWith('.') ||
+          name.startsWith(StorageRepository.exportStagingPrefix) ||
+          name.startsWith('._') ||
           !name.toLowerCase().endsWith(extension)) {
         continue;
       }

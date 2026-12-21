@@ -26,6 +26,7 @@ class LibrarySoundsState extends Equatable {
     this.writable = false,
     this.onDrive = const [],
     this.copy = LibrarySoundsCopy.idle,
+    this.copied = 0,
   });
 
   /// The readable drive's generation, or null without one.
@@ -40,19 +41,24 @@ class LibrarySoundsState extends Equatable {
   /// Where the last copy stands.
   final LibrarySoundsCopy copy;
 
+  /// How many sounds the last finished copy wrote.
+  final int copied;
+
   /// A copy with the given fields replaced.
   LibrarySoundsState copyWith({
     int? drive,
     bool? writable,
     List<FxUserPreset>? onDrive,
     LibrarySoundsCopy? copy,
+    int? copied,
   }) => LibrarySoundsState(
     drive: drive ?? this.drive,
     writable: writable ?? this.writable,
     onDrive: onDrive ?? this.onDrive,
     copy: copy ?? this.copy,
+    copied: copied ?? this.copied,
   );
 
   @override
-  List<Object?> get props => [drive, writable, onDrive, copy];
+  List<Object?> get props => [drive, writable, onDrive, copy, copied];
 }

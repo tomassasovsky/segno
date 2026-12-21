@@ -11,6 +11,7 @@ import 'package:segno/l10n/gen/app_localizations.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/cubit/library_sounds_cubit.dart';
 import 'package:segno/library/view/library_sounds_card.dart';
+import 'package:segno/library/view/library_widgets.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:storage_repository/testing.dart';
@@ -161,6 +162,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(l10n.librarySoundsClashTitle(1)), findsOneWidget);
       expect(find.text('warm'), findsOneWidget);
+      // One add at a time: Add waits while the question is up.
+      final add = tester.widget<LibraryButton>(
+        find.byKey(const Key('library_sounds_add')),
+      );
+      expect(add.onTap, isNull);
       expect(
         find.text(
           '${l10n.librarySoundsClashReplaceLine} '
@@ -177,6 +183,7 @@ void main() {
       expect(presets.state.map((p) => p.name), ['Warm', 'Bright']);
       final warm = presets.state.first.entries.single as BuiltInEffect;
       expect(warm.type, TrackEffectType.drive);
+      expect(find.text(l10n.libraryAddedFromUsb(1)), findsOneWidget);
     });
 
     testWidgets('Replace takes the drive’s sound under the saved name', (
@@ -186,6 +193,8 @@ void main() {
       expect(presets.state.map((p) => p.name), ['Warm', 'Bright']);
       final warm = presets.state.first.entries.single as BuiltInEffect;
       expect(warm.type, TrackEffectType.reverb);
+      // The replaced sound is not counted as added.
+      expect(find.text(l10n.libraryAddedReplacedFromUsb(1, 1)), findsOneWidget);
     });
 
     testWidgets('Cancel adds nothing', (tester) async {
