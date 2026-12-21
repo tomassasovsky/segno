@@ -141,12 +141,8 @@ class TrackMixTab extends StatelessWidget {
             fraction: track.volume / 2,
             off: track.muted,
           ),
-          onStep: (delta) => bloc.add(
-            LooperVolumeChanged(
-              channel,
-              (track.volume + delta * 0.02).clamp(0.0, 2.0),
-            ),
-          ),
+          // Steps count from the live value, so a fast turn loses none.
+          onStep: (delta) => bloc.add(LooperVolumeStepped(channel, delta)),
           onSet: (fraction) =>
               bloc.add(LooperVolumeChanged(channel, fraction * 2)),
         ),
@@ -156,12 +152,8 @@ class TrackMixTab extends StatelessWidget {
             value: editPanText(l10n, track.pan),
             fraction: (track.pan + 1) / 2,
           ),
-          onStep: (delta) => bloc.add(
-            LooperTrackPanChanged(
-              channel,
-              pan: (track.pan + delta * 0.05).clamp(-1.0, 1.0),
-            ),
-          ),
+          onStep: (delta) =>
+              bloc.add(LooperTrackPanStepped(channel, delta * 0.05)),
           onSet: (fraction) =>
               bloc.add(LooperTrackPanChanged(channel, pan: fraction * 2 - 1)),
         ),
@@ -332,12 +324,8 @@ class InputMixTab extends StatelessWidget {
             value: editPanText(l10n, pan),
             fraction: (pan + 1) / 2,
           ),
-          onStep: (delta) => bloc.add(
-            LooperInputPanChanged(
-              input,
-              pan: (pan + delta * 0.05).clamp(-1.0, 1.0),
-            ),
-          ),
+          onStep: (delta) =>
+              bloc.add(LooperInputPanStepped(input, delta * 0.05)),
           onSet: (fraction) =>
               bloc.add(LooperInputPanChanged(input, pan: fraction * 2 - 1)),
         ),

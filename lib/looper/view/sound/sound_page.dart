@@ -211,12 +211,19 @@ abstract final class SoundColumns {
 }
 
 /// One live input row's facts.
-typedef _InputRow = ({int input, bool paired, List<int> tracks, bool locked});
+/// One source's row: the jack (or instrument slot), whether it is a stereo
+/// pair, the tracks it records into, and whether those chips are locked.
+typedef SoundInputRow = ({
+  int input,
+  bool paired,
+  List<int> tracks,
+  bool locked,
+});
 
 /// What the table draws from the looper's state.
-typedef _TableFacts = ({
-  List<_InputRow> inputs,
-  List<int> instruments,
+typedef SoundTableFacts = ({
+  List<SoundInputRow> inputs,
+  List<SoundInputRow> instruments,
   List<LiveSource> sources,
   List<int> channels,
   int buses,
@@ -224,7 +231,9 @@ typedef _TableFacts = ({
   int trackCount,
 });
 
-_TableFacts _tableFacts(LooperState state) {
+/// What Sound's table draws from [state]. A row's chips lock while a
+/// track it records into is arming, capturing or holds its inputs.
+SoundTableFacts soundTableFacts(LooperState state) {
   final present = state.status.isConnected && state.status.devicePresent;
   final jacks = present ? state.status.inputChannels : 0;
   final pairs = state.inputSetup.pairs;
@@ -251,9 +260,16 @@ _TableFacts _tableFacts(LooperState state) {
             locked: locked(input),
           ),
     ],
+    // An instrument's row locks its chips while it records, as a jack's.
     instruments: [
       for (final source in state.liveSources)
-        if (present && source.kind == LiveSourceKind.instrument) source.source,
+        if (present && source.kind == LiveSourceKind.instrument)
+          (
+            input: source.source,
+            paired: false,
+            tracks: tracksRecording(source.source),
+            locked: locked(source.source),
+          ),
     ],
     sources: state.liveSources,
     channels: [for (final track in state.tracks) track.channel],
@@ -273,8 +289,8 @@ class _SoundTable extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final facts = context.select<LooperBloc, _TableFacts>(
-      (b) => _tableFacts(b.state),
+    final facts = context.select<LooperBloc, SoundTableFacts>(
+      (b) => soundTableFacts(b.state),
     );
     final outputs = context.watch<OutputsCubit>().state.names;
     // The board draws two destinations; the table has room for two.
@@ -328,19 +344,11 @@ class _SoundTable extends StatelessWidget {
                   onAction: () =>
                       unawaited(openAudioRouting(instruments: true)),
                 ),
-                for (final source in facts.instruments)
+                for (final row in facts.instruments)
                   _RowGap(
                     child: _InputSoundRow(
-                      key: Key('sound_instrument_$source'),
-                      row: (
-                        input: source,
-                        paired: false,
-                        tracks: [
-                          for (final row in [source])
-                            ..._recordingTracks(context, row),
-                        ],
-                        locked: false,
-                      ),
+                      key: Key('sound_instrument_${row.input}'),
+                      row: row,
                       sources: facts.sources,
                       trackCount: facts.trackCount,
                       bank: bank,
@@ -387,12 +395,6 @@ class _SoundTable extends StatelessWidget {
       ],
     );
   }
-
-  /// The tracks that record instrument [source].
-  static List<int> _recordingTracks(BuildContext context, int source) => [
-    for (final track in context.read<LooperBloc>().state.tracks)
-      if (track.lanes.any((lane) => lane.inputChannel == source)) track.channel,
-  ];
 }
 
 /// The board's 6 between rows.
@@ -881,7 +883,7 @@ class _InputSoundRow extends StatelessWidget {
     super.key,
   });
 
-  final _InputRow row;
+  final SoundInputRow row;
   final List<LiveSource> sources;
   final int trackCount;
 
