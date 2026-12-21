@@ -428,6 +428,14 @@ void main() {
       expect(await kept.read(place), isNull);
     });
 
+    test('a copy that cannot be put in place leaves no partial file', () async {
+      // A folder stands where the sample goes, so the copy cannot replace it.
+      Directory('${kept.folder.path}/$place/inside')
+          .createSync(recursive: true);
+      expect(await kept.keep(source, place), isFalse);
+      expect(File('${kept.folder.path}/$place.part').existsSync(), isFalse);
+    });
+
     test('keeps and reads no file larger than the limit', () async {
       final big = File('${dir.path}/Big.wav');
       big.openSync(mode: FileMode.write)

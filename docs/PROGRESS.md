@@ -568,7 +568,9 @@ rules follow the Looper X.
   their targets, the Time target included.
 - The editor has Sample, Volume, Filter, Pitch, LFO and Voice tabs, and
   Sampler adds the Selector and a Modulation tab listed by source.
-- A preset that slices or warps its sample does not play yet.
+- A preset that slices or warps its sample, or has more than 128 zones,
+  does not play yet. A zone whose sample Internal does not hold is left
+  out, and sent again once a scan copies the sample in.
 - Checked against Live's renders of 42 cases: most match to -60 dB or
   better. Those left are presets whose free-running LFO starts at a
   random phase, or that pan at random.

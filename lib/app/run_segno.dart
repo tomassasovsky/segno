@@ -286,6 +286,8 @@ Future<void> runSegno(
     wavetables: keptWavetables,
     samples: keptSamples,
   );
+  // A scan may copy in samples an instrument asked for before it ran.
+  abletonLibrary.libraries.listen((_) => instruments.retryMissingSamples());
   // Captures every plugged-in MIDI input (hotplug, persistence of the page's
   // controller). Held independent of the engine so MIDI changes never
   // restart audio.

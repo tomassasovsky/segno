@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:instrument_repository/src/ableton_devices.dart';
 import 'package:segno_engine/segno_engine.dart'
-    show InstrumentDevice, MockAudioEngine, OpenMidiCaptures;
+    show InstrumentDevice, MockAudioEngine, OpenMidiCaptures, kSamplerZonesMax;
 
 import 'helpers/presets.dart';
 
@@ -265,6 +265,12 @@ void main() {
         ),
         isNull,
       );
+      // More zones than the sample player holds.
+      final crowded = sampler(stored(), [
+        for (var i = 0; i <= kSamplerZonesMax; i++) zone(),
+      ]);
+      expect(simpler.needsUnplayed(crowded), isTrue);
+      expect(simpler.soundOf(crowded), isNull);
       // Another device keeps no zones.
       expect(
         drift
