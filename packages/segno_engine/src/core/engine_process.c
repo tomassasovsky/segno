@@ -4718,8 +4718,12 @@ static void handle_clear(le_engine* e, int32_t ch, int freeze, uint64_t frame) {
  * kept as their fold runs (le_take_snap_save_heard). */
 static void le_take_snap_save(le_engine* e, le_track* t, int32_t len) {
   const int32_t F = seam_xfade_frames(e);
-  e->snap_save_ch = -1;
-  if (e->snap_head == NULL || F > e->snap_head_cap) return;
+  e->snap_save_ch = (int32_t)(t - e->tracks);
+  e->snap_save_len = len;
+  if (e->snap_head == NULL || F > e->snap_head_cap) {
+    e->snap_save_n = -1; /* the fold runs unsaved: no Undo entry */
+    return;
+  }
   const int32_t cap = e->snap_head_cap;
   for (int32_t l = 0; l < le_lanes_active(t); ++l) {
     const int32_t live = load_i32(&t->lanes[l].a_live);
@@ -4731,8 +4735,6 @@ static void le_take_snap_save(le_engine* e, le_track* t, int32_t len) {
       memset(d, 0, (size_t)F * sizeof(float));
     }
   }
-  e->snap_save_ch = (int32_t)(t - e->tracks);
-  e->snap_save_len = len;
   e->snap_save_n = F;
   e->snap_save_heard = 0u;
 }
@@ -5569,8 +5571,10 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
          * master carries on from it (review L1 of Part 4a). */
         elapsed = e->clock.position;
       }
-      le_plog_push(e, frame, (le_command){.code = LE_PLOG_LOOP_LENGTH_LOCKED,
-                                         .arg_i = master});
+      le_plog_push(e, frame,
+                   (le_command){.code = LE_PLOG_LOOP_LENGTH_LOCKED,
+                                .lock_log = {master,
+                                             (int32_t)(elapsed % master)}});
       le_back_laps_move(e, e->clock.length, master);
       le_loop_clock_set_length(&e->clock, master);
       e->clock.position = (int32_t)(elapsed % master);

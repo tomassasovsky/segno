@@ -4055,7 +4055,8 @@ static void le_take_snap_collect(le_engine* e) {
   if ((st != LE_TRACK_PLAYING && st != LE_TRACK_STOPPED) ||
       load_i32(&t->lanes[0].a_live) != live ||
       atomic_load_explicit(&t->a_audio_rev, memory_order_acquire) != rev ||
-      P <= 0 || n > e->snap_head_cap || t->undo_count >= LE_POOL_SLOTS) {
+      P <= 0 || n < 0 || n > e->snap_head_cap ||
+      t->undo_count >= LE_POOL_SLOTS) {
     e->snap_rec_seen = seq; /* the take moved on: the snap stands alone */
     return;
   }

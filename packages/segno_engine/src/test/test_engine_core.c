@@ -41330,6 +41330,76 @@ static void test_session_commit_stays_stopped_until_play(void) {
 #include "test_engine_pitch_keep.h"
 #include "test_engine_peel.h"
 #include "test_engine_heard.h"
+
+/* SEG-226: a snapped take that records its heard image (input 0 through a
+ * reverb) gets that image back as pressed with its Undo: both planes equal
+ * an unsnapped close's at the press. */
+static le_engine* snap_heard_close(int on, int32_t at, int32_t extra) {
+  le_engine* e = heard_engine(48000 * 20);
+  heard_monitor_reverb(e);
+  le_engine_set_take_snap(e, on);
+  int len = 0;
+  float* x = ana_clicks(48000, 120.0, 4, &len);
+  le_record_image image = heard_image(1, 1);
+  CHECK(le_engine_record_with_image(e, 0, &image) == LE_OK);
+  float o[1024];
+  for (int32_t f = 0; f < at + extra; f += 512) {
+    if (f == at) CHECK(le_engine_record(e, 0) == LE_OK);
+    const int32_t end = f < at ? at : at + extra;
+    const int32_t k = end - f < 512 ? end - f : 512;
+    le_engine_process(e, o, x + f, (uint32_t)k);
+    if (k < 512) f -= 512 - k; /* the next block starts at the at */
+    if ((f / 512) % 16 == 15) ana_sleep_us(5000);
+  }
+  CHECK(ana_wait_settled(e, 3000));
+  float zero[64] = {0};
+  for (int i = 0; i < 1000; ++i) {
+    le_engine_drain_events(e);
+    if (e->snap_rec_seen ==
+        atomic_load_explicit(&e->a_snap_rec_seq, memory_order_acquire)) {
+      break;
+    }
+    le_engine_process(e, o, zero, 64);
+  }
+  free(x);
+  return e;
+}
+
+static void test_take_snap_undo_heard(void) {
+  printf("test_take_snap_undo_heard\n");
+  const int32_t at = 8 * 48000 / 2 + 150 * 48;
+  const int32_t extra = 480 + 64;
+  le_engine* a = snap_heard_close(1, at, extra);
+  le_engine* b = snap_heard_close(0, at, extra);
+  le_snapshot s;
+  le_engine_get_snapshot(a, &s);
+  CHECK(s.tracks[0].take_snaps == 1u);
+  CHECK(a->tracks[0].undo_count == 1);
+  CHECK(le_engine_undo(a, 0) == LE_OK);
+  float zero[64] = {0}, o[128];
+  le_engine_process(a, o, zero, 64);
+  le_engine_drain_events(a);
+  le_engine_get_snapshot(a, &s);
+  CHECK(s.master_length_frames == at);
+  float* al;
+  float* ar;
+  float* bl;
+  float* br;
+  const int ha = le_heard_planes(
+      a, 0, 0, load_i32(&a->tracks[0].lanes[0].a_live), &al, &ar);
+  const int hb = le_heard_planes(
+      b, 0, 0, load_i32(&b->tracks[0].lanes[0].a_live), &bl, &br);
+  CHECK(ha && hb);
+  float worst = 0.0f;
+  for (int32_t i = 0; ha && hb && i < at; ++i) {
+    const float d = fmaxf(fabsf(al[i] - bl[i]), fabsf(ar[i] - br[i]));
+    if (d > worst) worst = d;
+  }
+  CHECK(worst < 1e-6f);
+  le_engine_destroy(a);
+  le_engine_destroy(b);
+}
+
 #include "test_engine_history_seq.h"
 #include "test_engine_tuner.h"
 #include "test_engine_synth.h"
@@ -42034,6 +42104,7 @@ int main(void) {
   SHARD(test_take_snap_wait_presses);
   SHARD(test_take_snap_undo);
   SHARD(test_take_snap_rec_dub);
+  SHARD(test_take_snap_undo_heard);
   SHARD(test_analysis_first_take);
   SHARD(test_analysis_after_clear);
   SHARD(test_analysis_skips_set_tempo);
