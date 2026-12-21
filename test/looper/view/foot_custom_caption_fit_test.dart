@@ -8,7 +8,7 @@ import 'package:segno/theme/theme.dart';
 import '../../helpers/text_fit.dart';
 
 /// A mode or command assigned to a Custom pedal fits its strip cell on one
-/// line, in English and Spanish, in the face the console draws: 22 bold in
+/// line, in English and Spanish, in the face the console draws: 26 bold in
 /// a cell a sixth of the strip wide, less its padding. A track operation
 /// names a track, whose name can be any length, and ellipsizes.
 void main() {
@@ -25,7 +25,7 @@ void main() {
         style: const TextStyle(
           fontFamily: SurfaceTheme.displayFont,
           fontWeight: FontWeight.w700,
-          fontSize: 22,
+          fontSize: 26,
         ),
       ),
       textDirection: TextDirection.ltr,

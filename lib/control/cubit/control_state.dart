@@ -40,6 +40,8 @@ class ControlState extends Equatable {
     this.footTunerFailure = 0,
     this.footTunerRefusal = FootTunerRefusal.armFailed,
     this.pendingHolds = const <PedalButton>{},
+    this.firedHold,
+    this.holdFirings = 0,
     this.holdThreshold = const Duration(milliseconds: 800),
     this.footFxFailure = 0,
     this.footFxRefusal = FootFxRefusal.unavailable,
@@ -220,6 +222,16 @@ class ControlState extends Equatable {
   /// a wall-clock step (no RTC, NTP after boot) cannot move it.
   final Set<PedalButton> pendingHolds;
 
+  /// The pedal whose Hold fired last, or null before any did. With
+  /// [holdFirings] it tells a face that a pending hold left [pendingHolds]
+  /// because it fired, not because the pedal was let go (the hold fill's
+  /// pop against its drain).
+  final PedalButton? firedHold;
+
+  /// How many Holds have fired on a face, so the same pedal firing twice is
+  /// two changes.
+  final int holdFirings;
+
   /// How long a contact must last to become a Hold — the loaded pedal
   /// long-press threshold every gesture uses.
   final Duration holdThreshold;
@@ -382,6 +394,8 @@ class ControlState extends Equatable {
     int? footTunerFailure,
     FootTunerRefusal? footTunerRefusal,
     Set<PedalButton>? pendingHolds,
+    PedalButton? firedHold,
+    int? holdFirings,
     Duration? holdThreshold,
     int? footFxFailure,
     FootFxRefusal? footFxRefusal,
@@ -440,6 +454,8 @@ class ControlState extends Equatable {
     footTunerFailure: footTunerFailure ?? this.footTunerFailure,
     footTunerRefusal: footTunerRefusal ?? this.footTunerRefusal,
     pendingHolds: pendingHolds ?? this.pendingHolds,
+    firedHold: firedHold ?? this.firedHold,
+    holdFirings: holdFirings ?? this.holdFirings,
     holdThreshold: holdThreshold ?? this.holdThreshold,
     footFxFailure: footFxFailure ?? this.footFxFailure,
     footFxRefusal: footFxRefusal ?? this.footFxRefusal,
@@ -499,6 +515,8 @@ class ControlState extends Equatable {
     footTunerFailure,
     footTunerRefusal,
     pendingHolds,
+    firedHold,
+    holdFirings,
     holdThreshold,
     footFxFailure,
     footFxRefusal,

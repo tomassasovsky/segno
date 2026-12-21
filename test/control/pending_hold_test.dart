@@ -188,6 +188,32 @@ void main() {
     expect(rig.pending, isEmpty);
   });
 
+  test('a fired hold names its pedal after the cue ends; an early '
+      'release names none', () async {
+    final rig = await enter(InteractionMode.fade);
+    addTearDown(rig.close);
+    final seen = <(Set<PedalButton>, PedalButton?, int)>[];
+    final sub = rig.control.stream.listen(
+      (s) => seen.add((s.pendingHolds, s.firedHold, s.holdFirings)),
+    );
+    addTearDown(sub.cancel);
+
+    rig.press(PedalButton.track1);
+    await _pump(const Duration(milliseconds: 50));
+    rig.release(PedalButton.track1);
+    expect(rig.control.state.holdFirings, 0);
+
+    rig.press(PedalButton.track2);
+    await _pump(const Duration(milliseconds: 360));
+    expect(rig.control.state.firedHold, PedalButton.track2);
+    expect(rig.control.state.holdFirings, 1);
+    // The face sees the cue end before it learns the hold fired.
+    final fired = seen.indexWhere((e) => e.$3 == 1);
+    expect(seen[fired - 1].$1, isEmpty);
+    expect(seen[fired].$1, isEmpty);
+    rig.release(PedalButton.track2);
+  });
+
   test('two pedals can be pending at once and settle apart', () async {
     final rig = await enter(InteractionMode.fade);
     addTearDown(rig.close);

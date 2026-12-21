@@ -160,6 +160,49 @@ void main() {
     );
   });
 
+  testWidgets('each pedal is a press card over its hold card, the action '
+      'centred in the whole hold card', (tester) async {
+    given(const ControlState(mode: InteractionMode.fade));
+    await pump(tester);
+    // A pedal of the row: 64, 6, then 46; one with no Hold leaves the space.
+    final press = tester.getRect(find.byKey(const Key('foot_cell_undo')));
+    final hold = tester.getRect(find.byKey(const Key('foot_hold_undo')));
+    expect(press.height, 64);
+    expect(hold.height, 46);
+    expect(hold.top - press.bottom, 6);
+    expect(hold.width, press.width);
+    expect(find.byKey(const Key('foot_hold_mode')), findsNothing);
+    final words = find.descendant(
+      of: find.byKey(const Key('foot_hold_undo')),
+      matching: find.textContaining('Reset'),
+    );
+    // Reset default is too wide to centre: it starts just right of the tag.
+    final tag = tester.getRect(
+      find
+          .ancestor(
+            of: find
+                .descendant(
+                  of: find.byKey(const Key('foot_hold_undo')),
+                  matching: find.text('HOLD'),
+                )
+                .first,
+            matching: find.byType(Container),
+          )
+          .first,
+    );
+    final reset = tester.getRect(words.first);
+    expect(reset.center.dx, greaterThan(hold.center.dx));
+    expect(reset.left, closeTo(tag.right + 12, 0.5));
+    // A track pedal's: 52 high, the action centred too.
+    final track = tester.getRect(find.byKey(const Key('foot_hold_track1')));
+    expect(track.height, 52);
+    final fadeTime = find.descendant(
+      of: find.byKey(const Key('foot_hold_track1')),
+      matching: find.text('Fade time'),
+    );
+    expect(tester.getCenter(fadeTime.first).dx, closeTo(track.center.dx, 0.5));
+  });
+
   testWidgets('a selected track time names its source', (tester) async {
     given(
       const ControlState(

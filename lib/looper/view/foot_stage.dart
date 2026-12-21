@@ -10,6 +10,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/looper/view/foot_hold_card.dart';
 import 'package:segno/looper/view/live_meter.dart';
 import 'package:segno/looper/view/live_playhead.dart';
 import 'package:segno/looper/view/loop_count_words.dart';
@@ -639,7 +640,7 @@ class FootTrackCard extends StatelessWidget {
                 ? Border.all(width: 2, color: footShade(colour, 0.55))
                 : null,
           ),
-          child: _Swap(
+          child: FootSwap(
             child: AppText(
               pedal.press,
               key: ValueKey(pedal.press),
@@ -657,92 +658,16 @@ class FootTrackCard extends StatelessWidget {
           height: holdHeight,
           child: hold == null
               ? null
-              : Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  decoration: BoxDecoration(
-                    color: StagePalette.holdRow,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(width: 2, color: colour),
-                  ),
-                  child: Row(
-                    spacing: 12,
-                    children: [
-                      _HoldTag(colour: colour),
-                      Expanded(
-                        child: _Swap(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: AppText(
-                            hold,
-                            key: ValueKey(hold),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 24,
-                              fontWeight: FontWeight.w700,
-                              color: StagePalette.ink,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+              : FootHoldCard(
+                  button: pedal.button,
+                  text: hold,
+                  colour: colour,
+                  size: FootHoldSize.track,
                 ),
         ),
       ],
     );
   }
-}
-
-class _HoldTag extends StatelessWidget {
-  const new({required this.colour});
-
-  final Color colour;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-    decoration: BoxDecoration(
-      color: colour,
-      borderRadius: BorderRadius.circular(6),
-    ),
-    child: AppText(
-      context.l10n.footHoldTag,
-      style: const TextStyle(
-        fontSize: 15,
-        fontWeight: FontWeight.w800,
-        letterSpacing: 1.3,
-        color: StagePalette.onCard,
-      ),
-    ),
-  );
-}
-
-/// A label that changes on the same button (brief rule 7): the old words
-/// fade out over the first half of 160 ms and the new ones fade in over the
-/// second, never both at once.
-class _Swap extends StatelessWidget {
-  const new({required this.child, this.alignment = Alignment.center});
-
-  final Widget child;
-  final AlignmentGeometry alignment;
-
-  /// The incoming child runs 0 to 1 and the outgoing one 1 to 0, so the
-  /// same interval shows each only in its own half.
-  static const Curve _half = Interval(0.5, 1, curve: Curves.easeOut);
-
-  @override
-  Widget build(BuildContext context) => AnimatedSwitcher(
-    duration: footSwapDuration,
-    transitionBuilder: (child, animation) => FadeTransition(
-      opacity: CurvedAnimation(parent: animation, curve: _half),
-      child: child,
-    ),
-    layoutBuilder: (current, previous) => Stack(
-      alignment: alignment,
-      children: [...previous, ?current],
-    ),
-    child: child,
-  );
 }
 
 /// The other six pedals under the columns, in console order: Rec/Play,
@@ -760,7 +685,9 @@ class FootStrip extends StatelessWidget {
   });
 
   /// The strip's height.
-  static const double height = 104;
+  /// 144: a 64 press card, 6, a 46 hold card, inside 6 above and 16
+  /// below.
+  static const double height = 144;
 
   /// What each of the six pedals does.
   final Map<PedalButton, FootPedal> pedals;
@@ -779,30 +706,46 @@ class FootStrip extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 6, 24, 16),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 24,
         children: [
-          for (final (i, button) in const [
-            PedalButton.recPlay,
-            PedalButton.stop,
-            PedalButton.undo,
-            PedalButton.mode,
-          ].indexed) ...[
-            if (i > 0) const SizedBox(width: 24),
-            Expanded(
-              child: _StripSlot(
-                pedal: pedals[button],
-                mode: mode,
-                contacts: contacts,
-                full: full,
-              ),
+          Expanded(
+            child: _StripSlot(
+              pedal: pedals[PedalButton.recPlay],
+              mode: mode,
+              contacts: contacts,
+              full: full,
             ),
-          ],
-          const SizedBox(width: 24),
+          ),
+          Expanded(
+            child: _StripSlot(
+              pedal: pedals[PedalButton.stop],
+              mode: mode,
+              contacts: contacts,
+              full: full,
+            ),
+          ),
+          Expanded(
+            child: _StripSlot(
+              pedal: pedals[PedalButton.undo],
+              mode: mode,
+              contacts: contacts,
+              full: full,
+            ),
+          ),
+          Expanded(
+            child: _StripSlot(
+              pedal: pedals[PedalButton.mode],
+              mode: mode,
+              contacts: contacts,
+              full: full,
+            ),
+          ),
           const SizedBox(
             width: 1,
+            height: height - 22,
             child: ColoredBox(color: StagePalette.segment),
           ),
-          const SizedBox(width: 24),
           Expanded(
             child: _StripSlot(
               pedal: pedals[PedalButton.clear],
@@ -811,7 +754,6 @@ class FootStrip extends StatelessWidget {
               full: full,
             ),
           ),
-          const SizedBox(width: 24),
           Expanded(
             child: _StripSlot(
               pedal: pedals[PedalButton.bank],
@@ -855,10 +797,15 @@ class _StripSlot extends StatelessWidget {
   }
 }
 
-/// One pedal in the strip: its name, the press, and a HOLD line.
+/// One pedal in the strip, two cards like a track pedal's: the press
+/// (its name small over the action) and under it the Hold, or the Hold's
+/// empty place.
 class FootStripCell extends StatelessWidget {
   /// Creates a [FootStripCell].
   const new({required this.pedal, required this.mode, super.key});
+
+  /// The press card's height.
+  static const double pressHeight = 64;
 
   /// The pedal.
   final FootPedal pedal;
@@ -872,90 +819,75 @@ class FootStripCell extends StatelessWidget {
     final colour = footPedalColour(context, pedal.button, mode);
     final lit =
         pedal.kind == FootPedalKind.lit || pedal.button == PedalButton.mode;
-    final Color fg;
-    final Color sub;
-    final BoxDecoration box;
-    if (lit) {
-      fg = StagePalette.onCard;
-      sub = StagePalette.onCard;
-      box = BoxDecoration(
-        color: colour,
-        borderRadius: BorderRadius.circular(12),
-      );
-    } else if (pedal.kind == FootPedalKind.same) {
-      fg = StagePalette.soft;
-      sub = StagePalette.muted;
-      box = BoxDecoration(
-        color: StagePalette.cellDark,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(width: 2, color: footShade(colour, 0.55)),
-      );
-    } else {
-      fg = StagePalette.faint;
-      sub = StagePalette.faint;
-      box = BoxDecoration(
-        color: StagePalette.cellDark,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(width: 2, color: StagePalette.cellInert),
-      );
-    }
+    final same = !lit && pedal.kind == FootPedalKind.same;
+    final (Color fg, Color sub, Color edge) = lit
+        ? (StagePalette.onCard, StagePalette.onCard, colour)
+        : same
+        ? (StagePalette.soft, StagePalette.muted, footShade(colour, 0.55))
+        : (StagePalette.faint, StagePalette.faint, StagePalette.cellInert);
     final name = footPedalName(l10n, pedal.button);
     final hold = pedal.hold;
-    return AnimatedContainer(
-      key: Key('foot_cell_${pedal.button.name}'),
-      duration: footSwapDuration,
-      curve: Curves.easeOut,
-      decoration: box,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        spacing: 1,
-        children: [
-          if (name.toLowerCase() != pedal.press.toLowerCase())
-            AppText(
-              name.toUpperCase(),
-              maxLines: 1,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.2,
-                color: sub,
-              ),
-            ),
-          _Swap(
-            child: AppText(
-              pedal.press,
-              key: ValueKey(pedal.press),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 22,
-                height: 1.15,
-                fontWeight: FontWeight.w700,
-                color: fg,
-              ),
-            ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 6,
+      children: [
+        AnimatedContainer(
+          key: Key('foot_cell_${pedal.button.name}'),
+          height: pressHeight,
+          duration: footSwapDuration,
+          curve: Curves.easeOut,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: lit ? colour : StagePalette.cellDark,
+            borderRadius: BorderRadius.circular(12),
+            border: lit ? null : Border.all(width: 2, color: edge),
           ),
-          if (hold != null)
-            Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(
-                    text: l10n.footHoldTag,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.2,
-                    ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            spacing: 1,
+            children: [
+              if (name.toLowerCase() != pedal.press.toLowerCase())
+                AppText(
+                  name.toUpperCase(),
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.2,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.2,
+                    color: sub,
                   ),
-                  TextSpan(text: '  $hold'),
-                ],
+                ),
+              FootSwap(
+                child: AppText(
+                  pedal.press,
+                  key: ValueKey(pedal.press),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 26,
+                    height: 1.1,
+                    fontWeight: FontWeight.w700,
+                    color: fg,
+                  ),
+                ),
               ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 16, color: sub),
-            ),
-        ],
-      ),
+            ],
+          ),
+        ),
+        SizedBox(
+          height: FootHoldSize.row.height,
+          child: hold == null
+              ? null
+              : FootHoldCard(
+                  button: pedal.button,
+                  text: hold,
+                  colour: edge,
+                  size: FootHoldSize.row,
+                  textColour: lit ? StagePalette.ink : StagePalette.soft,
+                ),
+        ),
+      ],
     );
   }
 }

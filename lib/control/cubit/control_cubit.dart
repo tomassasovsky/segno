@@ -4033,7 +4033,14 @@ class ControlCubit({
     gesture.press(
       threshold: fillTime + clearPause,
       stillValid: stillValid,
-      onHold: onHold,
+      onHold: cue == null
+          ? onHold
+          : () {
+              // After the settle above cleared the cue: the face sees the
+              // pending hold end, then that it fired.
+              _noteHoldFired(cue);
+              onHold();
+            },
       onTap: onTap,
       onSettled: cue == null
           ? onSettled
@@ -4134,19 +4141,34 @@ class ControlCubit({
     }
   }
 
-  /// The modes whose surfaces draw pedals, and so the Pending Hold cue. Tracks
-  /// and Mute draw none (owner decision O1), so a hold armed there publishes
-  /// nothing: each stomp would otherwise rebuild the Tracks screen for a cue
-  /// it never shows.
+  /// The modes whose surfaces draw pedals, and so the Pending Hold cue (the
+  /// hold card's fill). Tracks and Mute draw none (owner decision O1), so a
+  /// hold armed there publishes nothing: each stomp would otherwise rebuild
+  /// the Tracks screen for a cue it never shows.
   static const Set<InteractionMode> _cueModes = {
     InteractionMode.mixer,
     InteractionMode.fade,
     InteractionMode.reverse,
     InteractionMode.speed,
+    InteractionMode.peel,
+    InteractionMode.multiply,
+    InteractionMode.divide,
     InteractionMode.fx,
     InteractionMode.custom,
     InteractionMode.sessions,
+    InteractionMode.tuner,
   };
+
+  /// Publishes that [button]'s Hold fired, on a face that draws its fill.
+  void _noteHoldFired(PedalButton button) {
+    if (_closing || isClosed || !_cueModes.contains(state.mode)) return;
+    emit(
+      state.copyWith(
+        firedHold: button,
+        holdFirings: state.holdFirings + 1,
+      ),
+    );
+  }
 
   /// Publishes whether [button]'s hold is pending. Clearing always runs, so a
   /// hold armed on a face and settled after the mode changed still leaves the

@@ -61,6 +61,11 @@ String footCustomActionLabel(
   CommandAction(command: ControlCommand.trackFxOn) => l10n.footCustomTrackFxOn,
   CommandAction(command: ControlCommand.trackFxOff) =>
     l10n.footCustomTrackFxOff,
+  // "Modo Mezclador de pie" does not fit a cell at 26 px: the mixer
+  // reads by its short name.
+  ModeAction(mode: InteractionMode.mixer) => l10n.stageFootModeChip(
+    l10n.footCustomMixer,
+  ),
   ModeAction() => l10n.stageFootModeChip(
     controlActionLabel(l10n, trackNames, action, instruments: instruments),
   ),
