@@ -43,9 +43,6 @@ abstract final class StagePalette {
   /// The lock's hint.
   static const Color toast = Color(0xFF17171C);
 
-  /// The fill of the hold that unlocks.
-  static const Color hold = Color(0xFF38BDF8);
-
   /// The stage under the menu, dimmed to 40%.
   static const Color scrim = Color(0x99050506);
 
