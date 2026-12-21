@@ -83,7 +83,7 @@ dev_dependencies:
   analyzer: ^14.7.0
   bloc_lint: ^0.4.1
   bloc_test: ^10.0.1
-  bloc_tools: ^0.1.0-dev.26
+  bloc_tools: ^0.1.0-dev.28
   # The data clients below are test-only (fakes and integration tests import
   # them); production code reaches them through the repositories, and
   # `run_segno.dart` builds them through each repository's `system.dart`.
