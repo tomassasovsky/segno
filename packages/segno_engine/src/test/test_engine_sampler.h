@@ -762,9 +762,13 @@ static void test_sampler_connections(void) {
   CHECK(fabsf(g_smp.voices[0].gl - kl) < 1e-6f && fabsf(g_smp.voices[0].gr - kr) < 1e-6f);
 }
 
+/* The mono fixture's frame i: silence outside its frames, as the zone's
+ * padding reads. */
+static float smp_frame(int64_t i) { return i >= 0 && i < SMP_FRAMES ? g_smp_f[i] : 0.0f; }
+
 /* The linear reading of the fixture at frame i and fraction f. */
 static float smp_linear(int64_t i, float f) {
-  return fmaf(g_smp_f[i], 1.0f - f, g_smp_f[i + 1] * f);
+  return fmaf(smp_frame(i), 1.0f - f, smp_frame(i + 1) * f);
 }
 
 /* The oscillator's wave one step on from the note's start. */
