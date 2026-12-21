@@ -10,6 +10,7 @@ import 'package:controller_repository/controller_repository.dart';
 import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -914,6 +915,39 @@ void main() {
       );
       watchNotices(tester);
       await tester.pumpAndSettle();
+    }
+
+    // Setup › Appearance › Text size (SEG-229): Large grows the band's
+    // caption and keeps its tempo readout at the board's size.
+    for (final size in StageTextSize.values) {
+      testWidgets('Text size ${size.name} sizes the small text only', (
+        tester,
+      ) async {
+        await tester.runAsync(
+          () => settings.saveAppearance(AppearanceSettings(textSize: size)),
+        );
+        await pumpApp(tester, NoopMainScreenLink());
+        // The saved choices are read off the fake clock.
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+        double drawn(String key) {
+          final paragraph = tester.renderObject<RenderParagraph>(
+            find.descendant(
+              of: find.byKey(Key(key)),
+              matching: find.byType(RichText),
+            ),
+          );
+          return paragraph.textScaler.scale(paragraph.text.style!.fontSize!);
+        }
+
+        expect(
+          drawn('stage_band_signature'),
+          size == StageTextSize.large ? 24 : 20,
+        );
+        expect(drawn('stage_band_bpm'), 44);
+      });
     }
 
     testWidgets('disposal logs a window close failure and retires delivery', (

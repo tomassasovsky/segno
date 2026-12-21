@@ -875,9 +875,10 @@ class _LoopModeBlock extends StatelessWidget {
       onTap: () => unawaited(openLoopSettings(initial: LoopSettingsTab.mode)),
       // A fixed box sized for the longest rule in Spanish, so a mode or rule
       // change moves nothing beside it (#1308).
+      // Text size › Large grows the rule, and the box with it.
       child: SizedBox(
         key: const Key('stage_band_mode'),
-        width: width,
+        width: width * MediaQuery.textScalerOf(context).scale(20) / 20,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.end,

@@ -24,6 +24,7 @@ import 'package:storage_repository/storage_repository.dart';
 import 'package:storage_repository/testing.dart';
 
 import '../helpers/helpers.dart';
+import '../helpers/text_fit.dart';
 
 class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
 
@@ -132,6 +133,7 @@ void main() {
     List<String> folders = const [],
     List<String>? trackNames,
     int fxRoomNs = 7192,
+    bool largeText = false,
   }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
@@ -221,6 +223,7 @@ void main() {
       ),
     );
     await tester.pumpApp(
+      largeText: largeText,
       MultiRepositoryProvider(
         providers: [
           RepositoryProvider<SessionRepository>.value(value: repository),
@@ -267,6 +270,15 @@ void main() {
   scene('Library: the open session selected', (tester) async {
     await pump(tester);
     await shot('current');
+  });
+
+  // Setup › Appearance › Text size › Large (SEG-229): every text shows in
+  // full on the console's 1920 x 1080.
+  scene('Library: the open session selected, large text', (tester) async {
+    await pump(tester, largeText: true);
+    expect(tester.takeException(), isNull);
+    expect(clippedTexts(tester), isEmpty);
+    await shot('current_large');
   });
 
   scene('Library: another session selected (the board)', (tester) async {

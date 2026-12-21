@@ -207,11 +207,13 @@ void main() {
   }
 
   /// Pumps the stage with a four-bar count-in, the longest the footer
-  /// names, and [click] as the click.
+  /// names, and [click] as the click. [large] turns on Setup › Appearance ›
+  /// Text size › Large.
   Future<void> pump(
     WidgetTester tester,
     Locale locale, {
     ClickMode click = ClickMode.recFirst,
+    bool large = false,
   }) async {
     // The console's main screen: 1920 x 1080 at a device pixel ratio of 1.
     tester.view
@@ -248,51 +250,54 @@ void main() {
       ),
     );
     await tester.pumpWidget(
-      MaterialApp(
-        locale: locale,
-        theme: AppTheme.neon,
-        localizationsDelegates: appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: MultiRepositoryProvider(
-          providers: [
-            RepositoryProvider<InstrumentRepository>.value(
-              value: stageMenuInstruments(),
-            ),
-            RepositoryProvider<MidiDeviceRepository>.value(
-              value: stageMenuMidi(),
-            ),
-
-            RepositoryProvider<LooperRepository>.value(value: repository),
-            RepositoryProvider<SettingsRepository>.value(value: settings),
-          ],
-          child: MultiBlocProvider(
+      textSized(
+        large: large,
+        MaterialApp(
+          locale: locale,
+          theme: AppTheme.neon,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: MultiRepositoryProvider(
             providers: [
-              BlocProvider<LooperBloc>.value(value: bloc),
-              BlocProvider<TracksCubit>.value(value: tracks),
-              BlocProvider<AppearanceCubit>.value(value: appearance),
-              BlocProvider<ControlCubit>.value(value: control),
-              BlocProvider<SessionCubit>.value(value: session),
-              BlocProvider<BackingCubit>.value(value: backing),
-              BlocProvider<BackingMixCubit>.value(value: backingMix),
-              BlocProvider<PerformanceRecorderCubit>.value(value: recorder),
-              BlocProvider<InputsCubit>(
-                create: (_) =>
-                    InputsCubit(settings: settings, repository: repository),
+              RepositoryProvider<InstrumentRepository>.value(
+                value: stageMenuInstruments(),
               ),
-              BlocProvider<TunerCubit>.value(value: tuner),
-              BlocProvider<TempoCubit>.value(value: tempo),
-              BlocProvider<RecordTimingCubit>.value(value: _recordTiming()),
-              BlocProvider<MonitorCubit>(
-                create: (_) => MonitorCubit(
-                  fxPersistence: FxChainPersistence(looper: repository),
-                  mixSettings: mixSettings,
-                  repository: repository,
-                  settings: settings,
-                ),
+              RepositoryProvider<MidiDeviceRepository>.value(
+                value: stageMenuMidi(),
               ),
-              BlocProvider<AudioSetupCubit>.value(value: audioSetup),
+
+              RepositoryProvider<LooperRepository>.value(value: repository),
+              RepositoryProvider<SettingsRepository>.value(value: settings),
             ],
-            child: const TracksView(),
+            child: MultiBlocProvider(
+              providers: [
+                BlocProvider<LooperBloc>.value(value: bloc),
+                BlocProvider<TracksCubit>.value(value: tracks),
+                BlocProvider<AppearanceCubit>.value(value: appearance),
+                BlocProvider<ControlCubit>.value(value: control),
+                BlocProvider<SessionCubit>.value(value: session),
+                BlocProvider<BackingCubit>.value(value: backing),
+                BlocProvider<BackingMixCubit>.value(value: backingMix),
+                BlocProvider<PerformanceRecorderCubit>.value(value: recorder),
+                BlocProvider<InputsCubit>(
+                  create: (_) =>
+                      InputsCubit(settings: settings, repository: repository),
+                ),
+                BlocProvider<TunerCubit>.value(value: tuner),
+                BlocProvider<TempoCubit>.value(value: tempo),
+                BlocProvider<RecordTimingCubit>.value(value: _recordTiming()),
+                BlocProvider<MonitorCubit>(
+                  create: (_) => MonitorCubit(
+                    fxPersistence: FxChainPersistence(looper: repository),
+                    mixSettings: mixSettings,
+                    repository: repository,
+                    settings: settings,
+                  ),
+                ),
+                BlocProvider<AudioSetupCubit>.value(value: audioSetup),
+              ],
+              child: const TracksView(),
+            ),
           ),
         ),
       ),
@@ -304,49 +309,53 @@ void main() {
   for (final locale in AppLocalizations.supportedLocales) {
     final language = locale.languageCode;
     for (final view in TrackView.values) {
-      testWidgets(
-        'the ${view.name} view shows every text in full ($language)',
-        (tester) async {
-          seedLongCounts();
-          await appearance.choose(appearance.state.copyWith(trackView: view));
-          await pump(tester, locale);
-          // The seed's longest texts are on screen to be measured: the
-          // Meters count row and the Rings centre carry the counts; Waves
-          // draws none.
-          final l10n = lookupAppLocalizations(locale);
-          switch (view) {
-            case TrackView.meters:
-              expect(find.text(' ${l10n.stageBeatsUnit(7)}'), findsOneWidget);
-              expect(find.text(' ${l10n.stageBarsUnit(128)}'), findsWidgets);
-            case TrackView.rings:
-              expect(
-                find.textContaining(l10n.stageBarsUnit(128)),
-                findsWidgets,
-              );
-            case TrackView.waves:
-              break;
-          }
-          expect(tester.takeException(), isNull);
-          expect(clippedTexts(tester), isEmpty);
-          expect(await unbundledTexts(tester), isEmpty);
-        },
-      );
+      for (final size in StageTextSize.values) {
+        testWidgets(
+          'the ${view.name} view shows every text in full ($language, '
+          '${size.name} text)',
+          (tester) async {
+            seedLongCounts();
+            await appearance.choose(appearance.state.copyWith(trackView: view));
+            await pump(tester, locale, large: size == StageTextSize.large);
+            // The seed's longest texts are on screen to be measured: the
+            // Meters count row and the Rings centre carry the counts; Waves
+            // draws none.
+            final l10n = lookupAppLocalizations(locale);
+            switch (view) {
+              case TrackView.meters:
+                expect(find.text(' ${l10n.stageBeatsUnit(7)}'), findsOneWidget);
+                expect(find.text(' ${l10n.stageBarsUnit(128)}'), findsWidgets);
+              case TrackView.rings:
+                expect(
+                  find.textContaining(l10n.stageBarsUnit(128)),
+                  findsWidgets,
+                );
+              case TrackView.waves:
+                break;
+            }
+            expect(tester.takeException(), isNull);
+            expect(clippedTexts(tester), isEmpty);
+            expect(await unbundledTexts(tester), isEmpty);
+          },
+        );
+      }
     }
 
     // SEG-228: the band's tempo and loop mode show in full, the mode with
     // its longest start rule.
-    testWidgets("the band's tempo and loop mode show in full ($language)", (
-      tester,
-    ) async {
-      seedLongCounts();
-      await pump(tester, locale);
-      for (final key in const ['stage_band_tempo', 'stage_band_mode']) {
-        final within = find.byKey(Key(key));
-        expect(within, findsOneWidget);
-        expect(clippedTexts(tester, within: within), isEmpty);
-        expect(await unbundledTexts(tester, within: within), isEmpty);
-      }
-    });
+    for (final size in StageTextSize.values) {
+      testWidgets("the band's tempo and loop mode show in full ($language, "
+          '${size.name} text)', (tester) async {
+        seedLongCounts();
+        await pump(tester, locale, large: size == StageTextSize.large);
+        for (final key in const ['stage_band_tempo', 'stage_band_mode']) {
+          final within = find.byKey(Key(key));
+          expect(within, findsOneWidget);
+          expect(clippedTexts(tester, within: within), isEmpty);
+          expect(await unbundledTexts(tester, within: within), isEmpty);
+        }
+      });
+    }
 
     // `Top band: icon Lock`: the held pill's words fit its 300 inside the
     // board's 20 of padding on each side.
@@ -380,19 +389,20 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('the tempo panel shows every text in full ($language)', (
-      tester,
-    ) async {
-      seedLongCounts();
-      await pump(tester, locale);
-      await tester.tap(find.byKey(const Key('stage_band_bpm')));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-      final panel = find.byKey(const Key('stage_tempo_panel'));
-      expect(panel, findsOneWidget);
-      expect(tester.takeException(), isNull);
-      expect(clippedTexts(tester, within: panel), isEmpty);
-      expect(await unbundledTexts(tester, within: panel), isEmpty);
-    });
+    for (final size in StageTextSize.values) {
+      testWidgets('the tempo panel shows every text in full ($language, '
+          '${size.name} text)', (tester) async {
+        seedLongCounts();
+        await pump(tester, locale, large: size == StageTextSize.large);
+        await tester.tap(find.byKey(const Key('stage_band_bpm')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        final panel = find.byKey(const Key('stage_tempo_panel'));
+        expect(panel, findsOneWidget);
+        expect(tester.takeException(), isNull);
+        expect(clippedTexts(tester, within: panel), isEmpty);
+        expect(await unbundledTexts(tester, within: panel), isEmpty);
+      });
+    }
   }
 }

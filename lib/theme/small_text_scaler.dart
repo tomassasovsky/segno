@@ -33,12 +33,16 @@ final class SmallTextScaler extends TextScaler {
   @override
   double scale(double fontSize) => base.scale(enlarge(fontSize));
 
+  /// The largest factor the rule applies, over [base]'s.
+  ///
+  /// `MediaQueryData` compares scalers by this factor, so it must differ
+  /// from [base]'s: otherwise a change of Text size rebuilds no text.
   @override
   @Deprecated(
     'Use of textScaleFactor was deprecated in favor of scale; '
     'a SmallTextScaler has no single factor.',
   )
-  double get textScaleFactor => base.textScaleFactor;
+  double get textScaleFactor => base.textScaleFactor * factor;
 
   @override
   bool operator ==(Object other) =>

@@ -46,6 +46,7 @@ import 'package:wifi_client/wifi_client.dart';
 import 'package:wifi_repository/wifi_repository.dart';
 
 import '../../helpers/helpers.dart';
+import '../../helpers/text_fit.dart';
 import 'destination_extra_providers.dart';
 
 /// A mock for the destination harness.
@@ -182,7 +183,7 @@ class DestinationHarness {
 
   /// Mounts [home] under a root navigator that carries every provider the
   /// five destination pages read, the way the app provides them above its
-  /// navigator.
+  /// navigator. [largeText] turns on Setup › Appearance › Text size › Large.
   Future<void> pump(
     WidgetTester tester, {
     Widget home = const SizedBox.shrink(),
@@ -191,6 +192,7 @@ class DestinationHarness {
     ConsoleFactsClient? factsClient,
     PedalLink? pedalLink,
     WaveformWindowState waveformState = const WaveformWindowState(),
+    bool largeText = false,
   }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
@@ -325,13 +327,16 @@ class DestinationHarness {
           // as they are on the console.
           child: BlocProvider<NoticesCubit>.value(
             value: notices,
-            child: MaterialApp(
-              navigatorKey: segnoNavigatorKey,
-              debugShowCheckedModeBanner: false,
-              theme: AppTheme.neon,
-              localizationsDelegates: appLocalizationsDelegates,
-              supportedLocales: AppLocalizations.supportedLocales,
-              home: Scaffold(body: home),
+            child: textSized(
+              large: largeText,
+              MaterialApp(
+                navigatorKey: segnoNavigatorKey,
+                debugShowCheckedModeBanner: false,
+                theme: AppTheme.neon,
+                localizationsDelegates: appLocalizationsDelegates,
+                supportedLocales: AppLocalizations.supportedLocales,
+                home: Scaffold(body: home),
+              ),
             ),
           ),
         ),
