@@ -3459,5 +3459,11 @@
     "setupSoundsSaveChain": "Guardar una cadena",
     "setupSoundsSaveChainSub": "Desde las opciones de un bloque",
     "setupSoundsImport": "Importar desde USB",
-    "setupSoundsExport": "Exportar todo a USB"
+    "setupSoundsExport": "Exportar todo a USB",
+    "keyboardClear": "Borrar",
+    "keyboardRename": "Renombrar",
+    "keyboardRenameTrackTitle": "Renombrar pista {number}",
+    "keyboardRenameTrackHint": "El color y el pedal de la pista no cambian.",
+    "keyboardJoinTitle": "Conectarse a {ssid}",
+    "keyboardPasswordHint": "Al menos {count} caracteres."
 }

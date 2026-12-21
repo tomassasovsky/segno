@@ -215,13 +215,13 @@ void main() {
 
   Future<void> type(WidgetTester tester, String text) async {
     for (final key in text.split('')) {
-      await tester.tap(find.widgetWithText(InkWell, key).first);
+      await tester.tap(find.widgetWithText(GestureDetector, key).first);
       await tester.pump();
     }
   }
 
   Future<void> submitPassword(WidgetTester tester) async {
-    await tester.tap(find.widgetWithText(InkWell, 'Connect').last);
+    await tester.tap(find.byKey(const Key('keyboard_action')));
     await tester.pump();
   }
 
@@ -275,12 +275,17 @@ void main() {
       await tester.tap(row('Studio 5G'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('network_password_sheet')), findsOneWidget);
-      expect(find.text('Enter password'), findsOneWidget);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('network_password_value')))
+            .data,
+        isEmpty,
+      );
 
       await type(tester, 'segno123');
       // Masked until Show.
       expect(find.text('••••••••'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('network_password_visibility')));
+      await tester.tap(find.byKey(const Key('keyboard_reveal')));
       await tester.pump();
       expect(find.text('segno123'), findsOneWidget);
 
@@ -421,7 +426,12 @@ void main() {
         findsOneWidget,
       );
       // The field starts empty again: a password never outlives its sheet.
-      expect(find.text('Enter password'), findsOneWidget);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('network_password_value')))
+            .data,
+        isEmpty,
+      );
 
       await type(tester, 'segno123');
       await submitPassword(tester);
@@ -633,7 +643,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const Key('network_password_sheet')),
-          matching: find.text('HomeNet'),
+          matching: find.text('Join HomeNet'),
         ),
         findsOneWidget,
       );
@@ -799,7 +809,7 @@ void main() {
       expect(find.byKey(const Key('network_password_message')), findsOne);
       expect(panel(), size);
 
-      await tester.tap(find.byKey(const Key('network_password_visibility')));
+      await tester.tap(find.byKey(const Key('keyboard_reveal')));
       await tester.pumpAndSettle();
       expect(panel(), size);
     });

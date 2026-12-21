@@ -12028,5 +12028,44 @@
     "setupSoundsExport": "Export all to USB",
     "@setupSoundsExport": {
         "description": "My sounds: copy every saved sound to a USB drive."
+    },
+    "keyboardClear": "Clear",
+    "@keyboardClear": {
+        "description": "The keyboard panel's field: the button that empties it."
+    },
+    "keyboardRename": "Rename",
+    "@keyboardRename": {
+        "description": "The keyboard's action key when it renames something (KeyboardRename board)."
+    },
+    "keyboardRenameTrackTitle": "Rename track {number}",
+    "@keyboardRenameTrackTitle": {
+        "description": "The keyboard panel's title over a track's name.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "keyboardRenameTrackHint": "The track's colour and pedal stay the same.",
+    "@keyboardRenameTrackHint": {
+        "description": "Under the track name field: what renaming leaves alone."
+    },
+    "keyboardJoinTitle": "Join {ssid}",
+    "@keyboardJoinTitle": {
+        "description": "The keyboard panel's title over a Wi-Fi password.",
+        "placeholders": {
+            "ssid": {
+                "type": "String"
+            }
+        }
+    },
+    "keyboardPasswordHint": "At least {count} characters.",
+    "@keyboardPasswordHint": {
+        "description": "Under the Wi-Fi password field: the shortest password.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
     }
 }

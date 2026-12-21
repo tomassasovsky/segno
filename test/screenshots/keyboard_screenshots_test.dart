@@ -1,0 +1,97 @@
+@Tags(['screenshots'])
+library;
+
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/console_rename_sheet.dart';
+import 'package:segno/looper/view/loop_settings/tempo_entry_sheet.dart';
+import 'package:segno/wifi/view/network_password_sheet.dart';
+
+import '../helpers/helpers.dart';
+
+/// The Keyboard boards: renaming a track with caps locked, a Wi-Fi
+/// password, and the number pad for a tempo.
+/// Renders only with `--update-goldens`, like the other suites here.
+void main() {
+  setUpAll(() async {
+    if (!rendersScreenshots) return;
+    await loadScreenshotFonts();
+  });
+
+  Future<void> show(
+    WidgetTester tester,
+    void Function(BuildContext context) open,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(1920, 1080)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpApp(
+      Builder(
+        builder: (context) => Center(
+          child: TextButton(
+            key: const Key('open'),
+            onPressed: () => open(context),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('open')));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('rename', (tester) async {
+    await show(
+      tester,
+      (context) => unawaited(
+        showConsoleRenameSheet(
+          context,
+          title: 'Rename track 3',
+          hint: "The track's colour and pedal stay the same.",
+          actionLabel: 'Rename',
+          capsLock: true,
+          current: 'RC20 LOO',
+          fieldLabel: 'Track name',
+        ),
+      ),
+    );
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/keyboard_rename.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  testWidgets('password', (tester) async {
+    await show(
+      tester,
+      (context) =>
+          unawaited(showNetworkPasswordSheet(context, ssid: 'HomeNet')),
+    );
+    for (final key in 'tidepool7'.split('')) {
+      await tester.tap(find.widgetWithText(GestureDetector, key).first);
+      await tester.pump();
+    }
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/keyboard_password.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  testWidgets('numbers', (tester) async {
+    await show(
+      tester,
+      (context) => unawaited(showTempoEntrySheet(context, current: 84)),
+    );
+    for (final key in ['9', '2']) {
+      await tester.tap(find.widgetWithText(GestureDetector, key).first);
+      await tester.pump();
+    }
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/keyboard_numbers.png'),
+    );
+  }, skip: !rendersScreenshots);
+}
