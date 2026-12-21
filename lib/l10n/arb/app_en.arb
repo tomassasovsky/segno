@@ -2449,10 +2449,6 @@
             }
         }
     },
-    "audioDeviceUnplugged": "unplugged",
-    "@audioDeviceUnplugged": {
-        "description": "A pinned device that is no longer connected. Still listed and still checked: dropping it would read as a device you never had."
-    },
     "audioSampleRateGroup": "SAMPLE RATE",
     "audioBufferGroup": "BUFFER",
     "audioSampleRateCost96": "halves the buffer headroom",
@@ -2751,18 +2747,6 @@
     "aboutPedalFirmwareRow": "Pedal firmware",
     "aboutPedalFirmwareSubtitle": "console board link up",
     "aboutAudioInterfaceRow": "Audio interface",
-    "aboutAudioInterfaceSubtitle": "{rate} kHz · {frames} frames",
-    "@aboutAudioInterfaceSubtitle": {
-        "placeholders": {
-            "rate": {
-                "type": "double",
-                "format": "decimalPattern"
-            },
-            "frames": {
-                "type": "int"
-            }
-        }
-    },
     "aboutPanelRow": "Panel",
     "aboutLicenceRow": "Licence",
     "aboutLicenceValue": "GPLv3",
@@ -8245,21 +8229,135 @@
     "@settingsUpdatesTitle": {
         "description": "Title of the Updates settings page."
     },
-    "settingsAboutTitle": "About Segno",
-    "@settingsAboutTitle": {
-        "description": "Title of the About page, and the row on the Updates page that opens it."
-    },
     "aboutThisConsolePanel": "This console",
     "@aboutThisConsolePanel": {
         "description": "Heading of the About page's panel of facts about the console itself."
     },
-    "aboutControllerPanel": "Controller",
-    "@aboutControllerPanel": {
-        "description": "Heading of the About page's panel about the console board (the controller)."
-    },
-    "aboutLicensesPanel": "Licenses",
+    "aboutLicensesPanel": "Licences",
     "@aboutLicensesPanel": {
         "description": "Heading of the About page's panel that opens the open-source notices."
+    },
+    "aboutTitle": "About",
+    "@aboutTitle": {
+        "description": "The About page's title (SysAbout)."
+    },
+    "aboutConnectedBlock": "Connected",
+    "@aboutConnectedBlock": {
+        "description": "About's block of what is plugged into the console."
+    },
+    "aboutPedalBoardRow": "Pedal board",
+    "@aboutPedalBoardRow": {
+        "description": "About's row for the pedal board."
+    },
+    "aboutPedalFirmwareValue": "Firmware {version}",
+    "@aboutPedalFirmwareValue": {
+        "description": "The pedal board's firmware version on About.",
+        "placeholders": {
+            "version": {
+                "type": "String"
+            }
+        }
+    },
+    "aboutInterfaceValue": "{device} · {rate}",
+    "@aboutInterfaceValue": {
+        "description": "The audio interface and the rate it runs at, on About.",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            },
+            "rate": {
+                "type": "String"
+            }
+        }
+    },
+    "aboutScreenRow": "{count, plural, =1{Screen} other{Screens}}",
+    "@aboutScreenRow": {
+        "description": "About's row naming the console's screens.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "aboutVersionValue": "{version} · {channel}",
+    "@aboutVersionValue": {
+        "description": "The installed version and its update channel, on About.",
+        "placeholders": {
+            "version": {
+                "type": "String"
+            },
+            "channel": {
+                "type": "String"
+            }
+        }
+    },
+    "aboutSegnoLicenceRow": "Segno",
+    "@aboutSegnoLicenceRow": {
+        "description": "About's licence row for the app itself."
+    },
+    "usbUpdateOnDrive": "On {drive}",
+    "@usbUpdateOnDrive": {
+        "description": "Install from USB's block title: the drive the packages are on.",
+        "placeholders": {
+            "drive": {
+                "type": "String"
+            }
+        }
+    },
+    "usbUpdateOlder": "Older than the installed {version}",
+    "@usbUpdateOlder": {
+        "description": "A USB package older than the installed version.",
+        "placeholders": {
+            "version": {
+                "type": "String"
+            }
+        }
+    },
+    "usbUpdateSame": "The version installed now",
+    "@usbUpdateSame": {
+        "description": "A USB package of the installed version."
+    },
+    "usbUpdateFoot": "Segno {version} is installed now. A package that cannot be verified changes nothing.",
+    "@usbUpdateFoot": {
+        "description": "Install from USB's line beside its button.",
+        "placeholders": {
+            "version": {
+                "type": "String"
+            }
+        }
+    },
+    "usbUpdateFootUnknown": "A package that cannot be verified changes nothing.",
+    "@usbUpdateFootUnknown": {
+        "description": "Install from USB's line when the installed version is not known."
+    },
+    "audioChooseTitle": "Audio interface",
+    "@audioChooseTitle": {
+        "description": "The page that chooses the audio interface (AudioChoose)."
+    },
+    "audioChooseKnown": "Plugged in and known",
+    "@audioChooseKnown": {
+        "description": "The block of interfaces plugged in now or used before."
+    },
+    "audioChooseInUse": "IN USE",
+    "@audioChooseInUse": {
+        "description": "Tag on the interface the console runs on."
+    },
+    "audioChooseNotPlugged": "Not plugged in",
+    "@audioChooseNotPlugged": {
+        "description": "An interface used before that is not plugged in."
+    },
+    "audioChooseFoot": "Inputs and outputs keep their names. Recordings stay as they are.",
+    "@audioChooseFoot": {
+        "description": "The line beside the Use button."
+    },
+    "audioChooseUse": "Use {device}",
+    "@audioChooseUse": {
+        "description": "Picks the chosen interface (applied with the page's other changes).",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            }
+        }
     },
     "aboutRename": "Rename",
     "@aboutRename": {
@@ -8272,10 +8370,6 @@
     "aboutSegnoVersionRow": "Segno version",
     "@aboutSegnoVersionRow": {
         "description": "About page row: the installed Segno software version."
-    },
-    "aboutDisplaysRow": "Displays",
-    "@aboutDisplaysRow": {
-        "description": "About page row: the attached panels, by the names their EDID reports."
     },
     "aboutConnectionRow": "Connection",
     "@aboutConnectionRow": {
@@ -8312,10 +8406,6 @@
     "aboutNotReportedCaption": "No device version was read",
     "@aboutNotReportedCaption": {
         "description": "Caption under the controller firmware when neither the board nor a flash record named a version."
-    },
-    "aboutControllerFirmwareRow": "Controller firmware",
-    "@aboutControllerFirmwareRow": {
-        "description": "About page row that opens the Controller firmware page."
     },
     "controllerFirmwareTitle": "Controller firmware",
     "@controllerFirmwareTitle": {

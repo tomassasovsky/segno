@@ -83,13 +83,13 @@ void main() {
       await pump(tester);
       unawaited(openUpdateSettings());
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('updates_about_row')));
+      await tester.tap(find.byKey(const Key('updates_controller_row')));
       await tester.pumpAndSettle();
-      expect(find.byType(AboutSettingsPage), findsOneWidget);
+      expect(find.byType(ControllerFirmwarePage), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('loop_settings_stage')));
       await tester.pumpAndSettle();
-      expect(find.byType(AboutSettingsPage), findsNothing);
+      expect(find.byType(ControllerFirmwarePage), findsNothing);
       expect(find.byType(UpdatesSettingsPage), findsNothing);
     });
 
@@ -180,9 +180,11 @@ void main() {
       expect(find.byType(AboutSettingsPage), findsOneWidget);
       expect(find.byKey(const Key('about_this_console')), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('loop_settings_stage')));
+      // About is a Setup page: back returns to Updates.
+      await tester.tap(find.byKey(const Key('setup_leading')).last);
       await tester.pumpAndSettle();
-      expect(isSegnoUpdatesSettingsOpen, isFalse);
+      expect(find.byType(AboutSettingsPage), findsNothing);
+      expect(isSegnoUpdatesSettingsOpen, isTrue);
     });
   });
 }

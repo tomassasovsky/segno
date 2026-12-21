@@ -12,3 +12,4 @@ export 'view/setup_home_page.dart';
 export 'view/setup_kit.dart';
 export 'view/storage_settings_page.dart';
 export 'view/updates_settings_page.dart';
+export 'view/usb_update_page.dart';

@@ -36,7 +36,13 @@ enum SetupGlyph {
   download('M12 4v12M6 11l6 6 6-6M5 20h14'),
 
   /// Updates' failure mark.
-  alert('M12 6v8M12 18v.01');
+  alert('M12 6v8M12 18v.01'),
+
+  /// A USB drive's mark (a package on it).
+  usb(
+    'M12 3V17M8 7L12 3L16 7M12 13L8 11V9M12 11L16 9V7 '
+    'M14 19A2 2 0 1 1 10 19A2 2 0 1 1 14 19',
+  );
 
   new(this.d);
 
@@ -1096,6 +1102,230 @@ class SetupLinkRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A row that states a fact: its label, then its value at the far end, 78
+/// high with a rule under it unless it is [last]. No chevron: a fact row
+/// with [onTap] opens what it names (the notices), and [trailing] sits after
+/// the value (Rename).
+class SetupFactRow extends StatelessWidget {
+  /// Creates a [SetupFactRow].
+  const new({
+    required this.label,
+    this.value,
+    this.trailing,
+    this.onTap,
+    this.last = false,
+    super.key,
+  });
+
+  /// The fact's name.
+  final String label;
+
+  /// The fact, muted at the far end.
+  final String? value;
+
+  /// After the value (a button).
+  final Widget? trailing;
+
+  /// What the row opens; null leaves it out of the encoder's way.
+  final VoidCallback? onTap;
+
+  /// Whether it is the last row (no rule under it).
+  final bool last;
+
+  @override
+  Widget build(BuildContext context) {
+    final value = this.value;
+    final row = Container(
+      constraints: const BoxConstraints(minHeight: 78),
+      decoration: last
+          ? null
+          : const BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: SetupPalette.rule, width: 2),
+              ),
+            ),
+      child: Row(
+        children: [
+          Text(label, style: SetupText.rowLabel),
+          const SizedBox(width: 18),
+          Expanded(
+            child: value == null
+                ? const SizedBox.shrink()
+                : Text(
+                    value,
+                    textAlign: TextAlign.end,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: SetupText.rowValue,
+                  ),
+          ),
+          if (trailing case final trailing?) ...[
+            const SizedBox(width: 30),
+            trailing,
+          ],
+        ],
+      ),
+    );
+    final onTap = this.onTap;
+    if (onTap == null) {
+      return Semantics(
+        label: [label, ?value].join(', '),
+        container: true,
+        child: row,
+      );
+    }
+    return Semantics(
+      button: true,
+      label: [label, ?value].join(', '),
+      excludeSemantics: true,
+      child: SetupFocusable(onActivate: onTap, child: row),
+    );
+  }
+}
+
+/// A row to pick from a list (an update package, an interface): an
+/// optional [leading] mark, the [label] and its [sub] line, then [trailing]
+/// at the far end. The picked row has the white 3 px edge; [onTap] null dims
+/// it to 40 % and leaves it out of the encoder's way.
+class SetupPickRow extends StatelessWidget {
+  /// Creates a [SetupPickRow].
+  const new({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.sub,
+    this.leading,
+    this.trailing,
+    this.minHeight = 112,
+    this.labelSize = 32,
+    this.autofocus = false,
+    super.key,
+  });
+
+  /// The row's name.
+  final String label;
+
+  /// Whether it is the picked row.
+  final bool selected;
+
+  /// Picks it; null shows it dimmed.
+  final VoidCallback? onTap;
+
+  /// The line under the label.
+  final String? sub;
+
+  /// Before the label (the USB mark).
+  final Widget? leading;
+
+  /// At the far end (a tag, a status).
+  final Widget? trailing;
+
+  /// The row's least height.
+  final double minHeight;
+
+  /// The label's size.
+  final double labelSize;
+
+  /// Whether the row takes focus when its page opens.
+  final bool autofocus;
+
+  @override
+  Widget build(BuildContext context) {
+    final sub = this.sub;
+    return Semantics(
+      button: true,
+      selected: selected,
+      enabled: onTap != null,
+      label: [label, ?sub].join(', '),
+      excludeSemantics: true,
+      child: SetupFocusable(
+        autofocus: autofocus,
+        onActivate: onTap,
+        child: Opacity(
+          opacity: onTap == null ? 0.4 : 1,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            curve: Curves.easeOut,
+            constraints: BoxConstraints(minHeight: minHeight),
+            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 10),
+            decoration: BoxDecoration(
+              color: selected ? SetupPalette.optionChosen : null,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: selected ? SetupPalette.ink : SetupPalette.pickEdge,
+                width: selected ? 3 : 2,
+              ),
+            ),
+            child: Row(
+              children: [
+                if (leading case final leading?) ...[
+                  leading,
+                  const SizedBox(width: 24),
+                ],
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: SetupText.rowLabel.copyWith(fontSize: labelSize),
+                      ),
+                      if (sub != null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          sub,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: SetupText.rowSub.copyWith(fontSize: 21),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (trailing case final trailing?) ...[
+                  const SizedBox(width: 18),
+                  trailing,
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A small tag on a row (IN USE): bold capitals on a dark ground.
+class SetupTag extends StatelessWidget {
+  /// Creates a [SetupTag].
+  const new(this.label, {super.key});
+
+  /// The tag's words.
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+    decoration: BoxDecoration(
+      color: SetupPalette.tag,
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: Text(
+      label,
+      style: const TextStyle(
+        fontSize: 18,
+        fontWeight: FontWeight.w800,
+        color: SetupPalette.muted,
+        letterSpacing: 0.5,
+        height: 1.2,
+      ),
+    ),
+  );
 }
 
 /// A Setup slider: a 56 high track filled to [value] with a white line at

@@ -370,14 +370,20 @@ void main() {
     testWidgets('Change interface lists the interfaces, and a pick is drafted, '
         'not applied', (tester) async {
       await pump(tester);
+      final l10n = l10nOf(tester);
       await tester.tap(find.byKey(const Key('device_change_interface')));
       await tester.pumpAndSettle();
-      final l10n = l10nOf(tester);
       // One row per box, its counts once for both directions; unknown counts
       // say nothing.
       expect(find.text(l10n.audioDeviceChannels(18, 20)), findsOneWidget);
       expect(find.text('HDMI'), findsOneWidget);
+      // The one in use is tagged; the page stays until Use.
+      expect(find.text(l10n.audioChooseInUse), findsOneWidget);
       await tester.tap(find.byKey(const Key('audio_device_option_1')));
+      await tester.pumpAndSettle();
+      expect(audio.state.draft, isNull);
+      expect(find.text(l10n.audioChooseUse('Built-in audio')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('audio_choose_use')));
       await tester.pumpAndSettle();
 
       expect(audio.state.draft?.playbackDeviceId, 'builtin-out');
@@ -391,9 +397,10 @@ void main() {
     ) async {
       when(repository.devices).thenReturn(const []);
       await pump(tester);
+      final l10n = l10nOf(tester);
       await tester.tap(find.byKey(const Key('device_change_interface')));
       await tester.pumpAndSettle();
-      expect(find.text(l10nOf(tester).audioDeviceUnplugged), findsOneWidget);
+      expect(find.text(l10n.audioChooseNotPlugged), findsOneWidget);
     });
 
     testWidgets('every output off gets a banner, not silence', (tester) async {
