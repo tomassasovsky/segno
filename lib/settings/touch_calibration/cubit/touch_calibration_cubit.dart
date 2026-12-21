@@ -85,10 +85,11 @@ class TouchCalibrationState extends Equatable {
   ];
 }
 
-/// Measures one screen's touch calibration (pen 30, "Displays & touch
-/// calibration"): the player taps five targets, the fit that maps where the
-/// taps landed onto where they were aimed is applied, and the player tries it
-/// on three more before keeping it. Not kept within the test duration (30 s by
+/// Measures one screen's touch calibration (SysCalibrate, SysCalibrateTest):
+/// the player taps the capture targets, the fit that maps where the taps
+/// landed onto where they were aimed is applied, and the player tries it
+/// before keeping it: on the test targets, or by drawing anywhere when there
+/// are none (the main display). Not kept within the test duration (30 s by
 /// default), and the previous calibration comes back on its own, so a
 /// calibration that made the screen untouchable undoes itself.
 ///
@@ -118,6 +119,8 @@ class TouchCalibrationCubit({
   required final GuardRegistry _guards,
   required final TouchScreen _screen,
   required List<TouchPoint> captureTargets,
+
+  /// Where the test asks for taps; empty for a test drawn freely.
   required List<TouchPoint> testTargets,
 
   /// The Track display, when it is the panel being calibrated.
@@ -132,7 +135,6 @@ class TouchCalibrationCubit({
   /// Creates a [TouchCalibrationCubit] for [_screen].
   this
     : assert(captureTargets.length >= 3, 'a fit needs three points'),
-      assert(testTargets.isNotEmpty, 'the test needs a target'),
       super(const TouchCalibrationState()) {
     _readoutTaps = _readout?.calibrationTaps.listen(tap);
   }
@@ -294,7 +296,7 @@ class TouchCalibrationCubit({
       TouchCalibrationState(
         phase: .test,
         steps: _testTargets.length,
-        target: _testTargets.first,
+        target: _testTargets.firstOrNull,
         secondsLeft: _testDuration.inSeconds,
       ),
     );

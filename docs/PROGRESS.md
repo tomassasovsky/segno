@@ -38,6 +38,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
+| SEG-236 | Redesign part 9, system screens and audio interface: the power sheet, saving and goodbye faces, the main display's touch calibration, the apply and cable test sheets, and the startup screen as the System and Audio boards draw them (#2133); About, Install from USB and the interface choice on part 7's Setup kit (#2139, stacked on #2131) | in-review | needs-merge | `feat/redesign-system-screens` |
 | SEG-227 | Redesign: one stage you never leave (`docs/plan/2026-12-20-feat-redesign-plan.md`): Part 1 (SEG-228), the top band, the menu over the stage and the touch lock, in review; Parts 2-11 (SEG-229 to SEG-238) to follow | in-review | needs-merge | `feat/redesign-top-band` |
 | SEG-233 | Redesign part 6: the Sound view, the effect flows and the edit panel over the stage (stacked on `feat/redesign-top-band`) | build | needs-merge | `feat/redesign-sound` |
 | SEG-235 | Redesign part 8 (SEG-227): the Sessions screen, the New session sheet, the Backups page and the session wording, with SEG-183's one More… sheet and SEG-177's save before a backup (#2132) | in-review | needs-merge | `feat/redesign-library` |

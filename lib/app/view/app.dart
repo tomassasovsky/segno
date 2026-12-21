@@ -40,6 +40,7 @@ import 'package:segno/appliance/power_off/cubit/power_inputs_cubit.dart';
 import 'package:segno/appliance/power_off/power_goodbye.dart';
 import 'package:segno/appliance/power_off/power_host.dart';
 import 'package:segno/appliance/software_brightness.dart';
+import 'package:segno/appliance/startup/startup_cover.dart';
 import 'package:segno/appliance/wifi_reconnect_hold_host.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
@@ -1461,7 +1462,7 @@ class _AppViewState extends State<_AppView> {
               previous.softwareOf(DisplayRole.main) !=
               current.softwareOf(DisplayRole.main),
           builder: (context, brightness) {
-            final dimmed = SoftwareBrightness(
+            final stage = SoftwareBrightness(
               brightness: brightness.softwareOf(DisplayRole.main),
               child: IdleDimHost(
                 child: PerformanceAutoStopNotice(
@@ -1477,7 +1478,12 @@ class _AppViewState extends State<_AppView> {
                 return Stack(
                   fit: StackFit.expand,
                   children: [
-                    dimmed,
+                    // The console's startup screen, over the stage until it
+                    // is ready; a desktop build starts straight on it.
+                    if (context.read<ApplianceHost>().isConsole)
+                      StartupCover(child: stage)
+                    else
+                      stage,
                     const OffscreenPassWarmup(),
                     PowerGoodbye(
                       state: power,
