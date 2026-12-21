@@ -3,7 +3,8 @@ import 'dart:math' as math;
 import 'package:ableton_preset/ableton_preset.dart';
 import 'package:instrument_repository/src/models/ableton_parameter.dart';
 import 'package:instrument_repository/src/models/sound.dart';
-import 'package:segno_engine/segno_engine.dart' show InstrumentDevice;
+import 'package:segno_engine/segno_engine.dart'
+    show InstrumentDevice, kSamplerZonesMax;
 
 /// One parameter the engine takes: its name in the preset, the range the
 /// engine clamps it to, and whether it steps in whole numbers.
@@ -123,10 +124,14 @@ final class AbletonDeviceTable {
   final Map<String, String> unplayed;
 
   /// Whether [preset] asks for a part of the device this build does not
-  /// play ([unplayed]).
-  bool needsUnplayed(AbletonPreset preset) => unplayed.entries.any(
-    (part) => preset.values[part.key]?.raw == part.value,
-  );
+  /// play ([unplayed]), or for more sample zones than the sample player
+  /// holds ([kSamplerZonesMax]).
+  bool needsUnplayed(AbletonPreset preset) =>
+      (zoneParameters.isNotEmpty &&
+          preset.sampleParts.length > kSamplerZonesMax) ||
+      unplayed.entries.any(
+        (part) => preset.values[part.key]?.raw == part.value,
+      );
 
   /// [sound]'s values in the engine's order, each kept in its range, or
   /// null when they are not exactly this device's parameters (one missing

@@ -111,8 +111,13 @@ final class LiveSamples {
     // Written beside it and renamed, so a cut-short copy never stands in
     // for the file.
     final partial = File('${target.path}.part');
-    await file.copy(partial.path);
-    await partial.rename(target.path);
+    try {
+      await file.copy(partial.path);
+      await partial.rename(target.path);
+    } on FileSystemException {
+      if (partial.existsSync()) await partial.delete();
+      rethrow;
+    }
     return true;
   }
 

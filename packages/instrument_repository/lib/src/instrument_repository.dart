@@ -155,6 +155,11 @@ class InstrumentRepository {
   /// being read; null when none were.
   final _zonesSent = List<List<SampleZone>?>.filled(kMaxInstruments, null);
 
+  /// Slots handed their zones without some of them, a sample this console
+  /// did not hold or a set the engine refused: [retryMissingSamples] sends
+  /// them again.
+  final _zonesMissing = List<bool>.filled(kMaxInstruments, false);
+
   /// Samples read, by place, most recently used last.
   final _sampleCache = <String, LiveSample>{};
 
@@ -573,6 +578,7 @@ class InstrumentRepository {
         tables.fillRange(0, tables.length, '');
       }
       _zonesSent.fillRange(0, kMaxInstruments, null);
+      _zonesMissing.fillRange(0, kMaxInstruments, false);
       _publishedRoutes = null;
       _attached.clear();
       _limitSent = false;
@@ -887,9 +893,11 @@ class InstrumentRepository {
   ) async {
     final table = abletonDevices[sound?.device];
     final out = <InstrumentSampleZone>[];
+    var missing = false;
     for (final zone in zones) {
       final settings = table?.zoneValues(zone);
       final sample = settings == null ? null : await _sample(zone.place);
+      if (settings != null && sample == null) missing = true;
       if (settings == null || sample == null) continue;
       out.add(
         InstrumentSampleZone(
@@ -906,6 +914,21 @@ class InstrumentRepository {
     if (_disposed || !identical(_zonesSent[slot], zones)) return;
     final result = _engine.setInstrumentSamples(slot: slot, zones: out);
     if (!result.isOk) _zonesSent[slot] = null;
+    _zonesMissing[slot] = missing || !result.isOk;
+  }
+
+  /// Sends again the zones of each slot that was handed them without some
+  /// ([_zonesMissing]): after a drive's samples are copied in, say.
+  void retryMissingSamples() {
+    if (_disposed) return;
+    var any = false;
+    for (var slot = 0; slot < kMaxInstruments; slot++) {
+      if (!_zonesMissing[slot]) continue;
+      _zonesMissing[slot] = false;
+      _zonesSent[slot] = null;
+      any = true;
+    }
+    if (any) _reconcile();
   }
 
   Future<LiveSample?> _sample(String place) async {
@@ -918,7 +941,8 @@ class InstrumentRepository {
     } on Object {
       sample = null;
     }
-    // One this console does not hold yet may be copied in later.
+    // One this console does not hold yet may be copied in later
+    // ([retryMissingSamples]).
     if (sample == null) return null;
     _sampleCache[place] = sample;
     var bytes = 0;

@@ -566,6 +566,34 @@ void main() {
       expect(engine.simulatedSampleZones(2), hasLength(2));
     });
 
+    test('a sample copied in after its zone was sent is sent once asked '
+        'again; a slot with every sample is not', () async {
+      final held = <String>{'Samples/A.wav'};
+      final asked = <String>[];
+      final (player, ticks) = await start((place) async {
+        asked.add(place);
+        return held.contains(place)
+            ? LiveSample(channels: 1, sampleRate: 44100, int16: Int16List(2))
+            : null;
+      });
+      player.apply(
+        copyOf(sound([zone('Samples/A.wav'), zone('Samples/B.wav')])),
+      );
+      await settle(ticks);
+      expect(engine.simulatedSampleZones(2), hasLength(1));
+      held.add('Samples/B.wav');
+      player.retryMissingSamples();
+      await settle(ticks);
+      expect(engine.simulatedSampleZones(2), hasLength(2));
+      // Nothing is missing now: asking again sends nothing.
+      engine.instrumentCalls.clear();
+      player.retryMissingSamples();
+      await settle(ticks);
+      expect(engine.instrumentCalls, isNot(contains('setInstrumentSamples')));
+      await player.dispose();
+      player.retryMissingSamples();
+    });
+
     test('with no samples given, a sample player plays silence', () async {
       expect(
         repository.apply(copyOf(sound([zone('Samples/A.wav')]))),
