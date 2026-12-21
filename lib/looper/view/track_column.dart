@@ -4,7 +4,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
-import 'package:segno/common/morphing_label.dart';
 import 'package:segno/common/press_dim.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -157,7 +156,6 @@ class TrackColumn extends StatelessWidget {
     this.quantizeDiv = GridDivision.off,
     this.recDub = false,
     this.songQueued = false,
-    this.pedalVerb,
     this.clearFill,
     super.key,
   });
@@ -209,10 +207,6 @@ class TrackColumn extends StatelessWidget {
   /// Whether this Song section waits to start at the playing section's next
   /// lap edge (#1077). It wears the queued cue: Play at the loop start.
   final bool songQueued;
-
-  /// What the track's pedal does, when it is not "select" (`Main`: "A track
-  /// pedal shows its action on the column only when it is not select").
-  final String? pedalVerb;
 
   /// How long the held pedal clearing this track takes, while it is held;
   /// null when nothing clears it.
@@ -325,9 +319,14 @@ class TrackColumn extends StatelessWidget {
                     name: name,
                     muted: meterState == LooperMeterState.muted,
                     fx: fx,
-                    pedalVerb: pedalVerb,
-                    verbFirst: view == TrackView.meters,
-                    showVerb: view != TrackView.rings,
+                    // Mute mode offers Mute on a track that sounds; Rings
+                    // draws no chip for it.
+                    muteChip:
+                        mode == InteractionMode.mute &&
+                        track.hasContent &&
+                        view != TrackView.rings,
+                    onToggleMute: () =>
+                        bloc.add(LooperMuteToggled(track.channel)),
                   ),
                   Expanded(
                     child: FocusableTapTarget(
@@ -561,10 +560,12 @@ class _DashedEdgePainter extends CustomPainter {
       oldDelegate.radius != radius;
 }
 
-/// The column's top row: the track pedal's number, the name (tap to rename),
-/// and the chips after it — the speaker-off badge while muted, the pedal's
-/// action when it is not "select", and FX. The Meters board puts the pedal's
-/// action before FX; Waves after it; Rings does not draw it.
+/// The column's top row (`TrackMeter`, header option B): the track pedal's
+/// number, the name (tap to rename) with all the room that is left, and the
+/// 44 px chips after it. A muted track wears the white speaker-off square in
+/// every mode, and a press on it unmutes; in Mute mode a track that sounds
+/// wears the outlined speaker, and a press on it mutes. The two are one
+/// button: it morphs between them. Then FX.
 class TrackColumnHeader extends StatelessWidget {
   /// Creates a [TrackColumnHeader].
   const new({
@@ -572,9 +573,8 @@ class TrackColumnHeader extends StatelessWidget {
     required this.name,
     required this.muted,
     required this.fx,
-    this.pedalVerb,
-    this.verbFirst = true,
-    this.showVerb = true,
+    this.muteChip = false,
+    this.onToggleMute,
     super.key,
   });
 
@@ -584,34 +584,27 @@ class TrackColumnHeader extends StatelessWidget {
   /// The track's name.
   final String name;
 
-  /// Whether the track is muted: the name dims and the badge shows.
+  /// Whether the track is muted: the name dims and the white square shows.
   final bool muted;
 
   /// The FX chip's reading.
   final FxChip fx;
 
-  /// The pedal's action, when it is not "select".
-  final String? pedalVerb;
+  /// Whether a track that sounds wears the outlined Mute chip (Mute mode).
+  final bool muteChip;
 
-  /// Whether the pedal's action comes before FX.
-  final bool verbFirst;
+  /// Mutes or unmutes the track; null draws the chips without a press.
+  final VoidCallback? onToggleMute;
 
-  /// Whether the pedal's action is drawn.
-  final bool showVerb;
-
-  /// The number box's and the badge's side.
+  /// Every header box's height, and the number's and mute's side.
   static const double boxSize = 44;
+
+  /// The FX chip's width.
+  static const double fxWidth = 56;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final verb = showVerb ? pedalVerb : null;
-    final verbChip = verb == null
-        ? null
-        : _PedalVerbChip(key: Key('tracks_verb_$channel'), verb: verb);
-    final fxChip = fx == FxChip.absent
-        ? null
-        : _FxChip(key: Key('tracks_fx_$channel'), fx: fx);
     return Row(
       spacing: 12,
       children: [
@@ -671,44 +664,147 @@ class TrackColumnHeader extends StatelessWidget {
             ),
           ),
         ),
-        if (muted) _MutedBadge(key: Key('tracks_muted_$channel')),
-        if (verbFirst) ...[?verbChip, ?fxChip] else ...[?fxChip, ?verbChip],
+        if (muted || muteChip)
+          MuteChip(
+            key: Key('tracks_mute_$channel'),
+            name: name,
+            muted: muted,
+            onTap: onToggleMute,
+          ),
+        if (fx != FxChip.absent)
+          _FxChip(key: Key('tracks_fx_$channel'), fx: fx),
       ],
     );
   }
 }
 
-/// The white speaker-off badge on a muted track.
-class _MutedBadge extends StatelessWidget {
-  const new({super.key});
+/// The 44 px mute button on a column's header: the outlined speaker while
+/// the track sounds (a press mutes), the white speaker-off square while it is
+/// muted (a press unmutes). One button (rule 7): when it changes, its fill
+/// and edge ease over 160 ms, the old glyph fades out over the first half
+/// and the new one fades in over the second.
+class MuteChip extends StatefulWidget {
+  /// Creates a [MuteChip].
+  const new({required this.name, required this.muted, this.onTap, super.key});
+
+  /// The track's name, for the spoken label.
+  final String name;
+
+  /// Whether the track is muted.
+  final bool muted;
+
+  /// Toggles the track's mute.
+  final VoidCallback? onTap;
+
+  /// How long a change takes.
+  static const Duration change = Duration(milliseconds: 160);
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: context.l10n.trackStateMuted,
-    child: Container(
-      width: TrackColumnHeader.boxSize,
-      height: TrackColumnHeader.boxSize,
-      decoration: BoxDecoration(
-        color: StagePalette.ink,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      alignment: Alignment.center,
-      child: const SizedBox.square(
-        dimension: 28,
-        child: CustomPaint(painter: SpeakerOffPainter()),
-      ),
-    ),
-  );
+  State<MuteChip> createState() => _MuteChipState();
 }
 
-/// The board's speaker-off glyph: `M4 9h4l5-4v14l-5-4H4z` and the cross
-/// `M17 9l5 6M22 9l-5 6`, 2.4 wide in a 24-unit box, round caps and joins.
-class SpeakerOffPainter extends CustomPainter {
-  /// Creates a [SpeakerOffPainter].
-  const new({this.colour = StagePalette.ground});
+class _MuteChipState extends State<MuteChip>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _change = AnimationController(
+    vsync: this,
+    duration: MuteChip.change,
+    value: 1,
+  );
+
+  @override
+  void didUpdateWidget(MuteChip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.muted != widget.muted) _change.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _change.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final still = MediaQuery.disableAnimationsOf(context);
+    final muted = widget.muted;
+    return PressDim(
+      child: FocusableTapTarget(
+        semanticLabel: muted
+            ? l10n.a11yUnmuteTrack(widget.name)
+            : l10n.a11yMuteTrack(widget.name),
+        focusColor: StagePalette.focus,
+        borderRadius: 10,
+        onTap: widget.onTap,
+        child: AnimatedBuilder(
+          animation: _change,
+          builder: (context, _) {
+            final t = _change.value;
+            // How far the button has gone toward its new look.
+            final look = still ? 1.0 : Curves.easeOut.transform(t);
+            final toward = muted ? look : 1 - look;
+            final showsMuted = t >= 0.5 ? muted : !muted;
+            final glyph = t >= 0.5
+                ? Curves.easeOut.transform((t - 0.5) * 2)
+                : 1 - Curves.easeOut.transform(t * 2);
+            return Container(
+              width: TrackColumnHeader.boxSize,
+              height: TrackColumnHeader.boxSize,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: Color.lerp(
+                  StagePalette.ink.withValues(alpha: 0),
+                  StagePalette.ink,
+                  toward,
+                ),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: Color.lerp(
+                    StagePalette.inkSoft,
+                    StagePalette.ink,
+                    toward,
+                  )!,
+                  width: 2,
+                ),
+              ),
+              child: Opacity(
+                opacity: _change.isCompleted ? 1 : glyph,
+                child: SizedBox.square(
+                  dimension: 28,
+                  child: CustomPaint(
+                    painter: showsMuted
+                        ? const SpeakerPainter(
+                            colour: StagePalette.ground,
+                            muted: true,
+                          )
+                        : const SpeakerPainter(
+                            colour: StagePalette.inkSoft,
+                            muted: false,
+                          ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// The board's speaker glyphs in a 24-unit box, 2.4 wide, round caps and
+/// joins: the body `M4 9h4l5-4v14l-5-4H4z`, then the cross
+/// `M17 9l5 6M22 9l-5 6` when [muted], else the two waves
+/// `M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12`.
+class SpeakerPainter extends CustomPainter {
+  /// Creates a [SpeakerPainter].
+  const new({required this.colour, required this.muted});
 
   /// The stroke colour.
   final Color colour;
+
+  /// Whether to draw the cross instead of the waves.
+  final bool muted;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -719,60 +815,46 @@ class SpeakerOffPainter extends CustomPainter {
       ..strokeWidth = 2.4
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
-    canvas
-      ..drawPath(
+    canvas.drawPath(
+      Path()
+        ..moveTo(4, 9)
+        ..lineTo(8, 9)
+        ..lineTo(13, 5)
+        ..lineTo(13, 19)
+        ..lineTo(8, 15)
+        ..lineTo(4, 15)
+        ..close(),
+      paint,
+    );
+    if (muted) {
+      canvas
+        ..drawLine(const Offset(17, 9), const Offset(22, 15), paint)
+        ..drawLine(const Offset(22, 9), const Offset(17, 15), paint);
+    } else {
+      canvas.drawPath(
         Path()
-          ..moveTo(4, 9)
-          ..lineTo(8, 9)
-          ..lineTo(13, 5)
-          ..lineTo(13, 19)
-          ..lineTo(8, 15)
-          ..lineTo(4, 15)
-          ..close(),
+          ..moveTo(16.5, 8.5)
+          ..arcToPoint(
+            const Offset(16.5, 15.5),
+            radius: const Radius.circular(5),
+          )
+          ..moveTo(19, 6)
+          ..arcToPoint(
+            const Offset(19, 18),
+            radius: const Radius.circular(8.5),
+          ),
         paint,
-      )
-      ..drawLine(const Offset(17, 9), const Offset(22, 15), paint)
-      ..drawLine(const Offset(22, 9), const Offset(17, 15), paint);
+      );
+    }
   }
 
   @override
-  bool shouldRepaint(SpeakerOffPainter oldDelegate) =>
-      oldDelegate.colour != colour;
+  bool shouldRepaint(SpeakerPainter oldDelegate) =>
+      oldDelegate.colour != colour || oldDelegate.muted != muted;
 }
 
-/// The pedal's action, as a neutral white outlined chip: colour never marks
-/// a button, only a state.
-class _PedalVerbChip extends StatelessWidget {
-  const new({required this.verb, super.key});
-
-  final String verb;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-    // The words that are leaving stay inside the chip while it narrows.
-    clipBehavior: Clip.antiAlias,
-    decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(10),
-      border: Border.all(color: StagePalette.inkSoft, width: 2),
-    ),
-    // Mute turns to Unmute in place: one chip whose width eases and whose
-    // words hand over (brief rule 7).
-    child: MorphingLabel(
-      text: verb,
-      style: const TextStyle(
-        fontFamily: SurfaceTheme.displayFont,
-        color: StagePalette.inkSoft,
-        fontSize: 22,
-        fontWeight: FontWeight.w800,
-        height: 1.2,
-      ),
-    ),
-  );
-}
-
-/// The FX chip: drawn while the track's chain is engaged, dimmed while it is
-/// bypassed.
+/// The FX chip, 56 by 44: drawn while the track's chain is engaged, dimmed
+/// while it is bypassed.
 class _FxChip extends StatelessWidget {
   const new({required this.fx, super.key});
 
@@ -786,9 +868,11 @@ class _FxChip extends StatelessWidget {
       label: active ? l10n.a11yStageFxActive : l10n.a11yStageFxBypassed,
       child: ExcludeSemantics(
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          width: TrackColumnHeader.fxWidth,
+          height: TrackColumnHeader.boxSize,
+          alignment: Alignment.center,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: active ? StagePalette.chipEdge : StagePalette.line,
               width: 2,
@@ -800,9 +884,9 @@ class _FxChip extends StatelessWidget {
             style: TextStyle(
               fontFamily: SurfaceTheme.displayFont,
               color: active ? StagePalette.inkSoft : StagePalette.empty,
-              fontSize: 18,
+              fontSize: 24,
               fontWeight: FontWeight.w800,
-              height: 1.2,
+              height: 1,
             ),
           ),
         ),
@@ -908,6 +992,11 @@ class TrackMeterBody extends StatelessWidget {
                   const MeterMarks(),
                   if (empty && source == MeterSource.playback)
                     _EmptyHint(text: l10n.stageTrackEmpty),
+                  if (state == LooperMeterState.stopped)
+                    _StoppedMark(
+                      key: Key('tracks_stopped_${track.channel}'),
+                      text: l10n.stageTrackStopped,
+                    ),
                 ],
               ),
             ),
@@ -971,6 +1060,44 @@ class MeterMarks extends StatelessWidget {
   }
 
   static const double _markLine = 19;
+}
+
+/// A stopped track's well (`TrackMeter`, stopped option 1): a 34 px grey
+/// stop square with the word under it, centred.
+class _StoppedMark extends StatelessWidget {
+  const new({required this.text, super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 12,
+      children: [
+        const SizedBox.square(
+          dimension: 34,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: StagePalette.chipEdge,
+              borderRadius: BorderRadius.all(Radius.circular(6)),
+            ),
+          ),
+        ),
+        AppText(
+          text,
+          maxLines: 1,
+          style: const TextStyle(
+            fontFamily: SurfaceTheme.displayFont,
+            color: StagePalette.inkSoft,
+            fontSize: 32,
+            fontWeight: FontWeight.w800,
+            height: 1.2,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 /// The hint centred in an empty track's well.

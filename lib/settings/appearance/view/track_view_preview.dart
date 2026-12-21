@@ -146,7 +146,6 @@ class TrackViewPreview extends StatelessWidget {
               name: track.name,
               muted: false,
               fx: FxChip.active,
-              showVerb: false,
             ),
             Expanded(
               child: switch (view) {

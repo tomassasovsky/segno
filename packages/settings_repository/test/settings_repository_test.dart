@@ -1525,12 +1525,41 @@ void main() {
       expect(await repository.loadAppearance(), chosen);
     });
 
+    test('copyWith changes only the choices it names', () {
+      const defaults = AppearanceSettings();
+      expect(defaults.copyWith(), defaults);
+      expect(defaults.copyWith().hashCode, defaults.hashCode);
+      const chosen = AppearanceSettings(
+        trackView: TrackView.rings,
+        overdubColour: OverdubColour.red,
+        textSize: StageTextSize.large,
+        pedalStrip: PedalStripSetting.on,
+        mixerMode: MixerModeShows.level,
+        motion: StageMotion.reduced,
+        setupOpensAs: SetupOpensAs.fullScreen,
+        pedalColours: PedalColours.custom,
+        footModeColours: FootModeColours.loopColours,
+      );
+      expect(
+        defaults.copyWith(
+          trackView: TrackView.rings,
+          overdubColour: OverdubColour.red,
+          textSize: StageTextSize.large,
+          pedalStrip: PedalStripSetting.on,
+          mixerMode: MixerModeShows.level,
+          motion: StageMotion.reduced,
+          setupOpensAs: SetupOpensAs.fullScreen,
+          pedalColours: PedalColours.custom,
+          footModeColours: FootModeColours.loopColours,
+        ),
+        chosen,
+      );
+      expect(defaults.copyWith(motion: StageMotion.reduced), isNot(defaults));
+    });
+
     test('an unknown stored name reads as the default', () async {
       await store.setString('ui.appearance.trackView', 'mixer');
-      expect(
-        (await repository.loadAppearance()).trackView,
-        TrackView.meters,
-      );
+      expect((await repository.loadAppearance()).trackView, TrackView.meters);
     });
   });
 

@@ -3247,10 +3247,6 @@
     "stageQueueStartsIn": "{count, plural, =1{empieza en 1 tiempo} other{empieza en {count} tiempos}}",
     "stageMeterZeroDb": "0 dB",
     "a11yTrackPedal": "Pedal de pista {number}",
-    "stagePedalMute": "Silenciar",
-    "stagePedalUnmute": "Activar sonido",
-    "stagePedalPlayNext": "Tocar después",
-    "stagePedalRecord": "Grabar",
     "appearanceTitle": "Apariencia",
     "appearanceBack": "Volver a Configuración",
     "appearanceReset": "Restablecer",
@@ -3328,5 +3324,8 @@
     "footSpeedRefusedEmpty": "Ninguna pista tiene grabación: no hay velocidad que cambiar.",
     "stageLoopSpeed": "Velocidad del loop",
     "speedRecordRefused": "No se puede grabar mientras el loop suena a otra velocidad",
-    "footSpeedBank": "Banco"
+    "footSpeedBank": "Banco",
+    "a11yMuteTrack": "Silenciar {name}",
+    "a11yUnmuteTrack": "Activar sonido de {name}",
+    "stageTrackStopped": "Detenida"
 }

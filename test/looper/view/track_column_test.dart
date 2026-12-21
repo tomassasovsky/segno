@@ -1,58 +1,103 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/track_column.dart';
-import 'package:segno/looper/view/tracks_view.dart';
 import 'package:segno/theme/theme.dart';
 
 void main() {
-  final l10n = lookupAppLocalizations(const Locale('en'));
-
-  group('trackPedalVerb (Main: an action shows only when not select)', () {
-    String? verb(
-      Track track, {
-      InteractionMode mode = InteractionMode.record,
-      LooperMode looperMode = LooperMode.song,
-      bool queued = false,
-    }) => trackPedalVerb(
-      l10n,
-      track,
-      mode: mode,
-      looperMode: looperMode,
-      queued: queued,
+  group(TrackColumnHeader, () {
+    Future<void> header(
+      WidgetTester tester, {
+      required bool muted,
+      bool muteChip = false,
+    }) => tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.neon,
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Material(
+          child: Center(
+            child: SizedBox(
+              width: 456,
+              child: TrackColumnHeader(
+                channel: 0,
+                name: 'GUITAR',
+                muted: muted,
+                fx: FxChip.active,
+                muteChip: muteChip,
+              ),
+            ),
+          ),
+        ),
+      ),
     );
 
-    test('Mute mode names Mute, or Unmute on a muted track', () {
-      const playing = Track(state: TrackState.playing, lengthFrames: 10);
-      expect(verb(playing, mode: InteractionMode.mute), 'Mute');
+    double nameRoom(WidgetTester tester) => tester
+        .getSize(
+          find.ancestor(
+            of: find.byKey(const Key('tracks_name_0')),
+            matching: find.byType(Align),
+          ),
+        )
+        .width;
+
+    testWidgets('the name keeps the same room muted and unmuted, and every '
+        'chip is 44 high', (tester) async {
+      await header(tester, muted: false, muteChip: true);
+      final unmuted = nameRoom(tester);
       expect(
-        verb(
-          const Track(state: TrackState.playing, lengthFrames: 10, muted: true),
-          mode: InteractionMode.mute,
-        ),
-        'Unmute',
+        tester.getSize(find.byKey(const Key('tracks_mute_0'))),
+        const Size(44, 44),
       );
-      expect(verb(const Track(), mode: InteractionMode.mute), isNull);
+      expect(
+        tester.getSize(find.byKey(const Key('tracks_fx_0'))),
+        const Size(56, 44),
+      );
+      expect(find.bySemanticsLabel('Mute GUITAR'), findsOneWidget);
+
+      await header(tester, muted: true);
+      await tester.pumpAndSettle();
+      expect(nameRoom(tester), unmuted);
+      expect(
+        tester.getSize(find.byKey(const Key('tracks_mute_0'))),
+        const Size(44, 44),
+      );
+      expect(find.bySemanticsLabel('Unmute GUITAR'), findsOneWidget);
     });
 
-    test('a Song names Record on an empty section and Play next on a '
-        'recorded one that waits', () {
-      expect(verb(const Track()), 'Record');
-      expect(
-        verb(const Track(state: TrackState.stopped, lengthFrames: 10)),
-        'Play next',
-      );
-      expect(
-        verb(const Track(state: TrackState.playing, lengthFrames: 10)),
-        isNull,
-      );
-    });
+    testWidgets('Mute and Unmute are one button: the old glyph fades out '
+        'before the new one fades in (rule 7)', (tester) async {
+      await header(tester, muted: false, muteChip: true);
+      final chip = find.byKey(const Key('tracks_mute_0'));
+      final state = tester.state(chip);
+      double glyph() => tester
+          .widget<Opacity>(
+            find.descendant(of: chip, matching: find.byType(Opacity)),
+          )
+          .opacity;
+      SpeakerPainter painter() =>
+          tester
+                  .widget<CustomPaint>(
+                    find
+                        .descendant(
+                          of: chip,
+                          matching: find.byType(CustomPaint),
+                        )
+                        .last,
+                  )
+                  .painter!
+              as SpeakerPainter;
 
-    test('Multi and a queued action name nothing', () {
-      expect(verb(const Track(), looperMode: LooperMode.multi), isNull);
-      expect(verb(const Track(), queued: true), isNull);
+      await header(tester, muted: true);
+      expect(tester.state(chip), same(state));
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(painter().muted, isFalse);
+      expect(glyph(), lessThan(1));
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(painter().muted, isTrue);
+      await tester.pumpAndSettle();
+      expect(glyph(), 1);
+      expect(painter().muted, isTrue);
     });
   });
 

@@ -10746,22 +10746,6 @@
             }
         }
     },
-    "stagePedalMute": "Mute",
-    "@stagePedalMute": {
-        "description": "The chip on a track column naming what its track pedal does in Mute mode, while the track sounds (SEG-229)."
-    },
-    "stagePedalUnmute": "Unmute",
-    "@stagePedalUnmute": {
-        "description": "The chip on a track column naming what its track pedal does in Mute mode, while the track is muted (SEG-229)."
-    },
-    "stagePedalPlayNext": "Play next",
-    "@stagePedalPlayNext": {
-        "description": "The chip on a Song or Band section's column: its track pedal queues it to play after the one sounding (SEG-229)."
-    },
-    "stagePedalRecord": "Record",
-    "@stagePedalRecord": {
-        "description": "The chip on an empty Song or Band section's column: its track pedal records it (SEG-229)."
-    },
     "appearanceTitle": "Appearance",
     "@appearanceTitle": {
         "description": "Setup › Appearance page title"
@@ -11119,5 +11103,27 @@
     "footSpeedBank": "Bank",
     "@footSpeedBank": {
         "description": "The Bank switch on the Speed face, inert there: Speed acts on the whole loop."
+    },
+    "a11yMuteTrack": "Mute {name}",
+    "@a11yMuteTrack": {
+        "description": "The outlined speaker chip on a track column in Mute mode: a press mutes the track (SEG-229).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "a11yUnmuteTrack": "Unmute {name}",
+    "@a11yUnmuteTrack": {
+        "description": "The white speaker-off square on a muted track's column: a press unmutes it (SEG-229).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "stageTrackStopped": "Stopped",
+    "@stageTrackStopped": {
+        "description": "The word in a stopped track's meter well, under the stop square (SEG-229)."
     }
 }

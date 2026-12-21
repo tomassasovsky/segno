@@ -4517,34 +4517,49 @@ void main() {
       expect(find.byType(TrackPeakMeter), findsNothing);
     });
 
-    testWidgets('a Song names the pedal action on a column that is not '
-        'select', (tester) async {
+    testWidgets('a stopped column says Stopped in its well', (tester) async {
+      seed(rig);
+      await pump(tester);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('tracks_stopped_3')),
+          matching: find.text('Stopped'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('tracks_stopped_0')), findsNothing);
+    });
+
+    testWidgets('Mute mode puts a Mute chip on each track that sounds, and a '
+        'press on it mutes', (tester) async {
+      control.toggleMode(); // record -> mute
+      seed(rig);
+      await pump(tester);
+      expect(find.byKey(const Key('tracks_mute_0')), findsOneWidget);
+      // An empty track has nothing to mute.
+      expect(find.byKey(const Key('tracks_mute_2')), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('^Mute ')), findsNWidgets(3));
+      await tester.tap(find.byKey(const Key('tracks_mute_0')));
+      verify(() => bloc.add(const LooperMuteToggled(0))).called(1);
+    });
+
+    testWidgets('a muted track wears the Unmute square in Record mode too', (
+      tester,
+    ) async {
       seed(
         const LooperState(
-          transport: TransportState(looperMode: LooperMode.song),
           tracks: [
-            Track(state: TrackState.playing, lengthFrames: 48000),
-            Track(channel: 1, state: TrackState.stopped, lengthFrames: 48000),
-            Track(channel: 2),
+            Track(state: TrackState.playing, lengthFrames: 48000, muted: true),
+            Track(channel: 1, state: TrackState.playing, lengthFrames: 48000),
           ],
         ),
       );
       await pump(tester);
-      expect(find.byKey(const Key('tracks_verb_0')), findsNothing);
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('tracks_verb_1')),
-          matching: find.text('Play next'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('tracks_verb_2')),
-          matching: find.text('Record'),
-        ),
-        findsOneWidget,
-      );
+      expect(find.byKey(const Key('tracks_mute_0')), findsOneWidget);
+      expect(find.byKey(const Key('tracks_mute_1')), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('^Unmute ')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('tracks_mute_0')));
+      verify(() => bloc.add(const LooperMuteToggled(0))).called(1);
     });
 
     testWidgets('an overdubbing column takes the amber edge', (tester) async {

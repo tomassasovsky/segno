@@ -14,8 +14,8 @@ import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
 
-/// SEG-229: the Appearance page's choices and the pedal verb chip changing
-/// its words, at 60 frames a second for the review videos. Renders only
+/// SEG-229: the Appearance page's choices and the Mute chip changing
+/// its look, at 60 frames a second for the review videos. Renders only
 /// with `--update-goldens`, like the other suites here.
 void main() {
   setUpAll(() async {
@@ -83,12 +83,12 @@ void main() {
     await run(40);
   }, skip: !rendersScreenshots);
 
-  testWidgets('the pedal verb chip changing its words, frame by frame', (
+  testWidgets('the Mute chip turning to Unmute and back, frame by frame', (
     tester,
   ) async {
     surface(tester, const Size(960, 540));
-    final verb = ValueNotifier<String>('Mute');
-    addTearDown(verb.dispose);
+    final muted = ValueNotifier<bool>(false);
+    addTearDown(muted.dispose);
     await tester.pumpWidget(
       MaterialApp(
         debugShowCheckedModeBanner: false,
@@ -100,14 +100,14 @@ void main() {
           child: Center(
             child: SizedBox(
               width: 456,
-              child: ValueListenableBuilder<String>(
-                valueListenable: verb,
-                builder: (context, words, _) => TrackColumnHeader(
+              child: ValueListenableBuilder<bool>(
+                valueListenable: muted,
+                builder: (context, isMuted, _) => TrackColumnHeader(
                   channel: 0,
                   name: 'GUITAR',
-                  muted: words == 'Unmute',
+                  muted: isMuted,
                   fx: FxChip.active,
-                  pedalVerb: words,
+                  muteChip: true,
                 ),
               ),
             ),
@@ -123,7 +123,7 @@ void main() {
         await expectLater(
           find.byType(MaterialApp),
           matchesGoldenFile(
-            'goldens/anim_verb/'
+            'goldens/anim_mute/'
             'frame_${(index++).toString().padLeft(4, '0')}.png',
           ),
         );
@@ -131,9 +131,9 @@ void main() {
     }
 
     await run(20);
-    verb.value = 'Unmute';
+    muted.value = true;
     await run(40);
-    verb.value = 'Mute';
+    muted.value = false;
     await run(40);
   }, skip: !rendersScreenshots);
 }
