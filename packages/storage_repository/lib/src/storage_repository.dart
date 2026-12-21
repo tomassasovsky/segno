@@ -9,6 +9,7 @@ import 'package:segno_engine/segno_engine.dart'
     show RenameOutcome, StorageIo;
 import 'package:storage_repository/src/copy_names.dart';
 import 'package:storage_repository/src/drive_export.dart';
+import 'package:storage_repository/src/drive_texts.dart';
 import 'package:storage_repository/src/models/conflict_policy.dart';
 import 'package:storage_repository/src/models/eject_outcome.dart';
 import 'package:storage_repository/src/models/removable_volume.dart';
@@ -938,6 +939,24 @@ class StorageRepository implements ActiveOperationSource {
     cancelled: cancelled,
     onSwapStep: onSwapStep,
   );
+
+  /// The text files in [folder] on the readable drive [generation] whose
+  /// names end in [extension], by their name without it ([DriveTexts.read]).
+  Map<String, String> readDriveTexts(
+    int generation,
+    String folder, {
+    required String extension,
+  }) => DriveTexts(this).read(generation, folder, extension: extension);
+
+  /// Writes [texts] into [folder] on drive [generation], each under its name
+  /// with [extension], replacing files of the same names, through
+  /// [exportToDrive] ([DriveTexts.write]).
+  Future<void> writeDriveTexts(
+    int generation,
+    String folder,
+    Map<String, String> texts, {
+    required String extension,
+  }) => DriveTexts(this).write(generation, folder, texts, extension: extension);
 
   /// The paths [plan] takes on a drive under [name], relative to its root:
   /// the package directory, or each file.

@@ -11463,5 +11463,136 @@
                 "type": "String"
             }
         }
+    },
+    "libraryMySounds": "My sounds · {saved} saved, {onDrive} on {drive}",
+    "@libraryMySounds": {
+        "description": "The Backups page's My sounds card heading (LibBackups): how many sounds are saved on the console and how many on the drive.",
+        "placeholders": {
+            "saved": {
+                "type": "int"
+            },
+            "onDrive": {
+                "type": "int"
+            },
+            "drive": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryMySoundsNote": "Sounds you saved from a chain",
+    "@libraryMySoundsNote": {
+        "description": "The My sounds card's note at the right of its heading."
+    },
+    "libraryMySoundsLine": "Adding copies the drive’s sounds into My sounds. A name already there asks first.",
+    "@libraryMySoundsLine": {
+        "description": "The My sounds card's line beside its buttons."
+    },
+    "libraryAddFromUsb": "Add {count} from USB",
+    "@libraryAddFromUsb": {
+        "description": "Adds the drive's saved sounds to My sounds.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "libraryCopyToUsb": "Copy {count} to USB",
+    "@libraryCopyToUsb": {
+        "description": "Copies the console's saved sounds to the drive.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "libraryCopiedToUsb": "{count, plural, =1{Copied 1 sound to the drive.} other{Copied {count} sounds to the drive.}}",
+    "@libraryCopiedToUsb": {
+        "description": "The My sounds line after a copy to the drive.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "libraryCopyToUsbFailed": "Could not copy to the drive. Nothing there was replaced.",
+    "@libraryCopyToUsbFailed": {
+        "description": "The My sounds line when the drive refused the copy."
+    },
+    "libraryCopyToUsbBusy": "The drive is busy with another copy. Try again when it ends.",
+    "@libraryCopyToUsbBusy": {
+        "description": "The My sounds line when another write holds the drive."
+    },
+    "libraryAddedFromUsb": "{count, plural, =1{Added 1 sound to My sounds.} other{Added {count} sounds to My sounds.}}",
+    "@libraryAddedFromUsb": {
+        "description": "The My sounds line after adding the drive's sounds.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "libraryReplacedFromUsb": "{count, plural, =1{Replaced 1 sound in My sounds.} other{Replaced {count} sounds in My sounds.}}",
+    "@libraryReplacedFromUsb": {
+        "description": "The My sounds line after Add from USB with Replace, when nothing new was added.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "libraryAddedReplacedFromUsb": "Added {added} and replaced {replaced} in My sounds.",
+    "@libraryAddedReplacedFromUsb": {
+        "description": "The My sounds line after Add from USB with Replace, when some were new and some replaced saved ones.",
+        "placeholders": {
+            "added": {
+                "type": "int"
+            },
+            "replaced": {
+                "type": "int"
+            }
+        }
+    },
+    "libraryAddFromUsbFailed": "Could not add the drive’s sounds. My sounds is as it was.",
+    "@libraryAddFromUsbFailed": {
+        "description": "The My sounds line when saving the drive's sounds into My sounds failed."
+    },
+    "librarySoundsClashTitle": "{count, plural, other{Already in My sounds}}",
+    "@librarySoundsClashTitle": {
+        "description": "Title of the sheet that asks before adding the drive's sounds when some names are already saved (LibSoundsClash). count is how many names are.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "librarySoundsKeepMine": "Keep mine",
+    "@librarySoundsKeepMine": {
+        "description": "Keeps the saved sounds and adds only the drive's new names."
+    },
+    "librarySoundsReplace": "Replace",
+    "@librarySoundsReplace": {
+        "description": "Replaces the saved sounds with the drive's of the same name."
+    },
+    "librarySoundsClashMore": "and {count} more",
+    "@librarySoundsClashMore": {
+        "description": "Under the clashing names when there are more than the sheet lists.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "librarySoundsClashReplaceLine": "Replace puts the drive’s version in its place.",
+    "@librarySoundsClashReplaceLine": {
+        "description": "The name sheet's line: what Replace does."
+    },
+    "librarySoundsClashKeepLine": "Keep mine leaves yours as it is and adds the other {count}.",
+    "@librarySoundsClashKeepLine": {
+        "description": "The name sheet's line, after the Replace sentence, when the drive has other sounds: what Keep mine does.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
     }
 }
