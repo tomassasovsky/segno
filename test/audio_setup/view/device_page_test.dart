@@ -909,9 +909,13 @@ void main() {
         );
       });
 
-      testWidgets('no return keeps the dialog open with Retry', (tester) async {
+      testWidgets('no return keeps the sheet open, at its size, with Retry', (
+        tester,
+      ) async {
         await pump(tester);
         await open(tester);
+        final sheet = find.byKey(const Key('cable_test_dialog'));
+        final size = tester.getSize(sheet);
         await tester.tap(find.byKey(const Key('cable_test_start')));
         await tester.pump();
         result.complete(const LatencyResult(LatencyOutcome.noReturn));
@@ -920,6 +924,10 @@ void main() {
         expect(find.byKey(const Key('cable_test_dialog')), findsOneWidget);
         expect(find.text(l10n.audioCableNoReturn), findsOneWidget);
         expect(find.text(l10n.audioCableRetry), findsOneWidget);
+        expect(find.byKey(const Key('cable_test_retry')), findsOneWidget);
+        // One size while the player tries again: the note's two lines are
+        // kept, and the button's swap does not change the height.
+        expect(tester.getSize(sheet), size);
       });
 
       testWidgets('leaving the page cancels a run', (tester) async {

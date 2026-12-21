@@ -301,3 +301,38 @@ class SystemButton extends StatelessWidget {
     );
   }
 }
+
+/// A [SystemButton] that turns into the next one when [child]'s key
+/// changes: the old fades out as the new fades in, and the width eases
+/// between them, in 160 ms. With reduced motion it only fades.
+class SystemButtonSwap extends StatelessWidget {
+  /// Creates a [SystemButtonSwap].
+  const new({required this.child, super.key});
+
+  /// The button; give each state its own key.
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final swap = AnimatedSwitcher(
+      duration: kSystemSheetOpen,
+      switchInCurve: Curves.easeOut,
+      switchOutCurve: Curves.easeOut,
+      layoutBuilder: (current, previous) => Stack(
+        alignment: Alignment.centerRight,
+        children: [...previous, ?current],
+      ),
+      child: child,
+    );
+    // AnimatedSize with no duration throws in layout; reduced motion keeps
+    // the fade and jumps the width.
+    if (reduced) return swap;
+    return AnimatedSize(
+      duration: kSystemSheetOpen,
+      curve: Curves.easeOut,
+      alignment: Alignment.centerRight,
+      child: swap,
+    );
+  }
+}

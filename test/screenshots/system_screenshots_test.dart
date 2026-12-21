@@ -21,8 +21,7 @@ import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 import '../helpers/helpers.dart';
 import '../settings/touch_calibration/fake_touch_calibration_client.dart';
 
-class _MockAudio extends MockCubit<AudioSetupState>
-    implements AudioSetupCubit;
+class _MockAudio extends MockCubit<AudioSetupState> implements AudioSetupCubit;
 
 /// The redesign's System screens and Audio interface pages (SEG-236), each
 /// at the console's 1920 x 1080, to compare with its board.
@@ -218,6 +217,55 @@ void main() {
       unawaited(showApplyAudioSheet(context, changes: changes));
       await frames(30);
       Navigator.of(context).pop(false);
+      await frames(24);
+    }, skip: !rendersScreenshots);
+
+    testWidgets('Start test turning into Measuring, frame by frame', (
+      tester,
+    ) async {
+      final audio = _MockAudio();
+      const ready = AudioSetupState(
+        measurePhase: MeasurePhase.cable,
+        measureOutput: 3,
+        measureInput: 2,
+        engineStatus: EngineStatus(inputChannels: 18, outputChannels: 20),
+      );
+      final states = StreamController<AudioSetupState>();
+      addTearDown(states.close);
+      whenListen(audio, states.stream, initialState: ready);
+      await pumpScreen(
+        tester,
+        BlocProvider<AudioSetupCubit>.value(
+          value: audio,
+          child: const ColoredBox(
+            key: Key('audio_ground'),
+            color: SystemPalette.ground,
+            child: SizedBox.expand(),
+          ),
+        ),
+      );
+      unawaited(
+        showCableTestDialog(
+          tester.element(find.byKey(const Key('audio_ground'))),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      var frame = 0;
+      Future<void> frames(int count) async {
+        for (var i = 0; i < count; i++) {
+          await tester.pump(const Duration(microseconds: 16667));
+          await shot(
+            tester,
+            'anim/cable_button/frame_${(frame++).toString().padLeft(4, '0')}',
+          );
+        }
+      }
+
+      await frames(6);
+      states.add(ready.copyWith(measurePhase: MeasurePhase.running));
+      await frames(24);
+      states.add(ready.copyWith(measurePhase: MeasurePhase.noReturn));
       await frames(24);
     }, skip: !rendersScreenshots);
   });

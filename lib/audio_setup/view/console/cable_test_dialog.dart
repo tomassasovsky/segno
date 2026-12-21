@@ -98,23 +98,32 @@ class CableTestDialog extends StatelessWidget {
             onPressed: cubit.cancelMeasure,
           ),
           const Spacer(),
-          if (running)
-            SystemButton(
-              key: const Key('cable_test_measuring'),
-              label: l10n.measuringEllipsis,
-              primary: true,
-              onPressed: null,
-            )
-          else
-            SystemButton(
-              key: const Key('cable_test_start'),
-              label: state.measurePhase == MeasurePhase.noReturn
-                  ? l10n.audioCableRetry
-                  : l10n.audioCableStart,
-              primary: true,
-              onPressed: () =>
-                  cubit.startCableTest(state.measureOutput, state.measureInput),
-            ),
+          // Start test, Measuring… and Retry are one button that turns
+          // into the next.
+          SystemButtonSwap(
+            child: running
+                ? SystemButton(
+                    key: const Key('cable_test_measuring'),
+                    label: l10n.measuringEllipsis,
+                    primary: true,
+                    onPressed: null,
+                  )
+                : SystemButton(
+                    key: Key(
+                      state.measurePhase == MeasurePhase.noReturn
+                          ? 'cable_test_retry'
+                          : 'cable_test_start',
+                    ),
+                    label: state.measurePhase == MeasurePhase.noReturn
+                        ? l10n.audioCableRetry
+                        : l10n.audioCableStart,
+                    primary: true,
+                    onPressed: () => cubit.startCableTest(
+                      state.measureOutput,
+                      state.measureInput,
+                    ),
+                  ),
+          ),
         ],
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -152,24 +161,31 @@ class CableTestDialog extends StatelessWidget {
                 ],
               ),
             ),
-            AppText(
-              problem ??
-                  (state.playbackRunning
-                      ? l10n.audioCableNoteStops(output)
-                      : l10n.audioCableNote(output)),
-              key: Key(
-                refusal != null
-                    ? 'cable_test_refused'
-                    : problem != null
-                    ? 'cable_test_no_return'
-                    : 'cable_test_note',
-              ),
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: problem != null
-                    ? SystemPalette.amber
-                    : SystemPalette.faint,
-                fontSize: 22,
+            // Two lines are kept for the note, so a longer refusal does not
+            // grow the sheet (one size while the player chooses).
+            SizedBox(
+              height: 2 * 22 * 1.25,
+              child: AppText(
+                problem ??
+                    (state.playbackRunning
+                        ? l10n.audioCableNoteStops(output)
+                        : l10n.audioCableNote(output)),
+                key: Key(
+                  refusal != null
+                      ? 'cable_test_refused'
+                      : problem != null
+                      ? 'cable_test_no_return'
+                      : 'cable_test_note',
+                ),
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                style: TextStyle(
+                  color: problem != null
+                      ? SystemPalette.amber
+                      : SystemPalette.faint,
+                  fontSize: 22,
+                  height: 1.25,
+                ),
               ),
             ),
           ],
