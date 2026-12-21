@@ -122,9 +122,9 @@ void main() {
       initialState: const LooperState(),
     );
     final tracks = _MockTracksCubit();
-    when(() => tracks.state).thenReturn(
-      TracksState(names: List.generate(8, (c) => 'TRACK ${c + 1}')),
-    );
+    when(
+      () => tracks.state,
+    ).thenReturn(TracksState(names: List.generate(8, (c) => 'TRACK ${c + 1}')));
     tester.view
       ..physicalSize = const Size(1920, 1080)
       ..devicePixelRatio = 1;
