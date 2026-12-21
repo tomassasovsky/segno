@@ -1285,6 +1285,9 @@ class MockAudioEngine with SimulatedInstruments implements AudioEngine {
   EngineResult setRecDub({required bool enabled}) => _requireRunning();
 
   @override
+  EngineResult setTakeSnap({required bool enabled}) => _requireRunning();
+
+  @override
   EngineResult setMasterGain(double gain) {
     final result = _requireRunning();
     if (!result.isOk) return result;

@@ -2973,6 +2973,21 @@ external int le_engine_set_speed(
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
 external int le_engine_set_sync_tempo(ffi.Pointer<le_engine> engine, int on);
 
+/// Whether a free first take's close snaps to the take's own beat (SEG-226,
+/// off by default). The takes are the ones the beat analysis hears: the
+/// defining take in Multi, Sync or Band with no tempo, tempo sync on, no
+/// length preset and no external clock. When the worker has a clear grid and
+/// the press lands within a third of a beat (and 300 ms) of a whole beat
+/// count of at least two, a late press closes the loop on that beat line and
+/// plays on from the frames it passed it by; an early press keeps recording
+/// up to the line and closes there. Any other press closes where it landed.
+/// A track's snapshot counts each snapped close (take_snaps).
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
+external int le_engine_set_take_snap(
+  ffi.Pointer<le_engine> engine,
+  int enabled,
+);
+
 /// Sets the tempo in denominator-note beats per minute, clamped to 30..300.
 /// Sets tempo_source = manual; ignored while the tempo is locked.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Float)>()
@@ -9647,6 +9662,12 @@ final class le_track_snapshot extends ffi.Struct {
   /// increase, so a tap that did nothing is never silent.
   @ffi.Uint32()
   external int length_history_refusals;
+
+  /// Free first takes on this track whose close snapped to the take's own
+  /// beat (SEG-226), counted since the engine was configured and never reset:
+  /// the host says each increase once.
+  @ffi.Uint32()
+  external int take_snaps;
 
   /// Trailing (#1179 Part 4a): this track's Follow tempo override (-1
   /// inherits le_snapshot.follow_tempo, 0 keeps its recorded speed, 1 follows

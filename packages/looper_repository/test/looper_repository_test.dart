@@ -3293,6 +3293,17 @@ void main() {
       expect(engine.lastAutoRecord, isTrue);
     });
 
+    test('the take snap is remembered and re-applied on start', () {
+      final repo = buildRepo();
+      expect(repo.setTakeSnap(enabled: true), EngineResult.ok);
+      expect(engine.lastTakeSnap, isNull); // not running yet
+
+      repo.startEngine(const EngineConfig());
+      expect(engine.lastTakeSnap, isTrue);
+      expect(repo.setTakeSnap(enabled: false), EngineResult.ok);
+      expect(engine.lastTakeSnap, isFalse);
+    });
+
     test('setMasterGain is deferred until running, then re-applied', () {
       // Not running yet: the value is remembered but not pushed to the engine,
       // and the call still reports success.

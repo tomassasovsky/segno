@@ -548,6 +548,10 @@ class LooperRepository {
   /// The global rec/dub and auto-record (sound-activated) flags. Both
   /// re-applied on every (re)start.
   bool _recDub = false;
+
+  /// Whether a free first take's close snaps to its own beat (SEG-226).
+  /// Re-applied on every (re)start.
+  bool _takeSnap = false;
   late final _recordStart =
       SettingsReceipt<({int countInBars, bool soundStart})>(
         (countInBars: 0, soundStart: false),
@@ -577,6 +581,8 @@ class LooperRepository {
   final _fxTakePrinted = StreamController<int>.broadcast();
   final _lengthHistoryRefusals = StreamController<int>.broadcast();
   final _lengthHistoryRefusalCounts = <int, int>{};
+  final _takeSnaps = StreamController<int>.broadcast();
+  final _takeSnapCounts = <int, int>{};
 
   /// The desired global master output gain (`0..1`), re-applied to the engine
   /// on every successful (re)start so it survives device changes and
@@ -1369,6 +1375,20 @@ class LooperRepository {
     }
   }
 
+  /// Reports each track whose engine count of free first takes that closed
+  /// on their own beat rose since the last snapshot (SEG-226). The first
+  /// read is the baseline, and a lower count (a new engine) only resets it.
+  void _noticeTakeSnaps(EngineSnapshot snapshot) {
+    for (var ch = 0; ch < snapshot.tracks.length; ch++) {
+      final count = snapshot.tracks[ch].takeSnaps;
+      final seen = _takeSnapCounts[ch];
+      _takeSnapCounts[ch] = count;
+      if (seen != null && count > seen && !_takeSnaps.isClosed) {
+        _takeSnaps.add(ch);
+      }
+    }
+  }
+
   EngineSnapshot _snapshotAndSettleImages() {
     _retryFxHolds();
     // A settled fence may retire an absent image only from a later snapshot.
@@ -1378,6 +1398,7 @@ class LooperRepository {
     _fxEngineDraining = _fxDrainingIds(snapshot.fxDraining);
     _noteFxSwitchOffs(snapshot);
     _noticeLengthHistoryRefusals(snapshot);
+    _noticeTakeSnaps(snapshot);
     final heardBefore = _laneHeard;
     _laneHeard = _heardLanesOf(snapshot);
     // A take that came back with its image (an Undo of a Clear, a recall)
@@ -3403,6 +3424,7 @@ class LooperRepository {
       }
       _engine
         ..setRecDub(enabled: _recDub)
+        ..setTakeSnap(enabled: _takeSnap)
         ..setMasterGain(_engineMasterGain)
         // Master peak limiter on by default: a fresh start resets it to off, so
         // re-assert the cached state here (like the rest) to guard the summed
@@ -10164,6 +10186,17 @@ class LooperRepository {
     return EngineResult.ok;
   }
 
+  /// Sets whether a free first take's close snaps to the take's own beat
+  /// (SEG-226). Remembered and re-applied on every (re)start.
+  EngineResult setTakeSnap({required bool enabled}) {
+    if (_intendRunning) {
+      final result = _engine.setTakeSnap(enabled: enabled);
+      if (!result.isOk) return result.toRepo;
+    }
+    _takeSnap = enabled;
+    return EngineResult.ok;
+  }
+
   /// The current desired master gain, retained across engine restarts.
   double get masterGain => _masterGain;
 
@@ -10371,6 +10404,10 @@ class LooperRepository {
   /// fits the rig, or taps queued behind an overdub stopped at the edit. A
   /// tap refused on the spot goes to [recoveryRefusals] only.
   Stream<int> get lengthHistoryRefusals => _lengthHistoryRefusals.stream;
+
+  /// A free first take that closed on its own beat rather than where it was
+  /// pressed (the channel, SEG-226), once per take.
+  Stream<int> get takeSnaps => _takeSnaps.stream;
 
   /// Whether a Record press on [channel] the engine refused is still waiting
   /// for its one retry — the press counts as accepted until it resolves.
@@ -11126,6 +11163,7 @@ class LooperRepository {
     await _overdubRefusals.close();
     await _fxTakePrinted.close();
     await _lengthHistoryRefusals.close();
+    await _takeSnaps.close();
     await _mixSettingsFailures.close();
     await _mix.dispose();
     await _controller.close();

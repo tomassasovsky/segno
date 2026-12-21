@@ -729,6 +729,9 @@ class FakePerformanceEngine with SimulatedInstruments implements AudioEngine {
   }) => EngineResult.ok;
   @override
   EngineResult setRecDub({required bool enabled}) => EngineResult.ok;
+
+  @override
+  EngineResult setTakeSnap({required bool enabled}) => EngineResult.ok;
   @override
   EngineResult setMasterGain(double gain) => EngineResult.ok;
   @override

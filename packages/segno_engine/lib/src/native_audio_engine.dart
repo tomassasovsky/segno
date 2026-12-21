@@ -1590,6 +1590,14 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  EngineResult setTakeSnap({required bool enabled}) {
+    _checkAlive();
+    return EngineResult.fromCode(
+      le_engine_set_take_snap(_engine, enabled ? 1 : 0),
+    );
+  }
+
+  @override
   EngineResult setMasterGain(double gain) {
     _checkAlive();
     return EngineResult.fromCode(le_engine_set_master_gain(_engine, gain));

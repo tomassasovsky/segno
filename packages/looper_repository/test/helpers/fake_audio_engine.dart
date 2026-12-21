@@ -873,6 +873,16 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
     return EngineResult.ok;
   }
 
+  /// The last value passed to [setTakeSnap].
+  bool? lastTakeSnap;
+
+  @override
+  EngineResult setTakeSnap({required bool enabled}) {
+    lastTakeSnap = enabled;
+    calls.add('setTakeSnap');
+    return EngineResult.ok;
+  }
+
   @override
   EngineResult setMasterGain(double gain) {
     lastMasterGain = gain;
@@ -2501,6 +2511,7 @@ class _LengthTrack extends TrackSnapshot {
         multiple: source.multiple,
         syncDivisor: source.syncDivisor,
         lengthHistoryRefusals: source.lengthHistoryRefusals,
+        takeSnaps: source.takeSnaps,
         inputMask: source.inputMask,
         outputMask: source.outputMask,
         layerInFlight: source.layerInFlight,

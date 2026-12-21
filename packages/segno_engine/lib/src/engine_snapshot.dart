@@ -759,6 +759,7 @@ class TrackSnapshot {
     this.headRate = 1,
     this.transpose = (stored: 0, effective: 0),
     this.lengthHistoryRefusals = 0,
+    this.takeSnaps = 0,
     this.followTempoOverride,
     this.pitchModeOverride,
     this.pitchEffectiveCents = 0,
@@ -809,6 +810,7 @@ class TrackSnapshot {
       headRate = 1,
       transpose = (stored: 0, effective: 0),
       lengthHistoryRefusals = 0,
+      takeSnaps = 0,
       followTempoOverride = null,
       pitchModeOverride = null,
       pitchEffectiveCents = 0,
@@ -877,6 +879,7 @@ class TrackSnapshot {
       effective: native.transpose_effective_st,
     ),
     lengthHistoryRefusals: native.length_history_refusals,
+    takeSnaps: native.take_snaps,
     followTempoOverride: native.follow_override < 0
         ? null
         : native.follow_override != 0,
@@ -915,6 +918,11 @@ class TrackSnapshot {
   /// overdub stopped at a length edit. Counted since the engine was created
   /// and never reset; the host reports each increase.
   final int lengthHistoryRefusals;
+
+  /// How many free first takes on this track closed on their own beat
+  /// rather than where they were pressed (SEG-226). Counted since the engine
+  /// was configured and never reset; the host says each increase once.
+  final int takeSnaps;
 
   /// This track's Follow tempo override (#1179): null inherits
   /// [EngineSnapshot.followTempo], true follows, false keeps its recorded
@@ -1155,6 +1163,7 @@ class TrackSnapshot {
           headRate == other.headRate &&
           transpose == other.transpose &&
           lengthHistoryRefusals == other.lengthHistoryRefusals &&
+          takeSnaps == other.takeSnaps &&
           followTempoOverride == other.followTempoOverride &&
           pitchModeOverride == other.pitchModeOverride &&
           pitchEffectiveCents == other.pitchEffectiveCents &&
@@ -1201,6 +1210,7 @@ class TrackSnapshot {
     headRate,
     transpose,
     lengthHistoryRefusals,
+    takeSnaps,
     followTempoOverride,
     pitchModeOverride,
     pitchEffectiveCents,
