@@ -41,8 +41,6 @@ void main() {
   });
 
   tearDown(() async {
-    await sounds.close();
-    await presets.close();
     await drive.close();
     temp.deleteSync(recursive: true);
   });
@@ -65,6 +63,7 @@ void main() {
     presets = FxPresetsCubit(
       settings: SettingsRepository(store: FakeKeyValueStore()),
     );
+    addTearDown(presets.close);
     for (final name in ['Warm', ...alsoSaved]) {
       await presets.save(
         name: name,
@@ -74,6 +73,7 @@ void main() {
     final library = _MockLibraryCubit();
     when(() => library.state).thenReturn(LibraryState(volumes: drive.current));
     sounds = LibrarySoundsCubit(storage: drive)..watchDrives();
+    addTearDown(sounds.close);
     await tester.pumpApp(
       MultiBlocProvider(
         providers: [
