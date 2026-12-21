@@ -3956,24 +3956,6 @@
     "readoutStatePlaying": "Playing",
     "readoutStateStopped": "Stopped",
     "readoutStateMuted": "Muted",
-    "readoutFunctionBank": "{function} · Bank {bank}",
-    "@readoutFunctionBank": {
-        "placeholders": {
-            "function": {
-                "type": "String"
-            },
-            "bank": {
-                "type": "String"
-            }
-        }
-    },
-    "readoutFunctionTracks": "Tracks",
-    "readoutFunctionMute": "Mute",
-    "readoutFunctionFx": "FX",
-    "readoutFunctionCustom": "Custom",
-    "@readoutFunctionCustom": {
-        "description": "The 7-inch readout's function word while the custom controls are in force."
-    },
     "a11ySelectedTrackWaveform": "{name} waveform",
     "@a11ySelectedTrackWaveform": {
         "placeholders": {
@@ -7924,18 +7906,6 @@
             }
         }
     },
-    "readoutFunctionPage": "{function} · Page {page}",
-    "@readoutFunctionPage": {
-        "description": "The 7-inch readout's footer in a function that pages its own list (Sessions): the function and the page in view, in place of the bank.",
-        "placeholders": {
-            "function": {
-                "type": "String"
-            },
-            "page": {
-                "type": "int"
-            }
-        }
-    },
     "footSessionsOpen": "Open",
     "@footSessionsOpen": {
         "description": "Sessions face: the caption of a track switch with a session above it. The Open is the switch's Hold; a tap previews (#1921)."
@@ -9841,71 +9811,6 @@
     "@loopTempoEntrySet": {
         "description": "The keypad's action key."
     },
-    "readoutPanelOpen": "Tempo, length and start",
-    "@readoutPanelOpen": {
-        "description": "Announced name of the readout's footer strip, which opens its Loop panel (#1654)."
-    },
-    "readoutPanelTempo": "Tempo",
-    "@readoutPanelTempo": {
-        "description": "Title of the tempo card on the readout's Loop panel."
-    },
-    "readoutPanelTap": "Tap",
-    "@readoutPanelTap": {
-        "description": "Tap tempo button on the readout's Loop panel."
-    },
-    "readoutPanelMore": "More",
-    "@readoutPanelMore": {
-        "description": "Opens every time signature on the readout's Loop panel."
-    },
-    "readoutPanelBack": "Back",
-    "@readoutPanelBack": {
-        "description": "Leaves the time signature list on the readout's Loop panel."
-    },
-    "readoutPanelLength": "Length",
-    "@readoutPanelLength": {
-        "description": "Title of the length row on the readout's Loop panel."
-    },
-    "readoutPanelNextTake": "next take",
-    "@readoutPanelNextTake": {
-        "description": "Says the length applies to the next take, after the Length title."
-    },
-    "readoutPanelStart": "Start",
-    "@readoutPanelStart": {
-        "description": "Title of the record timing choices on the readout's Loop panel."
-    },
-    "readoutPanelRecordTiming": "record timing",
-    "@readoutPanelRecordTiming": {
-        "description": "Names the setting after the Start title."
-    },
-    "readoutPanelShorter": "Shorter",
-    "@readoutPanelShorter": {
-        "description": "Announced name of the length minus button."
-    },
-    "readoutPanelLonger": "Longer",
-    "@readoutPanelLonger": {
-        "description": "Announced name of the length plus button."
-    },
-    "readoutTimingNow": "Now",
-    "@readoutTimingNow": {
-        "description": "Record timing Immediately, short, on the readout."
-    },
-    "readoutTimingLoopTop": "Loop top",
-    "@readoutTimingLoopTop": {
-        "description": "Record timing Loop start, short, on the readout."
-    },
-    "readoutButtonLoopTop": "Loop top",
-    "@readoutButtonLoopTop": {
-        "description": "Record timing Loop start on the readout panel's Start button, the narrowest place it is named (#1672)."
-    },
-    "readoutStripStart": "Start {timing}",
-    "@readoutStripStart": {
-        "description": "The record timing on the readout's footer strip.",
-        "placeholders": {
-            "timing": {
-                "type": "String"
-            }
-        }
-    },
     "readoutPanelRetimes": "Changing the tempo retimes the recorded loops.",
     "@readoutPanelRetimes": {
         "description": "Said on the readout's tempo card while a tempo change retimes the loops."
@@ -9925,39 +9830,6 @@
     "readoutPanelClock": "MIDI clock sets the tempo.",
     "@readoutPanelClock": {
         "description": "Why the tempo is locked: an external MIDI clock sets it."
-    },
-    "readoutPanelSignatureLocked": "Clear all tracks to change it",
-    "@readoutPanelSignatureLocked": {
-        "description": "Why the time signature is locked once loops exist."
-    },
-    "readoutPanelRecording": "Recording: tempo, length and start are locked until the take ends",
-    "@readoutPanelRecording": {
-        "description": "The band on the readout's Loop panel while a take records."
-    },
-    "readoutPanelTrackOwn": "Track {track} uses {value}",
-    "@readoutPanelTrackOwn": {
-        "description": "Says the selected track has its own length or record timing, which the panel does not change.",
-        "placeholders": {
-            "track": {
-                "type": "int"
-            },
-            "value": {
-                "type": "String"
-            }
-        }
-    },
-    "readoutPanelTypeHint": "Tap the figure to type it.",
-    "@readoutPanelTypeHint": {
-        "description": "Says the tempo figure on the readout's Loop panel opens the keypad."
-    },
-    "readoutKeypadSet": "Set {bpm}",
-    "@readoutKeypadSet": {
-        "description": "The readout keypad's Set key once the typed text is a tempo.",
-        "placeholders": {
-            "bpm": {
-                "type": "String"
-            }
-        }
     },
     "instrumentsTitle": "Instruments",
     "@instrumentsTitle": {
@@ -10836,5 +10708,133 @@
                 "type": "String"
             }
         }
+    },
+    "readoutTileOverdub": "Overdub",
+    "@readoutTileOverdub": {
+        "description": "A track tile's state word on the readout's Tracks view (SEG-237)."
+    },
+    "readoutTimeBarBeat": "bar . beat",
+    "@readoutTimeBarBeat": {
+        "description": "Under the bar and beat on the readout's Time view, as the board writes it."
+    },
+    "readoutTimeOf": "of",
+    "@readoutTimeOf": {
+        "description": "Before the loop's length on the readout's Time view: 'of 4 bars'."
+    },
+    "readoutSectionBarsLeft": "{count, plural, =1{1 bar left} other{{count} bars left}}",
+    "@readoutSectionBarsLeft": {
+        "description": "The Song section that plays: whole bars it has left.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "readoutSectionNext": "NEXT",
+    "@readoutSectionNext": {
+        "description": "The Song section waiting to start, on the readout's Song view."
+    },
+    "readoutCountdownIn": "in",
+    "@readoutCountdownIn": {
+        "description": "After the two sections on the readout's countdown: 'Verse → Chorus in'."
+    },
+    "readoutCountdownCancel": "{count, plural, =1{beat} other{beats}} · press {pedal} again to cancel",
+    "@readoutCountdownCancel": {
+        "description": "Under the countdown of a waiting Song section: the unit, and the pedal that cancels it.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            },
+            "pedal": {
+                "type": "String"
+            }
+        }
+    },
+    "readoutCountIn": "Count-in",
+    "@readoutCountIn": {
+        "description": "Over the readout's countdown while a count-in runs."
+    },
+    "readoutCountInBeats": "{count, plural, =1{beat} other{beats}}",
+    "@readoutCountInBeats": {
+        "description": "Under the readout's count-in countdown.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "readoutTunerFlat": "{cents} cents · tune up",
+    "@readoutTunerFlat": {
+        "description": "The readout's tuner under a flat note; cents carries a real minus.",
+        "placeholders": {
+            "cents": {
+                "type": "String"
+            }
+        }
+    },
+    "readoutTunerSharp": "{cents} cents · tune down",
+    "@readoutTunerSharp": {
+        "description": "The readout's tuner under a sharp note; cents carries a plus.",
+        "placeholders": {
+            "cents": {
+                "type": "String"
+            }
+        }
+    },
+    "readoutViewsTitle": "Readout views",
+    "@readoutViewsTitle": {
+        "description": "Setup › Displays › Readout views: the page, and the button on Displays that opens it."
+    },
+    "readoutViewsViews": "Views",
+    "@readoutViewsViews": {
+        "description": "The Readout views page's list of views."
+    },
+    "readoutViewsViewsHelp": "Drag to change the order. A swipe on the readout goes to the next view that is on.",
+    "@readoutViewsViewsHelp": {
+        "description": "Under Views."
+    },
+    "readoutViewsAlwaysOn": "Always on",
+    "@readoutViewsAlwaysOn": {
+        "description": "Beside the Selected track view, which cannot be turned off."
+    },
+    "readoutViewsStartsOn": "Starts on",
+    "@readoutViewsStartsOn": {
+        "description": "The Readout views page's choice of the first view."
+    },
+    "readoutViewsStartsOnHelp": "Shown when the console starts and after a take-over ends.",
+    "@readoutViewsStartsOnHelp": {
+        "description": "Under Starts on."
+    },
+    "readoutViewSelectedTrack": "Selected track",
+    "@readoutViewSelectedTrack": {
+        "description": "A readout view."
+    },
+    "readoutViewSelectedTrackSub": "Its name, state and wave",
+    "@readoutViewSelectedTrackSub": {
+        "description": "What the Selected track view shows."
+    },
+    "readoutViewTracks": "Tracks",
+    "@readoutViewTracks": {
+        "description": "A readout view."
+    },
+    "readoutViewTracksSub": "Every track's state at once",
+    "@readoutViewTracksSub": {
+        "description": "What the Tracks view shows."
+    },
+    "readoutViewTime": "Time",
+    "@readoutViewTime": {
+        "description": "A readout view."
+    },
+    "readoutViewTimeSub": "Bar and beat, large",
+    "@readoutViewTimeSub": {
+        "description": "What the Time view shows."
+    },
+    "readoutViewSong": "Song",
+    "@readoutViewSong": {
+        "description": "A readout view."
+    },
+    "readoutViewSongSub": "Sections, in Song mode",
+    "@readoutViewSongSub": {
+        "description": "What the Song view shows."
     }
 }

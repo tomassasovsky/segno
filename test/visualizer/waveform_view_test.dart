@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:readout_repository/readout_repository.dart';
+import 'package:segno/theme/readout_palette.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/visualizer/visualizer.dart';
 
@@ -221,11 +222,8 @@ void main() {
     await tester.pumpWidget(WaveformWindowApp(frame: frame, readout: readout));
     await tester.pump();
 
-    final looper = AppTheme.neon.extension<LooperTheme>()!;
-    expect(
-      paintedColor(tester),
-      looper.waveformColor(LooperMeterState.recording),
-    );
+    // The readout draws the wave in its state colour (SEG-237 boards).
+    expect(paintedColor(tester), ReadoutPalette.recording);
 
     // The colour is live, not a one-shot at first build: a state change pushed
     // over the channel has to reach the stroke.
@@ -233,10 +231,7 @@ void main() {
       selected: ReadoutTrack(channel: 0, name: 'T', state: 'playing'),
     );
     await tester.pump();
-    expect(
-      paintedColor(tester),
-      looper.waveformColor(LooperMeterState.playing),
-    );
+    expect(paintedColor(tester), ReadoutPalette.playing);
   });
 
   group('WaveformPainter.shouldRepaint', () {

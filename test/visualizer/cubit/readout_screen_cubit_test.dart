@@ -15,12 +15,10 @@ void main() {
   late StreamController<WaveformFrame> frames;
   late StreamController<PerformanceReadout> readouts;
   late StreamController<ReadoutCalibration?> calibrations;
-  late StreamController<ReadoutRefusal> refusals;
   final blank = ReadoutScreenState(frame: emptyWaveformFrame);
 
   setUpAll(() {
     registerFallbackValue((x: 0.0, y: 0.0));
-    registerFallbackValue(const TempoTap());
   });
 
   setUp(() {
@@ -29,12 +27,10 @@ void main() {
     frames = StreamController.broadcast(sync: true);
     readouts = StreamController.broadcast(sync: true);
     calibrations = StreamController.broadcast(sync: true);
-    refusals = StreamController.broadcast(sync: true);
     when(() => repository.visibility).thenAnswer((_) => visibility.stream);
     when(() => repository.frames).thenAnswer((_) => frames.stream);
     when(() => repository.readouts).thenAnswer((_) => readouts.stream);
     when(() => repository.calibrations).thenAnswer((_) => calibrations.stream);
-    when(() => repository.refusals).thenAnswer((_) => refusals.stream);
     when(() => repository.visible).thenReturn(false);
     when(() => repository.frame).thenReturn(emptyWaveformFrame);
     when(() => repository.readout).thenReturn(const PerformanceReadout());
@@ -111,30 +107,127 @@ void main() {
       },
     );
 
-    blocTest<ReadoutScreenCubit, ReadoutScreenState>(
-      'counts each refusal, the same one twice included',
-      build: build,
-      act: (_) => refusals
-        ..add(ReadoutRefusal.tempoClearLocked)
-        ..add(ReadoutRefusal.tempoClearLocked),
-      expect: () => [
-        blank.copyWith(refusals: 1, refusal: ReadoutRefusal.tempoClearLocked),
-        blank.copyWith(refusals: 2, refusal: ReadoutRefusal.tempoClearLocked),
-      ],
-    );
-
-    test('sends touches, commands and calibration taps back', () async {
+    test('sends touches and calibration taps back', () async {
       when(() => repository.sendActivity()).thenReturn(null);
-      when(() => repository.sendCommand(any())).thenReturn(null);
       when(() => repository.sendCalibrationTap(any())).thenReturn(null);
       final cubit = build()
         ..activity()
-        ..command(const LengthSet(8))
         ..calibrationTap((x: 0.25, y: 0.75));
       verify(() => repository.sendActivity()).called(1);
-      verify(() => repository.sendCommand(const LengthSet(8))).called(1);
       verify(() => repository.sendCalibrationTap((x: 0.25, y: 0.75))).called(1);
       await cubit.close();
+    });
+
+    group('views', () {
+      const views = ReadoutViews(
+        shown: [
+          ReadoutView.selectedTrack,
+          ReadoutView.time,
+          ReadoutView.song,
+        ],
+        startsOn: ReadoutView.time,
+      );
+      const plain = PerformanceReadout(views: views);
+      const song = PerformanceReadout(views: views, song: true);
+
+      test('starts on the chosen view', () async {
+        when(() => repository.readout).thenReturn(plain);
+        final cubit = build();
+        expect(cubit.state.view, ReadoutView.time);
+        await cubit.close();
+      });
+
+      blocTest<ReadoutScreenCubit, ReadoutScreenState>(
+        'a swipe goes round the views that are on, skipping Song outside '
+        'Song mode',
+        setUp: () => when(() => repository.readout).thenReturn(plain),
+        build: build,
+        act: (cubit) => cubit
+          ..swipe(1)
+          ..swipe(1)
+          ..swipe(-1),
+        expect: () => [
+          blank.copyWith(
+            readout: plain,
+            view: ReadoutView.selectedTrack,
+            step: 1,
+          ),
+          blank.copyWith(readout: plain, view: ReadoutView.time, step: 1),
+          blank.copyWith(
+            readout: plain,
+            view: ReadoutView.selectedTrack,
+            step: -1,
+          ),
+        ],
+      );
+
+      blocTest<ReadoutScreenCubit, ReadoutScreenState>(
+        'a swipe reaches Song in Song mode',
+        setUp: () => when(() => repository.readout).thenReturn(song),
+        build: build,
+        act: (cubit) => cubit.swipe(1),
+        expect: () => [
+          blank.copyWith(readout: song, view: ReadoutView.song, step: 1),
+        ],
+      );
+
+      blocTest<ReadoutScreenCubit, ReadoutScreenState>(
+        'a swipe does nothing with one view on, or during a take-over',
+        build: build,
+        act: (cubit) {
+          cubit.swipe(1);
+          readouts.add(const PerformanceReadout(views: views, mode: 'tuner'));
+          cubit.swipe(1);
+        },
+        expect: () => [
+          blank.copyWith(
+            readout: const PerformanceReadout(views: views, mode: 'tuner'),
+            view: ReadoutView.time,
+          ),
+        ],
+      );
+
+      blocTest<ReadoutScreenCubit, ReadoutScreenState>(
+        'goes back to the start view when a take-over ends',
+        setUp: () => when(() => repository.readout).thenReturn(plain),
+        build: build,
+        act: (cubit) {
+          cubit.swipe(1);
+          readouts
+            ..add(const PerformanceReadout(views: views, countInBeatsLeft: 2))
+            ..add(plain);
+        },
+        expect: () => [
+          blank.copyWith(
+            readout: plain,
+            view: ReadoutView.selectedTrack,
+            step: 1,
+          ),
+          blank.copyWith(
+            readout: const PerformanceReadout(
+              views: views,
+              countInBeatsLeft: 2,
+            ),
+            view: ReadoutView.selectedTrack,
+            step: 1,
+          ),
+          blank.copyWith(readout: plain, view: ReadoutView.time),
+        ],
+      );
+
+      blocTest<ReadoutScreenCubit, ReadoutScreenState>(
+        'leaves Song when Song mode ends',
+        setUp: () => when(() => repository.readout).thenReturn(song),
+        build: build,
+        act: (cubit) {
+          cubit.swipe(1);
+          readouts.add(plain);
+        },
+        expect: () => [
+          blank.copyWith(readout: song, view: ReadoutView.song, step: 1),
+          blank.copyWith(readout: plain, view: ReadoutView.time),
+        ],
+      );
     });
 
     test('close stops following the repository', () async {
@@ -143,7 +236,6 @@ void main() {
       expect(frames.hasListener, isFalse);
       expect(readouts.hasListener, isFalse);
       expect(calibrations.hasListener, isFalse);
-      expect(refusals.hasListener, isFalse);
     });
   });
 }

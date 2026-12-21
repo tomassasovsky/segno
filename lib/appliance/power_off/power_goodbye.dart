@@ -329,8 +329,8 @@ String? _savedLine(BuildContext context, PowerState state) {
 /// the bare field of a plain restart. No Segno logo (owner, #1543). Draws
 /// nothing for [ReadoutGoodbye.none].
 ///
-/// Proportional like `ConsoleReadoutView`: every figure is the 1024x600
-/// design's, times the limiting-axis scale against it.
+/// Proportional: every figure is the 1024x600 design's, times the
+/// limiting-axis scale against it.
 class ReadoutGoodbyeFace extends StatelessWidget {
   /// Creates a [ReadoutGoodbyeFace] for [readout].
   const new({required this.readout, super.key});
