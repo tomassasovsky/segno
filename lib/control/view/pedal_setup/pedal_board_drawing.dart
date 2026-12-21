@@ -124,9 +124,6 @@ class _BoardPedal extends StatelessWidget {
   /// The light's size, centred over the body.
   static const Size _led = Size(60, 10);
 
-  /// The cap's ground, under the label.
-  static const Color _capGround = Color(0xFF0B0B0E);
-
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -207,7 +204,7 @@ class _BoardPedal extends StatelessWidget {
                       width: width - 24,
                       height: 34,
                       decoration: BoxDecoration(
-                        color: _capGround,
+                        color: SetupPalette.capGround,
                         borderRadius: BorderRadius.circular(6),
                       ),
                       alignment: Alignment.center,

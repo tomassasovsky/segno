@@ -7,11 +7,9 @@ export 'src/models/performance_readout.dart'
         PerformanceReadout,
         ReadoutCaptureCount,
         ReadoutGoodbye,
-        ReadoutLoopSettings,
         ReadoutSavingStep,
-        ReadoutTempoFollow,
         ReadoutTrack;
-export 'src/models/readout_command.dart';
+export 'src/models/readout_views.dart';
 export 'src/models/waveform_frame.dart';
 export 'src/readout_repository.dart' show ReadoutRepository;
 export 'src/readout_screen_repository.dart' show ReadoutScreenRepository;

@@ -39,6 +39,7 @@ import 'package:segno/session/session.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:segno/visualizer/cubit/readout_views_cubit.dart';
 import 'package:segno/visualizer/visualizer.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:touch_calibration_client/touch_calibration_client.dart';
@@ -173,6 +174,9 @@ class DestinationHarness {
   /// The waveform window preference the Displays page shows.
   late MockWaveformWindowCubit waveform;
 
+  /// The readout views Setup › Displays › Readout views sets.
+  late ReadoutViewsCubit readoutViews;
+
   /// The high-contrast preference the Displays page shows.
   late MockHighContrastCubit contrast;
 
@@ -269,6 +273,7 @@ class DestinationHarness {
     final pedalRepository = PedalRepository(pedalLink ?? NoopPedalLink());
     final pedal = PedalCubit(pedal: pedalRepository);
     leds = ConsoleLedsCubit(settings: settings, pedal: pedalRepository);
+    readoutViews = ReadoutViewsCubit(settings: settings);
     final facts = ConsoleFactsCubit(
       facts: ConsoleFactsRepository(
         client: factsClient ?? FakeConsoleFactsClient(latency: Duration.zero),
@@ -281,6 +286,7 @@ class DestinationHarness {
     addTearDown(() => unawaited(idle.close()));
     addTearDown(() => unawaited(tracks.close()));
     addTearDown(() => unawaited(leds.close()));
+    addTearDown(() => unawaited(readoutViews.close()));
     addTearDown(() => unawaited(pedal.close()));
     addTearDown(() => unawaited(facts.close()));
 
@@ -319,6 +325,7 @@ class DestinationHarness {
             BlocProvider.value(value: tracks),
             BlocProvider.value(value: pedal),
             BlocProvider.value(value: leds),
+            BlocProvider.value(value: readoutViews),
             BlocProvider.value(value: facts),
             ...extraProviders(),
           ],

@@ -21,8 +21,10 @@ import 'package:segno/looper/view/shortcuts_help_sheet.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/settings/touch_calibration/cubit/touch_calibration_support_cubit.dart';
 import 'package:segno/settings/touch_calibration/view/touch_calibration_page.dart';
+import 'package:segno/settings/view/readout_views_page.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
+import 'package:segno/visualizer/cubit/readout_views_cubit.dart';
 import 'package:segno/visualizer/cubit/waveform_window_cubit.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
@@ -163,6 +165,7 @@ class _ReadoutBlock extends StatelessWidget {
     final unplugged = context.select<DisplayPresenceCubit, bool>(
       (cubit) => cubit.state.contains(DisplayRole.track),
     );
+    final views = context.watch<ReadoutViewsCubit>().state.shown;
     return SetupBlock(
       key: const Key('displays_block_track'),
       title: l10n.setupDisplaysReadout,
@@ -209,6 +212,15 @@ class _ReadoutBlock extends StatelessWidget {
           ),
         ),
         const DisplayBrightnessSlider(role: DisplayRole.track),
+        SetupLinkRow(
+          key: const Key('displays_readout_views'),
+          label: l10n.readoutViewsTitle,
+          value: views
+              .map((view) => readoutViewWords(l10n, view).name)
+              .join(', '),
+          last: true,
+          onTap: () => Navigator.push(context, ReadoutViewsPage.route()),
+        ),
       ],
     );
   }

@@ -115,4 +115,7 @@ abstract final class SetupPalette {
 
   /// The input meter's good-level band edges.
   static const Color meterBandEdge = Color(0x804CDA4A);
+
+  /// A pedal cap's ground under its label, in the pedal board drawing.
+  static const Color capGround = Color(0xFF0B0B0E);
 }

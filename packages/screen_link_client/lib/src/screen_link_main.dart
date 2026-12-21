@@ -63,9 +63,6 @@ class ScreenLinkMain implements MainScreenLink {
   final _calibrationTaps = StreamController<({double x, double y})>.broadcast(
     sync: true,
   );
-  final _readoutCommands = StreamController<Map<Object?, Object?>>.broadcast(
-    sync: true,
-  );
 
   @override
   Stream<void> get windowReady => _windowReady.stream;
@@ -75,9 +72,6 @@ class ScreenLinkMain implements MainScreenLink {
 
   @override
   Stream<({double x, double y})> get calibrationTaps => _calibrationTaps.stream;
-
-  @override
-  Stream<Map<Object?, Object?>> get readoutCommands => _readoutCommands.stream;
 
   /// Whether the readout is currently shown.
   @visibleForTesting
@@ -134,9 +128,6 @@ class ScreenLinkMain implements MainScreenLink {
         if (seq is int) _acks.remove(seq)?.complete();
       case ScreenLinkOp.activity:
         _windowActivity.add(null);
-      case ScreenLinkOp.command:
-        final command = message['command'];
-        if (command is Map<Object?, Object?>) _readoutCommands.add(command);
       case ScreenLinkOp.calibrationTap:
         final x = message['x'];
         final y = message['y'];
@@ -246,12 +237,6 @@ class ScreenLinkMain implements MainScreenLink {
       'readout': sendableCopy(readout),
     });
     if (revision == _readoutRevision) _lastReadout = readout;
-  }
-
-  @override
-  void showRefusal(String refusal) {
-    if (!_open) return;
-    _screen?.send({'op': ScreenLinkOp.refused, 'refusal': refusal});
   }
 
   /// Asks the readout whether it draws: `true` when it answered within
