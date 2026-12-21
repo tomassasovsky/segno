@@ -1,8 +1,9 @@
+import 'package:equatable/equatable.dart';
 import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 
 /// The effect or saved sound selected in the library.
-sealed class FxLibraryChoice {
+sealed class FxLibraryChoice extends Equatable {
   const new();
 }
 
@@ -13,6 +14,9 @@ final class FxRackChoice extends FxLibraryChoice {
 
   /// The selected factory preset.
   final FxPreset preset;
+
+  @override
+  List<Object?> get props => [preset];
 }
 
 /// A standalone built-in effect.
@@ -22,6 +26,9 @@ final class FxSingleChoice extends FxLibraryChoice {
 
   /// The selected effect type.
   final TrackEffectType type;
+
+  @override
+  List<Object?> get props => [type];
 }
 
 /// A player's saved sound.
@@ -31,4 +38,7 @@ final class FxSavedChoice extends FxLibraryChoice {
 
   /// The saved preset.
   final FxUserPreset preset;
+
+  @override
+  List<Object?> get props => [preset];
 }

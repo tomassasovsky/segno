@@ -22,10 +22,12 @@ import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
+import 'package:segno/looper/model/fx_labels.dart';
 import 'package:segno/looper/view/audio_routing/audio_routing_widgets.dart';
 import 'package:segno/looper/view/fx/fx_chain_power.dart';
 import 'package:segno/looper/view/fx/fx_chain_strip.dart';
 import 'package:segno/looper/view/fx/fx_effect_editor.dart';
+import 'package:segno/looper/view/fx/fx_library_page.dart';
 import 'package:segno/looper/view/fx/fx_page.dart';
 import 'package:segno/looper/view/fx/fx_rack_editor.dart';
 import 'package:segno/looper/view/fx/stomp/fx_stomp_face.dart';
@@ -100,6 +102,7 @@ final _rackRig = LooperState(
   tracks: [
     Track(
       state: TrackState.playing,
+      lengthFrames: 48000,
       lanes: const [Lane(inputChannel: 0, lengthFrames: 48000)],
       effects: [
         _fx('p1', TrackEffectType.filter, placement: FxPlacement.pre),
@@ -129,6 +132,7 @@ final _rig = LooperState(
   tracks: [
     Track(
       state: TrackState.playing,
+      lengthFrames: 48000,
       lanes: [
         Lane(
           inputChannel: 0,
@@ -426,6 +430,8 @@ void main() {
               Track(
                 channel: channel,
                 state: rig.tracks[channel].state,
+                lengthFrames: rig.tracks[channel].lengthFrames,
+                muted: rig.tracks[channel].muted,
                 lanes: [
                   for (
                     var lane = 0;
@@ -1489,6 +1495,150 @@ void main() {
           effects: any(named: 'effects'),
         ),
       );
+    });
+
+    group('Test', () {
+      List<String?> track() => [
+        for (final fx in repository.trackEffects(0)) fx.slotId,
+      ];
+
+      testWidgets('plays a choice and stays in the library; Stop takes it off '
+          'again', (tester) async {
+        await pump(tester, destination: const FxDestination.recordedTrack(0));
+        final before = track();
+        await tapKey(tester, 'fx_add_effects');
+        await tapKey(tester, 'fx_library_single');
+        await tapKey(tester, 'fx_test_reverb');
+
+        expect(track(), hasLength(before.length + 1));
+        expect(find.byType(FxLibraryPage), findsOneWidget);
+        final l10n = l10nOf(tester);
+        final name = l10n.effectTypeLabel(TrackEffectType.reverb);
+        expect(find.text(l10n.fxTesting(name)), findsOneWidget);
+        expect(find.byKey(const Key('fx_test_silence')), findsNothing);
+
+        // The same button, now Stop.
+        await tapKey(tester, 'fx_test_reverb');
+        expect(track(), before);
+        expect(find.text(l10n.fxTesting(name)), findsNothing);
+      });
+
+      testWidgets('choosing the tested row keeps the effect that plays', (
+        tester,
+      ) async {
+        await pump(tester, destination: const FxDestination.recordedTrack(0));
+        await tapKey(tester, 'fx_add_effects');
+        await tapKey(tester, 'fx_library_family_edsguitar');
+        await tapKey(tester, 'fx_test_ed53e7b8');
+        final testing = track();
+        await tapKey(tester, 'fx_preset_ed53e7b8');
+
+        expect(track(), testing);
+        expect(find.byType(FxRackEditor), findsOneWidget);
+      });
+
+      testWidgets('Back to the grid ends the test, and so does Stage', (
+        tester,
+      ) async {
+        await pump(tester, destination: const FxDestination.recordedTrack(0));
+        final before = track();
+        for (final leave in ['loop_settings_back', 'loop_settings_stage']) {
+          await tapKey(tester, 'fx_add_effects');
+          await tapKey(tester, 'fx_library_single');
+          await tapKey(tester, 'fx_test_reverb');
+          expect(track(), hasLength(before.length + 1));
+          await tapKey(tester, leave);
+          expect(track(), before, reason: leave);
+          if (leave == 'loop_settings_back') await tapKey(tester, leave);
+        }
+      });
+
+      testWidgets('inside a rack plays there, and Back puts the rack back', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          destination: const FxDestination.recordedTrack(0),
+          state: _rackRig,
+        );
+        final before = repository.trackEffects(0);
+        await tapKey(tester, 'fx_card_R1');
+        await tapKey(tester, 'fx_rack_add');
+        await tapKey(tester, 'fx_library_single');
+        await tapKey(tester, 'fx_test_reverb');
+        expect(
+          repository.trackEffects(0).where((fx) => fx.rack?.id == 'R1'),
+          hasLength(4),
+        );
+        await tapKey(tester, 'loop_settings_back');
+        expect(repository.trackEffects(0), before);
+      });
+
+      testWidgets('an input says when Hear live is off', (tester) async {
+        await pump(tester, destination: const FxDestination.liveInput(0));
+        await tapKey(tester, 'fx_add_effects');
+        await tapKey(tester, 'fx_library_single');
+        expect(find.byKey(const Key('fx_test_silence')), findsNothing);
+        await tapKey(tester, 'fx_test_reverb');
+        expect(find.text(l10nOf(tester).fxTestHearLiveOff), findsOneWidget);
+      });
+
+      testWidgets('a muted track says so', (tester) async {
+        await pump(
+          tester,
+          destination: const FxDestination.recordedTrack(0),
+          state: const LooperState(
+            tracks: [
+              Track(
+                state: TrackState.playing,
+                lengthFrames: 48000,
+                muted: true,
+                lanes: [Lane(inputChannel: 0, lengthFrames: 48000)],
+              ),
+            ],
+          ),
+        );
+        await tapKey(tester, 'fx_add_effects');
+        await tapKey(tester, 'fx_library_single');
+        await tapKey(tester, 'fx_test_reverb');
+        expect(find.text(l10nOf(tester).fxMutedInMixer), findsOneWidget);
+      });
+
+      testWidgets('deleting the saved sound being tested stops the test', (
+        tester,
+      ) async {
+        await pump(tester, destination: const FxDestination.recordedTrack(0));
+        await presets.save(
+          name: 'Mine',
+          entries: [_fx('x', TrackEffectType.echo)],
+        );
+        final before = track();
+        await tapKey(tester, 'fx_add_effects');
+        await tapKey(tester, 'fx_library_saved');
+        final id = presets.state.single.id;
+        await tapKey(tester, 'fx_test_$id');
+        expect(track(), hasLength(before.length + 1));
+        await tapKey(tester, 'fx_saved_delete_$id');
+        await tapKey(tester, 'console_confirm_confirm');
+        expect(presets.state, isEmpty);
+        expect(track(), before);
+      });
+
+      testWidgets('is not offered on an empty track or an output', (
+        tester,
+      ) async {
+        for (final destination in const [
+          FxDestination.recordedTrack(1),
+          FxDestination.output(0),
+        ]) {
+          await pump(tester, destination: destination);
+          await tapKey(tester, 'fx_add_effects');
+          await tapKey(tester, 'fx_library_single');
+          expect(find.byKey(const Key('fx_single_reverb')), findsOneWidget);
+          expect(find.byKey(const Key('fx_test_reverb')), findsNothing);
+          await tester.pumpWidget(const SizedBox());
+        }
+      });
     });
 
     testWidgets('a rack becomes one entry per module, in one write', (

@@ -52,7 +52,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-58, SEG-47 | Recording to USB and long recordings: Parts 1-5 and 11 on master; durability and bounded recovery (Part 8's finalize and recovery, fixes #1078) in build | build | needs-merge | `claude/recording-durability-1198-p*` |
 | SEG-60 | Backing player | plan | needs-merge | `claude/backing-1200-*` |
 | SEG-64 | Shared render recipe, Bounce, Save selected | plan | needs-merge | `claude/render-1202-*` |
-| SEG-66 | MIDI clock | plan | needs-merge | `claude/midi-clock-1228-*` |
+| SEG-66 | MIDI clock (`docs/plan/2026-10-06-feat-midi-clock-plan.md`): Parts 1 and 2 (the input sink, the follower) on master; Part 3a, phase lock by slips and whole-bar takes, in review; Parts 3b to 9c to follow | in-review | needs-merge | `feat/midi-clock-phase-lock-p3a` |
 | SEG-74 | Device and appliance pages (Parts 6, 7, 9, 11, 12 shipped; plan approved 2026-10-26 and refreshed; Q5 answered: refuse an Apply over the effects budget; P1, P2, P3a, P3b, P4 and P5 merged; P8 update from USB in review; all parts built; on-device checks listed on the issue) | build | needs-merge | `claude/device-pages-*1270*` |
 | SEG-30, SEG-43 | Screen audits: every fix is on master; the Penpot writeback listed under each PR's Design writeback is owed (no Penpot tab with the MCP plugin on 2026-11-19) | build | agent-merges | none |
 | SEG-24 | Drive pedals' aliasing at 48 kHz: four kinds oversampled (#1552); the owner's blind pairs decide whether the built-in Drive is oversampled too | build | needs-plan-approval | `claude/drive-alias-1540` |
@@ -90,6 +90,27 @@ pedal map and the old binding set are gone.
   so the default lists work on a new console. An empty chain switched off by a
   list is not saved, as the Effects page's own switch does not save it (#1711).
 
+---
+
+## December 2026 Test an effect before adding it (SEG-217)
+
+- The effect library has a **Test** button beside each factory preset, single
+  effect and saved sound, when it adds to a live input or to a track, part or
+  All tracks that holds audio, and when it adds inside a rack on one of those.
+  Outputs and empty tracks have none.
+- A test plays where Add would put the effect and the library stays open.
+  Testing another takes its place. Stop, Back, Stage and leaving Effects put
+  the chain back. Choosing the tested row keeps the effect that is playing,
+  with no new write to the engine.
+- A test is a real chain edit marked by its slot ids (`FxTrial`, held by
+  `FxChainPersistence`). `project`, which settings and session saves go
+  through, leaves it out, so a save or a power cut during a test keeps the
+  chain from before it. A take recorded during a test keeps what was heard.
+- The status line says why a test is silent: effects off, Hear live off or on
+  Auto, muted in the Mixer, or the track stopped.
+
+---
+
 ## December 2026 Undo brings a take back at its own ratio to the song (SEG-211)
 
 With Follow tempo on, two one-bar takes at 120 BPM, the tempo set to 60 and one
@@ -115,6 +136,8 @@ guessed it from lengths.
   empty rig that Redo brings the loop back at the tempo in force, as Undo of a
   clear does.
 
+---
+
 ## December 2026 A Bounce that waits for an effect tail keeps what it needs (SEG-213)
 
 A Bounce over a track whose effects still sound waits up to 8 s before it goes
@@ -129,6 +152,8 @@ released its state too early. No app screen calls Bounce yet.
   Bounce's result. It now reads as not ready until the Bounce goes in.
 - **Lane count.** The track's lane count is refused while the Bounce waits, as
   it already was while a lane change was on its way.
+
+---
 
 ## December 2026 Bounce and file renders follow a tempo change (SEG-212)
 
@@ -149,6 +174,8 @@ calls Bounce or Save selected yet.
 - **A Bounce that re-clocks a lone take** makes its length the recorded one. It
   kept the old take's, so after a tempo change and back the result played at
   the wrong speed. Its Undo restores the loop and the recorded tempo.
+
+---
 
 ## December 2026 Loops from two tempos switch between Multi, Sync and Band (SEG-209)
 

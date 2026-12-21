@@ -34,6 +34,7 @@ import 'package:segno/looper/view/fx/fx_editor_parts.dart';
 import 'package:segno/looper/view/fx/fx_effect_editor.dart';
 import 'package:segno/looper/view/fx/fx_library_additions.dart';
 import 'package:segno/looper/view/fx/fx_library_page.dart';
+import 'package:segno/looper/view/fx/fx_library_trial.dart';
 import 'package:segno/looper/view/fx/fx_options_sheet.dart';
 import 'package:segno/looper/view/fx/fx_rack_editor.dart';
 import 'package:segno/looper/view/fx/fx_reorder_page.dart';
@@ -397,47 +398,87 @@ class _FxViewState extends State<FxView> {
   ) async {
     final rack = group.rack;
     if (rack == null) return;
-    final chain = group.chain;
+    final fx = context.read<FxCubit>();
+    final choice = await _openLibrary(
+      context,
+      address: address,
+      entries: _entriesOf(context, address),
+      label: rack.name,
+      placement: group.placement,
+      rackId: rack.id,
+    );
+    if (choice == null || !context.mounted) {
+      unawaited(fx.stopTrial());
+      return;
+    }
+    final result = await fx.appendToRack(address, rack.id, choice);
+    if (!result.committed) unawaited(fx.stopTrial());
+    if (context.mounted) _notifyEditResult(context, result);
+  }
+
+  /// Opens the effect library over [entries], the chain at [address], and
+  /// resolves to what the player chose. Testing a choice plays it there, or
+  /// inside the rack [rackId] when one is named; the caller ends a test the
+  /// choice did not keep.
+  Future<FxLibraryChoice?> _openLibrary(
+    BuildContext context, {
+    required FxAddress address,
+    required List<TrackEffect> entries,
+    required String label,
+    required FxPlacement placement,
+    String? rackId,
+  }) {
     final presets = context.read<FxPresetsCubit>();
     final fx = context.read<FxCubit>();
+    final bloc = context.read<LooperBloc>();
+    final monitor = context.read<MonitorCubit>();
     // Read before the page opened (openFx waits for it).
     final catalogue =
         context.read<FxCatalogueCubit>().state.catalogue ?? FxCatalogue.empty;
-    final entries = _entriesOf(context, address);
     fx.weighAdditions(
       address,
       entries,
       fxLibraryAdditions(catalogue, presets.state),
     );
-    final choice = await Navigator.push<FxLibraryChoice>(
+    Future<void> test(FxLibraryChoice? choice) async {
+      final result = choice == null
+          ? await fx.stopTrial()
+          : await fx.tryChoice(
+              address,
+              choice,
+              placement: placement,
+              rackId: rackId,
+            );
+      if (context.mounted) _notifyEditResult(context, result);
+    }
+
+    return Navigator.push<FxLibraryChoice>(
       context,
       MaterialPageRoute(
         // My presets lives inside the library, and the library's route sits
-        // above the page's providers, so the saved list and the weighing are
-        // carried in by value rather than looked up.
+        // above the page's providers, so what it reads is carried in by value
+        // rather than looked up.
         builder: (_) => MultiBlocProvider(
           providers: [
             BlocProvider<FxPresetsCubit>.value(value: presets),
             BlocProvider<FxCubit>.value(value: fx),
+            BlocProvider<LooperBloc>.value(value: bloc),
+            BlocProvider<MonitorCubit>.value(value: monitor),
           ],
           child: FxLibraryPage(
             onStage: _stage,
             catalogue: catalogue,
-            destinationLabel: rack.name,
-            freeSlots: kTrackEffectMax - chain.length,
+            destinationLabel: label,
+            freeSlots: kTrackEffectMax - entries.length,
             address: address,
             chain: entries,
+            onTest: fxCanTest(bloc.state, address)
+                ? (choice) => unawaited(test(choice))
+                : null,
           ),
         ),
       ),
     );
-    if (choice == null || !context.mounted) return;
-    final result = await context.read<FxCubit>().appendToRack(
-      address,
-      rack.id,
-      choice,
-    );
-    if (context.mounted) _notifyEditResult(context, result);
   }
 
   /// The pen's `05 Save a preset` and `06 Replace a saved preset`: names the
@@ -634,41 +675,19 @@ class _FxViewState extends State<FxView> {
     final generation = bloc.state.mixGeneration;
     final selection = context.read<FxCubit>();
     final entries = _entriesOf(context, address);
-    final presets = context.read<FxPresetsCubit>();
-    // Read before the page opened (openFx waits for it).
-    final catalogue =
-        context.read<FxCatalogueCubit>().state.catalogue ?? FxCatalogue.empty;
-    selection.weighAdditions(
-      address,
-      entries,
-      fxLibraryAdditions(catalogue, presets.state),
-    );
-    final choice = await Navigator.push<FxLibraryChoice>(
+    final choice = await _openLibrary(
       context,
-      MaterialPageRoute(
-        // See the in-rack add: the library's route is above this page's
-        // providers, and My presets lives inside it.
-        builder: (_) => MultiBlocProvider(
-          providers: [
-            BlocProvider<FxPresetsCubit>.value(value: presets),
-            BlocProvider<FxCubit>.value(value: selection),
-          ],
-          child: FxLibraryPage(
-            onStage: _stage,
-            catalogue: catalogue,
-            destinationLabel: _destinationLabel(destination),
-            freeSlots: kTrackEffectMax - entries.length,
-            address: address,
-            chain: entries,
-          ),
-        ),
-      ),
+      address: address,
+      entries: entries,
+      label: _destinationLabel(destination),
+      placement: destination.defaultPlacement,
     );
     if (choice == null ||
         !mounted ||
         !(route?.isCurrent ?? false) ||
         !bloc.hasMixGeneration(generation) ||
         selection.state.destination != destination) {
+      unawaited(selection.stopTrial());
       return;
     }
     bool stillHere() =>
@@ -677,8 +696,10 @@ class _FxViewState extends State<FxView> {
         selection.state.destination == destination &&
         bloc.hasMixGeneration(generation);
     FxEditResult result;
+    // Looked for in the chain the library opened on: the live one may hold a
+    // test of the same rack in its place.
     final sameRack = choice is FxRackChoice
-        ? fxRackFromPreset(_entriesOf(context, address), choice.preset.id)
+        ? fxRackFromPreset(entries, choice.preset.id)
         : null;
     if (choice is FxRackChoice && sameRack != null) {
       // The same factory rack again replaces the one built from it. Its
@@ -704,7 +725,10 @@ class _FxViewState extends State<FxView> {
           body: l10n.fxReAddRackBody(count),
           confirmLabel: l10n.fxReAddRack,
         );
-        if (!confirmed || !stillHere()) return;
+        if (!confirmed || !stillHere()) {
+          unawaited(selection.stopTrial());
+          return;
+        }
       }
       result = await selection.replaceRack(
         destination,
@@ -731,6 +755,7 @@ class _FxViewState extends State<FxView> {
     } else {
       result = await selection.appendChoice(destination, choice);
     }
+    if (!result.committed) unawaited(selection.stopTrial());
     if (!mounted || !stillHere()) return;
     _notifyEditResult(context, result);
     if (!_committed(result)) {

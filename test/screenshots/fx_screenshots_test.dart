@@ -79,6 +79,7 @@ final _rackRig = LooperState(
   tracks: [
     Track(
       state: TrackState.playing,
+      lengthFrames: 48000,
       lanes: const [Lane(inputChannel: 0, lengthFrames: 48000)],
       effects: [
         _fx('p1', TrackEffectType.filter, placement: FxPlacement.pre),
@@ -117,6 +118,7 @@ final _loFiRig = LooperState(
   tracks: [
     Track(
       state: TrackState.playing,
+      lengthFrames: 48000,
       lanes: const [Lane(inputChannel: 0, lengthFrames: 48000)],
       effects: [
         _module(
@@ -360,6 +362,25 @@ void main() {
         .thenAnswer((_) => monitorChanges.stream);
     when(() => repository.monitorParamChanges)
         .thenAnswer((_) => monitorParams.stream);
+    when(() => repository.trackEffects(any())).thenReturn(const []);
+    when(
+      () => repository.setTrackEffects(
+        channel: any(named: 'channel'),
+        effects: any(named: 'effects'),
+      ),
+    ).thenReturn(EngineResult.ok);
+    when(
+      () => repository.setMonitorEffects(
+        input: any(named: 'input'),
+        effects: any(named: 'effects'),
+      ),
+    ).thenReturn(EngineResult.ok);
+    when(
+      () => repository.settleFxRecipes(
+        waitForCallback: any(named: 'waitForCallback'),
+        cancelled: any(named: 'cancelled'),
+      ),
+    ).thenAnswer((_) async => EngineResult.ok);
     when(() => repository.allMonitors()).thenReturn({
       0: InputMonitor(
         input: 0,
@@ -957,6 +978,47 @@ void main() {
     await expectLater(
       find.byType(FxLibraryPage),
       matchesGoldenFile('goldens/fx_single_es.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  testWidgets('Testing an effect on a recorded track', (tester) async {
+    await pump(
+      tester,
+      destination: const FxDestination.recordedTrack(0),
+      state: _loFiRig,
+      catalogue: _library,
+    );
+    await tester.tap(find.byKey(const Key('fx_add_effects')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('fx_library_single')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('fx_test_reverb')));
+    await tester.pumpAndSettle();
+
+    await expectLater(
+      find.byType(FxLibraryPage),
+      matchesGoldenFile('goldens/fx_testing.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  testWidgets('Testing an effect on an input that is not heard, in '
+      'Spanish', (tester) async {
+    await pump(
+      tester,
+      destination: const FxDestination.liveInput(0),
+      catalogue: _library,
+      locale: const Locale('es'),
+    );
+    await tester.tap(find.byKey(const Key('fx_add_effects')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('fx_library_single')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('fx_test_reverb')));
+    await tester.pumpAndSettle();
+
+    await expectLater(
+      find.byType(FxLibraryPage),
+      matchesGoldenFile('goldens/fx_testing_silent_es.png'),
     );
   }, skip: !rendersScreenshots);
 
