@@ -331,8 +331,18 @@ class LibraryCubit({
         backups: backups,
         clearSelectedBackup: !keep,
         clearRestoreError: true,
+        clearDriveFreeBytes: true,
       ),
     );
+    if (drive != null) unawaited(_readDriveSpace(drive));
+  }
+
+  /// Measures [drive]'s free space for the Backups page's heading.
+  Future<void> _readDriveSpace(RemovableVolume drive) async {
+    final space = await _storage.space(RemovableDestination(drive.generation));
+    if (isClosed || _readableDrive?.generation != drive.generation) return;
+    if (space == null) return;
+    emit(state.copyWith(driveFreeBytes: space.freeBytes));
   }
 
   /// Selects the backup [id] on the USB list.

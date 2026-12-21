@@ -245,6 +245,7 @@ class LibraryState extends Equatable {
     this.selectedBackup,
     this.restoreError,
     this.restoredId,
+    this.driveFreeBytes,
   });
 
   /// The section on screen.
@@ -303,6 +304,10 @@ class LibraryState extends Equatable {
   /// The session the last `Restore to Library` added.
   final SessionId? restoredId;
 
+  /// The readable drive's free space, once measured; null before, or when
+  /// it cannot be measured.
+  final int? driveFreeBytes;
+
   /// Whether a drive is mounted and readable.
   bool get hasReadableVolume => volumes.any((v) => v.readable);
 
@@ -349,6 +354,8 @@ class LibraryState extends Equatable {
     String? selectedBackup,
     LibraryRestoreError? restoreError,
     SessionId? restoredId,
+    int? driveFreeBytes,
+    bool clearDriveFreeBytes = false,
     bool clearBackup = false,
     bool clearSelectedBackup = false,
     bool clearRestoreError = false,
@@ -379,6 +386,9 @@ class LibraryState extends Equatable {
         ? null
         : (restoreError ?? this.restoreError),
     restoredId: restoredId ?? this.restoredId,
+    driveFreeBytes: clearDriveFreeBytes
+        ? null
+        : (driveFreeBytes ?? this.driveFreeBytes),
   );
 
   @override
@@ -400,5 +410,6 @@ class LibraryState extends Equatable {
     selectedBackup,
     restoreError,
     restoredId,
+    driveFreeBytes,
   ];
 }

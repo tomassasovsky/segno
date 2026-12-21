@@ -1881,5 +1881,32 @@ void main() {
       expect(next.laneChains, laneChains);
       expect(next.allTracksChain, session.allTracksChain);
     });
+
+    test('without the setup, the effects and the tempo go and the routing '
+        'stays (SEG-235)', () {
+      final source = Session.fromJson({
+        ...session.toJson(),
+        'tempoBpm': 96,
+        'allTracksChain': 'bus',
+        'trackChains': const [
+          {'channel': 0, 'encoded': 'rack'},
+        ],
+      });
+
+      final next = source.forNewLoop(keepSetup: false);
+
+      expect(next.trackChains, isEmpty);
+      expect(next.laneChains, isEmpty);
+      expect(next.outputChains, isEmpty);
+      expect(next.allTracksChain, isEmpty);
+      expect(next.tempoBpm, 0);
+      expect(next.tempoSource, TempoSource.none);
+      expect(next.monitors.map((m) => m.encoded), everyElement(isEmpty));
+      expect(
+        next.monitors.map((m) => m.input),
+        source.monitors.map((m) => m.input),
+      );
+      expect(next.tsNum, source.tsNum);
+    });
   });
 }
