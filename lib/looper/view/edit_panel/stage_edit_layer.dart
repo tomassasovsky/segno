@@ -185,6 +185,15 @@ class _EditPanelMotionState extends State<_EditPanelMotion>
   /// Whether a page (Sound, Pedals) is pushed over the stage.
   bool _covered = false;
 
+  /// Whether a block's options or a rack's menu is open in the chain.
+  bool _menu = false;
+
+  void _menuChanged(bool open) {
+    if (!mounted || open == _menu) return;
+    _menu = open;
+    _touched();
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -197,10 +206,11 @@ class _EditPanelMotionState extends State<_EditPanelMotion>
   }
 
   /// Starts the idle count again. The add sheet holds it: a sound being
-  /// chosen is not idle; so does a held finger and a page over the stage.
+  /// chosen is not idle; so does a held finger, a page over the stage, and
+  /// an open block or rack menu.
   void _touched() {
     _idle?.cancel();
-    if (_edits.state.adding || _pointers > 0 || _covered) return;
+    if (_edits.state.adding || _pointers > 0 || _covered || _menu) return;
     _idle = Timer(idleClose, _close);
   }
 
@@ -324,6 +334,7 @@ class _EditPanelMotionState extends State<_EditPanelMotion>
                         child: EditPanel(
                           destination: widget.destination,
                           onClose: _close,
+                          onMenu: _menuChanged,
                         ),
                       ),
                     ),
@@ -464,13 +475,21 @@ class _AddSheetLayerState extends State<_AddSheetLayer>
 /// The panel itself: its header with the tabs, then the tab's body.
 class EditPanel extends StatelessWidget {
   /// Creates an [EditPanel].
-  const new({required this.destination, required this.onClose, super.key});
+  const new({
+    required this.destination,
+    required this.onClose,
+    this.onMenu,
+    super.key,
+  });
 
   /// What the panel edits.
   final FxDestination destination;
 
   /// Closes the panel.
   final VoidCallback onClose;
+
+  /// Told whether a menu is open in the chain ([FxChainEditor.onMenu]).
+  final ValueChanged<bool>? onMenu;
 
   /// The panel's height.
   static const double height = 640;
@@ -557,6 +576,7 @@ class EditPanel extends StatelessWidget {
               StageEditTab.effects => FxChainEditor(
                 key: ValueKey(('fx_chain', destination)),
                 destination: destination,
+                onMenu: onMenu,
               ),
               StageEditTab.mix => TrackMixTab(channel: destination.index),
               StageEditTab.input => InputMixTab(input: destination.index),

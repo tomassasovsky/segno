@@ -42,10 +42,14 @@ import 'package:segno/theme/theme.dart';
 /// turns the rack on or off.
 class FxChainEditor extends StatefulWidget {
   /// Creates an [FxChainEditor].
-  const new({required this.destination, super.key});
+  const new({required this.destination, this.onMenu, super.key});
 
   /// The chain edited.
   final FxDestination destination;
+
+  /// Told whether a block's options or a rack's menu is open, so the panel
+  /// holds its idle close while one is.
+  final ValueChanged<bool>? onMenu;
 
   @override
   State<FxChainEditor> createState() => _FxChainEditorState();
@@ -101,8 +105,23 @@ class _FxChainEditorState extends State<FxChainEditor> {
   /// The block (or rack) last scrolled into view.
   String? _revealed;
 
+  /// Whether [FxChainEditor.onMenu] was last told a menu is open.
+  bool _menuTold = false;
+
+  /// Tells [FxChainEditor.onMenu] when a menu opens or closes, after the
+  /// frame that drew it.
+  void _tellMenu() {
+    final open = _options || _rackMenu;
+    if (open == _menuTold) return;
+    _menuTold = open;
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => widget.onMenu?.call(open),
+    );
+  }
+
   @override
   void dispose() {
+    if (_menuTold) widget.onMenu?.call(false);
     _focus.dispose();
     _scroll.dispose();
     super.dispose();
@@ -401,6 +420,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
 
   @override
   Widget build(BuildContext context) {
+    _tellMenu();
     final l10n = context.l10n;
     final chain = watchFxChain(context, _address);
     final groups = fxChainGroups(chain);
@@ -538,140 +558,150 @@ class _FxChainEditorState extends State<FxChainEditor> {
                           Expanded(
                             child: ClipRect(
                               clipper: const _SidesClip(),
-                              child: SingleChildScrollView(
-                                key: const Key('fx_chain_scroll'),
-                                controller: _scroll,
-                                scrollDirection: Axis.horizontal,
-                                clipBehavior: Clip.none,
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  spacing: _gap,
-                                  children: [
-                                    // An off chain's blocks dim (160 ms).
-                                    AnimatedOpacity(
-                                      key: const Key('fx_chain_blocks'),
-                                      duration: const Duration(
-                                        milliseconds: 160,
-                                      ),
-                                      curve: Curves.easeOut,
-                                      opacity: chainOn ? 1 : 0.4,
-                                      child: SizedBox(
-                                        width: layout.width.clamp(
-                                          0,
-                                          double.infinity,
+                              // Cards fade out at an edge with more beyond.
+                              child: ScrollEdgeFade(
+                                key: const Key('fx_chain_fade'),
+                                child: SingleChildScrollView(
+                                  key: const Key('fx_chain_scroll'),
+                                  controller: _scroll,
+                                  scrollDirection: Axis.horizontal,
+                                  clipBehavior: Clip.none,
+                                  child: Row(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    spacing: _gap,
+                                    children: [
+                                      // An off chain's blocks dim (160 ms).
+                                      AnimatedOpacity(
+                                        key: const Key('fx_chain_blocks'),
+                                        duration: const Duration(
+                                          milliseconds: 160,
                                         ),
-                                        height: rowHeight,
-                                        child: Stack(
-                                          clipBehavior: Clip.none,
-                                          children: [
-                                            for (final MapEntry(
-                                                  key: id,
-                                                  value: head,
-                                                )
-                                                in layout.heads.entries)
-                                              AnimatedPositioned(
-                                                key: ValueKey((
-                                                  'rack_head',
-                                                  id,
-                                                )),
-                                                duration: const Duration(
-                                                  milliseconds: 160,
-                                                ),
-                                                curve: Curves.easeOut,
-                                                left: head.x,
-                                                top: 0,
-                                                width: head.width,
-                                                height: 40,
-                                                child: _RackHeadLine(
-                                                  key: ValueKey((
-                                                    'fx_rack_head',
-                                                    id,
-                                                  )),
-                                                  name: head.name,
-                                                  selected: id == rackHead?.id,
-                                                  onTap: () => _chooseRack(id),
-                                                  onMore: () => setState(
-                                                    () => _rackMenu = true,
-                                                  ),
-                                                ),
-                                              ),
-                                            for (final fx in chain)
-                                              if (layout.places[fx.slotId]
-                                                  case final place?)
+                                        curve: Curves.easeOut,
+                                        opacity: chainOn ? 1 : 0.4,
+                                        child: SizedBox(
+                                          width: layout.width.clamp(
+                                            0,
+                                            double.infinity,
+                                          ),
+                                          height: rowHeight,
+                                          child: Stack(
+                                            clipBehavior: Clip.none,
+                                            children: [
+                                              for (final MapEntry(
+                                                    key: id,
+                                                    value: head,
+                                                  )
+                                                  in layout.heads.entries)
                                                 AnimatedPositioned(
                                                   key: ValueKey((
-                                                    'block',
-                                                    fx.slotId,
+                                                    'rack_head',
+                                                    id,
                                                   )),
                                                   duration: const Duration(
                                                     milliseconds: 160,
                                                   ),
                                                   curve: Curves.easeOut,
-                                                  left: place.x,
-                                                  bottom: 0,
-                                                  width: place.width,
-                                                  height: _blockHeight,
-                                                  // The lifted block stays the
-                                                  // same widget, drawn as its
-                                                  // placeholder, so the hold
-                                                  // that moves it lives on.
-                                                  child: _ChainBlock(
-                                                    placeholder: fx == lifted,
-                                                    entry: fx,
+                                                  left: head.x,
+                                                  top: 0,
+                                                  width: head.width,
+                                                  height: 40,
+                                                  child: _RackHeadLine(
+                                                    key: ValueKey((
+                                                      'fx_rack_head',
+                                                      id,
+                                                    )),
+                                                    name: head.name,
                                                     selected:
-                                                        rackGroup == null &&
-                                                        fx.slotId ==
-                                                            entry?.slotId,
-                                                    onTap: () => _select(fx),
+                                                        id == rackHead?.id,
+                                                    onTap: () =>
+                                                        _chooseRack(id),
                                                     onMore: () => setState(
-                                                      () => _options = true,
-                                                    ),
-                                                    onLift: () =>
-                                                        _lift(groups, fx),
-                                                    onDrag: (dx) =>
-                                                        _drag(groups, fx, dx),
-                                                    onDrop: () => unawaited(
-                                                      _drop(groups, fx),
+                                                      () => _rackMenu = true,
                                                     ),
                                                   ),
                                                 ),
-                                            if (lifted != null && move != null)
-                                              Positioned(
-                                                left:
-                                                    _layout(groups)
-                                                        .places[lifted.slotId]!
-                                                        .x +
-                                                    move.dx,
-                                                bottom: 30,
-                                                width: lifted.rack != null
-                                                    ? _module
-                                                    : _single,
-                                                height: _blockHeight,
-                                                child: IgnorePointer(
-                                                  child: Transform.rotate(
-                                                    angle: -3 * 3.1415926 / 180,
+                                              for (final fx in chain)
+                                                if (layout.places[fx.slotId]
+                                                    case final place?)
+                                                  AnimatedPositioned(
+                                                    key: ValueKey((
+                                                      'block',
+                                                      fx.slotId,
+                                                    )),
+                                                    duration: const Duration(
+                                                      milliseconds: 160,
+                                                    ),
+                                                    curve: Curves.easeOut,
+                                                    left: place.x,
+                                                    bottom: 0,
+                                                    width: place.width,
+                                                    height: _blockHeight,
+                                                    // The lifted block stays
+                                                    // the same widget, drawn
+                                                    // as its placeholder, so
+                                                    // the hold that moves it
+                                                    // lives on.
                                                     child: _ChainBlock(
-                                                      entry: lifted,
-                                                      selected: true,
-                                                      lifted: true,
-                                                      onTap: () {},
+                                                      placeholder: fx == lifted,
+                                                      entry: fx,
+                                                      selected:
+                                                          rackGroup == null &&
+                                                          fx.slotId ==
+                                                              entry?.slotId,
+                                                      onTap: () => _select(fx),
+                                                      onMore: () => setState(
+                                                        () => _options = true,
+                                                      ),
+                                                      onLift: () =>
+                                                          _lift(groups, fx),
+                                                      onDrag: (dx) =>
+                                                          _drag(groups, fx, dx),
+                                                      onDrop: () => unawaited(
+                                                        _drop(groups, fx),
+                                                      ),
+                                                    ),
+                                                  ),
+                                              if (lifted != null &&
+                                                  move != null)
+                                                Positioned(
+                                                  left:
+                                                      _layout(groups)
+                                                          .places[lifted
+                                                              .slotId]!
+                                                          .x +
+                                                      move.dx,
+                                                  bottom: 30,
+                                                  width: lifted.rack != null
+                                                      ? _module
+                                                      : _single,
+                                                  height: _blockHeight,
+                                                  child: IgnorePointer(
+                                                    child: Transform.rotate(
+                                                      angle:
+                                                          -3 * 3.1415926 / 180,
+                                                      child: _ChainBlock(
+                                                        entry: lifted,
+                                                        selected: true,
+                                                        lifted: true,
+                                                        onTap: () {},
+                                                      ),
                                                     ),
                                                   ),
                                                 ),
-                                              ),
-                                          ],
+                                            ],
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                    if (chainOn)
-                                      _AddBlock(
-                                        onTap: () => context
-                                            .read<StageEditCubit>()
-                                            .startAdding(),
-                                      )
-                                    else
-                                      _ChainOffNote(name: panelName),
-                                  ],
+                                      if (chainOn)
+                                        _AddBlock(
+                                          onTap: () => context
+                                              .read<StageEditCubit>()
+                                              .startAdding(),
+                                        )
+                                      else
+                                        _ChainOffNote(name: panelName),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),

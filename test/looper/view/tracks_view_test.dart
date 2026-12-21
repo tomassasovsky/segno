@@ -45,6 +45,7 @@ import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
+import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
 import 'package:segno/looper/view/foot_mixer_view.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/queued_blink.dart';
@@ -1257,6 +1258,21 @@ void main() {
       await settle(tester);
     });
 
+    testWidgets("the idle close waits while a rack's menu is open, and "
+        'starts again once it closes', (tester) async {
+      final edits = await openOn(tester, rig());
+      await openRackMenu(tester);
+      await tester.pump(const Duration(seconds: 20));
+      expect(edits.state.open, isTrue);
+      expect(find.byKey(const Key('fx_rack_options')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('fx_options_scrim')));
+      await settle(tester);
+      expect(find.byKey(const Key('fx_rack_options')), findsNothing);
+      await tester.pump(const Duration(seconds: 9));
+      await settle(tester);
+      expect(edits.state.open, isFalse);
+    });
+
     testWidgets('closing the rack menu lets the rack go', (tester) async {
       final edits = await openOn(tester, rig());
       await openRackMenu(tester);
@@ -1303,6 +1319,62 @@ void main() {
       final shown = tester.getRect(cut);
       expect(shown.right, lessThanOrEqualTo(row.right + 0.5));
       expect(shown.left, greaterThanOrEqualTo(row.left - 0.5));
+      edits.dismiss();
+      await settle(tester);
+    });
+
+    EdgeFadeMask chainFade(WidgetTester tester) => tester.widget<EdgeFadeMask>(
+      find.descendant(
+        of: find.byKey(const Key('fx_chain_fade')),
+        matching: find.byType(EdgeFadeMask),
+      ),
+    );
+
+    testWidgets('a chain that fits has no fade at either edge', (tester) async {
+      final edits = await openOn(tester, rig());
+      await settle(tester);
+      final fade = chainFade(tester);
+      expect((fade.left, fade.right), (0.0, 0.0));
+      edits.dismiss();
+      await settle(tester);
+    });
+
+    testWidgets('a long chain fades its cards out at the right while cards '
+        'follow, and at the left once scrolled, easing', (tester) async {
+      const big = FxRack(id: 'r8', name: 'Big rack');
+      final edits = await openOn(
+        tester,
+        rig(
+          effects: [
+            for (var i = 0; i < 8; i++)
+              BuiltInEffect(
+                type: TrackEffectType.delay,
+                slotId: 'b$i',
+                rack: big,
+              ),
+          ],
+        ),
+      );
+      await settle(tester);
+      var fade = chainFade(tester);
+      expect((fade.left, fade.right), (0.0, 1.0));
+      await tester.drag(
+        find.byKey(const Key('fx_chain_scroll')),
+        const Offset(-200, 0),
+      );
+      await settle(tester);
+      fade = chainFade(tester);
+      expect((fade.left, fade.right), (1.0, 1.0));
+      // Back at the start the left fade eases out rather than popping.
+      await tester.drag(
+        find.byKey(const Key('fx_chain_scroll')),
+        const Offset(2000, 0),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(chainFade(tester).left, inExclusiveRange(0, 1));
+      await settle(tester);
+      expect(chainFade(tester).left, 0.0);
       edits.dismiss();
       await settle(tester);
     });

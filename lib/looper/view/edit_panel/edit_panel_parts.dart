@@ -511,3 +511,110 @@ class EditToggle extends StatelessWidget {
     );
   }
 }
+
+/// Fades a horizontal scroll view's cards out at an edge that has more
+/// beyond it: the right edge while cards follow, the left once the row has
+/// scrolled past its start. Each fade follows the scroll position and eases
+/// in and out (160 ms, or at once with reduced motion).
+class ScrollEdgeFade extends StatefulWidget {
+  /// Creates a [ScrollEdgeFade] around [child], a horizontal scroll view.
+  const new({required this.child, super.key});
+
+  /// The width a fade takes at an edge.
+  static const double width = 64;
+
+  /// The scroll view.
+  final Widget child;
+
+  @override
+  State<ScrollEdgeFade> createState() => _ScrollEdgeFadeState();
+}
+
+class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
+  bool _left = false;
+  bool _right = false;
+
+  bool _read(ScrollMetrics metrics) {
+    if (metrics.axis != Axis.horizontal) return false;
+    final left = metrics.extentBefore > 0.5;
+    final right = metrics.extentAfter > 0.5;
+    if (left != _left || right != _right) {
+      setState(() {
+        _left = left;
+        _right = right;
+      });
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 160);
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (notification) =>
+          notification.depth == 0 && _read(notification.metrics),
+      child: NotificationListener<ScrollUpdateNotification>(
+        onNotification: (notification) =>
+            notification.depth == 0 && _read(notification.metrics),
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(end: _left ? 1 : 0),
+          duration: duration,
+          curve: Curves.easeOut,
+          builder: (context, left, child) => TweenAnimationBuilder<double>(
+            tween: Tween(end: _right ? 1 : 0),
+            duration: duration,
+            curve: Curves.easeOut,
+            builder: (context, right, child) =>
+                EdgeFadeMask(left: left, right: right, child: child!),
+            child: child,
+          ),
+          child: widget.child,
+        ),
+      ),
+    );
+  }
+}
+
+/// Masks [child] to transparent over [ScrollEdgeFade.width] at its sides:
+/// [left] and [right] are each fade's strength, 0 (none) to 1 (gone at the
+/// edge).
+class EdgeFadeMask extends StatelessWidget {
+  /// Creates an [EdgeFadeMask].
+  const new({
+    required this.left,
+    required this.right,
+    required this.child,
+    super.key,
+  });
+
+  /// The left fade's strength.
+  final double left;
+
+  /// The right fade's strength.
+  final double right;
+
+  /// What fades.
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ShaderMask(
+    blendMode: BlendMode.dstIn,
+    shaderCallback: (bounds) {
+      final edge = bounds.width <= 0
+          ? 0.0
+          : math.min(ScrollEdgeFade.width / bounds.width, 0.5);
+      return LinearGradient(
+        colors: [
+          Colors.white.withValues(alpha: 1 - left),
+          Colors.white,
+          Colors.white,
+          Colors.white.withValues(alpha: 1 - right),
+        ],
+        stops: [0, edge, 1 - edge, 1],
+      ).createShader(bounds);
+    },
+    child: child,
+  );
+}
