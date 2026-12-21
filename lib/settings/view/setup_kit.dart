@@ -742,6 +742,7 @@ class SetupButton extends StatelessWidget {
     required this.onTap,
     this.primary = false,
     this.focusNode,
+    this.autofocus = false,
     super.key,
   });
 
@@ -757,6 +758,9 @@ class SetupButton extends StatelessWidget {
   /// The white button, for the page's main action.
   final bool primary;
 
+  /// Whether the encoder starts on it when its page or sheet opens.
+  final bool autofocus;
+
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
@@ -765,6 +769,7 @@ class SetupButton extends StatelessWidget {
     excludeSemantics: true,
     child: SetupFocusable(
       focusNode: focusNode,
+      autofocus: autofocus,
       onActivate: onTap,
       child: Opacity(
         opacity: onTap == null ? 0.4 : 1,
@@ -1113,6 +1118,7 @@ class SetupSlider extends StatelessWidget {
     this.high,
     this.step = 0.05,
     this.semanticLabel,
+    this.onDoubleTap,
     super.key,
   });
 
@@ -1139,6 +1145,10 @@ class SetupSlider extends StatelessWidget {
 
   /// What a screen reader calls it.
   final String? semanticLabel;
+
+  /// Puts it back where it starts, on a double tap (a pan to the centre, a
+  /// trim to zero); null for a slider with no such place.
+  final VoidCallback? onDoubleTap;
 
   @override
   Widget build(BuildContext context) {
@@ -1181,12 +1191,15 @@ class SetupSlider extends StatelessWidget {
                       double at(Offset local) => local.dx / width;
                       return GestureDetector(
                         behavior: HitTestBehavior.opaque,
+                        onDoubleTap: onChanged == null ? null : onDoubleTap,
                         onTapUp: (details) {
                           set(at(details.localPosition));
                           onChangeEnd?.call(
                             at(details.localPosition).clamp(0, 1),
                           );
                         },
+                        onHorizontalDragStart: (details) =>
+                            set(at(details.localPosition)),
                         onHorizontalDragUpdate: (details) =>
                             set(at(details.localPosition)),
                         onHorizontalDragEnd: (_) =>
@@ -1375,5 +1388,201 @@ class SetupStatus extends StatelessWidget {
         ),
       ),
     ],
+  );
+}
+
+/// Opens a Setup sheet over the page: the page under the band dims, and the
+/// sheet [builder] draws (a [SetupSheet]) fades and grows in over 160 ms and
+/// out over 120 ms, ease-out; with reduced motion it only fades. A tap on
+/// the dimmed page or Escape closes it with null.
+Future<T?> showSetupSheet<T>(
+  BuildContext context, {
+  required WidgetBuilder builder,
+}) => Navigator.of(context).push<T>(
+  PageRouteBuilder<T>(
+    opaque: false,
+    transitionDuration: SetupMorphButton.duration,
+    reverseTransitionDuration: const Duration(milliseconds: 120),
+    pageBuilder: (context, _, _) => _SetupSheetOverlay(builder: builder),
+    transitionsBuilder: (context, animation, _, child) {
+      final eased = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOut,
+        reverseCurve: Curves.easeOut,
+      );
+      return FadeTransition(opacity: eased, child: child);
+    },
+  ),
+);
+
+/// The dimmed page under the band, and the sheet over it, a little below the
+/// middle of the screen as the boards place it.
+class _SetupSheetOverlay extends StatelessWidget {
+  const new({required this.builder});
+
+  final WidgetBuilder builder;
+
+  @override
+  Widget build(BuildContext context) {
+    final animation = ModalRoute.of(context)?.animation;
+    final still = MediaQuery.disableAnimationsOf(context) || animation == null;
+    final sheet = builder(context);
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () =>
+            Navigator.of(context).maybePop(),
+      },
+      child: Stack(
+        children: [
+          Positioned.fill(
+            top: SetupFrame.bandHeight,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => Navigator.of(context).maybePop(),
+              child: const ColoredBox(color: SetupPalette.scrim),
+            ),
+          ),
+          Padding(
+            // The boards centre a sheet at y 556 of 1080, 16 below the
+            // middle.
+            padding: const EdgeInsets.only(top: 32),
+            child: Center(
+              child: still
+                  ? sheet
+                  : ScaleTransition(
+                      scale: Tween<double>(begin: 0.96, end: 1).animate(
+                        CurvedAnimation(
+                          parent: animation,
+                          curve: Curves.easeOut,
+                          reverseCurve: Curves.easeOut,
+                        ),
+                      ),
+                      child: sheet,
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A Setup sheet: [width] wide, radius 24 on the sheet ground with its edge
+/// and shadow, inset 44 by 52; the 44 px title, then [children] and the
+/// [actions] 28 apart. The first action sits at the start and the rest at
+/// the end, as the boards put Cancel and the answer.
+///
+/// It keeps one size while it is open: give it the content of its largest
+/// state.
+class SetupSheet extends StatelessWidget {
+  /// Creates a [SetupSheet].
+  const new({
+    required this.title,
+    required this.actions,
+    this.children = const [],
+    this.width = 1100,
+    super.key,
+  });
+
+  /// The question or the task.
+  final String title;
+
+  /// What sits between the title and the actions.
+  final List<Widget> children;
+
+  /// The buttons, the dismissive one first.
+  final List<Widget> actions;
+
+  /// The sheet's width.
+  final double width;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    type: MaterialType.transparency,
+    child: DefaultTextStyle.merge(
+      style: const TextStyle(
+        fontFamily: SurfaceTheme.displayFont,
+        color: SetupPalette.ink,
+      ),
+      child: Container(
+        width: width,
+        padding: const EdgeInsets.symmetric(horizontal: 52, vertical: 44),
+        decoration: BoxDecoration(
+          color: SetupPalette.sheet,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: SetupPalette.sheetEdge, width: 2),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0xB3000000),
+              offset: Offset(0, 30),
+              blurRadius: 80,
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                fontSize: 44,
+                fontWeight: FontWeight.w700,
+                color: SetupPalette.ink,
+                height: 1.1,
+              ),
+            ),
+            // The board's empty sub line under the title.
+            const SizedBox(height: 8),
+            for (final child in children) ...[
+              const SizedBox(height: 28),
+              child,
+            ],
+            const SizedBox(height: 28),
+            Row(
+              children: [
+                for (final (i, action) in actions.indexed) ...[
+                  if (i == 1)
+                    const Spacer()
+                  else if (i > 1)
+                    const SizedBox(width: 14),
+                  action,
+                ],
+              ],
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// A small tag beside a row's controls: 18 px capitals on a dark plate.
+class SetupChip extends StatelessWidget {
+  /// Creates a [SetupChip].
+  const new({required this.label, super.key});
+
+  /// The tag's words.
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+    decoration: BoxDecoration(
+      color: SetupPalette.optionChosen,
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Text(
+      label,
+      maxLines: 1,
+      softWrap: false,
+      style: const TextStyle(
+        fontSize: 18,
+        fontWeight: FontWeight.w800,
+        letterSpacing: 1,
+        color: SetupPalette.ink,
+        height: 1.2,
+      ),
+    ),
   );
 }

@@ -20,7 +20,6 @@ class AudioRoutingTabBar extends StatelessWidget {
   final ValueChanged<AudioRoutingTab> onSelected;
 
   static const Map<AudioRoutingTab, double> _widths = {
-    AudioRoutingTab.setup: 187,
     AudioRoutingTab.record: 253,
     AudioRoutingTab.outputs: 223,
     AudioRoutingTab.outputSetup: 207,
@@ -28,14 +27,12 @@ class AudioRoutingTabBar extends StatelessWidget {
 
   /// The pen's left edge for each pill.
   static const Map<AudioRoutingTab, double> _lefts = {
-    AudioRoutingTab.setup: 0,
-    AudioRoutingTab.record: 201,
-    AudioRoutingTab.outputs: 468,
-    AudioRoutingTab.outputSetup: 705,
+    AudioRoutingTab.record: 0,
+    AudioRoutingTab.outputs: 267,
+    AudioRoutingTab.outputSetup: 504,
   };
 
   String _label(AppLocalizations l10n, AudioRoutingTab tab) => switch (tab) {
-    AudioRoutingTab.setup => l10n.routingTabInputSetup,
     AudioRoutingTab.record => l10n.routingTabRecordingInputs,
     AudioRoutingTab.outputs => l10n.routingTabOutputRouting,
     AudioRoutingTab.outputSetup => l10n.routingTabOutputSetup,

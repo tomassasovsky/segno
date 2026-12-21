@@ -20,7 +20,6 @@ import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/view/audio_routing/audio_routing_page.dart';
 import 'package:segno/looper/view/audio_routing/audio_routing_widgets.dart';
-import 'package:segno/looper/view/audio_routing/input_setup_tab.dart';
 import 'package:segno/looper/view/audio_routing/output_routing_tab.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/theme/theme.dart';
@@ -237,128 +236,6 @@ void main() {
 
   AppLocalizations l10nOf(WidgetTester tester) =>
       AppLocalizations.of(tester.element(find.byType(AudioRoutingPage)));
-
-  testWidgets('opens on Input setup with one card per hardware input', (
-    tester,
-  ) async {
-    await pump(tester);
-    final l10n = l10nOf(tester);
-
-    expect(find.text(l10n.routingTitle), findsOneWidget);
-    expect(find.byKey(const Key('routing_tab_setup')), findsOneWidget);
-    // Four inputs on the device, so four cards and no fifth.
-    expect(find.byKey(const Key('routing_input_card_0')), findsOneWidget);
-    expect(find.byKey(const Key('routing_input_card_3')), findsOneWidget);
-    expect(find.byKey(const Key('routing_input_card_4')), findsNothing);
-    expect(find.text(l10n.routingRecordAs), findsOneWidget);
-    expect(find.text(l10n.routingPan), findsOneWidget);
-    expect(find.text(l10n.routingTrim), findsOneWidget);
-  });
-
-  testWidgets('a mono input shows Pan; a linked pair shows Balance and its '
-      'two ordered members', (tester) async {
-    await pump(tester);
-    final l10n = l10nOf(tester);
-    expect(find.text(l10n.routingPan), findsOneWidget);
-    expect(find.text(l10n.routingFormatMonoNote), findsOneWidget);
-
-    await pump(
-      tester,
-      state: _rig.copyWithInputSetup(InputSetup(pairs: const {0: 0})),
-    );
-    expect(find.text(l10n.routingBalance), findsOneWidget);
-    expect(find.text(l10n.routingPan), findsNothing);
-    expect(find.text(l10n.routingPairLeft), findsOneWidget);
-    expect(find.text(l10n.routingPairRight), findsOneWidget);
-  });
-
-  testWidgets('the placement slider commits once, as a pan or as a balance', (
-    tester,
-  ) async {
-    await pump(tester);
-    final slider = find.byKey(const Key('routing_placement_slider'));
-    await tester.tapAt(tester.getTopLeft(slider) + const Offset(700, 20));
-    await tester.pump(const Duration(milliseconds: 400));
-    final captured = verify(
-      () => bloc.add(captureAny(that: isA<LooperInputPanChanged>())),
-    ).captured.cast<LooperInputPanChanged>();
-    expect(captured, hasLength(1));
-    expect(captured.single.input, 0);
-    expect(captured.single.pan, greaterThan(0));
-  });
-
-  testWidgets('the trim slider commits in half-decibel steps', (tester) async {
-    await pump(tester);
-    final slider = find.byKey(const Key('routing_trim_slider'));
-    await tester.tapAt(tester.getTopLeft(slider) + const Offset(400, 20));
-    await tester.pump(const Duration(milliseconds: 400));
-    final captured = verify(
-      () => bloc.add(captureAny(that: isA<LooperInputTrimChanged>())),
-    ).captured.cast<LooperInputTrimChanged>();
-    expect(captured, hasLength(1));
-    expect(captured.single.db % kInputTrimStepDb, 0);
-    expect(captured.single.db, inInclusiveRange(kMinInputTrimDb, 0));
-  });
-
-  testWidgets('input placement and trim double taps restore center and zero', (
-    tester,
-  ) async {
-    await pump(tester);
-    final placement = find.byKey(const Key('routing_placement_slider'));
-    final panPoint = tester.getTopLeft(placement) + const Offset(700, 20);
-    await tester.tapAt(panPoint);
-    await tester.pump(const Duration(milliseconds: 40));
-    await tester.tapAt(panPoint);
-    await tester.pump();
-    verify(() => bloc.add(const LooperInputPanChanged(0, pan: 0))).called(1);
-
-    final trim = find.byKey(const Key('routing_trim_slider'));
-    final trimPoint = tester.getTopLeft(trim) + const Offset(400, 20);
-    await tester.tapAt(trimPoint);
-    await tester.pump(const Duration(milliseconds: 40));
-    await tester.tapAt(trimPoint);
-    await tester.pump();
-    verify(() => bloc.add(const LooperInputTrimChanged(0, db: 0))).called(1);
-    await tester.pump(const Duration(milliseconds: 400));
-  });
-
-  testWidgets('Record as is wide enough for its labels, a token apart '
-      '(#1590 LOOP-2, LOOP-3)', (tester) async {
-    await pump(tester);
-    final mono = tester.getRect(find.byKey(const Key('routing_format_mono')));
-    final stereo = tester.getRect(
-      find.byKey(const Key('routing_format_stereo')),
-    );
-    expect(stereo.left - mono.right, SpacingTheme.standard.sm);
-    expect(stereo.right - mono.left, 400);
-  });
-
-  testWidgets('a track capturing this input locks the format and says why', (
-    tester,
-  ) async {
-    await pump(tester, state: _rig.copyWithCapturing());
-    final l10n = l10nOf(tester);
-    expect(find.text(l10n.routingLockedFormat), findsOneWidget);
-    await tester.tap(find.byKey(const Key('routing_format_stereo')));
-    await tester.pump();
-    verifyNever(() => bloc.add(any(that: isA<LooperInputPairChanged>())));
-  });
-
-  testWidgets('a clipping input says so beside the trim note, and the meter '
-      'reads CLIP', (tester) async {
-    await pump(tester);
-    final l10n = l10nOf(tester);
-    expect(find.text(l10n.routingClipNote), findsNothing);
-    expect(find.text(l10n.routingClip), findsNothing);
-    expect(find.text(l10n.routingTrimNote), findsOneWidget);
-
-    await push(tester, _rig.copyWithClip(0));
-    // The clip is a line of its own: the trim note says what the control
-    // below does, which is still true while the jack is clipping.
-    expect(find.text(l10n.routingClipNote), findsOneWidget);
-    expect(find.text(l10n.routingTrimNote), findsOneWidget);
-    expect(find.text(l10n.routingClip), findsOneWidget);
-  });
 
   testWidgets('the four tasks are pills and switching keeps the route', (
     tester,
@@ -848,18 +725,6 @@ void main() {
     expect(find.text(l10n.routingInputNames), findsNothing);
   });
 
-  testWidgets('the four input cards fill the content width under the title '
-      '(#1590 SET-1, SET-6)', (tester) async {
-    await pump(tester);
-    final title = tester.getRect(find.byKey(const Key('loop_settings_title')));
-    final first = tester.getRect(find.byKey(const Key('routing_input_card_0')));
-    final last = tester.getRect(find.byKey(const Key('routing_input_card_3')));
-    expect(title.left, 32);
-    expect(first.left, title.left);
-    expect(last.right, 1920 - 32);
-    expect(first.width, last.width);
-  });
-
   testWidgets('the name rows span the content width, under the title '
       '(#1590 SET-5)', (tester) async {
     await pump(tester);
@@ -882,14 +747,14 @@ void main() {
 
     // The title is the page, the pills are gone, and four jacks are four rows.
     expect(find.text(l10n.routingInputNames), findsOneWidget);
-    expect(find.byKey(const Key('routing_tab_setup')), findsNothing);
+    expect(find.byKey(const Key('routing_tab_record')), findsNothing);
     expect(find.byKey(const Key('routing_name_row_0')), findsOneWidget);
     expect(find.byKey(const Key('routing_name_row_3')), findsOneWidget);
     expect(find.byKey(const Key('routing_name_row_4')), findsNothing);
 
     await tester.tap(find.byKey(const Key('loop_settings_back')));
     await tester.pump();
-    expect(find.byKey(const Key('routing_tab_setup')), findsOneWidget);
+    expect(find.byKey(const Key('routing_tab_record')), findsOneWidget);
     expect(find.text(l10n.routingTitle), findsOneWidget);
   });
 
@@ -989,56 +854,6 @@ void main() {
       await settings.loadOutputName(device: 'Built-in audio', bus: 0),
       isNull,
     );
-  });
-
-  testWidgets('the format lock covers BOTH members of a pair, not just the '
-      'jack on screen', (tester) async {
-    // The repository refuses the pair change while EITHER member feeds an
-    // armed track. A lock that asked only about the shown jack would draw a
-    // live control that is then silently refused.
-    await pump(tester, state: _rig.copyWithCapturing());
-    final l10n = l10nOf(tester);
-    expect(find.text(l10n.routingLockedFormat), findsOneWidget);
-
-    // Track 0 records input 0; input 1 is its pair partner and is held too.
-    await tester.tap(find.byKey(const Key('routing_input_card_1')));
-    await tester.pump();
-    expect(find.text(l10n.routingLockedFormat), findsOneWidget);
-    await tester.tap(find.byKey(const Key('routing_format_stereo')));
-    await tester.pump();
-    verifyNever(() => bloc.add(any(that: isA<LooperInputPairChanged>())));
-
-    // Input 2 is nobody's partner here, so its format is free.
-    await tester.tap(find.byKey(const Key('routing_input_card_2')));
-    await tester.pump();
-    expect(find.text(l10n.routingLockedFormat), findsNothing);
-  });
-
-  testWidgets('a narrower device does not leave the page editing a jack it '
-      'no longer has', (tester) async {
-    // Track 0 records input 0 and is capturing, so on the wide rig input 3 is
-    // free and input 0 is held.
-    await pump(tester, state: _rig.copyWithCapturing());
-    await tester.tap(find.byKey(const Key('routing_input_card_3')));
-    await tester.pump();
-    final l10n = l10nOf(tester);
-    expect(find.text(l10n.routingLockedFormat), findsNothing);
-
-    // The interface is swapped for a two-in one. The page falls back to input
-    // 0, and everything it draws has to describe THAT jack: a lock computed
-    // for the jack the finger last touched would freeze a control that the
-    // repository would happily accept, or free one it refuses.
-    await push(tester, _rig.copyWithCapturingChannels(inputs: 2));
-    expect(find.byKey(const Key('routing_input_card_3')), findsNothing);
-    expect(find.text(l10n.routingLockedFormat), findsOneWidget);
-
-    final slider = find.byKey(const Key('routing_trim_slider'));
-    await tester.tapAt(tester.getTopLeft(slider) + const Offset(400, 20));
-    await tester.pump(const Duration(milliseconds: 400));
-    final captured = verify(
-      () => bloc.add(captureAny(that: isA<LooperInputTrimChanged>())),
-    ).captured.cast<LooperInputTrimChanged>();
-    expect(captured.single.input, 0);
   });
 
   testWidgets('a narrower device does not leave Output setup editing a '
@@ -1179,8 +994,6 @@ void main() {
       ),
     );
     final l10n = l10nOf(tester);
-    expect(find.text(l10n.routingNoPortsYet), findsOneWidget);
-    expect(find.byKey(const Key('routing_input_card_0')), findsNothing);
     await openOutputs(tester);
     expect(find.text(l10n.routingNoDestinationsYet), findsOneWidget);
     expect(find.byKey(const Key('routing_destination_0')), findsNothing);
@@ -1221,48 +1034,6 @@ void main() {
     await tester.pump();
     expect(find.text(l10n.routingHearMuted), findsNothing);
     expect(await settings.loadMonitorMute(0), isFalse);
-  });
-
-  testWidgets('a slider previews under the finger and commits once on '
-      'release', (tester) async {
-    await pump(tester);
-    final l10n = l10nOf(tester);
-    expect(find.text(l10n.routingTrimDb('0.0')), findsOneWidget);
-
-    final slider = find.byKey(const Key('routing_trim_slider'));
-    final start = tester.getTopLeft(slider) + const Offset(700, 20);
-    final gesture = await tester.startGesture(start);
-    await gesture.moveTo(tester.getTopLeft(slider) + const Offset(300, 20));
-    await tester.pump();
-
-    // The readout follows the finger; nothing is written yet.
-    expect(find.text(l10n.routingTrimDb('0.0')), findsNothing);
-    verifyNever(() => bloc.add(any(that: isA<LooperInputTrimChanged>())));
-
-    await gesture.up();
-    await tester.pump();
-    verify(() => bloc.add(any(that: isA<LooperInputTrimChanged>()))).called(1);
-    await tester.pump(const Duration(milliseconds: 400));
-  });
-
-  testWidgets('a foreign trim edit cancels an in-progress input draft', (
-    tester,
-  ) async {
-    await pump(tester);
-    final slider = find.byKey(const Key('routing_trim_slider'));
-    final gesture = await tester.startGesture(
-      tester.getTopLeft(slider) + const Offset(700, 20),
-    );
-    await gesture.moveTo(tester.getTopLeft(slider) + const Offset(300, 20));
-    await tester.pump();
-    await push(
-      tester,
-      _rig.copyWithInputSetup(InputSetup(trimDb: const {0: -6})),
-    );
-    await gesture.up();
-    await tester.pump();
-    verifyNever(() => bloc.add(any(that: isA<LooperInputTrimChanged>())));
-    await tester.pump(const Duration(milliseconds: 400));
   });
 
   testWidgets('the route opens once, on the task it is asked for', (
@@ -1553,19 +1324,10 @@ void main() {
       expect(find.byKey(const Key('routing_source_input_3')), findsOneWidget);
     });
 
-    testWidgets('Input setup and Input names list the device channels only', (
+    testWidgets('Input names lists the device channels only', (
       tester,
     ) async {
       await pump(tester, state: _rig.copyWithSources(const [keys, kit]));
-      for (final input in [0, 1, 2, 3]) {
-        expect(find.byKey(Key('routing_input_card_$input')), findsOneWidget);
-      }
-      expect(
-        find.byKey(Key('routing_input_card_${keys.source}')),
-        findsNothing,
-      );
-      expect(find.text('Electric keys'), findsNothing);
-
       await tester.tap(find.byKey(const Key('routing_names_action')));
       await tester.pumpAndSettle();
       expect(find.text('Electric keys'), findsNothing);
@@ -1760,26 +1522,7 @@ extension on LooperState {
         outputBusCount: (outputs + 1) ~/ 2,
       );
 
-  /// [_rig] with [setup] applied.
-  LooperState copyWithInputSetup(InputSetup setup) => LooperState(
-    tracks: tracks,
-    status: status,
-    outputBusCount: outputBusCount,
-    inputSetup: setup,
-  );
 
-  /// [_rig] capturing input 0 on an interface with [inputs] in.
-  LooperState copyWithCapturingChannels({required int inputs}) => LooperState(
-    tracks: copyWithCapturing().tracks,
-    status: EngineStatus(
-      isConnected: true,
-      devicePresent: true,
-      deviceName: status.deviceName,
-      inputChannels: inputs,
-      outputChannels: status.outputChannels,
-    ),
-    outputBusCount: outputBusCount,
-  );
 
   /// [_rig] with track 0 capturing input 0.
   LooperState copyWithCapturing() => LooperState(
@@ -1791,18 +1534,6 @@ extension on LooperState {
     outputBusCount: outputBusCount,
   );
 
-  /// [_rig] with input [input] held as clipping.
-  LooperState copyWithClip(int input) => LooperState(
-    tracks: tracks,
-    status: EngineStatus(
-      isConnected: true,
-      devicePresent: true,
-      deviceName: status.deviceName,
-      inputChannels: status.inputChannels,
-      outputChannels: status.outputChannels,
-      inputClipMask: 1 << input,
-    ),
-  );
 }
 
 class _MockBackingMix extends MockCubit<BackingMixState>

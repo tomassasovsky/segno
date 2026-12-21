@@ -791,3 +791,12 @@ class RoutingTrackScope extends StatelessWidget {
     );
   }
 }
+
+/// The placement readout: "Center", or the side and how far.
+String routingPlacementLabel(AppLocalizations l10n, double value) {
+  final percent = (value.abs() * 100).round();
+  if (percent == 0) return l10n.routingPanCenter;
+  return value < 0
+      ? l10n.routingPanLeftAmount(percent)
+      : l10n.routingPanRightAmount(percent);
+}

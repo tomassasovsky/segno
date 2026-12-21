@@ -59,6 +59,15 @@ abstract final class SetupPalette {
   /// A home tile's edge.
   static const Color tileEdge = Color(0xFF222228);
 
+  /// The page under an open sheet: the ground at 62 %.
+  static const Color scrim = Color(0x9E050506);
+
+  /// A sheet's ground.
+  static const Color sheet = Color(0xFF121216);
+
+  /// A sheet's edge.
+  static const Color sheetEdge = Color(0xFF2A2A32);
+
   /// Green: connected, playing, a level.
   static const Color green = Color(0xFF4CDA4A);
 

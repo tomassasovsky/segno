@@ -13,12 +13,14 @@ import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
 import 'package:segno/audio_setup/cubit/outputs_cubit.dart';
+import 'package:segno/audio_setup/view/input_setup_page.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/view/audio_routing/audio_routing_page.dart';
+import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -249,8 +251,9 @@ void main() {
 
   Future<void> pump(
     WidgetTester tester, {
-    required AudioRoutingTab tab,
+    AudioRoutingTab tab = AudioRoutingTab.record,
     LooperState state = _rig,
+    Widget? page,
   }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
@@ -316,8 +319,9 @@ void main() {
               BlocProvider.value(value: monitors),
               BlocProvider.value(value: tempo),
               BlocProvider.value(value: tracks),
+              BlocProvider(create: (_) => NoticesCubit()),
             ],
-            child: AudioRoutingPage(initial: tab),
+            child: page ?? AudioRoutingPage(initial: tab),
           ),
         ),
       ),
@@ -326,10 +330,20 @@ void main() {
   }
 
   testWidgets('Input setup', (tester) async {
-    await pump(tester, tab: AudioRoutingTab.setup);
+    await pump(tester, page: const InputSetupPage());
     await expectLater(
-      find.byType(AudioRoutingPage),
-      matchesGoldenFile('goldens/audio_routing_input_setup.png'),
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/input_setup.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  testWidgets('Input setup, one input', (tester) async {
+    await pump(tester, page: const InputSetupPage());
+    await tester.tap(find.byKey(const Key('input_row_0')));
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/input_setup_input.png'),
     );
   }, skip: !rendersScreenshots);
 
@@ -352,21 +366,23 @@ void main() {
       ],
       phantomSwitches: [PhantomSwitch(firstInput: 0, lastInput: 1, on: false)],
     );
-    await pump(tester, tab: AudioRoutingTab.setup);
-    await tester.tap(find.byKey(const Key('routing_interface_phantom')));
+    await pump(tester, page: const InputSetupPage());
+    await tester.tap(find.byKey(const Key('input_phantom_0')));
     await tester.pumpAndSettle();
     await expectLater(
       find.byType(MaterialApp),
-      matchesGoldenFile('goldens/audio_routing_input_setup_phantom.png'),
+      matchesGoldenFile('goldens/input_setup_phantom.png'),
     );
   }, skip: !rendersScreenshots);
 
   testWidgets('Input setup, three-way Air', (tester) async {
     interfaceInputs = _fourI4Gen4;
-    await pump(tester, tab: AudioRoutingTab.setup);
+    await pump(tester, page: const InputSetupPage());
+    await tester.tap(find.byKey(const Key('input_row_0')));
+    await tester.pumpAndSettle();
     await expectLater(
-      find.byType(AudioRoutingPage),
-      matchesGoldenFile('goldens/audio_routing_input_setup_air.png'),
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/input_setup_air.png'),
     );
   }, skip: !rendersScreenshots);
 
@@ -384,19 +400,19 @@ void main() {
       ],
       phantomSwitches: [PhantomSwitch(firstInput: 2, lastInput: 3, on: true)],
     );
-    await pump(tester, tab: AudioRoutingTab.setup);
-    await tester.tap(find.byKey(const Key('routing_input_card_2')));
+    await pump(tester, page: const InputSetupPage());
+    await tester.tap(find.byKey(const Key('input_row_2')));
     await tester.pumpAndSettle();
     await expectLater(
-      find.byType(AudioRoutingPage),
-      matchesGoldenFile('goldens/audio_routing_input_setup_phantom_only.png'),
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/input_setup_phantom_only.png'),
     );
   }, skip: !rendersScreenshots);
 
   testWidgets('Input setup, locked', (tester) async {
     await pump(
       tester,
-      tab: AudioRoutingTab.setup,
+      page: const InputSetupPage(),
       state: const LooperState(
         tracks: [
           Track(
@@ -415,18 +431,22 @@ void main() {
         outputBusCount: 2,
       ),
     );
+    await tester.tap(find.byKey(const Key('input_row_0')));
+    await tester.pumpAndSettle();
     await expectLater(
-      find.byType(AudioRoutingPage),
-      matchesGoldenFile('goldens/audio_routing_input_setup_locked.png'),
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/input_setup_locked.png'),
     );
   }, skip: !rendersScreenshots);
 
   testWidgets('Input setup, no switches', (tester) async {
     interfaceInputs = InterfaceInputs.none;
-    await pump(tester, tab: AudioRoutingTab.setup);
+    await pump(tester, page: const InputSetupPage());
+    await tester.tap(find.byKey(const Key('input_row_0')));
+    await tester.pumpAndSettle();
     await expectLater(
-      find.byType(AudioRoutingPage),
-      matchesGoldenFile('goldens/audio_routing_input_setup_none.png'),
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/input_setup_none.png'),
     );
   }, skip: !rendersScreenshots);
 
@@ -434,15 +454,17 @@ void main() {
     interfaceInputs = const InterfaceInputs(
       status: InterfaceInputsStatus.setupMode,
     );
-    await pump(tester, tab: AudioRoutingTab.setup);
+    await pump(tester, page: const InputSetupPage());
+    await tester.tap(find.byKey(const Key('input_row_0')));
+    await tester.pumpAndSettle();
     await expectLater(
-      find.byType(AudioRoutingPage),
-      matchesGoldenFile('goldens/audio_routing_input_setup_setup_mode.png'),
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/input_setup_setup_mode.png'),
     );
   }, skip: !rendersScreenshots);
 
   testWidgets('Recording inputs', (tester) async {
-    await pump(tester, tab: AudioRoutingTab.record);
+    await pump(tester);
     await expectLater(
       find.byType(AudioRoutingPage),
       matchesGoldenFile('goldens/audio_routing_recording_inputs.png'),
@@ -462,7 +484,6 @@ void main() {
   testWidgets('Recording inputs, instruments', (tester) async {
     await pump(
       tester,
-      tab: AudioRoutingTab.record,
       state: _instrumentRig(
         inputs: 4,
         sources: [..._instruments(2), _removedPad],
@@ -491,7 +512,6 @@ void main() {
   ) async {
     await pump(
       tester,
-      tab: AudioRoutingTab.record,
       state: _instrumentRig(
         inputs: 18,
         sources: _instruments(8),
@@ -517,7 +537,6 @@ void main() {
   testWidgets('Recording inputs, locked, instruments', (tester) async {
     await pump(
       tester,
-      tab: AudioRoutingTab.record,
       state: _instrumentRig(
         inputs: 4,
         sources: _instruments(2),
@@ -610,7 +629,7 @@ void main() {
   }, skip: !rendersScreenshots);
 
   testWidgets('Input names', (tester) async {
-    await pump(tester, tab: AudioRoutingTab.setup);
+    await pump(tester);
     await tester.tap(find.byKey(const Key('routing_names_action')));
     await tester.pumpAndSettle();
     await expectLater(

@@ -14,6 +14,8 @@ import 'package:segno/common/console_surface.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
+import 'package:segno/looper/view/audio_routing/audio_routing_page.dart'
+    show AudioRoutingTab;
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
@@ -789,7 +791,7 @@ class _SignalBlock extends StatelessWidget {
           key: const Key('io_input_setup'),
           label: l10n.routingTabInputSetup,
           sub: l10n.setupIoInputSetupSub,
-          onTap: () => unawaited(openAudioRouting()),
+          onTap: () => unawaited(openInputSetup()),
         ),
         SetupLinkRow(
           key: const Key('audio_routing_row'),
@@ -802,7 +804,8 @@ class _SignalBlock extends StatelessWidget {
           label: l10n.routingTabOutputSetup,
           sub: l10n.setupIoOutputSetupSub,
           last: true,
-          onTap: () => unawaited(openAudioRouting()),
+          onTap: () =>
+              unawaited(openAudioRouting(initial: AudioRoutingTab.outputSetup)),
         ),
       ],
     );

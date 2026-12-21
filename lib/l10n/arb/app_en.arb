@@ -4760,10 +4760,6 @@
     "@routingTrimNote": {
         "description": "Note under the recording trim."
     },
-    "routingSignal": "Recording signal",
-    "@routingSignal": {
-        "description": "Name of the input meter."
-    },
     "routingClipNote": "Input is clipping. Lower the source level.",
     "@routingClipNote": {
         "description": "Note shown while an input is clipping."
@@ -4771,10 +4767,6 @@
     "routingLockedFormat": "Finish recording to change mono or stereo.",
     "@routingLockedFormat": {
         "description": "Why the recording format cannot change right now."
-    },
-    "routingLockedSetup": "Finish recording to change these settings.",
-    "@routingLockedSetup": {
-        "description": "Why both the recording format and the interface's switches cannot change right now."
     },
     "routingLockedInterface": "Finish recording to change the interface's switches.",
     "@routingLockedInterface": {
@@ -4856,38 +4848,9 @@
     "@routingPhantomTitle": {
         "description": "Title of the confirmation before phantom power turns on."
     },
-    "routingPhantomBodyOne": "48 V will reach input {input}. Use it only for a condenser microphone that needs it, and plug or unplug microphones only while it is off.",
-    "@routingPhantomBodyOne": {
-        "placeholders": {
-            "input": {
-                "type": "int"
-            }
-        },
-        "description": "Body of the phantom power confirmation for a switch that powers one input."
-    },
-    "routingPhantomBodyRange": "48 V will reach inputs {first}–{last}. Use it only for condenser microphones that need it, and plug or unplug microphones only while it is off.",
-    "@routingPhantomBodyRange": {
-        "placeholders": {
-            "first": {
-                "type": "int"
-            },
-            "last": {
-                "type": "int"
-            }
-        },
-        "description": "Body of the phantom power confirmation for a switch that powers several inputs."
-    },
     "routingPhantomConfirm": "Turn on 48 V",
     "@routingPhantomConfirm": {
         "description": "Confirm button that turns phantom power on."
-    },
-    "routingTagInst": "Inst",
-    "@routingTagInst": {
-        "description": "Tag on an input card whose interface input is set to instrument (Hi-Z)."
-    },
-    "routingTagPhantom": "48 V",
-    "@routingTagPhantom": {
-        "description": "Tag on an input card that the interface powers with 48 V phantom power."
     },
     "routingRecordFrom": "Record from",
     "@routingRecordFrom": {
@@ -11151,5 +11114,71 @@
     "setupIoApplyNote": "Changes apply together. Your recordings stay as they are.",
     "@setupIoApplyNote": {
         "description": "Beside Cancel and Apply while settings are changed but not applied."
+    },
+    "setupInputsHead": "{device} · {count} inputs",
+    "@setupInputsHead": {
+        "description": "Input setup: the block that lists the interface's inputs.",
+        "placeholders": {
+            "device": {
+                "type": "String"
+            },
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "setupInputsHelp": "Set the gain knob so your loudest playing peaks in the green band. Tap a row to rename it or pair it with the next.",
+    "@setupInputsHelp": {
+        "description": "Help under the input list."
+    },
+    "setupInputsIn": "In {number}",
+    "@setupInputsIn": {
+        "description": "An input jack's short label in the input list.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "setupInputsStereo": "STEREO {first}–{second}",
+    "@setupInputsStereo": {
+        "description": "The chip on both inputs of a stereo pair.",
+        "placeholders": {
+            "first": {
+                "type": "int"
+            },
+            "second": {
+                "type": "int"
+            }
+        }
+    },
+    "setupInputName": "Name",
+    "@setupInputName": {
+        "description": "Input detail: the block with the input's name."
+    },
+    "setupPhantomBodyOne": "48 V will reach input {input}. Use it only for a condenser microphone that needs it.",
+    "@setupPhantomBodyOne": {
+        "description": "The 48 V question, for a switch that powers one input.",
+        "placeholders": {
+            "input": {
+                "type": "int"
+            }
+        }
+    },
+    "setupPhantomBodyRange": "48 V will reach inputs {first}–{last}. Use it only for condenser microphones that need it.",
+    "@setupPhantomBodyRange": {
+        "description": "The 48 V question, for a switch that powers several inputs.",
+        "placeholders": {
+            "first": {
+                "type": "int"
+            },
+            "last": {
+                "type": "int"
+            }
+        }
+    },
+    "setupPhantomNote": "Plug or unplug microphones only while it is off.",
+    "@setupPhantomNote": {
+        "description": "Under the 48 V question."
     }
 }
