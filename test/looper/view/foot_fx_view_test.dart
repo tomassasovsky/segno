@@ -231,47 +231,44 @@ void main() {
     given(
       ControlState(
         mode: InteractionMode.fx,
-        globalBindings: PedalBindingSet([bind(PedalButton.undo, master)]),
-        fxSwitches: const {PedalButton.undo: (lit: false, stale: true)},
+        globalBindings: PedalBindingSet([bind(PedalButton.clear, master)]),
+        fxSwitches: const {PedalButton.clear: (lit: false, stale: true)},
       ),
     );
     await pump(tester);
-    expect(within(PedalButton.undo, 'Target missing'), findsOneWidget);
-    expect(pedalSemantics(tester, PedalButton.undo).properties.enabled, isTrue);
-    await tester.tap(pedal(PedalButton.undo));
+    expect(within(PedalButton.clear, 'Target missing'), findsOneWidget);
+    expect(
+      pedalSemantics(tester, PedalButton.clear).properties.enabled,
+      isTrue,
+    );
+    await tester.tap(pedal(PedalButton.clear));
     await tester.pump();
-    verify(() => control.footFxPressed(PedalButton.undo, any())).called(1);
+    verify(() => control.footFxPressed(PedalButton.clear, any())).called(1);
   });
 
-  testWidgets('bound Rec/Play and Stop act; unbound Undo and Clear are '
-      'dimmed and admit no contact', (tester) async {
+  testWidgets('a bound Clear acts; Rec/Play, Stop and Undo keep their jobs '
+      'and admit no FX contact', (tester) async {
     given(
       ControlState(
         mode: InteractionMode.fx,
-        globalBindings: PedalBindingSet([
-          bind(PedalButton.recPlay, master),
-          bind(PedalButton.stop, input2),
-        ]),
-        fxSwitches: const {
-          PedalButton.recPlay: (lit: true, stale: false),
-          PedalButton.stop: (lit: false, stale: false),
-        },
+        globalBindings: PedalBindingSet([bind(PedalButton.clear, master)]),
+        fxSwitches: const {PedalButton.clear: (lit: true, stale: false)},
       ),
     );
     await pump(tester);
-    expect(within(PedalButton.recPlay, 'Delay'), findsOneWidget);
-    expect(within(PedalButton.stop, 'Reverb'), findsOneWidget);
-    for (final button in [PedalButton.recPlay, PedalButton.stop]) {
-      expect(pedalSemantics(tester, button).properties.enabled, isTrue);
-      await tester.tap(pedal(button));
-      await tester.pump();
-      verify(() => control.footFxPressed(button, any())).called(1);
-    }
+    expect(within(PedalButton.clear, 'Delay'), findsOneWidget);
+    expect(
+      pedalSemantics(tester, PedalButton.clear).properties.enabled,
+      isTrue,
+    );
+    await tester.tap(pedal(PedalButton.clear));
+    await tester.pump();
+    verify(() => control.footFxPressed(PedalButton.clear, any())).called(1);
     for (final (button, word) in [
+      (PedalButton.stop, null),
       (PedalButton.undo, 'Undo'),
-      (PedalButton.clear, 'Clear'),
     ]) {
-      expect(within(button, word), findsOneWidget);
+      if (word != null) expect(within(button, word), findsOneWidget);
       expect(pedalSemantics(tester, button).properties.enabled, isFalse);
       await tester.tap(pedal(button), warnIfMissed: false);
       await tester.pump();

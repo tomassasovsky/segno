@@ -2391,7 +2391,7 @@ void main() {
     await control.setGlobalBindings(
       PedalBindingSet([
         PedalBinding(
-          key: const PedalBindingKey(button: PedalButton.undo),
+          key: const PedalBindingKey(button: PedalButton.clear),
           target: const FxChainTarget(FxAddress(stage: FxStage.input, index: 9))
               .canonicalString(),
         ),
@@ -2399,7 +2399,7 @@ void main() {
     );
     control.setMode(InteractionMode.fx);
     await pump(tester);
-    control.activateFootFxPedal(PedalButton.undo);
+    control.activateFootFxPedal(PedalButton.clear);
     await tester.pumpAndSettle();
     expect(
       said.titles,

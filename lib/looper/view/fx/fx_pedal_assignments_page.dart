@@ -84,7 +84,9 @@ class _FxPedalAssignmentsPageState extends State<FxPedalAssignmentsPage>
       },
       child: Focus(
         autofocus: true,
-        child: ColoredBox(
+        // A page of its own route: the Material gives its text the theme's
+        // typeface.
+        child: Material(
           key: const Key('fx_pedal_assignments_body'),
           color: StagePalette.band,
           child: Stack(

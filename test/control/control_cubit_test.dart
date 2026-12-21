@@ -5681,28 +5681,6 @@ void main() {
         );
 
         test(
-          'a take lock acquired after down cancels system Stop Hold',
-          () async {
-            trackChains[1] = [BuiltInEffect(type: TrackEffectType.drive)];
-            chainEnabled[1] = false;
-            chainEnabled[3] = false;
-            await cubit.setGlobalBindings(
-              PedalBindingSet([bind(PedalButton.stop)]),
-            );
-            await press(PedalButton.stop);
-            expect(chainEnabled[3], isTrue, reason: 'bound Press is immediate');
-            takeIsLocked = true;
-            await Future<void>.delayed(const Duration(milliseconds: 850));
-            await release(PedalButton.stop);
-            expect(
-              chainEnabled[1],
-              isFalse,
-              reason: 'restore-all did not fire',
-            );
-          },
-        );
-
-        test(
           'selected momentary restores its fired track after cursor moves',
           () async {
             trackChains[0] = [BuiltInEffect(type: TrackEffectType.drive)];
@@ -5926,20 +5904,20 @@ void main() {
 
         test('a toggle binding flips the target back and forth', () async {
           await cubit.setGlobalBindings(
-            PedalBindingSet([bind(PedalButton.recPlay)]),
+            PedalBindingSet([bind(PedalButton.clear)]),
           );
-          await stomp(PedalButton.recPlay);
+          await stomp(PedalButton.clear);
           expect(chainEnabled[3], isFalse);
-          await stomp(PedalButton.recPlay);
+          await stomp(PedalButton.clear);
           expect(chainEnabled[3], isTrue);
         });
 
         test('a SLOT binding flips one effect, leaving the chain flag '
             'alone (A9)', () async {
           await cubit.setGlobalBindings(
-            PedalBindingSet([bind(PedalButton.recPlay, target: slotB)]),
+            PedalBindingSet([bind(PedalButton.clear, target: slotB)]),
           );
-          await stomp(PedalButton.recPlay);
+          await stomp(PedalButton.clear);
 
           expect(trackChains[3]![1].enabled, isFalse);
           expect(
@@ -5953,13 +5931,13 @@ void main() {
         test('a slot binding survives an INSERT above it — positional churn '
             'never retargets (A9)', () async {
           await cubit.setGlobalBindings(
-            PedalBindingSet([bind(PedalButton.recPlay, target: slotB)]),
+            PedalBindingSet([bind(PedalButton.clear, target: slotB)]),
           );
           trackChains[3] = [
             BuiltInEffect(type: TrackEffectType.delay, slotId: 'new'),
             ...trackChains[3]!,
           ];
-          await stomp(PedalButton.recPlay);
+          await stomp(PedalButton.clear);
 
           final byId = {
             for (final fx in trackChains[3]!) fx.slotId: fx.enabled,
@@ -6012,47 +5990,43 @@ void main() {
       });
 
       group('bound transport switches in FX mode (#1229)', () {
-        test('a bound Stop runs only its binding: no panic on the press and '
-            'no restore on the hold', () async {
-          trackChains[1] = [BuiltInEffect(type: TrackEffectType.drive)];
+        test(
+          'Rec/Play, Stop and Undo keep their jobs: a binding on one is '
+          'refused and the press does what it always did (FxPedals)',
+          () async {
+            await cubit.setGlobalBindings(
+              PedalBindingSet([
+                bind(PedalButton.recPlay),
+                bind(PedalButton.stop),
+                bind(PedalButton.undo),
+              ]),
+            );
+            expect(cubit.state.bindings.isEmpty, isTrue);
+            await stomp(PedalButton.stop);
+            expect(chainEnabled.containsKey(3), isFalse, reason: 'no binding');
+            expect(cubit.state.fxSwitches, isEmpty);
+          },
+        );
+
+        test('a bound Clear lights for what its binding drives, and its '
+            'face reads the same', () async {
           await cubit.setGlobalBindings(
-            PedalBindingSet([bind(PedalButton.stop)]),
-          );
-
-          await press(PedalButton.stop);
-          expect(chainEnabled[3], isFalse, reason: 'the binding ran');
-          expect(chainEnabled.containsKey(1), isFalse, reason: 'no panic');
-
-          await Future<void>.delayed(const Duration(milliseconds: 850));
-          await release(PedalButton.stop);
-          expect(chainEnabled[3], isFalse, reason: 'no restore-all hold');
-          expect(chainEnabled.containsKey(1), isFalse);
-        });
-
-        test('bound Rec/Play, Stop, Undo and Clear light for what their '
-            'binding drives, and their face reads the same', () async {
-          await cubit.setGlobalBindings(
-            PedalBindingSet([
-              bind(PedalButton.recPlay),
-              bind(PedalButton.clear),
-            ]),
+            PedalBindingSet([bind(PedalButton.clear)]),
           );
           await pumpEventQueue();
-          // chain 3 starts enabled: both bound switches are lit; the unbound
-          // Stop and Undo are dark.
-          expect(transport.lastFrame?.isLit(PedalButton.recPlay), isTrue);
+          // chain 3 starts enabled: the bound switch is lit; the transport
+          // switches, which keep their jobs, are dark.
           expect(transport.lastFrame?.isLit(PedalButton.clear), isTrue);
           expect(transport.lastFrame?.isLit(PedalButton.stop), isFalse);
           expect(transport.lastFrame?.isLit(PedalButton.undo), isFalse);
-          expect(cubit.state.fxSwitches[PedalButton.recPlay], (
+          expect(cubit.state.fxSwitches[PedalButton.clear], (
             lit: true,
             stale: false,
           ));
 
-          await stomp(PedalButton.recPlay);
+          await stomp(PedalButton.clear);
           expect(chainEnabled[3], isFalse);
           await pumpEventQueue();
-          expect(transport.lastFrame?.isLit(PedalButton.recPlay), isFalse);
           expect(transport.lastFrame?.isLit(PedalButton.clear), isFalse);
           expect(cubit.state.fxSwitches[PedalButton.clear], (
             lit: false,
@@ -6065,7 +6039,7 @@ void main() {
           await cubit.setGlobalBindings(
             PedalBindingSet([
               bind(
-                PedalButton.undo,
+                PedalButton.clear,
                 target: const FxChainTarget(
                   FxAddress(stage: FxStage.output, index: 9),
                 ),
@@ -6073,20 +6047,20 @@ void main() {
             ]),
           );
           await pumpEventQueue();
-          expect(cubit.state.fxSwitches[PedalButton.undo], (
+          expect(cubit.state.fxSwitches[PedalButton.clear], (
             lit: false,
             stale: true,
           ));
           final before = cubit.state.footFxFailure;
-          await stomp(PedalButton.undo);
+          await stomp(PedalButton.clear);
           expect(cubit.state.footFxFailure, before + 1);
           expect(cubit.state.footFxRefusal, FootFxRefusal.unavailable);
-          expect(transport.lastFrame?.isLit(PedalButton.undo), isFalse);
+          expect(transport.lastFrame?.isLit(PedalButton.clear), isFalse);
         });
 
         test('a refused write is reported as a failure', () async {
           await cubit.setGlobalBindings(
-            PedalBindingSet([bind(PedalButton.recPlay)]),
+            PedalBindingSet([bind(PedalButton.clear)]),
           );
           when(
             () => looper.setTrackChainEnabled(
@@ -6095,7 +6069,7 @@ void main() {
             ),
           ).thenReturn(EngineResult.notReady);
           final before = cubit.state.footFxFailure;
-          await stomp(PedalButton.recPlay);
+          await stomp(PedalButton.clear);
           expect(cubit.state.footFxFailure, before + 1);
           expect(cubit.state.footFxRefusal, FootFxRefusal.failed);
         });
@@ -6162,7 +6136,7 @@ void main() {
 
         test('fxSwitches is empty outside FX mode', () async {
           await cubit.setGlobalBindings(
-            PedalBindingSet([bind(PedalButton.recPlay)]),
+            PedalBindingSet([bind(PedalButton.clear)]),
           );
           expect(cubit.state.fxSwitches, isNotEmpty);
           cubit.setMode(InteractionMode.record);
@@ -6187,7 +6161,7 @@ void main() {
             cubit.setGlobalBindings(
               PedalBindingSet([
                 bind(
-                  PedalButton.recPlay,
+                  PedalButton.clear,
                   target: target,
                   behavior: BindingBehavior.momentary,
                 ),
@@ -6199,7 +6173,7 @@ void main() {
               '${restoring ? 'release' : 'press'} confirmation', () async {
             chainEnabled[3] = false;
             await bindMomentary();
-            if (restoring) await press(PedalButton.recPlay);
+            if (restoring) await press(PedalButton.clear);
             final receipt = Completer<EngineResult>();
             bool Function()? cancelled;
             when(
@@ -6212,9 +6186,9 @@ void main() {
               return receipt.future;
             });
             if (restoring) {
-              await release(PedalButton.recPlay);
+              await release(PedalButton.clear);
             } else {
-              await press(PedalButton.recPlay);
+              await press(PedalButton.clear);
             }
             expect(cancelled, isNotNull);
             final closing = cubit.close();
@@ -6236,10 +6210,10 @@ void main() {
             chainEnabled[3] = false; // starts bypassed
             await bindMomentary();
 
-            await press(PedalButton.recPlay);
+            await press(PedalButton.clear);
             expect(chainEnabled[3], isTrue, reason: 'held = enabled');
 
-            await release(PedalButton.recPlay);
+            await release(PedalButton.clear);
             expect(chainEnabled[3], isFalse, reason: 'restored to prior');
           },
         );
@@ -6247,8 +6221,8 @@ void main() {
         test('a press over an ALREADY-enabled target restores it enabled — '
             'the release writes the captured state, not a blind off', () async {
           await bindMomentary();
-          await press(PedalButton.recPlay);
-          await release(PedalButton.recPlay);
+          await press(PedalButton.clear);
+          await release(PedalButton.clear);
           expect(cubit.state.mode, InteractionMode.fx);
           expect(chainEnabled[3] ?? true, isTrue);
         });
@@ -6258,12 +6232,12 @@ void main() {
           chainEnabled[3] = false;
           await bindMomentary();
 
-          await press(PedalButton.recPlay);
+          await press(PedalButton.clear);
           // Another writer flips it while the foot is down.
           cubit.toggleTrackChain(3);
           expect(chainEnabled[3], isFalse);
 
-          await release(PedalButton.recPlay);
+          await release(PedalButton.clear);
           expect(chainEnabled[3], isFalse, reason: 'the capture won');
         });
 
@@ -6274,10 +6248,10 @@ void main() {
             (trackChains[3]![1] as BuiltInEffect).copyWith(enabled: false),
           ];
 
-          await press(PedalButton.recPlay);
+          await press(PedalButton.clear);
           expect(trackChains[3]![1].enabled, isTrue);
 
-          await release(PedalButton.recPlay);
+          await release(PedalButton.clear);
           expect(trackChains[3]![1].enabled, isFalse);
         });
 
@@ -6287,7 +6261,7 @@ void main() {
           setUp(() async {
             chainEnabled[3] = false;
             await bindMomentary();
-            await press(PedalButton.recPlay);
+            await press(PedalButton.clear);
             expect(chainEnabled[3], isTrue, reason: 'held');
           });
 
@@ -6323,7 +6297,7 @@ void main() {
           test('and a late release afterwards writes nothing more', () async {
             cubit.setMode(InteractionMode.record);
             chainEnabled.remove(3);
-            await release(PedalButton.recPlay);
+            await release(PedalButton.clear);
             expect(chainEnabled.containsKey(3), isFalse);
           });
         });
@@ -6334,10 +6308,10 @@ void main() {
           chainEnabled[3] = false;
           await bindMomentary();
 
-          await press(PedalButton.recPlay);
+          await press(PedalButton.clear);
           expect(chainEnabled[3], isTrue);
-          await press(PedalButton.recPlay); // the NoteOff never arrived
-          await release(PedalButton.recPlay);
+          await press(PedalButton.clear); // the NoteOff never arrived
+          await release(PedalButton.clear);
 
           expect(
             chainEnabled[3],

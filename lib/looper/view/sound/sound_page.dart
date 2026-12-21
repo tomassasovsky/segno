@@ -43,7 +43,9 @@ class SoundPage extends StatelessWidget {
     // Read once as the page opens: which inputs have 48 V on.
     create: (context) =>
         InterfaceInputsCubit(repository: context.read<LooperRepository>()),
-    child: const SoundView(),
+    // A page of its own route: the Material gives its text the theme's
+    // typeface.
+    child: const Material(color: StagePalette.band, child: SoundView()),
   );
 }
 
