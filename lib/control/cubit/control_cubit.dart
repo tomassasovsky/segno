@@ -277,7 +277,15 @@ class _HoldGesture {
 /// clock from the fill's start, the time the fill runs, and whether it can
 /// still fire.
 class _ClearFill {
-  new({required this.fillTime, required this.stillValid});
+  new({
+    required this.fillTime,
+    required this.stillValid,
+    required this.channel,
+  });
+
+  /// The track the hold clears, fixed when it was armed; -1 for a switch
+  /// that is not a track pedal.
+  final int channel;
 
   final Stopwatch clock = Stopwatch()..start();
   final Duration fillTime;
@@ -4134,7 +4142,11 @@ class ControlCubit({
   ) {
     _clearFills
       ..remove(button)
-      ..[button] = _ClearFill(fillTime: fillTime, stillValid: stillValid);
+      ..[button] = _ClearFill(
+        fillTime: fillTime,
+        stillValid: stillValid,
+        channel: _trackPedalChannel(button),
+      );
     _pushProjected(); // the pill's base turns from pressed to its own state
     _sendClearFill();
     _clearFillTicker ??= Timer.periodic(
@@ -5113,16 +5125,23 @@ class ControlCubit({
   /// The newest running clear fill on a track pedal, as the track it clears
   /// (SEG-229): the column shows it.
   TrackClearHold _trackClearHold() {
-    for (final MapEntry(key: button, value: fill)
-        in _clearFills.entries.toList().reversed) {
-      final index = button.index - PedalButton.track1.index;
-      if (index < 0 || index >= ControlState.tracksPerBank) continue;
+    for (final fill in _clearFills.values.toList().reversed) {
+      if (fill.channel < 0) continue;
       return TrackClearHold(
-        channel: state.bankBaseChannel + index,
+        channel: fill.channel,
         fillTime: fill.fillTime,
+        elapsed: fill.clock.elapsed,
       );
     }
     return TrackClearHold.none;
+  }
+
+  /// The channel [button] plays in the current bank, or -1 when it is not a
+  /// track pedal.
+  int _trackPedalChannel(PedalButton button) {
+    final index = button.index - PedalButton.track1.index;
+    if (index < 0 || index >= ControlState.tracksPerBank) return -1;
+    return state.bankBaseChannel + index;
   }
 
   static bool _sameLit(Map<PedalButton, bool> a, Map<PedalButton, bool> b) =>

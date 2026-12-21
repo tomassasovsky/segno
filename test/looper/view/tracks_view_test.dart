@@ -4502,6 +4502,36 @@ void main() {
       verify(() => bloc.add(const LooperMuteToggled(0))).called(1);
     });
 
+    testWidgets('a Song names the pedal action on a column that is not '
+        'select', (tester) async {
+      seed(
+        const LooperState(
+          transport: TransportState(looperMode: LooperMode.song),
+          tracks: [
+            Track(state: TrackState.playing, lengthFrames: 48000),
+            Track(channel: 1, state: TrackState.stopped, lengthFrames: 48000),
+            Track(channel: 2),
+          ],
+        ),
+      );
+      await pump(tester);
+      expect(find.byKey(const Key('tracks_verb_0')), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('tracks_verb_1')),
+          matching: find.text('Play next'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('tracks_verb_2')),
+          matching: find.text('Record'),
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('an overdubbing column takes the amber edge', (tester) async {
       seed(rig);
       await pump(tester);

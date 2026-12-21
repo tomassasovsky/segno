@@ -59,17 +59,10 @@ class TrackCaptureCount extends StatelessWidget {
         ),
       ),
       builder: (context, count) {
-        final words = captureCountWords(l10n, count);
-        // An open-ended take counts the bars it has so far (the board's
-        // "bars so far"); a take toward a target names its target.
-        final unit = count.ofBars > 0 || words.unit.isEmpty
-            ? words.unit
-            : l10n.stageBarsSoFarUnit(
-                count.bar > 0 ? count.bar : count.approxBars,
-              );
+        final (figure, unit) = takeCountWords(l10n, count);
         return CountFigure(
           key: Key('tracks_capture_$channel'),
-          figure: words.figure,
+          figure: figure,
           unit: unit,
           figureStyle: figureStyle,
           unitStyle: unitStyle,
@@ -77,6 +70,17 @@ class TrackCaptureCount extends StatelessWidget {
       },
     );
   }
+}
+
+/// A take's count as a column shows it, figure and unit: an open-ended take
+/// counts the bars it has so far (the board's "bars so far"), a take toward a
+/// target names its target, and a take with no bar grid shows its time.
+(String, String) takeCountWords(AppLocalizations l10n, CaptureCount count) {
+  final words = captureCountWords(l10n, count);
+  final unit = count.ofBars > 0 || words.unit.isEmpty
+      ? words.unit
+      : l10n.stageBarsSoFarUnit(count.bar > 0 ? count.bar : count.approxBars);
+  return (words.figure, unit);
 }
 
 /// A count as the boards set it: the figure bold and white, its unit after

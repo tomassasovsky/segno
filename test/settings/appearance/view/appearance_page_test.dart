@@ -195,7 +195,7 @@ void main() {
             BlocProvider<AppearanceCubit>.value(value: appearance),
             BlocProvider<HighContrastCubit>.value(value: contrast),
             BlocProvider<ControlCubit>.value(value: control),
-          BlocProvider<ControlCubit>.value(value: control),
+            BlocProvider<ControlCubit>.value(value: control),
           ],
           child: MaterialApp(
             theme: AppTheme.neon,

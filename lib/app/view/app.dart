@@ -1466,13 +1466,16 @@ class _AppViewState extends State<_AppView> {
               child: AppTextDefaults(
                 // Setup › Appearance › Motion › Reduced: every animation
                 // that honours the platform's reduce-motion flag stills.
-                child: appearance.motion == StageMotion.reduced
-                    ? MediaQuery(
-                        data: MediaQuery.of(context)
-                            .copyWith(disableAnimations: true),
-                        child: child ?? const SizedBox.shrink(),
-                      )
-                    : child ?? const SizedBox.shrink(),
+                // Always one MediaQuery, so a change of Motion keeps the
+                // Navigator's focus scope below it.
+                child: MediaQuery(
+                  data: MediaQuery.of(context).copyWith(
+                    disableAnimations:
+                        MediaQuery.disableAnimationsOf(context) ||
+                        appearance.motion == StageMotion.reduced,
+                  ),
+                  child: child ?? const SizedBox.shrink(),
+                ),
               ),
             ),
           ),

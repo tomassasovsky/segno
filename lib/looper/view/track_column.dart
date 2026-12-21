@@ -156,6 +156,7 @@ class TrackColumn extends StatelessWidget {
     this.quantizeDiv = GridDivision.off,
     this.recDub = false,
     this.songQueued = false,
+    this.pedalVerb,
     this.clearFill,
     super.key,
   });
@@ -208,9 +209,14 @@ class TrackColumn extends StatelessWidget {
   /// lap edge (#1077). It wears the queued cue: Play at the loop start.
   final bool songQueued;
 
-  /// How long the held pedal clearing this track takes, while it is held;
-  /// null when nothing clears it.
-  final Duration? clearFill;
+  /// What the track's pedal does next in a Song or Band, when it is not
+  /// "select" (`Main`: "A track pedal shows its action on the column only
+  /// when it is not select").
+  final String? pedalVerb;
+
+  /// The held pedal clearing this track, while it is held; null when
+  /// nothing clears it.
+  final TrackClearHold? clearFill;
 
   /// The column's corner radius.
   static const double radius = 18;
@@ -321,6 +327,7 @@ class TrackColumn extends StatelessWidget {
                     fx: fx,
                     onToggleMute: () =>
                         bloc.add(LooperMuteToggled(track.channel)),
+                    pedalVerb: view == TrackView.rings ? null : pedalVerb,
                   ),
                   Expanded(
                     child: FocusableTapTarget(
@@ -392,7 +399,8 @@ class TrackColumn extends StatelessWidget {
                 child: ClearingBar(
                   key: Key('tracks_clearing_${track.channel}'),
                   name: name,
-                  fillTime: fill,
+                  fillTime: fill.fillTime,
+                  elapsed: fill.elapsed,
                 ),
               ),
           ],
@@ -547,7 +555,8 @@ class _DashedEdgePainter extends CustomPainter {
 
 /// The column's top row (`TrackMeter`, header option B): the track pedal's
 /// number, the name (tap to rename) with all the room that is left, and the
-/// 44 px chips after it. A muted track wears the white speaker-off square,
+/// 44 px chips after it. In a Song or Band, the pedal's next action is a word
+/// chip (Record, Play next). A muted track wears the white speaker-off square,
 /// and a press on it unmutes (Mute mode draws its own stage). Then FX.
 class TrackColumnHeader extends StatelessWidget {
   /// Creates a [TrackColumnHeader].
@@ -557,6 +566,7 @@ class TrackColumnHeader extends StatelessWidget {
     required this.muted,
     required this.fx,
     this.onToggleMute,
+    this.pedalVerb,
     super.key,
   });
 
@@ -574,6 +584,9 @@ class TrackColumnHeader extends StatelessWidget {
 
   /// Mutes or unmutes the track; null draws the chips without a press.
   final VoidCallback? onToggleMute;
+
+  /// What the pedal does next in a Song or Band, as a word chip.
+  final String? pedalVerb;
 
   /// Every header box's height, and the number's and mute's side.
   static const double boxSize = 44;
@@ -643,6 +656,9 @@ class TrackColumnHeader extends StatelessWidget {
             ),
           ),
         ),
+        // The board's order: the pedal's word, the mute square, then FX.
+        if (pedalVerb case final verb?)
+          _PedalVerbChip(key: Key('tracks_verb_$channel'), verb: verb),
         if (muted)
           MuteChip(
             key: Key('tracks_mute_$channel'),
@@ -669,26 +685,25 @@ class MuteChip extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => PressDim(
-    child: FocusableTapTarget(
-      semanticLabel: context.l10n.a11yUnmuteTrack(name),
-      focusColor: StagePalette.focus,
-      borderRadius: 10,
-      onTap: onTap,
-      child: Container(
-        width: TrackColumnHeader.boxSize,
-        height: TrackColumnHeader.boxSize,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: StagePalette.ink,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: StagePalette.ink, width: 2),
-        ),
-        child: const SizedBox.square(
-          dimension: 28,
-          child: CustomPaint(
-            painter: SpeakerPainter(colour: StagePalette.ground),
-          ),
+  // The column's own press dim covers the chip: one dim, not two.
+  Widget build(BuildContext context) => FocusableTapTarget(
+    semanticLabel: context.l10n.a11yUnmuteTrack(name),
+    focusColor: StagePalette.focus,
+    borderRadius: 10,
+    onTap: onTap,
+    child: Container(
+      width: TrackColumnHeader.boxSize,
+      height: TrackColumnHeader.boxSize,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: StagePalette.ink,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: StagePalette.ink, width: 2),
+      ),
+      child: const SizedBox.square(
+        dimension: 28,
+        child: CustomPaint(
+          painter: SpeakerPainter(colour: StagePalette.ground),
         ),
       ),
     ),
@@ -733,6 +748,38 @@ class SpeakerPainter extends CustomPainter {
   @override
   bool shouldRepaint(SpeakerPainter oldDelegate) =>
       oldDelegate.colour != colour;
+}
+
+/// The pedal's next action in a Song or Band as words (`TrackMeter`): the
+/// chips' family, 44 high, a neutral outline, because colour marks a state,
+/// never a button.
+class _PedalVerbChip extends StatelessWidget {
+  const new({required this.verb, super.key});
+
+  final String verb;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: TrackColumnHeader.boxSize,
+    padding: const EdgeInsets.symmetric(horizontal: 12),
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: StagePalette.inkSoft, width: 2),
+    ),
+    child: AppText(
+      verb,
+      maxLines: 1,
+      softWrap: false,
+      style: const TextStyle(
+        fontFamily: SurfaceTheme.displayFont,
+        color: StagePalette.inkSoft,
+        fontSize: 24,
+        fontWeight: FontWeight.w800,
+        height: 1,
+      ),
+    ),
+  );
 }
 
 /// The FX chip, 56 by 44: drawn while the track's chain is engaged, dimmed
@@ -1392,13 +1439,21 @@ class _QueuedWhen extends StatelessWidget {
 /// is being cleared, and a white fill that reaches the end as the hold does.
 class ClearingBar extends StatefulWidget {
   /// Creates a [ClearingBar].
-  const new({required this.name, required this.fillTime, super.key});
+  const new({
+    required this.name,
+    required this.fillTime,
+    this.elapsed = Duration.zero,
+    super.key,
+  });
 
   /// The track's name.
   final String name;
 
   /// How long the hold takes.
   final Duration fillTime;
+
+  /// How far the hold had already run when the bar appeared.
+  final Duration elapsed;
 
   /// The bar's height.
   static const double height = 120;
@@ -1412,6 +1467,9 @@ class _ClearingBarState extends State<ClearingBar>
   late final AnimationController _fill = AnimationController(
     vsync: this,
     duration: widget.fillTime,
+    value: widget.fillTime == Duration.zero
+        ? 1
+        : widget.elapsed.inMicroseconds / widget.fillTime.inMicroseconds,
   )..forward();
 
   @override

@@ -3373,5 +3373,7 @@
     "pedalColoursSetNote": "Elegir un color arriba deja el juego en Personalizado. Volver a elegir un juego devuelve todos los pedales a él.",
     "pedalColoursWhen": "Cuándo se ven los colores",
     "pedalColoursWhenNote": "En cada modo de pie, la tarjeta de cada pedal en el escenario muestra su propio color. En el modo Pistas los pedales de pista siguen mostrando su loop: rojo al grabar, ámbar al sobregrabar, verde al reproducir.",
-    "a11yPedalColourSwatch": "Color {number}"
+    "a11yPedalColourSwatch": "Color {number}",
+    "stagePedalRecord": "Grabar",
+    "stagePedalPlayNext": "Tocar después"
 }

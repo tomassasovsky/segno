@@ -1803,6 +1803,20 @@ void main() {
           },
         );
 
+        test('the stage names the held track and how far the hold has run '
+            '(SEG-229)', () async {
+          transport.press(PedalButton.track3, down: true);
+          await pumpEventQueue();
+          await Future<void>.delayed(const Duration(milliseconds: 450));
+          final hold = cubit.state.trackClearHold;
+          expect(hold.channel, 2);
+          expect(hold.elapsed, greaterThan(Duration.zero));
+          expect(hold.elapsed, lessThan(hold.fillTime));
+          transport.press(PedalButton.track3, down: false);
+          await pumpEventQueue();
+          expect(cubit.state.trackClearHold, TrackClearHold.none);
+        });
+
         test('a hold that is not a clear keeps the pressed colour', () async {
           await cubit.setPedalSetup(
             cubit.state.pedalSetup.copyWith(trackHold: TrackHold.armOverdub),
