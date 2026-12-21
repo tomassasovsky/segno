@@ -97,8 +97,8 @@ class DeviceDialog extends StatelessWidget {
   }
 }
 
-/// "Apply audio settings?" (pen 28/04): true for [confirmLabel], false for
-/// Cancel, where the encoder starts.
+/// A yes-or-no question in a [DeviceDialog] (pen 28/04): true for
+/// [confirmLabel], false for Cancel, where the encoder starts.
 Future<bool> showDeviceConfirmDialog(
   BuildContext context, {
   required String title,

@@ -1578,10 +1578,6 @@
     "countInBarsLabel1": "1 bar",
     "countInBarsLabel2": "2 bars",
     "countInBarsLabel4": "4 bars",
-    "a11yStageRecordIdle": "Not recording",
-    "@a11yStageRecordIdle": {
-        "description": "Announced for the console status bar's performance-record light while no capture is running."
-    },
     "countingInLabel": "Count-in {beats}",
     "@countingInLabel": {
         "description": "Shown in the transport while a count-in is running, with the beat countdown.",
@@ -2518,13 +2514,30 @@
     "@audioApplyTitle": {
         "description": "Title of the confirm shown when an audio setting changes while music plays (pen 28/04)."
     },
-    "audioApplyBody": "Loops and backing audio will stop. Your recordings stay intact.",
+    "audioApplyBody": "Loops and backing audio stop for a moment. Your recordings stay as they are.",
     "@audioApplyBody": {
         "description": "Body of the Apply audio settings confirm (pen 28/04)."
     },
     "audioApplyConfirm": "Stop audio and apply",
     "@audioApplyConfirm": {
         "description": "Confirm button of the Apply audio settings dialog (pen 28/04)."
+    },
+    "audioApplyInterfaceRow": "Audio interface",
+    "@audioApplyInterfaceRow": {
+        "description": "Apply audio settings: the row for a change of audio interface."
+    },
+    "audioApplyLoopRow": "Longest loop",
+    "@audioApplyLoopRow": {
+        "description": "Apply audio settings: the row for a change of the longest loop."
+    },
+    "audioApplySamples": "{frames} samples",
+    "@audioApplySamples": {
+        "description": "Apply audio settings: the new buffer size.",
+        "placeholders": {
+            "frames": {
+                "type": "int"
+            }
+        }
     },
     "audioEffectsOverBudgetRate": "Your effects need more processing than {rate} leaves. Remove some effects first.",
     "@audioEffectsOverBudgetRate": {
@@ -2565,11 +2578,11 @@
     "@audioMeasureUnavailable": {
         "description": "Why Measure is disabled: the interface is not there."
     },
-    "audioCableTitle": "Measure latency",
+    "audioCableTitle": "Measure the delay",
     "@audioCableTitle": {
         "description": "Title of the cable test dialog (pen 28/03)."
     },
-    "audioCableBody": "Automatic measurement unavailable. Connect a spare output to an input with an audio cable.",
+    "audioCableBody": "The interface could not measure itself. Connect a spare output to an input with a cable.",
     "@audioCableBody": {
         "description": "What the cable test needs (pen 28/03)."
     },
@@ -2581,13 +2594,41 @@
     "@audioCableInput": {
         "description": "Label of the input the cable test listens on."
     },
-    "audioCableNote": "The test sends a pulse through the selected output.",
-    "@audioCableNote": {
-        "description": "The cable test's note while nothing plays."
+    "audioCableOut": "Out {jack}",
+    "@audioCableOut": {
+        "description": "The cable test: an output jack by its number.",
+        "placeholders": {
+            "jack": {
+                "type": "int"
+            }
+        }
     },
-    "audioCableNoteStops": "The test stops playback and sends a pulse through the selected output.",
+    "audioCableIn": "In {jack}",
+    "@audioCableIn": {
+        "description": "The cable test: an input jack by its number.",
+        "placeholders": {
+            "jack": {
+                "type": "int"
+            }
+        }
+    },
+    "audioCableNote": "The test sends a short click through {output}.",
+    "@audioCableNote": {
+        "description": "The cable test's note while nothing plays: the output the click goes through.",
+        "placeholders": {
+            "output": {
+                "type": "String"
+            }
+        }
+    },
+    "audioCableNoteStops": "The test stops playback and sends a short click through {output}.",
     "@audioCableNoteStops": {
-        "description": "The cable test's note while the tracks or the backing track play (pen 28/03)."
+        "description": "The cable test's note while the tracks or the backing track play: the output the click goes through.",
+        "placeholders": {
+            "output": {
+                "type": "String"
+            }
+        }
     },
     "audioCableStart": "Start test",
     "@audioCableStart": {
@@ -3245,6 +3286,22 @@
             }
         }
     },
+    "powerSavingThenOff": "Then it switches off.",
+    "@powerSavingThenOff": {
+        "description": "Under the save's steps before a shutdown."
+    },
+    "powerSavingThenRestart": "Then it restarts.",
+    "@powerSavingThenRestart": {
+        "description": "Under the save's steps before a restart."
+    },
+    "startupInterface": "Audio interface",
+    "@startupInterface": {
+        "description": "Startup screen: the audio step, when the interface has no name."
+    },
+    "startupPedals": "Pedals",
+    "@startupPedals": {
+        "description": "Startup screen: the step that waits for the pedal board."
+    },
     "powerStepStopPlayback": "Stopping playback",
     "@powerStepStopPlayback": {
         "description": "Saving step while it runs or is still ahead: the transport stops."
@@ -3281,9 +3338,13 @@
     "@powerSaveFailedTitle": {
         "description": "Title when the save before a restart or shutdown failed. The console does not halt."
     },
-    "powerSaveFailedBody": "Your session could not be saved, so nothing was switched off. Your loops are still here.",
+    "powerSaveFailedBody": "The session could not be saved, so nothing was switched off.",
     "@powerSaveFailedBody": {
         "description": "Body when the save before a restart or shutdown failed. Stay on and Retry are offered."
+    },
+    "powerSaveFailedNote": "Your loops are still here.",
+    "@powerSaveFailedNote": {
+        "description": "Second line of Segno is staying on, under the body."
     },
     "powerStayOn": "Stay on",
     "@powerStayOn": {
@@ -3384,7 +3445,7 @@
     "@libraryNewLoopStaysUnnamed": {
         "description": "The New session sheet when the current session has no name yet: it is saved under the next automatic name if it changed."
     },
-    "libraryNewLoopKeeps": "Keep your effects, tempo and pedal setup.",
+    "libraryNewLoopKeeps": "Keep your effects, tempo and pedal setup",
     "@libraryNewLoopKeeps": {
         "description": "The New session sheet: what a new session keeps from the current one."
     },
@@ -3400,23 +3461,27 @@
     "@libraryNewLoopEmptyTracks": {
         "description": "The New session sheet: start with empty tracks, the plain New session."
     },
-    "libraryNewLoopEdsSetup": "Ed's setup",
+    "libraryNewLoopEdsSetup": "Ed’s setup",
     "@libraryNewLoopEdsSetup": {
         "description": "The New session sheet: start with Ed's setup, four named tracks each with an Ed's Rack sound. A product name, kept as is."
     },
-    "libraryNewLoopEdsSummary": "Tracks 1 to 4 become Guitar, Boom, RC20 and Vox, each with an Ed's Rack sound. Your other effects, tempo and pedal setup stay.",
+    "libraryNewLoopEmptySummary": "Four empty tracks with the names you use now.",
+    "@libraryNewLoopEmptySummary": {
+        "description": "The New session sheet's Empty tracks card (redesign LibNewSong board)."
+    },
+    "libraryNewLoopEdsSummary": "Tracks 1 to 4 become Guitar, Boom, RC20 and Vox, each with an Ed’s Rack sound.",
     "@libraryNewLoopEdsSummary": {
         "description": "The New session sheet with Ed's setup chosen: what it does. Guitar, Boom, RC20 and Vox are the track names it writes, which stay in English."
     },
-    "libraryNewLoopEdsLoading": "Loading the Ed's Rack sounds.",
+    "libraryNewLoopEdsLoading": "Loading the Ed’s Rack sounds.",
     "@libraryNewLoopEdsLoading": {
         "description": "The New session sheet with Ed's setup chosen, while its sounds are read; Start new session waits."
     },
-    "libraryNewLoopEdsMissing": "The Ed's Rack sounds could not be read, so Ed's setup cannot start.",
+    "libraryNewLoopEdsMissing": "The Ed’s Rack sounds could not be read, so Ed’s setup cannot start.",
     "@libraryNewLoopEdsMissing": {
         "description": "The New session sheet with Ed's setup chosen when one of its sounds is missing from this build."
     },
-    "libraryNewLoopEdsOverBudget": "Ed's setup would go over the effects budget. Remove some effects first.",
+    "libraryNewLoopEdsOverBudget": "Ed’s setup would go over the effects budget. Remove some effects first, or start without them.",
     "@libraryNewLoopEdsOverBudget": {
         "description": "The New session sheet with Ed's setup chosen when its four racks do not fit the effects budget."
     },
@@ -3521,10 +3586,6 @@
     "@libraryDeleteFolderBody": {
         "description": "Under the delete-folder question."
     },
-    "libraryManage": "Manage",
-    "@libraryManage": {
-        "description": "Preview action that opens the options for the selected session."
-    },
     "libraryNewFolder": "New folder",
     "@libraryNewFolder": {
         "description": "Library action that creates a folder."
@@ -3533,15 +3594,6 @@
     "@libraryMoveToFolder": {
         "description": "Manage option that moves the session to a folder."
     },
-    "libraryRowOptions": "Options for {name}",
-    "@libraryRowOptions": {
-        "description": "Library (#1921): the accessible name of the three-dot button on a session's row, which opens that session's options.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
     "libraryHideFromPedal": "Hide from pedal",
     "@libraryHideFromPedal": {
         "description": "Library row options (#1921): keeps the session off the list the Sessions pedal function pages through. It stays in the Library."
@@ -3549,10 +3601,6 @@
     "libraryShowOnPedal": "Show on pedal",
     "@libraryShowOnPedal": {
         "description": "Library row options (#1921): puts a hidden session back on the list the Sessions pedal function pages through."
-    },
-    "libraryHiddenFromPedal": "Hidden from pedal",
-    "@libraryHiddenFromPedal": {
-        "description": "Library (#1921): on the row of a session the player keeps off the Sessions pedal function's list, after its date and track count."
     },
     "libraryMoveTitle": "Move to folder",
     "@libraryMoveTitle": {
@@ -3613,9 +3661,166 @@
     "@libraryUsbMountFailed": {
         "description": "Why a plugged-in drive cannot be read: its mount failed."
     },
-    "libraryTitle": "Library",
-    "@libraryTitle": {
-        "description": "Title of the full-screen Library page."
+    "libraryNewSessionButton": "+ New session",
+    "@libraryNewSessionButton": {
+        "description": "The Sessions header's button that starts a new session (redesign Library board)."
+    },
+    "libraryColumnName": "Name",
+    "@libraryColumnName": {
+        "description": "The Sessions list's first column heading."
+    },
+    "libraryColumnTempo": "Tempo",
+    "@libraryColumnTempo": {
+        "description": "The Sessions list's tempo column heading."
+    },
+    "libraryColumnTracks": "Tracks",
+    "@libraryColumnTracks": {
+        "description": "The Sessions list's track count column heading."
+    },
+    "libraryColumnSaved": "Saved",
+    "@libraryColumnSaved": {
+        "description": "The Sessions list's last-save column heading."
+    },
+    "libraryLoaded": "LOADED",
+    "@libraryLoaded": {
+        "description": "The chip on the Sessions row of the session open on the stage."
+    },
+    "libraryNoTempo": "—",
+    "@libraryNoTempo": {
+        "description": "A Sessions row's tempo when the session has none."
+    },
+    "librarySavedMinutesAgo": "{count} min ago",
+    "@librarySavedMinutesAgo": {
+        "description": "A Sessions row's last save within the hour.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "librarySavedTodayAt": "Today, {time}",
+    "@librarySavedTodayAt": {
+        "description": "A Sessions row's last save earlier today, with its time (21:40).",
+        "placeholders": {
+            "time": {
+                "type": "String"
+            }
+        }
+    },
+    "librarySavedYesterday": "Yesterday",
+    "@librarySavedYesterday": {
+        "description": "A Sessions row's last save yesterday."
+    },
+    "libraryModeFact": "{mode} mode",
+    "@libraryModeFact": {
+        "description": "The selected session's loop mode in its facts row; the mode name is drawn bold.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "librarySavedToday": "Saved today, {time}.",
+    "@librarySavedToday": {
+        "description": "The selected session's line under its tracks: saved earlier today.",
+        "placeholders": {
+            "time": {
+                "type": "String"
+            }
+        }
+    },
+    "librarySavedYesterdayAt": "Saved yesterday, {time}.",
+    "@librarySavedYesterdayAt": {
+        "description": "The selected session's line under its tracks: saved yesterday.",
+        "placeholders": {
+            "time": {
+                "type": "String"
+            }
+        }
+    },
+    "librarySavedOn": "Saved {date}, {time}.",
+    "@librarySavedOn": {
+        "description": "The selected session's line under its tracks: saved on an earlier day (14 Dec).",
+        "placeholders": {
+            "date": {
+                "type": "String"
+            },
+            "time": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryTrackEmpty": "empty",
+    "@libraryTrackEmpty": {
+        "description": "A track card in the selected session that holds no audio."
+    },
+    "libraryLoadSession": "Load session",
+    "@libraryLoadSession": {
+        "description": "Loads the selected session on the stage."
+    },
+    "libraryDeleteSession": "Delete…",
+    "@libraryDeleteSession": {
+        "description": "Deletes the selected session, after asking."
+    },
+    "libraryMore": "More…",
+    "@libraryMore": {
+        "description": "Opens the selected session's other actions: save, folders, the pedal, USB."
+    },
+    "libraryBackupsOpen": "Backups on USB…",
+    "@libraryBackupsOpen": {
+        "description": "Opens the Backups page from the selected session's other actions."
+    },
+    "libraryBackingUpSaved": "Saving, then backing up {name}…",
+    "@libraryBackingUpSaved": {
+        "description": "Backing up the open session: it is saved first, so the drive holds what plays (SEG-177).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "sessionDuplicateName": "{name} copy",
+    "@sessionDuplicateName": {
+        "description": "The name a duplicate starts with on the keyboard sheet.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryBackupsTitle": "Backups",
+    "@libraryBackupsTitle": {
+        "description": "The Backups page's title (redesign LibBackups board)."
+    },
+    "libraryBackupsOn": "On {drive} · {count, plural, =1{1 backup} other{{count} backups}}",
+    "@libraryBackupsOn": {
+        "description": "The Backups page's heading: the drive's label and how many backups it holds.",
+        "placeholders": {
+            "drive": {
+                "type": "String"
+            },
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "libraryBackupFx": "{count} FX",
+    "@libraryBackupFx": {
+        "description": "A backup's effect count, in its line on the Backups page (14 Dec · 5 tracks · 3 FX).",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "libraryBackedUpToday": "Backed up today, {time}",
+    "@libraryBackedUpToday": {
+        "description": "When a backup made today was made, with its time (23:04).",
+        "placeholders": {
+            "time": {
+                "type": "String"
+            }
+        }
     },
     "librarySessions": "Sessions",
     "@librarySessions": {
@@ -3624,10 +3829,6 @@
     "libraryInternal": "Internal",
     "@libraryInternal": {
         "description": "Library location: the appliance's own storage."
-    },
-    "libraryUsb": "USB",
-    "@libraryUsb": {
-        "description": "Library location: a removable USB drive."
     },
     "libraryNewLoop": "New session",
     "@libraryNewLoop": {
@@ -3649,18 +3850,6 @@
     "@libraryCurrentSession": {
         "description": "Meta line of the session open on the stage."
     },
-    "librarySessionMeta": "{date} · {tracks}",
-    "@librarySessionMeta": {
-        "description": "Meta line of a saved session row: its saved date and track count.",
-        "placeholders": {
-            "date": {
-                "type": "String"
-            },
-            "tracks": {
-                "type": "String"
-            }
-        }
-    },
     "libraryTrackCount": "{count, plural, =0{no tracks} =1{1 track} other{{count} tracks}}",
     "@libraryTrackCount": {
         "description": "Recorded tracks in a saved session.",
@@ -3679,56 +3868,13 @@
             }
         }
     },
-    "libraryTrackName": "Track {number}",
-    "@libraryTrackName": {
-        "description": "A track in the session preview, numbered from 1.",
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
     "librarySecondsUnit": "sec",
     "@librarySecondsUnit": {
         "description": "Unit after a track length in seconds, when the session has no tempo."
     },
-    "libraryTrackFx": "FX {count}",
-    "@libraryTrackFx": {
-        "description": "Chip with a preview track's effect count.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "libraryFooterFacts": "{fx} FX · {backing}",
-    "@libraryFooterFacts": {
-        "description": "Preview footer: effect count and backing tracks.",
-        "placeholders": {
-            "fx": {
-                "type": "int"
-            },
-            "backing": {
-                "type": "String"
-            }
-        }
-    },
-    "libraryBackingCount": "{count, plural, =1{1 backing track} other{{count} backing tracks}}",
-    "@libraryBackingCount": {
-        "description": "Backing tracks in a saved session.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
     "libraryReturnToTracks": "Return to tracks",
     "@libraryReturnToTracks": {
         "description": "Preview footer action when the current session is selected."
-    },
-    "libraryOpenSession": "Open session",
-    "@libraryOpenSession": {
-        "description": "Preview footer action that opens the selected saved session."
     },
     "libraryConnectUsb": "Connect a USB drive",
     "@libraryConnectUsb": {
@@ -3754,31 +3900,7 @@
     "@libraryPreviewUnreadable": {
         "description": "Preview card when the manifest does not decode."
     },
-    "libraryNoTracks": "No recorded tracks.",
-    "@libraryNoTracks": {
-        "description": "Preview card of a session without recorded audio."
-    },
     "stageSettings": "Settings",
-    "stageViewMenu": "Performance view",
-    "@stageViewMenu": {
-        "description": "Accessible name of the top-bar view icon and its menu."
-    },
-    "stageViewTrack": "Track",
-    "stageViewWave": "Wave",
-    "a11yStageBankButton": "Bank {bank}, tracks {first} to {last}",
-    "@a11yStageBankButton": {
-        "placeholders": {
-            "bank": {
-                "type": "String"
-            },
-            "first": {
-                "type": "int"
-            },
-            "last": {
-                "type": "int"
-            }
-        }
-    },
     "stageBarsUnit": "{count, plural, =1{bar} other{bars}}",
     "@stageBarsUnit": {
         "placeholders": {
@@ -3835,51 +3957,6 @@
     },
     "stageBpmUnit": "BPM",
     "stageDbUnit": "dBFS",
-    "stageOutputLevel": "OUT {db} dBFS",
-    "@stageOutputLevel": {
-        "placeholders": {
-            "db": {
-                "type": "String"
-            }
-        }
-    },
-    "stageOutputClip": "OUT CLIP",
-    "stageCpuLoad": "CPU {percent}%",
-    "@stageCpuLoad": {
-        "description": "Stage top bar: the console's CPU load as a share of the whole machine (all cores = 100).",
-        "placeholders": {
-            "percent": {
-                "type": "int"
-            }
-        }
-    },
-    "stageCpuLoadPending": "CPU —",
-    "a11yStageCpuLoad": "Processor load {percent} percent",
-    "@a11yStageCpuLoad": {
-        "placeholders": {
-            "percent": {
-                "type": "int"
-            }
-        }
-    },
-    "a11yStageCpuLoadPending": "Processor load not measured yet",
-    "a11yStageOutputLevel": "Output level {db} dBFS",
-    "@a11yStageOutputLevel": {
-        "placeholders": {
-            "db": {
-                "type": "String"
-            }
-        }
-    },
-    "a11yStageOutputClip": "Output clipping",
-    "a11yStageElapsed": "Elapsed since first recording, {time}",
-    "@a11yStageElapsed": {
-        "placeholders": {
-            "time": {
-                "type": "String"
-            }
-        }
-    },
     "a11yStageLoopMode": "Loop mode {mode}",
     "@a11yStageLoopMode": {
         "placeholders": {
@@ -3895,28 +3972,6 @@
                 "type": "String"
             },
             "signature": {
-                "type": "String"
-            }
-        }
-    },
-    "stageFooterCountInOff": "Count-in off",
-    "@stageFooterCountInOff": {
-        "description": "Stage footer, beside the tempo: no count-in is set."
-    },
-    "stageFooterCountInBars": "Count-in {bars, plural, =1{1 bar} other{{bars} bars}}",
-    "@stageFooterCountInBars": {
-        "description": "Stage footer, beside the tempo: the count-in length that is set.",
-        "placeholders": {
-            "bars": {
-                "type": "int"
-            }
-        }
-    },
-    "stageFooterClick": "Click: {mode}",
-    "@stageFooterClick": {
-        "description": "Stage footer, beside the tempo: when the click is heard. {mode} is one of the Hear click choices.",
-        "placeholders": {
-            "mode": {
                 "type": "String"
             }
         }
@@ -4735,7 +4790,7 @@
     "@loopAudioPitchFollows": {
         "description": "Pitch choice."
     },
-    "loopAudioNoteOff": "Keeps its recorded speed, even when the song tempo changes.",
+    "loopAudioNoteOff": "Keeps its recorded speed, even when the session tempo changes.",
     "@loopAudioNoteOff": {
         "description": "Audio note."
     },
@@ -4743,7 +4798,7 @@
     "@loopAudioNotePitchUnchanged": {
         "description": "Audio note."
     },
-    "loopAudioNoteOn": "Recorded audio follows the song tempo.",
+    "loopAudioNoteOn": "Recorded audio follows the session tempo.",
     "@loopAudioNoteOn": {
         "description": "Note under Follow tempo when it is on."
     },
@@ -6106,10 +6161,6 @@
         },
         "description": "Why a track can take no more recording inputs."
     },
-    "stageViewMixer": "Mixer",
-    "@stageViewMixer": {
-        "description": "The third stage view: level, pan and mute per track."
-    },
     "mixerMute": "Mute",
     "@mixerMute": {
         "description": "Silences a track without changing its level."
@@ -6121,14 +6172,6 @@
     "mixerLevel": "Level",
     "@mixerLevel": {
         "description": "A track’s playback level."
-    },
-    "mixerReset": "Reset mixer",
-    "@mixerReset": {
-        "description": "Every level back to unity and every pan to centre."
-    },
-    "mixerResetConfirmBody": "Reset levels and pan for all eight tracks? Mute, Solo, effects and audio stay as they are.",
-    "@mixerResetConfirmBody": {
-        "description": "Confirmation before the atomic eight-track mixer reset."
     },
     "a11yMixerMute": "Mute track {number}",
     "@a11yMixerMute": {
@@ -8639,10 +8682,6 @@
     "@libraryAudio": {
         "description": "The Library's Audio crumb tab."
     },
-    "libraryAudioTitle": "Audio library",
-    "@libraryAudioTitle": {
-        "description": "Title of Library > Audio (pen 18/01)."
-    },
     "libraryUsbDrive": "USB drive",
     "@libraryUsbDrive": {
         "description": "Library > Audio's USB location (pen 18/01)."
@@ -8920,26 +8959,6 @@
     "@libraryBackupRetry": {
         "description": "Repeats an interrupted backup with the same choices (pen 34)."
     },
-    "libraryBackupSession": "Session",
-    "@libraryBackupSession": {
-        "description": "The USB backup list's name column (pen 34)."
-    },
-    "libraryBackupSaved": "Saved",
-    "@libraryBackupSaved": {
-        "description": "The USB backup list's date column (pen 34)."
-    },
-    "libraryBackupMeta": "{tracks} · {fx} FX",
-    "@libraryBackupMeta": {
-        "description": "A backup row's facts.",
-        "placeholders": {
-            "tracks": {
-                "type": "String"
-            },
-            "fx": {
-                "type": "int"
-            }
-        }
-    },
     "libraryBackupsEmpty": "No sessions are backed up on this drive.",
     "@libraryBackupsEmpty": {
         "description": "The USB list with no backups."
@@ -8948,7 +8967,7 @@
     "@libraryRestore": {
         "description": "Adds the selected backup as a new session (pen 34)."
     },
-    "libraryRestoreAdds": "Adds a new session to Library.",
+    "libraryRestoreAdds": "Restoring adds a new session to your Library. Nothing there is replaced.",
     "@libraryRestoreAdds": {
         "description": "Beside Restore to Library (pen 34)."
     },
@@ -9527,7 +9546,7 @@
             }
         }
     },
-    "touchCalibrationInstruction": "Tap the center of each target",
+    "touchCalibrationInstruction": "Tap the centre of each target",
     "@touchCalibrationInstruction": {
         "description": "Instruction while capturing calibration targets on the main display."
     },
@@ -9567,6 +9586,19 @@
     "@touchCalibrationTestDone": {
         "description": "Shown once every test target was hit."
     },
+    "touchCalibrationDrawInstruction": "Draw anywhere: the dots follow your finger",
+    "@touchCalibrationDrawInstruction": {
+        "description": "While a new main-display touch calibration is tried: dots appear where the finger draws."
+    },
+    "touchCalibrationKeepsOldIn": "Keeps the old one if you leave now, or in {seconds} s.",
+    "@touchCalibrationKeepsOldIn": {
+        "description": "Under the calibration test: the old calibration comes back on leaving, or when the countdown ends.",
+        "placeholders": {
+            "seconds": {
+                "type": "int"
+            }
+        }
+    },
     "touchCalibrationPrevious": "Previous calibration stays available.",
     "@touchCalibrationPrevious": {
         "description": "Footer note: the old calibration comes back unless the new one is kept."
@@ -9580,7 +9612,7 @@
             }
         }
     },
-    "touchCalibrationRestart": "Restart",
+    "touchCalibrationRestart": "Start again",
     "@touchCalibrationRestart": {
         "description": "Button that discards the new calibration and starts over."
     },
@@ -10554,37 +10586,49 @@
         "description": "The card row of an instrument playing a Live device preset; opens the device editor."
     },
     "deviceEditorHarmonic": "Harmonic {number}",
-  "@deviceEditorHarmonic": {
-    "placeholders": {
-      "number": { "type": "int" }
-    }
-  },
-  "deviceEditorUndo": "Undo",
-  "deviceEditorWaveNotPlayed": "Oscillator {name} plays {wave}, so this wave is not heard.",
-  "@deviceEditorWaveNotPlayed": {
-    "placeholders": {
-      "name": { "type": "String" },
-      "wave": { "type": "String" }
-    }
-  },
-  "deviceEditorUseDrawnWave": "Use the drawn wave",
-  "deviceEditorModInUse": "In use · {count}",
-  "@deviceEditorModInUse": {
-    "placeholders": {
-      "count": { "type": "int" }
-    }
-  },
-  "deviceEditorModSource": "{source} · {count}",
-  "@deviceEditorModSource": {
-    "placeholders": {
-      "source": { "type": "String" },
-      "count": { "type": "int" }
-    }
-  },
-  "deviceEditorModTitle": "Choose a source",
-  "deviceEditorModBySource": "By source",
-  "deviceEditorModNone": "Nothing is modulated here yet. Use By source to add an amount.",
-  "deviceEditorStepDown": "Decrease",
+    "@deviceEditorHarmonic": {
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "deviceEditorUndo": "Undo",
+    "deviceEditorWaveNotPlayed": "Oscillator {name} plays {wave}, so this wave is not heard.",
+    "@deviceEditorWaveNotPlayed": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "wave": {
+                "type": "String"
+            }
+        }
+    },
+    "deviceEditorUseDrawnWave": "Use the drawn wave",
+    "deviceEditorModInUse": "In use · {count}",
+    "@deviceEditorModInUse": {
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "deviceEditorModSource": "{source} · {count}",
+    "@deviceEditorModSource": {
+        "placeholders": {
+            "source": {
+                "type": "String"
+            },
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "deviceEditorModTitle": "Choose a source",
+    "deviceEditorModBySource": "By source",
+    "deviceEditorModNone": "Nothing is modulated here yet. Use By source to add an amount.",
+    "deviceEditorStepDown": "Decrease",
     "@deviceEditorStepDown": {
         "description": "Screen reader name of a device editor stepper's minus button, after the control's name."
     },
@@ -10725,6 +10769,167 @@
                 "type": "String"
             },
             "purpose": {
+                "type": "String"
+            }
+        }
+    },
+    "stageLock": "Lock",
+    "@stageLock": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "a11yStageLock": "Lock the touchscreen. The pedals keep working.",
+    "@a11yStageLock": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageLockedHold": "Locked · hold to unlock",
+    "@stageLockedHold": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageLockedKeepHolding": "Keep holding",
+    "@stageLockedKeepHolding": {
+        "description": "Shown on the lock button while a finger holds it, before the one-second hold unlocks the stage."
+    },
+    "stageMenuSessionNote": "{name} · {saved}",
+    "@stageMenuSessionNote": {
+        "description": "The Sessions tile's line under its name: the open session and when it was saved.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "saved": {
+                "type": "String"
+            }
+        }
+    },
+    "stageSavedJustNow": "saved just now",
+    "@stageSavedJustNow": {
+        "description": "How long ago the open session was saved, under a minute."
+    },
+    "stageSavedMinutesAgo": "saved {count} min ago",
+    "@stageSavedMinutesAgo": {
+        "description": "How long ago the open session was saved, in minutes.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "stageSavedHoursAgo": "saved {count} h ago",
+    "@stageSavedHoursAgo": {
+        "description": "How long ago the open session was saved, in hours.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "stageSavedDaysAgo": "{count, plural, =1{saved yesterday} other{saved {count} days ago}}",
+    "@stageSavedDaysAgo": {
+        "description": "How long ago the open session was saved, in days.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "stageMenuInstrumentOn": "{instrument} on {device}",
+    "@stageMenuInstrumentOn": {
+        "description": "The Instruments tile's line: an instrument and the MIDI device that plays it, e.g. Warm pad on the USB keyboard.",
+        "placeholders": {
+            "instrument": {
+                "type": "String"
+            },
+            "device": {
+                "type": "String"
+            }
+        }
+    },
+    "stageMenuNoInstruments": "No instruments yet",
+    "@stageMenuNoInstruments": {
+        "description": "The Instruments tile's line when there is no instrument."
+    },
+    "stageLockedHint": "Locked · hold the lock button to unlock",
+    "@stageLockedHint": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "a11yStageUnlock": "Locked. Hold for one second to unlock.",
+    "@a11yStageUnlock": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenu": "Menu",
+    "@stageMenu": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuClose": "Close menu",
+    "@stageMenuClose": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuNote": "The loops keep playing. Tap outside or press the encoder to close.",
+    "@stageMenuNote": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuSessions": "Sessions",
+    "@stageMenuSessions": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuSound": "Sound",
+    "@stageMenuSound": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuSoundNote": "Inputs, effects and outputs",
+    "@stageMenuSoundNote": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuInstruments": "Instruments",
+    "@stageMenuInstruments": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuSetup": "Setup",
+    "@stageMenuSetup": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuSetupNote": "Loop, pedals, audio, displays",
+    "@stageMenuSetupNote": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuRecord": "Record performance",
+    "@stageMenuRecord": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuRecordStop": "Stop recording",
+    "@stageMenuRecordStop": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageMenuRecordNote": "or hold Bank",
+    "@stageMenuRecordNote": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageStartsImmediately": "Starts at once",
+    "@stageStartsImmediately": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageStartsLoopStart": "Starts at loop end",
+    "@stageStartsLoopStart": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageStartsBar": "Starts on the bar",
+    "@stageStartsBar": {
+        "description": "The stage's top band, menu and touch lock (SEG-228)."
+    },
+    "stageStartsNote": "Starts on the next {note}",
+    "@stageStartsNote": {
+        "description": "The stage's top band, menu and touch lock (SEG-228).",
+        "placeholders": {
+            "note": {
+                "type": "String"
+            }
+        }
+    },
+    "stageFootModeChip": "{mode} mode",
+    "@stageFootModeChip": {
+        "description": "The stage's top band, menu and touch lock (SEG-228).",
+        "placeholders": {
+            "mode": {
                 "type": "String"
             }
         }
