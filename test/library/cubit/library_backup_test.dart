@@ -441,6 +441,17 @@ void main() {
       expect(cubit.state.selectedBackup, isNull);
     });
 
+    test("reads the drive's free space for the Backups heading", () async {
+      when(() => sessions.listBackups(any())).thenReturn(backups);
+      drive.spaceAnswer = (totalBytes: 64000000000, freeBytes: 28400000000);
+      final cubit = await selected();
+
+      cubit.setLocation(LibraryLocation.usb);
+      await pumpEventQueue();
+
+      expect(cubit.state.driveFreeBytes, 28400000000);
+    });
+
     test('lists nothing without a readable drive', () async {
       drive.present = false;
       final cubit = await selected();

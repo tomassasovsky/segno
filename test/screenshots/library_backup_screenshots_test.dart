@@ -14,6 +14,7 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/session/session.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
@@ -22,6 +23,8 @@ import 'package:storage_repository/testing.dart';
 import '../helpers/helpers.dart';
 
 class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
+
+class _MockTracksCubit extends MockCubit<TracksState> implements TracksCubit;
 
 class _MockSessionRepository extends Mock implements SessionRepository;
 
@@ -41,7 +44,8 @@ final _current = SessionSummary(
   fxCount: 15,
 );
 
-/// Images of pen section 34 (#1178 Part 8) for review. CI renders them into
+/// Images of the backups (pen section 34, #1178 Part 8; the redesign's
+/// LibBackups board, SEG-235) for review. CI renders them into
 /// the `screenshots` artifact; nothing compares pixels.
 void main() {
   late Directory temp;
@@ -79,6 +83,7 @@ void main() {
       ),
     );
     when(session.refreshSessions).thenAnswer((_) async {});
+    when(session.save).thenAnswer((_) async {});
     sessions = _MockSessionRepository();
     when(() => sessions.readPreview(any())).thenAnswer(
       (call) async => SessionPreview(
@@ -116,6 +121,10 @@ void main() {
       const Stream<LooperState>.empty(),
       initialState: const LooperState(),
     );
+    final tracks = _MockTracksCubit();
+    when(() => tracks.state).thenReturn(
+      TracksState(names: List.generate(8, (c) => 'TRACK ${c + 1}')),
+    );
     tester.view
       ..physicalSize = const Size(1920, 1080)
       ..devicePixelRatio = 1;
@@ -133,6 +142,7 @@ void main() {
           providers: [
             BlocProvider<SessionCubit>.value(value: session),
             BlocProvider<LooperBloc>.value(value: looper),
+            BlocProvider<TracksCubit>.value(value: tracks),
           ],
           child: const LibraryPage(),
         ),
@@ -141,8 +151,19 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> more(WidgetTester tester, String option) async {
+    await tester.tap(find.byKey(const Key('library_more')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('fx_option_$option')));
+  }
+
   Future<void> backUp(WidgetTester tester) async {
-    await tester.tap(find.byKey(const Key('library_back_up')));
+    await more(tester, 'backUp');
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> openBackups(WidgetTester tester) async {
+    await more(tester, 'backups');
     await tester.pumpAndSettle();
   }
 
@@ -151,27 +172,23 @@ void main() {
     matchesGoldenFile('goldens/library_backup_$name.png'),
   );
 
-  testWidgets('Backup in Library', (tester) async {
-    await openLibrary(tester);
-    await shot('tile');
-  }, skip: !rendersScreenshots);
-
   testWidgets('Inline copy progress', (tester) async {
     final hold = Completer<void>();
     drive.hold = hold;
     await openLibrary(tester);
-    await tester.tap(find.byKey(const Key('library_back_up')));
-    await tester.pump();
-    await tester.pump();
+    await more(tester, 'backUp');
+    // The sheet closes; the copy holds.
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
     await shot('progress');
     hold.complete();
     await tester.pumpAndSettle();
   }, skip: !rendersScreenshots);
 
-  testWidgets('USB session list', (tester) async {
+  testWidgets('The Backups page (LibBackups)', (tester) async {
     await openLibrary(tester);
-    await tester.tap(find.byKey(const Key('library_location_usb')));
-    await tester.pumpAndSettle();
+    await openBackups(tester);
     await tester.tap(find.byKey(const Key('library_backup_$_id')));
     await tester.pumpAndSettle();
     await shot('usb_list');
@@ -207,8 +224,7 @@ void main() {
       );
     });
     await openLibrary(tester);
-    await tester.tap(find.byKey(const Key('library_location_usb')));
-    await tester.pumpAndSettle();
+    await openBackups(tester);
     await tester.tap(find.byKey(const Key('library_backup_$_id')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('library_restore')));

@@ -429,11 +429,12 @@ class LibraryBackupRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final meta = l10n.libraryBackupRowMeta(
+    // A backup with no date leaves its date out.
+    final meta = [
       backupDateLabel(context, backup.modifiedAt),
       l10n.libraryTrackCount(backup.trackCount),
-      backup.fxCount,
-    );
+      l10n.libraryBackupFx(backup.fxCount),
+    ].where((part) => part.isNotEmpty).join(' · ');
     final reduced = MediaQuery.disableAnimationsOf(context);
     return Semantics(
       button: true,

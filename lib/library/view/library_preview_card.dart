@@ -168,8 +168,42 @@ class LibraryPreviewBody extends StatelessWidget {
       LibraryTrackCards(preview: preview),
       const SizedBox(height: 24),
       LibrarySavedLine(at: preview.summary.modifiedAt),
+      LibraryBackedUpLine(id: preview.summary.id),
     ],
   );
+}
+
+/// `Backed up to USB.` under the saved line once a backup of session [id]
+/// finished, 22 in the muted colour; nothing otherwise.
+class LibraryBackedUpLine extends StatelessWidget {
+  /// Creates the line for session [id].
+  const new({required this.id, super.key});
+
+  /// The session shown.
+  final String id;
+
+  @override
+  Widget build(BuildContext context) {
+    final done = context.select<LibraryCubit, bool>(
+      (c) => switch (c.state.backup) {
+        LibraryBackupDone(id: final backedUp) => backedUp == id,
+        _ => false,
+      },
+    );
+    if (!done) return const SizedBox.shrink();
+    return Semantics(
+      liveRegion: true,
+      child: AppText(
+        context.l10n.libraryBackedUp,
+        key: const Key('library_backed_up'),
+        style: const TextStyle(
+          color: StagePalette.muted,
+          fontSize: 22,
+          height: 1.4,
+        ),
+      ),
+    );
+  }
 }
 
 /// The facts row: `96 BPM`, `4/4`, `Song mode`, `5 tracks`, 24 in the
@@ -550,7 +584,14 @@ class LibraryPreviewActions extends StatelessWidget {
       return LibraryBackupProgress(backup: running, savedFirst: isCurrent);
     }
     final reduced = MediaQuery.disableAnimationsOf(context);
-    final load = isCurrent
+    // A session this build cannot read cannot be loaded either; it can
+    // still be renamed, duplicated, moved or deleted.
+    final unreadable = context.select<LibraryCubit, bool>(
+      (c) => c.state.previewError != null,
+    );
+    final load = unreadable && !isCurrent
+        ? const SizedBox.shrink(key: Key('library_load_refused'))
+        : isCurrent
         ? LibraryButton(
             key: const Key('library_return_to_tracks'),
             look: LibraryButtonLook.primary,
@@ -583,41 +624,57 @@ class LibraryPreviewActions extends StatelessWidget {
       height: 64,
       child: Row(
         children: [
-          if (reduced)
-            switcher
-          else
-            AnimatedSize(
-              duration: const Duration(milliseconds: 160),
-              reverseDuration: const Duration(milliseconds: 120),
-              curve: Curves.easeOut,
+          // A longer word in another language shrinks the group before it
+          // runs into Delete….
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
-              child: switcher,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (reduced)
+                    switcher
+                  else
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 160),
+                      reverseDuration: const Duration(milliseconds: 120),
+                      curve: Curves.easeOut,
+                      alignment: Alignment.centerLeft,
+                      child: switcher,
+                    ),
+                  const SizedBox(width: 12),
+                  LibraryButton(
+                    key: const Key('library_rename'),
+                    label: l10n.sessionRename,
+                    onTap: enabled
+                        ? () =>
+                              unawaited(renameLibrarySession(context, summary))
+                        : null,
+                  ),
+                  const SizedBox(width: 12),
+                  LibraryButton(
+                    key: const Key('library_duplicate'),
+                    label: l10n.sessionDuplicate,
+                    onTap: enabled
+                        ? () => unawaited(
+                            duplicateLibrarySession(context, summary),
+                          )
+                        : null,
+                  ),
+                  const SizedBox(width: 12),
+                  LibraryButton(
+                    key: const Key('library_more'),
+                    label: l10n.libraryMore,
+                    onTap: enabled
+                        ? () => unawaited(showLibraryMore(context, summary))
+                        : null,
+                  ),
+                ],
+              ),
             ),
-          const SizedBox(width: 12),
-          LibraryButton(
-            key: const Key('library_rename'),
-            label: l10n.sessionRename,
-            onTap: enabled
-                ? () => unawaited(renameLibrarySession(context, summary))
-                : null,
           ),
           const SizedBox(width: 12),
-          LibraryButton(
-            key: const Key('library_duplicate'),
-            label: l10n.sessionDuplicate,
-            onTap: enabled
-                ? () => unawaited(duplicateLibrarySession(context, summary))
-                : null,
-          ),
-          const SizedBox(width: 12),
-          LibraryButton(
-            key: const Key('library_more'),
-            label: l10n.libraryMore,
-            onTap: enabled
-                ? () => unawaited(showLibraryMore(context, summary))
-                : null,
-          ),
-          const Spacer(),
           LibraryButton(
             key: const Key('library_delete'),
             label: l10n.libraryDeleteSession,

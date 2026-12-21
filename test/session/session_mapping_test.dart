@@ -1789,6 +1789,17 @@ void main() {
       expect(rig.outputChains.keys, [1]);
       expect(rig.allTracksChain, opened.allTracksChain);
     });
+
+    test('rigForNewLoop without the setup has no chains and no tempo', () {
+      final rig = rigForNewLoop(full, keepSetup: false);
+
+      expect(rig.tempoBpm, 0);
+      expect(rig.laneChains, isEmpty);
+      expect(rig.trackChains, isEmpty);
+      expect(rig.outputChains, isEmpty);
+      expect((rig.tsNum, rig.tsDen), (7, 8));
+      expect(rig.monitors.single.input, 1);
+    });
   });
 
   group('instruments (#1197 D7)', () {
