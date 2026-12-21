@@ -77,7 +77,7 @@ class LibrarySearchBox extends StatelessWidget {
 
 /// A Library preview card's one line when there is nothing to preview,
 /// centred in the card. The Sessions and Audio cards both use it.
-class LibraryPreviewNotice extends StatelessWidget {
+class LibraryCentredNotice extends StatelessWidget {
   /// Creates the notice saying [text].
   const new(this.text, {this.textKey, super.key});
 

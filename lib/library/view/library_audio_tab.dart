@@ -437,7 +437,7 @@ class LibraryAudioCard extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(37),
         child: item == null
-            ? LibraryPreviewNotice(
+            ? LibraryCentredNotice(
                 l10n.libraryAudioNoSelection,
                 textKey: const Key('library_audio_no_selection'),
               )

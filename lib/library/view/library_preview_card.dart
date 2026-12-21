@@ -52,9 +52,18 @@ class LibraryPreviewCard extends StatelessWidget {
       key: const Key('library_preview'),
       padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 32),
       child: switch (hidden ? null : library.selectedId) {
-        null => LibraryPreviewNotice(
-          context.l10n.libraryNoSelection,
-          textKey: const Key('library_preview_nothingSelected'),
+        // The failure line shows with nothing selected too.
+        null => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: LibraryPreviewNotice(
+                context.l10n.libraryNoSelection,
+                textKey: const Key('library_preview_nothingSelected'),
+              ),
+            ),
+            ?failure,
+          ],
         ),
         final id => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

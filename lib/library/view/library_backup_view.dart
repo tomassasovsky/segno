@@ -316,7 +316,10 @@ class LibraryBackupList extends StatelessWidget {
           children: [
             Expanded(
               child: AppText(
-                l10n.libraryBackupsOn(drive?.label ?? '', state.backups.length),
+                l10n.libraryBackupsOn(switch (drive?.label) {
+                  final label? when label.isNotEmpty => label,
+                  _ => l10n.libraryUsbDrive,
+                }, state.backups.length),
                 key: const Key('library_backups_heading'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

@@ -1794,6 +1794,7 @@ void main() {
       final rig = rigForNewLoop(full, keepSetup: false);
 
       expect(rig.tempoBpm, 0);
+      expect(rig.tempoSource, TempoSource.none);
       expect(rig.laneChains, isEmpty);
       expect(rig.trackChains, isEmpty);
       expect(rig.outputChains, isEmpty);

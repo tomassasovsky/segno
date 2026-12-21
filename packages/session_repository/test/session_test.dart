@@ -1900,6 +1900,7 @@ void main() {
       expect(next.outputChains, isEmpty);
       expect(next.allTracksChain, isEmpty);
       expect(next.tempoBpm, 0);
+      expect(next.tempoSource, TempoSource.none);
       expect(next.monitors.map((m) => m.encoded), everyElement(isEmpty));
       expect(
         next.monitors.map((m) => m.input),

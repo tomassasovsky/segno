@@ -27,14 +27,15 @@ typedef NewLoopConfirmation = ({NewLoopTemplate? template, bool keepSetup});
 Future<void> startNewLoop(BuildContext context) async {
   final session = context.read<SessionCubit>();
   final library = context.read<LibraryCubit>();
-  final catalogue = context.read<FxCatalogueRepository>();
-  final looper = context.read<LooperRepository>();
   final trackNames = context.read<TracksCubit>().state.names;
   final confirmed = await Navigator.of(context).push(
     NewLoopRoute(
       barrierLabel: context.l10n.cancel,
       builder: (_) => BlocProvider(
-        create: (_) => NewLoopCubit(catalogue: catalogue, looper: looper),
+        create: (_) => NewLoopCubit(
+          catalogue: context.read<FxCatalogueRepository>(),
+          looper: context.read<LooperRepository>(),
+        ),
         child: NewLoopSheet(
           currentName: session.state.currentSessionName,
           trackNames: trackNames,

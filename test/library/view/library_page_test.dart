@@ -1462,6 +1462,19 @@ void main() {
       );
     });
 
+    testWidgets('the line shows with no session shown too', (tester) async {
+      await openLibrary(tester, states: states.stream);
+      await tester.tap(find.byKey(const Key('library_search')));
+      await tester.pumpAndSettle();
+      await type(tester, 'zzz');
+      states.add(failed(SessionError.saveFailed));
+      await tester.pump();
+      await tester.pump();
+
+      expect(inPreview(find.text(l10n.libraryNoSelection)), findsOneWidget);
+      expect(find.text(l10n.librarySaveFailed), findsOneWidget);
+    });
+
     testWidgets('an Open stopped by an unfinished take says so on the line, '
         'not on the target', (tester) async {
       await failWith(

@@ -1391,7 +1391,7 @@ class Session {
     outputChains: keepSetup ? outputChains : const [],
     allTracksChain: keepSetup ? allTracksChain : '',
     tempoBpm: keepSetup ? tempoBpm : 0,
-    tempoSource: tempoSource,
+    tempoSource: keepSetup ? tempoSource : TempoSource.none,
     tsNum: tsNum,
     tsDen: tsDen,
     quantizeDiv: quantizeDiv,
