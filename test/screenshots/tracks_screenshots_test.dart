@@ -2428,6 +2428,7 @@ void main() {
       id: 'backup',
       icon: NoticeIcon.usb,
       title: (l10n) => l10n.backupBandTitle('Evening loop'),
+      body: (l10n) => l10n.backupBandShare((progress * 100).floor()),
       progress: progress,
     );
 

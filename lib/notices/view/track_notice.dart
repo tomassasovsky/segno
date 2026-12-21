@@ -167,13 +167,26 @@ class TrackNotice extends StatelessWidget {
       over = const SizedBox.shrink(key: ValueKey('none'));
     }
     final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final ground =
-        Theme.of(context).extension<LooperTheme>()?.tileBackground ??
-        StagePalette.noticeGround;
+    // A message hides the meter whole from its first frame to its last, so
+    // no edge of it shows round the words, even as they fade (owner change,
+    // SEG-230). The meter comes back once the words have faded out.
+    final covered = shown != null;
+    final back = stageNoticeOut + stageNoticeIn;
     return Stack(
       fit: StackFit.expand,
       children: [
-        child,
+        AnimatedOpacity(
+          opacity: covered ? 0 : 1,
+          duration: covered ? Duration.zero : back,
+          curve: covered
+              ? Curves.linear
+              : Interval(
+                  stageNoticeOut.inMicroseconds / back.inMicroseconds,
+                  1,
+                  curve: Curves.easeOut,
+                ),
+          child: child,
+        ),
         IgnorePointer(
           child: AnimatedSwitcher(
             duration: stageNoticeIn,
@@ -182,31 +195,18 @@ class TrackNotice extends StatelessWidget {
             switchOutCurve: Curves.easeOut,
             layoutBuilder: (current, previous) =>
                 Stack(fit: StackFit.expand, children: [...previous, ?current]),
-            transitionBuilder: (child, animation) {
-              final Widget faded = FadeTransition(
-                opacity: animation,
-                child: still
-                    ? child
-                    : ScaleTransition(
-                        scale: Tween<double>(
-                          begin: 0.96,
-                          end: 1,
-                        ).animate(animation),
-                        child: child,
-                      ),
-              );
-              if (child is! _TrackMessage) return faded;
-              // A message covers the meter whole on the column's own
-              // ground from its first frame to its last: only its words
-              // fade, so no meter shows through (owner change, SEG-230).
-              return Stack(
-                fit: StackFit.expand,
-                children: [
-                  ColoredBox(color: ground),
-                  faded,
-                ],
-              );
-            },
+            transitionBuilder: (child, animation) => FadeTransition(
+              opacity: animation,
+              child: still
+                  ? child
+                  : ScaleTransition(
+                      scale: Tween<double>(
+                        begin: 0.96,
+                        end: 1,
+                      ).animate(animation),
+                      child: child,
+                    ),
+            ),
             child: over,
           ),
         ),
@@ -215,7 +215,7 @@ class TrackNotice extends StatelessWidget {
   }
 }
 
-/// The message itself, in place of the meter on the column's ground.
+/// The message itself, in place of the meter, on the column's own ground.
 class _TrackMessage extends StatelessWidget {
   const new({required this.channel, required this.notice, super.key});
 
