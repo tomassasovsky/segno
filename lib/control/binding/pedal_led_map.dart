@@ -303,11 +303,11 @@ class PedalLedMap extends Equatable {
   ) {
     const pressed = {PedalLedState.pressed: ledWhite};
     // MODE lights in the mode's colour, as the top band names it
-    // (`FootRules`, Mode colours). Tracks keeps red: its colour is white,
-    // and so is the press flash, which tells a press of MODE apart.
+    // (`FootRules`, Mode colours). Tracks is white; a press of a pedal lit
+    // white blinks dark instead of flashing white (projectFrame).
     final modeLed = {
       PedalLedState.current: switch (mode) {
-        InteractionMode.record => ledRed,
+        InteractionMode.record => ledWhite,
         InteractionMode.mute => ledGreen,
         InteractionMode.mixer => ledMixerMode,
         InteractionMode.fx => ledFxMode,

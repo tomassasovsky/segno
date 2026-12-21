@@ -253,6 +253,7 @@ PedalStateFrame projectFrame(
   Set<PedalButton> sessionHeld = const {},
   ({PedalButton button, int progress})? openFill,
   Set<PedalButton> pressed = const {},
+  Set<PedalButton> pressBlink = const {},
   Set<PedalButton> clearFilling = const {},
   bool overdubRed = false,
 }) {
@@ -304,6 +305,37 @@ PedalStateFrame projectFrame(
     pressed: pressed,
     clearFilling: clearFilling,
   );
+  // A white flash does not show on a pedal already lit white (All white,
+  // MODE in Tracks): there a press blinks dark for [pressBlink]'s short
+  // while, then the pedal shows its own white again while it is held.
+  // Every other lit colour, and a dark pedal, flashes white as before.
+  final unpressed = pressed.isEmpty
+      ? lights
+      : projectPedalLights(
+          looper,
+          overlay,
+          leds,
+          global: global,
+          performanceArmed: performanceArmed,
+          physicalCustomStates: physicalCustomStates,
+          tunerStates: tunerStates,
+          sessionStates: sessionStates,
+          sessionHeld: onSessions ? sessionHeld : const {},
+          boundSwitches: boundSwitches,
+        );
+  PedalColor? pressedColour(PedalButton button) {
+    if (!pressed.contains(button) ||
+        clearFilling.contains(button) ||
+        lights[button.index] != PedalLedState.pressed) {
+      return null;
+    }
+    final before = unpressed[button.index];
+    if (before == null) return null;
+    final own = _colorOf(overlay, button, before, overdubRed: overdubRed);
+    if (!isWhiteLed(own)) return null;
+    return pressBlink.contains(button) ? ledDark : own;
+  }
+
   var activeButtonMask = 0;
   for (final button in PedalButton.values) {
     if (lights[button.index] != null) activeButtonMask |= 1 << button.index;
@@ -358,15 +390,16 @@ PedalStateFrame projectFrame(
     masterGain: masterGain,
     pedalColors: [
       for (final button in PedalButton.values)
-        _colorOf(
-          overlay,
-          button,
-          lights[button.index],
-          // A waiting section fills in the Record map's playing or
-          // recording colour in every mode that shows it (#1323).
-          mode: button == queued.button ? InteractionMode.record : null,
-          overdubRed: overdubRed,
-        ),
+        pressedColour(button) ??
+            _colorOf(
+              overlay,
+              button,
+              lights[button.index],
+              // A waiting section fills in the Record map's playing or
+              // recording colour in every mode that shows it (#1323).
+              mode: button == queued.button ? InteractionMode.record : null,
+              overdubRed: overdubRed,
+            ),
     ],
     activeButtonMask: activeButtonMask,
     queuedButton: fill.button,
@@ -601,3 +634,11 @@ bool _slotless(InteractionMode mode, PedalButton button) => switch (mode) {
     FootLengthProjection.rolesFor(mode)[button]!.slot == null,
   _ => false,
 };
+
+/// The colour a press blinks to on a pedal lit white: off.
+const PedalColor ledDark = PedalColor(0, 0, 0);
+
+/// Whether [color] reads as white on the pedal, where a white press flash
+/// would not show.
+bool isWhiteLed(PedalColor color) =>
+    color.r >= 0xE0 && color.g >= 0xE0 && color.b >= 0xE0;

@@ -1,4 +1,3 @@
-import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
@@ -34,14 +33,11 @@ class _PedalColoursPageState extends State<PedalColoursPage> {
           cubit.state.pedalSetupUnavailable ? null : cubit.state.pedalSetup,
     );
     final colours = setup?.colours ?? const PedalColours();
-    // Each tap changes the colours as they are then.
+    // Each tap changes the saved colours alone; a setup that failed to
+    // read takes no change.
     void change(PedalColours Function(PedalColours) next) {
-      final control = context.read<ControlCubit>();
-      if (control.state.pedalSetupUnavailable) return;
-      final current = control.state.pedalSetup;
-      unawaited(
-        control.setPedalSetup(current.copyWith(colours: next(current.colours))),
-      );
+      if (setup == null) return;
+      context.read<ControlCubit>().changePedalColours(next);
     }
 
     return Material(

@@ -876,8 +876,11 @@ class _PedalColoursSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final chosen = context.select<ControlCubit, PedalColourSet>(
-      (cubit) => cubit.state.pedalSetup.colours.set,
+    // A setup that failed to read shows no set chosen and takes no change.
+    final chosen = context.select<ControlCubit, PedalColourSet?>(
+      (cubit) => cubit.state.pedalSetupUnavailable
+          ? null
+          : cubit.state.pedalSetup.colours.set,
     );
     return AppearanceSection(
       key: const Key('appearance_pedal_colours'),
@@ -900,13 +903,8 @@ class _PedalColoursSection extends StatelessWidget {
                 unawaited(openPedalColours());
                 return;
               }
-              final control = context.read<ControlCubit>();
-              if (control.state.pedalSetupUnavailable) return;
-              final setup = control.state.pedalSetup;
-              unawaited(
-                control.setPedalSetup(
-                  setup.copyWith(colours: setup.colours.withSet(set)),
-                ),
+              context.read<ControlCubit>().changePedalColours(
+                (colours) => colours.withSet(set),
               );
             },
             roomy: set != PedalColourSet.custom,

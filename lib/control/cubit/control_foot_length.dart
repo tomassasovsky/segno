@@ -41,9 +41,7 @@ extension _FootLengthControl on ControlCubit {
         onTap: () {
           if (_lengthEditable) _editSelectedLength(role.press, channel);
         },
-        onHold: () {
-          if (_lengthEditable) _undoLength(channel);
-        },
+        onHold: () => _lengthEditable && _undoLength(channel),
       );
       return;
     }
@@ -76,9 +74,10 @@ extension _FootLengthControl on ControlCubit {
   }
 
   /// Undoes [channel]'s latest change, as the Tracks Undo tap does.
-  void _undoLength(int channel) {
+  /// Undoes the last layer on [channel]; true when the engine took it.
+  bool _undoLength(int channel) {
     _trace('undo ch=$channel  (length surface)');
-    undo(channel);
+    return _looper.undo(channel: channel).isOk;
   }
 
   /// Applies the edit [action] makes to the selected [channel]. An empty

@@ -16,8 +16,6 @@ import '../../../helpers/text_fit.dart';
 
 class _MockControl extends MockCubit<ControlState> implements ControlCubit;
 
-class _FakePedalSetup extends Fake implements PedalSetup;
-
 void main() {
   late _MockControl control;
   late SettingsRepository settings;
@@ -25,14 +23,13 @@ void main() {
   late HighContrastCubit contrast;
 
   setUpAll(() async {
-    registerFallbackValue(_FakePedalSetup());
+    registerFallbackValue((PedalColours c) => c);
     await loadBundledFonts();
   });
 
   setUp(() {
     control = _MockControl();
     when(() => control.state).thenReturn(const ControlState());
-    when(() => control.setPedalSetup(any())).thenAnswer((_) async {});
     settings = SettingsRepository(store: FakeKeyValueStore());
     appearance = AppearanceCubit(settings: settings);
     contrast = HighContrastCubit(settings: settings);
@@ -148,10 +145,10 @@ void main() {
       find.byKey(const Key('appearance_pedal_colours_allWhite')),
     );
     await tester.pumpAndSettle();
-    final saved =
-        verify(() => control.setPedalSetup(captureAny())).captured.single
-            as PedalSetup;
-    expect(saved.colours.set, PedalColourSet.allWhite);
+    final change =
+        verify(() => control.changePedalColours(captureAny())).captured.single
+            as PedalColours Function(PedalColours);
+    expect(change(const PedalColours()).set, PedalColourSet.allWhite);
   });
 
   testWidgets('Contrast drives the high-contrast theme', (tester) async {

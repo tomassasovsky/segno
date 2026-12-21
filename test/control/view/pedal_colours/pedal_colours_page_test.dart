@@ -16,21 +16,18 @@ import '../../../helpers/text_fit.dart';
 
 class _MockControl extends MockCubit<ControlState> implements ControlCubit;
 
-class _FakePedalSetup extends Fake implements PedalSetup;
-
 void main() {
   late _MockControl control;
   late TracksCubit tracks;
 
   setUpAll(() async {
-    registerFallbackValue(_FakePedalSetup());
+    registerFallbackValue((PedalColours c) => c);
     await loadBundledFonts();
   });
 
   setUp(() {
     control = _MockControl();
     when(() => control.state).thenReturn(const ControlState());
-    when(() => control.setPedalSetup(any())).thenAnswer((_) async {});
     tracks = TracksCubit(
       settings: SettingsRepository(store: FakeKeyValueStore()),
     );
@@ -62,9 +59,14 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  PedalSetup saved() =>
-      verify(() => control.setPedalSetup(captureAny())).captured.single
-          as PedalSetup;
+  /// The colours the page's change makes of the ones it was shown.
+  PedalSetup saved() {
+    final change =
+        verify(() => control.changePedalColours(captureAny())).captured.single
+            as PedalColours Function(PedalColours);
+    final setup = control.state.pedalSetup;
+    return setup.copyWith(colours: change(setup.colours));
+  }
 
   testWidgets("a picked colour becomes the pedal's and the set Custom", (
     tester,

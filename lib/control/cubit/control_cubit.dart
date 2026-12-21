@@ -31,6 +31,7 @@ import 'package:segno/control/binding/owned_value_control.dart';
 import 'package:segno/control/binding/pedal_binding.dart';
 import 'package:segno/control/binding/pedal_binding_set.dart';
 import 'package:segno/control/binding/pedal_button_legend.dart';
+import 'package:segno/control/binding/pedal_colours.dart';
 import 'package:segno/control/binding/pedal_setup.dart';
 import 'package:segno/control/control_projection.dart';
 import 'package:segno/control/foot_fade_actions.dart';
@@ -761,17 +762,18 @@ class ControlCubit({
           cue: null,
           onHold: () {
             final live = state.pedalSetup.external.switchFor(input);
-            if (live != null) {
-              _fireExternal(
-                input,
-                live,
-                live.gestures.hold,
-                toggle: false,
-                feedbackEvent: feedbackEvent,
-              );
-            } else {
+            if (live == null) {
               feedbackEvent.finish();
+              return false;
             }
+            _fireExternal(
+              input,
+              live,
+              live.gestures.hold,
+              toggle: false,
+              feedbackEvent: feedbackEvent,
+            );
+            return true;
           },
           onTap: () {
             final live = state.pedalSetup.external.switchFor(input);
@@ -1504,6 +1506,13 @@ class ControlCubit({
 
   final _physicalContact = Object();
   final _pressedButtons = <PedalButton, Object>{};
+
+  /// The pedals whose press is still in its short dark blink: a pedal lit
+  /// white blinks off for [pressBlinkTime] when pressed (projectFrame).
+  final _pressBlinks = <PedalButton, Timer>{};
+
+  /// How long a press of a pedal lit white blinks dark.
+  static const Duration pressBlinkTime = Duration(milliseconds: 120);
   final _bindingGestures = <PedalButton, _HoldGesture>{};
   // Remembers the completed action identity, not its enabled value. The LED
   // always reads that action's current function state from the rig.
@@ -1848,6 +1857,20 @@ class ControlCubit({
     ),
   );
 
+  /// Changes the pedal colours alone (Setup › Pedal colours, Appearance).
+  /// [change] runs on the colours read from storage, after the boot read,
+  /// so a choice made before it never writes the defaults over the rest of
+  /// the saved setup. A stored setup that failed to read is left as it is.
+  void changePedalColours(PedalColours Function(PedalColours current) change) {
+    _enqueuePedalSetup(() {
+      if (state.pedalSetupUnavailable) return null;
+      final setup = state.pedalSetup;
+      return _withLiveLogicalIntent(
+        setup.copyWith(colours: change(setup.colours)),
+      );
+    }).ignore();
+  }
+
   PedalSetup _withLiveLogicalIntent(PedalSetup setup) {
     var external = setup.external;
     for (final entry in _externalOn.entries) {
@@ -1856,11 +1879,15 @@ class ControlCubit({
     return setup.copyWith(external: external);
   }
 
-  Future<void> _enqueuePedalSetup(PedalSetup Function() latest) {
+  /// Queues a save of what [latest] returns after the boot read; nothing
+  /// when it returns null.
+  Future<void> _enqueuePedalSetup(PedalSetup? Function() latest) {
     final write = _pedalSetupWrites.then((_) async {
       await load();
       if (_closing || isClosed) return;
-      await _persistPedalSetup(latest());
+      final setup = latest();
+      if (setup == null) return;
+      await _persistPedalSetup(setup);
     });
     _pedalSetupWrites = write.catchError((Object _, StackTrace _) {});
     return write;
@@ -3464,6 +3491,11 @@ class ControlCubit({
     if (_pendingRestore.any((key) => key.button == button)) return;
     if (_pressedButtons.containsKey(button)) return;
     _pressedButtons[button] = owner;
+    _pressBlinks[button]?.cancel();
+    _pressBlinks[button] = Timer(pressBlinkTime, () {
+      _pressBlinks.remove(button);
+      if (!_closing && !isClosed) _pushProjected();
+    });
     _customDispatchTokens.remove(button);
     _trace(
       'press ${button.name}  [mode=${state.mode.name} '
@@ -3609,7 +3641,8 @@ class ControlCubit({
   };
 
   /// [onAccepted] runs once the action is accepted.
-  void _fireCustomAction(
+  /// Returns whether the action was sent (a hold that ran, for its card).
+  bool _fireCustomAction(
     PedalButton button, {
     required bool hold,
     void Function()? onAccepted,
@@ -3617,17 +3650,17 @@ class ControlCubit({
     if (state.mode != InteractionMode.custom ||
         state.pedalSetupUnavailable ||
         _takeLocked()) {
-      return;
+      return false;
     }
     final bank = state.activeBank;
     final pair = state.pedalSetup.customFor(button, bank: bank);
     final action = hold ? pair.hold : pair.press;
-    if (action == null) return;
+    if (action == null) return false;
     if (action is UnavailableAction) {
       // A saved assignment this build cannot honour says so, as any refused
       // assignment does (#1229).
       _reportAssignedAction(action, _looper.sessionRevision);
-      return;
+      return false;
     }
     _syncCustomSession();
     final key = PedalBindingKey(
@@ -3657,6 +3690,7 @@ class ControlCubit({
           );
         }, onError: addError),
       );
+      return true;
     } else {
       if (admitted) onAccepted?.call();
       _completeCustomAction(
@@ -3669,6 +3703,7 @@ class ControlCubit({
         token: token,
         accepted: admitted,
       );
+      return admitted;
     }
   }
 
@@ -4066,11 +4101,9 @@ class ControlCubit({
     _armGesture(
       _bindingGestures.putIfAbsent(binding.key.button, _HoldGesture.new),
       cue: binding.key.button,
-      onHold: () {
-        if (state.mode == InteractionMode.fx) {
-          _pressBinding(binding, hold: true);
-        }
-      },
+      onHold: () =>
+          state.mode == InteractionMode.fx &&
+          _pressBinding(binding, hold: true),
       onTap: () {
         if (state.mode == InteractionMode.fx) _pressBinding(binding);
       },
@@ -4089,7 +4122,7 @@ class ControlCubit({
   void _armGesture(
     _HoldGesture gesture, {
     required PedalButton? cue,
-    required void Function() onHold,
+    required bool Function() onHold,
     void Function()? onTap,
     void Function()? onSettled,
     bool Function()? clears,
@@ -4103,14 +4136,11 @@ class ControlCubit({
     gesture.press(
       threshold: fillTime + clearPause,
       stillValid: stillValid,
-      onHold: cue == null
-          ? onHold
-          : () {
-              // After the settle above cleared the cue: the face sees the
-              // pending hold end, then that it fired.
-              _noteHoldFired(cue);
-              onHold();
-            },
+      onHold: () {
+        // After the settle above cleared the cue: the face sees the pending
+        // hold end, then that it fired, only when the hold's action ran.
+        if (onHold() && cue != null) _noteHoldFired(cue);
+      },
       onTap: onTap,
       onSettled: cue == null
           ? onSettled
@@ -4298,7 +4328,7 @@ class ControlCubit({
       cue: PedalButton.undo,
       onHold: () {
         _trace('redo ch=$channel  (long-press)');
-        _looper.redo(channel: channel);
+        return _looper.redo(channel: channel).isOk;
       },
       onTap: () {
         _trace('undo ch=$channel  (tap)');
@@ -4364,7 +4394,10 @@ class ControlCubit({
     _armGesture(
       _modeGesture,
       cue: PedalButton.mode,
-      onHold: () => _enterPedalMode(hold),
+      onHold: () {
+        _enterPedalMode(hold);
+        return true;
+      },
       onTap: () => _enterPedalMode(setup.modePress),
     );
   }
@@ -4385,7 +4418,10 @@ class ControlCubit({
     _armGesture(
       _bankGesture,
       cue: PedalButton.bank,
-      onHold: togglePerformanceRecord,
+      onHold: () {
+        togglePerformanceRecord();
+        return true;
+      },
       onTap: toggleBank,
     );
   }
@@ -4401,7 +4437,7 @@ class ControlCubit({
     _armGesture(
       _recordHoldGesture,
       cue: PedalButton.recPlay,
-      onHold: () => undo(state.cursor),
+      onHold: () => _looper.undo(channel: state.cursor).isOk,
     );
   }
 
@@ -4455,20 +4491,19 @@ class ControlCubit({
       onHold: () {
         switch (hold) {
           case TrackHold.none:
-            return;
+            return false;
           case TrackHold.armOverdub:
             final track = trackNow(fresh: true);
-            if (track != null &&
+            return track != null &&
                 track.hasContent &&
                 !track.pending &&
-                !track.isCapturing) {
-              _looper.record(channel: track.channel);
-            }
+                !track.isCapturing &&
+                _looper.record(channel: track.channel).isOk;
           case TrackHold.clearTrack:
-            if (songCapture(fresh: true)) return;
-            if (_looper.clear(channel: channelNow()).isOk) {
-              _meetClearFill(button);
-            }
+            if (songCapture(fresh: true)) return false;
+            if (!_looper.clear(channel: channelNow()).isOk) return false;
+            _meetClearFill(button);
+            return true;
         }
       },
     );
@@ -5115,6 +5150,7 @@ class ControlCubit({
       sessionHeld: _sessionsHeld(),
       openFill: _sessionsOpenFill(),
       pressed: _pressedButtons.keys.toSet(),
+      pressBlink: _pressBlinks.keys.toSet(),
       clearFilling: _clearFills.keys.toSet(),
       overdubRed: _overdubRed,
     );
@@ -5376,6 +5412,10 @@ class ControlCubit({
     retireInput();
     _midiLearnTimer?.cancel();
     _midiLevelTimer?.cancel();
+    for (final blink in _pressBlinks.values) {
+      blink.cancel();
+    }
+    _pressBlinks.clear();
     _closing = true;
     _undoGesture.cancel();
     _modeGesture.cancel();

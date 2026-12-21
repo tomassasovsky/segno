@@ -91,7 +91,10 @@ Color footPedalColour(
   InteractionMode mode,
 ) {
   final colour = context.select<ControlCubit, PedalColor?>(
-    (cubit) => cubit.state.pedalSetup.colours.of(button),
+    // A setup that failed to read lights the default colours.
+    (cubit) => cubit.state.pedalSetupUnavailable
+        ? const PedalColours().of(button)
+        : cubit.state.pedalSetup.colours.of(button),
   );
   if (colour == null) return StagePalette.footMode(mode);
   return Color(0xFF000000 | colour.rgb);

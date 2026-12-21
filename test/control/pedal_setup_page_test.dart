@@ -1685,7 +1685,7 @@ void main() {
           // The map previews the mode's colours, lit.
           expect(capOf(tester, button).ledActive, isTrue, reason: button.name);
         }
-        expect(capOf(tester, PedalButton.mode).ledColor, ledRed);
+        expect(capOf(tester, PedalButton.mode).ledColor, ledWhite);
         // Bank B lights in Bank's own colour (Setup › Pedal colours).
         expect(
           capOf(tester, PedalButton.bank).ledColor,
@@ -1839,7 +1839,7 @@ void main() {
         // Another mode is untouched.
         control.setMode(InteractionMode.record);
         await tester.pumpAndSettle();
-        expect(pedal.lastFrame!.colorFor(PedalButton.mode), ledRed);
+        expect(pedal.lastFrame!.colorFor(PedalButton.mode), ledWhite);
       },
     );
 
@@ -1866,11 +1866,11 @@ void main() {
         await paintBlack(tester, const Key('pedal_led_state_current'));
         expect(capOf(tester, PedalButton.mode).ledColor, black);
         // Nothing reaches the rig before Save.
-        expect(pedal.lastFrame!.colorFor(PedalButton.mode), ledRed);
+        expect(pedal.lastFrame!.colorFor(PedalButton.mode), ledWhite);
         expect(control.state.pedalSetup.leds.isEmpty, isTrue);
         await tester.tap(find.byKey(cancel));
         await tester.pumpAndSettle();
-        expect(capOf(tester, PedalButton.mode).ledColor, ledRed);
+        expect(capOf(tester, PedalButton.mode).ledColor, ledWhite);
 
         await paintBlack(tester, const Key('pedal_led_state_current'));
         await tester.tap(find.byKey(save));
@@ -2051,7 +2051,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('pedal_setup_save_failed')), findsOneWidget);
       expect(control.state.pedalSetup.leds.isEmpty, isTrue);
-      expect(pedal.lastFrame!.colorFor(PedalButton.mode), ledRed);
+      expect(pedal.lastFrame!.colorFor(PedalButton.mode), ledWhite);
       expect(capOf(tester, PedalButton.mode).ledColor, black);
       store.refuse = false;
       await tester.tap(find.byKey(save));
