@@ -167,12 +167,10 @@ String samplePart(String place, {int root = 60}) =>
     '</MultiSamplePart>';
 
 /// A sample player preset document ([device]) playing [parts].
-String samplerPreset(String device, Iterable<String> parts) => devicePreset(
-  device,
-  [
-    manual('On', true),
-    '<Player><MultiSampleMap><SampleParts>${parts.join()}</SampleParts>'
-        '${leaf('LayerCrossfade', 0)}</MultiSampleMap>'
-        '${manual('Reverse', false)}</Player>',
-  ],
-);
+String samplerPreset(String device, Iterable<String> parts) =>
+    devicePreset(device, [
+      manual('On', true),
+      '<Player><MultiSampleMap><SampleParts>${parts.join()}</SampleParts>'
+          '${leaf('LayerCrossfade', 0)}</MultiSampleMap>'
+          '${manual('Reverse', false)}</Player>',
+    ]);

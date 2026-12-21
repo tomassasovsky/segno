@@ -281,7 +281,10 @@ void main() {
 
     test('copies each sample a preset names from the drive', () async {
       write('Presets/Keys.adv', sampler(['Samples/Keys/A.wav', '../x.wav']));
-      write('Presets/More.adv', sampler(['Samples/Keys/A.wav', 'Samples/B.aif']));
+      write(
+        'Presets/More.adv',
+        sampler(['Samples/Keys/A.wav', 'Samples/B.aif']),
+      );
       write('Library/Samples/Keys/A.wav', const [1, 2]);
       // Found at the drive's top when no library folder holds it.
       write('Samples/B.aif', const [3]);
