@@ -11085,5 +11085,6 @@
                 "type": "String"
             }
         }
-    }
+    },
+    "footCustomStopAll": "Stop all"
 }

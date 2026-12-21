@@ -348,8 +348,6 @@ class _TracksBody extends StatelessWidget {
                             ? const FootTunerView()
                             : mode == InteractionMode.sessions
                             ? const FootSessionsView()
-                            : mode == InteractionMode.custom
-                            ? const FootCustomView()
                             : Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [

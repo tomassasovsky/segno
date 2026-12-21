@@ -2,6 +2,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/looper/view/foot_custom_view.dart';
 import 'package:segno/looper/view/foot_fade_view.dart';
 import 'package:segno/looper/view/foot_fx_view.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
@@ -17,7 +18,8 @@ bool footModeOnStage(InteractionMode mode) => switch (mode) {
   InteractionMode.peel ||
   InteractionMode.multiply ||
   InteractionMode.divide ||
-  InteractionMode.fx => true,
+  InteractionMode.fx ||
+  InteractionMode.custom => true,
   _ => false,
 };
 
@@ -70,6 +72,7 @@ class FootModeView extends StatelessWidget {
     InteractionMode.multiply ||
     InteractionMode.divide => const FootLengthView(),
     InteractionMode.fx => const FootFxView(),
+    InteractionMode.custom => const FootCustomView(),
     _ => const SizedBox.shrink(),
   };
 }

@@ -6,11 +6,8 @@ import 'package:segno/control/model/foot_custom.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
-import 'package:segno/looper/view/foot_pedal_rows.dart';
-import 'package:segno/looper/view/foot_top_bar.dart';
-import 'package:segno/looper/view/performance_pedal.dart';
+import 'package:segno/looper/view/foot_stage.dart';
 import 'package:segno/performance/performance.dart';
-import 'package:segno/theme/theme.dart';
 
 /// The notice for a refused assigned [action]: the recorder's low-disk words
 /// when that was the cause ([lowDisk]), a plain sentence for an action this
@@ -54,7 +51,8 @@ String footCustomActionLabel(
       when !instruments.containsKey(instrument) =>
     l10n.footCustomUnavailableAction,
   CommandAction(command: ControlCommand.recordPerformance) =>
-    l10n.footCustomCapture,
+    l10n.actionRecordPerformance,
+  CommandAction(command: ControlCommand.stop) => l10n.footCustomStopAll,
   CommandAction(command: ControlCommand.clearAll) => l10n.footCustomClearAll,
   CommandAction(command: ControlCommand.cutSound) => l10n.footCustomCutSound,
   CommandAction(command: ControlCommand.recordPlay) =>
@@ -63,7 +61,9 @@ String footCustomActionLabel(
   CommandAction(command: ControlCommand.trackFxOn) => l10n.footCustomTrackFxOn,
   CommandAction(command: ControlCommand.trackFxOff) =>
     l10n.footCustomTrackFxOff,
-  ModeAction(mode: InteractionMode.mixer) => l10n.footCustomMixer,
+  ModeAction() => l10n.stageFootModeChip(
+    controlActionLabel(l10n, trackNames, action, instruments: instruments),
+  ),
   _ => controlActionLabel(
     l10n,
     trackNames,
@@ -72,11 +72,12 @@ String footCustomActionLabel(
   ).replaceAll(' · ', '\u00a0· '),
 };
 
-/// The Custom performance surface: each switch names what the performer
-/// assigned to it for the bank in view, and lights exactly what the switch
-/// LEDs light. Driven by the shared Control owner.
+/// The Custom foot mode on the stage (`STAGE / Custom foot mode`): each
+/// pedal does what Setup › Pedals › Custom gives it. The columns show grey
+/// meters and each track pedal's card; the strip shows all six other pedals,
+/// those that act as in Tracks in a dark outline of their colour.
 class FootCustomView extends StatelessWidget {
-  /// Creates the surface within the real Tracks hierarchy.
+  /// Creates a [FootCustomView].
   const new({super.key});
 
   @override
@@ -85,112 +86,9 @@ class FootCustomView extends StatelessWidget {
     final projection = context.select<ControlCubit, FootCustomProjection>(
       (cubit) => projectFootCustom(cubit.state),
     );
-    final l10n = context.l10n;
-    final surface = context.surface;
-    return DefaultTextStyle.merge(
-      style: TextStyle(
-        fontWeight: FontWeight.w400,
-        fontFamily: SurfaceTheme.displayFont,
-        color: surface.textPrimary,
-      ),
-      child: Column(
-        key: const Key('foot_custom_view'),
-        children: [
-          FootTopBar(
-            exitKey: const Key('foot_custom_exit'),
-            onExit: () => control.setMode(InteractionMode.record),
-            status: const _RecordingPill(),
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(60, 24, 60, 24),
-              child: FittedBox(
-                child: SizedBox(
-                  width: 1800,
-                  height: 880,
-                  child: Stack(
-                    children: [
-                      PositionedDirectional(
-                        start: 40,
-                        top: 16,
-                        child: AppText(
-                          l10n.actionModeCustom,
-                          style: const TextStyle(fontSize: 40),
-                        ),
-                      ),
-                      Positioned.fill(
-                        child: FootPedalRows(
-                          pedal: (button) => _FootCustomPedal(
-                            pedal: projection[button],
-                            bank: projection.bank,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
+    final cursor = context.select<ControlCubit, int>(
+      (cubit) => cubit.state.cursor,
     );
-  }
-}
-
-/// The elapsed time of a running performance recording, as the stage top
-/// bar shows it; nothing while none runs.
-class _RecordingPill extends StatelessWidget {
-  const new();
-
-  @override
-  Widget build(BuildContext context) {
-    final state = context.watch<PerformanceRecorderCubit>().state;
-    if (state is! PerformanceRecorderArmed) return const SizedBox.shrink();
-    final surface = context.surface;
-    final minutes = state.elapsed.inMinutes.toString().padLeft(2, '0');
-    final seconds = (state.elapsed.inSeconds % 60).toString().padLeft(2, '0');
-    final elapsed = '$minutes:$seconds';
-    return Semantics(
-      label: context.l10n.perfArmedElapsed(elapsed),
-      child: ExcludeSemantics(
-        child: Container(
-          key: const Key('foot_custom_recording'),
-          height: 48,
-          padding: const EdgeInsetsDirectional.symmetric(horizontal: 18),
-          decoration: BoxDecoration(
-            color: surface.cardHigh,
-            borderRadius: BorderRadius.circular(24),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(width: 12, height: 12, color: surface.rec),
-              const SizedBox(width: 12),
-              AppText(
-                elapsed,
-                style: const TextStyle(
-                  fontFamily: SurfaceTheme.monoFont,
-                  fontSize: 20,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _FootCustomPedal extends StatelessWidget {
-  const new({required this.pedal, required this.bank});
-
-  final FootCustomPedal pedal;
-  final int bank;
-
-  @override
-  Widget build(BuildContext context) {
-    final control = context.read<ControlCubit>();
     final names = context.select<TracksCubit, List<String>>(
       (cubit) => cubit.state.names,
     );
@@ -201,72 +99,131 @@ class _FootCustomPedal extends StatelessWidget {
       (cubit) => cubit.state.rig.instrumentNames,
     );
     final l10n = context.l10n;
-    final button = pedal.button;
     // A switch assigned Record performance offers to stop the recording it
-    // started (pen 20/03).
+    // started.
     String label(ControlAction action) =>
         armed && action == const CommandAction(ControlCommand.recordPerformance)
         ? l10n.footCustomStopCapture
         : footCustomActionLabel(l10n, names, action, instruments: instruments);
-    final slot = switch (button) {
-      PedalButton.track1 => 0,
-      PedalButton.track2 => 1,
-      PedalButton.track3 => 2,
-      PedalButton.track4 => 3,
-      _ => null,
-    };
-    final press = pedal.press;
-    final hold = pedal.hold;
-    final title = switch (pedal.role) {
-      FootCustomRole.exit => l10n.actionModeExit,
-      FootCustomRole.nextBank => l10n.footFadeBank(bank == 0 ? 'A' : 'B'),
-      FootCustomRole.assignment when press != null => label(press),
-      // No Press: the switch reads its hardware name.
-      FootCustomRole.assignment => switch (button) {
-        PedalButton.recPlay => l10n.footCustomRecordPlay,
-        PedalButton.stop => l10n.actionStop,
-        PedalButton.undo => l10n.actionUndo,
-        PedalButton.clear => l10n.actionOperationClear,
-        _ => l10n.controlTrackSwitchName(bank * 4 + slot! + 1),
-      },
-    };
-    // What the bank pedal does is its state line, as the FX, Reverse and
-    // Peel views draw it; the hint line is for a Hold (#1590 FT-2).
-    final detail = pedal.role == FootCustomRole.nextBank
-        ? l10n.footPeelSwitchBank
-        : '';
-    final hint = switch (pedal.role) {
-      FootCustomRole.assignment when hold != null => l10n.footCustomHold(
-        label(hold),
+    FootPedal pedal(FootCustomPedal pedal) {
+      final press = pedal.press;
+      final hold = pedal.hold;
+      return switch (pedal.role) {
+        FootCustomRole.exit => FootPedal(
+          button: pedal.button,
+          press: l10n.actionModeExit,
+        ),
+        FootCustomRole.nextBank => FootPedal(
+          button: pedal.button,
+          press: l10n.footFadeBank(projection.bank == 0 ? 'B' : 'A'),
+          kind: FootPedalKind.same,
+        ),
+        FootCustomRole.assignment when !pedal.assigned => FootPedal(
+          button: pedal.button,
+          press: '—',
+          kind: FootPedalKind.inert,
+          enabled: false,
+        ),
+        FootCustomRole.assignment => FootPedal(
+          button: pedal.button,
+          // A hold-only pedal reads its own name over the hold.
+          press: press != null
+              ? label(press)
+              : PedalBindingKey.trackButtons.contains(pedal.button)
+              ? l10n.controlTrackSwitchName(
+                  projection.bank * 4 +
+                      pedal.button.index -
+                      PedalButton.track1.index +
+                      1,
+                )
+              : footPedalName(l10n, pedal.button),
+          hold: hold == null ? null : label(hold),
+          kind: _actsAsInTracks(pedal) ? FootPedalKind.same : FootPedalKind.lit,
+        ),
+      };
+    }
+
+    final contacts = FootContacts(
+      pressed: control.footCustomPressed,
+      released: control.footCustomReleased,
+      cancelled: control.footCustomCancelled,
+      activate: control.activateFootCustomPedal,
+    );
+    const mode = InteractionMode.custom;
+    return FootStage(
+      key: const Key('foot_custom_view'),
+      body: FootColumns(
+        children: [
+          for (final (slot, button) in PedalBindingKey.trackButtons.indexed)
+            _CustomColumn(
+              key: ValueKey(projection.bank * 4 + slot),
+              channel: projection.bank * 4 + slot,
+              selected: projection.bank * 4 + slot == cursor,
+              pedal: pedal(projection[button]),
+              contacts: contacts,
+            ),
+        ],
       ),
-      _ => '',
-    };
-    return PerformancePedal(
-      keyPrefix: 'foot_custom_pedal',
-      button: button,
-      label: switch (button) {
-        PedalButton.recPlay => '●+▶',
-        PedalButton.stop => '■',
-        PedalButton.undo => l10n.footMixerUndo,
-        PedalButton.clear => l10n.footMixerClear,
-        PedalButton.bank => l10n.footMixerBank,
-        PedalButton.mode => l10n.footMixerMode,
-        _ => '${slot! + 1}',
-      },
-      title: title,
-      detail: detail,
-      hint: hint,
-      titleMuted: pedal.unavailable,
-      titleMaxLines: 2,
-      enabled: pedal.enabled,
-      selected: pedal.lit,
-      onPressed: control.footCustomPressed,
-      onReleased: control.footCustomReleased,
-      onCancelled: control.footCustomCancelled,
-      onActivate: () => control.activateFootCustomPedal(button),
-      onHold: hold == null
-          ? null
-          : () => control.activateFootCustomPedal(button, hold: true),
+      strip: FootStrip(
+        mode: mode,
+        contacts: contacts,
+        full: true,
+        pedals: {
+          for (final button in const [
+            PedalButton.recPlay,
+            PedalButton.stop,
+            PedalButton.undo,
+            PedalButton.mode,
+            PedalButton.clear,
+            PedalButton.bank,
+          ])
+            button: pedal(projection[button]),
+        },
+      ),
     );
   }
+}
+
+/// Whether [pedal] does in Custom what it does in Tracks: Rec/Play records
+/// and plays, Stop stops, Undo undoes (a hold redoes).
+bool _actsAsInTracks(FootCustomPedal pedal) {
+  final press = pedal.press;
+  final hold = pedal.hold;
+  return switch (pedal.button) {
+    PedalButton.recPlay =>
+      press == const CommandAction(ControlCommand.recordPlay) && hold == null,
+    PedalButton.stop =>
+      press == const CommandAction(ControlCommand.stop) && hold == null,
+    PedalButton.undo =>
+      press == const CommandAction(ControlCommand.undo) &&
+          (hold == null || hold == const CommandAction(ControlCommand.redo)),
+    PedalButton.bank =>
+      press == const CommandAction(ControlCommand.nextBank) && hold == null,
+    _ => false,
+  };
+}
+
+class _CustomColumn extends StatelessWidget {
+  const new({
+    required this.channel,
+    required this.selected,
+    required this.pedal,
+    required this.contacts,
+    super.key,
+  });
+
+  final int channel;
+  final bool selected;
+  final FootPedal pedal;
+  final FootContacts contacts;
+
+  @override
+  Widget build(BuildContext context) => FootColumn(
+    channel: channel,
+    mode: InteractionMode.custom,
+    selected: selected,
+    pedal: pedal,
+    contacts: contacts,
+    body: FootMeter(channel: channel),
+  );
 }

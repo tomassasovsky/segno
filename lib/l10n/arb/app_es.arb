@@ -3323,5 +3323,6 @@
     "footFxBoundToggle": "Asignado a {name}: lo prende y lo apaga.",
     "footFxBoundHeld": "Asignado a {name}: suena mientras lo mantienes.",
     "footFxChainOn": "Prender cadena de {name}",
-    "footFxChainOff": "Apagar cadena de {name}"
+    "footFxChainOff": "Apagar cadena de {name}",
+    "footCustomStopAll": "Detener todo"
 }
