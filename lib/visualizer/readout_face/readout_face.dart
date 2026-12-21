@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/physics.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/theme/readout_palette.dart';
@@ -17,8 +18,10 @@ import 'package:segno/visualizer/readout_face/readout_tracks_view.dart';
 /// A finger moves the views 1:1 and, on release, they settle with the page
 /// physics: on to the next view past half the width or on a fling, else
 /// back. The views wrap round the ends. A change that no finger made (a
-/// take-over ending, the views changing) slides over [settle] on
-/// [Curves.easeOutCubic], or jumps with reduced motion. A take-over fades in
+/// take-over ending, the views changing) slides on the same spring, or
+/// jumps with reduced motion. The spring is [ReadoutPageSpring.spring]:
+/// critically damped, so it settles in under 300 ms without overshoot or a
+/// creeping tail. A take-over fades in
 /// over 160 ms and out over 120 ms above the views. The view dots sit
 /// still above the views and follow them.
 class ReadoutFace extends StatefulWidget {
@@ -42,9 +45,6 @@ class ReadoutFace extends StatefulWidget {
 
   /// Called with the view a finger settled on; null takes no swipe.
   final ValueChanged<ReadoutView>? onView;
-
-  /// How long a change no finger made takes to slide.
-  static const Duration settle = Duration(milliseconds: 280);
 
   @override
   State<ReadoutFace> createState() => _ReadoutFaceState();
@@ -115,8 +115,8 @@ class _ReadoutFaceState extends State<ReadoutFace> {
     } else {
       _pages.animateToPage(
         target,
-        duration: ReadoutFace.settle,
-        curve: Curves.easeOutCubic,
+        duration: ReadoutPageSpring.settle,
+        curve: ReadoutPageSpring.curve,
       );
     }
   }
@@ -157,7 +157,7 @@ class _ReadoutFaceState extends State<ReadoutFace> {
                     key: const Key('readout_views'),
                     controller: _pages,
                     physics: swipes
-                        ? const PageScrollPhysics()
+                        ? const ReadoutPageSpring()
                         : const NeverScrollableScrollPhysics(),
                     itemBuilder: (context, page) => RepaintBoundary(
                       child: _ViewFace(
@@ -243,4 +243,54 @@ class _TakeoverFader extends StatelessWidget {
       ),
     },
   );
+}
+
+/// The readout's page physics: [PageScrollPhysics] with a firmer, critically
+/// damped [spring] in place of its default one, which creeps for a long time
+/// at the end of a settle.
+class ReadoutPageSpring extends PageScrollPhysics {
+  /// Creates a [ReadoutPageSpring] on [parent].
+  const new({super.parent});
+
+  /// Mass 1, stiffness 500, damping ratio 1: no overshoot, settled within
+  /// [settle].
+  static final SpringDescription readoutSpring =
+      SpringDescription.withDampingRatio(mass: 1, stiffness: 500);
+
+  /// How long the spring takes to come within a thousandth of the way of
+  /// its end from rest.
+  static final Duration settle = _settleOf(readoutSpring);
+
+  /// The spring from rest, as a curve over [settle], for a change no finger
+  /// made.
+  static final Curve curve = _SpringCurve(readoutSpring, settle);
+
+  @override
+  SpringDescription get spring => readoutSpring;
+
+  @override
+  ReadoutPageSpring applyTo(ScrollPhysics? ancestor) =>
+      ReadoutPageSpring(parent: buildParent(ancestor));
+}
+
+Duration _settleOf(SpringDescription spring) {
+  final simulation = SpringSimulation(spring, 0, 1, 0);
+  var ms = 0;
+  while ((1 - simulation.x(ms / 1000)).abs() > 0.001 && ms < 2000) {
+    ms++;
+  }
+  return Duration(milliseconds: ms);
+}
+
+class _SpringCurve extends Curve {
+  new(SpringDescription spring, Duration length)
+    : _simulation = SpringSimulation(spring, 0, 1, 0),
+      _seconds = length.inMicroseconds / Duration.microsecondsPerSecond;
+
+  final SpringSimulation _simulation;
+  final double _seconds;
+
+  @override
+  double transformInternal(double t) =>
+      t >= 1 ? 1 : _simulation.x(t * _seconds).clamp(0.0, 1.0);
 }
