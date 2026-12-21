@@ -47,6 +47,9 @@ abstract final class SetupPalette {
   /// A slider's filled part.
   static const Color trackFill = Color(0xFF3A3A44);
 
+  /// The chosen loop mode's picture fill, the board's light sky (SetupLoop).
+  static const Color loopModePicture = Color(0xFF7DD3FC);
+
   /// A switch's ground when off.
   static const Color switchOff = Color(0xFF26262C);
 
