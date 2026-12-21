@@ -13,12 +13,14 @@ import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/console_leds/view/console_leds_page.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:segno/visualizer/cubit/waveform_window_cubit.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
 import 'package:update_repository/update_repository.dart';
 import 'package:wifi_client/wifi_client.dart';
 
 import '../helpers/screenshot_fonts.dart';
+import '../settings/touch_calibration/fake_touch_calibration_client.dart';
 import '../settings/view/destination_harness.dart';
 
 /// Settings (pen `05 Loop setup / 01 Settings`) and the five interim
@@ -36,7 +38,7 @@ void main() {
     'device': openDeviceSettings,
     'network': openNetworkSettings,
     'displays': openDisplaySettings,
-    // Displays > Console LEDs (#1564), on a board that reports no sensor.
+    // Displays > the light sensor (#1564), on a board that reports none.
     'console_leds': () =>
         segnoNavigatorKey.currentState!.push(ConsoleLedsPage.route()),
     'storage': openStorageSettings,
@@ -109,6 +111,45 @@ void main() {
       matchesGoldenFile('goldens/settings_home.png'),
     );
     await tester.pump(const Duration(seconds: 4));
+  }, skip: !rendersScreenshots);
+
+  // Displays as the SetupDisplays board draws it: touch calibration on
+  // offer and the lights following the room through a fitted sensor.
+  testWidgets('displays_board', (tester) async {
+    final link = FakePedalLink();
+    final harness = DestinationHarness()..touch = FakeTouchCalibrationClient();
+    await harness.pump(tester, pedalLink: link);
+    link
+      ..hello(firmwareMajor: 2, firmwareMinor: 7)
+      ..emit(
+        const AmbientLightMessage(
+          PedalAmbientLight(sensor: PedalLightSensor.reading, level: 160),
+        ),
+      );
+    await tester.pump();
+    await harness.leds.setAutomatic(automatic: true);
+    unawaited(openDisplaySettings());
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/settings_displays_board.png'),
+    );
+    await tester.pump(const Duration(seconds: 4));
+  }, skip: !rendersScreenshots);
+
+  // Displays when the readout's window did not open: the failure in red
+  // under Readout, with Try again beside the switch.
+  testWidgets('displays_waveform_failed', (tester) async {
+    await DestinationHarness().pump(
+      tester,
+      waveformState: const WaveformWindowState(openFailed: true),
+    );
+    unawaited(openDisplaySettings());
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/settings_displays_waveform_failed.png'),
+    );
   }, skip: !rendersScreenshots);
 
   // Console LEDs with a sensor reading 1024 of 4095, in Automatic.

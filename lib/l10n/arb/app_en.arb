@@ -8134,35 +8134,11 @@
     "@displaysMainDisplay": {
         "description": "Heading of the Displays page card for the large panel that shows the stage and pages."
     },
-    "displaysTrackRole": "Selected track and waveform",
-    "@displaysTrackRole": {
-        "description": "What the Track display shows, under its heading."
-    },
-    "displaysMainRole": "Stage and settings",
-    "@displaysMainRole": {
-        "description": "What the Main display shows, under its heading."
-    },
-    "displaysTrackPanel": "7″",
-    "@displaysTrackPanel": {
-        "description": "The Track display's panel size, drawn in its preview."
-    },
-    "displaysMainPanel": "15.6″",
-    "@displaysMainPanel": {
-        "description": "The Main display's panel size, drawn in its preview."
-    },
-    "displaysConnected": "Connected",
-    "@displaysConnected": {
-        "description": "A display card's status when its panel is plugged in."
-    },
     "displaysNotConnected": "Not connected",
     "@displaysNotConnected": {
         "description": "A display card's status when its panel is unplugged."
     },
-    "displaysCalibrateTouch": "Calibrate touch",
-    "@displaysCalibrateTouch": {
-        "description": "Button on a display card that starts touch calibration for that panel."
-    },
-    "displaysDimWhileIdle": "Dim while idle",
+    "displaysDimWhileIdle": "Dim when idle",
     "@displaysDimWhileIdle": {
         "description": "Heading of the idle dimming choice on the Displays page."
     },
@@ -8170,15 +8146,11 @@
     "@displaysDimNever": {
         "description": "Idle dimming choice: the displays never dim."
     },
-    "displaysDimNote": "Playing or recording keeps both displays awake. A touch, the encoder, a pedal or MIDI wakes them.",
+    "displaysDimNote": "Playing or recording keeps both screens on. A touch, the encoder, a pedal or MIDI wakes them.",
     "@displaysDimNote": {
         "description": "Note under the idle dimming choice explaining what keeps the displays awake and what wakes them."
     },
-    "displaysOptions": "Display options",
-    "@displaysOptions": {
-        "description": "Heading of the row of other display settings on the Displays page."
-    },
-    "displaysTrackWindow": "Track display window",
+    "displaysTrackWindow": "Readout window",
     "@displaysTrackWindow": {
         "description": "Switch that opens or closes the Track display window."
     },
@@ -9397,15 +9369,15 @@
     "@weakChargerBody": {
         "description": "Under weakChargerToast (#1562)."
     },
-    "consoleLedsTitle": "Console LEDs",
+    "consoleLedsTitle": "Console lights",
     "@consoleLedsTitle": {
         "description": "Title of the Console LEDs page, and the button on the Displays page that opens it: the brightness of the pedal pills and the ring."
     },
-    "consoleLedsManual": "Manual",
+    "consoleLedsManual": "Fixed",
     "@consoleLedsManual": {
         "description": "Choice: the console LEDs keep the brightness the slider sets."
     },
-    "consoleLedsAutomatic": "Automatic",
+    "consoleLedsAutomatic": "Follow room light",
     "@consoleLedsAutomatic": {
         "description": "Choice: the console LEDs follow the light sensor."
     },
@@ -9426,11 +9398,7 @@
     "@consoleLedsNoteAutomatic": {
         "description": "Note while the console LEDs follow the light sensor."
     },
-    "consoleLedsNoteManual": "Automatic sets the LEDs from the light sensor on the console.",
-    "@consoleLedsNoteManual": {
-        "description": "Note while the console LEDs are on a manual brightness and a light sensor is fitted."
-    },
-    "consoleLedsNoteNoSensor": "Automatic needs a light sensor on J22 of the console board. None is fitted.",
+    "consoleLedsNoteNoSensor": "Following the room light needs a light sensor on J22 of the console board. None is fitted.",
     "@consoleLedsNoteNoSensor": {
         "description": "Note when the console board reports no light sensor."
     },
@@ -9438,7 +9406,7 @@
     "@consoleLedsNoteHolding": {
         "description": "Note while Automatic follows the last light reading because the console board has not reported one since it reconnected."
     },
-    "consoleLedsNoteNotReported": "The console board has not reported a light sensor. Automatic needs controller firmware 2.7 or later and a sensor on J22.",
+    "consoleLedsNoteNotReported": "The console board has not reported a light sensor. Following the room light needs controller firmware 2.7 or later and a sensor on J22.",
     "@consoleLedsNoteNotReported": {
         "description": "Note when the console board says nothing about a light sensor: it is disconnected or its firmware predates the sensor."
     },
@@ -11239,5 +11207,45 @@
     "footSpeedBank": "Bank",
     "@footSpeedBank": {
         "description": "The Bank switch on the Speed face, inert there: Speed acts on the whole loop."
+    },
+    "setupDisplaysReadout": "Readout",
+    "@setupDisplaysReadout": {
+        "description": "Setup > Displays: the block for the console's 7-inch screen."
+    },
+    "setupDisplaysReadoutHelp": "7-inch screen. Shows the views you pick.",
+    "@setupDisplaysReadoutHelp": {
+        "description": "Setup > Displays: the line under the Readout block's title."
+    },
+    "setupDisplaysReadoutArtTrack": "1 GUITAR",
+    "@setupDisplaysReadoutArtTrack": {
+        "description": "Setup > Displays: the track name drawn in the small picture of the readout screen."
+    },
+    "setupDisplaysStage": "Stage",
+    "@setupDisplaysStage": {
+        "description": "Setup > Displays: the block for the console's 15.6-inch main screen."
+    },
+    "setupDisplaysStageHelp": "15.6-inch screen. Tracks, panels and Setup.",
+    "@setupDisplaysStageHelp": {
+        "description": "Setup > Displays: the line under the Stage block's title."
+    },
+    "setupDisplaysLightsHelp": "Pedal and encoder lights.",
+    "@setupDisplaysLightsHelp": {
+        "description": "Setup > Displays: the line under the Console lights block's title."
+    },
+    "setupDisplaysTouch": "Touch",
+    "@setupDisplaysTouch": {
+        "description": "Setup > Displays: the block that holds touch calibration."
+    },
+    "setupDisplaysCalibrateReadout": "Calibrate the readout",
+    "@setupDisplaysCalibrateReadout": {
+        "description": "Setup > Displays > Touch: the row that calibrates the 7-inch screen's touch."
+    },
+    "setupDisplaysCalibrateStage": "Calibrate the stage",
+    "@setupDisplaysCalibrateStage": {
+        "description": "Setup > Displays > Touch: the row that calibrates the main screen's touch."
+    },
+    "setupDisplaysCalibrateHelp": "If taps land off target",
+    "@setupDisplaysCalibrateHelp": {
+        "description": "Setup > Displays > Touch: the line under a Calibrate row."
     }
 }

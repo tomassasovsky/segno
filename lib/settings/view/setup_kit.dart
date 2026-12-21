@@ -311,7 +311,11 @@ class _LeadingButton extends StatelessWidget {
 /// One focus stop on a Setup page: the encoder lands here and Enter or
 /// Space activates it. It draws nothing of its own; the [SetupBlock] around
 /// it shows the focus.
-class SetupFocusable extends StatelessWidget {
+///
+/// A finger on it dims its content to 40 % at once, as an iOS button does,
+/// and the content eases back over [pressRelease] when the finger lifts or
+/// slides away. No ink ripple.
+class SetupFocusable extends StatefulWidget {
   /// Creates a [SetupFocusable].
   const new({
     required this.child,
@@ -333,14 +337,46 @@ class SetupFocusable extends StatelessWidget {
   /// Whether this stop takes focus when its page opens.
   final bool autofocus;
 
+  /// The content's opacity while a finger is on it.
+  static const double pressedOpacity = 0.4;
+
+  /// How long the content takes to come back when the finger lifts.
+  static const Duration pressRelease = Duration(milliseconds: 150);
+
+  @override
+  State<SetupFocusable> createState() => _SetupFocusableState();
+}
+
+class _SetupFocusableState extends State<SetupFocusable>
+    with SingleTickerProviderStateMixin {
+  /// 1 while pressed, easing to 0 after.
+  late final AnimationController _press = AnimationController(
+    vsync: this,
+    duration: SetupFocusable.pressRelease,
+  );
+
+  late final Animation<double> _opacity = _press.drive(
+    Tween<double>(begin: 1, end: SetupFocusable.pressedOpacity),
+  );
+
+  void _down() => _press.value = 1;
+
+  void _up() => _press.animateBack(0, curve: Curves.easeOut);
+
+  @override
+  void dispose() {
+    _press.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final activate = onActivate;
+    final activate = widget.onActivate;
     return Focus(
-      focusNode: focusNode,
+      focusNode: widget.focusNode,
       canRequestFocus: activate != null,
       skipTraversal: activate == null,
-      autofocus: autofocus,
+      autofocus: widget.autofocus,
       onKeyEvent: (_, event) {
         if (activate == null || event is! KeyDownEvent) {
           return KeyEventResult.ignored;
@@ -355,8 +391,11 @@ class SetupFocusable extends StatelessWidget {
       },
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
+        onTapDown: activate == null ? null : (_) => _down(),
+        onTapUp: activate == null ? null : (_) => _up(),
+        onTapCancel: activate == null ? null : _up,
         onTap: activate,
-        child: child,
+        child: FadeTransition(opacity: _opacity, child: widget.child),
       ),
     );
   }
@@ -1118,6 +1157,7 @@ class SetupSlider extends StatelessWidget {
     this.high,
     this.step = 0.05,
     this.semanticLabel,
+    this.labelOf,
     this.onDoubleTap,
     super.key,
   });
@@ -1146,6 +1186,10 @@ class SetupSlider extends StatelessWidget {
   /// What a screen reader calls it.
   final String? semanticLabel;
 
+  /// The words for any position; with it a screen reader can step the
+  /// slider up and down and hear the value it would reach.
+  final String Function(double value)? labelOf;
+
   /// Puts it back where it starts, on a double tap (a pan to the centre, a
   /// trim to zero); null for a slider with no such place.
   final VoidCallback? onDoubleTap;
@@ -1156,10 +1200,25 @@ class SetupSlider extends StatelessWidget {
     void set(double to) => onChanged?.call(to.clamp(0, 1));
     final low = this.low;
     final high = this.high;
+    final stepped = onChanged == null ? null : labelOf;
+    void step(double by) {
+      set(value + by);
+      onChangeEnd?.call((value + by).clamp(0, 1));
+    }
+
     return Semantics(
+      container: true,
       slider: true,
       label: semanticLabel,
       value: label,
+      increasedValue: stepped == null
+          ? null
+          : stepped((value + this.step).clamp(0, 1)),
+      decreasedValue: stepped == null
+          ? null
+          : stepped((value - this.step).clamp(0, 1)),
+      onIncrease: stepped == null ? null : () => step(this.step),
+      onDecrease: stepped == null ? null : () => step(-this.step),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1174,21 +1233,20 @@ class SetupSlider extends StatelessWidget {
                       return KeyEventResult.ignored;
                     }
                     if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-                      set(value - step);
-                      onChangeEnd?.call((value - step).clamp(0, 1));
+                      step(-this.step);
                       return KeyEventResult.handled;
                     }
                     if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-                      set(value + step);
-                      onChangeEnd?.call((value + step).clamp(0, 1));
+                      step(this.step);
                       return KeyEventResult.handled;
                     }
                     return KeyEventResult.ignored;
                   },
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final width = constraints.maxWidth;
-                      double at(Offset local) => local.dx / width;
+                  // Measured at the gesture, not in a LayoutBuilder, so a
+                  // block can size itself to the slider's intrinsic height.
+                  child: Builder(
+                    builder: (context) {
+                      double at(Offset local) => local.dx / context.size!.width;
                       return GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onDoubleTap: onChanged == null ? null : onDoubleTap,
@@ -1213,16 +1271,19 @@ class SetupSlider extends StatelessWidget {
               const SizedBox(width: 16),
               ConstrainedBox(
                 constraints: const BoxConstraints(minWidth: 70),
-                child: Text(
-                  label,
-                  textAlign: TextAlign.right,
-                  maxLines: 1,
-                  style: const TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w700,
-                    color: SetupPalette.ink,
-                    height: 1.2,
-                    fontFeatures: [FontFeature.tabularFigures()],
+                // The slider's value already says it.
+                child: ExcludeSemantics(
+                  child: Text(
+                    label,
+                    textAlign: TextAlign.right,
+                    maxLines: 1,
+                    style: const TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w700,
+                      color: SetupPalette.ink,
+                      height: 1.2,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
                   ),
                 ),
               ),
@@ -1254,38 +1315,38 @@ class SetupSliderTrack extends StatelessWidget {
   final double value;
 
   @override
-  Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(12),
-    child: SizedBox(
-      height: 56,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final at = constraints.maxWidth * value.clamp(0, 1);
-          return Stack(
-            children: [
-              const Positioned.fill(
-                child: ColoredBox(color: SetupPalette.track),
-              ),
-              Positioned(
-                left: 0,
-                top: 0,
-                bottom: 0,
-                width: at,
-                child: const ColoredBox(color: SetupPalette.trackFill),
-              ),
-              Positioned(
-                left: at - 2,
-                top: 0,
-                bottom: 0,
-                width: 4,
-                child: const ColoredBox(color: SetupPalette.ink),
-              ),
-            ],
-          );
-        },
-      ),
-    ),
+  Widget build(BuildContext context) => SizedBox(
+    height: 56,
+    child: CustomPaint(painter: _SliderTrackPainter(value: value)),
   );
+}
+
+class _SliderTrackPainter extends CustomPainter {
+  const new({required this.value});
+
+  final double value;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final at = size.width * value.clamp(0, 1);
+    canvas
+      ..clipRRect(
+        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(12)),
+      )
+      ..drawRect(Offset.zero & size, Paint()..color = SetupPalette.track)
+      ..drawRect(
+        Rect.fromLTWH(0, 0, at, size.height),
+        Paint()..color = SetupPalette.trackFill,
+      )
+      ..drawRect(
+        Rect.fromLTWH(at - 2, 0, 4, size.height),
+        Paint()..color = SetupPalette.ink,
+      );
+  }
+
+  @override
+  bool shouldRepaint(_SliderTrackPainter oldDelegate) =>
+      oldDelegate.value != value;
 }
 
 /// A Setup switch: 96 by 52, white with a dark knob on the right when on,

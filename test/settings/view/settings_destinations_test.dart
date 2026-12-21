@@ -95,14 +95,14 @@ void main() {
 
     testWidgets('the crumb names the page under SETTINGS', (tester) async {
       await pump(tester);
-      unawaited(openDisplaySettings());
+      unawaited(openAboutSettings());
       await tester.pumpAndSettle();
       final strings = l10n(tester);
       expect(
-        find.text(strings.settingsCrumb(strings.settingsDisplaysTitle)),
+        find.text(strings.settingsCrumb(strings.settingsAboutTitle)),
         findsOneWidget,
       );
-      expect(find.text(strings.settingsDisplaysTitle), findsOneWidget);
+      expect(find.text(strings.settingsAboutTitle), findsOneWidget);
     });
   });
 

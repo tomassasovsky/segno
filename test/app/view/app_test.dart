@@ -4210,8 +4210,12 @@ void main() {
 
       expect(windowService.isOpen, isFalse);
 
-      // Back to the stage, so the open-route guard resets for the next test.
-      await tester.tap(find.byKey(const Key('loop_settings_stage')));
+      // Back to the Setup home, then closed to the stage, so the open-route
+      // guard resets for the next test.
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+      expect(find.byType(SetupHomePage), findsOneWidget);
+      await tester.tap(find.byKey(const Key('setup_leading')));
       await tester.pumpAndSettle();
 
       // The layout never swaps — Tracks is the only mode.

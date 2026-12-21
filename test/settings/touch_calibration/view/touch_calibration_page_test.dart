@@ -7,6 +7,7 @@ import 'package:screen_link_client/screen_link_client.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/settings/touch_calibration/view/touch_calibration_page.dart';
+import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:touch_calibration_client/touch_calibration_client.dart';
 
@@ -52,6 +53,7 @@ void main() {
     await harness.pump(tester);
     unawaited(openDisplaySettings());
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(Key('displays_calibrate_$card')));
     await tester.tap(find.byKey(Key('displays_calibrate_$card')));
     await tester.pumpAndSettle();
   }
@@ -59,15 +61,21 @@ void main() {
   String text(WidgetTester tester, String key) =>
       tester.widget<AppText>(find.byKey(Key(key))).data!;
 
-  testWidgets('Calibrate touch is offered only when the console supports it', (
+  testWidgets('Calibrate touch opens only when the console supports it', (
     tester,
   ) async {
     harness.touch = const UnsupportedTouchCalibrationClient();
     await harness.pump(tester);
     unawaited(openDisplaySettings());
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('displays_calibrate_main')), findsNothing);
-    expect(find.byKey(const Key('displays_calibrate_track')), findsNothing);
+    // The rows stay, faded and without a way in.
+    for (final key in ['displays_calibrate_main', 'displays_calibrate_track']) {
+      expect(
+        tester.widget<SetupLinkRow>(find.byKey(Key(key))).onTap,
+        isNull,
+        reason: key,
+      );
+    }
   });
 
   group('main display', () {

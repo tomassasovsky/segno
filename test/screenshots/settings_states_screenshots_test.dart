@@ -1143,21 +1143,6 @@ void main() {
     return system.facts;
   }
 
-  testWidgets('Displays page, the second window did not open', (tester) async {
-    await pumpSystem(tester, const DisplaysSettingsPage());
-    // The failure the app shell reports, beside the setting it is about —
-    // never a toast once this page is open.
-    tester
-        .element(find.byType(DisplaysSettingsPage))
-        .read<WaveformWindowCubit>()
-        .reportOpenFailed();
-    await tester.pumpAndSettle();
-    await expectLater(
-      find.byType(Scaffold),
-      matchesGoldenFile('goldens/settings_displays_waveform_failed.png'),
-    );
-  }, skip: !rendersScreenshots);
-
   testWidgets('Storage page, a drive plugged in', (tester) async {
     await pumpSystem(tester, const StorageSettingsPage());
     await expectLater(
