@@ -35,6 +35,7 @@ import 'package:settings_repository/settings_repository.dart';
 
 import '../helpers/helpers.dart';
 import '../helpers/test_log.dart';
+import '../helpers/text_fit.dart';
 import '../looper/view/fx/stomp/factory_pedals.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
@@ -426,6 +427,7 @@ void main() {
     FxCatalogue catalogue = FxCatalogue.empty,
     Locale? locale,
     ControlState control = const ControlState(),
+    bool largeText = false,
   }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
@@ -466,44 +468,49 @@ void main() {
     when(() => controlCubit.state).thenReturn(control);
 
     await tester.pumpWidget(
-      MaterialApp(
-        locale: locale,
-        localizationsDelegates: appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        theme: ThemeData(
-          fontFamily: SurfaceTheme.displayFont,
-          extensions: [
-            SurfaceTheme.dark,
-            routingGraphThemeFromSurface(SurfaceTheme.dark),
-            SpacingTheme.standard,
-            NoticeTheme.standard,
-          ],
-        ),
-        home: MultiRepositoryProvider(
-          providers: [
-            RepositoryProvider<LooperRepository>.value(value: repository),
-            RepositoryProvider<SettingsRepository>.value(value: settings),
-            RepositoryProvider<FxChainPersistence>.value(value: fxPersistence),
-          ],
-          child: MultiBlocProvider(
+      textSized(
+        large: largeText,
+        MaterialApp(
+          locale: locale,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: ThemeData(
+            fontFamily: SurfaceTheme.displayFont,
+            extensions: [
+              SurfaceTheme.dark,
+              routingGraphThemeFromSurface(SurfaceTheme.dark),
+              SpacingTheme.standard,
+              NoticeTheme.standard,
+            ],
+          ),
+          home: MultiRepositoryProvider(
             providers: [
-              BlocProvider<LooperBloc>.value(value: bloc),
-              BlocProvider.value(value: inputs),
-              BlocProvider.value(value: outputs),
-              BlocProvider.value(value: monitors),
-              BlocProvider.value(value: tracks),
-              BlocProvider.value(value: presets),
-              BlocProvider<ControlCubit>.value(value: controlCubit),
-              // Read before the page opens, as openFx waits for it.
-              BlocProvider(
-                lazy: false,
-                create: (_) => FxCatalogueCubit(
-                  repository: TestFxCatalogue(loaded: catalogue),
-                  log: silentLog,
-                )..load(),
+              RepositoryProvider<LooperRepository>.value(value: repository),
+              RepositoryProvider<SettingsRepository>.value(value: settings),
+              RepositoryProvider<FxChainPersistence>.value(
+                value: fxPersistence,
               ),
             ],
-            child: FxPage(initial: destination),
+            child: MultiBlocProvider(
+              providers: [
+                BlocProvider<LooperBloc>.value(value: bloc),
+                BlocProvider.value(value: inputs),
+                BlocProvider.value(value: outputs),
+                BlocProvider.value(value: monitors),
+                BlocProvider.value(value: tracks),
+                BlocProvider.value(value: presets),
+                BlocProvider<ControlCubit>.value(value: controlCubit),
+                // Read before the page opens, as openFx waits for it.
+                BlocProvider(
+                  lazy: false,
+                  create: (_) => FxCatalogueCubit(
+                    repository: TestFxCatalogue(loaded: catalogue),
+                    log: silentLog,
+                  )..load(),
+                ),
+              ],
+              child: FxPage(initial: destination),
+            ),
           ),
         ),
       ),
@@ -518,6 +525,63 @@ void main() {
       matchesGoldenFile('goldens/fx_$name.png'),
     );
   }
+
+  // Setup › Appearance › Text size › Large (SEG-229): every text on the
+  // busiest FX pages shows in full on the console's 1920 x 1080.
+  group('large text', () {
+    Future<void> fits(WidgetTester tester) async {
+      expect(tester.takeException(), isNull);
+      expect(await clippedTextsAtScrollEnds(tester), isEmpty);
+    }
+
+    testWidgets('Live inputs', (tester) async {
+      await pump(
+        tester,
+        destination: const FxDestination.liveInput(0),
+        largeText: true,
+      );
+      await fits(tester);
+      await shoot(tester, 'live_inputs_large');
+    }, skip: !rendersScreenshots);
+
+    testWidgets('Recorded track, whole track', (tester) async {
+      await pump(
+        tester,
+        destination: const FxDestination.recordedTrack(0),
+        control: _assigned,
+        largeText: true,
+      );
+      await fits(tester);
+      await shoot(tester, 'recorded_track_large');
+    }, skip: !rendersScreenshots);
+
+    testWidgets('Recorded track, in Spanish', (tester) async {
+      await pump(
+        tester,
+        destination: const FxDestination.recordedTrack(0),
+        state: _rackRig,
+        locale: const Locale('es'),
+        largeText: true,
+      );
+      await fits(tester);
+      await shoot(tester, 'recorded_track_es_large');
+    }, skip: !rendersScreenshots);
+
+    testWidgets('The effect editor', (tester) async {
+      await pump(
+        tester,
+        destination: const FxDestination.recordedTrack(0),
+        largeText: true,
+      );
+      await tester.tap(find.byKey(const Key('fx_card_t1')));
+      await tester.pumpAndSettle();
+      await fits(tester);
+      await expectLater(
+        find.byType(FxEffectEditor),
+        matchesGoldenFile('goldens/fx_effect_editor_large.png'),
+      );
+    }, skip: !rendersScreenshots);
+  });
 
   testWidgets('Live inputs', (tester) async {
     await pump(tester, destination: const FxDestination.liveInput(0));

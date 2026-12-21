@@ -32,9 +32,10 @@ import 'package:segno/theme/theme.dart';
 /// Height of one list row: the settings fact rows' 84, since every row is
 /// drawn on a full-size page or dialog (#1590 DEV-2).
 ///
-/// Fixed rather than intrinsic: a row is a touch target on a console operated
-/// while standing over it, and a row that shrinks when its subtitle is absent
-/// makes the target depend on the data.
+/// A floor rather than intrinsic: a row is a touch target on a console
+/// operated while standing over it, and a row that shrinks when its subtitle
+/// is absent makes the target depend on the data. Only Text size › Large's
+/// two-line subtitle draws a row taller.
 const double kConsoleRowHeight = 84;
 
 /// Horizontal inset of a row's content — also the left edge every title,
@@ -403,7 +404,9 @@ class ConsoleRow extends StatelessWidget {
     final row = AnimatedContainer(
       duration: consoleMotion(context),
       curve: Curves.easeOut,
-      height: kConsoleRowHeight,
+      // Taller only when Text size › Large grows a two-line subtitle past
+      // it; never shorter.
+      constraints: const BoxConstraints(minHeight: kConsoleRowHeight),
       padding: EdgeInsets.only(
         left: indented ? indentedInset : kConsoleRowInset,
         right: kConsoleRowInset,

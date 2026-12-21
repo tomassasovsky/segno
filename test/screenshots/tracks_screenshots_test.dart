@@ -313,6 +313,7 @@ void main() {
     WidgetTester tester, {
     Locale? locale,
     bool animations = false,
+    bool largeText = false,
   }) async {
     final tuner = _MockTunerCubit();
     whenListen(
@@ -350,8 +351,11 @@ void main() {
         builder: (context, child) => BlocProvider.value(
           value: notices,
           child: MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(disableAnimations: !animations),
+            data: MediaQuery.of(context).copyWith(
+              disableAnimations: !animations,
+              // Setup › Appearance › Text size › Large.
+              textScaler: largeText ? const SmallTextScaler() : null,
+            ),
             child: child!,
           ),
         ),
@@ -1448,51 +1452,56 @@ void main() {
     }, skip: !rendersScreenshots);
   }
 
-  testWidgets('console main window (16" panel decal)', (tester) async {
-    // The real per-track names shown on the console.
-    const names = ['GUITAR', 'BOOM', 'RC20', 'VOX'];
-    for (var i = 0; i < names.length; i++) {
-      await tracks.rename(i, names[i]);
-    }
-    levels(
-      const MeterLevels(
-        tracks: [
-          TrackLevels(peak: 0.9),
-          TrackLevels(peak: 0.68),
-          TrackLevels(peak: 0.55),
-        ],
-      ),
-    );
-    seed(
-      const LooperState(
-        status: EngineStatus(
-          isConnected: true,
-          devicePresent: true,
-          deviceName: 'Segno',
-          sampleRate: 48000,
-          inputChannels: 2,
-          outputChannels: 2,
+  for (final large in const [false, true]) {
+    testWidgets('console main window (16" panel decal)'
+        '${large ? ', large text' : ''}', (tester) async {
+      // The real per-track names shown on the console.
+      const names = ['GUITAR', 'BOOM', 'RC20', 'VOX'];
+      for (var i = 0; i < names.length; i++) {
+        await tracks.rename(i, names[i]);
+      }
+      levels(
+        const MeterLevels(
+          tracks: [
+            TrackLevels(peak: 0.9),
+            TrackLevels(peak: 0.68),
+            TrackLevels(peak: 0.55),
+          ],
         ),
-        tracks: [
-          Track(state: TrackState.playing, lengthFrames: 96000),
-          Track(channel: 1, state: TrackState.playing, lengthFrames: 96000),
-          // RC20: loaded (has content) but muted.
-          Track(
-            channel: 2,
-            state: TrackState.playing,
-            muted: true,
-            lengthFrames: 96000,
+      );
+      seed(
+        const LooperState(
+          status: EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 2,
+            outputChannels: 2,
           ),
-          Track(channel: 3),
-        ],
-      ),
-    );
-    await pump(tester);
-    await expectLater(
-      find.byType(TracksView),
-      matchesGoldenFile('goldens/tracks_main_window.png'),
-    );
-  }, skip: !rendersScreenshots);
+          tracks: [
+            Track(state: TrackState.playing, lengthFrames: 96000),
+            Track(channel: 1, state: TrackState.playing, lengthFrames: 96000),
+            // RC20: loaded (has content) but muted.
+            Track(
+              channel: 2,
+              state: TrackState.playing,
+              muted: true,
+              lengthFrames: 96000,
+            ),
+            Track(channel: 3),
+          ],
+        ),
+      );
+      await pump(tester, largeText: large);
+      await expectLater(
+        find.byType(TracksView),
+        matchesGoldenFile(
+          'goldens/tracks_main_window${large ? '_large' : ''}.png',
+        ),
+      );
+    }, skip: !rendersScreenshots);
+  }
 
   // SEG-231: Appearance › Pedal strip › On, under the Tracks columns.
   for (final locale in const ['en', 'es']) {
