@@ -491,11 +491,7 @@ class _StickPainter extends CustomPainter {
 /// or why there is none, a warning when an eject went wrong, and Eject or
 /// Cancel.
 class _Drive extends StatelessWidget {
-  const new({
-    required this.volume,
-    required this.state,
-    super.key,
-  });
+  const new({required this.volume, required this.state, super.key});
 
   final RemovableVolume volume;
   final StorageState state;

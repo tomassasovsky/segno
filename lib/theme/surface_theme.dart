@@ -319,7 +319,6 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
   final Color meterTrack;
   final Color pageGlow;
 
-
   /// The 1 px line inside each Settings tile, the pen's `#556881`.
   final Color menuArtLine;
 
