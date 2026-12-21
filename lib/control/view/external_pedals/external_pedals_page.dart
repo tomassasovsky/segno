@@ -1,0 +1,584 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pedal_repository/pedal_repository.dart';
+import 'package:segno/common/board_page_route.dart';
+import 'package:segno/common/board_parts.dart';
+import 'package:segno/control/binding/external_expression.dart';
+import 'package:segno/control/binding/external_pedal.dart';
+import 'package:segno/control/binding/pedal_switch_names.dart'
+    show externalSwitchName;
+import 'package:segno/control/cubit/control_cubit.dart';
+import 'package:segno/control/view/external_pedals/external_pedal_drawings.dart';
+import 'package:segno/control/view/external_pedals/external_pedal_parts.dart';
+import 'package:segno/control/view/external_pedals/external_setup_flows.dart';
+import 'package:segno/l10n/l10n.dart';
+import 'package:segno/pedal/cubit/pedal_cubit.dart';
+import 'package:segno/theme/pedal_board_palette.dart';
+import 'package:segno/theme/theme.dart';
+
+/// Opens the External pedals page, with [jack]'s block ringed when given:
+/// what the Track settings' Played by row opens for a CTRL jack.
+Future<void> showExternalPedals(BuildContext context, {PedalCtrlJack? jack}) =>
+    Navigator.of(context).push(
+      BoardPageRoute<void>(builder: (_) => ExternalPedalsPage(focus: jack)),
+    );
+
+/// The two CTRL jacks side by side (`EXTERNAL / Jacks`): what is plugged in
+/// each, and what it does. Edits are a draft until Save.
+class ExternalPedalsPage extends StatefulWidget {
+  /// Creates an [ExternalPedalsPage].
+  const new({this.focus, super.key});
+
+  /// The jack whose block is ringed.
+  final PedalCtrlJack? focus;
+
+  @override
+  State<ExternalPedalsPage> createState() => _ExternalPedalsPageState();
+}
+
+class _ExternalPedalsPageState extends State<ExternalPedalsPage> {
+  ExternalPedalSetup? _draft;
+  bool _saving = false;
+  String? _error;
+
+  /// The switch last picked on each jack, drawn ringed.
+  final Map<PedalCtrlJack, int> _picked = {};
+
+  ExternalPedalSetup get _saved =>
+      context.read<ControlCubit>().state.pedalSetup.external;
+
+  ExternalPedalSetup get _setup => _draft ?? _saved;
+
+  ExternalJackSetup _jack(PedalCtrlJack jack) => _setup.forJack(jack);
+
+  void _edit(PedalCtrlJack jack, ExternalJackSetup next) => setState(() {
+    _draft = _setup.withJack(jack, next);
+    _error = null;
+  });
+
+  Future<void> _save() async {
+    final draft = _draft;
+    if (draft == null) {
+      Navigator.of(context).pop();
+      return;
+    }
+    final control = context.read<ControlCubit>();
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await control.setPedalSetup(
+        control.state.pedalSetup.copyWith(external: draft),
+      );
+      if (mounted) Navigator.of(context).pop();
+    } on FxReachOverBudget {
+      // Refused, not failed: the draft stays, to take something off.
+      if (mounted) setState(() => _error = context.l10n.fxBindOverBudget);
+    } on Object {
+      if (mounted) setState(() => _error = context.l10n.pedalSetupSaveFailed);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _pickSwitch(
+    PedalCtrlJack jack,
+    int index,
+    String side,
+    SwitchGesture gesture,
+  ) async {
+    final l10n = context.l10n;
+    setState(() => _picked[jack] = index);
+    final next = await pickSwitchAction(
+      context,
+      title: l10n.extPickerTitle(
+        externalJackName(l10n, jack),
+        side,
+        switch (gesture) {
+          SwitchGesture.press => l10n.pedalSetupPress,
+          SwitchGesture.hold => l10n.pedalSetupHold,
+          SwitchGesture.change => l10n.externalOnChange,
+        },
+      ),
+      setup: _jack(jack).switchAt(index)!,
+      gesture: gesture,
+    );
+    if (next == null || !mounted) return;
+    _edit(jack, _jack(jack).withSwitch(index, next));
+  }
+
+  void _setHardware(PedalCtrlJack jack, ExternalSwitchHardware hardware) {
+    var setup = _jack(jack);
+    for (var i = 0; i < setup.type.switchCount; i++) {
+      setup = setup.withSwitch(
+        i,
+        setup.switchAt(i)!.copyWith(hardware: hardware),
+      );
+    }
+    _edit(jack, setup);
+  }
+
+  Future<void> _learn(PedalCtrlJack jack) async {
+    final next = await showSwitchLearn(context, jack: jack, setup: _jack(jack));
+    if (next != null && mounted) _edit(jack, next);
+  }
+
+  Future<void> _teach(PedalCtrlJack jack) async {
+    final next = await showTravelFlow(context, jack: jack, setup: _jack(jack));
+    if (next != null && mounted) _edit(jack, next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    // A save from elsewhere shows here while nothing is drafted.
+    context.watch<ControlCubit>();
+    final setup = _setup;
+    // A While held note with a Hold beside it cannot be saved, as on the
+    // Pedals page: Save stays off and the first such switch is named.
+    final conflict = setup.heldPressConflict;
+    final warning =
+        _error ??
+        (conflict == null
+            ? null
+            : l10n.pedalHeldPressConflict(
+                externalSwitchName(
+                  l10n,
+                  conflict.jack,
+                  setup.forJack(conflict.jack).type,
+                  PedalCtrlContact.values.indexOf(conflict.contact),
+                ),
+              ));
+    return ColoredBox(
+      color: StagePalette.band,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            BoardHeader(
+              title: l10n.extPedalsTitle,
+              leadingLabel: l10n.extBack,
+              onLeading: () => Navigator.of(context).pop(),
+              trailing: [
+                BoardButton(
+                  key: const Key('ext_cancel'),
+                  label: l10n.extCancel,
+                  anchor: AlignmentDirectional.centerEnd,
+                  onTap: () => Navigator.of(context).pop(),
+                ),
+                BoardButton(
+                  key: const Key('ext_save'),
+                  label: l10n.extSave,
+                  primary: true,
+                  anchor: AlignmentDirectional.centerEnd,
+                  onTap: _saving || conflict != null ? null : _save,
+                ),
+              ],
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 14, 24, 18),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 16,
+                  children: [
+                    for (final jack in PedalCtrlJack.values)
+                      Expanded(
+                        child: _JackBlock(
+                          key: Key('ext_jack_${jack.name}'),
+                          jack: jack,
+                          setup: _jack(jack),
+                          focus: widget.focus == jack,
+                          picked: _picked[jack] ?? 0,
+                          onType: (type) =>
+                              _edit(jack, _jack(jack).copyWith(type: type)),
+                          onHardware: (hardware) =>
+                              _setHardware(jack, hardware),
+                          onLearn: () => _learn(jack),
+                          onTeach: () => _teach(jack),
+                          onPick: (index, side, gesture) =>
+                              _pickSwitch(jack, index, side, gesture),
+                          onEdit: (mapping) => editExpressionValue(
+                            context,
+                            current: () => _jack(jack),
+                            mapping: mapping,
+                            onChanged: (next) => _edit(jack, next),
+                          ),
+                          onAdd: () => addExpressionValue(
+                            context,
+                            current: () => _jack(jack),
+                            onChanged: (next) => _edit(jack, next),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            if (warning != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(28, 0, 28, 18),
+                child: BoardText(
+                  warning,
+                  key: Key(
+                    conflict != null && _error == null
+                        ? 'ext_held_conflict'
+                        : 'ext_save_error',
+                  ),
+                  size: 21,
+                  color: StagePalette.record,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _JackBlock extends StatelessWidget {
+  const new({
+    required this.jack,
+    required this.setup,
+    required this.focus,
+    required this.picked,
+    required this.onType,
+    required this.onHardware,
+    required this.onLearn,
+    required this.onTeach,
+    required this.onPick,
+    required this.onEdit,
+    required this.onAdd,
+    super.key,
+  });
+
+  final PedalCtrlJack jack;
+  final ExternalJackSetup setup;
+  final bool focus;
+  final int picked;
+  final ValueChanged<ExternalJackType> onType;
+  final ValueChanged<ExternalSwitchHardware> onHardware;
+  final VoidCallback onLearn;
+  final VoidCallback onTeach;
+  final void Function(int index, String side, SwitchGesture gesture) onPick;
+  final ValueChanged<ExpressionMapping> onEdit;
+  final VoidCallback onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final type = setup.type;
+    return BoardBlock(
+      title: externalJackName(l10n, jack),
+      focus: focus,
+      gap: 0,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: 288,
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                gradient: RadialGradient(
+                  radius: 0.9,
+                  colors: [
+                    PedalBoardPalette.pictureMiddle,
+                    PedalBoardPalette.pictureEdge,
+                  ],
+                ),
+              ),
+              child: Center(
+                child: _JackPicture(jack: jack, setup: setup, picked: picked),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          BoardChoice<ExternalJackType>(
+            values: ExternalJackType.values,
+            selected: type,
+            keyOf: (value) => Key('ext_type_${jack.name}_${value.name}'),
+            labelOf: (value) => switch (value) {
+              ExternalJackType.expression => l10n.extTypeExpression,
+              ExternalJackType.singleSwitch => l10n.extTypeSingle,
+              ExternalJackType.dualSwitch => l10n.extTypeDual,
+            },
+            onSelected: onType,
+          ),
+          const SizedBox(height: 18),
+          Expanded(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 160),
+              reverseDuration: const Duration(milliseconds: 120),
+              layoutBuilder: (current, previous) => Stack(
+                alignment: Alignment.topLeft,
+                children: [...previous, ?current],
+              ),
+              child: type == ExternalJackType.expression
+                  ? _ExpressionBody(
+                      key: const ValueKey('expression'),
+                      jack: jack,
+                      setup: setup,
+                      onEdit: onEdit,
+                      onAdd: onAdd,
+                      onTeach: onTeach,
+                    )
+                  : _SwitchBody(
+                      key: ValueKey(type),
+                      jack: jack,
+                      setup: setup,
+                      picked: picked,
+                      onHardware: onHardware,
+                      onLearn: onLearn,
+                      onPick: onPick,
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _JackPicture extends StatelessWidget {
+  const new({required this.jack, required this.setup, required this.picked});
+
+  final PedalCtrlJack jack;
+  final ExternalJackSetup setup;
+  final int picked;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    if (setup.type == ExternalJackType.expression) {
+      return const ExpressionPedalDrawing(width: 380);
+    }
+    final dual = setup.type == ExternalJackType.dualSwitch;
+    final tip = context.select<PedalCubit, bool>(
+      (cubit) => contactClosed(
+        cubit.state,
+        PedalCtrlInput(jack, PedalCtrlContact.tip),
+      ),
+    );
+    final ring = context.select<PedalCubit, bool>(
+      (cubit) => contactClosed(
+        cubit.state,
+        PedalCtrlInput(jack, PedalCtrlContact.ring),
+      ),
+    );
+    SwitchLook look(int index, {required bool closed}) => closed
+        ? SwitchLook.pressed
+        : dual && index == picked
+        ? SwitchLook.marked
+        : SwitchLook.idle;
+    return SwitchPedalDrawing(
+      looks: [
+        look(0, closed: tip),
+        if (dual) look(1, closed: ring),
+      ],
+      labels: dual
+          ? [l10n.extTip.toUpperCase(), l10n.extRing.toUpperCase()]
+          : const [],
+    );
+  }
+}
+
+class _ExpressionBody extends StatelessWidget {
+  const new({
+    required this.jack,
+    required this.setup,
+    required this.onEdit,
+    required this.onAdd,
+    required this.onTeach,
+    super.key,
+  });
+
+  final PedalCtrlJack jack;
+  final ExternalJackSetup setup;
+  final ValueChanged<ExpressionMapping> onEdit;
+  final VoidCallback onAdd;
+  final VoidCallback onTeach;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return ListView(
+      padding: EdgeInsets.zero,
+      children: [
+        for (final mapping in setup.expression.mappings)
+          ExpressionValueRow(
+            jack: jack,
+            mapping: mapping,
+            calibration: setup.expression.calibration,
+            onTap: () => onEdit(mapping),
+          ),
+        const SizedBox(height: 16),
+        Row(
+          spacing: 12,
+          children: [
+            BoardButton(
+              key: Key('ext_add_value_${jack.name}'),
+              label: l10n.extAddValue,
+              onTap: onAdd,
+            ),
+            BoardButton(
+              key: Key('ext_teach_${jack.name}'),
+              label: l10n.extTeachTravel,
+              onTap: onTeach,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _SwitchBody extends StatelessWidget {
+  const new({
+    required this.jack,
+    required this.setup,
+    required this.picked,
+    required this.onHardware,
+    required this.onLearn,
+    required this.onPick,
+    super.key,
+  });
+
+  final PedalCtrlJack jack;
+  final ExternalJackSetup setup;
+  final int picked;
+  final ValueChanged<ExternalSwitchHardware> onHardware;
+  final VoidCallback onLearn;
+  final void Function(int index, String side, SwitchGesture gesture) onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final dual = setup.type == ExternalJackType.dualSwitch;
+    final hardware = setup.switchAt(0)!.hardware;
+    final names = dual ? [l10n.extTip, l10n.extRing] : [l10n.extSwitch];
+    final contacts = [PedalCtrlContact.tip, PedalCtrlContact.ring];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: 72,
+          child: Row(
+            spacing: 14,
+            children: [
+              for (final value in ExternalSwitchHardware.values)
+                Expanded(
+                  flex: 5,
+                  child: BoardOption(
+                    key: Key('ext_hardware_${jack.name}_${value.name}'),
+                    label: switch (value) {
+                      ExternalSwitchHardware.momentary => l10n.extMomentary,
+                      ExternalSwitchHardware.latching => l10n.extLatching,
+                    },
+                    minHeight: 72,
+                    selected: value == hardware,
+                    onTap: () => onHardware(value),
+                  ),
+                ),
+              Expanded(
+                flex: 4,
+                child: _LearnAgainButton(
+                  key: Key('ext_learn_${jack.name}'),
+                  onTap: onLearn,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        for (final (index, name) in names.indexed)
+          _LiveSwitchRow(
+            id: 'ext_switch_${jack.name}_$index',
+            input: PedalCtrlInput(jack, contacts[index]),
+            name: name,
+            setup: setup.switchAt(index)!,
+            selected: dual && index == picked,
+            onPick: (gesture) => onPick(index, name, gesture),
+          ),
+      ],
+    );
+  }
+}
+
+/// A switch row with its live dot.
+class _LiveSwitchRow extends StatelessWidget {
+  const new({
+    required this.id,
+    required this.input,
+    required this.name,
+    required this.setup,
+    required this.selected,
+    required this.onPick,
+  });
+
+  final String id;
+  final PedalCtrlInput input;
+  final String name;
+  final ExternalSwitchSetup setup;
+  final bool selected;
+  final ValueChanged<SwitchGesture> onPick;
+
+  @override
+  Widget build(BuildContext context) => SwitchActionRow(
+    id: id,
+    name: name,
+    setup: setup,
+    selected: selected,
+    pressed: context.select<PedalCubit, bool>(
+      (cubit) => contactClosed(cubit.state, input),
+    ),
+    onPick: onPick,
+  );
+}
+
+/// Learn again: the outlined button with the turn-back arrow.
+class _LearnAgainButton extends StatelessWidget {
+  const new({required this.onTap, super.key});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = context.l10n.extLearnAgain;
+    return BoardTappable(
+      semanticLabel: label,
+      onTap: onTap,
+      radius: 14,
+      builder: (context, pressed) => AnimatedContainer(
+        duration: boardPressEase(pressed),
+        curve: Curves.easeOut,
+        height: 72,
+        decoration: BoxDecoration(
+          color: pressed
+              ? StagePalette.buttonPressed
+              : StagePalette.buttonPressed.withValues(alpha: 0),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: pressed ? StagePalette.edgePressed : StagePalette.edge,
+            width: 2,
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(
+              Icons.refresh_rounded,
+              color: StagePalette.buttonInk,
+              size: 28,
+            ),
+            const SizedBox(width: 10),
+            Flexible(
+              child: BoardText(label, size: 23, weight: FontWeight.w700),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -248,21 +248,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     final tab = find.byKey(const Key('pedal_choice_group_instruments'));
-    // The last tab of a strip that scrolls sideways.
-    await tester.scrollUntilVisible(
-      tab,
-      300,
-      scrollable: find
-          .descendant(
-            of: find.byKey(const Key('pedal_choice_picker')),
-            matching: find.byWidgetPredicate(
-              (widget) =>
-                  widget is Scrollable &&
-                  widget.axisDirection == AxisDirection.right,
-            ),
-          )
-          .first,
-    );
+    // The chooser lists every group in one column.
     await tester.tap(tab);
     await tester.pumpAndSettle();
     expect(find.text('Electric keys · C3 · While held'), findsOneWidget);

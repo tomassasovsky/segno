@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/control_action_labels.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
+import 'package:segno/control/view/action_chooser/action_chooser.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
@@ -230,7 +231,8 @@ class _PedalChoicePickerState<T> extends State<_PedalChoicePicker<T>> {
   }
 }
 
-/// Opens the shared action catalogue on [current].
+/// Opens the shared action catalogue on [current], in the action chooser
+/// (CustomChooser), None its header button.
 ///
 /// The one place the catalogue is turned into a picker, so the built-in map
 /// and the external jacks offer the same actions in the same groups under the
@@ -249,7 +251,7 @@ Future<PedalChoiceResult<ControlAction?>?> showControlActionPicker(
   final l10n = context.l10n;
   final rig = context.read<ControlCubit>().state.rig;
   final instruments = instrumentActions(rig.instrumentNotes);
-  return showPedalChoicePicker<ControlAction?>(
+  return showActionChooser<ControlAction>(
     context,
     title: title,
     current: current,
@@ -259,11 +261,6 @@ Future<PedalChoiceResult<ControlAction?>?> showControlActionPicker(
           label: controlActionGroupLabel(l10n, group),
           id: group.name,
           choices: [
-            // None leads the first group rather than getting a tab of its
-            // own: the accepted catalogue lists it among the functions, and a
-            // tab holding one button would be a heading over nothing.
-            if (group == controlActionGroups().first)
-              PedalChoice(value: null, id: 'none', label: l10n.actionNone),
             for (final action in controlActionsIn(group))
               PedalChoice(
                 value: action,

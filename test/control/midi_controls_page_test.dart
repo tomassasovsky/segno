@@ -1266,7 +1266,9 @@ void main() {
     await tap(tester, 'midi_row_edit_m1');
     await tap(tester, 'midi_add_control');
     await tap(tester, 'midi_performance_actions');
-    await tap(tester, 'pedal_choice_close');
+    // A tap outside the chooser leaves it unchanged.
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
     await tap(tester, 'loop_settings_back');
     await tap(tester, 'midi_save');
     expect(control.state.midiMappings.byId('m1'), _mapping());

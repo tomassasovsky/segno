@@ -700,22 +700,8 @@ void main() {
       await pump(tester);
       await tester.tap(find.byKey(press));
       await tester.pumpAndSettle();
-      // The tab strip scrolls sideways, and Sessions is past its edge.
+      // The groups run down the chooser's left side, every one in view.
       final tab = find.byKey(const Key('pedal_choice_group_sessions'));
-      await tester.scrollUntilVisible(
-        tab,
-        300,
-        scrollable: find
-            .descendant(
-              of: find.byKey(const Key('pedal_choice_picker')),
-              matching: find.byWidgetPredicate(
-                (widget) =>
-                    widget is Scrollable &&
-                    widget.axisDirection == AxisDirection.right,
-              ),
-            )
-            .first,
-      );
       await tester.tap(tab);
       await tester.pumpAndSettle();
       expect(
@@ -1217,7 +1203,8 @@ void main() {
       );
       await tester.tap(find.byKey(press));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('pedal_choice_close')));
+      // A tap outside the chooser leaves it unchanged.
+      await tester.tapAt(const Offset(4, 4));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(save));
       await tester.pumpAndSettle();
