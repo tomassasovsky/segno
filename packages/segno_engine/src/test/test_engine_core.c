@@ -7414,6 +7414,18 @@ static void test_take_snap_undo(void) {
       const float snap_bpm = sa.tempo_bpm;
       le_track* t = &a->tracks[0];
       CHECK(t->undo_count == 1);
+      if (t->undo_count != 1) {
+        /* What the collect saw, to tell which check let the entry go. */
+        printf("    no entry: undo %d, state %d, live %d/%d, rev %u/%u, "
+               "press %d, n %d, cap %d/%d, heard %u, seq %u/%u\n",
+               t->undo_count, le_effective_state(t),
+               load_i32(&t->lanes[0].a_live), a->snap_rec_slot,
+               atomic_load(&t->a_audio_rev), a->snap_rec_rev,
+               a->snap_rec_press, a->snap_rec_n,
+               t->lanes[0].pool_cap[load_i32(&t->lanes[0].a_live)],
+               a->snap_head_cap, a->snap_rec_heard, a->snap_rec_seen,
+               atomic_load(&a->a_snap_rec_seq));
+      }
       if (t->undo_count == 1) {
         CHECK(t->undo_stack[0].kind == LE_HIST_LENGTH);
         CHECK(t->undo_stack[0].len == press);
