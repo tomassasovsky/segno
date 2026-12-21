@@ -112,9 +112,9 @@ void main() {
       tester,
       () => tester.tap(find.byKey(const Key('editor_tab_filters'))),
     );
-    final target = RegExp(
-      '^ModulationConnections/(.+)/ModulationAmounts',
-    ).firstMatch(meldAmount('modEnvA', 'filterFrequency'))!.group(1)!;
+    final target = RegExp('^ModulationConnections/(.+)/ModulationAmounts')
+        .firstMatch(meldAmount('modEnvA', 'filterFrequency'))!
+        .group(1)!;
     final tile = find.byKey(Key('editor_control_$target'));
     await tester.ensureVisible(tile);
     await tester.pumpAndSettle();
@@ -169,10 +169,7 @@ void main() {
       () => tester.tap(find.byKey(const Key('editor_tab_oscillators'))),
     );
     var n = await frames(tester, 'oscillators', 0, 6);
-    await commit(
-      tester,
-      'editor_wave_SignalChain1/OscillatorWaveShape_saw',
-    );
+    await commit(tester, 'editor_wave_SignalChain1/OscillatorWaveShape_saw');
     n = await frames(tester, 'oscillators', n, 18);
     await commit(tester, 'editor_control_NoiseToggle');
     n = await frames(tester, 'oscillators', n, 18);

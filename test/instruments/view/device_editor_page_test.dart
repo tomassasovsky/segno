@@ -676,18 +676,16 @@ void main() {
       expect(text(tester, 'editor_save_as'), 'Save as sound');
       // A second copy is numbered.
       await tapKey(tester, 'editor_save_as');
-      expect(
-        rig.settings.savedSounds.last.name,
-        '${sound.presetName} 2',
-      );
+      expect(rig.settings.savedSounds.last.name, '${sound.presetName} 2');
     });
   });
 
   group('the Modulate sheet', () {
     /// The control [amount] moves.
-    String targetOf(String amount) => RegExp(
-      '^ModulationConnections/(.+)/ModulationAmounts',
-    ).firstMatch(amount)!.group(1)!;
+    String targetOf(String amount) =>
+        RegExp('^ModulationConnections/(.+)/ModulationAmounts')
+            .firstMatch(amount)!
+            .group(1)!;
 
     testPage('a modulated tile says MOD; Modulate lists its sources and '
         'the encoder turns one', (tester) async {
@@ -703,10 +701,7 @@ void main() {
       expect(find.byKey(const Key('editor_modulate_sheet')), findsOneWidget);
       expect(find.byKey(const Key('editor_modulate_modEnvA')), findsOneWidget);
       // Sources Segno does not read are not offered.
-      expect(
-        find.byKey(const Key('editor_modulate_noteBend')),
-        findsNothing,
-      );
+      expect(find.byKey(const Key('editor_modulate_noteBend')), findsNothing);
       final before = storedOrZero(amount);
       await tapKey(tester, 'editor_modulate_modEnvA');
       expect(text(tester, 'editor_feedback'), contains('Mod env A amount'));
