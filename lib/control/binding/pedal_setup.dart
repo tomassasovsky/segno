@@ -5,6 +5,7 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/binding/pedal_binding.dart';
+import 'package:segno/control/binding/pedal_colours.dart';
 import 'package:segno/control/binding/pedal_led_map.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
@@ -154,6 +155,7 @@ class PedalSetup extends Equatable {
     this.trackHold = TrackHold.armOverdub,
     this.leds = const PedalLedMap(),
     this.external = ExternalPedalSetup.empty,
+    this.colours = const PedalColours(),
   }) : custom = const <PedalBindingKey, ControlGesturePair>{};
 
   const new _({
@@ -164,6 +166,7 @@ class PedalSetup extends Equatable {
     required this.custom,
     required this.leds,
     required this.external,
+    required this.colours,
   });
 
   /// Rebuilds a setup from its [encode] string. Only an absent blob means a
@@ -196,6 +199,13 @@ class PedalSetup extends Equatable {
     final external = rawExternal is Map<String, dynamic>
         ? ExternalPedalSetup.fromJson(rawExternal)
         : ExternalPedalSetup.empty;
+    final rawColours = raw['colours'];
+    if (raw.containsKey('colours') && rawColours is! Map<String, dynamic>) {
+      throw const FormatException('Invalid pedal colours');
+    }
+    final colours = rawColours is Map<String, dynamic>
+        ? PedalColours.fromJson(rawColours)
+        : const PedalColours();
     final custom = <PedalBindingKey, ControlGesturePair>{};
     final entries = raw['custom'];
     if (raw.containsKey('custom') && entries is! List) {
@@ -246,6 +256,7 @@ class PedalSetup extends Equatable {
       custom: Map.unmodifiable(custom),
       leds: leds,
       external: external,
+      colours: colours,
     );
   }
 
@@ -362,6 +373,10 @@ class PedalSetup extends Equatable {
   /// Both external CTRL jacks, retained with their inactive type settings.
   final ExternalPedalSetup external;
 
+  /// Each pedal's own colour, on its LED in a foot mode and its card on the
+  /// stage.
+  final PedalColours colours;
+
   /// The pair on [button] within [bank], or [ControlGesturePair.empty].
   ///
   /// [bank] is consulted only for a bank-keyed control, so a caller can pass
@@ -430,6 +445,7 @@ class PedalSetup extends Equatable {
     Map<PedalBindingKey, ControlGesturePair>? custom,
     PedalLedMap? leds,
     ExternalPedalSetup? external,
+    PedalColours? colours,
     bool clearModeHold = false,
   }) => PedalSetup._(
     modePress: modePress ?? this.modePress,
@@ -439,6 +455,7 @@ class PedalSetup extends Equatable {
     custom: Map.unmodifiable(custom ?? this.custom),
     leds: leds ?? this.leds,
     external: external ?? this.external,
+    colours: colours ?? this.colours,
   );
 
   /// The canonical encoding. Byte-stable for equal setups — the Custom
@@ -456,6 +473,7 @@ class PedalSetup extends Equatable {
       ],
     if (!leds.isEmpty) 'leds': leds.toJson(),
     if (!external.isEmpty) 'external': external.toJson(),
+    if (colours != const PedalColours()) 'colours': colours.toJson(),
   });
 
   List<PedalBindingKey> _orderedCustomKeys() {
@@ -482,6 +500,7 @@ class PedalSetup extends Equatable {
     trackHold,
     leds,
     external,
+    colours,
     // An ORDERED flattening of the map, not the map itself: two setups built
     // in different insertion orders must compare equal, which a Map does not
     // promise through Equatable. Not the encoding either — this is compared

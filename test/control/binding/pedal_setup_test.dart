@@ -192,9 +192,9 @@ void main() {
     test('LED colours save with gestures, round-trip, keep equal bytes', () {
       final leds = const PedalLedMap()
           .withColor(
-            InteractionMode.mute,
+            InteractionMode.record,
             PedalLedGroup.tracks,
-            PedalLedState.armed,
+            PedalLedState.recording,
             const PedalColor(0, 0, 0),
           )
           .withCustomColor(
@@ -210,9 +210,9 @@ void main() {
       expect(
         decoded.leds
             .colorFor(
-              InteractionMode.mute,
+              InteractionMode.record,
               PedalLedGroup.tracks,
-              PedalLedState.armed,
+              PedalLedState.recording,
             )
             .rgb,
         0,
