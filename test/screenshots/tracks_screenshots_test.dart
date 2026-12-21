@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -16,11 +17,16 @@ import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
+import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/external_feedback_notices.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
+import 'package:segno/backing/cubit/backing_cubit.dart';
+import 'package:segno/backing/cubit/backing_mix_cubit.dart';
+import 'package:segno/backing/model/backing_mix.dart';
+import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/external_feedback.dart';
@@ -36,6 +42,7 @@ import 'package:segno/looper/view/tracks_commands.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
@@ -126,6 +133,7 @@ void main() {
 
   late LooperBloc bloc;
   late TracksCubit tracks;
+  late AppearanceCubit appearance;
   late ControlCubit control;
   late LooperRepository repository;
 
@@ -137,6 +145,8 @@ void main() {
   late SessionRepository sessionRepository;
   late _ScenePerformance performance;
   late PerformanceRecorderCubit performanceRecorder;
+  late BackingCubit backing;
+  late BackingMixCubit backingMix;
   late AudioSetupCubit audioSetup;
   late NoticesCubit notices;
   late FadeSettings fade;
@@ -172,6 +182,7 @@ void main() {
       initialState: const AudioSetupState(),
     );
     tracks = TracksCubit(settings: settings);
+    appearance = AppearanceCubit(settings: settings);
     repository = _MockLooperRepository();
     registerFallbackValue(<FxControlReach>[]);
     when(() => repository.fxReachFits(any())).thenReturn(true);
@@ -222,6 +233,9 @@ void main() {
     );
     // The tray's Signal face reads these through `MonitorCubit`. A bare mock
     // returns null for each and the cubit dies in its constructor.
+    when(() => repository.mixChanges).thenAnswer((_) => const Stream.empty());
+    when(() => repository.trackPans).thenReturn(const {});
+    when(() => repository.inputSetup).thenReturn(const InputSetup.empty());
     when(() => repository.monitorChanges)
         .thenAnswer((_) => const Stream<int>.empty());
     when(() => repository.monitorParamChanges)
@@ -277,6 +291,8 @@ void main() {
     // The Sessions face's preview (#1921) reads a saved session from here.
     sessionRepository = _MockSessionRepository();
     performanceRecorder = _MockPerformanceRecorderCubit();
+    backing = stageBacking();
+    backingMix = stageBackingMix();
     when(() => performanceRecorder.state)
         .thenReturn(const PerformanceRecorderIdle());
   });
@@ -367,11 +383,14 @@ void main() {
             providers: [
               BlocProvider<LooperBloc>.value(value: bloc),
               BlocProvider<TracksCubit>.value(value: tracks),
+              BlocProvider<AppearanceCubit>.value(value: appearance),
               BlocProvider<ControlCubit>.value(value: control),
               BlocProvider<FadeDurationsCubit>(
                 create: (_) => FadeDurationsCubit(settings: fade),
               ),
               BlocProvider<SessionCubit>.value(value: session),
+              BlocProvider<BackingCubit>.value(value: backing),
+              BlocProvider<BackingMixCubit>.value(value: backingMix),
               BlocProvider<PerformanceRecorderCubit>.value(
                 value: performanceRecorder,
               ),
@@ -476,31 +495,6 @@ void main() {
       await context.read<InputsCubit>().rename(1, 'Vocal');
       await tester.pump();
       expect(tester.takeException(), isNull);
-      if (scene == 'spanish') {
-        final l10n = context.l10n;
-        for (final hint in [
-          l10n.footMixerLimitReset,
-          l10n.footMixerHoldReset,
-          l10n.footMixerHoldUnmute,
-        ]) {
-          final paragraph = tester.renderObject<RenderParagraph>(
-            find.descendant(
-              of: find.text(hint),
-              matching: find.byType(RichText),
-            ),
-          );
-          expect(paragraph.didExceedMaxLines, isFalse, reason: hint);
-          final boxes = paragraph.getBoxesForSelection(
-            TextSelection(baseOffset: 0, extentOffset: hint.length),
-          );
-          expect(
-            boxes.last.bottom,
-            lessThanOrEqualTo(paragraph.size.height),
-            reason: hint,
-          );
-          expect(paragraph.size.height, lessThanOrEqualTo(56), reason: hint);
-        }
-      }
       await expectLater(
         find.byType(TracksView),
         matchesGoldenFile('goldens/foot_mixer_$scene.png'),
@@ -511,7 +505,13 @@ void main() {
   // The accepted Fade Pen frames (docs/design/fade-previews/pen on the
   // docs/design-program-2026-09 branch of segno-design): shared
   // Default, a track override, Bank B, and the Spanish strings.
-  for (final scene in ['default', 'custom', 'bank', 'spanish']) {
+  for (final scene in [
+    'default',
+    'custom',
+    'bank',
+    'spanish',
+    'loop_colours',
+  ]) {
     testWidgets('Foot Fade $scene accepted scene', (tester) async {
       Track track(int channel, {bool faded = false}) => Track(
         channel: channel,
@@ -549,6 +549,14 @@ void main() {
       control.setMode(InteractionMode.fade);
       if (scene == 'custom') control.selectFootFadeTrackTime(1);
       if (scene == 'bank') control.browseBank(1);
+      // SEG-231: Appearance › Foot mode colours › Loop colours.
+      if (scene == 'loop_colours') {
+        await appearance.choose(
+          appearance.state.copyWith(
+            footModeColours: FootModeColours.loopColours,
+          ),
+        );
+      }
       await pump(
         tester,
         locale: scene == 'spanish' ? const Locale('es') : null,
@@ -1485,6 +1493,128 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  // SEG-231: Appearance › Pedal strip › On, under the Tracks columns.
+  for (final locale in const ['en', 'es']) {
+    testWidgets('the Tracks pedal strip ($locale)', (tester) async {
+      const names = ['GUITAR', 'BOOM', 'RC20', 'VOX'];
+      for (var i = 0; i < names.length; i++) {
+        await tracks.rename(i, names[i]);
+      }
+      seed(
+        const LooperState(
+          status: EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 2,
+            outputChannels: 2,
+          ),
+          tracks: [
+            Track(state: TrackState.playing, lengthFrames: 96000),
+            Track(channel: 1, state: TrackState.stopped, lengthFrames: 96000),
+            Track(channel: 2),
+            Track(channel: 3),
+          ],
+        ),
+      );
+      control.selectTrack(1);
+      await appearance.choose(
+        appearance.state.copyWith(pedalStrip: PedalStripSetting.on),
+      );
+      await pump(tester, locale: Locale(locale));
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(TracksView),
+        matchesGoldenFile('goldens/tracks_pedal_strip_$locale.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
+  // SEG-229: the header chips (option B) in Mute mode and a stopped well
+  // (option 1), in English and Spanish.
+  for (final locale in const ['en', 'es']) {
+    testWidgets('Mute mode chips and a stopped well ($locale)', (tester) async {
+      const names = ['GUITAR', 'BOOM', 'RC20', 'VOX'];
+      for (var i = 0; i < names.length; i++) {
+        await tracks.rename(i, names[i]);
+      }
+      levels(
+        const MeterLevels(
+          tracks: [TrackLevels(peak: 0.9), TrackLevels(peak: 0.68)],
+        ),
+      );
+      seed(
+        const LooperState(
+          status: EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 2,
+            outputChannels: 2,
+          ),
+          tracks: [
+            Track(state: TrackState.playing, lengthFrames: 96000),
+            Track(
+              channel: 1,
+              state: TrackState.playing,
+              muted: true,
+              lengthFrames: 96000,
+            ),
+            Track(channel: 2, state: TrackState.stopped, lengthFrames: 96000),
+            Track(channel: 3),
+          ],
+        ),
+      );
+      control.setMode(InteractionMode.mute);
+      await pump(tester, locale: Locale(locale));
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(TracksView),
+        matchesGoldenFile('goldens/tracks_mute_stopped_$locale.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
+  // SEG-229: a Song names each section pedal's next action in a word chip.
+  for (final locale in const ['en', 'es']) {
+    testWidgets('Song sections name the pedal action ($locale)', (
+      tester,
+    ) async {
+      const names = ['INTRO', 'VERSE', 'CHORUS', 'OUTRO'];
+      for (var i = 0; i < names.length; i++) {
+        await tracks.rename(i, names[i]);
+      }
+      levels(const MeterLevels(tracks: [TrackLevels(peak: 0.8)]));
+      seed(
+        const LooperState(
+          status: EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 2,
+            outputChannels: 2,
+          ),
+          transport: TransportState(looperMode: LooperMode.song),
+          tracks: [
+            Track(state: TrackState.playing, lengthFrames: 96000),
+            Track(channel: 1, state: TrackState.stopped, lengthFrames: 96000),
+            Track(channel: 2),
+            Track(channel: 3),
+          ],
+        ),
+      );
+      await pump(tester, locale: Locale(locale));
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(TracksView),
+        matchesGoldenFile('goldens/tracks_song_verbs_$locale.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
   // SEG-194: the tempo panel above the footer (STAGE / Tempo panel), with
   // the footer naming the count-in and the click beside the tempo.
   for (final scene in const ['open', 'locked', 'sound', 'spanish']) {
@@ -1541,7 +1671,8 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('stage_band_bpm')));
       await tester.pump();
-      await tester.pump();
+      // The panel's 160 ms opening motion.
+      await tester.pump(const Duration(milliseconds: 200));
       expect(find.byKey(const Key('stage_tempo_panel')), findsOneWidget);
       expect(tester.takeException(), isNull);
       await expectLater(
@@ -1585,6 +1716,307 @@ void main() {
       matchesGoldenFile('goldens/tracks_count_in.png'),
     );
   }, skip: !rendersScreenshots);
+
+  // SEG-232: what the band says left of the tempo, and the backing panel
+  // (Backing: playing on the stage, Backing: the backing panel, Performance
+  // recording: recording and saving).
+  const groove = BackingItem(digest: 'a', name: 'Groove in A');
+  const backingFiles = BackingState(
+    prepared: [
+      groove,
+      BackingItem(digest: 'b', name: 'Slow blues in E'),
+      BackingItem(digest: 'c', name: 'Old take'),
+    ],
+    loaded: groove,
+    selected: 'b',
+    missing: {'c'},
+    lengths: {'b': Duration(minutes: 4, seconds: 5)},
+    player: BackingPlayerState(
+      transport: BackingTransport.playing,
+      position: 72 * 48000,
+      frames: 220 * 48000,
+      sampleRate: 48000,
+    ),
+  );
+  const stageWithFour = LooperState(
+    status: EngineStatus(
+      isConnected: true,
+      devicePresent: true,
+      deviceName: 'Segno',
+      sampleRate: 48000,
+      inputChannels: 2,
+      outputChannels: 2,
+    ),
+    transport: TransportState(tempoBpm: 84, tempoSource: TempoSource.manual),
+    tracks: [
+      Track(state: TrackState.playing, lengthFrames: 96000),
+      Track(channel: 1),
+      Track(channel: 2),
+      Track(channel: 3),
+    ],
+  );
+  for (final scene in const [
+    'backing',
+    'backing_panel',
+    'backing_panel_es',
+    'rec',
+    'saving',
+    'menu_empty',
+    'menu_backing',
+    'menu_backing_es',
+  ]) {
+    testWidgets('the band: $scene', (tester) async {
+      seed(stageWithFour);
+      if (scene.startsWith('backing') || scene.startsWith('menu_backing')) {
+        backing = stageBacking(const BackingCubitState(backing: backingFiles));
+        backingMix = stageBackingMix(
+          const BackingMixState(
+            mix: BackingMix(outputMask: 0x3),
+            mixReady: true,
+          ),
+        );
+      }
+      if (scene == 'rec' || scene == 'saving') {
+        when(() => performanceRecorder.state).thenReturn(
+          scene == 'rec'
+              ? const PerformanceRecorderArmed(
+                  elapsed: Duration(minutes: 3, seconds: 42),
+                  overrun: false,
+                )
+              : const PerformanceRecorderRendering(percent: 64),
+        );
+      }
+      await pump(
+        tester,
+        locale: scene.endsWith('_es') ? const Locale('es') : null,
+      );
+      if (scene.startsWith('backing_panel')) {
+        await tester.tap(find.byKey(const Key('stage_backing_pill')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.byKey(const Key('stage_backing_panel')), findsOneWidget);
+      }
+      if (scene.startsWith('menu')) {
+        // The menu's two cards: Record performance and Backing track.
+        await tester.tap(find.byKey(const Key('stage_menu_button')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/tracks_band_$scene.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
+  // SEG-232: the saved take and a stop on its own, said in the band's
+  // centre with the session name kept at the edge (Performance recording:
+  // saved, auto-stop).
+  for (final scene in const ['saved', 'auto_stop']) {
+    testWidgets('the band: $scene', (tester) async {
+      seed(stageWithFour);
+      final states = StreamController<PerformanceRecorderState>();
+      addTearDown(states.close);
+      whenListen(
+        performanceRecorder,
+        states.stream,
+        initialState: scene == 'saved'
+            ? const PerformanceRecorderRendering(percent: 100)
+            : const PerformanceRecorderIdle(),
+      );
+      await pump(tester);
+      if (scene == 'saved') {
+        states.add(
+          const PerformanceRecorderCompleted(
+            PerformanceRecordDone('/a/take'),
+            duration: Duration(minutes: 6, seconds: 12),
+            tracks: [
+              DawTrack(
+                name: 'T1',
+                group: DawGroup(name: 'Track 1'),
+              ),
+              DawTrack(
+                name: 'T2',
+                group: DawGroup(name: 'Track 2'),
+              ),
+              DawTrack(
+                name: 'T3',
+                group: DawGroup(name: 'Track 3'),
+              ),
+              DawTrack(
+                name: 'T4',
+                group: DawGroup(name: 'Track 4'),
+              ),
+            ],
+          ),
+        );
+      } else {
+        notices.show(
+          Notice(
+            id: AppNoticeId.performance,
+            tone: NoticeTone.warning,
+            title: (l10n) => perfStoppedTitle(l10n, PerformanceStopReason.idle),
+            body: (l10n) => l10n.perfStoppedKept,
+            explains: true,
+          ),
+        );
+      }
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const Key('stage_session_name')), findsOneWidget);
+      if (scene == 'saved') {
+        // Too long for one line: the facts take a second line, and the
+        // Library button stays (part 3's band rule).
+        expect(
+          find.textContaining('6:12 · 4 tracks', findRichText: true),
+          findsOneWidget,
+        );
+        expect(find.text('Library'), findsOneWidget);
+      }
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/tracks_band_$scene.png'),
+      );
+      await tester.pump(const Duration(seconds: 12));
+    }, skip: !rendersScreenshots);
+  }
+
+  // SEG-232: the part's animations at 60 frames a second, one folder each,
+  // for the review videos: the tempo panel and the backing panel opening
+  // and closing, the REC timer through saving, and a count-in's beats.
+  group('the tempo and recording animations, frame by frame', () {
+    const tick = Duration(microseconds: 16667);
+    late int index;
+    late String folder;
+    Future<void> run(WidgetTester tester, int frames) async {
+      for (var i = 0; i < frames; i++) {
+        await tester.pump(tick);
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile(
+            'goldens/$folder/frame_${(index++).toString().padLeft(4, '0')}'
+            '.png',
+          ),
+        );
+      }
+    }
+
+    setUp(() => index = 0);
+
+    testWidgets('the tempo panel', (tester) async {
+      folder = 'anim_tempo';
+      seed(stageWithFour);
+      await pump(tester, animations: true);
+      await run(tester, 12);
+      await tester.tap(find.byKey(const Key('stage_band_bpm')));
+      await run(tester, 50);
+      await tester.tap(find.byKey(const Key('stage_tempo_done')));
+      await run(tester, 24);
+    }, skip: !rendersScreenshots);
+
+    testWidgets('the backing panel', (tester) async {
+      folder = 'anim_backing';
+      seed(stageWithFour);
+      backing = stageBacking(const BackingCubitState(backing: backingFiles));
+      await pump(tester, animations: true);
+      await run(tester, 12);
+      // From the menu's Backing track: the menu closes as the panel opens.
+      await tester.tap(find.byKey(const Key('stage_menu_button')));
+      await run(tester, 30);
+      await tester.tap(find.byKey(const Key('stage_menu_backing')));
+      await run(tester, 50);
+      await tester.tap(find.byKey(const Key('stage_backing_done')));
+      await run(tester, 24);
+    }, skip: !rendersScreenshots);
+
+    testWidgets('the REC timer', (tester) async {
+      folder = 'anim_rec';
+      seed(stageWithFour);
+      final states = StreamController<PerformanceRecorderState>();
+      addTearDown(states.close);
+      whenListen(
+        performanceRecorder,
+        states.stream,
+        initialState: const PerformanceRecorderIdle(),
+      );
+      await pump(tester, animations: true);
+      await run(tester, 12);
+      for (final second in [0, 1, 2]) {
+        states.add(
+          PerformanceRecorderArmed(
+            elapsed: Duration(minutes: 3, seconds: 40 + second),
+            overrun: false,
+          ),
+        );
+        await run(tester, second == 0 ? 30 : 20);
+      }
+      states.add(
+        const PerformanceRecorderFinalizing(
+          elapsed: Duration(minutes: 3, seconds: 42),
+        ),
+      );
+      await run(tester, 30);
+      for (final percent in [0, 20, 45, 64, 85, 100]) {
+        states.add(PerformanceRecorderRendering(percent: percent));
+        await run(tester, 12);
+      }
+      states.add(
+        const PerformanceRecorderCompleted(
+          PerformanceRecordDone('/a/take'),
+          duration: Duration(minutes: 3, seconds: 42),
+          tracks: [
+            DawTrack(
+              name: 'T1',
+              group: DawGroup(name: 'Track 1'),
+            ),
+            DawTrack(
+              name: 'T2',
+              group: DawGroup(name: 'Track 2'),
+            ),
+            DawTrack(
+              name: 'T3',
+              group: DawGroup(name: 'Track 3'),
+            ),
+            DawTrack(
+              name: 'T4',
+              group: DawGroup(name: 'Track 4'),
+            ),
+          ],
+        ),
+      );
+      await run(tester, 60);
+      // The saved message's time in the band.
+      await tester.pump(const Duration(seconds: 10));
+    }, skip: !rendersScreenshots);
+
+    testWidgets('a count-in', (tester) async {
+      folder = 'anim_count_in';
+      final states = StreamController<LooperState>();
+      addTearDown(states.close);
+      seed(stageWithFour);
+      whenListen(bloc, states.stream, initialState: stageWithFour);
+      await pump(tester, animations: true);
+      await run(tester, 12);
+      for (var left = 8; left >= 1; left--) {
+        states.add(
+          LooperState(
+            status: stageWithFour.status,
+            transport: TransportState(
+              tempoBpm: 84,
+              tempoSource: TempoSource.manual,
+              countingIn: true,
+              countInBeatsLeft: left,
+            ),
+            tracks: stageWithFour.tracks,
+          ),
+        );
+        await run(tester, 12);
+      }
+      states.add(stageWithFour);
+      await run(tester, 24);
+    }, skip: !rendersScreenshots);
+  });
 
   // SEG-228: the band's animations at 60 frames a second, for the review
   // video: the menu opening (160 ms) and closing (120 ms), locking, a touch
@@ -1653,9 +2085,98 @@ void main() {
     await run(40);
   }, skip: !rendersScreenshots);
 
+  // SEG-229: the queued action blinking on the beat at 120 BPM (on for
+  // the first half of each beat, dim for the second), 60 frames a second
+  // for the review video.
+  testWidgets('the queued cue blinking, frame by frame', (tester) async {
+    seed(
+      const LooperState(
+        transport: TransportState(
+          tempoBpm: 120,
+          tempoSource: TempoSource.manual,
+        ),
+        tracks: [
+          Track(state: TrackState.playing, lengthFrames: 96000),
+          Track(channel: 1, pending: true),
+          Track(channel: 2),
+          Track(channel: 3),
+        ],
+      ),
+    );
+    await pump(tester, animations: true);
+    const tick = Duration(microseconds: 16667);
+    for (var index = 0; index < 120; index++) {
+      await tester.pump(tick);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile(
+          'goldens/anim_queued/frame_${index.toString().padLeft(4, '0')}.png',
+        ),
+      );
+    }
+  }, skip: !rendersScreenshots);
+
+  // `Top band: icon Lock`: the lock button at 60 frames a second, for the
+  // review video: Lock turning into the white square, a hold let go early
+  // (the fill drains, then the pill shrinks back), and the full hold that
+  // unlocks.
+  testWidgets('the lock button, frame by frame', (tester) async {
+    seed(
+      const LooperState(
+        transport: TransportState(
+          tempoBpm: 84,
+          tempoSource: TempoSource.manual,
+        ),
+        tracks: [
+          Track(state: TrackState.playing, lengthFrames: 96000),
+          Track(channel: 1, state: TrackState.playing, lengthFrames: 96000),
+          Track(channel: 2),
+          Track(channel: 3),
+        ],
+      ),
+    );
+    await pump(tester, animations: true);
+    var index = 0;
+    const tick = Duration(microseconds: 16667);
+    Future<void> run(int frames) async {
+      for (var i = 0; i < frames; i++) {
+        await tester.pump(tick);
+        await expectLater(
+          find.byKey(const Key('stage_top_bar')),
+          matchesGoldenFile(
+            'goldens/anim_lock/frame_${(index++).toString().padLeft(4, '0')}'
+            '.png',
+          ),
+        );
+      }
+    }
+
+    await run(20);
+    final lock = await tester.startGesture(
+      tester.getCenter(find.byKey(const Key('stage_lock'))),
+    );
+    await run(6);
+    await lock.up();
+    await run(40);
+    // A hold let go after half a second.
+    final early = await tester.startGesture(
+      tester.getCenter(find.byKey(const Key('stage_unlock'))),
+    );
+    await run(30);
+    await early.up();
+    await run(40);
+    // The full hold.
+    final hold = await tester.startGesture(
+      tester.getCenter(find.byKey(const Key('stage_unlock'))),
+    );
+    await run(64);
+    await hold.up();
+    await run(40);
+  }, skip: !rendersScreenshots);
+
   // SEG-228: the menu over the stage and the locked stage (STAGE / Menu,
   // STAGE / Locked).
-  for (final scene in ['menu', 'locked']) {
+  for (final scene in ['menu', 'locked', 'held']) {
     testWidgets('the stage: $scene', (tester) async {
       seed(
         const LooperState(
@@ -1685,16 +2206,29 @@ void main() {
       } else {
         await tester.tap(find.byKey(const Key('stage_lock')));
         await tester.pump();
-        await tester.tapAt(const Offset(900, 700));
+        if (scene == 'locked') await tester.tapAt(const Offset(900, 700));
       }
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
+      // Held: the pill open and a little over half filled, the board's 55%.
+      TestGesture? hold;
+      if (scene == 'held') {
+        hold = await tester.startGesture(
+          tester.getCenter(find.byKey(const Key('stage_unlock'))),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 550));
+      }
       // The menu draws in the app's overlay, above the stage.
       await expectLater(
         find.byType(MaterialApp),
         matchesGoldenFile('goldens/tracks_stage_$scene.png'),
       );
       if (scene == 'locked') await tester.pump(const Duration(seconds: 2));
+      if (hold != null) {
+        await hold.up();
+        await tester.pumpAndSettle();
+      }
     }, skip: !rendersScreenshots);
   }
 
@@ -1761,9 +2295,9 @@ void main() {
   }
 
   // #1936 part 2: a recording take counts toward its end, or shows the time
-  // a free take has run, in the Tracks and Wave views.
+  // a free take has run, in every track view.
   for (final scene in ['target', 'free', 'estimate', 'estimate_es']) {
-    for (final view in [StageView.track, StageView.wave]) {
+    for (final view in TrackView.values) {
       testWidgets('a recording take counts: $scene, ${view.name} view', (
         tester,
       ) async {
@@ -1826,7 +2360,7 @@ void main() {
           ),
         );
         control.selectTrack(3);
-        tracks.showView(view);
+        await appearance.choose(appearance.state.copyWith(trackView: view));
         await pump(
           tester,
           locale: scene.endsWith('_es') ? const Locale('es') : null,
@@ -1841,7 +2375,7 @@ void main() {
 
   // SEG-202: a take pressed half way through a running loop draws its
   // waveform and its bar where it plays in the loop.
-  for (final view in [StageView.track, StageView.wave]) {
+  for (final view in TrackView.values) {
     testWidgets('a take pressed half way through the loop, ${view.name} view', (
       tester,
     ) async {
@@ -1899,7 +2433,7 @@ void main() {
         ),
       );
       control.selectTrack(1);
-      tracks.showView(view);
+      await appearance.choose(appearance.state.copyWith(trackView: view));
       await pump(tester);
       await expectLater(
         find.byType(TracksView),
@@ -1908,108 +2442,9 @@ void main() {
     }, skip: !rendersScreenshots);
   }
 
-  testWidgets(
-    'console main window with a reversed track: REV in the meta row gap',
-    (tester) async {
-      const names = ['GUITAR', 'BOOM', 'RC20', 'VOX'];
-      for (var i = 0; i < names.length; i++) {
-        await tracks.rename(i, names[i]);
-      }
-      levels(
-        const MeterLevels(
-          tracks: [
-            TrackLevels(peak: 0.9),
-            TrackLevels(peak: 0.68),
-            TrackLevels(peak: 0.55),
-          ],
-        ),
-      );
-      seed(
-        const LooperState(
-          status: EngineStatus(
-            isConnected: true,
-            devicePresent: true,
-            deviceName: 'Segno',
-            sampleRate: 48000,
-            inputChannels: 2,
-            outputChannels: 2,
-          ),
-          tracks: [
-            Track(state: TrackState.playing, lengthFrames: 96000),
-            Track(
-              channel: 1,
-              state: TrackState.playing,
-              lengthFrames: 96000,
-              reversed: true,
-            ),
-            Track(
-              channel: 2,
-              state: TrackState.playing,
-              muted: true,
-              lengthFrames: 96000,
-            ),
-            Track(channel: 3),
-          ],
-        ),
-      );
-      await pump(tester);
-      await expectLater(
-        find.byType(TracksView),
-        matchesGoldenFile('goldens/tracks_reverse_marker.png'),
-      );
-    },
-    skip: !rendersScreenshots,
-  );
-
-  // Real fonts: REV sits clear of the layers figure and FX in English and
-  // Spanish, with long counts.
-  for (final locale in const [Locale('en'), Locale('es')]) {
-    for (final bars in [16, 128]) {
-      testWidgets(
-        'REV clears its neighbours (${locale.languageCode}, $bars bars, '
-        '12 layers)',
-        (tester) async {
-          Track track(int channel) => Track(
-            channel: channel,
-            state: TrackState.playing,
-            lengthFrames: 1000 * bars,
-            peelDepth: 11,
-            reversed: channel == 1,
-          );
-          seed(
-            LooperState(
-              status: const EngineStatus(
-                isConnected: true,
-                devicePresent: true,
-                deviceName: 'Segno',
-                sampleRate: 48000,
-                inputChannels: 2,
-                outputChannels: 2,
-              ),
-              transport: const TransportState(
-                masterLengthFrames: 1000,
-                loopBars: 1,
-              ),
-              tracks: [
-                for (var channel = 0; channel < 4; channel++) track(channel),
-              ],
-            ),
-          );
-          await pump(tester, locale: locale);
-          Rect box(String part) =>
-              tester.getRect(find.byKey(Key('tracks_${part}_1')));
-          expect(box('reverse').left, greaterThan(box('layers').right + 4));
-          expect(box('reverse').right, lessThan(box('fx').left));
-          expect(box('layers').left, greaterThan(box('bars').right));
-        },
-        skip: !rendersScreenshots,
-      );
-    }
-  }
-
   // #1524: the longest counts the stage prints, in Spanish, on every view,
   // and the view menu open over them. Every count and unit shows in full.
-  for (final view in StageView.values) {
+  for (final view in TrackView.values) {
     testWidgets('long counts in Spanish, ${view.name} view', (tester) async {
       Track track(int channel) => Track(
         channel: channel,
@@ -2038,7 +2473,7 @@ void main() {
           ],
         ),
       );
-      tracks.showView(view);
+      await appearance.choose(appearance.state.copyWith(trackView: view));
       await pump(tester, locale: const Locale('es'));
       await expectLater(
         find.byType(MaterialApp),
@@ -2078,74 +2513,6 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
-  testWidgets('the Mixer view (MAIN VIEWS / Mixer)', (tester) async {
-    const names = ['GUITAR', 'BOOM', 'RC20', 'VOX'];
-    for (var i = 0; i < names.length; i++) {
-      await tracks.rename(i, names[i]);
-    }
-    levels(
-      const MeterLevels(
-        tracks: [
-          TrackLevels(peakL: 0.9, peakR: 0.55),
-          TrackLevels(peakL: 0.62, peakR: 0.68),
-        ],
-      ),
-    );
-    seed(
-      const LooperState(
-        status: EngineStatus(
-          isConnected: true,
-          devicePresent: true,
-          deviceName: 'Segno',
-          sampleRate: 48000,
-          inputChannels: 2,
-          outputChannels: 2,
-        ),
-        tracks: [
-          // Panned left, a touch under unity, both sides metering.
-          Track(
-            state: TrackState.playing,
-            lengthFrames: 96000,
-            volume: 0.8,
-            pan: -0.4,
-            solo: true,
-          ),
-          // Soloed, above unity.
-          Track(
-            channel: 1,
-            state: TrackState.playing,
-            lengthFrames: 96000,
-            volume: 1.4,
-            solo: true,
-          ),
-          // Muted playback keeps its fader level but meters no signal.
-          Track(
-            channel: 2,
-            state: TrackState.playing,
-            lengthFrames: 96000,
-            muted: true,
-          ),
-          Track(channel: 3),
-        ],
-      ),
-    );
-    tracks.showView(StageView.mixer);
-    await pump(tester);
-    await expectLater(
-      find.byType(TracksView),
-      matchesGoldenFile('goldens/tracks_mixer_window.png'),
-    );
-    // The same scene must keep the shared meter scale aligned when the
-    // desktop window is smaller than the appliance panel.
-    tester.view.physicalSize = const Size(800, 600);
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    await expectLater(
-      find.byType(TracksView),
-      matchesGoldenFile('goldens/tracks_mixer_compact_window.png'),
-    );
-  }, skip: !rendersScreenshots);
-
   // #692: the FX-mode stage transform — the whole stage takes the FX purple,
   // meters recede to 40%, and each tile re-dresses with a power pill and its
   // chain's entries (or NO CHAIN). Same seed as the nominal decal, in FX mode
@@ -2156,7 +2523,7 @@ void main() {
   group('notices', () {
     Future<void> stage(
       WidgetTester tester, {
-      StageView view = StageView.track,
+      TrackView view = TrackView.meters,
       bool animations = false,
       Locale? locale,
     }) async {
@@ -2164,7 +2531,7 @@ void main() {
       for (var i = 0; i < names.length; i++) {
         await tracks.rename(i, names[i]);
       }
-      tracks.showView(view);
+      await appearance.choose(appearance.state.copyWith(trackView: view));
       levels(
         const MeterLevels(
           tracks: [
@@ -2210,64 +2577,9 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     }
 
-    // Titles still cut at 1920 today: their button leaves the words too
-    // little of the band's centred room. The Lock button turning into an
-    // icon (feat/top-band-icon-lock) widens that room; each one that then
-    // fits fails this test until it is taken off the list (SEG-230).
-    const stillCut = <String, Set<String>>{
-      'en': {
-        // ignore: lines_longer_than_80_chars, the title as the band says it.
-        'Not enough disk space to start a capture. Free some space and try again.',
-      },
-      'es': {
-        'Esperando la interfaz de audio',
-        'Motor de audio detenido',
-        'Hay que recuperar los ajustes de la sesión',
-        'La monitorización necesita recuperarse',
-        'Hay que recuperar los ajustes de mezcla',
-        'Hay que recuperar los ajustes del clic',
-        'El modo de clic necesita atención',
-        'El inicio de la grabación necesita recuperación',
-        'Hay que recuperar los ajustes de decaimiento',
-        'Hay que recuperar los ajustes de reproducción',
-        'Hay que recuperar la longitud de grabación',
-        'Hay que recuperar el momento de grabación',
-        'Hay que recuperar la duración de Fade',
-        'Hay que recuperar la pista de acompañamiento',
-        'Hay que recuperar el paneo del clic',
-        'Hay que recuperar los ajustes de Seguir tempo',
-        'Hay que recuperar los ajustes de tono',
-        'Hay que recuperar los instrumentos',
-        // ignore: lines_longer_than_80_chars, the title as the band says it.
-        'La pantalla de forma de onda no se abrió: comprueba la segunda pantalla.',
-        'No se pudo completar el cambio del mezclador. Inténtalo de nuevo.',
-        'El efecto de este pedal ya no está disponible. Vuelve a asignarlo.',
-        'Ninguna pista tiene grabación: no hay audio para cambiar de sentido.',
-        // ignore: lines_longer_than_80_chars, the title as the band says it.
-        'Solo queda la toma original: no hay ninguna sobregrabación para quitar.',
-        'Peel no está disponible mientras la pista graba. Inténtalo de nuevo.',
-        'No se pudieron guardar los ajustes del afinador. Inténtalo de nuevo.',
-        'La pista está ocupada. Inténtalo de nuevo cuando termine.',
-        'Esa duración no encaja con los otros bucles o con el tempo actual.',
-        // ignore: lines_longer_than_80_chars, the title as the band says it.
-        'La acción de este control no está disponible en esta versión. Reasígnala.',
-        // With its Setup button; the same title with no button fits.
-        'session sample rate: No se pudo cargar la sesión',
-        'Se está calibrando una pantalla táctil. Inténtalo al terminar.',
-        'La toma está terminando. Vuelve a intentarlo cuando se detenga.',
-        // ignore: lines_longer_than_80_chars, the title as the band says it.
-        "Ed's setup no entra en el presupuesto de efectos: no empezó una sesión.",
-        'La sesión empezó, pero no se guardaron los nombres de pista.',
-        'No hay espacio en disco para iniciar una captura. Libera espacio.',
-        'La grabación no empezó. La unidad de Guardar en no está disponible.',
-        'No se pudieron recuperar 3 tomas.',
-        'Multi: una acción en cola debe dispararse o cancelarse primero.',
-        'Sync: una acción en cola debe dispararse o cancelarse primero.',
-        'Song: una acción en cola debe dispararse o cancelarse primero.',
-        'Band: una acción en cola debe dispararse o cancelarse primero.',
-        'Free: una acción en cola debe dispararse o cancelarse primero.',
-      },
-    };
+    // Titles still cut at 1920: none since the Lock button became an icon
+    // (SEG-230). One that is cut goes here and fails once it fits.
+    const stillCut = <String, Set<String>>{'en': {}, 'es': {}};
 
     // Every message the band says, in each language, on the stage at
     // 1920: centred on the band, on one line or two, it is never cut and
@@ -2543,7 +2855,7 @@ void main() {
       await shoot(tester, 'must_act_warning');
     }, skip: !rendersScreenshots);
 
-    for (final view in StageView.values) {
+    for (final view in TrackView.values) {
       testWidgets("a track's message on its card, ${view.name} view", (
         tester,
       ) async {

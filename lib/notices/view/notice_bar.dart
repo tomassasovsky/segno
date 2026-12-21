@@ -89,22 +89,23 @@ class NoticeBar extends StatelessWidget {
 /// Laid out by `TopBarLayout` at the bar's full height.
 class NoticeBarMessage extends StatelessWidget {
   /// Creates a [NoticeBarMessage].
-  const new({
-    this.fallback,
-    this.fallbackOverMustAct = false,
-    this.trackCards,
-    super.key,
-  });
+  const new({this.fallback, this.trackCards, this.rise = false, super.key});
+
+  /// The stage band's motion (SEG-232): a message going fades out in place
+  /// over [_bandOut]; the next waits [_bandWait], the band's morph, so a
+  /// status that gave way has left and the message never shows both
+  /// messages or reflows as it comes, then rises 8 px as it fades in over
+  /// [_bandIn] (brief rule 7). With reduced motion
+  /// they switch at once, as the bar's other messages do.
+  final bool rise;
+
+  static const Duration _bandOut = Duration(milliseconds: 80);
+  static const Duration _bandWait = Duration(milliseconds: 160);
+  static const Duration _bandIn = Duration(milliseconds: 160);
 
   /// What the centre shows when nothing is said: the session name on the
   /// stage, nothing elsewhere.
   final Widget? fallback;
-
-  /// Whether [fallback] takes the centre from a standing must-act message
-  /// too: the stage's running count-in, which is over in a few beats while
-  /// the must-act message stays. A passing message still takes the centre
-  /// for its time.
-  final bool fallbackOverMustAct;
 
   /// Whether a track's card is on this screen to say its own messages; null
   /// on a screen with no track cards, where the bar says every track's.
@@ -123,11 +124,13 @@ class NoticeBarMessage extends StatelessWidget {
         shown: shown,
         channel: channel,
         onCard: trackCards,
+        band: rise,
       );
-    } else if (banner != null && !fallbackOverMustAct) {
+    } else if (banner != null) {
       current = _MustActMessage(
         key: ValueKey('banner_${banner.notice.id}'),
         notice: banner.notice,
+        band: rise,
       );
     } else {
       current = KeyedSubtree(
@@ -139,27 +142,92 @@ class NoticeBarMessage extends StatelessWidget {
     // would move an all-caps session name a pixel off a message's line.
     return AppTextOptics(
       opticalOffset: Offset.zero,
-      child: AnimatedSwitcher(
-        duration: _disabled(context) ? Duration.zero : _fade,
-        layoutBuilder: (current, previous) => Stack(
-          fit: StackFit.passthrough,
-          alignment: Alignment.center,
-          children: [...previous, ?current],
-        ),
-        child: current,
-      ),
+      child: rise
+          ? AnimatedSwitcher(
+              // The incoming one waits out what goes.
+              duration: _disabled(context)
+                  ? Duration.zero
+                  : _bandWait + _bandIn,
+              reverseDuration: _disabled(context) ? Duration.zero : _bandOut,
+              layoutBuilder: (current, previous) => Stack(
+                fit: StackFit.passthrough,
+                alignment: Alignment.center,
+                children: [...previous, ?current],
+              ),
+              transitionBuilder: (child, animation) => _BandMotion(
+                animation: animation,
+                still: _disabled(context),
+                child: child,
+              ),
+              child: current,
+            )
+          : AnimatedSwitcher(
+              duration: _disabled(context) ? Duration.zero : _fade,
+              layoutBuilder: (current, previous) => Stack(
+                fit: StackFit.passthrough,
+                alignment: Alignment.center,
+                children: [...previous, ?current],
+              ),
+              child: current,
+            ),
     );
   }
 }
 
+/// [NoticeBarMessage.rise]'s motion for one message: coming, it waits
+/// what goes, then rises 8 px as it fades in; going, it fades in place.
+class _BandMotion extends StatelessWidget {
+  const new({
+    required this.animation,
+    required this.still,
+    required this.child,
+  });
+
+  final Animation<double> animation;
+  final bool still;
+  final Widget child;
+
+  static final Curve _in = Interval(
+    NoticeBarMessage._bandWait.inMicroseconds /
+        (NoticeBarMessage._bandWait + NoticeBarMessage._bandIn).inMicroseconds,
+    1,
+    curve: Curves.easeOut,
+  );
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: animation,
+    builder: (context, child) {
+      final going = animation.status == AnimationStatus.reverse;
+      final t = going ? animation.value : _in.transform(animation.value);
+      return Opacity(
+        opacity: t,
+        child: still || going
+            ? child
+            : Transform.translate(offset: Offset(0, 8 * (1 - t)), child: child),
+      );
+    },
+    child: child,
+  );
+}
+
 /// A message that goes by itself, with its time-left line.
 class _PassingMessage extends StatelessWidget {
-  const new({required this.shown, this.channel, this.onCard, super.key});
+  const new({
+    required this.shown,
+    this.channel,
+    this.onCard,
+    this.band = false,
+    super.key,
+  });
 
   final ShownNotice shown;
 
   /// Which tracks' columns are on screen to show their own values.
   final bool Function(int channel)? onCard;
+
+  /// On the stage band: the words give way before the buttons do.
+  final bool band;
 
   /// The track that caused it, when the bar says a track's message.
   final int? channel;
@@ -176,6 +244,7 @@ class _PassingMessage extends StatelessWidget {
           : _Icon(notice: notice, color: colors.mark),
       channel: channel,
       onCard: onCard,
+      band: band,
     );
     final timeLeft = _TimeLeft(
       key: ValueKey(shown.serial),
@@ -226,9 +295,12 @@ class _PassingMessage extends StatelessWidget {
 /// A must-act message: the critical dot or the tone's icon, the sentence and
 /// the fix. No time line: it stays until its condition is over.
 class _MustActMessage extends StatelessWidget {
-  const new({required this.notice, super.key});
+  const new({required this.notice, this.band = false, super.key});
 
   final Notice notice;
+
+  /// On the stage band: the words give way before the buttons do.
+  final bool band;
 
   @override
   Widget build(BuildContext context) {
@@ -248,7 +320,7 @@ class _MustActMessage extends StatelessWidget {
         : _Icon(notice: notice, color: colors.mark);
     return Center(
       widthFactor: 1,
-      child: _MessageRow(notice: notice, lead: lead),
+      child: _MessageRow(notice: notice, lead: lead, band: band),
     );
   }
 }
@@ -264,12 +336,19 @@ class _MessageRow extends StatelessWidget {
     required this.lead,
     this.channel,
     this.onCard,
+    this.band = false,
   });
 
   final Notice notice;
   final Widget? lead;
   final int? channel;
   final bool Function(int channel)? onCard;
+
+  /// On the stage band (SEG-232), where the message keeps the band's centre
+  /// and its room is what that leaves: the words go to two smaller lines
+  /// and lose their body before they are cut, and a button goes only when
+  /// it cannot fit at all.
+  final bool band;
 
   @override
   Widget build(BuildContext context) {
@@ -304,7 +383,7 @@ class _MessageRow extends StatelessWidget {
         }
 
         final lead = this.lead == null ? 0.0 : spacing.lg + _leadWidth(theme);
-        final room = constraints.maxWidth / 2;
+        final room = band ? constraints.maxWidth : constraints.maxWidth / 2;
         var action = notice.action;
         var secondary = notice.secondary;
         if (lead + buttons([action, secondary]) > room) secondary = null;
@@ -323,6 +402,11 @@ class _MessageRow extends StatelessWidget {
               Flexible(
                 child: NoticeSentence(
                   key: const Key('notice_bar_text'),
+                  // The band's rule (part 3): one line at its size, else
+                  // two at 24 px; the body goes before anything is cut.
+                  wraps: band,
+                  maxLines: band ? 2 : null,
+                  wrappedFontSize: band ? 24 : null,
                   title: title,
                   titleStyle: titleStyle,
                   body: body,

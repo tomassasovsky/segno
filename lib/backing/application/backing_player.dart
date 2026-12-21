@@ -395,7 +395,7 @@ class BackingPlayer {
   }
 
   /// Marks every prepared item (and [also]) whose asset is absent or
-  /// unusable as Missing.
+  /// unusable as Missing, and notes each usable file's length.
   Future<void> _refreshMissing({BackingItem? also}) async {
     List<BackingAsset> assets;
     try {
@@ -412,6 +412,14 @@ class BackingPlayer {
         missing: {
           for (final item in [?also, ..._state.prepared])
             if (!usable.contains(item.digest)) item.digest,
+        },
+        lengths: {
+          for (final asset in assets)
+            if (asset.available)
+              asset.digest: Duration(
+                microseconds: (asset.seconds * Duration.microsecondsPerSecond)
+                    .round(),
+              ),
         },
       ),
     );

@@ -120,7 +120,7 @@ class SettingsTile extends StatelessWidget {
       child: Semantics(
         button: true,
         label: label,
-        // The Loop settings focus stop: the encoder's 3 px amber drawn inside
+        // The Loop settings focus stop: the encoder's 3 px sky drawn inside
         // the tile, in front of it, as the pen's `e7kzxk` draws it.
         child: LoopFocusable(
           autofocus: autofocus,

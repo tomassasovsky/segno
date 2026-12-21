@@ -25,7 +25,6 @@ class ReadoutScreenLink {
   final _readouts = StreamController<Map<Object?, Object?>>.broadcast(
     sync: true,
   );
-  final _refusals = StreamController<Object?>.broadcast(sync: true);
   final _calibrations =
       StreamController<
         ({({double x, double y}) target, String label})?
@@ -41,9 +40,6 @@ class ReadoutScreenLink {
 
   /// Each performance readout map.
   Stream<Map<Object?, Object?>> get readouts => _readouts.stream;
-
-  /// The wire name of each command the main screen refused.
-  Stream<Object?> get refusals => _refusals.stream;
 
   /// Each calibration step to show, or `null` when calibration ends: the
   /// `target` to tap, in the readout's normalized coordinates, and the
@@ -73,13 +69,6 @@ class ReadoutScreenLink {
     _mainPort()?.send({'op': ScreenLinkOp.activity});
   }
 
-  /// Sends the [command] map to the main screen, which applies it.
-  /// Fire-and-forget: the result comes back in the next readout push, and a
-  /// refusal the player needs to hear on [refusals].
-  void sendCommand(Map<String, Object?> command) {
-    _mainPort()?.send({'op': ScreenLinkOp.command, 'command': command});
-  }
-
   /// Tells the main screen where a calibration tap landed, in the readout's
   /// normalized coordinates.
   void sendCalibrationTap(({double x, double y}) tap) {
@@ -98,7 +87,6 @@ class ReadoutScreenLink {
     unawaited(_visibility.close());
     unawaited(_waveforms.close());
     unawaited(_readouts.close());
-    unawaited(_refusals.close());
     unawaited(_calibrations.close());
   }
 
@@ -132,8 +120,6 @@ class ReadoutScreenLink {
         final map = message['readout'];
         if (map is Map<Object?, Object?>) _readouts.add(map);
         _ack(message['seq']);
-      case ScreenLinkOp.refused:
-        _refusals.add(message['refusal']);
       case ScreenLinkOp.ping:
         if (_rastered) _ack(message['seq']);
       case ScreenLinkOp.calibrate:

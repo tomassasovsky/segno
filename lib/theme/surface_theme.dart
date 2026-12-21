@@ -270,9 +270,9 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
   /// one chip at the dark flavor's fill while the pill beside it brightened.
   ///
   /// This is the CHROME family, for the surfaces that sit close to the eye.
-  /// The two-metre readouts (`_ModeWord`, the 7" mode chip) deliberately read
-  /// the LED palette instead, so the panel throws the same hues the pedal's
-  /// own MODE LED does — see `console_readout_view.dart` for that reasoning.
+  /// The two-metre readouts (`_ModeWord`) deliberately read the LED palette
+  /// instead, so the panel throws the same hues the pedal's own MODE LED
+  /// does.
   ({Color outline, Color fill}) modePair(InteractionMode mode) =>
       switch (mode) {
         InteractionMode.record => (outline: rec, fill: recSurface),
@@ -333,8 +333,8 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
   /// `#5f5f5f`.
   final Color menuPowerLine;
 
-  /// The encoder's focus: the 3 px amber the pen draws inside a focused
-  /// control (`#f2bf70`), distinct from the blue of a selection.
+  /// The encoder's focus: the 3 px sky the redesign draws inside a focused
+  /// control (`#38bdf8`, SEG-229), since amber now reads as overdub.
   final Color encoderFocus;
 
   /// The settings frame every Loop settings and Settings page is drawn in,
@@ -770,7 +770,7 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
     menuArtGround: Color(0xFF202735),
     menuArtLine: Color(0xFF556881),
     menuPowerLine: Color(0xFF5F5F5F),
-    encoderFocus: Color(0xFFF2BF70),
+    encoderFocus: Color(0xFF38BDF8),
     frameBackground: Color(0xFF111215),
     frameRule: Color(0xFF3D3D3D),
     frameControlLine: Color(0xFF515D6E),
@@ -895,7 +895,7 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
     menuArtGround: Color(0xFF202735),
     menuArtLine: Color(0xFF556881),
     menuPowerLine: Color(0xFF5F5F5F),
-    encoderFocus: Color(0xFFF2BF70),
+    encoderFocus: Color(0xFF38BDF8),
     // The pen's frame at high contrast: the page goes to this flavour's
     // black, the rule and the control lines to its `line` and `borderStrong`
     // (Back has no fill, so its line is its only edge and must clear 3:1),

@@ -1685,8 +1685,12 @@ void main() {
           // The map previews the mode's colours, lit.
           expect(capOf(tester, button).ledActive, isTrue, reason: button.name);
         }
-        expect(capOf(tester, PedalButton.mode).ledColor, ledRed);
-        expect(capOf(tester, PedalButton.bank).ledColor, ledBankB);
+        expect(capOf(tester, PedalButton.mode).ledColor, ledWhite);
+        // Bank B lights in Bank's own colour (Setup › Pedal colours).
+        expect(
+          capOf(tester, PedalButton.bank).ledColor,
+          const PedalColours().of(PedalButton.bank),
+        );
         await tester.tap(find.byKey(const Key('pedal_setup_cap_track3')));
         await tester.pumpAndSettle();
         for (final button in kTrackSwitches) {
@@ -1721,7 +1725,7 @@ void main() {
           SpacingTheme.standard.xl,
         );
         for (final key in [
-          for (final mode in InteractionMode.values)
+          for (final mode in PedalLedMap.editableModes)
             'pedal_led_mode_${mode.name}',
           'pedal_setup_context_pedals',
           'pedal_setup_context_leds',
@@ -1745,10 +1749,17 @@ void main() {
       expect(record, findsNothing);
       await openLeds(tester);
       expect(record, findsOneWidget);
-      await ledMode(tester, InteractionMode.mute);
-      expect(capOf(tester, PedalButton.mode).ledColor, ledGreen);
-      expect(capOf(tester, PedalButton.track1).ledColor, ledGreen);
-      expect(find.byKey(const Key('pedal_led_state_armed')), findsOneWidget);
+      // Only Tracks and Custom have colours to edit: every other mode lights
+      // each pedal in its own colour (SEG-231).
+      for (final mode in InteractionMode.values) {
+        expect(
+          find.byKey(Key('pedal_led_mode_${mode.name}')),
+          PedalLedMap.editableModes.contains(mode)
+              ? findsOneWidget
+              : findsNothing,
+          reason: mode.name,
+        );
+      }
       // Custom colours only MODE and Bank; its pedals carry their own colour
       // beside their assignment.
       await ledMode(tester, InteractionMode.custom);
@@ -1758,26 +1769,26 @@ void main() {
         expect(capOf(tester, button).ledActive, own, reason: button.name);
       }
       expect(capOf(tester, PedalButton.mode).selected, isTrue);
-      expect(capOf(tester, PedalButton.mode).ledColor, ledYellow);
+      expect(capOf(tester, PedalButton.mode).ledColor, ledCustomMode);
       expect(find.byKey(const Key('pedal_led_state_current')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
     testWidgets(
-      'Record and Mute are separate modes, each named and with its own map',
+      'Tracks and Custom are separate tabs, each named and with its own map',
       (tester) async {
         await pump(tester);
         await openLeds(tester);
         final l10n = AppLocalizations.of(
           tester.element(find.byType(PedalSetupPage)),
         );
-        // One tab per mode, each by its own name, never the Exit action,
-        // across the content box under the title row.
+        // One tab per mode with colours to edit, each by its own name,
+        // never the Exit action, across the content box under the title.
         final content = tester.getRect(
           find.byKey(const Key('pedal_setup_page')),
         );
         Rect? previous;
-        for (final mode in InteractionMode.values) {
+        for (final mode in PedalLedMap.editableModes) {
           final tab = find.byKey(Key('pedal_led_mode_${mode.name}'));
           expect(
             tester.widget<LoopChoiceButton>(tab).label,
@@ -1805,40 +1816,44 @@ void main() {
         );
         expect(find.text(l10n.actionModeExit), findsNothing);
         expect(modeTabSelected(tester, InteractionMode.record), isTrue);
-        await ledMode(tester, InteractionMode.mute);
-        expect(modeTabSelected(tester, InteractionMode.mute), isTrue);
+        await ledMode(tester, InteractionMode.custom);
+        expect(modeTabSelected(tester, InteractionMode.custom), isTrue);
         expect(modeTabSelected(tester, InteractionMode.record), isFalse);
 
-        await paintBlack(tester, const Key('pedal_led_state_armed'));
+        await paintBlack(tester, const Key('pedal_led_state_current'));
         await tester.tap(find.byKey(save));
         await tester.pumpAndSettle();
         final leds = control.state.pedalSetup.leds;
         expect(
           leds.colorFor(
-            InteractionMode.mute,
-            PedalLedGroup.tracks,
-            PedalLedState.armed,
+            InteractionMode.custom,
+            PedalLedGroup.mode,
+            PedalLedState.current,
           ),
           black,
         );
         expect(leds.isEdited(InteractionMode.record), isFalse);
-        // The console lights from the active mode's map: a dark track pedal
-        // carries its group's first colour, Mute's armed or Record's
-        // recording.
-        control.setMode(InteractionMode.mute);
+        control.setMode(InteractionMode.custom);
         await tester.pumpAndSettle();
-        expect(pedal.lastFrame!.colorFor(PedalButton.track2), black);
+        expect(pedal.lastFrame!.colorFor(PedalButton.mode), black);
+        // Another mode is untouched.
         control.setMode(InteractionMode.record);
         await tester.pumpAndSettle();
-        expect(pedal.lastFrame!.colorFor(PedalButton.track2), ledRed);
+        expect(pedal.lastFrame!.colorFor(PedalButton.mode), ledWhite);
       },
     );
 
-    testWidgets("opens on the console's mode", (tester) async {
+    testWidgets("opens on the console's mode when it has colours to edit, "
+        'else on Tracks', (tester) async {
+      await pump(tester, mode: InteractionMode.custom);
+      await openLeds(tester);
+      expect(modeTabSelected(tester, InteractionMode.custom), isTrue);
+    });
+
+    testWidgets('a foot mode opens LED colours on Tracks', (tester) async {
       await pump(tester, mode: InteractionMode.mute);
       await openLeds(tester);
-      expect(modeTabSelected(tester, InteractionMode.mute), isTrue);
-      expect(find.byKey(const Key('pedal_led_state_armed')), findsOneWidget);
+      expect(modeTabSelected(tester, InteractionMode.record), isTrue);
     });
 
     testWidgets(
@@ -1851,11 +1866,11 @@ void main() {
         await paintBlack(tester, const Key('pedal_led_state_current'));
         expect(capOf(tester, PedalButton.mode).ledColor, black);
         // Nothing reaches the rig before Save.
-        expect(pedal.lastFrame!.colorFor(PedalButton.mode), ledRed);
+        expect(pedal.lastFrame!.colorFor(PedalButton.mode), ledWhite);
         expect(control.state.pedalSetup.leds.isEmpty, isTrue);
         await tester.tap(find.byKey(cancel));
         await tester.pumpAndSettle();
-        expect(capOf(tester, PedalButton.mode).ledColor, ledRed);
+        expect(capOf(tester, PedalButton.mode).ledColor, ledWhite);
 
         await paintBlack(tester, const Key('pedal_led_state_current'));
         await tester.tap(find.byKey(save));
@@ -1884,8 +1899,8 @@ void main() {
       final reset = find.byKey(const Key('pedal_led_reset'));
       expect(tester.widget<LoopOutlinedButton>(reset).onTap, isNull);
       await paintBlack(tester, const Key('pedal_led_state_playing'));
-      await ledMode(tester, InteractionMode.fx);
-      await paintBlack(tester, const Key('pedal_led_state_engaged'));
+      await ledMode(tester, InteractionMode.custom);
+      await paintBlack(tester, const Key('pedal_led_state_current'));
       expect(tester.widget<LoopOutlinedButton>(reset).onTap, isNotNull);
       await tester.tap(reset);
       await tester.pumpAndSettle();
@@ -1893,7 +1908,7 @@ void main() {
       await tester.tap(find.byKey(save));
       await tester.pumpAndSettle();
       final leds = control.state.pedalSetup.leds;
-      expect(leds.isEdited(InteractionMode.fx), isFalse);
+      expect(leds.isEdited(InteractionMode.custom), isFalse);
       expect(
         leds.colorFor(
           InteractionMode.record,
@@ -2036,7 +2051,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('pedal_setup_save_failed')), findsOneWidget);
       expect(control.state.pedalSetup.leds.isEmpty, isTrue);
-      expect(pedal.lastFrame!.colorFor(PedalButton.mode), ledRed);
+      expect(pedal.lastFrame!.colorFor(PedalButton.mode), ledWhite);
       expect(capOf(tester, PedalButton.mode).ledColor, black);
       store.refuse = false;
       await tester.tap(find.byKey(save));

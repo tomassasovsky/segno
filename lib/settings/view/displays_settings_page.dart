@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/app_notices.dart';
+import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
 import 'package:segno/appliance/cubit/display_presence_cubit.dart';
 import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
@@ -13,7 +14,6 @@ import 'package:segno/appliance/display_brightness_levels.dart';
 import 'package:segno/console_leds/view/console_leds_page.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/logging/app_log.dart';
-import 'package:segno/looper/cubit/high_contrast_cubit.dart';
 import 'package:segno/looper/cubit/refresh_rate_cubit.dart';
 import 'package:segno/looper/view/loop_settings/loop_edit_scope.dart';
 import 'package:segno/looper/view/loop_settings/loop_select.dart';
@@ -23,6 +23,7 @@ import 'package:segno/looper/view/shortcuts_help_sheet.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/settings/touch_calibration/cubit/touch_calibration_support_cubit.dart';
 import 'package:segno/settings/touch_calibration/view/touch_calibration_page.dart';
+import 'package:segno/settings/view/readout_views_page.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/visualizer/cubit/waveform_window_cubit.dart';
 import 'package:settings_repository/settings_repository.dart';
@@ -95,16 +96,32 @@ class _DisplaysSettingsPageState extends State<DisplaysSettingsPage> {
                 title: l10n.settingsDisplaysTitle,
                 onBack: _back,
                 onStage: _stage,
-                // The console's pills and ring (#1564): light output like
-                // the panels, on a page of their own.
-                actions: LoopOutlinedButton(
-                  key: const Key('displays_console_leds'),
-                  width: 280,
-                  label: l10n.consoleLedsTitle,
-                  onTap: () {
-                    _edits.cancel();
-                    Navigator.push(context, ConsoleLedsPage.route());
-                  },
+                // The readout's views (SEG-237), here until the Setup pages
+                // are rebuilt; and the console's pills and ring (#1564),
+                // light output like the panels, each on a page of its own.
+                actions: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 16,
+                  children: [
+                    LoopOutlinedButton(
+                      key: const Key('displays_readout_views'),
+                      width: 280,
+                      label: l10n.readoutViewsTitle,
+                      onTap: () {
+                        _edits.cancel();
+                        Navigator.push(context, ReadoutViewsPage.route());
+                      },
+                    ),
+                    LoopOutlinedButton(
+                      key: const Key('displays_console_leds'),
+                      width: 280,
+                      label: l10n.consoleLedsTitle,
+                      onTap: () {
+                        _edits.cancel();
+                        Navigator.push(context, ConsoleLedsPage.route());
+                      },
+                    ),
+                  ],
                 ),
                 children: const [
                   Positioned(
@@ -480,7 +497,6 @@ class _DisplayOptions extends StatelessWidget {
     final l10n = context.l10n;
     final surface = context.surface;
     final waveform = context.watch<WaveformWindowCubit>().state;
-    final highContrast = context.watch<HighContrastCubit>().state;
     final refreshHz = context.watch<RefreshRateCubit>().state;
     return SizedBox(
       width: LoopSettingsFrame.contentWidthOf(context),
@@ -530,13 +546,15 @@ class _DisplayOptions extends StatelessWidget {
                       context.read<WaveformWindowCubit>().setEnabled(value: on),
                     ),
                   ),
-                  second: LoopSwitch(
-                    key: const Key('displays_high_contrast_switch'),
-                    label: l10n.highContrastTitle,
-                    semanticLabel: l10n.highContrastTitle,
-                    value: highContrast,
-                    onChanged: (on) => unawaited(
-                      context.read<HighContrastCubit>().setEnabled(value: on),
+                  // Contrast, the track view and the rest of the look live
+                  // in Setup › Appearance (SEG-229).
+                  second: Padding(
+                    padding: const EdgeInsets.only(left: 12),
+                    child: LoopOutlinedButton(
+                      key: const Key('displays_appearance'),
+                      width: 360,
+                      label: l10n.displaysAppearance,
+                      onTap: () => unawaited(openAppearance()),
                     ),
                   ),
                 ),

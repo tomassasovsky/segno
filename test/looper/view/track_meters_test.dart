@@ -7,6 +7,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/looper/looper.dart';
+import 'package:segno/looper/view/track_column.dart' show TrackBarSegments;
 import 'package:segno/looper/view/track_meters.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -344,13 +345,18 @@ void main() {
     });
   });
 
-  group('TrackProgressBar', () {
+  group('TrackBarSegments', () {
     // The playhead is read from the repository's live playheads by channel,
     // not from the looper state (#1563).
-    const bar = TrackProgressBar(channel: 0, color: Colors.green);
+    const bar = TrackBarSegments(
+      channel: 0,
+      state: LooperMeterState.playing,
+      colour: Colors.green,
+      bars: 1,
+    );
 
     double? drawn(WidgetTester tester) => tester
-        .widget<FractionallySizedBox>(find.byType(FractionallySizedBox))
+        .widget<FractionallySizedBox>(find.byType(FractionallySizedBox).first)
         .widthFactor;
 
     testWidgets("fills to the track's own playhead", (tester) async {
@@ -362,20 +368,78 @@ void main() {
       expect(drawn(tester), 0.25);
     });
 
-    testWidgets('paints the fill the full bar height (#1570)', (tester) async {
+    testWidgets('one segment per bar: done bars full, the current one '
+        'filling', (tester) async {
       when(() => repository.playhead)
-          .thenReturn(const Playhead(tracks: [0.25]));
+          .thenReturn(const Playhead(tracks: [0.625]));
       seed(const LooperState());
-      // In a column, as on a track tile, so it takes its own height.
-      await pumpLeaf(tester, const Column(children: [bar]));
-
-      final fill = tester.renderObject<RenderBox>(
-        find.byWidgetPredicate(
-          (widget) => widget is ColoredBox && widget.color == Colors.green,
+      await pumpLeaf(
+        tester,
+        // In a column, as on a track column, so it takes its own height.
+        const Column(
+          children: [
+            TrackBarSegments(
+              channel: 0,
+              state: LooperMeterState.playing,
+              colour: Colors.green,
+              bars: 4,
+            ),
+          ],
         ),
       );
-      expect(fill.size.height, TrackProgressBar.height);
-      expect(fill.size.width, closeTo(25, 0.01));
+      final fills = tester
+          .widgetList<FractionallySizedBox>(find.byType(FractionallySizedBox))
+          .map((box) => box.widthFactor)
+          .toList();
+      expect(fills, [1, 1, 0.5, 0]);
+      expect(
+        tester.getSize(find.byType(TrackBarSegments)).height,
+        TrackBarSegments.height,
+      );
+    });
+
+    testWidgets('a stopped track draws every segment full and grey', (
+      tester,
+    ) async {
+      seed(const LooperState());
+      await pumpLeaf(
+        tester,
+        const TrackBarSegments(
+          channel: 0,
+          state: LooperMeterState.stopped,
+          colour: Colors.green,
+          bars: 2,
+        ),
+      );
+      final fills = tester
+          .widgetList<FractionallySizedBox>(find.byType(FractionallySizedBox))
+          .map((box) => box.widthFactor);
+      expect(fills, [1, 1]);
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is ColoredBox &&
+              widget.color == StagePalette.segmentStopped,
+        ),
+        findsNWidgets(2),
+      );
+    });
+
+    testWidgets('a long loop draws at most 16 segments', (tester) async {
+      seed(const LooperState());
+      await pumpLeaf(
+        tester,
+        const TrackBarSegments(
+          channel: 0,
+          state: LooperMeterState.playing,
+          colour: Colors.green,
+          bars: 64,
+        ),
+      );
+      expect(
+        find.byType(FractionallySizedBox),
+        findsNWidgets(TrackBarSegments.maxSegments),
+      );
     });
 
     testWidgets('follows the live playhead', (tester) async {
@@ -388,21 +452,6 @@ void main() {
       await tester.pump();
 
       expect(drawn(tester), 0.5);
-    });
-
-    testWidgets('paints in a layer of its own', (tester) async {
-      seed(const LooperState());
-      // In a column, as on a track tile, so it takes its own height.
-      await pumpLeaf(tester, const Column(children: [bar]));
-
-      final boundary = tester.renderObject<RenderBox>(
-        find.descendant(
-          of: find.byType(TrackProgressBar),
-          matching: find.byType(RepaintBoundary),
-        ),
-      );
-      expect(boundary.isRepaintBoundary, isTrue);
-      expect(boundary.size.height, TrackProgressBar.height);
     });
 
     testWidgets('stops following while its route is not drawn, and shows the '
@@ -425,7 +474,12 @@ void main() {
       seed(const LooperState(tracks: [Track()]));
       await pumpLeaf(
         tester,
-        const TrackProgressBar(channel: 3, color: Colors.green),
+        const TrackBarSegments(
+          channel: 3,
+          state: LooperMeterState.playing,
+          colour: Colors.green,
+          bars: 1,
+        ),
       );
 
       expect(drawn(tester), 0);

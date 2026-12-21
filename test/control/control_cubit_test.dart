@@ -1803,6 +1803,37 @@ void main() {
           },
         );
 
+        test('a bank change mid-hold moves the clearing bar to the track '
+            'that clears (SEG-229)', () async {
+          transport.press(PedalButton.track3, down: true);
+          await pumpEventQueue();
+          await Future<void>.delayed(const Duration(milliseconds: 450));
+          expect(cubit.state.trackClearHold.channel, 2);
+          cubit.browseBank(1);
+          await pumpEventQueue();
+          // The hold follows the bank position; the bar names that track.
+          expect(cubit.state.trackClearHold.channel, 6);
+          await Future<void>.delayed(const Duration(milliseconds: 800));
+          verify(() => looper.clear(channel: 6)).called(1);
+          verifyNever(() => looper.clear(channel: 2));
+          transport.press(PedalButton.track3, down: false);
+          await pumpEventQueue();
+        });
+
+        test('the stage names the held track and how far the hold has run '
+            '(SEG-229)', () async {
+          transport.press(PedalButton.track3, down: true);
+          await pumpEventQueue();
+          await Future<void>.delayed(const Duration(milliseconds: 450));
+          final hold = cubit.state.trackClearHold;
+          expect(hold.channel, 2);
+          expect(hold.elapsed, greaterThan(Duration.zero));
+          expect(hold.elapsed, lessThan(hold.fillTime));
+          transport.press(PedalButton.track3, down: false);
+          await pumpEventQueue();
+          expect(cubit.state.trackClearHold, TrackClearHold.none);
+        });
+
         test('a hold that is not a clear keeps the pressed colour', () async {
           await cubit.setPedalSetup(
             cubit.state.pedalSetup.copyWith(trackHold: TrackHold.armOverdub),
@@ -2138,6 +2169,38 @@ void main() {
           expect(clears, isEmpty);
           expect(fills(), isEmpty);
           expect(anyMute, isFalse);
+          // The hold did nothing, so its card does not play "fired".
+          expect(cubit.state.holdFirings, 0);
+        });
+
+        test('a hold that clears tells its card it fired', () async {
+          await setUpHold(TrackHold.clearTrack);
+          await hold(PedalButton.track3, ms: 1300);
+          expect(clears, isNotEmpty);
+          expect(cubit.state.firedHold, PedalButton.track3);
+          expect(cubit.state.holdFirings, 1);
+        });
+
+        test('Song: the accessible hold leaves a capturing section, as '
+            'the footswitch does', () async {
+          setEngine(
+            _tracksWith(const [Track(channel: 2, state: TrackState.recording)]),
+            looperMode: LooperMode.song,
+          );
+          await setUpHold(TrackHold.clearTrack);
+          cubit.activateFootMutePedal(PedalButton.track3, hold: true);
+          await pumpEventQueue();
+          expect(clears, isEmpty);
+          expect(fills(), isEmpty);
+        });
+
+        test('the accessible hold clears and shows the clear flash', () async {
+          await setUpHold(TrackHold.clearTrack);
+          cubit.activateFootMutePedal(PedalButton.track3, hold: true);
+          await pumpEventQueue();
+          expect(clears, isNotEmpty);
+          expect(fills(), isNotEmpty);
+          expect(anyMute, isFalse);
         });
 
         test('with Arm overdub, the mute stays on contact and the hold does '
@@ -2254,7 +2317,7 @@ void main() {
                 InteractionMode.fx,
                 PedalLedGroup.mode,
                 PedalLedState.pressed,
-                ledYellow,
+                ledToolMode,
               ),
             ),
           );
@@ -2382,6 +2445,41 @@ void main() {
           expect(cubit.state.mode, InteractionMode.mute);
         },
       );
+
+      test('Pedal colours leave a setup that failed to read as '
+          'it is', () async {
+        const stored = '{"modePress":"sideways"}';
+        await settings.savePedalSetup(stored);
+        await cubit.load();
+        expect(cubit.state.pedalSetupUnavailable, isTrue);
+        cubit.changePedalColours(
+          (colours) => colours.withSet(PedalColourSet.allWhite),
+        );
+        await pumpEventQueue();
+        expect(await settings.loadPedalSetup(), stored);
+        expect(cubit.state.pedalSetupUnavailable, isTrue);
+      });
+
+      test('Pedal colours save only the colours, on the saved '
+          'setup', () async {
+        const saved = PedalSetup(
+          modePress: InteractionMode.fx,
+          trackHold: TrackHold.clearTrack,
+        );
+        await settings.savePedalSetup(saved.encode());
+        // Chosen before the boot read has finished.
+        cubit.changePedalColours(
+          (colours) => colours.withSet(PedalColourSet.allWhite),
+        );
+        await pumpEventQueue();
+        await cubit.load();
+        await pumpEventQueue();
+        final now = PedalSetup.decode((await settings.loadPedalSetup())!);
+        expect(now.modePress, InteractionMode.fx);
+        expect(now.trackHold, TrackHold.clearTrack);
+        expect(now.colours.set, PedalColourSet.allWhite);
+        expect(cubit.state.pedalSetup, now);
+      });
 
       test(
         'a malformed Track Hold cannot become default Arm overdub',
@@ -6556,27 +6654,44 @@ void main() {
             PedalButton.track3,
             PedalButton.mode,
           ]) {
+            final before = transport.lastFrame!;
             transport.press(button, down: true);
             await pumpEventQueue();
             final held = transport.lastFrame!;
+            transport.press(button, down: false);
+            await pumpEventQueue();
+            bool litWhite(PedalStateFrame frame) =>
+                frame.isLit(button) && isWhiteLed(frame.colorFor(button));
             expect(held.isLit(button), isTrue, reason: '$mode $button');
             expect(
               held.colorFor(button),
-              // Clear keeps the red it always lit while held; a Custom
+              // A pedal lit white before the press blinks dark. Clear
+              // keeps the red it always lit while held; a Custom
               // assignment's own pressed colour defaults to white.
-              button == PedalButton.clear && mode != InteractionMode.custom
+              litWhite(before)
+                  ? ledDark
+                  : button == PedalButton.clear &&
+                        mode != InteractionMode.custom
                   ? ledRed
                   : ledWhite,
               reason: '$mode $button',
             );
-            transport.press(button, down: false);
-            await pumpEventQueue();
           }
         }
-        // MODE is always lit; its press is told apart by the flash colour.
+        // MODE is always lit, white in Tracks; its press blinks dark, then
+        // shows its white again while held.
         cubit.setMode(InteractionMode.record);
         await pumpEventQueue();
-        expect(transport.lastFrame!.colorFor(PedalButton.mode), ledRed);
+        expect(transport.lastFrame!.colorFor(PedalButton.mode), ledWhite);
+        transport.press(PedalButton.mode, down: true);
+        await pumpEventQueue();
+        expect(transport.lastFrame!.colorFor(PedalButton.mode), ledDark);
+        await Future<void>.delayed(
+          ControlCubit.pressBlinkTime + const Duration(milliseconds: 40),
+        );
+        expect(transport.lastFrame!.colorFor(PedalButton.mode), ledWhite);
+        transport.press(PedalButton.mode, down: false);
+        await pumpEventQueue();
       });
 
       test('pushes an encoded frame to the pedal link', () async {

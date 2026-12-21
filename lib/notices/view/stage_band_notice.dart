@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
@@ -24,17 +23,8 @@ const Duration stageNoticeIn = Duration(milliseconds: 160);
 /// How long one takes to go (the redesign's close time).
 const Duration stageNoticeOut = Duration(milliseconds: 120);
 
-/// The band's own inset and the narrowest row it lays out, which
-/// `StageTopBar` uses: the message is centred on the band, so it needs the
-/// row's width to find the band's centre.
-const double _bandInset = 24;
-const double _narrowestRow = 1200;
-
 /// The gap the boards keep between a message's mark, words and button.
 const double _gap = 18;
-
-/// The least room between the session name and a message.
-const double _clear = 24;
 
 /// The least room a message's words keep before its buttons give way.
 const double _leastWords = 120;
@@ -44,8 +34,7 @@ const double _leastWords = 120;
 /// rule along its bottom edge, until it is fixed. Every other tone leaves
 /// the band as it is.
 ///
-/// It sizes nothing: the band's buttons never move. It also tells
-/// [StageNoticeSlot] how wide the band is, so a message centres on it.
+/// It sizes nothing: the band's buttons never move.
 class StageNoticeBand extends StatelessWidget {
   /// Creates a [StageNoticeBand] around the band's [child].
   const new({required this.child, super.key});
@@ -58,59 +47,38 @@ class StageNoticeBand extends StatelessWidget {
     final critical = context.selectNotices<bool>(
       (state) => state.banner?.notice.tone == NoticeTone.critical,
     );
-    return LayoutBuilder(
-      builder: (context, constraints) => _BandWidth(
-        width: constraints.maxWidth,
-        child: Stack(
-          fit: StackFit.passthrough,
-          children: [
-            Positioned.fill(
-              child: IgnorePointer(
-                child: AnimatedOpacity(
-                  key: const Key('notice_bar_tint'),
-                  opacity: critical ? 1 : 0,
-                  duration: critical ? stageNoticeIn : stageNoticeOut,
-                  curve: Curves.easeOut,
-                  child: const DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: StagePalette.criticalTint,
-                      border: Border(
-                        bottom: BorderSide(
-                          color: StagePalette.record,
-                          width: 3,
-                        ),
-                      ),
-                    ),
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        Positioned.fill(
+          child: IgnorePointer(
+            child: AnimatedOpacity(
+              key: const Key('notice_bar_tint'),
+              opacity: critical ? 1 : 0,
+              duration: critical ? stageNoticeIn : stageNoticeOut,
+              curve: Curves.easeOut,
+              child: const DecoratedBox(
+                decoration: BoxDecoration(
+                  color: StagePalette.criticalTint,
+                  border: Border(
+                    bottom: BorderSide(color: StagePalette.record, width: 3),
                   ),
                 ),
               ),
             ),
-            child,
-          ],
+          ),
         ),
-      ),
+        child,
+      ],
     );
   }
 }
 
-class _BandWidth extends InheritedWidget {
-  const new({required this.width, required super.child});
-
-  final double width;
-
-  static double? of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<_BandWidth>()?.width;
-
-  @override
-  bool updateShouldNotify(_BandWidth oldWidget) => oldWidget.width != width;
-}
-
-/// The band's leading area (SEG-230, `Stage notices`): the session name
-/// ([leading]) at its edge, and a message centred on the band while one is
-/// up, the session name's size and line, kept clear of the name and of the
-/// readouts after it. The message, its mark, words and button and its
-/// line, is centred on the band exactly; one too long for the room on both
-/// sides of the centre is cut short (an ellipsis on its words), never moved.
+/// The band's message (SEG-230, `Stage notices`), the session name's size
+/// and line. The band's row gives it a box centred on the band, kept clear
+/// of the name and of the readouts beside it, and it centres in that box:
+/// one too long for the room is cut short (an ellipsis on its words), never
+/// moved.
 ///
 /// - A passing message: its mark, the sentence, its one action, and a line
 ///   on the band's bottom edge, as wide as the message, that shrinks to its
@@ -128,12 +96,9 @@ class _BandWidth extends InheritedWidget {
 ///
 /// A message comes up in 160 ms and goes in 120 ms, eased out; with reduced
 /// motion it only fades.
-class StageNoticeSlot extends StatelessWidget {
-  /// Creates a [StageNoticeSlot] with the band's [leading] content.
-  const new({required this.leading, super.key});
-
-  /// The session name and what sits under it.
-  final Widget leading;
+class StageNoticeMessage extends StatelessWidget {
+  /// Creates a [StageNoticeMessage].
+  const new({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -169,103 +134,13 @@ class StageNoticeSlot extends StatelessWidget {
     } else {
       message = const SizedBox.shrink(key: ValueKey('notice_none'));
     }
-    final band = _BandWidth.of(context);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final slot = constraints.maxWidth;
-        // The row the slot starts is the band less its insets, laid out at
-        // no less than the narrowest row; its centre is the band's.
-        final centre = band == null
-            ? slot / 2
-            : math.max(band - 2 * _bandInset, _narrowestRow) / 2;
-        return CustomMultiChildLayout(
-          delegate: _SlotLayout(centre),
-          children: [
-            LayoutId(id: _Slot.leading, child: leading),
-            LayoutId(
-              id: _Slot.message,
-              child: LayoutBuilder(
-                builder: (context, box) => _MessageMotion(
-                  child: KeyedSubtree(
-                    key: message.key,
-                    child: CustomSingleChildLayout(
-                      // The message box ends where the slot ends.
-                      delegate: _CentreOn(centre - (slot - box.maxWidth)),
-                      child: message,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        );
-      },
+    return _MessageMotion(
+      child: KeyedSubtree(
+        key: message.key,
+        child: Center(child: message),
+      ),
     );
   }
-}
-
-/// Which of [_SlotLayout]'s children.
-enum _Slot { leading, message }
-
-/// The session name at the leading edge, centred on the line, and the
-/// message's box over the rest of the slot.
-class _SlotLayout extends MultiChildLayoutDelegate {
-  new(this.centre);
-
-  /// The band's centre, in the slot.
-  final double centre;
-
-  @override
-  void performLayout(Size size) {
-    // The name ends where a message as wide as the room right of the
-    // centre would start, so a long name is cut short rather than leave a
-    // centred message no room.
-    final nameRoom = (centre - (size.width - centre) - _clear)
-        .clamp(0, size.width)
-        .toDouble();
-    final leading = layoutChild(
-      _Slot.leading,
-      BoxConstraints(maxWidth: nameRoom, maxHeight: size.height),
-    );
-    positionChild(_Slot.leading, Offset(0, (size.height - leading.height) / 2));
-    final left = leading.width + _clear;
-    final width = math.max(0, size.width - left).toDouble();
-    layoutChild(
-      _Slot.message,
-      BoxConstraints.tightFor(width: width, height: size.height),
-    );
-    positionChild(_Slot.message, Offset(left, 0));
-  }
-
-  @override
-  bool shouldRelayout(_SlotLayout oldDelegate) => oldDelegate.centre != centre;
-}
-
-/// Centres its child on [centre], kept inside the box.
-class _CentreOn extends SingleChildLayoutDelegate {
-  const new(this.centre);
-
-  final double centre;
-
-  /// As wide as fits on both sides of [centre] in a box [width] wide: a
-  /// message too long for it is cut short, never moved off the centre.
-  double _room(double width) =>
-      math.max(0, 2 * math.min(centre, width - centre)).toDouble();
-
-  @override
-  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      BoxConstraints(
-        maxWidth: _room(constraints.maxWidth),
-        minHeight: constraints.maxHeight,
-        maxHeight: constraints.maxHeight,
-      );
-
-  @override
-  Offset getPositionForChild(Size size, Size childSize) =>
-      Offset(centre - childSize.width / 2, 0);
-
-  @override
-  bool shouldRelayout(_CentreOn oldDelegate) => oldDelegate.centre != centre;
 }
 
 /// A message coming up rises 8 px as it fades in over 160 ms; one going
@@ -379,28 +254,23 @@ class _MessageMotionState extends State<_MessageMotion>
 }
 
 /// Which tracks say their own messages on a column on screen: the active
-/// bank's in the Track and Wave views, less a column the Track view gives
-/// to a queued action's cue. None on the Mixer, whose strips are all
-/// controls. Shared by the band and the columns, so each message is said in
-/// one place.
+/// bank's, less a column that gives its place to a queued action's cue.
+/// Shared by the band and the columns, so each message is said in one
+/// place.
 bool Function(int channel) stageTrackCards(BuildContext context) {
-  final view = context.select<TracksCubit, StageView>(
-    (cubit) => cubit.state.stageView,
-  );
   final bank = context.select<ControlCubit, int>(
     (cubit) => cubit.state.activeBank,
   );
   // One bit per channel: an int, so a meter tick that changes none of them
   // rebuilds nothing.
   final mask = context.select<LooperBloc, int>((bloc) {
-    if (view == StageView.mixer) return 0;
     final looper = bloc.state;
     var mask = 0;
     for (final track in looper.tracks) {
       final channel = track.channel;
       if (channel ~/ ControlState.tracksPerBank != bank) continue;
       final cue = track.pending || looper.songWaitingSection == channel;
-      if (view == StageView.track && cue) continue;
+      if (cue) continue;
       mask |= 1 << channel;
     }
     return mask;
