@@ -2,10 +2,10 @@
 library;
 
 import 'dart:async';
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:bloc_test/bloc_test.dart';
+import 'package:clock/clock.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
@@ -38,28 +38,46 @@ class _MockTracksCubit extends MockCubit<TracksState> implements TracksCubit;
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
     implements LooperBloc;
 
-final _saved = DateTime(2026, 9, 7, 10);
+/// The board's evening: the open session was saved two minutes ago.
+final _now = DateTime(2026, 12, 21, 23, 6);
 
-final _catalog = [
-  const SessionSummary(id: 's-2', name: 'New session 2'),
-  SessionSummary(
-    id: 's-1',
-    name: 'Evening loop',
-    modifiedAt: _saved,
-    trackCount: 3,
-    populatedChannels: const [0, 1, 2],
-    tempoBpm: 84,
-    fxCount: 15,
+SessionSummary _summary(
+  String id,
+  String name,
+  double bpm,
+  int tracks,
+  DateTime saved, {
+  LooperMode mode = LooperMode.multi,
+  String? folder,
+}) => SessionSummary(
+  id: id,
+  name: name,
+  folder: folder,
+  modifiedAt: saved,
+  trackCount: tracks,
+  populatedChannels: [for (var c = 0; c < tracks; c++) c],
+  tempoBpm: bpm,
+  fxCount: 3,
+  looperMode: mode,
+);
+
+/// The board's eight sessions.
+final List<SessionSummary> _catalog = [
+  _summary('s-1', 'Evening loop', 84, 4, DateTime(2026, 12, 21, 23, 4)),
+  _summary(
+    's-2',
+    'Sunday rehearsal',
+    96,
+    3,
+    DateTime(2026, 12, 20, 21, 40),
+    mode: LooperMode.song,
   ),
-  SessionSummary(
-    id: 's-3',
-    name: 'Sunday rehearsal',
-    folder: 'Gigs',
-    modifiedAt: _saved,
-    trackCount: 2,
-    populatedChannels: const [0, 4],
-    tempoBpm: 120,
-  ),
+  _summary('s-3', 'Ambient set', 70, 8, DateTime(2026, 12, 14, 20)),
+  _summary('s-4', 'Band practice', 120, 6, DateTime(2026, 12, 12, 19)),
+  _summary('s-5', 'Vocal ideas', 90, 3, DateTime(2026, 12, 9, 18)),
+  _summary('s-6', 'Drum and bass jam', 172, 4, DateTime(2026, 12, 2, 22)),
+  _summary('s-7', 'Covers night', 104, 7, DateTime(2026, 11, 28, 23)),
+  _summary('s-8', 'Untitled 12', 0, 0, DateTime(2026, 11, 20, 12)),
 ];
 
 SessionPreviewTrack _track(int channel, int bars) => SessionPreviewTrack(
@@ -73,30 +91,24 @@ SessionPreviewTrack _track(int channel, int bars) => SessionPreviewTrack(
   liveLayerFile: 'track${channel}_lane0_L0.wav',
 );
 
-SessionPreview _previewOf(String id) => switch (id) {
-  's-1' => SessionPreview(
-    summary: _catalog[1],
-    tracks: [_track(0, 2), _track(1, 4), _track(2, 1)],
-    fxCount: 15,
+SessionPreview _previewOf(String id) {
+  final summary = _catalog.firstWhere((s) => s.id == id);
+  return SessionPreview(
+    summary: summary,
+    tracks: switch (id) {
+      's-2' => [_track(0, 4), _track(1, 4), _track(2, 2)],
+      's-3' => [for (var c = 0; c < 8; c++) _track(c, 2)],
+      _ => [for (final c in summary.populatedChannels) _track(c, 4)],
+    },
+    fxCount: summary.fxCount,
     sampleRate: 48000,
-    hasMixdown: true,
-  ),
-  's-3' => SessionPreview(
-    summary: _catalog[2],
-    tracks: [_track(0, 4), _track(4, 4)],
-    fxCount: 4,
-    sampleRate: 48000,
-    hasMixdown: true,
-  ),
-  _ => SessionPreview(
-    summary: _catalog[0],
-    tracks: const [],
-    fxCount: 0,
-    sampleRate: 48000,
-  ),
-};
+    hasMixdown: id == 's-1',
+    looperMode: summary.looperMode ?? LooperMode.multi,
+  );
+}
 
-/// Images of the Library to compare with pen 19/01 to 19/05 and 18/06. CI
+/// Images of the Library to compare with the redesign's Library and
+/// LibNewSong boards (SEG-235). CI
 /// renders them into the `screenshots` artifact; nothing compares pixels.
 void main() {
   setUpAll(() {
@@ -115,8 +127,9 @@ void main() {
 
   Future<void> pump(
     WidgetTester tester, {
-    required String current,
+    String current = 's-1',
     Stream<SessionState> states = const Stream.empty(),
+    List<String> folders = const [],
     List<String>? trackNames,
     int fxRoomNs = 7192,
   }) async {
@@ -134,26 +147,19 @@ void main() {
         currentSessionId: current,
         currentSessionName: _catalog.firstWhere((s) => s.id == current).name,
         sessions: _catalog,
-        folders: const ['Gigs'],
-        // Sunday rehearsal is kept off the Sessions pedal function (#1921).
-        hiddenFromFace: const {'s-3'},
+        folders: folders,
       ),
     );
     final repository = _MockSessionRepository();
     when(() => repository.readPreview(any())).thenAnswer(
       (call) async => _previewOf(call.positionalArguments.first as String),
     );
-    // A recorded take's shape, different per track.
+    // Each track's level, as the board fills its cards.
     when(() => repository.readPeaks(any(), any())).thenAnswer((call) async {
       final channel =
           (call.positionalArguments[1] as SessionPreviewTrack).channel;
-      return Float32List.fromList([
-        for (var i = 0; i < 256; i++)
-          0.15 +
-              0.6 *
-                  (0.5 + 0.5 * math.sin(i / (6.0 + channel))).abs() *
-                  (1 - (i % 32) / 48),
-      ]);
+      const levels = [0.70, 0.82, 0.55, 0.6, 0.48, 0.66, 0.74, 0.52];
+      return Float32List.fromList(List.filled(256, levels[channel]));
     });
     when(
       () => repository.startAudition(
@@ -203,7 +209,15 @@ void main() {
     final tracks = _MockTracksCubit();
     when(() => tracks.state).thenReturn(
       TracksState(
-        names: trackNames ?? List.generate(8, (c) => 'TRACK ${c + 1}'),
+        names:
+            trackNames ??
+            [
+              'VERSE',
+              'CHORUS',
+              'BRIDGE',
+              'OUTRO',
+              for (var c = 4; c < 8; c++) 'TRACK ${c + 1}',
+            ],
       ),
     );
     await tester.pumpApp(
@@ -242,67 +256,86 @@ void main() {
     matchesGoldenFile('goldens/library_$name.png'),
   );
 
-  testWidgets('19/01 the current session selected', (tester) async {
-    await pump(tester, current: 's-1');
-    await shot('current');
-  }, skip: !rendersScreenshots);
+  /// A scene at the board's time.
+  void scene(String description, Future<void> Function(WidgetTester) body) =>
+      testWidgets(
+        description,
+        (tester) => withClock(Clock.fixed(_now), () => body(tester)),
+        skip: !rendersScreenshots,
+      );
 
-  testWidgets('19/03 another session selected', (tester) async {
-    await pump(tester, current: 's-2');
-    await tester.tap(find.byKey(const Key('library_row_s-1')));
+  scene('Library: the open session selected', (tester) async {
+    await pump(tester);
+    await shot('current');
+  });
+
+  scene('Library: another session selected (the board)', (tester) async {
+    await pump(tester);
+    await tester.tap(find.byKey(const Key('library_row_s-2')));
     await tester.pumpAndSettle();
     await shot('selected');
-  }, skip: !rendersScreenshots);
+  });
 
-  testWidgets('18/06 USB without a drive', (tester) async {
-    await pump(tester, current: 's-1');
-    await tester.tap(find.byKey(const Key('library_location_usb')));
+  scene('Library: a session with eight tracks', (tester) async {
+    await pump(tester);
+    await tester.tap(find.byKey(const Key('library_row_s-3')));
     await tester.pumpAndSettle();
-    await shot('usb_disconnected');
-  }, skip: !rendersScreenshots);
+    await shot('eight_tracks');
+  });
 
-  testWidgets('Manage on the selected session', (tester) async {
-    await pump(tester, current: 's-2');
-    await tester.tap(find.byKey(const Key('library_row_s-1')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('library_manage')));
-    await tester.pumpAndSettle();
-    await shot('manage');
-  }, skip: !rendersScreenshots);
+  scene('Library: with folders', (tester) async {
+    await pump(tester, folders: const ['Gigs', 'Ideas']);
+    await shot('folders');
+  });
 
-  testWidgets("a row's options, for a session hidden from the pedal", (
-    tester,
-  ) async {
-    await pump(tester, current: 's-1');
-    await tester.tap(find.byKey(const Key('library_row_options_s-3')));
+  scene('Library: More on the selected session', (tester) async {
+    await pump(tester);
+    await tester.tap(find.byKey(const Key('library_row_s-2')));
     await tester.pumpAndSettle();
-    await shot('row_options');
-  }, skip: !rendersScreenshots);
+    await tester.tap(find.byKey(const Key('library_more')));
+    await tester.pumpAndSettle();
+    await shot('more');
+  });
 
-  testWidgets('19/04 Rename on the keyboard sheet', (tester) async {
-    await pump(tester, current: 's-1');
-    await tester.tap(find.byKey(const Key('library_manage')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('fx_option_rename')));
+  scene('Library: Rename on the keyboard sheet', (tester) async {
+    await pump(tester);
+    await tester.tap(find.byKey(const Key('library_rename')));
     await tester.pumpAndSettle();
     await shot('rename');
-  }, skip: !rendersScreenshots);
+  });
 
-  testWidgets('Move to folder', (tester) async {
-    await pump(tester, current: 's-1');
-    await tester.tap(find.byKey(const Key('library_manage')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('fx_option_move')));
-    await tester.pumpAndSettle();
-    await shot('move');
-  }, skip: !rendersScreenshots);
+  scene('Library: Listen on the open session', (tester) async {
+    await pump(tester);
+    await tester.tap(find.byKey(const Key('library_listen')));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await shot('listen');
+  });
 
-  testWidgets('19/02 the New session sheet', (tester) async {
-    await pump(tester, current: 's-1');
+  scene('Library: a failed save', (tester) async {
+    // The line reports a save taken while the Library is open.
+    final states = StreamController<SessionState>();
+    addTearDown(states.close);
+    await pump(tester, states: states.stream);
+    states.add(
+      SessionState(
+        status: SessionStatus.failure,
+        error: SessionError.saveFailed,
+        currentSessionId: 's-1',
+        currentSessionName: 'Evening loop',
+        sessions: _catalog,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await shot('save_failed');
+  });
+
+  scene('New session: the sheet (the board)', (tester) async {
+    await pump(tester);
     await tester.tap(find.byKey(const Key('library_new_loop')));
     await tester.pumpAndSettle();
     await shot('new_loop');
-  }, skip: !rendersScreenshots);
+  });
 
   Future<void> chooseEds(WidgetTester tester) async {
     await tester.tap(find.byKey(const Key('library_new_loop')));
@@ -311,16 +344,15 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets("19/07 the New session sheet with Ed's setup", (tester) async {
-    await pump(tester, current: 's-1');
+  scene("New session: Ed's setup", (tester) async {
+    await pump(tester);
     await chooseEds(tester);
     await shot('new_loop_eds');
-  }, skip: !rendersScreenshots);
+  });
 
-  testWidgets("19/07 Ed's setup replacing custom track names", (tester) async {
+  scene("New session: Ed's setup replacing custom track names", (tester) async {
     await pump(
       tester,
-      current: 's-1',
       trackNames: [
         'Lead',
         'Keys',
@@ -329,40 +361,100 @@ void main() {
     );
     await chooseEds(tester);
     await shot('new_loop_eds_names');
-  }, skip: !rendersScreenshots);
+  });
 
-  testWidgets("19/07 Ed's setup over the effects budget", (tester) async {
-    await pump(tester, current: 's-1', fxRoomNs: 0);
+  scene("New session: Ed's setup over the effects budget", (tester) async {
+    await pump(tester, fxRoomNs: 0);
     await chooseEds(tester);
     await shot('new_loop_eds_over_budget');
-  }, skip: !rendersScreenshots);
+  });
 
-  testWidgets('Listen on the selected session', (tester) async {
-    await pump(tester, current: 's-1');
-    await tester.tap(find.byKey(const Key('library_listen')));
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    await shot('listen');
-  }, skip: !rendersScreenshots);
-
-  testWidgets('19/05 a failed save', (tester) async {
-    // The line reports a save taken while the Library is open.
-    final states = StreamController<SessionState>();
-    addTearDown(states.close);
-    await pump(tester, current: 's-1', states: states.stream);
-    states.add(
-      SessionState(
-        status: SessionStatus.failure,
-        error: SessionError.saveFailed,
-        currentSessionId: 's-1',
-        currentSessionName: 'Evening loop',
-        sessions: _catalog,
-        folders: const ['Gigs'],
-        // Sunday rehearsal is kept off the Sessions pedal function (#1921).
-        hiddenFromFace: const {'s-3'},
-      ),
+  for (final eds in [false, true]) {
+    scene(
+      'New session in Spanish${eds ? ", Ed's setup over the budget" : ''}',
+      (tester) async {
+        tester.platformDispatcher.localesTestValue = const [Locale('es')];
+        addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+        await pump(tester, fxRoomNs: eds ? 0 : 7192);
+        if (eds) {
+          await chooseEds(tester);
+        } else {
+          await tester.tap(find.byKey(const Key('library_new_loop')));
+          await tester.pumpAndSettle();
+        }
+        await shot(eds ? 'new_loop_es_eds' : 'new_loop_es');
+      },
     );
-    await tester.pumpAndSettle();
-    await shot('save_failed');
-  }, skip: !rendersScreenshots);
+  }
+
+  /// Films [count] 60 fps frames of what is on screen into
+  /// `goldens/frames/<name>/`, numbered on from [first]; returns the next
+  /// number. Runs only with `--dart-define=frames=true`, for the videos the
+  /// redesign's animations are approved from.
+  Future<int> film(
+    WidgetTester tester,
+    String name,
+    int first,
+    int count,
+  ) async {
+    var frame = first;
+    for (var i = 0; i < count; i++) {
+      await tester.pump(const Duration(microseconds: 16667));
+      await expectLater(
+        find.byType(Navigator).first,
+        matchesGoldenFile(
+          'goldens/frames/$name/frame_${'$frame'.padLeft(4, '0')}.png',
+        ),
+      );
+      frame++;
+    }
+    return frame;
+  }
+
+  testWidgets(
+    'Frames: the New session sheet opens, changes and closes',
+    (tester) => withClock(Clock.fixed(_now), () async {
+      await pump(tester);
+      const name = 'part8-new-session-sheet';
+      var f = await film(tester, name, 0, 12);
+      await tester.tap(find.byKey(const Key('library_new_loop')));
+      f = await film(tester, name, f, 30);
+      await tester.tap(find.byKey(const Key('new_loop_template_eds')));
+      f = await film(tester, name, f, 30);
+      await tester.tap(find.byKey(const Key('new_loop_keep')));
+      f = await film(tester, name, f, 30);
+      await tester.tap(find.byKey(const Key('new_loop_keep')));
+      f = await film(tester, name, f, 30);
+      await tester.tap(find.byKey(const Key('new_loop_cancel')));
+      await film(tester, name, f, 24);
+    }),
+    skip: !rendersScreenshots || !_frames,
+  );
+
+  testWidgets(
+    'Frames: a row is chosen, then loaded',
+    (tester) => withClock(Clock.fixed(_now), () async {
+      final states = StreamController<SessionState>();
+      addTearDown(states.close);
+      await pump(tester, states: states.stream);
+      const name = 'part8-row-and-load';
+      var f = await film(tester, name, 0, 12);
+      await tester.tap(find.byKey(const Key('library_row_s-2')));
+      f = await film(tester, name, f, 30);
+      // Sunday rehearsal loads: Load session gives way to Return to
+      // tracks.
+      states.add(
+        SessionState(
+          currentSessionId: 's-2',
+          currentSessionName: 'Sunday rehearsal',
+          sessions: _catalog,
+        ),
+      );
+      await film(tester, name, f, 36);
+    }),
+    skip: !rendersScreenshots || !_frames,
+  );
 }
+
+/// Whether the animation frames are filmed.
+const _frames = bool.fromEnvironment('frames');

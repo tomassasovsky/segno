@@ -274,6 +274,64 @@ void main() {
     expect(engine.snapshot().instruments.peaks[0], 0);
   });
 
+  test('the drum sampler plays the pad samples it is handed', () {
+    final engine = configured();
+    const frames = 24000;
+    final pcm = Int16List.fromList([
+      for (var i = 0; i < 2 * frames; i++)
+        (16000 * math.sin(2 * math.pi * 220 * (i ~/ 2) / 48000)).round(),
+    ]);
+    final kick = ImpulseSample(
+      pad: 0,
+      start: 0,
+      end: frames.toDouble(),
+      int16: pcm,
+      channels: 2,
+      sampleRate: 44100,
+      markers: const [0, 12000, frames],
+    );
+    expect(engine.setImpulseSamples(slot: 0, samples: [kick]), EngineResult.ok);
+    expect(
+      engine.setInstrumentDevice(
+        slot: 0,
+        device: InstrumentDevice.impulse,
+        values: engine.instrumentDeviceDefaults(InstrumentDevice.impulse),
+      ),
+      EngineResult.ok,
+    );
+    // Key 60 plays the first pad; another key plays nothing.
+    engine
+      ..instrumentNoteOn(slot: 0, origin: 1, note: 61, velocity: 100)
+      ..pump(frames: 256);
+    expect(engine.snapshot().instruments.peaks[0], 0);
+    engine
+      ..instrumentNoteOn(slot: 0, origin: 2, note: 60, velocity: 100)
+      ..pump(frames: 256);
+    expect(engine.snapshot().instruments.peaks[0], greaterThan(0));
+    expect(
+      engine.setImpulseSamples(slot: -1, samples: [kick]),
+      EngineResult.invalid,
+    );
+    expect(
+      engine.setImpulseSamples(
+        slot: 0,
+        samples: [
+          ImpulseSample(
+            pad: 0,
+            start: 0,
+            end: 1,
+            channels: 1,
+            sampleRate: 48000,
+            float32: Float32List(4),
+            markers: const [3, 1],
+          ),
+        ],
+      ),
+      EngineResult.invalid,
+    );
+    expect(engine.setImpulseSamples(slot: 0, samples: []), EngineResult.ok);
+  });
+
   test('sustain holds a released note on until the contributor lets go', () {
     final engine = configured();
     final pad = engine.synthCatalogue().byId('pad')!.index;
