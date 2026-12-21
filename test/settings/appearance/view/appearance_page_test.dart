@@ -1,0 +1,183 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/cubit/high_contrast_cubit.dart';
+import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
+import 'package:segno/settings/appearance/view/appearance_page.dart';
+import 'package:segno/theme/theme.dart';
+import 'package:settings_repository/settings_repository.dart';
+
+import '../../../helpers/helpers.dart';
+import '../../../helpers/text_fit.dart';
+
+void main() {
+  late SettingsRepository settings;
+  late AppearanceCubit appearance;
+  late HighContrastCubit contrast;
+
+  setUpAll(loadBundledFonts);
+
+  setUp(() {
+    settings = SettingsRepository(store: FakeKeyValueStore());
+    appearance = AppearanceCubit(settings: settings);
+    contrast = HighContrastCubit(settings: settings);
+  });
+
+  tearDown(() async {
+    await appearance.close();
+    await contrast.close();
+  });
+
+  Future<void> pump(WidgetTester tester) async {
+    tester.view
+      ..physicalSize = const Size(1920, 1080)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<AppearanceCubit>.value(value: appearance),
+          BlocProvider<HighContrastCubit>.value(value: contrast),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.neon,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const AppearancePage(),
+                    ),
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+  }
+
+  Finder check(String option) => find.descendant(
+    of: find.byKey(Key(option)),
+    matching: find.byWidgetPredicate(
+      (widget) => widget is AnimatedOpacity && widget.opacity == 1,
+    ),
+  );
+
+  testWidgets('draws the ten settings with the defaults chosen', (
+    tester,
+  ) async {
+    await pump(tester);
+    for (final section in const [
+      'appearance_track_view',
+      'appearance_overdub',
+      'appearance_text_size',
+      'appearance_contrast',
+      'appearance_pedal_strip',
+      'appearance_mixer_mode',
+      'appearance_motion',
+      'appearance_setup_opens',
+      'appearance_pedal_colours',
+      'appearance_foot_mode_colours',
+    ]) {
+      expect(find.byKey(Key(section)), findsOneWidget, reason: section);
+    }
+    for (final chosen in const [
+      'appearance_track_view_meters',
+      'appearance_overdub_amber',
+      'appearance_text_normal',
+      'appearance_contrast_standard',
+      'appearance_strip_off',
+      'appearance_mixer_levelAndPan',
+      'appearance_motion_full',
+      'appearance_setup_sheet',
+      'appearance_pedal_colours_onePerPedal',
+      'appearance_foot_pedalColours',
+    ]) {
+      expect(check(chosen), findsOneWidget, reason: chosen);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a tapped option becomes the choice and is saved', (
+    tester,
+  ) async {
+    await pump(tester);
+    await tester.tap(find.byKey(const Key('appearance_track_view_rings')));
+    await tester.tap(find.byKey(const Key('appearance_overdub_red')));
+    await tester.tap(find.byKey(const Key('appearance_motion_reduced')));
+    await tester.pumpAndSettle();
+
+    expect(appearance.state.trackView, TrackView.rings);
+    expect(appearance.state.overdubColour, OverdubColour.red);
+    expect(appearance.state.motion, StageMotion.reduced);
+    expect(check('appearance_track_view_rings'), findsOneWidget);
+    expect(check('appearance_track_view_meters'), findsNothing);
+    expect((await settings.loadAppearance()).trackView, TrackView.rings);
+  });
+
+  testWidgets('Contrast drives the high-contrast theme', (tester) async {
+    await pump(tester);
+    await tester.tap(find.byKey(const Key('appearance_contrast_high')));
+    await tester.pumpAndSettle();
+    expect(contrast.state, isTrue);
+    expect(check('appearance_contrast_high'), findsOneWidget);
+  });
+
+  testWidgets('Reset to defaults puts every choice back, contrast too', (
+    tester,
+  ) async {
+    await pump(tester);
+    await tester.tap(find.byKey(const Key('appearance_track_view_waves')));
+    await tester.tap(find.byKey(const Key('appearance_contrast_high')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('appearance_reset')));
+    await tester.pumpAndSettle();
+    expect(appearance.state, const AppearanceSettings());
+    expect(contrast.state, isFalse);
+  });
+
+  testWidgets('back returns to Setup', (tester) async {
+    await pump(tester);
+    await tester.tap(find.byKey(const Key('appearance_back')));
+    await tester.pumpAndSettle();
+    expect(find.byType(AppearancePage), findsNothing);
+  });
+
+  testWidgets('every text shows in full, in each language', (tester) async {
+    for (final locale in AppLocalizations.supportedLocales) {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MultiBlocProvider(
+          providers: [
+            BlocProvider<AppearanceCubit>.value(value: appearance),
+            BlocProvider<HighContrastCubit>.value(value: contrast),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.neon,
+            locale: locale,
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const AppearancePage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(clippedTexts(tester), isEmpty, reason: locale.languageCode);
+    }
+  });
+}

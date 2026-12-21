@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/looper_meter_state.dart';
-import 'package:segno/looper/view/track_column.dart' show PrimaryCrown;
+import 'package:segno/looper/view/primary_crown.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/visualizer/readout_panel/readout_button.dart';
 import 'package:segno/visualizer/readout_panel/readout_labels.dart';

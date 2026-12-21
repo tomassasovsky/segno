@@ -4162,12 +4162,7 @@ class ControlCubit({
   /// Publishes that [button]'s Hold fired, on a face that draws its fill.
   void _noteHoldFired(PedalButton button) {
     if (_closing || isClosed || !_cueModes.contains(state.mode)) return;
-    emit(
-      state.copyWith(
-        firedHold: button,
-        holdFirings: state.holdFirings + 1,
-      ),
-    );
+    emit(state.copyWith(firedHold: button, holdFirings: state.holdFirings + 1));
   }
 
   /// Publishes whether [button]'s hold is pending. Clearing always runs, so a
@@ -5016,11 +5011,17 @@ class ControlCubit({
     // The FX and Custom faces read the same values the LEDs do, so the screen
     // and the plate can never disagree (#1229). Published only on change; the
     // frame below already reflects them.
+    final clearHold = _trackClearHold();
     if (!isClosed &&
         (!_sameSwitches(state.fxSwitches, switches) ||
-            !_sameLit(state.customLit, physicalCustom))) {
+            !_sameLit(state.customLit, physicalCustom) ||
+            state.trackClearHold != clearHold)) {
       super.emit(
-        state.copyWith(fxSwitches: switches, customLit: physicalCustom),
+        state.copyWith(
+          fxSwitches: switches,
+          customLit: physicalCustom,
+          trackClearHold: clearHold,
+        ),
       );
     }
     final frame = projectFrame(
@@ -5039,8 +5040,34 @@ class ControlCubit({
       openFill: _sessionsOpenFill(),
       pressed: _pressedButtons.keys.toSet(),
       clearFilling: _clearFills.keys.toSet(),
+      overdubRed: _overdubRed,
     );
     _pedal.pushState(frame);
+  }
+
+  bool _overdubRed = false;
+
+  /// Lights overdub on the pedals and the ring in the recording colour
+  /// rather than amber: Setup › Appearance › Overdub colour (SEG-229).
+  void showOverdubInRed({required bool red}) {
+    if (red == _overdubRed) return;
+    _overdubRed = red;
+    _pushProjected();
+  }
+
+  /// The newest running clear fill on a track pedal, as the track it clears
+  /// (SEG-229): the column shows it.
+  TrackClearHold _trackClearHold() {
+    for (final MapEntry(key: button, value: fill)
+        in _clearFills.entries.toList().reversed) {
+      final index = button.index - PedalButton.track1.index;
+      if (index < 0 || index >= ControlState.tracksPerBank) continue;
+      return TrackClearHold(
+        channel: state.bankBaseChannel + index,
+        fillTime: fill.fillTime,
+      );
+    }
+    return TrackClearHold.none;
   }
 
   static bool _sameLit(Map<PedalButton, bool> a, Map<PedalButton, bool> b) =>

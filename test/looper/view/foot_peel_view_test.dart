@@ -83,12 +83,12 @@ void main() {
       RepositoryProvider<LooperRepository>.value(
         value: liveLooperRepository(),
         child: MultiBlocProvider(
-        providers: [
-          BlocProvider<ControlCubit>.value(value: control),
-          BlocProvider<LooperBloc>.value(value: looper),
-          BlocProvider<TracksCubit>.value(value: tracks),
-        ],
-        child: const Scaffold(body: FootPeelView()),
+          providers: [
+            BlocProvider<ControlCubit>.value(value: control),
+            BlocProvider<LooperBloc>.value(value: looper),
+            BlocProvider<TracksCubit>.value(value: tracks),
+          ],
+          child: const Scaffold(body: FootPeelView()),
         ),
       ),
     );

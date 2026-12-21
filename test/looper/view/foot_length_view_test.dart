@@ -88,12 +88,12 @@ void main() {
       RepositoryProvider<LooperRepository>.value(
         value: liveLooperRepository(),
         child: MultiBlocProvider(
-        providers: [
-          BlocProvider<ControlCubit>.value(value: control),
-          BlocProvider<LooperBloc>.value(value: looper),
-          BlocProvider<TracksCubit>.value(value: tracks),
-        ],
-        child: const Scaffold(body: FootLengthView()),
+          providers: [
+            BlocProvider<ControlCubit>.value(value: control),
+            BlocProvider<LooperBloc>.value(value: looper),
+            BlocProvider<TracksCubit>.value(value: tracks),
+          ],
+          child: const Scaffold(body: FootLengthView()),
         ),
       ),
     );
@@ -147,17 +147,14 @@ void main() {
     verifyNever(() => control.footLengthPressed(PedalButton.clear, any()));
   });
 
-  testWidgets('a column press selects through its own contact', (
-    tester,
-  ) async {
+  testWidgets('a column press selects through its own contact', (tester) async {
     given(const ControlState(mode: InteractionMode.multiply));
     await pump(tester);
     final gesture = await tester.startGesture(
       tester.getCenter(pedal(PedalButton.track2)),
     );
-    verify(
-      () => control.footLengthPressed(PedalButton.track2, any()),
-    ).called(1);
+    verify(() => control.footLengthPressed(PedalButton.track2, any()))
+        .called(1);
     await gesture.up();
     verify(
       () => control.footLengthReleased(

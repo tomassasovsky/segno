@@ -80,12 +80,12 @@ void main() {
       RepositoryProvider<LooperRepository>.value(
         value: liveLooperRepository(),
         child: MultiBlocProvider(
-        providers: [
-          BlocProvider<ControlCubit>.value(value: control),
-          BlocProvider<LooperBloc>.value(value: looper),
-          BlocProvider<TracksCubit>.value(value: tracks),
-        ],
-        child: const Scaffold(body: FootReverseView()),
+          providers: [
+            BlocProvider<ControlCubit>.value(value: control),
+            BlocProvider<LooperBloc>.value(value: looper),
+            BlocProvider<TracksCubit>.value(value: tracks),
+          ],
+          child: const Scaffold(body: FootReverseView()),
         ),
       ),
     );
@@ -139,9 +139,8 @@ void main() {
     final gesture = await tester.startGesture(
       tester.getCenter(pedal(PedalButton.track2)),
     );
-    verify(
-      () => control.footReversePressed(PedalButton.track2, any()),
-    ).called(1);
+    verify(() => control.footReversePressed(PedalButton.track2, any()))
+        .called(1);
     await gesture.up();
     verify(
       () => control.footReverseReleased(

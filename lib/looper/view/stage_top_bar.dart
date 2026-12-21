@@ -11,7 +11,6 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/record_timing_cubit.dart';
 import 'package:segno/looper/cubit/stage_lock_cubit.dart';
-import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
@@ -436,32 +435,27 @@ class _BandButtonState extends State<_BandButton> {
 
 /// The bar's centre: the session name, or a message in its place (#1562).
 ///
-/// A track's message is said on its card when the card is on screen and
-/// free to say it, and here otherwise: the other bank's tracks, a card the
-/// Track view gives to a queued action's cue, and every track on the
-/// Mixer, whose strips are all controls and only ring.
+/// A track's message is said on its column when the column is on screen and
+/// free to say it, and here otherwise: the other bank's tracks, and a column
+/// that gives its place to a queued action's cue.
 class _StageMessage extends StatelessWidget {
   const new();
 
   @override
   Widget build(BuildContext context) {
-    final view = context.select<TracksCubit, StageView>(
-      (cubit) => cubit.state.stageView,
-    );
     final bank = context.select<ControlCubit, int>(
       (cubit) => cubit.state.activeBank,
     );
     // One bit per channel whose card says its own message: an int, so a
     // meter tick that changes none of them rebuilds nothing.
     final cards = context.select<LooperBloc, int>((bloc) {
-      if (view == StageView.mixer) return 0;
       final looper = bloc.state;
       var mask = 0;
       for (final track in looper.tracks) {
         final channel = track.channel;
         if (channel ~/ ControlState.tracksPerBank != bank) continue;
         final cue = track.pending || looper.songWaitingSection == channel;
-        if (view == StageView.track && cue) continue;
+        if (cue) continue;
         mask |= 1 << channel;
       }
       return mask;

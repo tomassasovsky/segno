@@ -513,9 +513,6 @@ void main() {
     await tester.tap(pedal(PedalButton.clear));
     verifyNever(() => control.footMixerPressed(PedalButton.clear, any()));
     // Bank's hold goes to the Inputs.
-    expect(
-      find.textContaining('Inputs', findRichText: true),
-      findsOneWidget,
-    );
+    expect(find.textContaining('Inputs', findRichText: true), findsOneWidget);
   });
 }
