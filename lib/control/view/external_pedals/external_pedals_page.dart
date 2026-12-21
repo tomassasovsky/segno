@@ -5,6 +5,8 @@ import 'package:segno/common/board_page_route.dart';
 import 'package:segno/common/board_parts.dart';
 import 'package:segno/control/binding/external_expression.dart';
 import 'package:segno/control/binding/external_pedal.dart';
+import 'package:segno/control/binding/pedal_switch_names.dart'
+    show externalSwitchName;
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/control/view/external_pedals/external_pedal_drawings.dart';
 import 'package:segno/control/view/external_pedals/external_pedal_parts.dart';
@@ -132,6 +134,22 @@ class _ExternalPedalsPageState extends State<ExternalPedalsPage> {
     final l10n = context.l10n;
     // A save from elsewhere shows here while nothing is drafted.
     context.watch<ControlCubit>();
+    final setup = _setup;
+    // A While held note with a Hold beside it cannot be saved, as on the
+    // Pedals page: Save stays off and the first such switch is named.
+    final conflict = setup.heldPressConflict;
+    final warning =
+        _error ??
+        (conflict == null
+            ? null
+            : l10n.pedalHeldPressConflict(
+                externalSwitchName(
+                  l10n,
+                  conflict.jack,
+                  setup.forJack(conflict.jack).type,
+                  PedalCtrlContact.values.indexOf(conflict.contact),
+                ),
+              ));
     return ColoredBox(
       color: StagePalette.band,
       child: Material(
@@ -155,7 +173,7 @@ class _ExternalPedalsPageState extends State<ExternalPedalsPage> {
                   label: l10n.extSave,
                   primary: true,
                   anchor: AlignmentDirectional.centerEnd,
-                  onTap: _saving ? null : _save,
+                  onTap: _saving || conflict != null ? null : _save,
                 ),
               ],
             ),
@@ -199,12 +217,16 @@ class _ExternalPedalsPageState extends State<ExternalPedalsPage> {
                 ),
               ),
             ),
-            if (_error case final error?)
+            if (warning != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(28, 0, 28, 18),
                 child: BoardText(
-                  error,
-                  key: const Key('ext_save_error'),
+                  warning,
+                  key: Key(
+                    conflict != null && _error == null
+                        ? 'ext_held_conflict'
+                        : 'ext_save_error',
+                  ),
                   size: 21,
                   color: StagePalette.record,
                 ),

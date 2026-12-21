@@ -3272,20 +3272,18 @@
     "customPedalClear": "Borrar",
     "customPedalBank": "Banco",
     "customPedalTrack": "Pista {number}",
-    "customFixed": "{action} · fija",
     "customExit": "Salir",
     "customDetailTitle": "{pedal} · {bank}",
     "customDetailHelp": "Toca Pulsar o Mantener para cambiarlo.",
-    "customDetailHelpPress": "Toca Pulsar para cambiarlo.",
     "customDetailHelpLocked": "Este pedal no se puede cambiar.",
     "customPressSub": "Actúa en cuanto baja el pedal, salvo que tenga una acción al mantener",
     "customHoldSub": "Con una acción al mantener, la pulsación actúa al levantar el pie",
-    "customHoldFixedSub": "Una acción del sistema; no se puede cambiar",
     "customHoldNoneSub": "Solo los pedales de pista admiten una acción al mantener",
     "customFooter": "Modo siempre sale y Banco siempre cambia de banco; un candado marca lo que no se puede cambiar.",
     "customPickerTitle": "{pedal} · {bank} · {gesture}",
     "customPressLabel": "Pulsar",
     "customHoldLabel": "Mantener",
     "actionChooserSearch": "Buscar acciones",
-    "actionChooserNoMatch": "Ninguna acción coincide con «{query}»"
+    "actionChooserNoMatch": "Ninguna acción coincide con «{query}»",
+    "extLearnRingOnly": "Ese interruptor está en el anillo, un lado de un pedal de dos interruptores. Pisa el interruptor izquierdo y después el derecho."
 }

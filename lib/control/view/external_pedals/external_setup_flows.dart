@@ -85,22 +85,16 @@ Future<void> editExpressionValue(
       );
       if (target == null || !context.mounted) return;
       final jack = current();
-      final kept = jack.expression.mappings
-          .where((m) => m.target == mapping.target)
-          .firstOrNull;
       onChanged(
         jack.copyWith(
           expression: jack.expression.copyWith(
             mappings: [
-              // The range stays: how far the pedal moves a value is the
-              // performer's, and another value does not change that.
+              // Another value starts on its own whole range: a range set for
+              // one value means something else on another (a fader's toe
+              // would cap an effect's parameter).
               for (final m in jack.expression.mappings)
                 if (m.target == mapping.target)
-                  ExpressionMapping(
-                    target: target,
-                    heel: kept?.heel ?? 0,
-                    toe: kept?.toe,
-                  )
+                  ExpressionMapping(target: target)
                 else
                   m,
             ],
@@ -183,6 +177,10 @@ class _SwitchLearnFlowState extends State<SwitchLearnFlow> {
   ExternalSwitchHardware? _hardware;
   Timer? _latchTimer;
 
+  /// Whether Learn started again after a switch on the ring was taken for
+  /// a pedal's only one.
+  bool _ringOnly = false;
+
   /// The switch index LEFT stands for.
   int _leftIndex = 0;
 
@@ -210,7 +208,14 @@ class _SwitchLearnFlowState extends State<SwitchLearnFlow> {
 
   void _onPedal(BuildContext context, PedalState state) {
     for (final contact in PedalCtrlContact.values) {
-      final closed = contactClosed(state, PedalCtrlInput(widget.jack, contact));
+      final input = PedalCtrlInput(widget.jack, contact);
+      // An unplug, a dropped link or cleared readings are not a switch
+      // opening, so the contact keeps the state it last reported.
+      if (state.status != PedalLinkStatus.connected ||
+          state.ctrl[input]?.kind != PedalCtrlKind.switchPedal) {
+        continue;
+      }
+      final closed = contactClosed(state, input);
       if (_closed[contact] == closed) continue;
       _closed[contact] = closed;
       _changed(contact, closed: closed);
@@ -247,6 +252,13 @@ class _SwitchLearnFlowState extends State<SwitchLearnFlow> {
 
   void _learnt({required bool dual}) {
     _latchTimer?.cancel();
+    // One switch is read on the tip. A switch found on the ring is one side
+    // of a two-switch pedal, which on its own would never fire: Learn
+    // starts again and says so.
+    if (!dual && _left == PedalCtrlContact.ring) {
+      _restart(ringOnly: true);
+      return;
+    }
     final hardware = _hardware ?? ExternalSwitchHardware.momentary;
     var setup = _setup.copyWith(
       type: dual ? ExternalJackType.dualSwitch : ExternalJackType.singleSwitch,
@@ -261,6 +273,20 @@ class _SwitchLearnFlowState extends State<SwitchLearnFlow> {
       _setup = setup;
       _leftIndex = dual && _left == PedalCtrlContact.ring ? 1 : 0;
       _step = dual ? _LearnStep.pairs : _LearnStep.done;
+    });
+  }
+
+  /// Learn from the start, with nothing learnt kept.
+  void _restart({bool ringOnly = false}) {
+    _latchTimer?.cancel();
+    setState(() {
+      _setup = widget.setup;
+      _left = null;
+      _leftFrom = null;
+      _hardware = null;
+      _leftIndex = 0;
+      _ringOnly = ringOnly;
+      _step = _LearnStep.left;
     });
   }
 
@@ -311,7 +337,10 @@ class _SwitchLearnFlowState extends State<SwitchLearnFlow> {
     final l10n = context.l10n;
     final jackName = externalJackName(l10n, widget.jack);
     final (title, subtitle) = switch (_step) {
-      _LearnStep.left => (l10n.extLearnLeftTitle, l10n.extLearnLeftSub),
+      _LearnStep.left => (
+        l10n.extLearnLeftTitle,
+        _ringOnly ? l10n.extLearnRingOnly : l10n.extLearnLeftSub,
+      ),
       _LearnStep.right => (l10n.extLearnRightTitle, l10n.extLearnRightSub),
       _LearnStep.pairs => (l10n.extPairsTitle, l10n.extPairsSub),
       _LearnStep.done => (l10n.extSetTitle(jackName), l10n.extSetSub),
@@ -339,7 +368,7 @@ class _SwitchLearnFlowState extends State<SwitchLearnFlow> {
             setup: _setup,
             leftIndex: _leftIndex,
             onPick: _pick,
-            onChange: () => Navigator.of(context).pop(_setup),
+            onChange: _restart,
             onDone: () => Navigator.of(context).pop(_setup),
           ),
         },
@@ -660,6 +689,13 @@ class _TravelFlowState extends State<TravelFlow> {
   Timer? _rest;
   Timer? _leave;
 
+  /// The reading the rest timer started at.
+  int? _restFrom;
+
+  /// How far a reading moves before it counts as the pedal moving: a pot
+  /// at rest wanders by a step or two.
+  static const int _deadband = 2;
+
   @override
   void initState() {
     super.initState();
@@ -685,8 +721,27 @@ class _TravelFlowState extends State<TravelFlow> {
     _start ??= raw;
     _min = _min == null || raw < _min! ? raw : _min;
     _max = _max == null || raw > _max! ? raw : _max;
+    final from = _restFrom;
+    if (from != null && (raw - from).abs() <= _deadband) return;
+    _restFrom = raw;
     _rest?.cancel();
     _rest = Timer(TravelFlow.rest, _rested);
+  }
+
+  /// Rock from the start, with nothing taught kept.
+  void _restart() {
+    _rest?.cancel();
+    _leave?.cancel();
+    setState(() {
+      _step = _TravelStep.rock;
+      _setup = widget.setup;
+      _got = false;
+      _start = null;
+      _min = null;
+      _max = null;
+      _restFrom = null;
+    });
+    _read(context.read<PedalCubit>().state);
   }
 
   /// The pedal has rested: the travel is taken once it has gone the whole
@@ -705,10 +760,10 @@ class _TravelFlowState extends State<TravelFlow> {
         expression: _setup.expression.copyWith(calibration: travel),
       );
     });
+    // The jack stays quiet until the sheet closes (dispose): its actions
+    // run on the taught travel only once it is saved.
     _leave = Timer(const Duration(milliseconds: 600), () {
-      if (!mounted) return;
-      _control.endExternalCalibration(_token);
-      setState(() => _step = _TravelStep.done);
+      if (mounted) setState(() => _step = _TravelStep.done);
     });
   }
 
@@ -753,7 +808,7 @@ class _TravelFlowState extends State<TravelFlow> {
               current: () => _setup,
               onChanged: (next) => setState(() => _setup = next),
             ),
-            onChange: () => Navigator.of(context).pop(_setup),
+            onChange: _restart,
             onDone: () => Navigator.of(context).pop(_setup),
           ),
         },

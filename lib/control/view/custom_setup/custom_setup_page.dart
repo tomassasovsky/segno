@@ -19,24 +19,6 @@ Future<void> showCustomSetup(BuildContext context) =>
     Navigator.of(context)
         .push(BoardPageRoute<void>(builder: (_) => const CustomSetupPage()));
 
-/// What a floor pedal's Hold can be in Custom mode.
-enum _HoldRule {
-  /// Chosen per bank: the track pedals.
-  editable,
-
-  /// A system hold that never changes: Clear (Clear all), Undo (Redo).
-  fixed,
-
-  /// None, so the press acts on contact: Rec/Play, Stop.
-  none,
-}
-
-_HoldRule _holdRule(PedalButton button) => switch (button) {
-  PedalButton.clear || PedalButton.undo => _HoldRule.fixed,
-  _ when PedalBindingKey.isBankKeyed(button) => _HoldRule.editable,
-  _ => _HoldRule.none,
-};
-
 bool _locked(PedalButton button) => PedalBindingKey.unbindable.contains(button);
 
 /// The floor pedals' names.
@@ -400,7 +382,6 @@ class _PedalTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final locked = _locked(button);
-    final rule = _holdRule(button);
     final ink = locked ? StagePalette.muted : StagePalette.ink;
     final hold = pair.hold;
     return BoardTappable(
@@ -489,18 +470,18 @@ class _PedalTile extends StatelessWidget {
                         ? StagePalette.muted
                         : StagePalette.ink,
                   ),
-                  if (rule != _HoldRule.none && !locked) ...[
+                  // Every pedal that is not locked has a Hold, as on the
+                  // Pedals page, so a stored one always shows.
+                  if (!locked) ...[
                     const SizedBox(height: 10),
                     BoardCapsTag(l10n.extHoldTag),
                     const SizedBox(height: 2),
                     BoardText(
-                      rule == _HoldRule.fixed
-                          ? l10n.customFixed(externalActionLabel(context, hold))
-                          : externalActionLabel(context, hold),
+                      externalActionLabel(context, hold),
                       size: 26,
                       weight: FontWeight.w700,
                       maxLines: 3,
-                      color: rule == _HoldRule.fixed || hold == null
+                      color: hold == null
                           ? StagePalette.muted
                           : StagePalette.ink,
                     ),
@@ -564,7 +545,6 @@ class _PedalDetail extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final locked = _locked(button);
-    final rule = _holdRule(button);
     final name = customPedalName(l10n, button);
     return Container(
       height: 214,
@@ -592,11 +572,7 @@ class _PedalDetail extends StatelessWidget {
               const SizedBox(width: 18),
               Flexible(
                 child: BoardText(
-                  locked
-                      ? l10n.customDetailHelpLocked
-                      : rule == _HoldRule.editable
-                      ? l10n.customDetailHelp
-                      : l10n.customDetailHelpPress,
+                  locked ? l10n.customDetailHelpLocked : l10n.customDetailHelp,
                   size: 21,
                   color: StagePalette.muted,
                 ),
@@ -623,27 +599,13 @@ class _PedalDetail extends StatelessWidget {
                   child: _DetailField(
                     key: const Key('custom_detail_hold'),
                     tag: l10n.extHoldTag,
-                    value: rule == _HoldRule.fixed
-                        ? l10n.customFixed(
-                            externalActionLabel(context, pair.hold),
-                          )
-                        : externalActionLabel(
-                            context,
-                            rule == _HoldRule.editable ? pair.hold : null,
-                          ),
-                    sub: switch (rule) {
-                      _ when locked => l10n.customHoldNoneSub,
-                      _HoldRule.editable => l10n.customHoldSub,
-                      _HoldRule.fixed => l10n.customHoldFixedSub,
-                      _HoldRule.none => l10n.customHoldNoneSub,
-                    },
-                    muted:
-                        rule != _HoldRule.editable ||
-                        locked ||
-                        pair.hold == null,
-                    onTap: rule == _HoldRule.editable && !locked
-                        ? () => onPick(SwitchGesture.hold)
-                        : null,
+                    value: externalActionLabel(
+                      context,
+                      locked ? null : pair.hold,
+                    ),
+                    sub: locked ? l10n.customHoldNoneSub : l10n.customHoldSub,
+                    muted: locked || pair.hold == null,
+                    onTap: locked ? null : () => onPick(SwitchGesture.hold),
                   ),
                 ),
               ],

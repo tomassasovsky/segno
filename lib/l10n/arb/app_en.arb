@@ -11066,15 +11066,6 @@
             }
         }
     },
-    "customFixed": "{action} · fixed",
-    "@customFixed": {
-        "description": "A system hold that can't change.",
-        "placeholders": {
-            "action": {
-                "type": "String"
-            }
-        }
-    },
     "customExit": "Exit",
     "@customExit": {
         "description": "What Mode does in Custom mode."
@@ -11095,10 +11086,6 @@
     "@customDetailHelp": {
         "description": "Beside the picked pedal's title."
     },
-    "customDetailHelpPress": "Tap Press to change it.",
-    "@customDetailHelpPress": {
-        "description": "Beside the picked pedal's title when it has no hold to change."
-    },
     "customDetailHelpLocked": "This pedal can't change.",
     "@customDetailHelpLocked": {
         "description": "Beside a locked pedal's title."
@@ -11110,10 +11097,6 @@
     "customHoldSub": "With a hold, the press runs when the foot lifts",
     "@customHoldSub": {
         "description": "Under a pedal's Hold."
-    },
-    "customHoldFixedSub": "A system hold; it can't be changed",
-    "@customHoldFixedSub": {
-        "description": "Under a fixed Hold."
     },
     "customHoldNoneSub": "Only the track pedals take a hold",
     "@customHoldNoneSub": {
@@ -11158,5 +11141,9 @@
                 "type": "String"
             }
         }
+    },
+    "extLearnRingOnly": "That switch is on the ring, one side of a two-switch pedal. Step on the left switch, then the right one.",
+    "@extLearnRingOnly": {
+        "description": "Learn, after a switch found on the ring was taken for a pedal's only one."
     }
 }
