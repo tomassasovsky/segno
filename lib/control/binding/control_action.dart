@@ -11,13 +11,14 @@
 /// ## What is in it, and what is not yet
 ///
 /// The catalogue lists what the rig can actually DO. An entry whose operation
-/// has no implementation would be a control that reads as assigned and stomps
-/// as nothing, which is worse than an absent one — so the seven performance
-/// operations with no engine behind them (Reverse, Speed, Fade, Transpose,
-/// Multiply, Divide and Bounce) are absent here, and the part
-/// that builds each one adds its entries with it. [ControlActionGroup] carries
-/// the accepted headings, including the ones no entry sits under yet, so a
-/// later part adds actions rather than re-deciding the shape of the picker.
+/// is not wired would be a control that reads as assigned and stomps as
+/// nothing, which is worse than an absent one — so the performance operations
+/// not wired to a control yet (Speed, Transpose and Bounce) are absent here,
+/// and the part that wires each one adds its entries with it. Reverse, Fade,
+/// Multiply and Divide are in: see [TrackOperation]. [ControlActionGroup]
+/// carries the accepted headings, including the ones no entry sits under yet,
+/// so a later part adds actions rather than re-deciding the shape of the
+/// picker.
 ///
 /// ## Identity
 ///
