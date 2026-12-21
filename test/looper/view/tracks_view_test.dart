@@ -1251,7 +1251,13 @@ void main() {
     });
 
     Future<void> openRackMenu(WidgetTester tester) async {
-      await tester.tap(find.byKey(const ValueKey(('fx_rack_head', 'r1'))));
+      // The name itself: the line beside it is not the pill.
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey(('fx_rack_head', 'r1'))),
+          matching: find.text('Lead Crunch'),
+        ),
+      );
       await settle(tester);
       await tester.tap(find.byKey(const Key('fx_rack_more')));
       await settle(tester);
