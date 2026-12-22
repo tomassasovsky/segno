@@ -14,11 +14,10 @@ import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/app/fx_catalogue_bundle.dart';
-import 'package:segno/common/console_surface.dart'
-    show ConsoleBanner, ConsoleBannerTone;
 import 'package:segno/l10n/gen/app_localizations.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/view/library_page.dart';
+import 'package:segno/library/view/library_preview_card.dart';
 import 'package:segno/library/view/library_sessions_tab.dart';
 import 'package:segno/library/view/library_widgets.dart';
 import 'package:segno/library/view/new_loop_sheet.dart';
@@ -560,11 +559,11 @@ void main() {
       // A press that did nothing: a warning (#1562).
       expect(
         tester
-            .widget<ConsoleBanner>(
+            .widget<LibraryRefusalLine>(
               find.byKey(const Key('library_open_refused')),
             )
-            .tone,
-        ConsoleBannerTone.warning,
+            .failed,
+        isFalse,
       );
 
       // The refusal belongs to Night set, not to whatever is selected next.
@@ -2133,11 +2132,11 @@ void main() {
       // Nothing to play it with: red, not a warning (#1562).
       expect(
         tester
-            .widget<ConsoleBanner>(
+            .widget<LibraryRefusalLine>(
               find.byKey(const Key('library_listen_refused')),
             )
-            .tone,
-        ConsoleBannerTone.failure,
+            .failed,
+        isTrue,
       );
     });
 

@@ -3,10 +3,11 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/question_sheet.dart';
+import 'package:segno/common/system_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/cubit/library_sounds_cubit.dart';
-import 'package:segno/library/view/library_audio_dialogs.dart';
 import 'package:segno/library/view/library_sessions_tab.dart';
 import 'package:segno/library/view/library_sounds_card.dart';
 import 'package:segno/library/view/library_widgets.dart';
@@ -100,29 +101,21 @@ class LibraryBackupProgress extends StatelessWidget {
   }
 }
 
-/// Shows pen 34's `A backup has this name` or `Backup interrupted` (or, with
-/// no drive at all, `Connect a USB drive`) for [backup] and hands the answer
-/// to the Library cubit. Dismissing it is `Cancel`.
+/// Asks what to do about [backup]: one of its name on the drive, or a copy
+/// that stopped (or, with no drive at all, `Connect a USB drive`), and hands
+/// the answer to the Library cubit. Dismissing it is Cancel.
 Future<void> showLibraryBackupQuestion(
   BuildContext context,
   LibraryBackup backup,
 ) async {
-  final l10n = context.l10n;
   final cubit = context.read<LibraryCubit>();
-  final cancel = LibraryDialogAction(
-    key: const Key('library_backup_dialog_cancel'),
-    role: LibraryDialogRole.cancel,
-    label: l10n.cancel,
-    value: false,
-  );
-  final answer = await showDialog<Object>(
-    context: context,
-    barrierColor: context.surface.scrim,
-    builder: (_) => switch (backup) {
-      LibraryBackupInterrupted(:final problem, :final blockedBy) =>
-        LibraryAudioDialog(
+  switch (backup) {
+    case LibraryBackupInterrupted(:final problem, :final blockedBy):
+      final l10n = context.l10n;
+      final again = await showSystemSheet<bool>(
+        context,
+        builder: (_) => LibraryBackupRetrySheet(
           key: const Key('library_backup_interrupted'),
-          panel: LibraryDialogPanel.backup,
           title: problem == LibraryBackupProblem.noDrive
               ? l10n.libraryConnectUsb
               : l10n.libraryBackupInterrupted,
@@ -138,48 +131,123 @@ Future<void> showLibraryBackupQuestion(
             ),
             LibraryBackupProblem.failed => l10n.libraryBackupFailed,
           },
-          actions: [
-            cancel,
-            LibraryDialogAction(
-              key: const Key('library_backup_retry'),
-              role: LibraryDialogRole.retry,
-              label: l10n.libraryBackupRetry,
-              value: true,
-            ),
-          ],
+          cancelKey: const Key('library_backup_dialog_cancel'),
+          retryKey: const Key('library_backup_retry'),
         ),
-      _ => LibraryAudioDialog(
-        key: const Key('library_backup_conflict'),
-        panel: LibraryDialogPanel.backup,
-        title: l10n.libraryBackupConflictTitle,
-        body: backup.name,
-        actions: [
-          cancel,
-          LibraryDialogAction(
-            key: const Key('library_backup_keep_both'),
-            role: LibraryDialogRole.keepBoth,
-            label: l10n.libraryAudioKeepBoth,
-            value: ConflictPolicy.keepBoth,
-          ),
-          LibraryDialogAction(
-            key: const Key('library_backup_replace'),
-            role: LibraryDialogRole.replaceBackup,
-            label: l10n.libraryBackupReplace,
-            value: ConflictPolicy.replace,
-          ),
-        ],
-      ),
-    },
-  );
-  if (cubit.isClosed) return;
-  switch (answer) {
-    case final ConflictPolicy policy:
-      await cubit.resolveBackupConflict(policy);
-    case true:
-      await cubit.retryBackup();
+      );
+      if (cubit.isClosed) return;
+      again ?? false ? await cubit.retryBackup() : cubit.cancelBackup();
     default:
-      cubit.cancelBackup();
+      final policy = await showSystemSheet<ConflictPolicy>(
+        context,
+        builder: (context) => LibraryBackupClashSheet(
+          key: const Key('library_backup_conflict'),
+          title: context.l10n.libraryBackupConflictTitle,
+          name: backup.name,
+          cancelKey: const Key('library_backup_dialog_cancel'),
+          replaceKey: const Key('library_backup_replace'),
+          keepBothKey: const Key('library_backup_keep_both'),
+        ),
+      );
+      if (cubit.isClosed) return;
+      policy == null
+          ? cubit.cancelBackup()
+          : await cubit.resolveBackupConflict(policy);
   }
+}
+
+/// The question when the drive already holds [name], as `LibSoundsClash`
+/// asks it: Replace, or Keep both. Pops the [ConflictPolicy], or null for
+/// Cancel.
+class LibraryBackupClashSheet extends StatelessWidget {
+  /// Creates the sheet.
+  const new({
+    required this.title,
+    required this.name,
+    required this.cancelKey,
+    required this.replaceKey,
+    required this.keepBothKey,
+    super.key,
+  });
+
+  /// What is already there.
+  final String title;
+
+  /// Its name.
+  final String name;
+
+  /// Cancel's key.
+  final Key cancelKey;
+
+  /// Replace's key.
+  final Key replaceKey;
+
+  /// Keep both's key.
+  final Key keepBothKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return QuestionSheet(
+      title: title,
+      name: name,
+      body: l10n.libraryClashLine,
+      cancelKey: cancelKey,
+      answers: [
+        SystemButton(
+          key: replaceKey,
+          label: l10n.libraryBackupReplace,
+          onPressed: () => Navigator.of(context).pop(ConflictPolicy.replace),
+        ),
+        SystemButton(
+          key: keepBothKey,
+          label: l10n.libraryAudioKeepBoth,
+          primary: true,
+          onPressed: () => Navigator.of(context).pop(ConflictPolicy.keepBoth),
+        ),
+      ],
+    );
+  }
+}
+
+/// Why a copy to the drive stopped, and Retry. Pops true to try again,
+/// or null for Cancel.
+class LibraryBackupRetrySheet extends StatelessWidget {
+  /// Creates the sheet.
+  const new({
+    required this.title,
+    required this.body,
+    required this.cancelKey,
+    required this.retryKey,
+    super.key,
+  });
+
+  /// What is wrong.
+  final String title;
+
+  /// What it means for the player's work.
+  final String body;
+
+  /// Cancel's key.
+  final Key cancelKey;
+
+  /// Retry's key.
+  final Key retryKey;
+
+  @override
+  Widget build(BuildContext context) => QuestionSheet(
+    title: title,
+    body: body,
+    cancelKey: cancelKey,
+    answers: [
+      SystemButton(
+        key: retryKey,
+        label: context.l10n.libraryBackupRetry,
+        primary: true,
+        onPressed: () => Navigator.of(context).pop(true),
+      ),
+    ],
+  );
 }
 
 /// Opens the Backups page over the Library, reading the drive's backups.

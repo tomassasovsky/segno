@@ -1,12 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:segno/looper/view/fx/fx_options_sheet.dart';
+import 'package:segno/common/options_sheet.dart';
 
-import '../../../helpers/helpers.dart';
+import '../helpers/helpers.dart';
 
 void main() {
-  group('showFxOptionsSheet', () {
-    Future<void> open(WidgetTester tester, List<FxOption> options) async {
+  group('showOptionsSheet', () {
+    Future<void> open(WidgetTester tester, List<SheetOption> options) async {
       tester.view
         ..physicalSize = const Size(1920, 1080)
         ..devicePixelRatio = 1;
@@ -15,7 +15,7 @@ void main() {
       await tester.pumpApp(
         Builder(
           builder: (context) => TextButton(
-            onPressed: () => showFxOptionsSheet(
+            onPressed: () => showOptionsSheet(
               context,
               title: 'Move to folder',
               options: options,
@@ -28,10 +28,10 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('a list longer than the canvas scrolls inside the panel and '
+    testWidgets('a list longer than the sheet scrolls inside it and '
         'every row stays reachable', (tester) async {
       await open(tester, [
-        for (var i = 0; i < 12; i++) FxOption(id: 'f$i', label: 'Folder $i'),
+        for (var i = 0; i < 12; i++) SheetOption(id: 'f$i', label: 'Folder $i'),
       ]);
 
       expect(tester.takeException(), isNull);

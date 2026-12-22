@@ -1,33 +1,24 @@
 import 'dart:async';
 
-import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/performance/cubit/recording_destination_cubit.dart';
-import 'package:segno/performance/view/recording_save_to.dart';
+import 'package:segno/performance/view/connect_usb_sheet.dart';
 import 'package:storage_repository/storage_repository.dart';
 
 import '../../helpers/helpers.dart';
 import '../../storage/helpers/storage_rig.dart';
 
-class _MockRecorder extends MockCubit<PerformanceRecorderState>
-    implements PerformanceRecorderCubit;
-
 void main() {
-  group(RecordingSaveTo, () {
+  group('showConnectUsbSheet', () {
     late StorageRig rig;
     late RecordingDestinationCubit destination;
-    late _MockRecorder recorder;
 
-    Future<AppLocalizations> pump(
-      WidgetTester tester, {
-      PerformanceRecorderState recording = const PerformanceRecorderIdle(),
-    }) async {
+    Future<AppLocalizations> pump(WidgetTester tester) async {
       tester.view
         ..physicalSize = const Size(1920, 1080)
         ..devicePixelRatio = 1;
@@ -38,30 +29,34 @@ void main() {
         repository: rig.repository,
         looper: _looperAt(() => 48000),
       );
-      recorder = _MockRecorder();
-      when(() => recorder.state).thenReturn(recording);
       // unawaited: awaiting a close inside a testWidgets body deadlocks on the
       // binding's stream cancellation (flutter/flutter#139870).
       addTearDown(() => unawaited(destination.close()));
       addTearDown(() => unawaited(rig.dispose()));
       await tester.pumpApp(
-        MultiBlocProvider(
-          providers: [
-            BlocProvider.value(value: destination),
-            BlocProvider<PerformanceRecorderCubit>.value(value: recorder),
-          ],
-          child: const Scaffold(body: RecordingSaveTo()),
+        BlocProvider.value(
+          value: destination,
+          child: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                key: const Key('open'),
+                onPressed: () => unawaited(showConnectUsbSheet(context)),
+                child: const Text('open'),
+              ),
+            ),
+          ),
         ),
       );
       await tester.pumpAndSettle();
       return AppLocalizations.of(tester.element(find.byType(Scaffold)));
     }
 
-    testWidgets('USB with no drive opens Connect a USB drive; Cancel closes '
-        'it and the take stays on Internal', (tester) async {
+    testWidgets('Cancel closes it and the take stays on Internal', (
+      tester,
+    ) async {
       final l10n = await pump(tester);
 
-      await tester.tap(find.byKey(const Key('save_to_connect_usb')));
+      await tester.tap(find.byKey(const Key('open')));
       await tester.pumpAndSettle();
       expect(find.text(l10n.connectUsbTitle), findsOneWidget);
       expect(find.text(l10n.connectUsbBody), findsOneWidget);
@@ -80,7 +75,7 @@ void main() {
         'chosen', (tester) async {
       await pump(tester);
 
-      await tester.tap(find.byKey(const Key('save_to_connect_usb')));
+      await tester.tap(find.byKey(const Key('open')));
       await tester.pumpAndSettle();
       // Try again with nothing plugged keeps waiting.
       await tester.tap(find.byKey(const Key('connect_usb_try_again')));
@@ -95,21 +90,6 @@ void main() {
         destination.state.destination,
         const StorageDestination.removable(1),
       );
-      expect(find.byKey(const Key('save_to_usb_1')), findsOneWidget);
-    });
-
-    testWidgets('while a take records the choice is locked', (tester) async {
-      final l10n = await pump(
-        tester,
-        recording: const PerformanceRecorderArmed(
-          elapsed: Duration(seconds: 5),
-          overrun: false,
-        ),
-      );
-
-      expect(find.byKey(const Key('save_to_chosen')), findsOneWidget);
-      expect(find.text(l10n.storageInternalTitle), findsOneWidget);
-      expect(find.byKey(const Key('save_to_connect_usb')), findsNothing);
     });
   });
 }
