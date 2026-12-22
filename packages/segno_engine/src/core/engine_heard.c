@@ -692,6 +692,20 @@ int le_heard_block_begin(le_engine* e, int tc, const int32_t* lane_n,
   return 1;
 }
 
+/* SEG-226: keeps heard plane [p] of lane (ch, l)'s head [b] before a
+ * snapped close's seam fold over [len] by [F] frames rewrites it
+ * (le_take_snap_save in engine_process.c saved the clean heads). */
+static void le_take_snap_save_heard(le_engine* e, int32_t ch, int32_t l, int p,
+                                    const float* b, int32_t len, int32_t F) {
+  if (e->snap_save_ch != ch || e->snap_save_len != len ||
+      e->snap_save_n != F || l < 0 || l >= LE_MAX_LANES || p < 0 || p > 1) {
+    return;
+  }
+  memcpy(e->snap_head + (size_t)(l * 3 + 1 + p) * (size_t)e->snap_head_cap,
+         b, (size_t)F * sizeof(float));
+  if (p == 1) e->snap_save_heard |= 1u << l;
+}
+
 /* One plane's share of each logged content operation: the clean helpers'
  * arithmetic exactly (engine_core.h), against the clean slot's capacity. */
 static void le_heard_apply_lane(le_engine* e, int32_t ch, int32_t l,
@@ -705,7 +719,11 @@ static void le_heard_apply_lane(le_engine* e, int32_t ch, int32_t l,
     float* b = le_heard_plane(h, p, s);
     switch (r->kind) {
       case LE_HEARD_REC_SEAM_FOLD:
-        if (cap >= r->a + r->b) le_seam_fold_head(b, b + r->a, r->b);
+        if (cap >= r->a + r->b) {
+          /* A snapped close keeps the head for its Undo (SEG-226). */
+          le_take_snap_save_heard(e, ch, l, p, b, r->a, r->b);
+          le_seam_fold_head(b, b + r->a, r->b);
+        }
         break;
       case LE_HEARD_REC_SHADOW_FOLD: {
         const int32_t d = r->slot2;
