@@ -1178,10 +1178,6 @@
     "@networkDisconnect": {
         "description": "Drops the current connection. Reversible, so it asks nothing."
     },
-    "networkDetailsClose": "Cerrar detalles de la red",
-    "@networkDetailsClose": {
-        "description": "Accessible name of the close button on the network details dialog."
-    },
     "networkAutoConnect": "Conectar automáticamente",
     "@networkAutoConnect": {
         "description": "Saved network setting: whether the console joins it on its own."
@@ -1996,7 +1992,6 @@
     "fxValueRatio": "{ratio}:1",
     "fxValueQ": "{q}",
     "fxValueOff": "Apagado",
-    "fxAssignedControlPart": "{control} · {part}",
     "fxRackOptions": "Opciones de {name}",
     "fxRackRename": "Renombrar",
     "fxReAddRackTitle": "¿Reemplazar {name}?",
@@ -2009,8 +2004,8 @@
     "fxSavePresetTitle": "Guardar preset",
     "fxPresetNameField": "Nombre del preset",
     "fxReplacePresetTitle": "¿Reemplazar {name}?",
-    "fxPresetExists": "Ya hay un preset con este nombre en Mis presets.",
-    "fxReplacePreset": "Reemplazar preset",
+    "fxPresetExists": "Ya hay un sonido con este nombre en Mis sonidos.",
+    "fxReplacePreset": "Reemplazar",
     "fxUseAnotherName": "Usar otro nombre",
     "fxPresetSaved": "Se guardó {name}",
     "routingHearLive": "Escuchar en vivo",
@@ -2616,7 +2611,6 @@
     "storageEjectStuck": "Todavía se está expulsando. Si no termina, desconecta la unidad.",
     "perfStoppedVolumeLost": "La captura se detuvo antes de tiempo — se desconectó la unidad USB. Tus loops siguieron sonando.",
     "perfArmDriveUnavailable": "La grabación no empezó. La unidad de Guardar en no está disponible.",
-    "saveTo": "Guardar en",
     "saveToUnsupported": "{label} · no se puede escribir",
     "saveToTooSlow": "{label} · demasiado lenta para grabar",
     "connectUsbTitle": "Conecta una unidad USB",
@@ -3504,6 +3498,7 @@
     "libraryAddFromUsbFailed": "No se pudieron agregar los sonidos de la unidad. Mis sonidos quedó como estaba.",
     "librarySoundsClashTitle": "{count, plural, =1{Ya está en Mis sonidos} other{Ya están en Mis sonidos}}",
     "librarySoundsKeepMine": "Conservar los míos",
+    "libraryClashLine": "Reemplazar pone este en su lugar. Conservar ambos agrega este a su lado.",
     "librarySoundsReplace": "Reemplazar",
     "librarySoundsClashMore": "y {count} más",
     "librarySoundsClashReplaceLine": "Reemplazar pone la versión de la unidad en su lugar.",
