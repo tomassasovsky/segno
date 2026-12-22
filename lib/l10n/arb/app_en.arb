@@ -12319,6 +12319,10 @@
     "@stageTempoDouble": {
         "description": "Screen reader name of the tempo panel's ×2 button."
     },
+    "stageTempoClear": "Clear",
+    "@stageTempoClear": {
+        "description": "Tempo panel button: back to no tempo. Fits a 156 px button."
+    },
     "stageClickFirstTake": "First take",
     "@stageClickFirstTake": {
         "description": "Hear click choice on the tempo panel: the click plays until the first loop sets the tempo."

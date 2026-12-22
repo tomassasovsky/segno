@@ -8,12 +8,15 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/foot_reverse_view.dart';
+import 'package:segno/looper/view/take_bar_segments.dart';
 
 import '../../helpers/helpers.dart';
 
 class _Control extends MockCubit<ControlState> implements ControlCubit;
 
 class _Looper extends MockBloc<LooperEvent, LooperState> implements LooperBloc;
+
+class _Repository extends Mock implements LooperRepository;
 
 class _Tracks extends MockCubit<TracksState> implements TracksCubit;
 
@@ -71,14 +74,14 @@ void main() {
     initialState: state,
   );
 
-  Future<void> pump(WidgetTester tester) async {
+  Future<void> pump(WidgetTester tester, {LooperRepository? repository}) async {
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpApp(
       RepositoryProvider<LooperRepository>.value(
-        value: liveLooperRepository(),
+        value: repository ?? liveLooperRepository(),
         child: MultiBlocProvider(
           providers: [
             BlocProvider<ControlCubit>.value(value: control),
@@ -113,6 +116,39 @@ void main() {
     expect(find.text('Empty'), findsWidgets);
     // A quiet mode: no cards and no strip.
     expect(find.text('Exit'), findsNothing);
+  });
+
+  testWidgets('a column counts its take while it records', (tester) async {
+    final repository = _Repository();
+    when(() => repository.playheads)
+        .thenAnswer((_) => const Stream<Playhead>.empty());
+    // 120 BPM at 1 kHz: a 2000-frame bar, so the take is in its fifth.
+    when(() => repository.playhead)
+        .thenReturn(const Playhead(captures: [TakeCapture(frames: 9000)]));
+    when(() => repository.meters).thenReturn(const MeterLevels());
+    when(() => repository.meterLevels)
+        .thenAnswer((_) => const Stream<MeterLevels>.empty());
+    whenListen(
+      looper,
+      const Stream<LooperState>.empty(),
+      initialState: const LooperState(
+        status: EngineStatus(sampleRate: 1000),
+        transport: TransportState(
+          tempoBpm: 120,
+          tempoSource: TempoSource.manual,
+        ),
+        tracks: [Track(state: TrackState.recording, lengthFrames: 9000)],
+      ),
+    );
+    given(const ControlState(mode: InteractionMode.reverse));
+    await pump(tester, repository: repository);
+    expect(find.text('5 bars · 1 layer'), findsOneWidget);
+    final blocks = tester
+        .widgetList<CustomPaint>(find.byType(CustomPaint))
+        .map((paint) => paint.painter)
+        .whereType<TakeBlocksPainter>()
+        .single;
+    expect(blocks.blocksIn(400), hasLength(5));
   });
 
   testWidgets('a busy or empty track admits no contact', (tester) async {
