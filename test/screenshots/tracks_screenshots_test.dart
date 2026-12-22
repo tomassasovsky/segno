@@ -1905,8 +1905,10 @@ void main() {
           ),
         );
       }
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
+      // The SAVING pill goes first, then the message comes up.
+      for (var frame = 0; frame < 60; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
       expect(find.byKey(const Key('stage_session_name')), findsOneWidget);
       if (scene == 'saved') {
         // Too long for one line: the facts take a second line, and the
@@ -2028,10 +2030,57 @@ void main() {
           ],
         ),
       );
-      await run(tester, 60);
+      await run(tester, 120);
       // The saved message's time in the band.
       await tester.pump(const Duration(seconds: 10));
     }, skip: !rendersScreenshots);
+
+    // SEG-242: the saving pill for a save over at once and for one of about
+    // three seconds, polled every 200 ms as the recorder does.
+    for (final (name, polls) in const [('instant', 0), ('three_s', 15)]) {
+      testWidgets('the saving pill: $name', (tester) async {
+        folder = 'anim_saving_$name';
+        seed(stageWithFour);
+        final states = StreamController<PerformanceRecorderState>();
+        addTearDown(states.close);
+        whenListen(
+          performanceRecorder,
+          states.stream,
+          initialState: const PerformanceRecorderIdle(),
+        );
+        await pump(tester, animations: true);
+        const elapsed = Duration(minutes: 3, seconds: 42);
+        states.add(
+          const PerformanceRecorderArmed(elapsed: elapsed, overrun: false),
+        );
+        await run(tester, 45);
+        states.add(const PerformanceRecorderFinalizing(elapsed: elapsed));
+        await run(tester, 2);
+        for (var poll = 0; poll <= polls; poll++) {
+          states.add(
+            PerformanceRecorderRendering(
+              percent: polls == 0 ? 100 : 100 * poll ~/ polls,
+            ),
+          );
+          await run(tester, polls == 0 ? 1 : 12);
+        }
+        states.add(
+          const PerformanceRecorderCompleted(
+            PerformanceRecordDone('/a/take'),
+            duration: elapsed,
+            tracks: [
+              DawTrack(
+                name: 'T1',
+                group: DawGroup(name: 'Track 1'),
+              ),
+            ],
+          ),
+        );
+        await run(tester, polls == 0 ? 170 : 100);
+        // The saved message's time in the band.
+        await tester.pump(const Duration(seconds: 10));
+      }, skip: !rendersScreenshots);
+    }
 
     testWidgets('a count-in', (tester) async {
       folder = 'anim_count_in';

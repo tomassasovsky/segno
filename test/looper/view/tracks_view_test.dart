@@ -4612,6 +4612,13 @@ void main() {
       },
     );
 
+    /// The saved notice waits until the SAVING pill has gone (SEG-242).
+    Future<void> fillPill(WidgetTester tester) async {
+      for (var frame = 0; frame < 60; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+    }
+
     testWidgets('a saved take says so in the band, with its length, its '
         'tracks and the way to the Library; nothing opens (SEG-232)', (
       tester,
@@ -4643,6 +4650,8 @@ void main() {
       seed(const LooperState(tracks: [Track()]));
       await pump(tester);
       await tester.pump();
+      expect(said.titles, isEmpty);
+      await fillPill(tester);
 
       final l10n = await AppLocalizations.delegate.load(const Locale('en'));
       expect(find.byType(ConsoleDialogShell), findsNothing);
@@ -4707,7 +4716,7 @@ void main() {
           }
           await tester.pump();
           // Every frame of its entrance, and after: on the centre.
-          for (var frame = 0; frame < 20; frame++) {
+          for (var frame = 0; frame < 60; frame++) {
             await tester.pump(const Duration(milliseconds: 16));
             if (messageGroup().evaluate().isEmpty) continue;
             expect(tester.getRect(messageGroup()).center.dx, closeTo(960, 0.5));
@@ -4859,7 +4868,8 @@ void main() {
       ]) {
         states.add(state);
         await tester.pump();
-        for (var frame = 0; frame < 20; frame++) {
+        // Long enough for the pill to fill and the saved message to show.
+        for (var frame = 0; frame < 100; frame++) {
           await tester.pump(const Duration(milliseconds: 16));
           expect(fixed(), before);
         }
@@ -5138,6 +5148,30 @@ void main() {
       await tester.pump(const Duration(seconds: 6));
     });
 
+    testWidgets('a refused arm while the pill still fills says the take was '
+        'saved, then why (SEG-242)', (tester) async {
+      final controller = StreamController<PerformanceRecorderState>();
+      addTearDown(controller.close);
+      whenListen(
+        performanceRecorder,
+        controller.stream,
+        initialState: const PerformanceRecorderRendering(percent: 10),
+      );
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      controller
+        ..add(
+          const PerformanceRecorderCompleted(
+            PerformanceRecordDone('/tmp/perf-1'),
+          ),
+        )
+        ..add(const PerformanceRecorderIdle(lowDiskBlocked: true, refusal: 1));
+      await tester.pump();
+      final l10n = await AppLocalizations.delegate.load(const Locale('en'));
+      expect(said.titles, [l10n.perfSaved, l10n.perfLowDiskBlocked]);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
     testWidgets('renaming (re-emitting Completed with a different path) '
         'says nothing new', (tester) async {
       final controller = StreamController<PerformanceRecorderState>();
@@ -5162,6 +5196,7 @@ void main() {
         ),
       );
       await tester.pump();
+      await fillPill(tester);
       expect(said.titles, ['Recording saved']);
       await tester.pump(const Duration(seconds: 10));
     });

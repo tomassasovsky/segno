@@ -16,7 +16,9 @@ import 'package:segno/looper/cubit/stage_lock_cubit.dart';
 import 'package:segno/looper/view/stage_backing_panel.dart';
 import 'package:segno/looper/view/stage_band_status.dart';
 import 'package:segno/looper/view/stage_panel.dart';
+import 'package:segno/looper/view/stage_saving.dart';
 import 'package:segno/performance/performance.dart';
+import 'package:segno/theme/theme.dart';
 
 import '../../helpers/helpers.dart';
 
@@ -35,12 +37,14 @@ void main() {
   late _Backing backing;
   late _Mix mix;
   late StreamController<PerformanceRecorderState> recorderStates;
+  late SavedNoticeHold hold;
 
   setUp(() {
     looper = _Looper();
     recorder = _Recorder();
     backing = _Backing();
     mix = _Mix();
+    hold = SavedNoticeHold();
     recorderStates = StreamController<PerformanceRecorderState>.broadcast();
     addTearDown(recorderStates.close);
     when(() => looper.state).thenReturn(const LooperState());
@@ -61,7 +65,11 @@ void main() {
   void backingState(BackingState state) =>
       when(() => backing.state).thenReturn(BackingCubitState(backing: state));
 
-  Future<void> pump(WidgetTester tester) async {
+  Future<void> pump(
+    WidgetTester tester, {
+    bool reduced = false,
+    bool onScreen = true,
+  }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
       ..devicePixelRatio = 1;
@@ -76,11 +84,22 @@ void main() {
           BlocProvider<BackingMixCubit>.value(value: mix),
           BlocProvider<StageLockCubit>(create: (_) => StageLockCubit()),
         ],
-        child: const Scaffold(
-          body: StageBackingPanelHost(
-            child: Align(
-              alignment: Alignment.topRight,
-              child: StageBandStatus(),
+        child: RepositoryProvider.value(
+          value: hold,
+          child: Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+              child: TickerMode(
+                enabled: onScreen,
+                child: const Scaffold(
+                  body: StageBackingPanelHost(
+                    child: Align(
+                      alignment: Alignment.topRight,
+                      child: StageBandStatus(),
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
         ),
@@ -131,9 +150,7 @@ void main() {
       expect(find.text('01:15'), findsOneWidget);
 
       recorderStates.add(const PerformanceRecorderRendering(percent: 64));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
       expect(find.text('SAVING'), findsOneWidget);
       expect(find.text('64%'), findsOneWidget);
       expect(find.text('01:15'), findsNothing);
@@ -144,9 +161,7 @@ void main() {
       recorderStates.add(
         const PerformanceRecorderCompleted(PerformanceRecordDone('/a')),
       );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('stage_rec_timer')), findsNothing);
     });
 
@@ -225,6 +240,251 @@ void main() {
         expect(rec == 0 || saving == 0, isTrue, reason: 'frame $frame');
       }
       expect(find.byKey(const Key('stage_rec_timer')), findsOneWidget);
+    });
+  });
+
+  group('saving is smooth however short the save (SEG-242)', () {
+    setUp(() => backingState(const BackingState()));
+
+    const frame = Duration(milliseconds: 16);
+    const completed = PerformanceRecorderCompleted(PerformanceRecordDone('/a'));
+    final timer = find.byKey(const Key('stage_rec_timer'));
+    final percentText = find.byKey(const Key('stage_saving_percent'));
+
+    int? percent(WidgetTester tester) {
+      if (percentText.evaluate().isEmpty) return null;
+      final text = tester.widget<AppText>(percentText.last).data!;
+      return int.parse(text.replaceAll('%', ''));
+    }
+
+    double fill(WidgetTester tester) => tester
+        .widget<FractionallySizedBox>(
+          find.descendant(
+            of: timer.last,
+            matching: find.byType(FractionallySizedBox),
+          ),
+        )
+        .widthFactor!;
+
+    /// Steps frames until [done], and says how long that took.
+    Future<Duration> until(
+      WidgetTester tester,
+      bool Function() done, {
+      void Function()? each,
+    }) async {
+      var elapsed = Duration.zero;
+      while (!done()) {
+        await tester.pump(frame);
+        elapsed += frame;
+        each?.call();
+        expect(elapsed, lessThan(const Duration(seconds: 5)));
+      }
+      return elapsed;
+    }
+
+    void saveAtOnce() => recorderStates
+      ..add(const PerformanceRecorderFinalizing(elapsed: Duration(seconds: 5)))
+      ..add(const PerformanceRecorderRendering(percent: 0))
+      ..add(const PerformanceRecorderRendering(percent: 100))
+      ..add(completed);
+
+    testWidgets('an instant save still fills steadily, holds full, then '
+        'fades and leaves nothing running', (tester) async {
+      await pump(tester);
+      saveAtOnce();
+      await tester.pump();
+      var last = 0.0;
+      final filled = await until(
+        tester,
+        () => percent(tester) == 100 && fill(tester) == 1,
+        each: () {
+          final now = fill(tester);
+          expect(now, greaterThanOrEqualTo(last));
+          // A frame at the top speed is 1.9% of the pill.
+          expect(now - last, lessThan(0.025));
+          last = now;
+        },
+      );
+      expect(filled, greaterThanOrEqualTo(StageRecTimer.leastSaving));
+      expect(filled, lessThan(const Duration(seconds: 2)));
+
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(percent(tester), 100);
+      await tester.pumpAndSettle();
+      expect(timer, findsNothing);
+      expect(tester.binding.transientCallbackCount, 0);
+    });
+
+    testWidgets('never reads 100% before the take is saved, and rests '
+        'there', (tester) async {
+      await pump(tester);
+      recorderStates.add(const PerformanceRecorderRendering(percent: 100));
+      await tester.pumpAndSettle();
+      expect(percent(tester), 99);
+      expect(tester.binding.transientCallbackCount, 0);
+      // A lower percent never takes it back.
+      recorderStates.add(const PerformanceRecorderRendering(percent: 40));
+      await tester.pumpAndSettle();
+      expect(percent(tester), 99);
+
+      recorderStates.add(completed);
+      await tester.pump();
+      await until(tester, () => percent(tester) == 100);
+      await tester.pumpAndSettle();
+      expect(timer, findsNothing);
+    });
+
+    testWidgets('built part way through a save, it goes on from there', (
+      tester,
+    ) async {
+      when(() => recorder.state)
+          .thenReturn(const PerformanceRecorderRendering(percent: 64));
+      await pump(tester);
+      expect(percent(tester), 64);
+      expect(fill(tester), 0.64);
+      expect(tester.binding.transientCallbackCount, 0);
+      recorderStates.add(completed);
+      await tester.pumpAndSettle();
+      expect(timer, findsNothing);
+    });
+
+    testWidgets('a new take during the linger turns it to REC at once', (
+      tester,
+    ) async {
+      await pump(tester);
+      saveAtOnce();
+      await tester.pump();
+      await until(tester, () => percent(tester) == 100);
+      recorderStates.add(
+        const PerformanceRecorderArmed(elapsed: Duration.zero, overrun: false),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('REC'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.text('REC'), findsOneWidget);
+      expect(percentText, findsNothing);
+      expect(tester.binding.transientCallbackCount, 0);
+    });
+
+    for (final (name, state) in const [
+      (
+        'a failure',
+        PerformanceRecorderIdle(takeFailed: PerformanceTakeFailure.notFinished),
+      ),
+      ('a discarded take', PerformanceRecorderCompleted.discardedShort()),
+      (
+        'a session change',
+        PerformanceRecorderRendering(percent: 40, endedBySessionChange: true),
+      ),
+    ]) {
+      testWidgets('$name ends it at once', (tester) async {
+        await pump(tester);
+        recorderStates.add(const PerformanceRecorderRendering(percent: 30));
+        await tester.pump();
+        await tester.pump(frame);
+        recorderStates.add(state);
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(StageMorph.duration);
+        await tester.pump();
+        expect(timer, findsNothing);
+        recorderStates.add(
+          const PerformanceRecorderCompleted(
+            PerformanceRecordDone('/a'),
+            endedBySessionChange: true,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(timer, findsNothing);
+        expect(tester.binding.transientCallbackCount, 0);
+      });
+    }
+
+    testWidgets('with reduced motion the polled values show as steps, for '
+        'the same least time', (tester) async {
+      await pump(tester, reduced: true);
+      recorderStates.add(const PerformanceRecorderRendering(percent: 40));
+      await tester.pump();
+      await tester.pump();
+      expect(percent(tester), 40);
+      recorderStates.add(completed);
+      await tester.pump();
+      final seen = <int>{};
+      final filled = await until(
+        tester,
+        () => percent(tester) == 100,
+        each: () => seen.add(percent(tester)!),
+      );
+      expect(seen, {40, 100});
+      expect(
+        filled,
+        greaterThanOrEqualTo(StageRecTimer.leastSaving - frame * 2),
+      );
+      await tester.pumpAndSettle();
+      expect(timer, findsNothing);
+    });
+
+    testWidgets('the saved notice waits until the full pill has gone', (
+      tester,
+    ) async {
+      var said = 0;
+      await pump(tester);
+      saveAtOnce();
+      await tester.pump();
+      hold.show(() => said++);
+      await until(tester, () => percent(tester) == 100);
+      expect(said, 0);
+      await until(
+        tester,
+        () => timer.evaluate().isEmpty,
+        each: () => expect(said, lessThanOrEqualTo(1)),
+      );
+      await tester.pump(frame);
+      await tester.pump(frame);
+      expect(said, 1);
+      await tester.pumpAndSettle();
+      expect(said, 1);
+    });
+
+    testWidgets('a new take, or the view going away, says the held notice '
+        'at once', (tester) async {
+      var said = 0;
+      await pump(tester);
+      saveAtOnce();
+      await tester.pump();
+      hold.show(() => said++);
+      expect(said, 0);
+      recorderStates.add(
+        const PerformanceRecorderArmed(elapsed: Duration.zero, overrun: false),
+      );
+      await tester.pump();
+      expect(said, 1);
+
+      // Another screen over the stage.
+      saveAtOnce();
+      await tester.pump();
+      hold.show(() => said++);
+      expect(said, 1);
+      await pump(tester, onScreen: false);
+      expect(said, 2);
+      await pump(tester);
+      await tester.pumpAndSettle();
+      expect(timer, findsNothing);
+
+      saveAtOnce();
+      await tester.pump();
+      hold.show(() => said++);
+      expect(said, 2);
+      await tester.pumpWidget(const SizedBox());
+      expect(said, 3);
+    });
+
+    test('with no pill a notice shows at once', () {
+      var said = 0;
+      hold.show(() => said++);
+      expect(said, 1);
     });
   });
 

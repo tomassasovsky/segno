@@ -17,6 +17,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/shortcuts_help_sheet.dart';
+import 'package:segno/looper/view/stage_saving.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
@@ -678,16 +679,30 @@ void onPerformanceRecorderState(
     NoticeText? body,
     NoticeAction? action,
     bool detailed = false,
-  }) => context.read<NoticesCubit>().show(
-    Notice(
-      id: AppNoticeId.performance,
-      tone: tone,
-      title: title,
-      body: body,
-      action: action,
-      detailed: detailed,
-    ),
-  );
+  }) {
+    // The stage can be gone by the time a held notice shows.
+    final notices = context.read<NoticesCubit>();
+    final hold = context.read<SavedNoticeHold>();
+    void show() => notices.show(
+      Notice(
+        id: AppNoticeId.performance,
+        tone: tone,
+        title: title,
+        body: body,
+        action: action,
+        detailed: detailed,
+      ),
+    );
+    // `Recording saved` waits until the band's pill has gone (SEG-242); any
+    // other says itself now, after a saved take's own.
+    if (tone == NoticeTone.success) {
+      hold.show(show);
+    } else {
+      hold.flush();
+      show();
+    }
+  }
+
   // A refused arm has to say so. Silently doing nothing is indistinguishable
   // from a dead control, and the operator would simply press again (#640).
   if (state is PerformanceRecorderIdle && state.lowDiskBlocked) {

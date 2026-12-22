@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/segno_navigator.dart';
@@ -7,6 +10,7 @@ import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/view/stage_panel.dart';
+import 'package:segno/looper/view/stage_saving.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/theme/stage_panel_palette.dart';
 import 'package:segno/theme/theme.dart';
@@ -133,37 +137,34 @@ enum _RecFace {
 
   /// The grey pill, filling.
   saving,
+
+  /// Nothing: the full pill fades out and gives its room back.
+  leaving,
 }
-
-/// The performance recorder as the band shows it; a record, so a tick that
-/// changes no whole second rebuilds nothing.
-typedef _Rec = ({_RecFace face, int seconds, int percent});
-
-_Rec _recOf(PerformanceRecorderState state) => switch (state) {
-  PerformanceRecorderArmed(:final elapsed) => (
-    face: _RecFace.recording,
-    seconds: elapsed.inSeconds,
-    percent: 0,
-  ),
-  // A take an Open or a New session ended is not drawn over the new
-  // session.
-  PerformanceRecorderFinalizing(:final elapsed, :final endedBySessionChange)
-      when !endedBySessionChange =>
-    (face: _RecFace.stopping, seconds: elapsed.inSeconds, percent: 0),
-  PerformanceRecorderRendering(:final endedBySessionChange, :final percent)
-      when !endedBySessionChange =>
-    (face: _RecFace.saving, seconds: 0, percent: percent),
-  _ => (face: _RecFace.off, seconds: 0, percent: 0),
-};
 
 /// The REC timer (`Performance recording: recording`): red, `REC` and the
 /// time it has run; a tap stops it. Stopped, it reads `SAVING` while the
 /// take is finished, then turns grey and fills as the mixdown and the
 /// tracks are written (`Performance recording: saving`). Each change is one
 /// control changing, with [StageMorph].
-class StageRecTimer extends StatelessWidget {
+///
+/// The saving faces run on their own clock (SEG-242): however short the
+/// save, the pill fills smoothly, reads 100% only once the take is saved,
+/// and stays full for [fullHold]. A new take, a discarded one or a failure
+/// ends them at once. Nothing here delays the save.
+class StageRecTimer extends StatefulWidget {
   /// Creates a [StageRecTimer].
   const new({super.key});
+
+  /// The least time from the first `SAVING` to a full pill.
+  static const Duration leastSaving = Duration(milliseconds: 1200);
+
+  /// The least time `SAVING` shows the take's length before the pill turns
+  /// grey, so one change ends before the next begins.
+  static const Duration leastStopping = Duration(milliseconds: 320);
+
+  /// How long the full pill stays before it fades.
+  static const Duration fullHold = Duration(milliseconds: 250);
 
   /// `03:42`: minutes and seconds, the minutes going past 59.
   static String clock(Duration elapsed) {
@@ -173,36 +174,261 @@ class StageRecTimer extends StatelessWidget {
   }
 
   @override
+  State<StageRecTimer> createState() => _StageRecTimerState();
+}
+
+class _StageRecTimerState extends State<StageRecTimer>
+    with SingleTickerProviderStateMixin {
+  /// The longest frame counted: after a stall the pill goes on from where
+  /// it was instead of jumping.
+  static const Duration _longestFrame = Duration(milliseconds: 100);
+
+  /// The most shown before the take is saved: at the render's own 100% its
+  /// DAW project is still to be written.
+  static const int _mostUnsaved = 99;
+
+  late final SavedNoticeHold _hold = context.read<SavedNoticeHold>();
+  late final Ticker _ticker = createTicker(_onTick);
+  Duration _lastTick = Duration.zero;
+
+  /// How full the pill is drawn; the bar and the number both read it.
+  final ValueNotifier<double> _shown = ValueNotifier(0);
+  SavingFill _fill = SavingFill();
+
+  _RecFace _face = _RecFace.off;
+  int _seconds = 0;
+  int _percent = 0;
+
+  /// The take is being written, or is saved.
+  bool _writing = false;
+  bool _saved = false;
+
+  /// Since the first `SAVING`, and since the pill was full.
+  Duration _sinceSaving = Duration.zero;
+  Duration _sinceFull = Duration.zero;
+
+  bool _onScreen = true;
+  bool _reduced = false;
+
+  bool get _saving => switch (_face) {
+    _RecFace.off || _RecFace.recording => false,
+    _RecFace.stopping || _RecFace.saving || _RecFace.leaving => true,
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    final state = context.read<PerformanceRecorderCubit>().state;
+    _take(state);
+    if (state is PerformanceRecorderRendering && _saving) {
+      // Built part way through a save: it goes on from there.
+      _sinceSaving = StageRecTimer.leastSaving;
+      _fill = SavingFill(_percent / 100);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _onScreen = TickerMode.valuesOf(context).enabled;
+    _reduced = MediaQuery.disableAnimationsOf(context);
+    _advance(Duration.zero);
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    _shown.dispose();
+    _hold.setPill(shown: false);
+    super.dispose();
+  }
+
+  void _onState(PerformanceRecorderState state) {
+    final before = (_face, _seconds, _percent);
+    _take(state);
+    _advance(Duration.zero);
+    if (before != (_face, _seconds, _percent)) setState(() {});
+  }
+
+  void _onTick(Duration elapsed) {
+    final frame = elapsed - _lastTick;
+    _lastTick = elapsed;
+    final before = _face;
+    _advance(frame < _longestFrame ? frame : _longestFrame);
+    if (before != _face) setState(() {});
+  }
+
+  /// What [state] asks for.
+  void _take(PerformanceRecorderState state) {
+    switch (state) {
+      case PerformanceRecorderArmed(:final elapsed):
+        _face = _RecFace.recording;
+        _seconds = elapsed.inSeconds;
+      // A take an Open or a New session ended is not drawn over the new
+      // session.
+      case PerformanceRecorderFinalizing(
+        :final elapsed,
+        endedBySessionChange: false,
+      ):
+        if (!_saving) _start(_RecFace.stopping);
+        _seconds = elapsed.inSeconds;
+      case PerformanceRecorderRendering(
+        :final percent,
+        endedBySessionChange: false,
+      ):
+        if (!_saving) _start(_RecFace.saving);
+        _writing = true;
+        _percent = math.max(_percent, math.min(percent, _mostUnsaved));
+      case PerformanceRecorderCompleted(
+            discarded: false,
+            endedBySessionChange: false,
+          )
+          when _saving:
+        _writing = true;
+        _saved = true;
+        _percent = 100;
+      default:
+        _face = _RecFace.off;
+    }
+  }
+
+  void _start(_RecFace face) {
+    _face = face;
+    _percent = 0;
+    _writing = false;
+    _saved = false;
+    _sinceSaving = Duration.zero;
+    _sinceFull = Duration.zero;
+    _fill = SavingFill();
+  }
+
+  /// Moves the saving faces on by [frame], and keeps the ticker running
+  /// only while there is more to move.
+  void _advance(Duration frame) {
+    if (_saving) {
+      if (_onScreen) {
+        _animate(frame);
+      } else {
+        // Behind another screen nothing moves: it is where it would end.
+        _face = switch ((_saved, _writing)) {
+          (true, _) => _RecFace.off,
+          (_, true) => _RecFace.saving,
+          _ => _face,
+        };
+        _sinceSaving = StageRecTimer.leastSaving;
+        _fill = SavingFill(_percent / 100);
+      }
+    }
+    // Once off, the pill fades out as it last was.
+    if (_saving) _shown.value = _fill.shown;
+    // The message takes the room the pill had, so it waits for that too:
+    // beside the pill it would come up narrow, then jump.
+    _hold.setPill(shown: _saving && _onScreen);
+    final moving =
+        _saving &&
+        _onScreen &&
+        (_saved ||
+            _sinceSaving < StageRecTimer.leastSaving ||
+            (_writing && _fill.shown < _percent / 100));
+    if (moving && !_ticker.isActive) {
+      _lastTick = Duration.zero;
+      _ticker.start();
+    } else if (!moving && _ticker.isActive) {
+      _ticker.stop();
+    }
+  }
+
+  void _animate(Duration frame) {
+    _sinceSaving += frame;
+    if (_face == _RecFace.stopping) {
+      if (!_writing || _sinceSaving < StageRecTimer.leastStopping) return;
+      _face = _RecFace.saving;
+      return;
+    }
+    if (_fill.shown == 1) {
+      _sinceFull += frame;
+      if (_sinceFull >= StageRecTimer.fullHold + StageMorph.duration) {
+        _face = _RecFace.off;
+      } else if (_sinceFull >= StageRecTimer.fullHold) {
+        _face = _RecFace.leaving;
+      }
+      return;
+    }
+    final target = _percent / 100;
+    if (!_reduced) {
+      _fill.advance(
+        frame.inMicroseconds / Duration.microsecondsPerSecond,
+        target: target,
+        finishing: _saved,
+      );
+    } else if (!_saved || _sinceSaving >= StageRecTimer.leastSaving) {
+      _fill = SavingFill(target);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final rec = context.select<PerformanceRecorderCubit, _Rec>(
-      (cubit) => _recOf(cubit.state),
-    );
     // `SAVING` shows the time the take ran, which the recorder keeps.
-    final time = StageRecTimer.clock(Duration(seconds: rec.seconds));
-    return StageMorph(
-      gap: StageBandStatus.gap,
-      child: switch (rec.face) {
-        _RecFace.off => StageMorph.nothing,
-        final face => _TimerPill(
-          key: const ValueKey('timer'),
-          face: face,
-          time: time,
-          percent: rec.percent,
-          semanticLabel: switch (face) {
-            _RecFace.recording => l10n.a11yStageRecording(time),
-            _RecFace.saving => l10n.a11yStageSavingPercent(rec.percent),
-            _ => l10n.a11yStageSaving,
-          },
-          onTap: face == _RecFace.recording
-              ? () => unawaited(
-                  context.read<PerformanceRecorderCubit>().toggleArm(),
-                )
-              : null,
-        ),
-      },
+    final time = StageRecTimer.clock(Duration(seconds: _seconds));
+    return BlocListener<PerformanceRecorderCubit, PerformanceRecorderState>(
+      listener: (_, state) => _onState(state),
+      child: StageMorph(
+        gap: StageBandStatus.gap,
+        child: switch (_face) {
+          _RecFace.off || _RecFace.leaving => StageMorph.nothing,
+          final face => _TimerPill(
+            key: const ValueKey('timer'),
+            face: face,
+            time: time,
+            shown: _shown,
+            semanticLabel: switch (face) {
+              _RecFace.recording => l10n.a11yStageRecording(time),
+              _RecFace.saving => l10n.a11yStageSavingPercent(_percent),
+              _ => l10n.a11yStageSaving,
+            },
+            onTap: face == _RecFace.recording
+                ? () => unawaited(
+                    context.read<PerformanceRecorderCubit>().toggleArm(),
+                  )
+                : null,
+          ),
+        },
+      ),
     );
   }
+}
+
+/// The filling pill's `64%`, as wide as `100%` from the start so the pill
+/// keeps its size.
+class _SavingPercent extends StatelessWidget {
+  const new({required this.shown, required this.style});
+
+  final ValueListenable<double> shown;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    children: [
+      // The figures are tabular: these are as wide as the widest number.
+      Visibility(
+        visible: false,
+        maintainSize: true,
+        maintainAnimation: true,
+        maintainState: true,
+        child: AppText('000%', maxLines: 1, style: style),
+      ),
+      ValueListenableBuilder(
+        valueListenable: shown,
+        builder: (_, shown, _) => AppText(
+          '${(shown * 100).round()}%',
+          key: const Key('stage_saving_percent'),
+          maxLines: 1,
+          style: style,
+        ),
+      ),
+    ],
+  );
 }
 
 /// The timer: one pill whose edge and ground ease from red to grey, whose
@@ -212,7 +438,7 @@ class _TimerPill extends StatelessWidget {
   const new({
     required this.face,
     required this.time,
-    required this.percent,
+    required this.shown,
     required this.semanticLabel,
     required this.onTap,
     super.key,
@@ -220,7 +446,9 @@ class _TimerPill extends StatelessWidget {
 
   final _RecFace face;
   final String time;
-  final int percent;
+
+  /// How full it is while it saves, `0..1`.
+  final ValueListenable<double> shown;
   final String semanticLabel;
   final VoidCallback? onTap;
 
@@ -262,7 +490,7 @@ class _TimerPill extends StatelessWidget {
                   maxLines: 1,
                   style: word.copyWith(color: StagePalette.muted),
                 ),
-                AppText('$percent%', maxLines: 1, style: figure),
+                _SavingPercent(shown: shown, style: figure),
               ],
             ),
           )
@@ -318,12 +546,21 @@ class _TimerPill extends StatelessWidget {
             Positioned.fill(
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: AnimatedFractionallySizedBox(
+                child: AnimatedOpacity(
                   duration: ease,
                   curve: Curves.easeOut,
-                  widthFactor: saving ? percent / 100 : 0,
-                  heightFactor: 1,
-                  child: const ColoredBox(color: StagePanelPalette.savingFill),
+                  opacity: saving ? 1 : 0,
+                  child: ValueListenableBuilder(
+                    valueListenable: shown,
+                    builder: (_, shown, child) => FractionallySizedBox(
+                      widthFactor: shown,
+                      heightFactor: 1,
+                      child: child,
+                    ),
+                    child: const ColoredBox(
+                      color: StagePanelPalette.savingFill,
+                    ),
+                  ),
                 ),
               ),
             ),

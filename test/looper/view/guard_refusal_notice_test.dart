@@ -1,7 +1,9 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/view/stage_saving.dart';
 import 'package:segno/looper/view/tracks_commands.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/performance.dart';
@@ -24,11 +26,14 @@ void main() {
     await tester.pumpApp(
       notices: notices,
       Scaffold(
-        body: Builder(
-          builder: (context) {
-            captured = context;
-            return const SizedBox();
-          },
+        body: RepositoryProvider(
+          create: (_) => SavedNoticeHold(),
+          child: Builder(
+            builder: (context) {
+              captured = context;
+              return const SizedBox();
+            },
+          ),
         ),
       ),
     );
