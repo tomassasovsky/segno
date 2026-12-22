@@ -1336,7 +1336,7 @@ void main() {
       final edits = await openOn(tester, rig());
       await settle(tester);
       final fade = chainFade(tester);
-      expect((fade.left, fade.right), (0.0, 0.0));
+      expect((fade.start, fade.end), (0.0, 0.0));
       edits.dismiss();
       await settle(tester);
     });
@@ -1359,14 +1359,14 @@ void main() {
       );
       await settle(tester);
       var fade = chainFade(tester);
-      expect((fade.left, fade.right), (0.0, 1.0));
+      expect((fade.start, fade.end), (0.0, 1.0));
       await tester.drag(
         find.byKey(const Key('fx_chain_scroll')),
         const Offset(-200, 0),
       );
       await settle(tester);
       fade = chainFade(tester);
-      expect((fade.left, fade.right), (1.0, 1.0));
+      expect((fade.start, fade.end), (1.0, 1.0));
       // Back at the start the left fade eases out rather than popping.
       await tester.drag(
         find.byKey(const Key('fx_chain_scroll')),
@@ -1374,9 +1374,9 @@ void main() {
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 60));
-      expect(chainFade(tester).left, inExclusiveRange(0, 1));
+      expect(chainFade(tester).start, inExclusiveRange(0, 1));
       await settle(tester);
-      expect(chainFade(tester).left, 0.0);
+      expect(chainFade(tester).start, 0.0);
       edits.dismiss();
       await settle(tester);
     });

@@ -513,39 +513,41 @@ class EditToggle extends StatelessWidget {
 }
 
 /// Fades a scroll view's content out at an edge that has more beyond it: the
-/// end while more follows, the start once it has scrolled past it. A row
-/// fades at its right and left, a list ([axis] vertical) at its bottom and
-/// top. Each fade follows the scroll position and eases
-/// in and out (160 ms, or at once with reduced motion).
+/// far edge while more follows, the near one once it has scrolled past its
+/// start. Each fade follows the scroll position and eases in and out
+/// (160 ms, or at once with reduced motion).
 class ScrollEdgeFade extends StatefulWidget {
   /// Creates a [ScrollEdgeFade] around [child], a scroll view along [axis].
   const new({required this.child, this.axis = Axis.horizontal, super.key});
 
-  /// The way [child] scrolls.
-  final Axis axis;
-
-  /// The width a fade takes at an edge.
+  /// How far a fade reaches in from a side edge.
   static const double width = 64;
+
+  /// How far a fade reaches in from the top or the bottom.
+  static const double height = 40;
 
   /// The scroll view.
   final Widget child;
+
+  /// The way it scrolls.
+  final Axis axis;
 
   @override
   State<ScrollEdgeFade> createState() => _ScrollEdgeFadeState();
 }
 
 class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
-  bool _left = false;
-  bool _right = false;
+  bool _start = false;
+  bool _end = false;
 
   bool _read(ScrollMetrics metrics) {
     if (metrics.axis != widget.axis) return false;
-    final left = metrics.extentBefore > 0.5;
-    final right = metrics.extentAfter > 0.5;
-    if (left != _left || right != _right) {
+    final start = metrics.extentBefore > 0.5;
+    final end = metrics.extentAfter > 0.5;
+    if (start != _start || end != _end) {
       setState(() {
-        _left = left;
-        _right = right;
+        _start = start;
+        _end = end;
       });
     }
     return false;
@@ -563,16 +565,16 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
         onNotification: (notification) =>
             notification.depth == 0 && _read(notification.metrics),
         child: TweenAnimationBuilder<double>(
-          tween: Tween(end: _left ? 1 : 0),
+          tween: Tween(end: _start ? 1 : 0),
           duration: duration,
           curve: Curves.easeOut,
-          builder: (context, left, child) => TweenAnimationBuilder<double>(
-            tween: Tween(end: _right ? 1 : 0),
+          builder: (context, start, child) => TweenAnimationBuilder<double>(
+            tween: Tween(end: _end ? 1 : 0),
             duration: duration,
             curve: Curves.easeOut,
-            builder: (context, right, child) => EdgeFadeMask(
-              left: left,
-              right: right,
+            builder: (context, end, child) => EdgeFadeMask(
+              start: start,
+              end: end,
               axis: widget.axis,
               child: child!,
             ),
@@ -585,27 +587,29 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
   }
 }
 
-/// Masks [child] to transparent over [ScrollEdgeFade.width] at its sides:
-/// [left] and [right] (its top and bottom when [axis] is vertical) are each
-/// fade's strength, 0 (none) to 1 (gone at the edge).
+/// Masks [child] to transparent at the two ends of [axis]: [start] and [end]
+/// are each fade's strength, 0 (none) to 1 (gone at the edge).
+///
+/// Only what is inside its box is masked: a lifted block or a focused tile's
+/// glow still shows past it.
 class EdgeFadeMask extends StatelessWidget {
   /// Creates an [EdgeFadeMask].
   const new({
-    required this.left,
-    required this.right,
+    required this.start,
+    required this.end,
     required this.child,
     this.axis = Axis.horizontal,
     super.key,
   });
 
-  /// The way the content scrolls.
+  /// The left or top fade's strength.
+  final double start;
+
+  /// The right or bottom fade's strength.
+  final double end;
+
+  /// The way the fades run.
   final Axis axis;
-
-  /// The left fade's strength.
-  final double left;
-
-  /// The right fade's strength.
-  final double right;
 
   /// What fades.
   final Widget child;
@@ -614,20 +618,19 @@ class EdgeFadeMask extends StatelessWidget {
   Widget build(BuildContext context) => ShaderMask(
     blendMode: BlendMode.dstIn,
     shaderCallback: (bounds) {
-      final vertical = axis == Axis.vertical;
-      final extent = vertical ? bounds.height : bounds.width;
-      final edge = extent <= 0
-          ? 0.0
-          : math.min(ScrollEdgeFade.width / extent, 0.5);
+      final across = axis == Axis.horizontal;
+      final length = across ? bounds.width : bounds.height;
+      final reach = across ? ScrollEdgeFade.width : ScrollEdgeFade.height;
+      final edge = length <= 0 ? 0.0 : math.min(reach / length, 0.5);
       // Only the alpha masks; the colour never shows.
       return LinearGradient(
-        begin: vertical ? Alignment.topCenter : Alignment.centerLeft,
-        end: vertical ? Alignment.bottomCenter : Alignment.centerRight,
+        begin: across ? Alignment.centerLeft : Alignment.topCenter,
+        end: across ? Alignment.centerRight : Alignment.bottomCenter,
         colors: [
-          StagePalette.ink.withValues(alpha: 1 - left),
+          StagePalette.ink.withValues(alpha: 1 - start),
           StagePalette.ink,
           StagePalette.ink,
-          StagePalette.ink.withValues(alpha: 1 - right),
+          StagePalette.ink.withValues(alpha: 1 - end),
         ],
         stops: [0, edge, 1 - edge, 1],
       ).createShader(bounds);
