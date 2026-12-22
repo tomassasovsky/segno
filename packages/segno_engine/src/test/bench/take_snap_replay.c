@@ -8,8 +8,9 @@
  * A capture (#1805) records every input raw, in input-raw-<n>-NNN.wav parts,
  * beside events.log. Each first take there starts at a RECORD_START (300)
  * and closes at the LOOP_LENGTH_LOCKED (302) after it, whose length is the
- * press's (a capture made before the snap existed closed where it was
- * pressed). For each one, a fresh engine records the same input from the
+ * press's only when nothing trimmed the take: record the captures with Auto
+ * loop detection Off (Setup > Loop). With it on, the log holds the trimmed
+ * length, and every press reads as on the beat. For each one, a fresh engine records the same input from the
  * same frame, the close is pressed at the same length, and the input runs on
  * under it as it did live. It prints the press, the length the engine closed
  * at, whether the close snapped, and the tempo it derived.

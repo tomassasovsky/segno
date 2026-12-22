@@ -7510,6 +7510,40 @@ static void test_take_snap_undo_second_track(void) {
   le_engine_destroy(e);
 }
 
+/* SEG-226: what a player does before control has settled the close decides
+ * what is counted. A cleared take counts nothing: no loop is left to say it
+ * about. Another track started keeps the count, with no Undo of the press. */
+static void test_take_snap_moved_on(void) {
+  printf("test_take_snap_moved_on\n");
+  const int sr = 48000;
+  for (int other = 0; other < 2; ++other) {
+    le_engine* e = tg_make_engine_cap(sr, sr * 20);
+    le_engine_set_take_snap(e, 1);
+    int len = 0;
+    float* x = ana_clicks(sr, 120.0, 4, &len);
+    const int32_t press = 8 * sr / 2 + 150 * 48;
+    le_engine_record(e, 0);
+    ana_feed(e, x, press);
+    le_engine_record(e, 0);
+    ana_feed(e, x + press, sr / 100 + 64);
+    CHECK(load_i32(&e->a_master_len) == 8 * sr / 2);
+    CHECK(e->take_snaps[0] == 0u);
+    if (other) {
+      CHECK(le_engine_record(e, 1) == LE_OK);
+    } else {
+      CHECK(le_engine_clear(e, 0) == LE_OK);
+    }
+    snap_settle(e);
+    le_snapshot s;
+    le_engine_get_snapshot(e, &s);
+    CHECK(s.tracks[0].take_snaps == (other ? 1u : 0u));
+    CHECK(s.tracks[0].take_snap_undos == 0u);
+    if (other) CHECK(e->tracks[0].undo_count == 0);
+    free(x);
+    le_engine_destroy(e);
+  }
+}
+
 static void test_take_snap_rec_dub(void) {
   printf("test_take_snap_rec_dub\n");
   const int sr = 48000;
@@ -42221,6 +42255,7 @@ int main(void) {
   SHARD(test_take_snap_wait_presses);
   SHARD(test_take_snap_undo);
   SHARD(test_take_snap_rec_dub);
+  SHARD(test_take_snap_moved_on);
   SHARD(test_take_snap_undo_second_track);
   SHARD(test_take_snap_undo_heard);
   SHARD(test_analysis_first_take);

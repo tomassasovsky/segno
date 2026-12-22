@@ -81,7 +81,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 - **Notice:** "Loop trimmed to the beat" on the track, or in the band when the
   track is on the other bank. "Undo keeps your press" shows only when the
   engine filed the Undo entry (`take_snap_undos` beside `take_snaps`). A close
-  into an overdub has none. Both counters rise once the entry is settled, so
+  into an overdub, or another track started first, has none. Both counters rise once the entry is settled, so
   the notice comes a moment after the close.
 - **Undo:** the first Undo returns the take as pressed, with its tempo. The
   second empties the track.
@@ -89,6 +89,8 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
   was drawn against the words.
 - `packages/segno_engine/src/test/bench/take_snap_replay.c` replays recorded
   takes through the grid and reports how far each press landed from the beat.
+  Record those takes with Auto loop detection Off: with it on, the capture
+  logs the trimmed length, not the press.
 
 ## December 2026 Test an effect before adding it (SEG-217)
 

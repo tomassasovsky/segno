@@ -369,7 +369,9 @@ Dart:
 On the console, by the owner, before part 2 merges:
 
 - A set of first takes (strummed guitar, a single-note riff, beatbox, a pad),
-  each closed late, early and on time, captured raw. The replay tool reports
+  each closed late, early and on time, captured raw with Auto loop detection
+  Off (with it on, the capture logs the trimmed length as the close). The
+  replay tool reports
   how far real presses land from the beat, which checks the window.
 - Callback time and worker CPU during a take, by the method of #1724, before
   and after.
