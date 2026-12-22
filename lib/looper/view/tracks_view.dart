@@ -433,7 +433,6 @@ class _TracksBody extends StatelessWidget {
                                 ],
                               ),
                       ),
-                      const NoticeDetailCard(),
                       // The edit panel over the stage (SEG-233).
                       const StageEditLayer(),
                       // Over everything, so a locked stage takes no touch in

@@ -11,6 +11,27 @@ enum StageGlyph {
   /// The close cross: `M6 6l12 12M18 6L6 18`.
   close,
 
+  /// Undo, a notice's offer to put a change back: `M9 14 4 9l5-5` and
+  /// `M4 9h10.5a5.5 5.5 0 0 1 0 11H11`.
+  undo,
+
+  /// A warning's triangle with its mark: `m21.73 18-8-14a2 2 0 0 0-3.48 0l-8
+  /// 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3`, `M12 9v4`, `M12 17h.01`.
+  warn,
+
+  /// A confirmation's check in a circle of radius 10: `m9 12 2 2 4-4`.
+  check,
+
+  /// A plug with a spark, for power.
+  plug,
+
+  /// An expression pedal: a 14x18 body at (5, 3), radius 3, and `M9 8h6`.
+  pedal,
+
+  /// A USB drive's mark: `M12 3v14`, `M8 7l4-4 4 4`, a head of radius 2 at
+  /// (12, 19), and `M12 13l-4-2v-2M12 11l4-2V7`.
+  usb,
+
   /// The padlock: a 14x10 body at (5, 11), radius 2, and its shackle
   /// `M8 11V8a4 4 0 0 1 8 0v3`.
   lock,
@@ -78,6 +99,125 @@ class StageGlyphPainter extends CustomPainter {
       case StageGlyph.close:
         line(6, 6, 18, 18);
         line(18, 6, 6, 18);
+      case StageGlyph.undo:
+        canvas
+          ..drawPath(
+            Path()
+              ..moveTo(9, 14)
+              ..lineTo(4, 9)
+              ..lineTo(9, 4),
+            paint,
+          )
+          ..drawPath(
+            Path()
+              ..moveTo(4, 9)
+              ..lineTo(14.5, 9)
+              ..arcToPoint(
+                const Offset(14.5, 20),
+                radius: const Radius.circular(5.5),
+              )
+              ..lineTo(11, 20),
+            paint,
+          );
+      case StageGlyph.warn:
+        canvas.drawPath(
+          Path()
+            ..moveTo(21.73, 18)
+            ..lineTo(13.73, 4)
+            ..arcToPoint(
+              const Offset(10.25, 4),
+              radius: const Radius.circular(2),
+              clockwise: false,
+            )
+            ..lineTo(2.25, 18)
+            ..arcToPoint(
+              const Offset(4, 21),
+              radius: const Radius.circular(2),
+              clockwise: false,
+            )
+            ..lineTo(20, 21)
+            ..arcToPoint(
+              const Offset(21.73, 18),
+              radius: const Radius.circular(2),
+              clockwise: false,
+            ),
+          paint,
+        );
+        line(12, 9, 12, 13);
+        line(12, 17, 12.01, 17);
+      case StageGlyph.check:
+        canvas
+          ..drawCircle(const Offset(12, 12), 10, paint)
+          ..drawPath(
+            Path()
+              ..moveTo(9, 12)
+              ..lineTo(11, 14)
+              ..lineTo(15, 10),
+            paint,
+          );
+      case StageGlyph.plug:
+        canvas
+          ..drawPath(
+            Path()
+              ..moveTo(6.3, 20.3)
+              ..arcToPoint(
+                const Offset(9.7, 20.3),
+                radius: const Radius.circular(2.4),
+                clockwise: false,
+              )
+              ..lineTo(12, 18)
+              ..lineTo(6, 12)
+              ..lineTo(3.7, 14.3)
+              ..arcToPoint(
+                const Offset(3.7, 17.7),
+                radius: const Radius.circular(2.4),
+                clockwise: false,
+              )
+              ..close(),
+            paint,
+          )
+          ..drawPath(
+            Path()
+              ..moveTo(18, 3)
+              ..lineTo(14, 7)
+              ..lineTo(20, 7)
+              ..lineTo(16, 11),
+            paint,
+          );
+        line(2, 22, 5, 19);
+        line(7.5, 13.5, 10, 11);
+        line(10.5, 16.5, 13, 14);
+      case StageGlyph.pedal:
+        canvas.drawRRect(
+          RRect.fromLTRBR(5, 3, 19, 21, const Radius.circular(3)),
+          paint,
+        );
+        line(9, 8, 15, 8);
+      case StageGlyph.usb:
+        line(12, 3, 12, 17);
+        canvas
+          ..drawPath(
+            Path()
+              ..moveTo(8, 7)
+              ..lineTo(12, 3)
+              ..lineTo(16, 7),
+            paint,
+          )
+          ..drawCircle(const Offset(12, 19), 2, paint)
+          ..drawPath(
+            Path()
+              ..moveTo(12, 13)
+              ..lineTo(8, 11)
+              ..lineTo(8, 9),
+            paint,
+          )
+          ..drawPath(
+            Path()
+              ..moveTo(12, 11)
+              ..lineTo(16, 9)
+              ..lineTo(16, 7),
+            paint,
+          );
       case StageGlyph.lock:
         canvas
           ..drawRRect(

@@ -13,6 +13,7 @@ void main() {
         NoticeIcon.layers: LucideIcons.layers2,
         NoticeIcon.plugZap: LucideIcons.plugZap,
         NoticeIcon.undo: LucideIcons.undo2,
+        NoticeIcon.usb: LucideIcons.usb,
       };
       expect(glyphs.keys, unorderedEquals(NoticeIcon.values));
       for (final icon in NoticeIcon.values) {

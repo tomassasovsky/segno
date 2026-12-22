@@ -82,6 +82,23 @@ class FailingStore extends FakeKeyValueStore {
   }
 }
 
+/// The real instruments repository, but [listen] refuses while
+/// [refuseListen] is set.
+class ListenRefusingRepository extends InstrumentRepository {
+  new({
+    required super.engine,
+    required super.snapshots,
+    required super.midiCaptures,
+  });
+
+  /// Whether [listen] refuses every sound.
+  bool refuseListen = false;
+
+  @override
+  EngineResult listen(String id, Sound sound) =>
+      refuseListen ? EngineResult.invalid : super.listen(id, sound);
+}
+
 /// The instruments' real application stack on fakes: a looper over a fake
 /// engine, an instruments repository over a mock one, the mix, the store,
 /// and a MIDI repository over the fake host inputs [hostDevices].
@@ -102,7 +119,7 @@ class InstrumentsRig {
     fx = FxChainPersistence(looper: looper);
     engine = RefusingInstrumentsEngine()
       ..start(MockAudioEngine().defaultConfig);
-    instruments = InstrumentRepository(
+    instruments = ListenRefusingRepository(
       engine: engine,
       snapshots: _snapshots.stream,
       midiCaptures: captures,
@@ -177,7 +194,7 @@ class InstrumentsRig {
   late final MixSettingsCoordinator mix;
   late final FxChainPersistence fx;
   late final RefusingInstrumentsEngine engine;
-  late final InstrumentRepository instruments;
+  late final ListenRefusingRepository instruments;
   late final InstrumentSettings settings;
   late final MidiDeviceRepository midi;
   final _snapshots = StreamController<EngineSnapshot>();

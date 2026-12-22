@@ -605,12 +605,13 @@ class EdgeFadeMask extends StatelessWidget {
       final edge = bounds.width <= 0
           ? 0.0
           : math.min(ScrollEdgeFade.width / bounds.width, 0.5);
+      // Only the alpha masks; the colour never shows.
       return LinearGradient(
         colors: [
-          Colors.white.withValues(alpha: 1 - left),
-          Colors.white,
-          Colors.white,
-          Colors.white.withValues(alpha: 1 - right),
+          StagePalette.ink.withValues(alpha: 1 - left),
+          StagePalette.ink,
+          StagePalette.ink,
+          StagePalette.ink.withValues(alpha: 1 - right),
         ],
         stops: [0, edge, 1 - edge, 1],
       ).createShader(bounds);

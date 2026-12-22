@@ -8,6 +8,8 @@ import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
+import 'text_fit.dart';
+
 extension PumpApp on WidgetTester {
   /// Pumps [widget] under the real app theme.
   ///
@@ -29,7 +31,8 @@ extension PumpApp on WidgetTester {
   /// Pass [notices] to drive the notice centre every route reads, as the
   /// app's root provides it. [repositories] sit above the navigator too, so
   /// a dialog route reads them as it does under the app's root. [locale]
-  /// picks the app's language; English when null.
+  /// picks the app's language; English when null. [largeText] turns on
+  /// Setup › Appearance › Text size › Large.
   ///
   /// Setup › Appearance is app-wide, as in the app: pass [appearance] to
   /// drive it, or the stage reads the defaults.
@@ -40,6 +43,7 @@ extension PumpApp on WidgetTester {
     AppearanceCubit? appearance,
     List<RepositoryProvider<Object>> repositories = const [],
     Locale? locale,
+    bool largeText = false,
   }) async {
     final next = theme ?? AppTheme.neon;
     final mounted = _mountedTheme();
@@ -47,27 +51,32 @@ extension PumpApp on WidgetTester {
       await pumpWidget(const SizedBox.shrink());
     }
     return await pumpWidget(
-      MaterialApp(
-        // The real app theme, so widgets resolving design tokens from
-        // `Theme.of(context)` (LooperTheme, SurfaceTheme) work under test.
-        theme: next,
-        locale: locale,
-        localizationsDelegates: appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        builder: (context, child) {
-          Widget app = AppTextDefaults(child: child ?? const SizedBox.shrink());
-          app = BlocProvider.value(
-            value: appearance ?? _defaultAppearance(),
-            child: app,
-          );
-          if (notices != null) {
-            app = BlocProvider.value(value: notices, child: app);
-          }
-          return repositories.isEmpty
-              ? app
-              : MultiRepositoryProvider(providers: repositories, child: app);
-        },
-        home: widget,
+      textSized(
+        large: largeText,
+        MaterialApp(
+          // The real app theme, so widgets resolving design tokens from
+          // `Theme.of(context)` (LooperTheme, SurfaceTheme) work under test.
+          theme: next,
+          locale: locale,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) {
+            Widget app = AppTextDefaults(
+              child: child ?? const SizedBox.shrink(),
+            );
+            app = BlocProvider.value(
+              value: appearance ?? _defaultAppearance(),
+              child: app,
+            );
+            if (notices != null) {
+              app = BlocProvider.value(value: notices, child: app);
+            }
+            return repositories.isEmpty
+                ? app
+                : MultiRepositoryProvider(providers: repositories, child: app);
+          },
+          home: widget,
+        ),
       ),
     );
   }

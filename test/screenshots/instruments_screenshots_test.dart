@@ -7,10 +7,13 @@ import 'package:looper_repository/looper_repository.dart' show MonitorMode;
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/instruments/view/device_editor_page.dart';
 import 'package:segno/instruments/view/instruments_page.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 
 import '../helpers/screenshot_fonts.dart';
+import '../helpers/text_fit.dart';
+import '../instruments/helpers/ableton_presets.dart';
 import '../instruments/helpers/instruments_control.dart';
 import '../instruments/helpers/instruments_harness.dart';
 import '../instruments/helpers/instruments_rig.dart';
@@ -56,7 +59,7 @@ void main() {
     await unmount(tester);
   }
 
-  testWidgets('page (gGTXF)', (tester) async {
+  testWidgets('page (board Instruments)', (tester) async {
     await tester.runAsync(() => seedPenInstruments(rig));
     await pumpInstruments(tester, rig);
     await shoot(tester, 'page');
@@ -99,15 +102,25 @@ void main() {
     await shoot(tester, 'monitoring_off');
   }, skip: !rendersScreenshots);
 
-  Future<void> openEditor(WidgetTester tester, String played) => act(
-    tester,
-    () => tester.tap(
-      find.descendant(
-        of: find.byKey(Key('instruments_played_by_$played')),
-        matching: find.byKey(const Key('instruments_source_edit')),
+  /// Opens Played by, then the [played] source's editor there.
+  Future<void> openEditor(WidgetTester tester, String played) async {
+    await act(
+      tester,
+      () => tester.tap(find.byKey(const Key('instruments_played_by_midi'))),
+    );
+    await act(
+      tester,
+      () => tester.tap(
+        find.byKey(
+          Key(
+            played == 'midi'
+                ? 'instruments_midi_device'
+                : 'instruments_keys_mappings',
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   testWidgets('MIDI input (kole9)', (tester) async {
     await tester.runAsync(() async {
@@ -188,7 +201,7 @@ void main() {
     await tester.runAsync(control.close);
   }
 
-  testWidgets('pedals and controls (J2uTq)', (tester) async {
+  testWidgets('played by (board InstrControls)', (tester) async {
     await shootControls(tester, 'pedals_controls');
   }, skip: !rendersScreenshots);
 
@@ -203,6 +216,41 @@ void main() {
       tap: 'instruments_button_notes',
     );
   }, skip: !rendersScreenshots);
+
+  // Setup › Appearance › Text size › Large (SEG-229): the page and the
+  // instrument editor show every text in full on the console's 1920 x 1080.
+  group('large text', () {
+    Future<void> fits(WidgetTester tester) async {
+      expect(tester.takeException(), isNull);
+      expect(await clippedTextsAtScrollEnds(tester), isEmpty);
+    }
+
+    testWidgets('page', (tester) async {
+      await tester.runAsync(() => seedPenInstruments(rig));
+      await pumpInstruments(tester, rig, largeText: true);
+      await fits(tester);
+      await shoot(tester, 'page_large');
+    }, skip: !rendersScreenshots);
+
+    testWidgets('the Drift editor', (tester) async {
+      await tester.runAsync(() async {
+        final sound = driftSoundOf(
+          rig.instruments.parametersOfDevice('Drift'),
+          bassPresets[2],
+        );
+        await rig.settings.addAbletonPreset(sound: sound, name: 'Synth bass');
+        await rig.tick();
+      });
+      await pumpInstruments(tester, rig, largeText: true);
+      await act(
+        tester,
+        () => tester.tap(find.byKey(const Key('instruments_edit_sound'))),
+      );
+      expect(find.byType(DeviceEditorPage), findsOneWidget);
+      await fits(tester);
+      await shoot(tester, 'drift_editor_large');
+    }, skip: !rendersScreenshots);
+  });
 
   testWidgets('appliance, no computer keys', (tester) async {
     await tester.runAsync(() => seedPenInstruments(rig));
