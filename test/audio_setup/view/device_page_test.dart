@@ -785,7 +785,7 @@ void main() {
       final measured = Completer<LatencyResult>();
       var live = owed;
       when(() => repository.state).thenAnswer((_) => live);
-      // Setting the offset settles it, as the repository does.
+      // Setting the offset settles it and says so, as the repository does.
       when(() => repository.setRecordOffset(any())).thenAnswer((_) {
         live = const LooperState(
           status: EngineStatus(
@@ -799,6 +799,7 @@ void main() {
             excludedInputMask: 1 << 4,
           ),
         );
+        engine.add(live);
         return EngineResult.ok;
       });
       when(() => repository.measureLoopbackLatency())
@@ -825,6 +826,37 @@ void main() {
       expect(find.text(l10n.notMeasured), findsOneWidget);
       expect(find.textContaining(l10n.deviceLoopbackFailed), findsOneWidget);
       expect(button(tester, const Key('audio_measure')).onTap, isNotNull);
+    });
+
+    testWidgets('while audio is starting neither Measure can be pressed, and '
+        'the note says why', (tester) async {
+      const starting = LooperState(
+        status: EngineStatus(
+          isConnected: true,
+          deviceName: 'Scarlett 4i4',
+          sampleRate: 48000,
+          bufferFrames: 32,
+          inputChannels: 6,
+          outputChannels: 4,
+          devicePresent: true,
+          excludedInputMask: 1 << 4,
+          warmingUp: true,
+        ),
+      );
+      when(() => repository.state).thenReturn(starting);
+      await pump(tester, looper: starting);
+
+      expect(button(tester, const Key('audio_measure')).onTap, isNull);
+      expect(
+        tester
+            .widget<SetupButton>(find.byKey(const Key('audio_measure_cable')))
+            .onTap,
+        isNull,
+      );
+      expect(
+        find.textContaining(l10nOf(tester).audioStartingBanner),
+        findsOneWidget,
+      );
     });
 
     testWidgets('an interface with a loopback measures through it, and keeps '

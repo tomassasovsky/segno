@@ -487,10 +487,13 @@ class _DelayBlock extends StatelessWidget {
     final measured =
         status.latencyState == LatencyState.done &&
         status.recordOffsetFrames > 0;
-    final canMeasure = present && state.draft == null && !measuring;
+    final canMeasure =
+        present && !status.starting && state.draft == null && !measuring;
     final stops = canMeasure && state.hasLoopback && state.playbackRunning;
     final note = !present
         ? l10n.audioMeasureUnavailable
+        : status.starting
+        ? l10n.audioStartingBanner
         : state.draft != null
         ? l10n.deviceApplyBeforeMeasuring
         : stops

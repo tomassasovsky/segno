@@ -253,8 +253,9 @@ class AudioSetupCubit({
 
   /// Measure on the Device page: the round trip through the interface's own
   /// loopback, set and saved in place of whatever was, a cable result
-  /// included, since the player asked for it. Refused while a take runs, and
-  /// it stops the tracks and the backing track, as the cable test does.
+  /// included, since the player asked for it. Refused while a take runs or
+  /// audio is still starting ([EngineStatus.starting]), and it stops the
+  /// tracks and the backing track, as the cable test does.
   ///
   /// With no loopback on the interface ([EngineStatus.excludedInputMask]), or
   /// when it did not return, the cable test opens instead.
@@ -264,17 +265,11 @@ class AudioSetupCubit({
       return;
     }
     if (!_canMeasure ||
+        state.engineStatus.starting ||
         state.draft != null ||
         state.measurePhase != MeasurePhase.idle &&
             state.measurePhase != MeasurePhase.done &&
             state.measurePhase != MeasurePhase.cancelled) {
-      return;
-    }
-    // An open that owes its offset is about to be settled, and may measure.
-    if (state.engineStatus.recordOffsetOwed) {
-      emit(
-        state.copyWith(refusal: ApplyRefusal.busy(GuardKind.calibration.name)),
-      );
       return;
     }
     final guard = _enterCalibration();
@@ -294,18 +289,18 @@ class AudioSetupCubit({
     EngineStatus status,
   ) async {
     final key = _profileKey(status);
-    ({int? offset, bool interrupted}) measured;
+    ({int? offset, bool interrupted, bool refused}) measured;
     try {
       measured = await _measureThroughLoopback(status);
     } on Object catch (error) {
       _log.error('record offset: loopback measurement failed: $error');
-      measured = (offset: null, interrupted: false);
+      measured = (offset: null, interrupted: false, refused: false);
     } finally {
       _releaseMeasureGuard(guard);
     }
     if (isClosed) return;
     final live = _repository.state.status;
-    if (live.recordOffsetOwed ||
+    if (live.starting ||
         !live.isConnected ||
         !live.devicePresent ||
         _profileKey(live) != key) {
@@ -325,9 +320,9 @@ class AudioSetupCubit({
     }
     // A first run that returned has already moved the engine's offset.
     _repository.setRecordOffset(status.recordOffsetFrames);
-    if (measured.interrupted) {
-      // The player left the page, or something else ended it: no answer
-      // about the loopback, so nothing to offer a cable for.
+    if (measured.interrupted || measured.refused) {
+      // The player left the page, something else ended it, or it never ran:
+      // no answer about the loopback, so nothing to offer a cable for.
       emit(state.copyWith(loopbackMeasure: LoopbackMeasure.idle));
       return;
     }
@@ -368,7 +363,7 @@ class AudioSetupCubit({
   }
 
   /// Opens the cable test (pen 28/03): refused while a take runs (D3), and
-  /// unavailable while the interface is not there.
+  /// unavailable while the interface is not there or audio is still starting.
   void openCableTest() {
     if (!_canMeasure ||
         state.draft != null ||
@@ -382,6 +377,7 @@ class AudioSetupCubit({
       emit(state.copyWith(refusal: ApplyRefusal.busy(busy)));
       return;
     }
+    if (state.engineStatus.starting) return;
     emit(
       state.copyWith(
         measurePhase: MeasurePhase.cable,
@@ -1118,8 +1114,9 @@ class AudioSetupCubit({
   /// until it is. With none saved and a loopback on the interface
   /// ([EngineStatus.excludedInputMask]) it is measured first, and saved
   /// under the profile as the cable test saves. A measurement that fails
-  /// leaves 0, saves nothing, and says so on the latency row; the next owed
-  /// offset of that profile tries again. A saved offset is never measured
+  /// leaves 0, saves nothing, and says so on the latency row (one the engine
+  /// refused never ran, so it says nothing); the next owed offset of that
+  /// profile tries again. A saved offset is never measured
   /// over here, so only a press of Measure ([measure]) replaces a cable
   /// result.
   ///
@@ -1187,7 +1184,7 @@ class AudioSetupCubit({
     final measured = await _measureThroughLoopback(status);
     if (isClosed) return;
     final live = _repository.state.status;
-    if (measured.interrupted &&
+    if ((measured.interrupted || measured.refused) &&
             (!live.devicePresent || !live.isConnected || live.warmingUp) ||
         _profileKey(state.engineStatus) != key) {
       // The device left or reopened meanwhile: its own owed offset comes
@@ -1198,7 +1195,13 @@ class AudioSetupCubit({
     }
     final offset = measured.offset;
     if (offset == null) {
-      emit(state.copyWith(loopbackMeasure: LoopbackMeasure.failed));
+      emit(
+        state.copyWith(
+          loopbackMeasure: measured.refused
+              ? LoopbackMeasure.idle
+              : LoopbackMeasure.failed,
+        ),
+      );
       _setRecordOffset(key, 0, owed: owed);
       return;
     }
@@ -1247,17 +1250,17 @@ class AudioSetupCubit({
   /// The offset is the measured one when both agree within
   /// [_loopbackTolerance] frames, or `null` when they do not or one did not
   /// return; `interrupted` says a run was cancelled (the device left, or the
-  /// engine reopened) rather than measured.
-  Future<({int? offset, bool interrupted})> _measureThroughLoopback(
-    EngineStatus status,
-  ) async {
+  /// engine reopened) rather than measured, and `refused` that the engine
+  /// did not start one. Neither says anything about the loopback.
+  Future<({int? offset, bool interrupted, bool refused})>
+  _measureThroughLoopback(EngineStatus status) async {
     final profile =
         '${status.deviceName} ${status.sampleRate} Hz / '
         '${status.bufferFrames}';
     final offsets = <int>[];
     for (var run = 0; run < 2; run++) {
       final result = await _repository.measureLoopbackLatency();
-      if (isClosed) return (offset: null, interrupted: true);
+      if (isClosed) return (offset: null, interrupted: true, refused: false);
       if (result.outcome != LatencyOutcome.done || result.offsetFrames <= 0) {
         _log.warn(
           'record offset: loopback measurement of $profile failed: '
@@ -1266,6 +1269,7 @@ class AudioSetupCubit({
         return (
           offset: null,
           interrupted: result.outcome == LatencyOutcome.cancelled,
+          refused: result.outcome == LatencyOutcome.refused,
         );
       }
       offsets.add(result.offsetFrames);
@@ -1275,13 +1279,13 @@ class AudioSetupCubit({
         'record offset: loopback measurements of $profile disagree: '
         '${offsets.join(' and ')} frames',
       );
-      return (offset: null, interrupted: false);
+      return (offset: null, interrupted: false, refused: false);
     }
     _log.info(
       'record offset: $profile measured through the loopback: '
       '${offsets[1]} frames',
     );
-    return (offset: offsets[1], interrupted: false);
+    return (offset: offsets[1], interrupted: false, refused: false);
   }
 
   /// How far apart two loopback measurements may land and still agree. The

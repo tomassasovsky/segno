@@ -1067,7 +1067,6 @@ void main() {
       const LatencyResult(LatencyOutcome.noReturn),
       const LatencyResult(LatencyOutcome.timedOut),
       const LatencyResult(LatencyOutcome.cancelled),
-      const LatencyResult.refused(EngineResult.invalid),
     ]) {
       test('a measurement that ends ${outcome.outcome.name} leaves 0, saves '
           'nothing and says so', () async {
@@ -1086,6 +1085,18 @@ void main() {
         verify(() => repository.measureLoopbackLatency()).called(1);
       });
     }
+
+    test('a measurement the engine refused leaves 0 and saves nothing, and is '
+        'not told as a loopback that failed', () async {
+      final cubit = await owe(scarlett());
+
+      measurement.complete(const LatencyResult.refused(EngineResult.invalid));
+      await pumpEventQueue();
+
+      verify(() => repository.setRecordOffset(0)).called(1);
+      expect(await saved(), isNull);
+      expect(cubit.state.loopbackMeasure, LoopbackMeasure.idle);
+    });
 
     test('two runs that disagree save nothing and say so', () async {
       final runs = [
@@ -1345,6 +1356,49 @@ void main() {
           expect(guards.active, isEmpty);
         },
       );
+
+      for (final loopback in [1 << 4, 0]) {
+        test('during a warm-up opens nothing and measures nothing '
+            '(loopback mask $loopback)', () async {
+          final cubit = await owe(
+            LooperState(
+              status: EngineStatus(
+                deviceName: 'Scarlett 4i4',
+                sampleRate: 48000,
+                bufferFrames: 32,
+                isConnected: true,
+                devicePresent: true,
+                excludedInputMask: loopback,
+                warmingUp: true,
+              ),
+            ),
+          );
+
+          cubit
+            ..measure()
+            ..openCableTest();
+          await pumpEventQueue();
+
+          expect(cubit.state.measurePhase, MeasurePhase.idle);
+          expect(cubit.state.loopbackMeasure, LoopbackMeasure.idle);
+          expect(guards.active, isEmpty);
+          verifyNever(() => repository.measureLoopbackLatency());
+        });
+      }
+
+      test('a run the engine refused opens no cable test', () async {
+        final cubit = await onCableResult();
+
+        cubit.measure();
+        measurement.complete(
+          const LatencyResult.refused(EngineResult.notReady),
+        );
+        await pumpEventQueue();
+
+        expect(cubit.state.loopbackMeasure, LoopbackMeasure.idle);
+        expect(cubit.state.measurePhase, MeasurePhase.idle);
+        expect(await saved(), 320);
+      });
 
       test('with no loopback opens the cable test', () async {
         final cubit = await onCableResult(loopback: 0);
