@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:readout_repository/src/models/performance_readout.dart';
+import 'package:readout_repository/src/models/waveform_frame.dart';
 import 'package:screen_link_client/screen_link_client.dart';
 
 /// The Track display (the 7" readout) as the main screen's cubits use it:
@@ -48,6 +49,19 @@ class ReadoutRepository {
     ({double x, double y})? target, {
     String label = '',
   }) => _link.showCalibrationTarget(target, label: label);
+
+  /// Shows the step that finds the Track display's visible area, its line at
+  /// [area]; see [MainScreenLink.showCalibrationArea].
+  Future<bool> showCalibrationArea(ReadoutVisibleArea area) =>
+      _link.showCalibrationArea(area);
+
+  /// Each time a player moves a side of the visible area on the Track
+  /// display: the area it makes.
+  Stream<ReadoutVisibleArea> get calibrationAreas => _link.calibrationAreas;
+
+  /// Each answer to the visible area's question there: `true` goes on to the
+  /// touch targets, `false` cancels.
+  Stream<bool> get calibrationAnswers => _link.calibrationAnswers;
 
   /// Each time the readout announces it is up, and so holds nothing.
   Stream<void> get windowReady => _link.windowReady;

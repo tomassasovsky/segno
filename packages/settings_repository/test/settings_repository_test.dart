@@ -1593,6 +1593,39 @@ void main() {
     });
   });
 
+  group('visible area', () {
+    const area = (left: 14, top: 10, right: 18, bottom: 12);
+
+    test('is the whole panel until one is saved, each panel its own', () async {
+      expect(await repository.loadVisibleArea(DisplayRole.main), kWholePanel);
+      await repository.saveVisibleArea(DisplayRole.main, area);
+      expect(await repository.loadVisibleArea(DisplayRole.main), area);
+      expect(await repository.loadVisibleArea(DisplayRole.track), kWholePanel);
+    });
+
+    test('is saved in range', () async {
+      await repository.saveVisibleArea(DisplayRole.main, (
+        left: -5,
+        top: 5000,
+        right: 0,
+        bottom: 1,
+      ));
+      expect(await repository.loadVisibleArea(DisplayRole.main), (
+        left: 0,
+        top: kMaxVisibleAreaInset,
+        right: 0,
+        bottom: 1,
+      ));
+    });
+
+    for (final stored in ['', '1,2,3', '1,2,3,x', '-1,0,0,0', '0,900,0,0']) {
+      test('"$stored" reads as the whole panel', () async {
+        await store.setString('ui.visible_area.main', stored);
+        expect(await repository.loadVisibleArea(DisplayRole.main), kWholePanel);
+      });
+    }
+  });
+
   group('display brightness', () {
     test('defaults to 80% on each panel when nothing was ever set', () async {
       expect(await repository.loadDisplayBrightness(DisplayRole.track), 0.8);

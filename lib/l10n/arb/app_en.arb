@@ -8029,6 +8029,34 @@
     "@touchCalibrationFailed": {
         "description": "Shown when the touch calibration could not be read or stored."
     },
+    "visibleAreaQuestion": "Can you see the whole white line?",
+    "@visibleAreaQuestion": {
+        "description": "Screen calibration's first step: a white line is drawn at the edge of the area the console's metal leaves visible."
+    },
+    "visibleAreaHelp": "Use the arrows to move any side that is hidden by the metal.",
+    "@visibleAreaHelp": {
+        "description": "Help under the visible area's question."
+    },
+    "visibleAreaNext": "Yes, next",
+    "@visibleAreaNext": {
+        "description": "Answers that the whole white line is in view and goes on to the touch targets."
+    },
+    "visibleAreaTrackQuestion": "Can you see the whole white line on the Track display? Use the arrows there.",
+    "@visibleAreaTrackQuestion": {
+        "description": "Shown on the main display while the Track display's visible area is being calibrated."
+    },
+    "visibleAreaMove": "{side, select, left{Left side} top{Top side} right{Right side} other{Bottom side}}: {way, select, up{move up} down{move down} left{move left} other{move right}}",
+    "@visibleAreaMove": {
+        "description": "Accessible name of an arrow that moves one side of the visible area.",
+        "placeholders": {
+            "side": {
+                "type": "String"
+            },
+            "way": {
+                "type": "String"
+            }
+        }
+    },
     "controllerPowerRow": "Power supply",
     "@controllerPowerRow": {
         "description": "Controller firmware page: the row stating the USB-C PD contract."

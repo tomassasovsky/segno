@@ -1,6 +1,7 @@
 import 'package:audio_values/audio_values.dart';
 import 'package:equatable/equatable.dart';
 import 'package:readout_repository/src/models/readout_views.dart';
+import 'package:readout_repository/src/models/waveform_frame.dart';
 
 /// What a recording take's count shows (#1936), as the readout draws it: the
 /// bar being recorded and the bars the take will have, or the whole seconds
@@ -190,6 +191,7 @@ class PerformanceReadout extends Equatable {
     this.savingProgress = 0,
     this.brightness = 1,
     this.dimmed = false,
+    this.visibleArea = (left: 0, top: 0, right: 0, bottom: 0),
     this.tracks = const [],
     this.beat = 0,
     this.loopBar = 0,
@@ -221,6 +223,7 @@ class PerformanceReadout extends Equatable {
       savingProgress: (map['savingProgress'] as num? ?? 0).toDouble(),
       brightness: (map['brightness'] as num? ?? 1).toDouble(),
       dimmed: map['dimmed'] == true,
+      visibleArea: _areaOf(map['visibleArea']),
       tracks: switch (map['tracks']) {
         final List<Object?> tracks => [
           for (final track in tracks)
@@ -278,6 +281,10 @@ class PerformanceReadout extends Equatable {
   /// nothing on the readout.
   final bool dimmed;
 
+  /// What the console's metal covers of the readout's panel: the readout
+  /// draws inside the rest.
+  final ReadoutVisibleArea visibleArea;
+
   /// Every track, in channel order (SEG-237): the Tracks and Song views.
   final List<ReadoutTrack> tracks;
 
@@ -332,6 +339,12 @@ class PerformanceReadout extends Equatable {
     'savingProgress': savingProgress,
     'brightness': brightness,
     'dimmed': dimmed,
+    'visibleArea': [
+      visibleArea.left,
+      visibleArea.top,
+      visibleArea.right,
+      visibleArea.bottom,
+    ],
     'tracks': [for (final track in tracks) track.toMap()],
     'beat': beat,
     'loopBar': loopBar,
@@ -359,6 +372,7 @@ class PerformanceReadout extends Equatable {
     savingProgress,
     brightness,
     dimmed,
+    visibleArea,
     tracks,
     beat,
     loopBar,
@@ -375,6 +389,16 @@ class PerformanceReadout extends Equatable {
     levels,
   ];
 }
+
+ReadoutVisibleArea _areaOf(Object? raw) => switch (raw) {
+  [final int left, final int top, final int right, final int bottom] => (
+    left: left,
+    top: top,
+    right: right,
+    bottom: bottom,
+  ),
+  _ => (left: 0, top: 0, right: 0, bottom: 0),
+};
 
 ReadoutGoodbye _goodbyeOf(Object? raw) =>
     ReadoutGoodbye.values.asNameMap()[raw] ?? ReadoutGoodbye.none;

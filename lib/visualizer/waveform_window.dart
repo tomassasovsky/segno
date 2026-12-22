@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/appliance/power_off/power_goodbye.dart';
 import 'package:segno/appliance/software_brightness.dart';
+import 'package:segno/appliance/visible_area_fit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/visualizer/readout_face/readout_face.dart';
@@ -60,8 +61,13 @@ class WaveformWindowApp extends StatelessWidget {
         theme: AppTheme.readout,
         localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        builder: (context, child) =>
-            AppTextDefaults(child: child ?? const SizedBox.shrink()),
+        // Inside the part of the panel the metal leaves visible.
+        builder: (context, child) => ValueListenableBuilder(
+          valueListenable: readout,
+          builder: (context, readoutData, child) =>
+              VisibleAreaFit(area: readoutData.visibleArea, child: child),
+          child: AppTextDefaults(child: child ?? const SizedBox.shrink()),
+        ),
         // The Scaffold supplies the Material ancestor: without it the
         // readout renders bare, in the unthemed fallback style (yellow
         // double-underlined text) once seen live on the appliance's 7".
