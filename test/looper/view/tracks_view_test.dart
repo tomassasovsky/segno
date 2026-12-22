@@ -4740,7 +4740,7 @@ void main() {
     }
 
     testWidgets('with every readout on the right up, a must-act message '
-        'still shows on the centre, over them, and the backing name gives '
+        'still shows on the centre, over them, and the backing pill gives '
         'way first (SEG-232)', (tester) async {
       backing = stageBacking(
         const BackingCubitState(
@@ -4816,11 +4816,11 @@ void main() {
             ),
         isTrue,
       );
-      // The backing name gave way first: cut short to nothing much.
-      final name = tester.getSize(
-        find.text('A very long backing track name for the whole set'),
+      // The backing pill gave way first: its play mark alone.
+      expect(
+        tester.getSize(find.byKey(const Key('stage_backing_pill'))).width,
+        64,
       );
-      expect(name.width, lessThan(StageBackingPill.nameWidth / 2));
       // The tempo, the mode and the buttons keep their places at the end,
       // the backing pill before them, nothing over them.
       expect(

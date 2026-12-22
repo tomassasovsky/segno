@@ -101,6 +101,14 @@ class StageNoticeMessage extends StatelessWidget {
   /// Creates a [StageNoticeMessage].
   const new({super.key});
 
+  /// Whether the band has a message to show.
+  static bool shows(BuildContext context) {
+    final cards = stageTrackCards(context);
+    return context.selectNotices<bool>(
+      (state) => state.banner != null || state.passing(onCard: cards) != null,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cards = stageTrackCards(context);

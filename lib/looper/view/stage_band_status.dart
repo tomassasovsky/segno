@@ -11,6 +11,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/view/stage_panel.dart';
 import 'package:segno/looper/view/stage_saving.dart';
+import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/theme/stage_panel_palette.dart';
 import 'package:segno/theme/theme.dart';
@@ -614,16 +615,16 @@ class _FillPill extends StatelessWidget {
     required this.fraction,
     required this.fill,
     required this.padding,
-    required this.spacing,
-    required this.children,
+    required this.child,
     super.key,
   });
+
+  static const double edge = 2;
 
   final double fraction;
   final Color fill;
   final double padding;
-  final double spacing;
-  final List<Widget> children;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
@@ -633,20 +634,26 @@ class _FillPill extends StatelessWidget {
       padding: EdgeInsets.symmetric(horizontal: padding),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(30),
-        border: Border.all(color: StagePanelPalette.pillEdge, width: 2),
+        border: Border.all(color: StagePanelPalette.pillEdge, width: edge),
         gradient: LinearGradient(
           colors: [fill, fill, Colors.transparent, Colors.transparent],
           stops: [0, at, at, 1],
         ),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: spacing,
-        children: children,
-      ),
+      child: Align(widthFactor: 1, child: child),
     );
   }
 }
+
+/// The room the backing pill takes, its gap included: with its name in full,
+/// with its name cut the shortest, with no name (`timed`), and as its play
+/// mark alone.
+typedef StageBackingRoom = ({
+  double full,
+  double named,
+  double timed,
+  double mark,
+});
 
 /// The loaded backing file as the band shows it.
 typedef _Backing = ({String? name, bool playing, Duration at, Duration length});
@@ -666,6 +673,64 @@ class StageBackingPill extends StatefulWidget {
   /// has no room for, is cut short with an ellipsis.
   static const double nameWidth = 360;
 
+  /// The least its name is cut to, a letter or two and the ellipsis; with
+  /// less room than that it is left out.
+  static const double _leastName = 48;
+
+  static const double _pad = 20;
+  static const double _spacing = 14;
+  static const double _glyph = 20;
+
+  static const TextStyle _nameStyle = TextStyle(
+    color: StagePalette.ink,
+    fontFamily: SurfaceTheme.displayFont,
+    fontSize: 24,
+    fontWeight: FontWeight.w600,
+  );
+
+  static const TextStyle _timeStyle = TextStyle(
+    color: StagePalette.muted,
+    fontFamily: SurfaceTheme.displayFont,
+    fontSize: 22,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+
+  static _Backing _of(BuildContext context) =>
+      context.select<BackingCubit, _Backing>((cubit) {
+        final state = cubit.state.backing;
+        return (
+          name: state.loaded?.name,
+          playing: state.player.playing,
+          at: Duration(seconds: state.player.positionTime.inSeconds),
+          length: Duration(seconds: state.player.length.inSeconds),
+        );
+      });
+
+  static String _timeOf(_Backing backing) =>
+      '${_time(backing.at)} / ${_time(backing.length)}';
+
+  /// The room the pill takes; null with no file loaded.
+  static StageBackingRoom? roomOf(BuildContext context) {
+    final backing = _of(context);
+    final name = backing.name;
+    if (name == null) return null;
+    final nameRoom = math.min(
+      nameWidth,
+      noticeTextWidth(context, name, _nameStyle).ceilToDouble(),
+    );
+    const mark = 2 * (_pad + _FillPill.edge) + _glyph + StageBandStatus.gap;
+    final timed =
+        mark +
+        _spacing +
+        noticeTextWidth(context, _timeOf(backing), _timeStyle).ceilToDouble();
+    return (
+      full: timed + _spacing + nameRoom,
+      named: timed + _spacing + math.min(nameRoom, _leastName),
+      timed: timed,
+      mark: mark,
+    );
+  }
+
   @override
   State<StageBackingPill> createState() => _StageBackingPillState();
 }
@@ -674,15 +739,7 @@ class _StageBackingPillState extends State<StageBackingPill> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final backing = context.select<BackingCubit, _Backing>((cubit) {
-      final state = cubit.state.backing;
-      return (
-        name: state.loaded?.name,
-        playing: state.player.playing,
-        at: Duration(seconds: state.player.positionTime.inSeconds),
-        length: Duration(seconds: state.player.length.inSeconds),
-      );
-    });
+    final backing = StageBackingPill._of(context);
     final name = backing.name;
     final length = backing.length;
     return StageMorph(
@@ -704,50 +761,66 @@ class _StageBackingPillState extends State<StageBackingPill> {
                     ? backing.at.inMilliseconds / length.inMilliseconds
                     : 0,
                 fill: StagePanelPalette.backingFill,
-                padding: 20,
-                spacing: 14,
-                children: [
-                  SizedBox.square(
-                    dimension: 20,
-                    child: CustomPaint(
-                      painter: StageTransportGlyph(playing: backing.playing),
-                    ),
-                  ),
-                  Flexible(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        maxWidth: StageBackingPill.nameWidth,
-                      ),
-                      child: AppText(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: StagePalette.ink,
-                          fontFamily: SurfaceTheme.displayFont,
-                          fontSize: 24,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Flexible(
-                    child: AppText(
-                      '${_time(backing.at)} / ${_time(length)}',
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: StagePalette.muted,
-                        fontFamily: SurfaceTheme.displayFont,
-                        fontSize: 22,
-                        fontFeatures: [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ),
-                ],
+                padding: StageBackingPill._pad,
+                child: _BackingContents(backing: backing, name: name),
               ),
             ),
+    );
+  }
+}
+
+/// The play mark, the name and the time. Short of room the name is cut and
+/// then left out, and the time is drawn whole or not at all.
+class _BackingContents extends StatelessWidget {
+  const new({required this.backing, required this.name});
+
+  final _Backing backing;
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final time = StageBackingPill._timeOf(backing);
+    final timed =
+        StageBackingPill._glyph +
+        StageBackingPill._spacing +
+        noticeTextWidth(context, time, StageBackingPill._timeStyle);
+    return LayoutBuilder(
+      builder: (context, box) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox.square(
+            dimension: StageBackingPill._glyph,
+            child: CustomPaint(
+              painter: StageTransportGlyph(playing: backing.playing),
+            ),
+          ),
+          if (box.maxWidth >= timed) ...[
+            Flexible(
+              child: Padding(
+                padding: const EdgeInsets.only(left: StageBackingPill._spacing),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: StageBackingPill.nameWidth,
+                  ),
+                  child: AppText(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: StageBackingPill._nameStyle,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: StageBackingPill._spacing),
+            AppText(
+              time,
+              maxLines: 1,
+              softWrap: false,
+              style: StageBackingPill._timeStyle,
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

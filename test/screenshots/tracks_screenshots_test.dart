@@ -2038,6 +2038,26 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     }, skip: !rendersScreenshots);
 
+    // SEG-242: the backing pill makes way for a message, then takes its
+    // width back.
+    testWidgets('the backing pill and a message', (tester) async {
+      folder = 'anim_backing_message';
+      seed(stageWithFour);
+      backing = stageBacking(const BackingCubitState(backing: backingFiles));
+      await pump(tester, animations: true);
+      await run(tester, 30);
+      notices.raise(
+        Notice(
+          id: 'lost',
+          tone: NoticeTone.critical,
+          title: (_) => 'Audio device lost',
+        ),
+      );
+      await run(tester, 60);
+      notices.clear('lost');
+      await run(tester, 60);
+    }, skip: !rendersScreenshots);
+
     // SEG-242: the saving pill for a save over at once and for one of about
     // three seconds, polled every 200 ms as the recorder does.
     for (final (name, polls) in const [('instant', 0), ('three_s', 15)]) {
