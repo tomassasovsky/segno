@@ -5,4 +5,4 @@ library;
 export 'cubit/performance_recorder_cubit.dart';
 export 'cubit/recording_destination_cubit.dart';
 export 'view/auto_stop_notice.dart';
-export 'view/recording_save_to.dart';
+export 'view/connect_usb_sheet.dart';
