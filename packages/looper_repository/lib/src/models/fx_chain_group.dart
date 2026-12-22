@@ -456,42 +456,53 @@ List<TrackEffect> _putAt(
 }
 
 /// Returns [chain] with [entry] in the place of the entry [slotId]: in its
-/// rack, at its placement, with its channel handling. [chain] itself when it
-/// holds no such entry.
+/// rack, at its placement, with its channel handling. The rack's path modules
+/// stay one section. [chain] itself when it holds no such entry.
 List<TrackEffect> fxSwapEntry(
   List<TrackEffect> chain,
   String slotId,
   TrackEffect entry,
-) => chain.any((fx) => fx.slotId == slotId)
-    ? [
-        for (final fx in chain)
-          if (fx.slotId == slotId)
-            _withChannels(
-              _withPlacement(entry.inRack(fx.rack), fx.placement),
-              fx.channels,
-            )
-          else
-            fx,
-      ]
-    : chain;
+) {
+  final at = chain.indexWhere((fx) => fx.slotId == slotId);
+  if (at < 0) return chain;
+  final old = chain[at];
+  return _putAt(
+    fxRemoveRange(chain, at, at + 1),
+    at,
+    [_withChannels(entry, old.channels)],
+    rack: old.rack,
+    placement: old.placement,
+  );
+}
 
 /// Returns [before], a chain as it was, for an undo of an edit that made it
 /// [now].
 ///
-/// An entry still in [now] keeps its present settings and power, so a pedal
-/// pressed or a control turned since then is not undone with the edit.
+/// An entry still in [now] keeps its present settings and power, and a group
+/// its present switch, level and pan, so a pedal pressed or a control turned
+/// since then is not undone with the edit.
 List<TrackEffect> fxRestored(List<TrackEffect> before, List<TrackEffect> now) {
   final live = {for (final fx in now) ?fx.slotId: fx};
-  return [
+  final racks = {for (final fx in now) ?fx.rack?.id: fx.rack!};
+  final channels = {for (final g in fxChainGroups(now)) fxGroupId(g): g};
+  var result = [
     for (final fx in before)
-      if (live[fx.slotId] case final present?)
-        _withChannels(
-          _withPlacement(present.inRack(fx.rack), fx.placement),
-          fx.channels,
-        )
-      else
-        fx,
+      _withChannels(
+        _withPlacement(
+          (live[fx.slotId] ?? fx).inRack(
+            fx.rack?.copyWith(bypassed: racks[fx.rack?.id]?.bypassed),
+          ),
+          fx.placement,
+        ),
+        fx.channels,
+      ),
   ];
+  for (final group in fxChainGroups(result)) {
+    if (channels[fxGroupId(group)]?.channels case final present?) {
+      result = fxSetGroupChannels(result, group.start, group.end, present);
+    }
+  }
+  return result;
 }
 
 /// Returns [chain] with the group at [from] moved to position [to], counting

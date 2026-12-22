@@ -674,6 +674,24 @@ void main() {
         'b5',
       ]);
     });
+
+    test('a swap inside the paths of a Dub Rack leaves them one section', () {
+      final preset = FxPreset.tryParse(
+        'Dub Rack',
+        File('../fx_catalogue/assets/presets/Dub Rack/Dub FX 1.fxpreset')
+            .readAsStringSync(),
+      )!;
+      final chain = [
+        for (final (i, e) in fxRackEntries(preset).indexed)
+          e.copyWith(
+            slotId: '$i',
+            rack: const FxRack(id: 'dub', name: 'Dub FX 1'),
+          ),
+      ];
+      final next = fxSwapEntry(chain, '1', _fx('n'));
+      expect(_slots(next), ['0', '2', '3', 'n', '4', '5']);
+      expect(next.every((fx) => fx.rack?.id == 'dub'), isTrue);
+    });
   });
 
   group('fxSetGroupPlacement', () {
@@ -924,6 +942,29 @@ void main() {
       expect(_slots(back), _slots(chain));
       expect(racks(back), racks(chain));
       expect(back[1].enabled, isFalse);
+    });
+
+    test('an undo keeps the switch and level a rack was given since', () {
+      final moved = fxMoveEntry(chain, 'b1', 3);
+      final group = fxChainGroups(moved).firstWhere((g) => g.isRack);
+      const channels = FxChannels(level: 0.25);
+      final since = [
+        for (final fx in fxSetGroupChannels(
+          moved,
+          group.start,
+          group.end,
+          channels,
+        ))
+          if (fx.rack case final rack?)
+            fx.inRack(rack.copyWith(bypassed: true))
+          else
+            fx,
+      ];
+      final back = fxRestored(chain, since);
+      expect(_slots(back), _slots(chain));
+      final rack = fxChainGroups(back).firstWhere((g) => g.isRack);
+      expect(rack.entries.map((fx) => fx.rack!.bypassed), everyElement(isTrue));
+      expect(rack.channels, channels);
     });
   });
 }
