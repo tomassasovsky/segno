@@ -53,6 +53,8 @@ class ControlState extends Equatable {
     this.footLengthRefusal = FootLengthRefusal.failed,
     this.cursor = 0,
     this.activeBank = 0,
+    this.trackBank = 0,
+    this.customBank = 0,
     this.excluded = const <int>{},
     this.parkedResume = const <int>{},
     this.globalBindings = PedalBindingSet.empty,
@@ -279,11 +281,21 @@ class ControlState extends Equatable {
   /// the looper reducer; reset by clear-all.
   final int cursor;
 
-  /// The visible bank (`0` = A, `1` = B). A stored bit: bank BROWSE without
-  /// moving the cursor is a real flow (arming the other bank's tracks in mute
-  /// mode). Any cursor write also sets `bank = cursor ~/ 4`, so the cursor
-  /// can never hide behind the other bank.
+  /// The bank in view (`0` = A, `1` = B): what the pedals reach, the LEDs
+  /// show and the readout names. A stored bit: bank BROWSE without moving the
+  /// cursor is a real flow (arming the other bank's tracks in Mute).
+  ///
+  /// Record and Mute view [trackBank], and Custom views [customBank]. Every
+  /// other mode opens on [trackBank] ([entering]), pages on its own
+  /// ([viewing]) and drops its page on the way out.
   final int activeBank;
+
+  /// The tracks' bank, shared by Record and Mute. Paging in a foot mode
+  /// leaves it; selecting a track outside Custom sets it.
+  final int trackBank;
+
+  /// The bank of Custom assignments last in view, kept between visits.
+  final int customBank;
 
   /// Mute-mode opt-outs: tracks the user deliberately pulled out of the mix.
   /// A sounding track outside this set is ALWAYS armed —
@@ -362,6 +374,31 @@ class ControlState extends Equatable {
     return first == null ? null : (binding: first, held: false);
   }
 
+  /// This state on arriving in [next], on the bank that mode opens on and
+  /// with the stored mute-mode intent cleared. The mode and the bank change in
+  /// one state, so the LEDs never show one mode on another's bank.
+  ControlState entering(InteractionMode next) => copyWith(
+    mode: next,
+    activeBank: next == InteractionMode.custom ? customBank : trackBank,
+    excluded: const <int>{},
+    parkedResume: const <int>{},
+  );
+
+  /// This state with [bank] in view, remembered where [mode] keeps its bank.
+  ControlState viewing(int bank) => copyWith(
+    activeBank: bank,
+    trackBank: mode.isPlateState ? bank : null,
+    customBank: mode == InteractionMode.custom ? bank : null,
+  );
+
+  /// This state with [channel] selected and its bank in view. In Custom the
+  /// bank in view is a page of assignments, so only the cursor moves.
+  ControlState selecting(int channel) {
+    if (mode == InteractionMode.custom) return copyWith(cursor: channel);
+    final bank = channel ~/ tracksPerBank;
+    return copyWith(cursor: channel, activeBank: bank, trackBank: bank);
+  }
+
   /// The first channel of the visible bank (`0` for A, `4` for B).
   int get bankBaseChannel => activeBank * tracksPerBank;
 
@@ -412,6 +449,8 @@ class ControlState extends Equatable {
     FootLengthRefusal? footLengthRefusal,
     int? cursor,
     int? activeBank,
+    int? trackBank,
+    int? customBank,
     Set<int>? excluded,
     Set<int>? parkedResume,
     PedalBindingSet? globalBindings,
@@ -473,6 +512,8 @@ class ControlState extends Equatable {
     footLengthRefusal: footLengthRefusal ?? this.footLengthRefusal,
     cursor: cursor ?? this.cursor,
     activeBank: activeBank ?? this.activeBank,
+    trackBank: trackBank ?? this.trackBank,
+    customBank: customBank ?? this.customBank,
     excluded: excluded ?? this.excluded,
     parkedResume: parkedResume ?? this.parkedResume,
     globalBindings: globalBindings ?? this.globalBindings,
@@ -535,6 +576,8 @@ class ControlState extends Equatable {
     footLengthRefusal,
     cursor,
     activeBank,
+    trackBank,
+    customBank,
     excluded,
     parkedResume,
     globalBindings,

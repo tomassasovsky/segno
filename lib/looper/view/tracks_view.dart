@@ -417,6 +417,8 @@ class _TracksBody extends StatelessWidget {
                                                 recDub: chrome.recDub,
                                                 beats: beatsOf(channel),
                                                 looperMode: chrome.looperMode,
+                                                resumes: overlay.parkedResume
+                                                    .contains(channel),
                                                 clearFill:
                                                     overlay
                                                             .trackClearHold
@@ -555,6 +557,7 @@ class _TrackSlot extends StatelessWidget {
     required this.quantizeDiv,
     required this.recDub,
     required this.looperMode,
+    required this.resumes,
     required this.clearFill,
   });
 
@@ -571,6 +574,10 @@ class _TrackSlot extends StatelessWidget {
   final GridDivision quantizeDiv;
   final bool recDub;
   final LooperMode looperMode;
+
+  /// Whether Rec/Play brings this track back while the loop is parked in
+  /// Mute (`ControlState.parkedResume`).
+  final bool resumes;
   final TrackClearHold? clearFill;
 
   @override
@@ -582,6 +589,9 @@ class _TrackSlot extends StatelessWidget {
     // screen shows it with the queued cue, whatever started the request.
     final waiting = context.select<LooperBloc, bool>(
       (bloc) => bloc.state.songWaitingSection == channel,
+    );
+    final parked = context.select<LooperBloc, bool>(
+      (bloc) => isParked(bloc.state),
     );
     // Defence only: `channels` is derived from the same `tracks` list, and any
     // change to it changes [_ChromeState], so the row rebuilds in the same
@@ -606,6 +616,8 @@ class _TrackSlot extends StatelessWidget {
           mode: mode,
           looperMode: looperMode,
           queued: track.pending || waiting,
+          parked: parked,
+          resumes: resumes,
         ),
         clearFill: clearFill,
       ),
@@ -613,22 +625,42 @@ class _TrackSlot extends StatelessWidget {
   }
 }
 
-/// What [track]'s pedal does next, in words, in a Song or Band (`Main`: a
-/// track pedal shows its action on the column only when it is not select):
-/// Record on an empty section and Play next on a recorded one that waits its
-/// turn. Null otherwise. Mute and Unmute are the header's speaker squares,
-/// not words.
+/// What [track]'s pedal does next, in words (`Main`: a track pedal shows its
+/// action on the column only when it is not select).
+///
+/// In Mute it is the press itself: Mute or Unmute, and Play on a loop that is
+/// stopped while others run. While the whole loop is parked, a press instead
+/// chooses what Rec/Play resumes, so the word says whether this track is in:
+/// Leave out when it is ([resumes]) and Bring back when it is not.
+///
+/// In Record, only a Song or Band has one: Record on an empty section and
+/// Play next on a recorded one that waits its turn. Null otherwise.
 String? trackPedalVerb(
   AppLocalizations l10n,
   Track track, {
   required InteractionMode mode,
   required LooperMode looperMode,
   required bool queued,
+  bool parked = false,
+  bool resumes = false,
 }) {
-  if (mode != InteractionMode.record || queued) return null;
-  if (looperMode != LooperMode.song && looperMode != LooperMode.band) {
-    return null;
+  if (!mode.isPlateState || queued) return null;
+  final sections =
+      looperMode == LooperMode.song || looperMode == LooperMode.band;
+  if (mode == InteractionMode.mute) {
+    if (!track.hasContent || track.isCapturing) return null;
+    // Song's Mute only mutes (#1323).
+    if (looperMode != LooperMode.song) {
+      if (parked) {
+        return resumes ? l10n.stagePedalLeaveOut : l10n.stagePedalBringBack;
+      }
+      if (!track.muted && !track.isRunning) {
+        return sections ? l10n.stagePedalPlayNext : l10n.stageQueuePlay;
+      }
+    }
+    return track.muted ? l10n.stagePedalUnmute : l10n.stagePedalMute;
   }
+  if (!sections) return null;
   return switch (track.state) {
     TrackState.empty => l10n.stagePedalRecord,
     TrackState.stopped => l10n.stagePedalPlayNext,

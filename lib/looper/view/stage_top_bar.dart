@@ -258,9 +258,10 @@ class _NarrowScale extends StatelessWidget {
   );
 }
 
-/// Under the session name outside Tracks: the foot mode, outlined in its
-/// colour, `MUTE MODE`. A tap goes back to Tracks, so a console with no
-/// pedal board plugged in can always leave a foot mode.
+/// Under the session name in a foot mode: the mode, outlined in its colour,
+/// `CUSTOM MODE`. Record and Mute are the plate's own states and show none. A
+/// tap goes back to Tracks, so a console with no pedal board plugged in can
+/// always leave a foot mode.
 class _FootModeChip extends StatelessWidget {
   const new();
 
@@ -269,7 +270,7 @@ class _FootModeChip extends StatelessWidget {
     final mode = context.select<ControlCubit, InteractionMode>(
       (cubit) => cubit.state.mode,
     );
-    if (mode == InteractionMode.record) return const SizedBox.shrink();
+    if (mode.isPlateState) return const SizedBox.shrink();
     final l10n = context.l10n;
     final color = StagePalette.footMode(mode);
     final label = l10n.stageFootModeChip(footModeName(l10n, mode));
@@ -301,11 +302,11 @@ class _FootModeChip extends StatelessWidget {
   }
 }
 
-/// What the band's chip calls a foot mode: `Mute`, `Mixer`, `Multiply`.
+/// What the band's chip calls a foot mode: `Fade`, `Mixer`, `Multiply`.
 String footModeName(AppLocalizations l10n, InteractionMode mode) =>
     switch (mode) {
-      InteractionMode.record => l10n.readoutFootModeTracks,
-      InteractionMode.mute => l10n.actionModeMute,
+      InteractionMode.record ||
+      InteractionMode.mute => l10n.readoutFootModeTracks,
       InteractionMode.fx => l10n.actionModeFx,
       InteractionMode.custom => l10n.actionModeCustom,
       InteractionMode.mixer => l10n.footMixerTitle,

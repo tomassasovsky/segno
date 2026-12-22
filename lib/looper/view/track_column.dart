@@ -10,6 +10,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/looper/view/foot_hold_card.dart' show FootSwap;
 import 'package:segno/looper/view/live_playhead.dart';
 import 'package:segno/looper/view/loop_count_words.dart';
 import 'package:segno/looper/view/looper_meter_state.dart';
@@ -140,9 +141,8 @@ enum FxChip {
 /// the loop, drawn as Setup › Appearance's [view] says, with a queued
 /// action's cue and the clearing bar over it.
 ///
-/// Tapping the column below the name selects the track and acts by mode
-/// (record/overdub in record mode, mute/unmute in mute mode); a long press
-/// stops it. Tapping the name renames.
+/// Tapping the column below the name selects the track, or in Mute does what
+/// its pedal does; a long press stops it. Tapping the name renames.
 class TrackColumn extends StatelessWidget {
   /// Creates a [TrackColumn].
   const new({
@@ -209,9 +209,9 @@ class TrackColumn extends StatelessWidget {
   /// lap edge (#1077). It wears the queued cue: Play at the loop start.
   final bool songQueued;
 
-  /// What the track's pedal does next in a Song or Band, when it is not
-  /// "select" (`Main`: "A track pedal shows its action on the column only
-  /// when it is not select").
+  /// What the track's pedal does next, when it is not "select" (`Main`: "A
+  /// track pedal shows its action on the column only when it is not select"):
+  /// in Mute, and in a Song or Band.
   final String? pedalVerb;
 
   /// The held pedal clearing this track, while it is held; null when
@@ -328,7 +328,13 @@ class TrackColumn extends StatelessWidget {
                       fx: fx,
                       onToggleMute: () =>
                           bloc.add(LooperMuteToggled(track.channel)),
-                      pedalVerb: view == TrackView.rings ? null : pedalVerb,
+                      // Rings leaves out a section's next action, but never
+                      // that a pedal mutes.
+                      pedalVerb:
+                          view == TrackView.rings &&
+                              mode != InteractionMode.mute
+                          ? null
+                          : pedalVerb,
                     ),
                     Expanded(
                       child: FocusableTapTarget(
@@ -341,6 +347,12 @@ class TrackColumn extends StatelessWidget {
                               name,
                               stateWord,
                             ),
+                            // A tap here is the pedal's press, not a select.
+                            InteractionMode.mute => [
+                              name,
+                              stateWord,
+                              ?pedalVerb,
+                            ].join(', '),
                             _ => l10n.a11yTrackTileCustom(name, stateWord),
                           },
                           if (meterState != LooperMeterState.empty)
@@ -358,10 +370,13 @@ class TrackColumn extends StatelessWidget {
                         borderRadius: 10,
                         focusColor: StagePalette.focus,
                         onTap: () {
-                          // Record/Play operates the selected track.
-                          context.read<ControlCubit>().selectTrack(
-                            track.channel,
-                          );
+                          final control = context.read<ControlCubit>();
+                          if (mode == InteractionMode.mute) {
+                            control.trackPressed(track.channel);
+                          } else {
+                            // Record/Play operates the selected track.
+                            control.selectTrack(track.channel);
+                          }
                         },
                         child: GestureDetector(
                           key: Key('tracks_tileStop_${track.channel}'),
@@ -557,9 +572,9 @@ class _DashedEdgePainter extends CustomPainter {
 
 /// The column's top row (`TrackMeter`, header option B): the track pedal's
 /// number, the name (tap to rename) with all the room that is left, and the
-/// 44 px chips after it. In a Song or Band, the pedal's next action is a word
-/// chip (Record, Play next). A muted track wears the white speaker-off square,
-/// and a press on it unmutes (Mute mode draws its own stage). Then FX.
+/// 44 px chips after it. In Mute, and in a Song or Band, the pedal's next
+/// action is a word chip (Mute, Record, Play next). A muted track wears the
+/// white speaker-off square, and a press on it unmutes. Then FX.
 class TrackColumnHeader extends StatelessWidget {
   /// Creates a [TrackColumnHeader].
   const new({
@@ -587,7 +602,7 @@ class TrackColumnHeader extends StatelessWidget {
   /// Mutes or unmutes the track; null draws the chips without a press.
   final VoidCallback? onToggleMute;
 
-  /// What the pedal does next in a Song or Band, as a word chip.
+  /// What the pedal does next, as a word chip.
   final String? pedalVerb;
 
   /// Every header box's height, and the number's and mute's side.
@@ -752,9 +767,10 @@ class SpeakerPainter extends CustomPainter {
       oldDelegate.colour != colour;
 }
 
-/// The pedal's next action in a Song or Band as words (`TrackMeter`): the
-/// chips' family, 44 high, a neutral outline, because colour marks a state,
-/// never a button.
+/// The pedal's next action as words (`TrackMeter`): the chips' family, 44
+/// high, a neutral outline, because colour marks a state, never a button. The
+/// words cross-fade when the action changes, and the outline follows their
+/// width.
 class _PedalVerbChip extends StatelessWidget {
   const new({required this.verb, super.key});
 
@@ -769,16 +785,25 @@ class _PedalVerbChip extends StatelessWidget {
       borderRadius: BorderRadius.circular(10),
       border: Border.all(color: StagePalette.inkSoft, width: 2),
     ),
-    child: AppText(
-      verb,
-      maxLines: 1,
-      softWrap: false,
-      style: const TextStyle(
-        fontFamily: SurfaceTheme.displayFont,
-        color: StagePalette.inkSoft,
-        fontSize: 24,
-        fontWeight: FontWeight.w800,
-        height: 1,
+    child: AnimatedSize(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 160),
+      curve: Curves.easeOut,
+      child: FootSwap(
+        child: AppText(
+          verb,
+          key: ValueKey(verb),
+          maxLines: 1,
+          softWrap: false,
+          style: const TextStyle(
+            fontFamily: SurfaceTheme.displayFont,
+            color: StagePalette.inkSoft,
+            fontSize: 24,
+            fontWeight: FontWeight.w800,
+            height: 1,
+          ),
+        ),
       ),
     ),
   );

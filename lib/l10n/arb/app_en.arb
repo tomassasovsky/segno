@@ -254,8 +254,14 @@
     },
     "a11yUndone": "Undone",
     "a11yRedone": "Redone",
-    "a11yModeRecord": "Record mode",
-    "a11yModeMute": "Mute mode",
+    "plateStateRecord": "Record",
+    "@plateStateRecord": {
+        "description": "The plate's Record state, by name: spoken when the pedals land in it, and what the Mode pedal goes to."
+    },
+    "plateStateMute": "Mute",
+    "@plateStateMute": {
+        "description": "The plate's Mute state, by name: spoken when the pedals land in it, and what the Mode pedal goes to."
+    },
     "a11yModeFx": "FX mode",
     "@a11yModeFx": {
         "description": "Announced when the looper lands in FX mode."
@@ -327,7 +333,7 @@
     "@shortcutPlayStopAll": {
         "description": "Legend description for the Space shortcut."
     },
-    "shortcutMode": "Switch Tracks / Mute / FX / Custom mode",
+    "shortcutMode": "Switch Record / Mute, then FX and Custom mode",
     "@shortcutMode": {
         "description": "Legend description for the M shortcut."
     },
@@ -335,7 +341,7 @@
     "@shortcutArm": {
         "description": "Legend description for the A shortcut."
     },
-    "shortcutSelectTrack": "Select a track (mute it in mute mode; in FX mode, toggle the FX chain bound to that key)",
+    "shortcutSelectTrack": "Select a track (in Mute, mute it; in FX mode, toggle the FX chain bound to that key)",
     "@shortcutSelectTrack": {
         "description": "Legend description for the 1–8 number-key shortcuts. The FX clause names the bound chain, not the track: in FX mode a key toggles the FX chain assigned to it, which may target any FX stage, not necessarily its own track (#692)."
     },
@@ -5313,9 +5319,9 @@
     "@actionModeExit": {
         "description": "Catalogue action: return to the Tracks mode."
     },
-    "actionModeMute": "Mute",
+    "actionModeMute": "Record / Mute",
     "@actionModeMute": {
-        "description": "Catalogue action: enter the mute-track controls."
+        "description": "Catalogue action: switch the pedals between their two basic states, Record and Mute."
     },
     "actionModeCustom": "Custom",
     "@actionModeCustom": {
@@ -7427,7 +7433,7 @@
     "@settingsMidiTitle": {
         "description": "The MIDI tile on the Settings page."
     },
-    "bootModeRetiredNotice": "Segno now always starts in Record mode",
+    "bootModeRetiredNotice": "Segno now always starts in Record",
     "@bootModeRetiredNotice": {
         "description": "Shown once to an install that used to start in Mute mode, after the start-up mode setting was removed."
     },
@@ -9387,7 +9393,7 @@
     "footSelected": "Selected",
     "footMuteTrack": "Mute {name}",
     "@footMuteTrack": {
-        "description": "A track pedal's press in the Mute foot mode, on a loop that sounds.",
+        "description": "A pedal action that mutes the named track or input.",
         "placeholders": {
             "name": {
                 "type": "String"
@@ -9396,7 +9402,7 @@
     },
     "footUnmuteTrack": "Unmute {name}",
     "@footUnmuteTrack": {
-        "description": "A track pedal's press in the Mute foot mode, on a muted loop.",
+        "description": "A pedal action that unmutes the named track or input.",
         "placeholders": {
             "name": {
                 "type": "String"
@@ -10474,6 +10480,22 @@
     "@stagePedalPlayNext": {
         "description": "The chip on a Song or Band section's column: its track pedal queues it to play after the one sounding (SEG-229)."
     },
+    "stagePedalMute": "Mute",
+    "@stagePedalMute": {
+        "description": "The chip on a sounding track's column in Mute: its track pedal mutes it."
+    },
+    "stagePedalUnmute": "Unmute",
+    "@stagePedalUnmute": {
+        "description": "The chip on a muted track's column in Mute: its track pedal unmutes it."
+    },
+    "stagePedalLeaveOut": "Leave out",
+    "@stagePedalLeaveOut": {
+        "description": "The chip on a track's column in Mute while the whole loop is stopped: Rec/Play brings this track back, and its pedal leaves it out."
+    },
+    "stagePedalBringBack": "Bring back",
+    "@stagePedalBringBack": {
+        "description": "The chip on a track's column in Mute while the whole loop is stopped: Rec/Play leaves this track out, and its pedal puts it back in."
+    },
     "stageTrackStopped": "Stopped",
     "@stageTrackStopped": {
         "description": "The word in a stopped track's meter well, under the stop square (SEG-229)."
@@ -10502,24 +10524,20 @@
     },
     "footMuteClearTrack": "Clear {name}",
     "@footMuteClearTrack": {
-        "description": "A track pedal's hold in the Mute foot mode when the track hold clears the track.",
+        "description": "A track pedal's hold when the track hold clears the track.",
         "placeholders": {
             "name": {
                 "type": "String"
             }
         }
     },
-    "footMuteBringBackChosen": "Bring back chosen",
-    "@footMuteBringBackChosen": {
-        "description": "Rec/Play in the Mute foot mode while the loop is stopped: starts the loops left unmuted."
+    "tracksStripPlayChosen": "Play chosen",
+    "@tracksStripPlayChosen": {
+        "description": "Pedal strip: Rec/Play in Mute while the loop is stopped starts the tracks chosen to come back."
     },
-    "footMuteBringBackAll": "Bring back all",
-    "@footMuteBringBackAll": {
-        "description": "Rec/Play in the Mute foot mode while the loop runs: unmutes every loop."
-    },
-    "footMuteTracksMode": "Tracks",
-    "@footMuteTracksMode": {
-        "description": "The Mode pedal's action when it returns to Tracks."
+    "tracksStripPlayAll": "Play all",
+    "@tracksStripPlayAll": {
+        "description": "Pedal strip: Rec/Play in Mute unmutes and plays every recorded track."
     },
     "pedalColoursTitle": "Pedal colours",
     "@pedalColoursTitle": {
@@ -10665,10 +10683,6 @@
                 "type": "String"
             }
         }
-    },
-    "tracksStripTracks": "Tracks",
-    "@tracksStripTracks": {
-        "description": "Pedal strip: the Mode pedal names the mode the pedals are in."
     },
     "tracksStripBank": "To bank {bank}",
     "@tracksStripBank": {

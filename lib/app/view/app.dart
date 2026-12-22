@@ -49,6 +49,7 @@ import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/common/on_screen_keyboard/on_screen_keyboard_host.dart';
 import 'package:segno/console_leds/cubit/console_leds_cubit.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/instruments/view/computer_keys_host.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -1823,6 +1824,7 @@ WaveformDisplayContext _readoutDisplayContext(
   ReadoutTuner? tuner,
 }) {
   final control = context.read<ControlCubit>().state;
+  final looper = context.read<LooperBloc>().state;
   final power = context.read<PowerCubit>().state;
   final tracks = context.read<TracksCubit>().state;
   final name = tracks.nameOf(control.cursor);
@@ -1862,6 +1864,16 @@ WaveformDisplayContext _readoutDisplayContext(
       bank: control.activeBank,
       trackNames: tracks.names,
       pedalSetup: control.pedalSetup,
+      mixer: control.footMixer,
+      mixerInput: (slot) =>
+          switch (footMixerSlotChannel(looper, control.footMixer, slot)) {
+            null => null,
+            final channel => l10n.inputName(
+              context.read<InputsCubit>().state.names,
+              channel,
+              sources: looper.liveSources,
+            ),
+          },
     ),
     inputNames: context.read<InputsCubit>().state.names,
     outputNames: context.read<OutputsCubit>().state.names,

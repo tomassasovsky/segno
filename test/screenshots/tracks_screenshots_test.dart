@@ -1618,6 +1618,50 @@ void main() {
         matchesGoldenFile('goldens/tracks_mute_stopped_$locale.png'),
       );
     }, skip: !rendersScreenshots);
+
+    // SEG-241: the whole loop stopped in Mute, with one track left out of
+    // what Rec/Play brings back, over the pedal strip.
+    testWidgets('Mute with the loop stopped ($locale)', (tester) async {
+      const names = ['GUITAR', 'BOOM', 'RC20', 'VOX'];
+      for (var i = 0; i < names.length; i++) {
+        await tracks.rename(i, names[i]);
+      }
+      seed(
+        const LooperState(
+          status: EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 2,
+            outputChannels: 2,
+          ),
+          tracks: [
+            Track(state: TrackState.stopped, lengthFrames: 96000),
+            Track(
+              channel: 1,
+              state: TrackState.stopped,
+              muted: true,
+              lengthFrames: 96000,
+            ),
+            Track(channel: 2, state: TrackState.stopped, lengthFrames: 96000),
+            Track(channel: 3),
+          ],
+        ),
+      );
+      control
+        ..setMode(InteractionMode.mute)
+        ..trackPressed(1);
+      await appearance.choose(
+        appearance.state.copyWith(pedalStrip: PedalStripSetting.on),
+      );
+      await pump(tester, locale: Locale(locale));
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(TracksView),
+        matchesGoldenFile('goldens/tracks_mute_parked_$locale.png'),
+      );
+    }, skip: !rendersScreenshots);
   }
 
   // SEG-229: a Song names each section pedal's next action in a word chip.

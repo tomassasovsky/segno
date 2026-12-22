@@ -10,11 +10,13 @@ import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/foot_hold_card.dart';
 import 'package:segno/looper/view/foot_stage.dart';
+import 'package:segno/looper/view/stage_top_bar.dart' show footModeName;
 import 'package:segno/theme/theme.dart';
 
 /// Setup › Appearance › Pedal strip, On (`Pedal strip`): a row under the
 /// Tracks columns naming what each of the six other pedals does next.
-/// Rec/Play, Undo and Clear act on the selected track.
+/// Rec/Play, Undo and Clear act on the selected track; in Mute, Rec/Play
+/// brings the loops back instead.
 class TracksPedalStrip extends StatelessWidget {
   /// Creates a [TracksPedalStrip].
   const new({super.key});
@@ -31,8 +33,22 @@ class TracksPedalStrip extends StatelessWidget {
     final bank = context.select<ControlCubit, int>(
       (cubit) => cubit.state.activeBank,
     );
+    final mode = context.select<ControlCubit, InteractionMode>(
+      (cubit) => cubit.state.mode,
+    );
+    final modePress = context.select<ControlCubit, InteractionMode?>(
+      (cubit) => cubit.state.pedalSetupUnavailable
+          ? null
+          : cubit.state.pedalSetup.modePress,
+    );
+    final chosen = context.select<ControlCubit, bool>(
+      (cubit) => cubit.state.parkedResume.isNotEmpty,
+    );
     final next = context.select<LooperBloc, _Next>(
       (bloc) => _Next.of(bloc.state, cursor),
+    );
+    final bringBack = context.select<LooperBloc, _BringBack>(
+      (bloc) => _BringBack.of(bloc.state, chosen: chosen),
     );
     final name = l10n.displayTrackName(
       context.select<TracksCubit, String>(
@@ -42,6 +58,11 @@ class TracksPedalStrip extends StatelessWidget {
     );
     final overdub = footOverdubColour(context);
     final (recPlay, recPlayColour) = switch (next) {
+      _ when mode == InteractionMode.mute => switch (bringBack) {
+        _BringBack.nothing => (_nothing, StagePalette.dim),
+        _BringBack.chosen => (l10n.tracksStripPlayChosen, StagePalette.play),
+        _BringBack.all => (l10n.tracksStripPlayAll, StagePalette.play),
+      },
       _Next(muted: true) => (l10n.tracksStripUnmute(name), StagePalette.play),
       _Next(state: TrackState.empty) => (
         l10n.tracksStripRecord(name),
@@ -84,7 +105,7 @@ class TracksPedalStrip extends StatelessWidget {
               (
                 PedalButton.mode,
                 footPedalName(l10n, PedalButton.mode),
-                l10n.tracksStripTracks,
+                _modeWord(l10n, mode, modePress),
                 StagePalette.ink,
               ),
               (
@@ -113,6 +134,44 @@ class TracksPedalStrip extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// What a pedal that does nothing now reads.
+const String _nothing = '—';
+
+/// Where the Mode pedal goes from [mode] when its press is set to [press]: a
+/// press on the state it is already in goes back to Record.
+String _modeWord(
+  AppLocalizations l10n,
+  InteractionMode mode,
+  InteractionMode? press,
+) {
+  final landing = press == mode ? InteractionMode.record : press;
+  return switch (landing) {
+    null => _nothing,
+    _ when landing == mode => _nothing,
+    InteractionMode.record => l10n.plateStateRecord,
+    InteractionMode.mute => l10n.plateStateMute,
+    _ => footModeName(l10n, landing),
+  };
+}
+
+/// What Rec/Play brings back in Mute.
+enum _BringBack {
+  /// Nothing is recorded, or a Song plays its one section.
+  nothing,
+
+  /// The tracks chosen while the loop is parked.
+  chosen,
+
+  /// Every recorded track.
+  all;
+
+  factory of(LooperState looper, {required bool chosen}) {
+    if (!looper.tracks.any((track) => track.hasContent)) return nothing;
+    if (isParked(looper)) return chosen ? _BringBack.chosen : all;
+    return looper.transport.looperMode == LooperMode.song ? nothing : all;
   }
 }
 

@@ -23,12 +23,16 @@ void main() {
       InteractionMode mode = InteractionMode.record,
       LooperMode looperMode = LooperMode.song,
       bool queued = false,
+      bool parked = false,
+      bool resumes = false,
     }) => trackPedalVerb(
       l10n,
       track,
       mode: mode,
       looperMode: looperMode,
       queued: queued,
+      parked: parked,
+      resumes: resumes,
     );
 
     test('a Song names Record on an empty section and Play next on a '
@@ -44,9 +48,51 @@ void main() {
       );
     });
 
-    test('Mute mode, Multi and a queued action name nothing: Mute and '
-        'Unmute are the speaker squares', () {
-      expect(verb(const Track(), mode: InteractionMode.mute), isNull);
+    test('Mute names Mute and Unmute on recorded tracks, in every loop '
+        'mode', () {
+      const mute = InteractionMode.mute;
+      const playing = Track(state: TrackState.playing, lengthFrames: 10);
+      const muted = Track(
+        state: TrackState.playing,
+        muted: true,
+        lengthFrames: 10,
+      );
+      for (final loop in LooperMode.values) {
+        expect(verb(playing, mode: mute, looperMode: loop), 'Mute');
+        expect(verb(muted, mode: mute, looperMode: loop), 'Unmute');
+        expect(verb(const Track(), mode: mute, looperMode: loop), isNull);
+      }
+      expect(verb(playing, mode: mute, queued: true), isNull);
+      expect(
+        verb(const Track(state: TrackState.recording), mode: mute),
+        isNull,
+      );
+    });
+
+    test('Mute on a stopped track: Play while others run, and whether '
+        'Rec/Play brings it back once all are stopped', () {
+      const stopped = Track(state: TrackState.stopped, lengthFrames: 10);
+      String? word(
+        LooperMode loop, {
+        bool parked = false,
+        bool resumes = false,
+      }) => verb(
+        stopped,
+        mode: InteractionMode.mute,
+        looperMode: loop,
+        parked: parked,
+        resumes: resumes,
+      );
+      expect(word(LooperMode.multi), 'Play');
+      expect(word(LooperMode.band), 'Play next');
+      expect(word(LooperMode.multi, parked: true, resumes: true), 'Leave out');
+      expect(word(LooperMode.multi, parked: true), 'Bring back');
+      // Song's Mute only mutes.
+      expect(word(LooperMode.song, parked: true), 'Mute');
+    });
+
+    test('a foot mode, Multi and a queued action name nothing', () {
+      expect(verb(const Track(), mode: InteractionMode.fade), isNull);
       expect(verb(const Track(), looperMode: LooperMode.multi), isNull);
       expect(verb(const Track(), queued: true), isNull);
     });

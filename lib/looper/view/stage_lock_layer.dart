@@ -32,7 +32,7 @@ class StageLockLayer extends StatelessWidget {
     final lock = context.watch<StageLockCubit>().state;
     final footView = context.select<ControlCubit, bool>(
       (cubit) =>
-          cubit.state.mode.hasFootView && !footModeOnStage(cubit.state.mode),
+          !cubit.state.mode.isPlateState && !footModeOnStage(cubit.state.mode),
     );
     return Stack(
       fit: StackFit.expand,

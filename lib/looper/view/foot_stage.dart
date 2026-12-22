@@ -201,7 +201,6 @@ class FootColumn extends StatelessWidget {
     this.contacts,
     this.selected = false,
     this.dimmed = false,
-    this.loopColours = false,
     this.inputName,
     super.key,
   });
@@ -229,9 +228,6 @@ class FootColumn extends StatelessWidget {
 
   /// A loop the mode does not act on: the column at 45%.
   final bool dimmed;
-
-  /// The loop bar in the loop's state colour (Mute mode) instead of grey.
-  final bool loopColours;
 
   @override
   Widget build(BuildContext context) {
@@ -267,7 +263,7 @@ class FootColumn extends StatelessWidget {
               ),
             ] else ...[
               FootLoopHeader(channel: channel),
-              FootLoopBar(channel: channel, loopColours: loopColours),
+              FootLoopBar(channel: channel),
             ],
             Expanded(child: body),
             if (pedal != null && pedal.kind == FootPedalKind.lit)
@@ -435,13 +431,10 @@ class _LoopFacts extends Equatable {
 /// The loop's bar: one segment per bar, filling with the loop's playhead.
 class FootLoopBar extends StatelessWidget {
   /// Creates a [FootLoopBar].
-  const new({required this.channel, this.loopColours = false, super.key});
+  const new({required this.channel, super.key});
 
   /// The loop's channel.
   final int channel;
-
-  /// Fill in the loop's state colour instead of grey.
-  final bool loopColours;
 
   @override
   Widget build(BuildContext context) {
@@ -453,7 +446,7 @@ class FootLoopBar extends StatelessWidget {
     final segments = (facts.bars ?? 1).clamp(1, TrackBarSegments.maxSegments);
     final overdub = footOverdubColour(context);
     final Color fill;
-    if (loopColours || footLoopColours(context)) {
+    if (footLoopColours(context)) {
       fill = facts.muted
           ? StagePalette.mute
           : switch (facts.state) {
@@ -515,22 +508,14 @@ class _Segments extends StatelessWidget {
   );
 }
 
-/// The loop's level as a meter in the column's well: grey in a foot mode,
-/// in the loop's colours in Mute mode.
+/// The loop's level as a meter in the column's well: grey, or in the loop's
+/// colours when Setup › Appearance says so.
 class FootMeter extends StatelessWidget {
   /// Creates a [FootMeter].
-  const new({
-    required this.channel,
-    this.loopColours = false,
-    this.overlay,
-    super.key,
-  });
+  const new({required this.channel, this.overlay, super.key});
 
   /// The loop's channel.
   final int channel;
-
-  /// The loop's own colours (Mute mode) instead of grey.
-  final bool loopColours;
 
   /// Drawn over the meter (Fade's Mixer level line).
   final Widget? overlay;
@@ -544,7 +529,7 @@ class FootMeter extends StatelessWidget {
         ? StagePalette.meterRec
         : StagePalette.meterDub;
     final List<Color> colours;
-    if (loopColours || footLoopColours(context)) {
+    if (footLoopColours(context)) {
       colours = facts.muted
           ? StagePalette.meterMute
           : facts.state == TrackState.overdubbing

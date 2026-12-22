@@ -262,10 +262,11 @@ class PedalSetup extends Equatable {
 
   /// The Custom map of a console that has never saved a pedal setup (#1908).
   ///
-  /// The map the design draws on `02 / Performance / Custom`, with the
-  /// actions this build does not have (Transpose, Speed) replaced. Record /
-  /// Play and Stop carry no Hold: a Custom switch with a Hold moves its Press
-  /// to the release, and those two have to act on contact.
+  /// The functions players reach for on stage: the transport and Clear on
+  /// the shared pedals, the foot modes on bank A and the first two of bank B,
+  /// then Tap tempo and Cut all sound. Record / Play, Stop, Tap tempo and Cut
+  /// all sound carry no Hold: a Custom switch with a Hold moves its Press to
+  /// the release, and those have to act on contact.
   ///
   /// Not `const`: [PedalBindingKey] is `Equatable`, and a const map key needs
   /// primitive equality.
@@ -284,17 +285,25 @@ class PedalSetup extends Equatable {
       hold: CommandAction(ControlCommand.redo),
     ),
     const PedalBindingKey(button: PedalButton.clear): const ControlGesturePair(
-      press: ModeAction(InteractionMode.mute),
+      press: TrackOperationAction(
+        operation: TrackOperation.clear,
+        scope: SelectedTrackScope(),
+      ),
       hold: CommandAction(ControlCommand.clearAll),
     ),
-    const PedalBindingKey(button: PedalButton.track1, bank: 0):
-        const ControlGesturePair(press: ModeAction(InteractionMode.reverse)),
     const PedalBindingKey(
-      button: PedalButton.track2,
+      button: PedalButton.track1,
       bank: 0,
     ): const ControlGesturePair(
       press: ModeAction(InteractionMode.fx),
       hold: ModeAction(InteractionMode.tuner),
+    ),
+    const PedalBindingKey(
+      button: PedalButton.track2,
+      bank: 0,
+    ): const ControlGesturePair(
+      press: ModeAction(InteractionMode.mixer),
+      hold: CommandAction(ControlCommand.recordPerformance),
     ),
     const PedalBindingKey(
       button: PedalButton.track3,
@@ -307,32 +316,27 @@ class PedalSetup extends Equatable {
       button: PedalButton.track4,
       bank: 0,
     ): const ControlGesturePair(
-      press: ModeAction(InteractionMode.mixer),
-      hold: CommandAction(ControlCommand.recordPerformance),
-    ),
-    const PedalBindingKey(button: PedalButton.track1, bank: 1):
-        const ControlGesturePair(press: CommandAction(ControlCommand.tapTempo)),
-    const PedalBindingKey(
-      button: PedalButton.track2,
-      bank: 1,
-    ): const ControlGesturePair(
-      press: ModeAction(InteractionMode.fx),
-      hold: ModeAction(InteractionMode.fade),
+      press: ModeAction(InteractionMode.reverse),
+      hold: ModeAction(InteractionMode.speed),
     ),
     const PedalBindingKey(
-      button: PedalButton.track3,
+      button: PedalButton.track1,
       bank: 1,
     ): const ControlGesturePair(
       press: ModeAction(InteractionMode.multiply),
       hold: ModeAction(InteractionMode.divide),
     ),
     const PedalBindingKey(
-      button: PedalButton.track4,
+      button: PedalButton.track2,
       bank: 1,
     ): const ControlGesturePair(
-      press: ModeAction(InteractionMode.peel),
-      hold: CommandAction(ControlCommand.undo),
+      press: ModeAction(InteractionMode.sessions),
+      hold: CommandAction(ControlCommand.saveSession),
     ),
+    const PedalBindingKey(button: PedalButton.track3, bank: 1):
+        const ControlGesturePair(press: CommandAction(ControlCommand.tapTempo)),
+    const PedalBindingKey(button: PedalButton.track4, bank: 1):
+        const ControlGesturePair(press: CommandAction(ControlCommand.cutSound)),
   });
 
   /// The setup a console with none stored starts with, and stores on that

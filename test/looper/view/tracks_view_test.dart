@@ -1971,7 +1971,6 @@ void main() {
     for (final (mode, en, es) in [
       (InteractionMode.mixer, 'MIXER MODE', 'MODO MEZCLADOR'),
       (InteractionMode.multiply, 'MULTIPLY MODE', null),
-      (InteractionMode.mute, 'MUTE MODE', null),
     ]) {
       testWidgets('names ${mode.name} in words', (tester) async {
         seed(const LooperState(tracks: [Track()]));
@@ -1997,6 +1996,15 @@ void main() {
         );
       });
     }
+
+    testWidgets('Mute shows none, and keeps the track columns', (tester) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      control.setMode(InteractionMode.mute);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('stage_foot_mode')), findsNothing);
+      expect(find.byType(TrackColumn), findsWidgets);
+    });
 
     for (final mode in [InteractionMode.reverse, InteractionMode.peel]) {
       testWidgets('a tap leaves ${mode.name} for Tracks, with no pedal '
@@ -3153,7 +3161,7 @@ void main() {
     expect(l10n.a11yModeCustom, 'Custom controls');
     await cycle();
     expect(control.state.mode, InteractionMode.record);
-    expect(announcements, contains(l10n.a11yModeRecord));
+    expect(announcements, contains(l10n.plateStateRecord));
   });
 
   testWidgets('an FX-chain key toggle announces the chain state', (
@@ -5875,6 +5883,83 @@ void main() {
         ),
       );
     });
+
+    testWidgets('in Mute the strip words Rec/Play and Mode for Mute', (
+      tester,
+    ) async {
+      seed(rig);
+      await pump(tester);
+      await appearance.choose(
+        appearance.state.copyWith(pedalStrip: PedalStripSetting.on),
+      );
+      await tester.pumpAndSettle();
+      final strip = find.byKey(const Key('tracks_pedal_strip'));
+      Finder word(String text) =>
+          find.descendant(of: strip, matching: find.text(text));
+      // In Record, Mode goes to Mute.
+      expect(word('Mute'), findsOneWidget);
+      expect(word('Tracks'), findsNothing);
+
+      control.setMode(InteractionMode.mute);
+      await tester.pumpAndSettle();
+      expect(word('Play all'), findsOneWidget);
+      expect(word('Record'), findsOneWidget);
+      expect(word('Mute'), findsNothing);
+    });
+
+    testWidgets('in Mute on an empty rig Rec/Play brings back nothing', (
+      tester,
+    ) async {
+      await appearance.choose(
+        appearance.state.copyWith(pedalStrip: PedalStripSetting.on),
+      );
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      control.setMode(InteractionMode.mute);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('Play all')), findsNothing);
+      expect(find.byKey(const ValueKey('Play chosen')), findsNothing);
+      expect(find.byKey(const ValueKey('Record')), findsOneWidget);
+    });
+
+    testWidgets('in Mute, Rec/Play brings back the chosen tracks while the '
+        'loop is stopped', (tester) async {
+      await appearance.choose(
+        appearance.state.copyWith(pedalStrip: PedalStripSetting.on),
+      );
+      seed(
+        const LooperState(
+          tracks: [Track(state: TrackState.stopped, lengthFrames: 48000)],
+        ),
+      );
+      await pump(tester);
+      control.setMode(InteractionMode.mute);
+      await tester.pumpAndSettle();
+      expect(find.text('Play chosen'), findsOneWidget);
+      expect(find.text('Leave out'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('tracks_tile_0')));
+      await tester.pumpAndSettle();
+      expect(find.text('Play all'), findsOneWidget);
+      expect(find.text('Bring back'), findsOneWidget);
+    });
+
+    for (final view in TrackView.values) {
+      testWidgets("a tap in Mute mutes as the track's pedal does, in "
+          '${view.name}', (tester) async {
+        when(() => repository.trackMuted(0)).thenReturn(false);
+        when(() => repository.setMute(muted: true)).thenReturn(EngineResult.ok);
+        seed(rig);
+        await appearance.choose(appearance.state.copyWith(trackView: view));
+        await pump(tester);
+        control.setMode(InteractionMode.mute);
+        await tester.pumpAndSettle();
+        // Track 1 plays; track 2 is still capturing and track 3 is empty.
+        expect(find.text('Mute'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('tracks_tile_0')));
+        await tester.pumpAndSettle();
+        verify(() => repository.setMute(muted: true)).called(1);
+      });
+    }
 
     testWidgets('a stopped column says Stopped in its well', (tester) async {
       seed(rig);
