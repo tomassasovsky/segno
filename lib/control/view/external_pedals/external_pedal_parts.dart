@@ -598,9 +598,37 @@ class BoardSheetRoute<T> extends PopupRoute<T> {
   }
 }
 
+/// Fades [child] out before the one that replaces it fades in, so their words
+/// are never drawn over each other.
+class BoardSwap extends StatelessWidget {
+  /// Creates a [BoardSwap].
+  const new({
+    required this.child,
+    this.alignment = Alignment.topLeft,
+    super.key,
+  });
+
+  /// What shows. Another kind of widget, or another key, replaces it.
+  final Widget child;
+
+  /// Where the two sit against each other.
+  final Alignment alignment;
+
+  @override
+  Widget build(BuildContext context) => AnimatedSwitcher(
+    duration: const Duration(milliseconds: 160),
+    switchInCurve: const Interval(0.5, 1, curve: Curves.easeOut),
+    switchOutCurve: const Interval(0.5, 1, curve: Curves.easeOut),
+    layoutBuilder: (current, previous) =>
+        Stack(alignment: alignment, children: [...previous, ?current]),
+    child: child,
+  );
+}
+
 /// The setup sheet: 1080 wide and [height] tall whatever step it shows, with
 /// a title, a line under it, Cancel at the top right and [child] under them.
-/// A new step crossfades in place.
+/// A new step fades in place; Cancel stays, and so does a [child] of the same
+/// kind as the one before.
 class BoardSetupSheet extends StatelessWidget {
   /// Creates a [BoardSetupSheet].
   const new({
@@ -616,7 +644,7 @@ class BoardSetupSheet extends StatelessWidget {
   /// The sheet's one height, sized for its tallest step.
   final double height;
 
-  /// Names the step, so a new one crossfades.
+  /// Names the step, so a new one's words fade in.
   final Object step;
 
   /// The title.
@@ -655,24 +683,16 @@ class BoardSetupSheet extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(52, 44, 52, 44),
         child: Material(
           type: MaterialType.transparency,
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 160),
-            reverseDuration: const Duration(milliseconds: 120),
-            switchInCurve: Curves.easeOut,
-            switchOutCurve: Curves.easeOut,
-            layoutBuilder: (current, previous) => Stack(
-              alignment: Alignment.topLeft,
-              children: [...previous, ?current],
-            ),
-            child: Column(
-              key: ValueKey(step),
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: BoardSwap(
                       child: Column(
+                        key: ValueKey(step),
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           BoardText(
@@ -692,29 +712,29 @@ class BoardSetupSheet extends StatelessWidget {
                         ],
                       ),
                     ),
-                    BoardTappable(
-                      key: const Key('board_setup_sheet_cancel'),
-                      semanticLabel: context.l10n.extCancel,
-                      onTap: onCancel,
-                      builder: (context, pressed) => AnimatedOpacity(
-                        duration: boardPressEase(pressed),
-                        opacity: pressed ? 0.6 : 1,
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 10, 0, 10),
-                          child: BoardText(
-                            context.l10n.extCancel,
-                            size: 24,
-                            weight: FontWeight.w600,
-                            color: StagePalette.muted,
-                          ),
+                  ),
+                  BoardTappable(
+                    key: const Key('board_setup_sheet_cancel'),
+                    semanticLabel: context.l10n.extCancel,
+                    onTap: onCancel,
+                    builder: (context, pressed) => AnimatedOpacity(
+                      duration: boardPressEase(pressed),
+                      opacity: pressed ? 0.6 : 1,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 10, 0, 10),
+                        child: BoardText(
+                          context.l10n.extCancel,
+                          size: 24,
+                          weight: FontWeight.w600,
+                          color: StagePalette.muted,
                         ),
                       ),
                     ),
-                  ],
-                ),
-                Expanded(child: child),
-              ],
-            ),
+                  ),
+                ],
+              ),
+              Expanded(child: BoardSwap(child: child)),
+            ],
           ),
         ),
       ),

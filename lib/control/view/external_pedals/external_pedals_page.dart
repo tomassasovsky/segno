@@ -397,13 +397,7 @@ class _JackBlock extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           Expanded(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 160),
-              reverseDuration: const Duration(milliseconds: 120),
-              layoutBuilder: (current, previous) => Stack(
-                alignment: Alignment.topLeft,
-                children: [...previous, ?current],
-              ),
+            child: BoardSwap(
               child: type == ExternalJackType.expression
                   ? _ExpressionBody(
                       key: const ValueKey('expression'),

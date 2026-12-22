@@ -862,8 +862,8 @@ class _RockStepView extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 40),
-        AnimatedSwitcher(
-          duration: const Duration(milliseconds: 160),
+        BoardSwap(
+          alignment: Alignment.center,
           child: BoardText(
             status,
             key: ValueKey(status),

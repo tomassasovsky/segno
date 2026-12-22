@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/common/board_parts.dart';
+import 'package:segno/control/view/external_pedals/external_pedal_parts.dart';
 import 'package:segno/theme/pedal_board_palette.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -141,6 +142,11 @@ class SwitchPedalDrawing extends StatelessWidget {
               child: CustomPaint(
                 key: Key('switch_drawing_$index'),
                 painter: _FootswitchPainter(look, scale),
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 160),
+                  opacity: look == SwitchLook.marked ? 1 : 0,
+                  child: CustomPaint(painter: _MarkPainter(scale)),
+                ),
               ),
             ),
           // Each name centred under its switch, free to be wider than it.
@@ -149,13 +155,17 @@ class SwitchPedalDrawing extends StatelessWidget {
               left: (110 + 160 * index - 80) * scale,
               width: 160 * scale,
               top: 176 * scale,
-              child: BoardText(
-                label,
-                size: 18 * scale,
-                weight: FontWeight.w800,
-                spacing: 1.6 * scale,
-                height: 1.2,
-                align: TextAlign.center,
+              child: BoardSwap(
+                alignment: Alignment.topCenter,
+                child: BoardText(
+                  label,
+                  key: ValueKey(label),
+                  size: 18 * scale,
+                  weight: FontWeight.w800,
+                  spacing: 1.6 * scale,
+                  height: 1.2,
+                  align: TextAlign.center,
+                ),
               ),
             ),
         ],
@@ -220,7 +230,27 @@ class _FootswitchPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2,
       );
-    if (look != SwitchLook.marked) return;
+  }
+
+  @override
+  bool shouldRepaint(_FootswitchPainter oldDelegate) =>
+      oldDelegate.look != look || oldDelegate.scale != scale;
+}
+
+/// The dashed ring round the switch to step on.
+class _MarkPainter extends CustomPainter {
+  const new(this.scale);
+
+  final double scale;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final centre = size.center(Offset.zero) / scale;
+    final ink = Paint()
+      ..color = StagePalette.ink
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3;
+    canvas.scale(scale);
     // The board's 6-on, 6-off dashes at radius 62.
     const radius = 62.0;
     const dash = 6 / radius;
@@ -231,8 +261,7 @@ class _FootswitchPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_FootswitchPainter oldDelegate) =>
-      oldDelegate.look != look || oldDelegate.scale != scale;
+  bool shouldRepaint(_MarkPainter oldDelegate) => oldDelegate.scale != scale;
 }
 
 /// The ground the pedal pictures sit on: light a little under the middle,
