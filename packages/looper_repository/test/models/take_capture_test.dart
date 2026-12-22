@@ -21,6 +21,19 @@ void main() {
       const capture = TakeCapture(frames: 8010, targetFrames: 8000);
       expect(capture.progress, 1);
     });
+
+    test('spans the loops it has reached over a master, or its target', () {
+      int span(int place, {int loop = 8000, int target = 0}) => TakeCapture(
+        targetFrames: target,
+        loopFrames: loop,
+        placeFrames: place,
+      ).spanFrames;
+      expect(span(7999), 8000);
+      expect(span(8000), 16000);
+      expect(span(17000), 32000);
+      expect(span(17000, target: 16000), 16000);
+      expect(span(0, loop: 0), 0);
+    });
   });
 
   group('Playhead.capture', () {

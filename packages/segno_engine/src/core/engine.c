@@ -1773,6 +1773,7 @@ static int32_t le_engine_publish_and_start(le_engine* engine,
                                       info.buffer_frames);
   le_latency_publish(engine, LE_LATENCY_IDLE);
   engine->lat_active = 0;
+  engine->lat_settle_remaining = 0;
   engine->lat_emit_remaining = 0;
   engine->lat_buf_pos = 0;
 

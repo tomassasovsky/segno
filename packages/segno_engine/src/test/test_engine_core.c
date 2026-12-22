@@ -9896,6 +9896,17 @@ static void test_loopback_exclusion(void) {
   le_engine_destroy(e2);
 }
 
+/* Runs the silence a measurement at 48 kHz on a 2-in / 2-out engine opens
+ * with, up to its burst's first frame. */
+static void latency_settle(le_engine* e) {
+  for (int f = 0; f < 48000 / LE_LATENCY_SETTLE_DIV; ++f) {
+    const float in[2] = {0.0f, 0.0f};
+    float out[2];
+    le_engine_process(e, out, in, 1);
+    CHECK(out[0] == 0.0f && out[1] == 0.0f);
+  }
+}
+
 /* The round-trip latency harness captures the input envelope over a fixed
  * window and cross-correlates it with the pulse to find the round-trip by the
  * correlation peak. It uses the loopback channel(s) when the interface exposes
@@ -9917,6 +9928,7 @@ static void test_loopback_latency_uses_loopback_channel(void) {
   CHECK(le_engine_begin_latency_for_test(e, 0, LE_LATENCY_LOOPBACK_INPUT,
                                          0.25f, 1) == LE_OK);
   drain(e); // apply MEASURE_LATENCY
+  latency_settle(e);
   for (int i = 0; i < CAP; ++i) {
     in[i * 2 + 0] = 0.0f;
     in[i * 2 + 1] = (i >= RET && i < RET + PULSE) ? 0.5f : 0.0f;
@@ -9935,6 +9947,7 @@ static void test_loopback_latency_uses_loopback_channel(void) {
   le_engine_begin_latency_for_test(e2, 0, LE_LATENCY_LOOPBACK_INPUT,
                                    0.25f, 2);
   drain(e2);
+  latency_settle(e2);
   for (int i = 0; i < CAP; ++i) {
     in[i * 2 + 0] = (i >= RET && i < RET + PULSE) ? 0.5f : 0.0f;
     in[i * 2 + 1] = 0.0f;
@@ -9965,6 +9978,7 @@ static void test_loopback_latency_weak_echo_and_silence(void) {
   le_engine_begin_latency_for_test(e, 0, LE_LATENCY_LOOPBACK_INPUT, 0.25f,
                                    1);
   drain(e);
+  latency_settle(e);
   for (int i = 0; i < CAP; ++i) {
     in[i * 2 + 0] = 0.0f;
     in[i * 2 + 1] = (i >= RET && i < RET + PULSE) ? 0.02f : 0.0f;
@@ -9982,6 +9996,7 @@ static void test_loopback_latency_weak_echo_and_silence(void) {
   le_engine_begin_latency_for_test(e2, 0, LE_LATENCY_LOOPBACK_INPUT,
                                    0.25f, 2);
   drain(e2);
+  latency_settle(e2);
   for (int i = 0; i < CAP * 2; ++i) in[i] = 0.0f;
   le_engine_process(e2, out, in, CAP);
   le_engine_get_snapshot(e2, &s);
@@ -10008,6 +10023,7 @@ static void test_loopback_latency_quiet_burst(void) {
   CHECK(le_engine_measure_latency_path(e, 0, LE_LATENCY_LOOPBACK_INPUT, amp,
                                        1) == LE_OK);
   drain(e);
+  latency_settle(e);
   float* sent = calloc((size_t)CAP + 1, sizeof(float));
   CHECK(sent != NULL);
   float peak = 0.0f;
@@ -10033,6 +10049,7 @@ static void test_loopback_latency_quiet_burst(void) {
   CHECK(le_engine_measure_latency_path(e2, 0, LE_LATENCY_LOOPBACK_INPUT, amp,
                                        2) == LE_OK);
   drain(e2);
+  latency_settle(e2);
   for (int f = 0; f < CAP; ++f) {
     float in[2] = {0.0f, 0.0f};
     float out[2];
@@ -10042,6 +10059,34 @@ static void test_loopback_latency_quiet_burst(void) {
   CHECK(s.latency_state == LE_LATENCY_TIMEOUT);
   CHECK(s.record_offset_frames == 77);
   le_engine_destroy(e2);
+}
+
+/* What the console was playing when the measurement began is still on its way
+ * back through the loopback, far louder than the burst (SEG-247): the round
+ * trip is still the burst's, not a peak at 0. */
+static void test_loopback_latency_waits_out_earlier_sound(void) {
+  printf("test_loopback_latency_waits_out_earlier_sound\n");
+  enum { SR = 48000, RET = 292, FRAMES = SR / 5 };
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, SR, 2, 2, 100000) == LE_OK);
+  le_engine_set_excluded_input_mask_for_test(e, 0x2u);
+  CHECK(le_engine_measure_latency_path(e, 0, LE_LATENCY_LOOPBACK_INPUT, 1e-4f,
+                                       1) == LE_OK);
+  drain(e);
+  float* sent = calloc((size_t)FRAMES, sizeof(float));
+  CHECK(sent != NULL);
+  for (int f = 0; f < FRAMES; ++f) {
+    float in[2] = {0.0f, f >= RET ? sent[f - RET] : 0.05f};
+    float out[2];
+    le_engine_process(e, out, in, 1);
+    sent[f] = out[0];
+  }
+  le_snapshot s;
+  le_engine_get_snapshot(e, &s);
+  CHECK(s.latency_state == LE_LATENCY_DONE);
+  CHECK(s.record_offset_frames >= RET && s.record_offset_frames <= RET + 2);
+  free(sent);
+  le_engine_destroy(e);
 }
 
 /* ---- latency path measurement (#1270 Part 2) ---- */
@@ -10083,6 +10128,7 @@ static void test_latency_path_one_output_one_input(void) {
   CHECK(log != NULL);
   CHECK(le_engine_measure_latency_path(e, 1, 0, 0.25f, 7) == LE_OK);
   drain(e);
+  latency_settle(e);
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
   CHECK(s.latency_state == LE_LATENCY_MEASURING);
@@ -10107,6 +10153,7 @@ static void test_latency_path_request_ids(void) {
   le_engine* e = latency_engine();
   CHECK(le_engine_measure_latency_path(e, 1, 0, 0.25f, 7) == LE_OK);
   drain(e);
+  latency_settle(e);
   latency_echo(e, CAP, 1, 0, RET, NULL);
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
@@ -10114,6 +10161,7 @@ static void test_latency_path_request_ids(void) {
 
   CHECK(le_engine_measure_latency_path(e, 1, 0, 0.25f, 8) == LE_OK);
   drain(e);
+  latency_settle(e);
   float* sent = calloc((size_t)CAP + 1, sizeof(float));
   CHECK(sent != NULL);
   for (int f = 0; f < CAP; ++f) {
@@ -10138,6 +10186,7 @@ static void test_latency_path_wrong_input_times_out(void) {
   CHECK(le_engine_set_record_offset(e, 77) == LE_OK);
   CHECK(le_engine_measure_latency_path(e, 1, 0, 0.25f, 7) == LE_OK);
   drain(e);
+  latency_settle(e);
   latency_echo(e, CAP, 1, 1, RET, NULL);
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
@@ -10186,6 +10235,7 @@ static void test_latency_path_cancel(void) {
   CHECK(le_engine_set_record_offset(e, 77) == LE_OK);
   CHECK(le_engine_measure_latency_path(e, 1, 0, 0.25f, 7) == LE_OK);
   drain(e);
+  latency_settle(e);
   latency_echo(e, 100, 1, 0, 1000, NULL);
   CHECK(le_engine_cancel_latency(e, 6) == LE_OK);
   drain(e);
@@ -10209,6 +10259,7 @@ static void test_latency_path_cancel(void) {
   CHECK(le_engine_set_record_offset(e, 77) == LE_OK);
   CHECK(le_engine_measure_latency_path(e, 1, 0, 0.25f, 9) == LE_OK);
   drain(e);
+  latency_settle(e);
   latency_echo(e, 100, 1, 0, 150, NULL);
   le_engine_mark_device_lost(e);
   latency_echo(e, 1, 1, 0, 150, NULL);
@@ -10265,6 +10316,7 @@ static void test_latency_path_holds_a_sound_arm(void) {
   CHECK(s.tracks[0].pending == 1);
   CHECK(le_engine_measure_latency_path(e, 1, 0, 0.25f, 7) == LE_OK);
   drain(e);
+  latency_settle(e);
   latency_echo(e, CAP, 1, 0, RET, NULL);
   le_engine_get_snapshot(e, &s);
   CHECK(s.latency_state == LE_LATENCY_DONE && s.latency_request == 7u);
@@ -10281,6 +10333,7 @@ static void test_latency_path_restored_offset(void) {
   le_engine* e = latency_engine();
   CHECK(le_engine_measure_latency_path(e, 1, 0, 0.25f, 8) == LE_OK);
   drain(e);
+  latency_settle(e);
   latency_echo(e, 100, 1, 0, RET, NULL);
   CHECK(le_engine_set_record_offset(e, 77) == LE_OK);
   latency_echo(e, 1, 1, 0, RET, NULL);
@@ -10625,6 +10678,7 @@ static void test_latency_restores_monitoring(void) {
   CHECK(le_engine_begin_latency_for_test(e, 0, LE_LATENCY_LOOPBACK_INPUT,
                                          0.25f, 1) == LE_OK);
   drain(e);
+  latency_settle(e);
   float* out = calloc((size_t)CAP * 2, sizeof(float));
   float* in = calloc((size_t)CAP * 2, sizeof(float));
   CHECK(out != NULL && in != NULL);
@@ -10677,6 +10731,7 @@ static void test_latency_keeps_monitor_enabled_set_mid_measurement(void) {
   CHECK(le_engine_set_monitor_input(e, 0, 1) == LE_OK);
   CHECK(le_engine_set_monitor_input_output(e, 0, 0x1) == LE_OK);
   drain(e); /* applies the enable while lat_active is still 1 */
+  latency_settle(e);
 
   /* Run the capture window to completion over silence (resolves to TIMEOUT; the
    * completion path — which used to revert a_enabled — runs regardless). */
@@ -41668,6 +41723,7 @@ int main(void) {
   SHARD(test_excluded_mask_from_names);
   SHARD(test_loopback_exclusion);
   SHARD(test_loopback_latency_uses_loopback_channel);
+  SHARD(test_loopback_latency_waits_out_earlier_sound);
   SHARD(test_latency_path_one_output_one_input);
   SHARD(test_latency_path_request_ids);
   SHARD(test_latency_path_wrong_input_times_out);

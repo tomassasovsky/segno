@@ -5672,6 +5672,9 @@ static void apply_command_image(le_engine* e, const le_command* cmd,
       e->lat_losses =
           atomic_load_explicit(&e->a_device_losses, memory_order_relaxed);
       e->lat_active = 1;
+      /* Silence first: what was playing is still on its way back, and is far
+       * louder than a quiet burst (SEG-247). */
+      e->lat_settle_remaining = sr / LE_LATENCY_SETTLE_DIV;
       /* Emit for ~10 ms so the pulse survives D/A → cable → A/D. */
       e->lat_emit_remaining = sr / LE_LATENCY_PULSE_DIV;
       e->lat_buf_pos = 0; /* start a fresh capture window */
@@ -9360,6 +9363,11 @@ static inline int process_input_frame(le_engine* e, const float* in,
     /* The device left mid-measurement: what returns is not this path. */
     e->lat_active = 0;
     le_latency_publish(e, LE_LATENCY_CANCELLED);
+  }
+  if (e->lat_active && e->lat_settle_remaining > 0) {
+    e->lat_settle_remaining--;
+    for (int c = 0; c < ch_out; ++c) out[f * ch_out + c] = 0.0f;
+    return 1;
   }
   if (e->lat_active) {
     float burst = 0.0f;

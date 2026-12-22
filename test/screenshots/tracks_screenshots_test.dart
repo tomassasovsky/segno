@@ -2745,6 +2745,143 @@ void main() {
     }
   }, skip: !rendersScreenshots);
 
+  // SEG-247: takes beside a playing 4-bar loop share its bar edges: one in
+  // the loop's third bar, one in its second lap, and one pressed at bar 3.
+  for (final view in TrackView.values) {
+    testWidgets('takes beside a playing loop, ${view.name} view', (
+      tester,
+    ) async {
+      const loop = 384000;
+      const head = loop * 5 ~/ 8;
+      TakeCapture take(int place, {int pressed = 0}) => TakeCapture(
+        frames: place - pressed,
+        loopFrames: loop,
+        placeFrames: place,
+      );
+      levels(
+        const MeterLevels(
+          tracks: [
+            TrackLevels(peak: 0.6),
+            TrackLevels(input: 0.5),
+            TrackLevels(input: 0.4),
+            TrackLevels(input: 0.3),
+          ],
+        ),
+      );
+      when(() => repository.playhead).thenReturn(
+        Playhead(
+          tracks: const [head / loop, head / loop, (loop + head) / loop / 2, 0],
+          captures: [
+            TakeCapture.none,
+            take(head),
+            take(loop + head),
+            take(head, pressed: loop ~/ 2),
+          ],
+        ),
+      );
+      seed(
+        LooperState(
+          status: const EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 2,
+            outputChannels: 2,
+          ),
+          transport: const TransportState(
+            tempoBpm: 120,
+            tempoSource: TempoSource.manual,
+            masterLengthFrames: loop,
+            loopBars: 4,
+          ),
+          tracks: [
+            const Track(state: TrackState.playing, lengthFrames: loop),
+            for (var channel = 1; channel < 4; channel++)
+              Track(
+                channel: channel,
+                state: TrackState.recording,
+                lengthFrames: head,
+              ),
+          ],
+        ),
+      );
+      await appearance.choose(appearance.state.copyWith(trackView: view));
+      await pump(tester);
+      await expectLater(
+        find.byType(TracksView),
+        matchesGoldenFile('goldens/tracks_take_beside_${view.name}.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
+  // SEG-247: a take beside a playing 4-bar loop going into its second lap, 60
+  // frames a second at 120 BPM, for the review video.
+  testWidgets('a take going into its second lap, frame by frame', (
+    tester,
+  ) async {
+    const loop = 384000;
+    const from = loop - 48000;
+    final playheads = StreamController<Playhead>.broadcast();
+    addTearDown(playheads.close);
+    Playhead at(int frame) {
+      final place = from + frame * 800;
+      final take = TakeCapture(
+        frames: place,
+        loopFrames: loop,
+        placeFrames: place,
+      );
+      return Playhead(
+        tracks: [(place % loop) / loop, place / take.spanFrames],
+        captures: [TakeCapture.none, take],
+      );
+    }
+
+    when(() => repository.playheads).thenAnswer((_) => playheads.stream);
+    when(() => repository.playhead).thenReturn(at(0));
+    levels(
+      const MeterLevels(
+        tracks: [TrackLevels(peak: 0.6), TrackLevels(input: 0.4)],
+      ),
+    );
+    seed(
+      const LooperState(
+        status: EngineStatus(
+          isConnected: true,
+          devicePresent: true,
+          deviceName: 'Segno',
+          sampleRate: 48000,
+          inputChannels: 2,
+          outputChannels: 2,
+        ),
+        transport: TransportState(
+          tempoBpm: 120,
+          tempoSource: TempoSource.manual,
+          masterLengthFrames: loop,
+          loopBars: 4,
+        ),
+        tracks: [
+          Track(state: TrackState.playing, lengthFrames: loop),
+          Track(channel: 1, state: TrackState.recording, lengthFrames: loop),
+          Track(channel: 2),
+          Track(channel: 3),
+        ],
+      ),
+    );
+    await pump(tester, animations: true);
+    for (var index = 0; index < 180; index++) {
+      playheads.add(at(index));
+      await tester.pump(Duration.zero);
+      await tester.pump(const Duration(microseconds: 16667));
+      await expectLater(
+        find.byType(TracksView),
+        matchesGoldenFile(
+          'goldens/anim_take_lap/frame_${index.toString().padLeft(4, '0')}.png',
+        ),
+      );
+    }
+  }, skip: !rendersScreenshots);
+
   // SEG-202: a take pressed half way through a running loop draws its
   // waveform and its bar where it plays in the loop.
   for (final view in TrackView.values) {
@@ -2776,6 +2913,8 @@ void main() {
               frames: head - press,
               targetFrames: loop,
               vizPoints: 512,
+              loopFrames: loop,
+              placeFrames: head,
             ),
           ],
         ),
