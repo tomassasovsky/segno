@@ -2681,6 +2681,9 @@ class LooperRepository {
     _forgetEmptyWaveforms(next);
     _reconcileAutoMonitors();
     _controller.add(next);
+    // As a poll does: a take this projection starts or ends is never drawn
+    // with the playhead of the one before it.
+    _publishPlayhead(snapshot);
   }
 
   /// Watches the pinned device's presence each poll. When a pinned device goes

@@ -9,6 +9,8 @@ import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_expression.dart';
 import 'package:segno/control/binding/external_pedal.dart';
+import 'package:segno/control/binding/pedal_colours.dart';
+import 'package:segno/control/binding/pedal_led_map.dart';
 import 'package:segno/control/binding/pedal_setup.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/control/view/external_pedals/external_pedal_drawings.dart';
@@ -627,6 +629,49 @@ void main() {
     expect(saved(PedalCtrlJack.ctrl1).single.controls.isEmpty, isTrue);
     h.end();
   });
+
+  for (final (name, open, edit, save) in [
+    ('External pedals', openExternalPedals, 'ext_type_ctrl2_dualSwitch', 'ext'),
+    ('Custom setup', openCustomSetup, 'custom_pedal_track1', 'custom'),
+  ]) {
+    testWidgets('Save on $name keeps the lights and colours chosen since it '
+        'opened', (tester) async {
+      await h.pump(tester, home: _Opener((_) => open()));
+      await tester.tap(find.byKey(const Key('open')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key(edit)));
+      await tester.pumpAndSettle();
+      if (save == 'custom') {
+        await tester.tap(find.byKey(const Key('custom_detail_hold')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('pedal_choice_group_transport')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const Key('pedal_choice_command:tap-tempo')),
+        );
+        await tester.pumpAndSettle();
+      }
+      final before = h.control.state.pedalSetup;
+      h.control
+        ..changePedalLights(
+          (lights) => lights.withColour(PedalLight.playing, ledAmber),
+        )
+        ..changePedalColours(
+          (colours) => colours.withSet(PedalColourSet.allWhite),
+        );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key('${save}_save')));
+      await tester.pumpAndSettle();
+      final now = h.control.state.pedalSetup;
+      expect(now.leds.of(PedalLight.playing), ledAmber);
+      expect(now.colours.set, PedalColourSet.allWhite);
+      expect(
+        now.copyWith(leds: before.leds, colours: before.colours),
+        isNot(before),
+      );
+      h.end();
+    });
+  }
 
   group('CustomSetupPage', () {
     Future<void> openCustom(WidgetTester tester) async {
