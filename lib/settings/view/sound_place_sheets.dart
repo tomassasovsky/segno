@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -25,7 +26,11 @@ import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 /// How long the sheet's foot takes to change between its two states.
-const Duration _morph = Duration(milliseconds: 160);
+/// Keep's button opens first; its word shows once the button is full width.
+const Duration _morph = Duration(milliseconds: 240);
+
+/// The part of [_morph] the foot moves in; Keep's word fades in the rest.
+const double _morphMove = 2 / 3;
 
 /// Opens [preset]'s sheet (`MySoundsPut`): a tap on a place plays the sound
 /// there, Keep leaves it and anything else takes it off again; Rename and
@@ -771,7 +776,12 @@ class _PlaceFoot extends StatelessWidget {
       duration: MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
           : _morph,
-      builder: (context, t, _) {
+      builder: (context, whole, _) {
+        final t = math.min<double>(whole / _morphMove, 1);
+        final word = math.max<double>(
+          (whole - _morphMove) / (1 - _morphMove),
+          0,
+        );
         final open = Curves.easeOut.transform(t);
         return Row(
           children: [
@@ -827,6 +837,7 @@ class _PlaceFoot extends StatelessWidget {
                     child: SoundButton(
                       key: const Key('sound_sheet_keep'),
                       label: l10n.fxKeep,
+                      labelOpacity: word,
                       primary: true,
                       onTap: place == null ? null : onKeep,
                     ),
@@ -909,6 +920,7 @@ class SoundButton extends StatelessWidget {
     required this.onTap,
     this.primary = false,
     this.destructive = false,
+    this.labelOpacity = 1,
     super.key,
   });
 
@@ -927,6 +939,9 @@ class SoundButton extends StatelessWidget {
   /// Whether it deletes.
   final bool destructive;
 
+  /// How visible the words are; the button keeps their width at 0.
+  final double labelOpacity;
+
   @override
   Widget build(BuildContext context) => StageTap(
     semanticLabel: label,
@@ -944,17 +959,20 @@ class SoundButton extends StatelessWidget {
       ),
       child: Center(
         widthFactor: 1,
-        child: AppText(
-          label,
-          maxLines: 1,
-          style: TextStyle(
-            color: primary
-                ? StagePalette.ground
-                : destructive
-                ? context.surface.rec
-                : StagePalette.soft,
-            fontSize: 24,
-            fontWeight: primary ? FontWeight.w800 : FontWeight.w700,
+        child: Opacity(
+          opacity: labelOpacity,
+          child: AppText(
+            label,
+            maxLines: 1,
+            style: TextStyle(
+              color: primary
+                  ? StagePalette.ground
+                  : destructive
+                  ? context.surface.rec
+                  : StagePalette.soft,
+              fontSize: 24,
+              fontWeight: primary ? FontWeight.w800 : FontWeight.w700,
+            ),
           ),
         ),
       ),

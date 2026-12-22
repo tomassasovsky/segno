@@ -97,15 +97,15 @@ void main() {
     await shoot('sounds_put_long');
   }, skip: !rendersScreenshots);
 
-  // The sheet's foot changing between its two states, as 60 fps frames for
+  // The sheet's foot changing between its two states, as 240 fps frames for
   // the review video.
   testWidgets('the foot of the sheet changes', (tester) async {
     await SoundsRig().pump(tester, sounds: boardSounds);
     await tap(tester, card);
     await tester.tap(find.byKey(boom));
-    for (var i = 0; i < 30; i++) {
+    for (var i = 0; i < 72; i++) {
       await shoot('motion/sounds_foot/frame_${i.toString().padLeft(4, '0')}');
-      await tester.pump(const Duration(microseconds: 16667));
+      await tester.pump(const Duration(microseconds: 4167));
     }
     await tester.pumpAndSettle();
   }, skip: !rendersScreenshots);
