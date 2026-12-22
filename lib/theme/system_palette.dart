@@ -37,6 +37,12 @@ abstract final class SystemPalette {
   /// The test step's dots, a focused block's edge.
   static const Color sky = Color(0xFF38BDF8);
 
+  /// The button that deletes something, and a row that does.
+  static const Color destructive = Color(0xFFE5484D);
+
+  /// A label on [destructive].
+  static const Color onDestructive = Color(0xFFFFFFFF);
+
   /// A bar's track, a tag's ground.
   static const Color track = Color(0xFF1C1C22);
 

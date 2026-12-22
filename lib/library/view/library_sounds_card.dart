@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/question_sheet.dart';
 import 'package:segno/common/system_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
@@ -246,12 +247,6 @@ class LibrarySoundsClashSheet extends StatelessWidget {
         ? '${l10n.librarySoundsClashReplaceLine} '
               '${l10n.librarySoundsClashKeepLine(others)}'
         : l10n.librarySoundsClashReplaceLine;
-    const rowStyle = TextStyle(
-      color: StagePalette.ink,
-      fontSize: 26,
-      fontWeight: FontWeight.w700,
-      height: 1.2,
-    );
     return SystemSheet(
       key: const Key('library_sounds_clash'),
       width: 1100,
@@ -286,34 +281,16 @@ class LibrarySoundsClashSheet extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 10,
               children: [
-                for (final name in listed)
-                  Row(
-                    spacing: 14,
-                    children: [
-                      const DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: StagePalette.muted,
-                          shape: BoxShape.circle,
-                        ),
-                        child: SizedBox.square(dimension: 10),
-                      ),
-                      Expanded(
-                        child: AppText(
-                          name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: rowStyle,
-                        ),
-                      ),
-                    ],
-                  ),
+                for (final name in listed) SheetNameRow(name),
                 if (names.length > shown)
                   Padding(
                     padding: const EdgeInsets.only(left: 24),
                     child: AppText(
                       l10n.librarySoundsClashMore(names.length - listed.length),
                       key: const Key('library_sounds_clash_more'),
-                      style: rowStyle.copyWith(color: StagePalette.muted),
+                      style: SheetNameRow.style.copyWith(
+                        color: StagePalette.muted,
+                      ),
                     ),
                   ),
               ],
