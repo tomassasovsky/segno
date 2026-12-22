@@ -12400,11 +12400,48 @@
     "@setupLoopCountInSound": {
         "description": "Setup > Loop: the help under Count-in while recording starts on sound"
     },
-    "setupSoundsSelected": "{saved}. {name} selected.",
-    "@setupSoundsSelected": {
-        "description": "My sounds' status line: how many are saved, and the one chosen (SetupPresets board).",
+    "setupSoundsHint": "Tap a sound to use it.",
+    "@setupSoundsHint": {
+        "description": "My sounds, beside the title."
+    },
+    "setupSoundsSaveNew": "Save a new sound",
+    "@setupSoundsSaveNew": {
+        "description": "My sounds: the button that opens the sheet to save a place's effects, and that sheet's title."
+    },
+    "setupSoundsEmpty": "No sounds yet. Save the effects on an input, a track or an output and they appear here.",
+    "@setupSoundsEmpty": {
+        "description": "My sounds with nothing saved."
+    },
+    "setupSoundsPlaceHint": "Tap a place to hear it there. It goes after the effects already on it.",
+    "@setupSoundsPlaceHint": {
+        "description": "The sheet of a saved sound, under its name."
+    },
+    "setupSoundsSaveHint": "Tap the effects to save. You name them next.",
+    "@setupSoundsSaveHint": {
+        "description": "The Save a new sound sheet, under its title."
+    },
+    "setupSoundsNothingToSave": "There are no effects to save yet. Add some in Sound first.",
+    "@setupSoundsNothingToSave": {
+        "description": "The Save a new sound sheet while no place has effects."
+    },
+    "setupSoundsNoEffects": "No effects",
+    "@setupSoundsNoEffects": {
+        "description": "A place on a My sounds sheet with no effects on it."
+    },
+    "setupSoundsMore": "{count} more",
+    "@setupSoundsMore": {
+        "description": "Ends a list of effect names that has no room for the rest: Delay · Reverb · 2 more.",
         "placeholders": {
-            "saved": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "setupSoundsAdding": "{effects} + {name}",
+    "@setupSoundsAdding": {
+        "description": "A place a saved sound is playing on: 4 effects + Night drive. effects is fxModuleCount.",
+        "placeholders": {
+            "effects": {
                 "type": "String"
             },
             "name": {
@@ -12412,25 +12449,25 @@
             }
         }
     },
-    "setupSoundsAddToChain": "Add to a chain",
-    "@setupSoundsAddToChain": {
-        "description": "My sounds: opens the effects page to add the chosen sound to a chain."
+    "setupSoundsKeepAdds": "Keep adds {name} to {target}",
+    "@setupSoundsKeepAdds": {
+        "description": "My sounds: a sound is on a place that cannot be heard yet, such as a track with nothing recorded.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "target": {
+                "type": "String"
+            }
+        }
     },
-    "setupSoundsSaveChain": "Save a chain",
-    "@setupSoundsSaveChain": {
-        "description": "My sounds' last tile: how a sound gets saved."
+    "setupSoundsNoRoom": "No room left",
+    "@setupSoundsNoRoom": {
+        "description": "A place whose chain cannot take the sound's effects: a chain holds 64. Short: it sits on a small tile."
     },
-    "setupSoundsSaveChainSub": "From a block's options",
-    "@setupSoundsSaveChainSub": {
-        "description": "Under Save a chain: where saving happens."
-    },
-    "setupSoundsImport": "Import from USB",
-    "@setupSoundsImport": {
-        "description": "My sounds: bring saved sounds in from a USB drive."
-    },
-    "setupSoundsExport": "Export all to USB",
-    "@setupSoundsExport": {
-        "description": "My sounds: copy every saved sound to a USB drive."
+    "setupSoundsNoPower": "Too heavy here",
+    "@setupSoundsNoPower": {
+        "description": "A place where the sound needs more processing than is left. Short: it sits on a small tile."
     },
     "keyboardClear": "Clear",
     "@keyboardClear": {
@@ -13364,14 +13401,6 @@
     "@fxDeleteSoundBody": {
         "description": "The delete question’s body."
     },
-    "fxPresetRename": "Rename",
-    "@fxPresetRename": {
-        "description": "Renames a saved preset."
-    },
-    "fxPresetDelete": "Delete",
-    "@fxPresetDelete": {
-        "description": "Deletes a saved preset."
-    },
     "fxModuleCount": "{count, plural, =1{1 effect} other{{count} effects}}",
     "@fxModuleCount": {
         "description": "How many pedals a rack holds, on its card's status line.",
@@ -13380,19 +13409,6 @@
                 "type": "int"
             }
         }
-    },
-    "fxPresetDeleteTitle": "Delete {name}?",
-    "@fxPresetDeleteTitle": {
-        "description": "Asked before deleting a saved preset.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "fxPresetDeleteBody": "Effects already added from it are not affected.",
-    "@fxPresetDeleteBody": {
-        "description": "What deleting a saved preset does not do."
     },
     "midiControlBlock": "Control",
     "@midiControlBlock": {

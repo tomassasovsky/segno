@@ -106,13 +106,12 @@ class _FxAddSheetState extends State<FxAddSheet> {
   Future<void> _choose(FxLibraryChoice choice) async {
     setState(() => _chosen = choice);
     if (!fxCanTest(context.read<LooperBloc>().state, _address)) return;
-    final result = await _fx.tryChoice(
-      _address,
-      choice,
-      placement: widget.destination.defaultPlacement,
-      rackId: widget.rack,
+    await tryFxChoice(
+      context,
+      destination: widget.destination,
+      choice: choice,
+      rack: widget.rack,
     );
-    if (mounted) notifyFxEditResult(context, result);
   }
 
   Future<void> _cancel() async {

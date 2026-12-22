@@ -533,9 +533,8 @@ class _SetupBlockState extends State<SetupBlock> {
   }
 }
 
-/// The card a [SetupBlock] and a My sounds card draw: radius 18 on the
-/// block ground, a 2 px edge, or the 3 px sky edge with its ring while
-/// [focused].
+/// The card a [SetupBlock] draws: radius 18 on the block ground, a 2 px
+/// edge, or the 3 px sky edge with its ring while [focused].
 class SetupCard extends StatelessWidget {
   /// Creates a [SetupCard].
   const new({

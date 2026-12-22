@@ -174,52 +174,6 @@ void main() {
     }, skip: !rendersScreenshots);
   }
 
-  // My sounds as the SetupPresets board draws it: seven saved chains.
-  testWidgets('sounds_board', (tester) async {
-    final harness = DestinationHarness();
-    const sounds = [
-      ('Warm rhythm', [TrackEffectType.drive, TrackEffectType.reverb]),
-      ('Clean verse', [TrackEffectType.reverb]),
-      (
-        'Ambient pad',
-        [
-          TrackEffectType.delay,
-          TrackEffectType.reverb,
-          TrackEffectType.tremolo,
-        ],
-      ),
-      ('Octave bass', [TrackEffectType.octaver, TrackEffectType.filter]),
-      ('Slapback', [TrackEffectType.echo]),
-      ('Lead boost', [TrackEffectType.drive, TrackEffectType.delay]),
-      (
-        'Swirl',
-        [
-          TrackEffectType.filter,
-          TrackEffectType.tremolo,
-          TrackEffectType.delay,
-        ],
-      ),
-    ];
-    await harness.settings.saveFxUserPresets(
-      FxUserPreset.encodeAll([
-        for (final (i, (name, types)) in sounds.indexed)
-          FxUserPreset(
-            id: 's$i',
-            name: name,
-            entries: [for (final type in types) BuiltInEffect(type: type)],
-            isRack: false,
-          ),
-      ]),
-    );
-    await harness.pump(tester);
-    unawaited(openSoundsSettings());
-    await tester.pumpAndSettle();
-    await expectLater(
-      find.byType(MaterialApp),
-      matchesGoldenFile('goldens/settings_sounds_board.png'),
-    );
-  }, skip: !rendersScreenshots);
-
   // The stage while the readout's visible area is found on the readout.
   testWidgets('displays_calibrate_readout', (tester) async {
     final harness = DestinationHarness()
