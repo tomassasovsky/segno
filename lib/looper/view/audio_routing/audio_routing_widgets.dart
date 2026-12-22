@@ -261,46 +261,6 @@ class RoutingInlineLabel extends StatelessWidget {
   }
 }
 
-/// The pen's `input-pan-ends` row: the two ends of a placement slider.
-class RoutingSliderEnds extends StatelessWidget {
-  /// Creates a [RoutingSliderEnds].
-  const new({
-    required this.start,
-    required this.end,
-    required this.width,
-    super.key,
-  });
-
-  /// The left end's label.
-  final String start;
-
-  /// The right end's label.
-  final String end;
-
-  /// The pen's column width.
-  final double width;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = TextStyle(
-      color: context.surface.textTertiary,
-      fontSize: 22,
-      height: 1,
-    );
-    return SizedBox(
-      width: width,
-      height: 26,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          AppText(start, style: style),
-          AppText(end, style: style),
-        ],
-      ),
-    );
-  }
-}
-
 /// The reading beside a routing meter: the peak in dBFS, or a word for
 /// silence below the meter's floor.
 ///
@@ -316,7 +276,7 @@ String routingDbfsLabel(AppLocalizations l10n, double peak) {
 /// Where a level sits on a routing meter, `0..1`.
 ///
 /// NOT [peakMeterFill]. The two meters print different scales: the stage's is
-/// linear in decibels over [kMeterFloorDb]..0, while [RoutingMeterScale]
+/// linear in decibels over [kMeterFloorDb]..0, while the routing scale
 /// spaces its four ticks evenly, which puts -24 a third of the way along and
 /// -12 two thirds. A routing meter filled by the stage's map would light
 /// cells that disagree with the scale drawn directly under them.
@@ -459,125 +419,6 @@ class RoutingInputMeter extends StatelessWidget {
       return surface.accentSurface;
     }
     return surface.card;
-  }
-}
-
-/// The pen's `input-meter-scale`: the dBFS ticks under a meter.
-class RoutingMeterScale extends StatelessWidget {
-  /// Creates a [RoutingMeterScale].
-  const new({required this.labels, required this.width, super.key});
-
-  /// The tick labels, left to right.
-  final List<String> labels;
-
-  /// The pen's meter width.
-  final double width;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = TextStyle(
-      color: context.surface.textTertiary,
-      fontSize: 20,
-      height: 1,
-    );
-    return SizedBox(
-      width: width,
-      height: 21,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [for (final label in labels) AppText(label, style: style)],
-      ),
-    );
-  }
-}
-
-/// The pen's stereo `input-pair-members` badge: the two jacks of a linked
-/// pair with their ordered left and right identities.
-class RoutingPairMembers extends StatelessWidget {
-  /// Creates a [RoutingPairMembers].
-  const new({
-    required this.leftName,
-    required this.rightName,
-    required this.leftTag,
-    required this.rightTag,
-    super.key,
-  });
-
-  /// The lower jack's label.
-  final String leftName;
-
-  /// The upper jack's label.
-  final String rightName;
-
-  /// The lower jack's side tag.
-  final String leftTag;
-
-  /// The upper jack's side tag.
-  final String rightTag;
-
-  @override
-  Widget build(BuildContext context) {
-    final surface = context.surface;
-    return SizedBox(
-      height: 40,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _PairMember(name: leftName, tag: leftTag),
-          Container(
-            width: 44,
-            height: 2,
-            margin: const EdgeInsets.symmetric(horizontal: 20),
-            color: surface.borderStrong,
-          ),
-          _PairMember(name: rightName, tag: rightTag),
-        ],
-      ),
-    );
-  }
-}
-
-/// One jack of a linked pair: its label and its side tag.
-class _PairMember extends StatelessWidget {
-  const new({required this.name, required this.tag});
-
-  final String name;
-  final String tag;
-
-  @override
-  Widget build(BuildContext context) {
-    final surface = context.surface;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        AppText(
-          name,
-          style: TextStyle(
-            color: surface.textSecondary,
-            fontSize: 24,
-            height: 1,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Container(
-          width: 40,
-          height: 40,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: surface.accentSurface,
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: AppText(
-            tag,
-            style: TextStyle(
-              color: surface.textPrimary,
-              fontSize: 22,
-              height: 1,
-            ),
-          ),
-        ),
-      ],
-    );
   }
 }
 
@@ -790,4 +631,13 @@ class RoutingTrackScope extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The placement readout: "Center", or the side and how far.
+String routingPlacementLabel(AppLocalizations l10n, double value) {
+  final percent = (value.abs() * 100).round();
+  if (percent == 0) return l10n.routingPanCenter;
+  return value < 0
+      ? l10n.routingPanLeftAmount(percent)
+      : l10n.routingPanRightAmount(percent);
 }

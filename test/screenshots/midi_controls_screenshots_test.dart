@@ -36,6 +36,7 @@ import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/one_shot.dart';
 import 'package:segno/looper/model/overdub_decay.dart';
 import 'package:segno/looper/model/record_start.dart';
+import 'package:segno/settings/view/setup_sheet.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
@@ -235,6 +236,7 @@ void main() {
     MidiMapping? savedMapping,
     OneShotSnapshot? oneShotSnapshot,
     RecordStartSnapshot? recordStartSnapshot,
+    bool sheet = false,
   }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
@@ -383,6 +385,8 @@ void main() {
             ),
             home: routeEntry
                 ? const Scaffold(body: Text('Stage root'))
+                : sheet
+                ? const SetupSheetPage(child: MidiControlsPage())
                 : const MidiControlsPage(),
           ),
         ),
@@ -409,6 +413,17 @@ void main() {
       await pump(tester, seeded: true);
       await shot(tester, 'connected');
     });
+    // Appearance › Setup opens as › Sheet: the page at full size in the
+    // sheet, its body scrolling.
+    testWidgets('in the Setup sheet', (tester) async {
+      await pump(tester, seeded: true, sheet: true);
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/settings_sheet_midi.png'),
+      );
+    }, skip: !rendersScreenshots);
+
     testWidgets('continuous range editor', (tester) async {
       await pump(tester, seeded: true);
       await tap(tester, 'midi_row_edit_m1');
@@ -735,10 +750,10 @@ void main() {
     ) async {
       await pump(tester, seeded: true);
       store.refuse = true;
-      await tap(tester, 'midi_control_enabled');
+      await tap(tester, 'midi_listen_off');
       expect(control.state.midiRemotePaused, isTrue);
-      expect(find.byKey(const Key('midi_retry_off')), findsOneWidget);
-      expect(find.byKey(const Key('midi_resume_on')), findsOneWidget);
+      expect(find.byKey(const Key('midi_listen_notice')), findsOneWidget);
+      expect(find.byKey(const Key('midi_storage_notice')), findsOneWidget);
       await shot(tester, 'paused');
     });
     testWidgets('damaged configuration remains recoverable', (tester) async {

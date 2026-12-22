@@ -18,13 +18,14 @@ Future<void> showRenameTrackDialog({
   required String current,
 }) async {
   final l10n = context.l10n;
-  final display = l10n.displayTrackName(current, channel);
-  // Constant title, name in the subtitle — the sheet's header does not wrap
-  // its title, and the track name is unbounded.
+  // The KeyboardRename board: the track by number, what renaming leaves
+  // alone, and caps locked, since tracks are named in capitals.
   final result = await showConsoleRenameSheet(
     context,
-    title: l10n.tracksRenameSheetTitle,
-    subtitle: display,
+    title: l10n.keyboardRenameTrackTitle(channel + 1),
+    hint: l10n.keyboardRenameTrackHint,
+    actionLabel: l10n.keyboardRename,
+    capsLock: true,
     current: current,
     fieldLabel: l10n.tracksRenameSheetTitle,
   );

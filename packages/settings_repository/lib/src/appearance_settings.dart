@@ -59,10 +59,11 @@ enum StageMotion {
 
 /// How Setup opens.
 enum SetupOpensAs {
-  /// A sheet over the stage, which keeps the tracks in view: the default.
+  /// A sheet over the stage, which keeps the tracks in view. Off for now
+  /// (owner, 2026-12-21): the app opens the full page for it.
   sheet,
 
-  /// The whole screen.
+  /// The whole screen: the default.
   fullScreen,
 }
 
@@ -88,7 +89,7 @@ class AppearanceSettings {
     this.pedalStrip = PedalStripSetting.off,
     this.mixerMode = MixerModeShows.levelAndPan,
     this.motion = StageMotion.full,
-    this.setupOpensAs = SetupOpensAs.sheet,
+    this.setupOpensAs = SetupOpensAs.fullScreen,
     this.footModeColours = FootModeColours.pedalColours,
   });
 
