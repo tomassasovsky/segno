@@ -15,7 +15,6 @@ import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/control/view/pedal_setup/pedal_control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
-import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/setup_palette.dart';
@@ -24,7 +23,7 @@ import 'package:segno/theme/setup_palette.dart';
 ///
 /// MODE shows the modes its press and its hold enter in Tracks. BANK shows
 /// what it does and which bank the track pedals are edited in. Every other
-/// pedal shows its Press and Hold in Custom and its two Custom colours;
+/// pedal shows its Press and Hold in Custom;
 /// REC / PLAY and the track pedals also show their hold in Tracks.
 class PedalSelectedBlock extends StatelessWidget {
   /// Creates a [PedalSelectedBlock].
@@ -32,13 +31,11 @@ class PedalSelectedBlock extends StatelessWidget {
     required this.selected,
     required this.setup,
     required this.bank,
-    required this.colors,
     required this.onEditModePress,
     required this.onEditModeHold,
     required this.onEditRecordHold,
     required this.onEditTrackHold,
     required this.onEditCustom,
-    required this.onEditColor,
     required this.onToggleBank,
     super.key,
   });
@@ -51,9 +48,6 @@ class PedalSelectedBlock extends StatelessWidget {
 
   /// The bank the track pedals are edited in.
   final int bank;
-
-  /// The selected pedal's Custom colour for each state.
-  final Map<PedalLedState, PedalColor> colors;
 
   /// Opens the picker for MODE's press.
   final VoidCallback onEditModePress;
@@ -69,9 +63,6 @@ class PedalSelectedBlock extends StatelessWidget {
 
   /// Opens the picker for the selected pedal's Press or Hold in Custom.
   final void Function({required bool hold}) onEditCustom;
-
-  /// Opens the colour editor on one Custom state of the selected pedal.
-  final ValueChanged<PedalLedState> onEditColor;
 
   /// Shows the track pedals in the other bank.
   final VoidCallback onToggleBank;
@@ -126,11 +117,9 @@ class PedalSelectedBlock extends StatelessWidget {
               selected: selected,
               setup: setup,
               bank: bank,
-              colors: colors,
               onEditRecordHold: onEditRecordHold,
               onEditTrackHold: onEditTrackHold,
               onEditCustom: onEditCustom,
-              onEditColor: onEditColor,
             ),
           ],
         },
@@ -180,27 +169,23 @@ class _ModeRows extends StatelessWidget {
 }
 
 /// A pedal Custom mode can assign: its hold in Tracks where that can be set,
-/// then its Press, Hold and colours in Custom.
+/// then its Press and Hold in Custom.
 class _AssignableRows extends StatelessWidget {
   const new({
     required this.selected,
     required this.setup,
     required this.bank,
-    required this.colors,
     required this.onEditRecordHold,
     required this.onEditTrackHold,
     required this.onEditCustom,
-    required this.onEditColor,
   });
 
   final PedalButton selected;
   final PedalSetup setup;
   final int bank;
-  final Map<PedalLedState, PedalColor> colors;
   final VoidCallback onEditRecordHold;
   final VoidCallback onEditTrackHold;
   final void Function({required bool hold}) onEditCustom;
-  final ValueChanged<PedalLedState> onEditColor;
 
   @override
   Widget build(BuildContext context) {
@@ -220,7 +205,6 @@ class _AssignableRows extends StatelessWidget {
       ),
     };
     final track = kTrackSwitches.contains(selected);
-    final colorEntries = colors.entries.toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -249,45 +233,17 @@ class _AssignableRows extends StatelessWidget {
           key: const Key('pedal_setup_hold'),
           label: l10n.setupPedalsHoldCustom,
           value: action(pair.hold),
-          last: colorEntries.isEmpty,
+          last: true,
           onTap: () => onEditCustom(hold: true),
         ),
-        for (final (i, MapEntry(key: state, value: color))
-            in colorEntries.indexed)
-          SetupLinkRow(
-            key: Key('pedal_setup_color_${state.name}'),
-            label: l10n.setupPedalsColour(pedalLedStateLabel(l10n, state)),
-            trailing: PedalColourSwatch(color: color),
-            last: i == colorEntries.length - 1,
-            onTap: () => onEditColor(state),
-          ),
       ],
     );
   }
 }
 
-/// A pedal colour as a small rounded square, for a row's end.
-class PedalColourSwatch extends StatelessWidget {
-  /// Creates a [PedalColourSwatch].
-  const new({required this.color, super.key});
-
-  /// The colour shown.
-  final PedalColor color;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: 34,
-    height: 34,
-    decoration: BoxDecoration(
-      color: pedalColorDisplay(color.r, color.g, color.b),
-      borderRadius: BorderRadius.circular(8),
-      border: Border.all(color: SetupPalette.line, width: 2),
-    ),
-  );
-}
-
 /// Pedal lights: the colours a track pedal lights in Tracks, which open the
-/// light colours, and the way to each pedal's own colour.
+/// light colours (Setup › Pedal lights), and the way to each pedal's own
+/// colour.
 class PedalLightsBlock extends StatelessWidget {
   /// Creates a [PedalLightsBlock].
   const new({
@@ -298,7 +254,7 @@ class PedalLightsBlock extends StatelessWidget {
     super.key,
   });
 
-  /// The draft's light colours.
+  /// The light colours in use.
   final PedalLedMap leds;
 
   /// Which pedal colours are chosen, or null while the pedals' setup is not
@@ -323,27 +279,22 @@ class PedalLightsBlock extends StatelessWidget {
           button: true,
           label: l10n.setupPedalsLightsTitle,
           child: SetupFocusable(
-            // The key the old LED colors tab had, which the swatches replace.
-            key: const Key('pedal_setup_context_leds'),
+            key: const Key('pedal_setup_lights'),
             onActivate: onOpenLights,
             child: Row(
               children: [
-                for (final (i, (state, label)) in [
-                  (PedalLedState.recording, l10n.pedalLedStateRecording),
-                  (PedalLedState.overdubbing, l10n.setupPedalsLightOverdub),
-                  (PedalLedState.playing, l10n.pedalLedStatePlaying),
-                  (PedalLedState.selected, l10n.pedalLedStateSelected),
+                for (final (i, light) in const [
+                  PedalLight.recording,
+                  PedalLight.overdub,
+                  PedalLight.playing,
+                  PedalLight.selected,
                 ].indexed) ...[
                   if (i > 0) const SizedBox(width: 10),
                   Expanded(
                     child: _LightSwatch(
-                      key: Key('pedal_lights_${state.name}'),
-                      color: leds.colorFor(
-                        InteractionMode.record,
-                        PedalLedGroup.tracks,
-                        state,
-                      ),
-                      label: label,
+                      key: Key('pedal_setup_light_${light.name}'),
+                      color: leds.of(light),
+                      label: pedalLightLabel(l10n, light),
                     ),
                   ),
                 ],
