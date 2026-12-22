@@ -48,6 +48,8 @@ void main() {
   late CaptureSummary single;
 
   setUpAll(() async {
+    // The foot's buttons fit in the console's face, not the test one.
+    await loadScreenshotFonts();
     l10n = await AppLocalizations.delegate.load(const Locale('en'));
     registerFallbackValue(
       const CaptureSummary(
@@ -287,7 +289,7 @@ void main() {
     await tester.tap(row(single.path));
     await tester.pumpAndSettle();
     await press(tester, 'library_audio_main');
-    expect(find.text(l10n.libraryAudioCopyTitle('USB')), findsOneWidget);
+    expect(find.byKey(const Key('library_copy_sheet')), findsOneWidget);
     expect(find.text(l10n.libraryAudioChooseRecording), findsOneWidget);
     expect(find.text(l10n.libraryAudioChooseDaw), findsOneWidget);
 
@@ -415,7 +417,7 @@ void main() {
       find.text(l10n.libraryAudioDeleteTitle('Evening loop')),
       findsOneWidget,
     );
-    await press(tester, 'library_audio_delete_confirm');
+    await press(tester, 'console_confirm_confirm');
 
     verify(() => performance.deleteCapture(single)).called(1);
   });

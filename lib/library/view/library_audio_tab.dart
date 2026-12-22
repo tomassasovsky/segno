@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/question_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_audio_cubit.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
@@ -753,9 +754,15 @@ class LibraryAudioSideActions extends StatelessWidget {
 
   Future<void> _delete(BuildContext context) async {
     final cubit = context.read<LibraryAudioCubit>();
-    if (await askLibraryAudioDelete(context, name: item.name)) {
-      await cubit.deleteRecording();
-    }
+    final l10n = context.l10n;
+    final confirmed = await showConfirmSheet(
+      context,
+      title: l10n.libraryAudioDeleteTitle(item.name),
+      body: l10n.libraryAudioDeleteBody,
+      confirmLabel: l10n.libraryAudioDelete,
+      destructive: true,
+    );
+    if (confirmed) await cubit.deleteRecording();
   }
 
   @override

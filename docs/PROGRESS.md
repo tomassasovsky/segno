@@ -38,6 +38,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
+| SEG-244 | Library › Audio on the redesign boards: the two lists, the selected recording beside them, and a copy to USB that runs in its own recording's side | in-review | needs-merge | `feat/library-audio` |
 | SEG-238 | Redesign part 11, Instruments: the Instruments page, Choose a sound and Played by (#2135); the instrument editor stacked on it (#2142); external pedals and Custom setup stacked on SEG-197 Part 5 (#2146) | build | needs-merge | `feat/redesign-instruments` |
 | SEG-237 | Redesign part 10: the 7" readout's views (Selected track, Tracks, Time, Song, Pedals, Levels) in a PageView, the count-in and section countdown, the tuner, the foot mode take-over, and Setup › Displays › Readout views with Follow the foot mode; the tempo strip and Loop panel removed. Custom "Next readout view" left for SEG-197 | in-review | needs-merge | `feat/redesign-readout` |
 | SEG-236 | Redesign part 9, system screens and audio interface: the power sheet, saving and goodbye faces, the main display's touch calibration, the apply and cable test sheets, and the startup screen as the System and Audio boards draw them (#2133); About, Install from USB and the interface choice on part 7's Setup kit (#2139, stacked on #2131) | in-review | needs-merge | `feat/redesign-system-screens` |

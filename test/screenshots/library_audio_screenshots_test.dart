@@ -136,7 +136,8 @@ const _bars = <double>[
 ];
 
 /// Images of Library > Audio to compare with the boards LibAudio,
-/// LibAudioCopy, LibAudioCopying and LibAudioCopied. CI renders them into the `screenshots` artifact; nothing compares pixels.
+/// LibAudioCopy, LibAudioCopying and LibAudioCopied.
+/// CI renders them into the `screenshots` artifact; nothing compares pixels.
 void main() {
   setUpAll(() async {
     registerFallbackValue(
