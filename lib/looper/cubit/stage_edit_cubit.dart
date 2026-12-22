@@ -2,7 +2,7 @@ import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 
-/// The edit panel's tabs (SEG-240, `SoundMap`, `SoundMapTrack`): a chain's
+/// The edit panel's tabs (SEG-240): a chain's
 /// effects, and where the thing goes and how loud.
 enum StageEditTab {
   /// The chain and the selected effect's settings.

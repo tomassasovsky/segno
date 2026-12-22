@@ -99,7 +99,7 @@ class _PlaysThrough extends StatelessWidget {
   }
 }
 
-/// A track's Mix and routing tab (SEG-240, `SoundMapTrack`): the inputs it
+/// A track's Mix and routing tab (SEG-240): the inputs it
 /// records, the outputs it plays through, then Level, Pan, Fade time, Mute
 /// and Reverse. A push of the encoder mutes the track.
 class TrackMixTab extends StatelessWidget {
@@ -273,8 +273,7 @@ EditControl _onOff(
   onTap: onTap,
 );
 
-/// A live input's or an instrument's Mix and routing tab (SEG-240,
-/// `SoundMapInput`): the tracks it records into, when it is heard live, the
+/// A live input's or an instrument's Mix and routing tab (SEG-240): the tracks it records into, when it is heard live, the
 /// outputs it plays through, and its pan.
 class InputMixTab extends StatelessWidget {
   /// Creates an [InputMixTab].
@@ -408,7 +407,7 @@ class InputMixTab extends StatelessWidget {
   }
 }
 
-/// An output's Mix and routing tab (SEG-240, `SoundMapOutput`): everything
+/// An output's Mix and routing tab (SEG-240): everything
 /// that can play there, then Level, Balance, Mute and Stereo or mono. A push
 /// of the encoder mutes the output.
 class OutputMixTab extends StatelessWidget {

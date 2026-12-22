@@ -69,9 +69,8 @@ class EditPanelFrame extends StatelessWidget {
   );
 }
 
-/// The edit panel (SEG-240, `SoundMap`, `SoundMapInput`, `SoundMapTrack`,
-/// `SoundMapOutput`): what it edits, its tabs, then the tab's body. The
-/// stage slides it up over the loops; the Sound page keeps it open.
+/// The edit panel (SEG-240): what it edits, its tabs, then the tab's body. The
+/// stage slides it up over the loops.
 class EditPanel extends StatelessWidget {
   /// Creates an [EditPanel].
   const new({required this.destination, this.onClose, this.onMenu, super.key});

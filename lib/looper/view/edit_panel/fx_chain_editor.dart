@@ -1191,7 +1191,7 @@ class _PartsRow extends StatelessWidget {
   }
 }
 
-/// One effect in the chain (SEG-240, `SoundMap`): its pedal, its name and
+/// One effect in the chain (SEG-240): its pedal, its name and
 /// its first setting; grey while it does not sound.
 class _ChainBlock extends StatelessWidget {
   const new({
