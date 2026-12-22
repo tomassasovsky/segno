@@ -10339,22 +10339,6 @@
     "@appearanceContrastHigh": {
         "description": "Contrast option"
     },
-    "appearancePedalStrip": "Pedal strip",
-    "@appearancePedalStrip": {
-        "description": "Appearance section"
-    },
-    "appearancePedalStripNote": "A row at the bottom naming what each pedal does next",
-    "@appearancePedalStripNote": {
-        "description": "Pedal strip section note"
-    },
-    "appearanceOff": "Off",
-    "@appearanceOff": {
-        "description": "Off option"
-    },
-    "appearanceOn": "On",
-    "@appearanceOn": {
-        "description": "On option"
-    },
     "appearanceMixerMode": "Mixer mode",
     "@appearanceMixerMode": {
         "description": "Appearance section"
@@ -10403,7 +10387,7 @@
     "@appearancePedalColours": {
         "description": "Appearance section, and a Foot mode colours option"
     },
-    "appearancePedalColoursNote": "The LED and the bar beside each action share the pedal's colour",
+    "appearancePedalColoursNote": "Each pedal’s light and its card on the screen share a colour",
     "@appearancePedalColoursNote": {
         "description": "Pedal colours section note"
     },
@@ -10468,14 +10452,6 @@
     "@stagePedalUnmute": {
         "description": "The chip on a muted track's column in Mute: its track pedal unmutes it."
     },
-    "stagePedalLeaveOut": "Leave out",
-    "@stagePedalLeaveOut": {
-        "description": "The chip on a track's column in Mute while the whole loop is stopped: Rec/Play brings this track back, and its pedal leaves it out."
-    },
-    "stagePedalBringBack": "Bring back",
-    "@stagePedalBringBack": {
-        "description": "The chip on a track's column in Mute while the whole loop is stopped: Rec/Play leaves this track out, and its pedal puts it back in."
-    },
     "stageTrackStopped": "Stopped",
     "@stageTrackStopped": {
         "description": "The word in a stopped track's meter well, under the stop square (SEG-229)."
@@ -10510,14 +10486,6 @@
                 "type": "String"
             }
         }
-    },
-    "tracksStripPlayChosen": "Play chosen",
-    "@tracksStripPlayChosen": {
-        "description": "Pedal strip: Rec/Play in Mute while the loop is stopped starts the tracks chosen to come back."
-    },
-    "tracksStripPlayAll": "Play all",
-    "@tracksStripPlayAll": {
-        "description": "Pedal strip: Rec/Play in Mute unmutes and plays every recorded track."
     },
     "pedalColoursTitle": "Pedal colours",
     "@pedalColoursTitle": {
@@ -10599,77 +10567,6 @@
         "placeholders": {
             "amount": {
                 "type": "int"
-            }
-        }
-    },
-    "tracksStripRecord": "Record {name}",
-    "@tracksStripRecord": {
-        "description": "Pedal strip: Rec/Play starts recording the named track.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "tracksStripOverdub": "Overdub {name}",
-    "@tracksStripOverdub": {
-        "description": "Pedal strip: Rec/Play overdubs the named track.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "tracksStripPlay": "Play {name}",
-    "@tracksStripPlay": {
-        "description": "Pedal strip: Rec/Play plays the named track.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "tracksStripUnmute": "Unmute {name}",
-    "@tracksStripUnmute": {
-        "description": "Pedal strip: Rec/Play brings the muted track back.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "tracksStripStopAll": "Stop all",
-    "@tracksStripStopAll": {
-        "description": "Pedal strip: Stop stops every track."
-    },
-    "tracksStripUndo": "Undo {name}",
-    "@tracksStripUndo": {
-        "description": "Pedal strip: Undo takes back the named track's last layer.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "tracksStripClearHold": "Clear · hold",
-    "@tracksStripClearHold": {
-        "description": "Pedal strip: the Clear pedal's name; its action needs a hold."
-    },
-    "tracksStripClear": "Clear {name}",
-    "@tracksStripClear": {
-        "description": "Pedal strip: holding Clear clears the named track.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "tracksStripBank": "To bank {bank}",
-    "@tracksStripBank": {
-        "description": "Pedal strip: Bank switches to the named bank (A or B).",
-        "placeholders": {
-            "bank": {
-                "type": "String"
             }
         }
     },

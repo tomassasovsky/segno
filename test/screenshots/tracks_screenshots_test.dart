@@ -1536,44 +1536,6 @@ void main() {
     }, skip: !rendersScreenshots);
   }
 
-  // SEG-231: Appearance › Pedal strip › On, under the Tracks columns.
-  for (final locale in const ['en', 'es']) {
-    testWidgets('the Tracks pedal strip ($locale)', (tester) async {
-      const names = ['GUITAR', 'BOOM', 'RC20', 'VOX'];
-      for (var i = 0; i < names.length; i++) {
-        await tracks.rename(i, names[i]);
-      }
-      seed(
-        const LooperState(
-          status: EngineStatus(
-            isConnected: true,
-            devicePresent: true,
-            deviceName: 'Segno',
-            sampleRate: 48000,
-            inputChannels: 2,
-            outputChannels: 2,
-          ),
-          tracks: [
-            Track(state: TrackState.playing, lengthFrames: 96000),
-            Track(channel: 1, state: TrackState.stopped, lengthFrames: 96000),
-            Track(channel: 2),
-            Track(channel: 3),
-          ],
-        ),
-      );
-      control.selectTrack(1);
-      await appearance.choose(
-        appearance.state.copyWith(pedalStrip: PedalStripSetting.on),
-      );
-      await pump(tester, locale: Locale(locale));
-      expect(tester.takeException(), isNull);
-      await expectLater(
-        find.byType(TracksView),
-        matchesGoldenFile('goldens/tracks_pedal_strip_$locale.png'),
-      );
-    }, skip: !rendersScreenshots);
-  }
-
   // SEG-229: the header chips (option B) in Mute mode and a stopped well
   // (option 1), in English and Spanish.
   for (final locale in const ['en', 'es']) {
@@ -1619,8 +1581,7 @@ void main() {
       );
     }, skip: !rendersScreenshots);
 
-    // SEG-241: the whole loop stopped in Mute, with one track left out of
-    // what Rec/Play brings back, over the pedal strip.
+    // SEG-241: the whole loop stopped in Mute.
     testWidgets('Mute with the loop stopped ($locale)', (tester) async {
       const names = ['GUITAR', 'BOOM', 'RC20', 'VOX'];
       for (var i = 0; i < names.length; i++) {
@@ -1649,12 +1610,7 @@ void main() {
           ],
         ),
       );
-      control
-        ..setMode(InteractionMode.mute)
-        ..trackPressed(1);
-      await appearance.choose(
-        appearance.state.copyWith(pedalStrip: PedalStripSetting.on),
-      );
+      control.setMode(InteractionMode.mute);
       await pump(tester, locale: Locale(locale));
       expect(tester.takeException(), isNull);
       await expectLater(

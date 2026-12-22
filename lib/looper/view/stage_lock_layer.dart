@@ -137,6 +137,7 @@ class _UnlockHint extends StatelessWidget {
         key: const Key('stage_lock_hint'),
         maxLines: 1,
         style: const TextStyle(
+          fontFamily: SurfaceTheme.displayFont,
           color: StagePalette.ink,
           fontSize: 22,
           fontWeight: FontWeight.w700,

@@ -1997,6 +1997,27 @@ void main() {
       });
     }
 
+    testWidgets('every text of the band is in the display font', (
+      tester,
+    ) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      final texts = tester.widgetList<RichText>(
+        find.descendant(
+          of: find.byKey(const Key('stage_top_bar')),
+          matching: find.byType(RichText),
+        ),
+      );
+      expect(texts, isNotEmpty);
+      for (final text in texts) {
+        expect(
+          text.text.style?.fontFamily,
+          SurfaceTheme.displayFont,
+          reason: text.text.toPlainText(),
+        );
+      }
+    });
+
     testWidgets('Mute shows none, and keeps the track columns', (tester) async {
       seed(const LooperState(tracks: [Track()]));
       await pump(tester);
@@ -5845,102 +5866,6 @@ void main() {
       expect(find.byKey(const Key('wave_waveform_0')), findsOneWidget);
       expect(find.byKey(const Key('wave_waveform_2')), findsNothing);
       expect(find.byType(TrackPeakMeter), findsNothing);
-    });
-
-    testWidgets('Pedal strip Off draws no strip; On names what each pedal '
-        'does next (SEG-231)', (tester) async {
-      seed(rig);
-      await pump(tester);
-      expect(find.byKey(const Key('tracks_pedal_strip')), findsNothing);
-
-      await appearance.choose(
-        appearance.state.copyWith(pedalStrip: PedalStripSetting.on),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('tracks_pedal_strip')), findsOneWidget);
-      // Track 1 plays: Rec/Play overdubs it.
-      expect(find.text('Overdub TRACK 1'), findsOneWidget);
-      Color? overdubColour() => tester
-          .widget<AppText>(find.byKey(const ValueKey('Overdub TRACK 1')))
-          .style
-          ?.color;
-      expect(overdubColour(), StagePalette.dub);
-      // Setup › Appearance › Overdub colour › Red reaches the strip too.
-      await appearance.choose(
-        appearance.state.copyWith(overdubColour: OverdubColour.red),
-      );
-      await tester.pumpAndSettle();
-      expect(overdubColour(), StagePalette.rec);
-      expect(find.text('Stop all'), findsOneWidget);
-      expect(find.text('Undo TRACK 1'), findsOneWidget);
-      expect(find.text('Clear TRACK 1'), findsOneWidget);
-      expect(find.text('To bank B'), findsOneWidget);
-      // The columns make room for it.
-      expect(
-        tester.getRect(find.byKey(const Key('stage_track_run'))).bottom,
-        lessThanOrEqualTo(
-          tester.getRect(find.byKey(const Key('tracks_pedal_strip'))).top,
-        ),
-      );
-    });
-
-    testWidgets('in Mute the strip words Rec/Play and Mode for Mute', (
-      tester,
-    ) async {
-      seed(rig);
-      await pump(tester);
-      await appearance.choose(
-        appearance.state.copyWith(pedalStrip: PedalStripSetting.on),
-      );
-      await tester.pumpAndSettle();
-      final strip = find.byKey(const Key('tracks_pedal_strip'));
-      Finder word(String text) =>
-          find.descendant(of: strip, matching: find.text(text));
-      // In Record, Mode goes to Mute.
-      expect(word('Mute'), findsOneWidget);
-      expect(word('Tracks'), findsNothing);
-
-      control.setMode(InteractionMode.mute);
-      await tester.pumpAndSettle();
-      expect(word('Play all'), findsOneWidget);
-      expect(word('Record'), findsOneWidget);
-      expect(word('Mute'), findsNothing);
-    });
-
-    testWidgets('in Mute on an empty rig Rec/Play brings back nothing', (
-      tester,
-    ) async {
-      await appearance.choose(
-        appearance.state.copyWith(pedalStrip: PedalStripSetting.on),
-      );
-      seed(const LooperState(tracks: [Track()]));
-      await pump(tester);
-      control.setMode(InteractionMode.mute);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('Play all')), findsNothing);
-      expect(find.byKey(const ValueKey('Play chosen')), findsNothing);
-      expect(find.byKey(const ValueKey('Record')), findsOneWidget);
-    });
-
-    testWidgets('in Mute, Rec/Play brings back the chosen tracks while the '
-        'loop is stopped', (tester) async {
-      await appearance.choose(
-        appearance.state.copyWith(pedalStrip: PedalStripSetting.on),
-      );
-      seed(
-        const LooperState(
-          tracks: [Track(state: TrackState.stopped, lengthFrames: 48000)],
-        ),
-      );
-      await pump(tester);
-      control.setMode(InteractionMode.mute);
-      await tester.pumpAndSettle();
-      expect(find.text('Play chosen'), findsOneWidget);
-      expect(find.text('Leave out'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('tracks_tile_0')));
-      await tester.pumpAndSettle();
-      expect(find.text('Play all'), findsOneWidget);
-      expect(find.text('Bring back'), findsOneWidget);
     });
 
     for (final view in TrackView.values) {

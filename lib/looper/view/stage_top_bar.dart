@@ -85,11 +85,14 @@ class StageTopBar extends StatelessWidget {
       ),
       // The backing panel hangs from the band: its pill and the menu's
       // Backing track open it (SEG-232).
-      child: StageNoticeBand(
-        child: StageBackingPanelHost(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: bandInset),
-            child: _NarrowScale(child: _BandRow(locked: locked)),
+      child: DefaultTextStyle.merge(
+        style: const TextStyle(fontFamily: SurfaceTheme.displayFont),
+        child: StageNoticeBand(
+          child: StageBackingPanelHost(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: bandInset),
+              child: _NarrowScale(child: _BandRow(locked: locked)),
+            ),
           ),
         ),
       ),

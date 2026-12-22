@@ -24,7 +24,6 @@ void main() {
       LooperMode looperMode = LooperMode.song,
       bool queued = false,
       bool parked = false,
-      bool resumes = false,
     }) => trackPedalVerb(
       l10n,
       track,
@@ -32,7 +31,6 @@ void main() {
       looperMode: looperMode,
       queued: queued,
       parked: parked,
-      resumes: resumes,
     );
 
     test('a Song names Record on an empty section and Play next on a '
@@ -69,24 +67,18 @@ void main() {
       );
     });
 
-    test('Mute on a stopped track: Play while others run, and whether '
-        'Rec/Play brings it back once all are stopped', () {
+    test('Mute on a stopped track: Play while others run, and Mute once '
+        'all are stopped', () {
       const stopped = Track(state: TrackState.stopped, lengthFrames: 10);
-      String? word(
-        LooperMode loop, {
-        bool parked = false,
-        bool resumes = false,
-      }) => verb(
+      String? word(LooperMode loop, {bool parked = false}) => verb(
         stopped,
         mode: InteractionMode.mute,
         looperMode: loop,
         parked: parked,
-        resumes: resumes,
       );
       expect(word(LooperMode.multi), 'Play');
       expect(word(LooperMode.band), 'Play next');
-      expect(word(LooperMode.multi, parked: true, resumes: true), 'Leave out');
-      expect(word(LooperMode.multi, parked: true), 'Bring back');
+      expect(word(LooperMode.multi, parked: true), 'Mute');
       // Song's Mute only mutes.
       expect(word(LooperMode.song, parked: true), 'Mute');
     });
