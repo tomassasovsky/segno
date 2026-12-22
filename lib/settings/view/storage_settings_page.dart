@@ -3,14 +3,14 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/segno_navigator.dart';
-import 'package:segno/common/console_surface.dart';
+import 'package:segno/common/question_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/performance/cubit/recording_destination_cubit.dart';
-import 'package:segno/performance/view/recording_save_to.dart';
+import 'package:segno/performance/view/connect_usb_sheet.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
-import 'package:segno/storage/view/storage_destination_picker.dart';
+import 'package:segno/storage/view/storage_destinations.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
 import 'package:segno/theme/setup_palette.dart';
 import 'package:storage_repository/storage_repository.dart';
@@ -725,13 +725,14 @@ class _FreeUpBlock extends StatelessWidget {
   Future<void> _deleteCaptures(BuildContext context) async {
     final l10n = context.l10n;
     final cubit = context.read<ConsoleFactsCubit>();
-    final confirmed = await showConsoleConfirmDialog(
+    final confirmed = await showConfirmSheet(
       context,
       title: l10n.storageDeleteCapturesTitle,
       body: l10n.storageDeleteCapturesConfirmBody(
         StorageSettingsPage.retentionDays,
       ),
       confirmLabel: l10n.storageDeleteCapturesConfirm,
+      destructive: true,
     );
     if (!confirmed) return;
     await cubit.deleteCapturesOlderThan(StorageSettingsPage.retentionDays);
