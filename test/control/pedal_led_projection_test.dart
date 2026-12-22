@@ -366,22 +366,38 @@ void main() {
       );
     });
 
-    test('bound transport switches light for what they drive', () {
+    test('a bound Clear lights for what it drives; Rec/Play, Stop and Undo '
+        'keep their jobs and their Record mode lights', () {
       const on = (lit: true, stale: false);
       final lights = _lights(
         _empty,
         overlay,
-        boundSwitches: const {
-          PedalButton.recPlay: on,
-          PedalButton.stop: on,
-          PedalButton.undo: on,
-          PedalButton.clear: (lit: false, stale: false),
-        },
+        boundSwitches: const {PedalButton.clear: on},
       );
-      expect(lights[PedalButton.recPlay], PedalLedState.idle);
-      expect(lights[PedalButton.stop], PedalLedState.engaged);
-      expect(lights[PedalButton.undo], PedalLedState.engaged);
-      expect(lights[PedalButton.clear], isNull);
+      expect(lights[PedalButton.clear], PedalLedState.engaged);
+      expect(lights[PedalButton.recPlay], isNull);
+      expect(lights[PedalButton.stop], isNull);
+      expect(lights[PedalButton.undo], isNull);
+    });
+
+    test('Rec/Play shows the loop state: a recording track lights it '
+        'recording, a playing one playing', () {
+      final recording = _looper(const [Track(state: TrackState.recording)]);
+      expect(
+        _lights(recording, overlay)[PedalButton.recPlay],
+        PedalLedState.recording,
+      );
+      expect(
+        projectFrame(recording, overlay).colorFor(PedalButton.recPlay),
+        ledRed,
+      );
+      final playing = _looper(const [
+        Track(state: TrackState.playing, lengthFrames: 48000),
+      ]);
+      expect(
+        _lights(playing, overlay)[PedalButton.recPlay],
+        PedalLedState.playing,
+      );
     });
   });
 

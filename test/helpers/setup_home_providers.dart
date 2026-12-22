@@ -44,7 +44,8 @@ class _MockAppearanceCubit extends MockCubit<AppearanceSettings>
 /// A `MaterialApp.builder` that mounts, above the navigator, what the Setup
 /// home's tiles read, for a stage test that opens Setup without the app's
 /// providers. Each is a quiet mock in its first state, and the radio the
-/// home's Network tile reads is unsupported.
+/// home's Network tile reads is unsupported. A test's own [FxPresetsCubit]
+/// above the app is kept, so the stage's My sounds is the one it saved to.
 Widget setupHomeBuilder(BuildContext context, Widget? child) {
   final facts = _MockConsoleFactsCubit();
   whenListen(
@@ -108,7 +109,9 @@ Widget setupHomeBuilder(BuildContext context, Widget? child) {
       providers: [
         BlocProvider<ConsoleFactsCubit>.value(value: facts),
         BlocProvider<DisplayBrightnessCubit>.value(value: brightness),
-        BlocProvider<FxPresetsCubit>.value(value: presets),
+        BlocProvider<FxPresetsCubit>.value(
+          value: context.read<FxPresetsCubit?>() ?? presets,
+        ),
         BlocProvider<RecordTimingCubit>.value(value: timing),
         BlocProvider<LooperBloc>.value(value: looper),
         BlocProvider<PedalCubit>.value(value: pedal),

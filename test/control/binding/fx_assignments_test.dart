@@ -637,7 +637,7 @@ void main() {
       final state = ControlState(
         globalBindings: PedalBindingSet([
           PedalBinding(
-            key: const PedalBindingKey(button: PedalButton.stop),
+            key: const PedalBindingKey(button: PedalButton.clear),
             target: slotA.canonicalString(),
             scope: BindingScope.selected,
           ),
@@ -646,7 +646,7 @@ void main() {
       );
       expect(fxAssignmentNames(en, state, _track), isEmpty);
       expect(fxAssignmentNames(en, state, _other), {
-        'a': ['STOP'],
+        'a': ['CLEAR'],
       });
     });
 

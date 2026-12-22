@@ -690,18 +690,6 @@
     },
     "fxEffectPowerOnTooltip": "Turn this effect on",
     "fxEffectPowerOffTooltip": "Turn this effect off",
-    "fxChainTurnOn": "Turn effects on",
-    "@fxChainTurnOn": {
-        "description": "The button on the band that says a chain is off (#1452)."
-    },
-    "fxChainPowerLabel": "Effects",
-    "@fxChainPowerLabel": {
-        "description": "The name of the chain-power control (Off / On) on the Effects page and both editors (#1452): switches every effect on this input, take, track, All tracks or output in or out, leaving each rack and pedal as it is."
-    },
-    "fxChainOffCard": "Effects off",
-    "@fxChainOffCard": {
-        "description": "A source card's line while that source's chain is switched off (#1452), so an input that sounds dry shows it before it is selected."
-    },
     "a11yFxEffectOn": "Effect on",
     "a11yFxEffectOff": "Effect off",
     "fxEditorInputTitle": "Input {number}",
@@ -725,30 +713,9 @@
     "fxEditorMasterTitle": "Master",
     "fxEditorTrackConsequence": "shapes the whole track, after its lanes",
     "fxEditorMasterConsequence": "shapes the whole mix, before the limiter",
-    "fxChainOffInputConsequence": "Effects are off for this input: you hear it dry, and new takes record dry.",
-    "@fxChainOffInputConsequence": {
-        "description": "The band over an input's racks while its chain is off (#1452). A take inherits only an enabled input chain (_inheritableChain), so new takes are dry too."
-    },
-    "fxChainOffLoopConsequence": "Effects are off for this take: it plays dry.",
-    "@fxChainOffLoopConsequence": {
-        "description": "The band over a recorded part's racks while its chain is off (#1452)."
-    },
-    "fxChainOffTrackConsequence": "Effects are off for this track: it plays dry.",
-    "@fxChainOffTrackConsequence": {
-        "description": "The band over a track's racks while its chain is off (#1452)."
-    },
-    "fxChainOffAllTracksConsequence": "Effects are off for all tracks: the track mix plays dry.",
-    "@fxChainOffAllTracksConsequence": {
-        "description": "The band over All tracks' racks while its chain is off (#1452)."
-    },
-    "fxChainOffOutputConsequence": "Effects are off for this output: it plays dry.",
-    "@fxChainOffOutputConsequence": {
-        "description": "The band over an output's racks while its chain is off (#1452)."
-    },
     "fxResyncFromInput": "Re-sync from input",
     "fxResyncFromInputTooltip": "Copy the routed input’s chain onto this take again. Other takes are untouched.",
     "fxOverdubMismatchHint": "The input chain no longer matches this take — this overdub is captured dry and does not re-inherit.",
-    "fxEditorScopeGone": "This chain no longer exists.",
     "fxEditorEditBlock": "Edit {name}",
     "@fxEditorEditBlock": {
         "placeholders": {
@@ -1421,22 +1388,6 @@
             }
         }
     },
-    "perfSaved": "Recording saved",
-    "@perfSaved": {
-        "description": "The band's message when a performance recording has been saved."
-    },
-    "perfSavedFacts": "{duration} · {count, plural, =1{1 track} other{{count} tracks}}",
-    "@perfSavedFacts": {
-        "description": "Under Recording saved: how long the take ran and the looper tracks it recorded.",
-        "placeholders": {
-            "duration": {
-                "type": "String"
-            },
-            "count": {
-                "type": "int"
-            }
-        }
-    },
     "perfPartial": "Some tracks failed to render, but the rest of the capture is intact.",
     "perfStoppedDiskFull": "Capture stopped early — the disk could not be written.",
     "perfStoppedDeviceChange": "Capture stopped early — the audio device changed.",
@@ -1630,7 +1581,6 @@
             }
         }
     },
-    "pedalAssignNoTargets": "No FX chains to assign yet. Add an effect first.",
     "pedalAssignChainTarget": "{stage} chain",
     "@pedalAssignChainTarget": {
         "description": "Names a whole-chain target in the picker, e.g. \"Track 3 chain\".",
@@ -2096,68 +2046,9 @@
     "@networkChangePassword": {
         "description": "Opens the join sheet to give a saved network a new key."
     },
-    "controlTransportGroup": "TRANSPORT SWITCHES",
-    "@controlTransportGroup": {
-        "description": "Group caption over the four transport footswitch cards. Upper case, as every group caption on the console is."
-    },
-    "controlTrackGroup": "TRACK SWITCHES",
-    "@controlTrackGroup": {
-        "description": "Group caption over the four track footswitch rows."
-    },
-    "controlAssignGroup": "ASSIGN {name} · BANK {bank}",
-    "@controlAssignGroup": {
-        "description": "Group caption over the target list, naming the switch being assigned and the bank it applies to.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            },
-            "bank": {
-                "type": "String"
-            }
-        }
-    },
-    "controlAssignGroupPlain": "ASSIGN {name}",
-    "@controlAssignGroupPlain": {
-        "description": "Group caption over the target list for a switch that holds one binding whatever the bank.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "controlUnassigned": "unassigned",
-    "@controlUnassigned": {
-        "description": "What a footswitch card or row says when nothing is bound to it. Lower case — a readout, not a sentence."
-    },
     "controlTargetMissing": "Missing target",
     "@controlTargetMissing": {
         "description": "What a switch or mapping says when the chain or effect it pointed at is gone."
-    },
-    "controlShowEffects": "Show individual effects",
-    "@controlShowEffects": {
-        "description": "Footer of the assign list: reveals the individual effect slots under each chain."
-    },
-    "controlHideEffects": "Hide individual effects",
-    "@controlHideEffects": {
-        "description": "Footer of the assign list once the individual effect slots are showing."
-    },
-    "controlEffectIn": "in {chain}",
-    "@controlEffectIn": {
-        "description": "Trailing readout on an individual effect row, naming the chain it sits in.",
-        "placeholders": {
-            "chain": {
-                "type": "String"
-            }
-        }
-    },
-    "controlBankLabel": "{bank}",
-    "@controlBankLabel": {
-        "description": "The A/B bank selector's captions.",
-        "placeholders": {
-            "bank": {
-                "type": "String"
-            }
-        }
     },
     "controlModeSwitchGroup": "MODE SWITCH",
     "@controlModeSwitchGroup": {
@@ -2834,10 +2725,6 @@
             }
         }
     },
-    "fxChainOffHere": "Effects are off here, so nothing you change on this page is heard until you turn them on.",
-    "@fxChainOffHere": {
-        "description": "The band in the rack and effect editors while the chain is off (#1452): without it, switching a pedal on visibly does nothing and the page never says why."
-    },
     "fxAddChip": "+ effect",
     "@fxAddChip": {
         "description": "The last chip of a chain strip, which opens the add dialog. A chip rather than a button beside the strip: it sits where the effect it makes will, at the end of the chain."
@@ -2845,10 +2732,6 @@
     "fxAddScanning": "Looking for plugins…",
     "@fxAddScanning": {
         "description": "Stands in for the browse row's count while the scan is still running — a count of zero mid-scan is not a fact about the machine."
-    },
-    "fxAddTitle": "Add effects",
-    "@fxAddTitle": {
-        "description": "Title of the effect library."
     },
     "fxAddInto": "Into “{chain}”, at the end of the chain.",
     "@fxAddInto": {
@@ -3264,10 +3147,6 @@
     "@libraryNewLoopEdsSetup": {
         "description": "The New session sheet: start with Ed's setup, four named tracks each with an Ed's Rack sound. A product name, kept as is."
     },
-    "libraryNewLoopEmptySummary": "Four empty tracks with the names you use now.",
-    "@libraryNewLoopEmptySummary": {
-        "description": "The New session sheet's Empty tracks card (redesign LibNewSong board)."
-    },
     "libraryNewLoopEdsSummary": "Tracks 1 to 4 become Guitar, Boom, RC20 and Vox, each with an Ed’s Rack sound.",
     "@libraryNewLoopEdsSummary": {
         "description": "The New session sheet with Ed's setup chosen: what it does. Guitar, Boom, RC20 and Vox are the track names it writes, which stay in English."
@@ -3460,167 +3339,6 @@
     "@libraryUsbMountFailed": {
         "description": "Why a plugged-in drive cannot be read: its mount failed."
     },
-    "libraryNewSessionButton": "+ New session",
-    "@libraryNewSessionButton": {
-        "description": "The Sessions header's button that starts a new session (redesign Library board)."
-    },
-    "libraryColumnName": "Name",
-    "@libraryColumnName": {
-        "description": "The Sessions list's first column heading."
-    },
-    "libraryColumnTempo": "Tempo",
-    "@libraryColumnTempo": {
-        "description": "The Sessions list's tempo column heading."
-    },
-    "libraryColumnTracks": "Tracks",
-    "@libraryColumnTracks": {
-        "description": "The Sessions list's track count column heading."
-    },
-    "libraryColumnSaved": "Saved",
-    "@libraryColumnSaved": {
-        "description": "The Sessions list's last-save column heading."
-    },
-    "libraryLoaded": "LOADED",
-    "@libraryLoaded": {
-        "description": "The chip on the Sessions row of the session open on the stage."
-    },
-    "libraryNoTempo": "—",
-    "@libraryNoTempo": {
-        "description": "A Sessions row's tempo when the session has none."
-    },
-    "librarySavedMinutesAgo": "{count} min ago",
-    "@librarySavedMinutesAgo": {
-        "description": "A Sessions row's last save within the hour.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "librarySavedTodayAt": "Today, {time}",
-    "@librarySavedTodayAt": {
-        "description": "A Sessions row's last save earlier today, with its time (21:40).",
-        "placeholders": {
-            "time": {
-                "type": "String"
-            }
-        }
-    },
-    "librarySavedYesterday": "Yesterday",
-    "@librarySavedYesterday": {
-        "description": "A Sessions row's last save yesterday."
-    },
-    "libraryModeFact": "{mode} mode",
-    "@libraryModeFact": {
-        "description": "The selected session's loop mode in its facts row; the mode name is drawn bold.",
-        "placeholders": {
-            "mode": {
-                "type": "String"
-            }
-        }
-    },
-    "librarySavedToday": "Saved today, {time}.",
-    "@librarySavedToday": {
-        "description": "The selected session's line under its tracks: saved earlier today.",
-        "placeholders": {
-            "time": {
-                "type": "String"
-            }
-        }
-    },
-    "librarySavedYesterdayAt": "Saved yesterday, {time}.",
-    "@librarySavedYesterdayAt": {
-        "description": "The selected session's line under its tracks: saved yesterday.",
-        "placeholders": {
-            "time": {
-                "type": "String"
-            }
-        }
-    },
-    "librarySavedOn": "Saved {date}, {time}.",
-    "@librarySavedOn": {
-        "description": "The selected session's line under its tracks: saved on an earlier day (14 Dec).",
-        "placeholders": {
-            "date": {
-                "type": "String"
-            },
-            "time": {
-                "type": "String"
-            }
-        }
-    },
-    "libraryTrackEmpty": "empty",
-    "@libraryTrackEmpty": {
-        "description": "A track card in the selected session that holds no audio."
-    },
-    "libraryLoadSession": "Load session",
-    "@libraryLoadSession": {
-        "description": "Loads the selected session on the stage."
-    },
-    "libraryDeleteSession": "Delete…",
-    "@libraryDeleteSession": {
-        "description": "Deletes the selected session, after asking."
-    },
-    "libraryMore": "More…",
-    "@libraryMore": {
-        "description": "Opens the selected session's other actions: save, folders, the pedal, USB."
-    },
-    "libraryBackupsOpen": "Backups on USB…",
-    "@libraryBackupsOpen": {
-        "description": "Opens the Backups page from the selected session's other actions."
-    },
-    "libraryBackingUpSaved": "Saving, then backing up {name}…",
-    "@libraryBackingUpSaved": {
-        "description": "Backing up the open session: it is saved first, so the drive holds what plays (SEG-177).",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "sessionDuplicateName": "{name} copy",
-    "@sessionDuplicateName": {
-        "description": "The name a duplicate starts with on the keyboard sheet.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "libraryBackupsTitle": "Backups",
-    "@libraryBackupsTitle": {
-        "description": "The Backups page's title (redesign LibBackups board)."
-    },
-    "libraryBackupsOn": "On {drive} · {count, plural, =1{1 backup} other{{count} backups}}",
-    "@libraryBackupsOn": {
-        "description": "The Backups page's heading: the drive's label and how many backups it holds.",
-        "placeholders": {
-            "drive": {
-                "type": "String"
-            },
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "libraryBackupFx": "{count} FX",
-    "@libraryBackupFx": {
-        "description": "A backup's effect count, in its line on the Backups page (14 Dec · 5 tracks · 3 FX).",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "libraryBackedUpToday": "Backed up today, {time}",
-    "@libraryBackedUpToday": {
-        "description": "When a backup made today was made, with its time (23:04).",
-        "placeholders": {
-            "time": {
-                "type": "String"
-            }
-        }
-    },
     "librarySessions": "Sessions",
     "@librarySessions": {
         "description": "The Library crumb tab that lists saved sessions."
@@ -3789,181 +3507,6 @@
     "stageTempoAllSettings": "All loop settings",
     "@stageTempoAllSettings": {
         "description": "Button in the stage's tempo panel that opens Loop settings on Tempo & click."
-    },
-    "stageTempoTypeHint": "Tap the number to type one · {min} to {max}",
-    "@stageTempoTypeHint": {
-        "description": "Under the tempo panel's tempo: tapping the figure opens the number pad, and the range.",
-        "placeholders": {
-            "min": {
-                "type": "int"
-            },
-            "max": {
-                "type": "int"
-            }
-        }
-    },
-    "a11yStageTempoType": "Tempo {bpm} BPM, tap to type one",
-    "@a11yStageTempoType": {
-        "description": "Screen reader name of the tempo panel's tempo figure.",
-        "placeholders": {
-            "bpm": {
-                "type": "String"
-            }
-        }
-    },
-    "stageTempoHalf": "Half the tempo",
-    "@stageTempoHalf": {
-        "description": "Screen reader name of the tempo panel's ÷2 button."
-    },
-    "stageTempoDouble": "Double the tempo",
-    "@stageTempoDouble": {
-        "description": "Screen reader name of the tempo panel's ×2 button."
-    },
-    "stageClickFirstTake": "First take",
-    "@stageClickFirstTake": {
-        "description": "Hear click choice on the tempo panel: the click plays until the first loop sets the tempo."
-    },
-    "stageClickAlways": "Always",
-    "@stageClickAlways": {
-        "description": "Hear click choice on the tempo panel: the click always plays."
-    },
-    "stageTempoFoot": "{signature} · {allSettings} ›",
-    "@stageTempoFoot": {
-        "description": "The tempo panel's foot: the time signature and the link to all loop settings.",
-        "placeholders": {
-            "signature": {
-                "type": "String"
-            },
-            "allSettings": {
-                "type": "String"
-            }
-        }
-    },
-    "stageRecLabel": "REC",
-    "@stageRecLabel": {
-        "description": "The band's recording timer while a performance records."
-    },
-    "stageSavingLabel": "SAVING",
-    "@stageSavingLabel": {
-        "description": "The band's recording timer while the recorded performance is saved."
-    },
-    "a11yStageRecording": "Recording the performance, {time}. Tap to stop",
-    "@a11yStageRecording": {
-        "description": "Screen reader name of the band's recording timer.",
-        "placeholders": {
-            "time": {
-                "type": "String"
-            }
-        }
-    },
-    "a11yStageSaving": "Saving the recording",
-    "@a11yStageSaving": {
-        "description": "Screen reader name of the band's timer while the take is finished."
-    },
-    "a11yStageSavingPercent": "Saving the recording, {percent}%",
-    "@a11yStageSavingPercent": {
-        "description": "Screen reader name of the band's timer while the take is written.",
-        "placeholders": {
-            "percent": {
-                "type": "int"
-            }
-        }
-    },
-    "a11yStageBacking": "Backing {name}, {at} of {length}. Tap for the backing panel",
-    "@a11yStageBacking": {
-        "description": "Screen reader name of the band's backing pill.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            },
-            "at": {
-                "type": "String"
-            },
-            "length": {
-                "type": "String"
-            }
-        }
-    },
-    "stageBackingTitle": "Backing",
-    "@stageBackingTitle": {
-        "description": "The backing panel's title."
-    },
-    "stageBackingStop": "Stop",
-    "@stageBackingStop": {
-        "description": "Backing panel: stop the backing and rewind; also the At the end choice that stops."
-    },
-    "stageBackingRestart": "Restart",
-    "@stageBackingRestart": {
-        "description": "Backing panel: play the loaded backing from its start."
-    },
-    "stageBackingMissing": "Missing",
-    "@stageBackingMissing": {
-        "description": "Backing panel: a prepared file whose audio is gone; shown in capitals."
-    },
-    "stageBackingEmpty": "No backing files in this session.",
-    "@stageBackingEmpty": {
-        "description": "Backing panel: the list when the session has no backing files."
-    },
-    "stageBackingAddHint": "Add files from Library › Audio.",
-    "@stageBackingAddHint": {
-        "description": "Backing panel: where backing files come from."
-    },
-    "stageBackingLevel": "Level",
-    "@stageBackingLevel": {
-        "description": "Backing panel: the backing's level slider."
-    },
-    "stageBackingCentre": "Centre",
-    "@stageBackingCentre": {
-        "description": "Backing panel: the pan readout in the middle."
-    },
-    "stageBackingEnd": "At the end",
-    "@stageBackingEnd": {
-        "description": "Backing panel: what happens when the file ends."
-    },
-    "stageBackingRepeat": "Repeat",
-    "@stageBackingRepeat": {
-        "description": "Backing panel At the end choice: play it again."
-    },
-    "stageBackingNext": "Next",
-    "@stageBackingNext": {
-        "description": "Backing panel At the end choice: play the next file in the list."
-    },
-    "stageBackingRoute": "Plays on {outputs} · Routing ›",
-    "@stageBackingRoute": {
-        "description": "Backing panel foot: the outputs the backing sounds on, and the link to Audio routing.",
-        "placeholders": {
-            "outputs": {
-                "type": "String"
-            }
-        }
-    },
-    "stageBackingRouteNone": "Plays on no output · Routing ›",
-    "@stageBackingRouteNone": {
-        "description": "Backing panel foot when the backing is routed nowhere."
-    },
-    "a11yStageBackingRow": "{name}, {state}",
-    "@a11yStageBackingRow": {
-        "description": "Screen reader name of a backing panel row.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            },
-            "state": {
-                "type": "String"
-            }
-        }
-    },
-    "a11yStageBackingPlaying": "playing",
-    "@a11yStageBackingPlaying": {
-        "description": "Backing panel row state: the loaded file sounds."
-    },
-    "a11yStageBackingLoaded": "loaded, tap to play",
-    "@a11yStageBackingLoaded": {
-        "description": "Backing panel row state: the loaded file is stopped."
-    },
-    "a11yStageBackingOther": "tap to play",
-    "@a11yStageBackingOther": {
-        "description": "Backing panel row state: a file that is not loaded."
     },
     "stageQueueRecord": "Record",
     "stageQueueOverdub": "Overdub",
@@ -5073,18 +4616,6 @@
     "@fxTitle": {
         "description": "Title of the Effects page."
     },
-    "fxPedalAssignments": "Pedal assignments",
-    "@fxPedalAssignments": {
-        "description": "Opens the pedal assignment surface from the Effects page."
-    },
-    "fxPedalAssignmentsTitle": "Pedals",
-    "@fxPedalAssignmentsTitle": {
-        "description": "Title of the FX page's pedal assignments page, where each footswitch is pointed at an effect chain for FX mode (pen 04 / 02 Pedal banks)."
-    },
-    "fxPedalAssignmentsCrumb": "EFFECTS / PEDAL ASSIGNMENTS",
-    "@fxPedalAssignmentsCrumb": {
-        "description": "Breadcrumb of the FX page's pedal assignments page."
-    },
     "fxKindLiveInputs": "Live inputs",
     "@fxKindLiveInputs": {
         "description": "Sound type: the live hardware inputs."
@@ -5143,23 +4674,11 @@
     },
     "fxWholeTrack": "Whole track",
     "@fxWholeTrack": {
-        "description": "The part picker's entry for the track's own chain, downstream of its parts."
+        "description": "The parts picker choice for the whole track’s own chain."
     },
     "fxEffectsOn": "Effects on",
     "@fxEffectsOn": {
-        "description": "Label before the part picker on a recorded track."
-    },
-    "fxAllTracksContext": "Effects on combined loop audio",
-    "@fxAllTracksContext": {
-        "description": "What the All tracks chain processes."
-    },
-    "fxOutputContext": "All routed audio · live inputs, tracks, click & backing",
-    "@fxOutputContext": {
-        "description": "What an output chain processes."
-    },
-    "fxReorder": "Reorder",
-    "@fxReorder": {
-        "description": "Arranges this destination's chain."
+        "description": "The label before the parts picker over a track with more than one part (FxParts)."
     },
     "fxAddEffects": "Add effects",
     "@fxAddEffects": {
@@ -5172,10 +4691,6 @@
     "fxPlacementPost": "Post",
     "@fxPlacementPost": {
         "description": "Placement tag: can ring after Stop."
-    },
-    "fxNoEffects": "No effects here yet",
-    "@fxNoEffects": {
-        "description": "Shown in place of the chain when this destination carries none."
     },
     "fxNoTrackPart": "This track has nothing recorded yet",
     "@fxNoTrackPart": {
@@ -5204,67 +4719,9 @@
     "@fxNextEffects": {
         "description": "Accessible name of the chain strip's right arrow."
     },
-    "fxEffectPower": "{name} power",
-    "@fxEffectPower": {
-        "description": "Accessible name of an effect card's power button.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "fxAddCrumb": "EFFECTS / {destination}",
-    "@fxAddCrumb": {
-        "description": "Breadcrumb naming the destination an effect is being added to.",
-        "placeholders": {
-            "destination": {
-                "type": "String"
-            }
-        }
-    },
-    "fxLibrarySingle": "Single FX",
-    "@fxLibrarySingle": {
-        "description": "The library entry for a standalone effect rather than a rack."
-    },
-    "fxLibraryMyPresets": "My presets",
-    "@fxLibraryMyPresets": {
-        "description": "The library entry for the player's own saved sounds."
-    },
-    "fxPresetCount": "{count, plural, =1{1 preset} other{{count} presets}}",
-    "@fxPresetCount": {
-        "description": "How many presets a rack family holds.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "fxLibraryEmpty": "No effects are bundled with this build",
-    "@fxLibraryEmpty": {
-        "description": "Shown when the factory catalogue is not in the bundle."
-    },
-    "fxNoSavedPresets": "You have not saved a sound yet",
-    "@fxNoSavedPresets": {
-        "description": "Shown in place of the saved-preset list when there are none."
-    },
     "fxChainFull": "This chain is full",
     "@fxChainFull": {
         "description": "Shown when a destination cannot take another effect."
-    },
-    "fxRackTooLong": "{name} needs {needed} slots and {free} are free here",
-    "@fxRackTooLong": {
-        "description": "Shown when a rack will not fit in the space the chain has left.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            },
-            "needed": {
-                "type": "int"
-            },
-            "free": {
-                "type": "int"
-            }
-        }
     },
     "fxOverBudget": "Not enough processing left to add this",
     "@fxOverBudget": {
@@ -5339,89 +4796,13 @@
             }
         }
     },
-    "fxTest": "Test",
-    "@fxTest": {
-        "description": "Button beside an effect or rack in the library: plays it live without adding it."
-    },
-    "fxTestStop": "Stop",
-    "@fxTestStop": {
-        "description": "Button beside the effect being tested in the library: takes it off again."
-    },
-    "fxTestNamed": "Test {name}",
-    "@fxTestNamed": {
-        "description": "Announced name of the button that tests one effect.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "fxTestStopNamed": "Stop testing {name}",
-    "@fxTestStopNamed": {
-        "description": "Announced name of the button that stops testing one effect.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "fxTesting": "Testing {name}. Choose it to add it.",
-    "@fxTesting": {
-        "description": "Library status line: which effect is being tested, and that choosing its row adds it.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "fxTestEffectsOff": "Effects are off here, so you will not hear it.",
-    "@fxTestEffectsOff": {
-        "description": "Why a tested effect is silent: the chain's effects are switched off."
-    },
-    "fxTestHearLiveOff": "Hear live is off for this input, so you will not hear it.",
-    "@fxTestHearLiveOff": {
-        "description": "Why a tested effect is silent: the input is not monitored."
-    },
-    "fxTestHearLiveAuto": "Hear live is on Auto: you hear it while a track recording this input is armed.",
-    "@fxTestHearLiveAuto": {
-        "description": "When a tested effect is heard on an input whose Hear live is Auto."
-    },
-    "fxTestTrackStopped": "The track is stopped. Play it to hear the effect.",
-    "@fxTestTrackStopped": {
-        "description": "Why a tested effect is silent: the recorded track is not playing."
-    },
-    "fxTestTracksStopped": "The tracks are stopped. Play one to hear the effect.",
-    "@fxTestTracksStopped": {
-        "description": "Why a tested effect on All tracks is silent: no track is playing."
-    },
-    "fxNoRoom": "{name} needs more processing than is left",
-    "@fxNoRoom": {
-        "description": "A library row note: adding this rack or effect would overload the audio processing.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
     "fxModulePartial": "Some controls do not reach the sound yet",
     "@fxModulePartial": {
         "description": "Readiness note for an effect the engine builds only partly."
     },
-    "fxModuleUnavailable": "This build does not process this effect yet",
-    "@fxModuleUnavailable": {
-        "description": "Readiness note for an effect the engine cannot build."
-    },
     "fxEffectOptions": "Effect options",
     "@fxEffectOptions": {
         "description": "Opens rename, reorder and remove for one effect."
-    },
-    "fxSavePreset": "Save preset",
-    "@fxSavePreset": {
-        "description": "Saves this effect's settings as a reusable sound."
-    },
-    "fxBypassEffect": "Effect",
-    "@fxBypassEffect": {
-        "description": "Label of the effect's own bypass toggle, beside its power glyph."
     },
     "fxPlacementCaption": "Placement",
     "@fxPlacementCaption": {
@@ -5657,31 +5038,6 @@
             }
         }
     },
-    "fxPartNamedOrdinal": "{input} · part {number}",
-    "@fxPartNamedOrdinal": {
-        "description": "A recorded part named by its input, when another part of the same track has the same input.",
-        "placeholders": {
-            "input": {
-                "type": "String"
-            },
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "fxPartOrdinal": "Part {number}",
-    "@fxPartOrdinal": {
-        "description": "A recorded part with no input to name it after.",
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "fxUnassigned": "Unassigned",
-    "@fxUnassigned": {
-        "description": "An effect with no pedal assignment, on its card's status line."
-    },
     "fxAssignedControlPart": "{control} · {part}",
     "@fxAssignedControlPart": {
         "description": "A control assigned to an effect and the part of it that acts, on the effect card's status line: Track 3 · Hold, CTRL 1 · Button 2.",
@@ -5694,63 +5050,18 @@
             }
         }
     },
-    "fxAssignedMore": "{name} +{count}",
-    "@fxAssignedMore": {
-        "description": "The first control assigned to an effect and how many more, on its card's status line: Track 3 +2.",
+    "fxRackOptions": "{name} options",
+    "@fxRackOptions": {
+        "description": "Announced label of the ⋯ on a rack’s name.",
         "placeholders": {
             "name": {
                 "type": "String"
-            },
-            "count": {
-                "type": "int"
             }
         }
-    },
-    "fxModuleCount": "{count, plural, =1{1 effect} other{{count} effects}}",
-    "@fxModuleCount": {
-        "description": "How many pedals a rack holds, on its card's status line.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "fxRackOptions": "Rack options",
-    "@fxRackOptions": {
-        "description": "Opens rename, reorder and removal for one rack."
     },
     "fxRackRename": "Rename",
     "@fxRackRename": {
-        "description": "Rack options row: give this rack another name."
-    },
-    "fxRackRenameField": "Rack name",
-    "@fxRackRenameField": {
-        "description": "Announced label of the rack-name field."
-    },
-    "fxReorderEffects": "Reorder effects",
-    "@fxReorderEffects": {
-        "description": "Title of the reorder surface, and the rack-options row that opens it."
-    },
-    "fxRemoveAnEffect": "Remove an effect",
-    "@fxRemoveAnEffect": {
-        "description": "Rack options row: take one pedal out of this rack."
-    },
-    "fxRemoveRack": "Remove rack",
-    "@fxRemoveRack": {
-        "description": "Rack options row: take the whole rack out of the chain."
-    },
-    "fxRemoveRackTitle": "Remove {name}?",
-    "@fxRemoveRackTitle": {
-        "description": "Asked before taking a whole rack out of a chain.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "fxRemoveRackBody": "Sounds you saved from it stay in My presets.",
-    "@fxRemoveRackBody": {
-        "description": "What removing a rack from a chain does not do."
+        "description": "The rack options row that renames the rack with the console keyboard."
     },
     "fxReAddRackTitle": "Replace {name}?",
     "@fxReAddRackTitle": {
@@ -5783,14 +5094,6 @@
             }
         }
     },
-    "fxBypassRack": "Rack",
-    "@fxBypassRack": {
-        "description": "Label of the rack-wide power button in the rack editor's titlebar."
-    },
-    "fxAddEffect": "Add effect",
-    "@fxAddEffect": {
-        "description": "Adds one more pedal to the rack being edited."
-    },
     "fxRackInput": "Rack input",
     "@fxRackInput": {
         "description": "How the rack takes the pair it is handed."
@@ -5802,29 +5105,6 @@
     "fxRackLevel": "Rack level",
     "@fxRackLevel": {
         "description": "The rack's own level, applied after its pedals."
-    },
-    "fxMoveLeft": "Move left",
-    "@fxMoveLeft": {
-        "description": "Moves the picked card one place earlier in the chain."
-    },
-    "fxMoveRight": "Move right",
-    "@fxMoveRight": {
-        "description": "Moves the picked card one place later in the chain."
-    },
-    "fxOrderPosition": "{name}, position {position} of {total}",
-    "@fxOrderPosition": {
-        "description": "Announced label of a card on the reorder surface.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            },
-            "position": {
-                "type": "int"
-            },
-            "total": {
-                "type": "int"
-            }
-        }
     },
     "fxSavePresetTitle": "Save preset",
     "@fxSavePresetTitle": {
@@ -5855,55 +5135,9 @@
     "@fxUseAnotherName": {
         "description": "Goes back to naming instead of replacing."
     },
-    "fxMyPresetsTitle": "My presets",
-    "@fxMyPresetsTitle": {
-        "description": "Title of the saved-sounds page."
-    },
-    "fxPresetRename": "Rename",
-    "@fxPresetRename": {
-        "description": "Renames a saved preset."
-    },
-    "fxPresetExport": "Export",
-    "@fxPresetExport": {
-        "description": "Copies a saved preset off this console. Not built yet."
-    },
-    "fxImportPresets": "Import presets",
-    "@fxImportPresets": {
-        "description": "Brings saved presets onto this console. Not built yet."
-    },
-    "fxExportAllPresets": "Export all",
-    "@fxExportAllPresets": {
-        "description": "Copies every saved preset off this console. Not built yet."
-    },
-    "fxPresetDelete": "Delete",
-    "@fxPresetDelete": {
-        "description": "Deletes a saved preset."
-    },
-    "fxPresetDeleteTitle": "Delete {name}?",
-    "@fxPresetDeleteTitle": {
-        "description": "Asked before deleting a saved preset.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "fxPresetDeleteBody": "Effects already added from it are not affected.",
-    "@fxPresetDeleteBody": {
-        "description": "What deleting a saved preset does not do."
-    },
     "fxPresetSaved": "Saved {name}",
     "@fxPresetSaved": {
         "description": "Confirms a sound was saved for reuse.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "fxRackRemoved": "Removed {name}",
-    "@fxRackRemoved": {
-        "description": "Confirms a rack left the chain.",
         "placeholders": {
             "name": {
                 "type": "String"
@@ -7345,10 +6579,6 @@
     "@actionModeMixer": {
         "description": "Foot Mixer performance surface: actionModeMixer."
     },
-    "footMixerTitle": "Mixer",
-    "@footMixerTitle": {
-        "description": "Foot Mixer performance surface: footMixerTitle."
-    },
     "footMixerPlaybackVolume": "Playback volume",
     "@footMixerPlaybackVolume": {
         "description": "Foot Mixer performance surface: footMixerPlaybackVolume."
@@ -7463,10 +6693,6 @@
     "footMixerFailure": "The Mixer change could not be completed. Try again.",
     "@footMixerFailure": {
         "description": "Visible notice when a Foot Mixer action is refused or cannot be persisted."
-    },
-    "fxMutedInMixer": "Muted in Mixer",
-    "@fxMutedInMixer": {
-        "description": "Live input Effects cue when the independent Mixer mute remains enabled; Hear live stays unchanged."
     },
     "fadeSettingsRecoveryTitle": "Fade duration needs recovery",
     "fadeSettingsRefusedTitle": "Fade duration change was not saved",
@@ -7729,10 +6955,6 @@
     "@actionOperationPeel": {
         "description": "Foot Peel performance surface."
     },
-    "footPeelSwitchBank": "Switch bank",
-    "@footPeelSwitchBank": {
-        "description": "Foot Peel performance surface."
-    },
     "footPeelRefusedEmpty": "The track is empty: there is no layer to peel.",
     "@footPeelRefusedEmpty": {
         "description": "Foot Peel performance surface."
@@ -7822,10 +7044,6 @@
     "footReverseForward": "Forward",
     "@footReverseForward": {
         "description": "Foot Reverse: the track plays forward."
-    },
-    "footReverseSwitchBank": "Switch bank",
-    "@footReverseSwitchBank": {
-        "description": "Foot Reverse: what the Bank pedal does."
     },
     "footReverseFailure": "The track could not be turned around. Try again.",
     "@footReverseFailure": {
@@ -8819,10 +8037,6 @@
     "actionOperationDivideLastHalf": "Divide: last half",
     "@actionOperationDivideLastHalf": {
         "description": "Assignable action: keep the last half of the track (#1168)."
-    },
-    "footLengthDouble": "Double length",
-    "@footLengthDouble": {
-        "description": "Foot Multiply: the Clear pedal doubles the selected track."
     },
     "footLengthFirstHalf": "First half",
     "@footLengthFirstHalf": {
@@ -10096,36 +9310,9 @@
     "@stageMenuRecordStop": {
         "description": "The stage's top band, menu and touch lock (SEG-228)."
     },
-    "stageMenuRecordSaving": "Saving the take",
-    "@stageMenuRecordSaving": {
-        "description": "Stage menu record row while the stopped take is saved."
-    },
     "stageMenuRecordNote": "or hold Bank",
     "@stageMenuRecordNote": {
         "description": "The stage's top band, menu and touch lock (SEG-228)."
-    },
-    "stageMenuBacking": "Backing track",
-    "@stageMenuBacking": {
-        "description": "Stage menu card that opens the backing panel."
-    },
-    "stageMenuBackingLine": "{name} · {at} of {length}",
-    "@stageMenuBackingLine": {
-        "description": "Stage menu Backing track line: the loaded file and where it is.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            },
-            "at": {
-                "type": "String"
-            },
-            "length": {
-                "type": "String"
-            }
-        }
-    },
-    "stageMenuBackingNone": "Add files from Library › Audio",
-    "@stageMenuBackingNone": {
-        "description": "Stage menu Backing track line with no file loaded."
     },
     "stageStartsImmediately": "Starts at once",
     "@stageStartsImmediately": {
@@ -10154,6 +9341,410 @@
         "placeholders": {
             "mode": {
                 "type": "String"
+            }
+        }
+    },
+    "stageFootModeChipBack": "{mode}. Tap to go back to Tracks.",
+    "@stageFootModeChipBack": {
+        "description": "Accessible name of the band's foot-mode chip, which goes back to Tracks when tapped.",
+        "placeholders": {
+            "mode": {
+                "type": "String"
+            }
+        }
+    },
+    "footHoldTag": "HOLD",
+    "@footHoldTag": {
+        "description": "The tag before a pedal's held action on the stage in a foot mode."
+    },
+    "footLoopCounts": "{length} · {layers, plural, =1{1 layer} other{{layers} layers}}",
+    "@footLoopCounts": {
+        "description": "A loop's length and layers in a foot mode column: 4 bars · 3 layers.",
+        "placeholders": {
+            "length": {
+                "type": "String"
+            },
+            "layers": {
+                "type": "int"
+            }
+        }
+    },
+    "footPedalRecPlay": "Rec/Play",
+    "footPedalStop": "Stop",
+    "footPedalUndo": "Undo",
+    "footPedalMode": "Mode",
+    "footPedalClear": "Clear",
+    "footPedalBank": "Bank",
+    "footPedalTrack": "Track pedal {number}",
+    "@footPedalTrack": {
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "footSelect": "Select",
+    "footSelected": "Selected",
+    "footMuteTrack": "Mute {name}",
+    "@footMuteTrack": {
+        "description": "A track pedal's press in the Mute foot mode, on a loop that sounds.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footUnmuteTrack": "Unmute {name}",
+    "@footUnmuteTrack": {
+        "description": "A track pedal's press in the Mute foot mode, on a muted loop.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footVolumeDownOf": "{name} volume −",
+    "@footVolumeDownOf": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footVolumeUpOf": "{name} volume +",
+    "@footVolumeUpOf": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footFadeOut": "Fade out",
+    "footFadeIn": "Fade in",
+    "footFadeTimeHold": "Fade time",
+    "footFadeReset": "Reset {name}",
+    "@footFadeReset": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footFadeResetDefault": "Reset default",
+    "footFadeDefaultTimeShort": "Default time",
+    "footFadeMixerLevel": "Mixer level",
+    "footFadeSecondsSpaced": "{value} s",
+    "@footFadeSecondsSpaced": {
+        "placeholders": {
+            "value": {
+                "type": "String"
+            }
+        }
+    },
+    "footReverseOn": "Reverse",
+    "footReverseTurns": "Turns around where it is in the loop.",
+    "footReverseBackwards": "Playing backwards. Overdubbing waits until it plays forward again.",
+    "footReverseBusy": "Recording now. Reverse works once the take ends.",
+    "footPeelHeading": "Layers, newest first",
+    "footPeelLayer": "Layer {number}",
+    "@footPeelLayer": {
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "footPeelOriginal": "Original",
+    "footPeelNext": "Peels next",
+    "footPeelStays": "Stays",
+    "footPeelUndoNote": "Undo in Tracks brings it back.",
+    "footPeelBusyNote": "Overdubbing now. Peel works once the overdub ends.",
+    "footPeelOriginalNote": "Original only: nothing to peel.",
+    "footPeelLayerAction": "Peel layer {number}",
+    "@footPeelLayerAction": {
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "footLengthKeep": "Keep {range}",
+    "@footLengthKeep": {
+        "placeholders": {
+            "range": {
+                "type": "String"
+            }
+        }
+    },
+    "footLengthDoubleOf": "Double {name}",
+    "@footLengthDoubleOf": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footLengthFirstHalfOf": "First half · {range}",
+    "@footLengthFirstHalfOf": {
+        "placeholders": {
+            "range": {
+                "type": "String"
+            }
+        }
+    },
+    "footLengthLastHalfOf": "Last half · {range}",
+    "@footLengthLastHalfOf": {
+        "placeholders": {
+            "range": {
+                "type": "String"
+            }
+        }
+    },
+    "footLengthBarLower": "bar {bar}",
+    "@footLengthBarLower": {
+        "placeholders": {
+            "bar": {
+                "type": "int"
+            }
+        }
+    },
+    "footLengthBarsLower": "bars {first}–{last}",
+    "@footLengthBarsLower": {
+        "placeholders": {
+            "first": {
+                "type": "int"
+            },
+            "last": {
+                "type": "int"
+            }
+        }
+    },
+    "footLengthBeatLower": "beat {beat}",
+    "@footLengthBeatLower": {
+        "placeholders": {
+            "beat": {
+                "type": "int"
+            }
+        }
+    },
+    "footLengthBeatsLower": "beats {first}–{last}",
+    "@footLengthBeatsLower": {
+        "placeholders": {
+            "first": {
+                "type": "int"
+            },
+            "last": {
+                "type": "int"
+            }
+        }
+    },
+    "footDivideNote": "Undo keeps the first half, Clear keeps the last half. Either leaves {name} {length} long. Speed and pitch unchanged.",
+    "@footDivideNote": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "footDivideNoteShort": "Undo keeps the first half, Clear keeps the last half. Speed and pitch unchanged.",
+    "footMultiplyRepeatsTo": "{name} · repeats to {length}",
+    "@footMultiplyRepeatsTo": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "footMultiplyNote": "Clear doubles {name}: it plays twice, and new overdubs can use all {length}. Speed and pitch unchanged.",
+    "@footMultiplyNote": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "footMultiplyNoteShort": "Clear doubles {name}: it plays twice. Speed and pitch unchanged.",
+    "@footMultiplyNoteShort": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footFxChain": "Chain",
+    "footFxOff": "Off",
+    "footFxMore": "+{count} more",
+    "@footFxMore": {
+        "description": "The last line of an FX column whose chain has more effects than fit: how many are not listed.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "footFxNoEffects": "No effects on this track yet.",
+    "footFxNotBound": "Not bound: the pedal turns the track's chain on and off.",
+    "footFxBoundRack": "Bound to the {name} rack.",
+    "@footFxBoundRack": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footFxBoundToggle": "Bound to {name}: toggles it.",
+    "@footFxBoundToggle": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footFxBoundHeld": "Bound to {name}: on while held.",
+    "@footFxBoundHeld": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footFxChainOn": "{name} chain on",
+    "@footFxChainOn": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footFxChainOff": "{name} chain off",
+    "@footFxChainOff": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footCustomStopAll": "Stop all",
+    "footSessionsStageHint": "Press a track pedal to see a session, hold it to open. The loops keep playing until you do.",
+    "@footSessionsStageHint": {
+        "description": "Sessions foot mode: how the track pedals work, beside the page."
+    },
+    "footSessionsPageLower": "page {page} of {pages}",
+    "@footSessionsPageLower": {
+        "description": "Sessions foot mode heading after the mode's name.",
+        "placeholders": {
+            "page": {
+                "type": "int"
+            },
+            "pages": {
+                "type": "int"
+            }
+        }
+    },
+    "footSessionsShown": "Shown · hold to open",
+    "@footSessionsShown": {
+        "description": "Under the name of the session a press showed."
+    },
+    "footSessionsHoldToOpen": "Hold to open",
+    "@footSessionsHoldToOpen": {
+        "description": "Over the bar that fills while a track pedal is held to open its session."
+    },
+    "footTunerTuning": "Tuning",
+    "@footTunerTuning": {
+        "description": "Tuner foot mode, first line: before the input being tuned."
+    },
+    "footTunerMutedLower": "input muted",
+    "@footTunerMutedLower": {
+        "description": "Tuner foot mode first line: the tuned input is silent."
+    },
+    "footTunerAudibleLower": "input audible",
+    "@footTunerAudibleLower": {
+        "description": "Tuner foot mode first line: the tuned input is heard."
+    },
+    "footTunerUnmuteOf": "Unmute {name}",
+    "@footTunerUnmuteOf": {
+        "description": "Stop in the Tuner foot mode: lets the tuned input be heard.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footTunerMuteOf": "Mute {name}",
+    "@footTunerMuteOf": {
+        "description": "Stop in the Tuner foot mode: silences the tuned input.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footTunerA4Down": "A4 − 1 Hz",
+    "@footTunerA4Down": {
+        "description": "Undo in the Tuner foot mode: lowers the reference."
+    },
+    "footTunerA4Up": "A4 + 1 Hz",
+    "@footTunerA4Up": {
+        "description": "Clear in the Tuner foot mode: raises the reference."
+    },
+    "footTunerTuningCard": "Tuning",
+    "@footTunerTuningCard": {
+        "description": "Card of the track pedal whose input is being tuned."
+    },
+    "footTunerTune": "Tune {name}",
+    "@footTunerTune": {
+        "description": "Card of a track pedal that switches the tuner to its input.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footTunerTuningNow": "tuning now",
+    "@footTunerTuningNow": {
+        "description": "After the channel of the input being tuned."
+    },
+    "footTunerNoInput": "No input in this slot",
+    "@footTunerNoInput": {
+        "description": "Tuner foot mode: a column past the last input."
+    },
+    "backupBandTitle": "Backing up {name}",
+    "@backupBandTitle": {
+        "description": "The stage band while a session is copied to a USB drive (SEG-230); name is the session.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "audioPluggedTitle": "{name}",
+    "@audioPluggedTitle": {
+        "description": "The stage band when another audio interface is plugged in (SEG-230): just its name; the plug mark beside it says it was plugged in.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "audioPluggedUse": "Use it",
+    "@audioPluggedUse": {
+        "description": "Button on the plugged-in message: drafts that interface on the Device page."
+    },
+    "backupBandShare": "{percent}%",
+    "@backupBandShare": {
+        "description": "After the backup title in the stage band: how much is copied (SEG-230).",
+        "placeholders": {
+            "percent": {
+                "type": "int"
             }
         }
     },
@@ -10485,134 +10076,606 @@
     "@instrumentsEffectsNone": {
         "description": "The Effects row's value on the Instruments page when the instrument's live chain is empty."
     },
-    "libraryMySounds": "My sounds · {saved} saved, {onDrive} on {drive}",
-    "@libraryMySounds": {
-        "description": "The Backups page's My sounds card heading (LibBackups): how many sounds are saved on the console and how many on the drive.",
+    "libraryNewLoopEmptySummary": "Four empty tracks with the names you use now.",
+    "@libraryNewLoopEmptySummary": {
+        "description": "The New session sheet's Empty tracks card (redesign LibNewSong board)."
+    },
+    "libraryNewSessionButton": "+ New session",
+    "@libraryNewSessionButton": {
+        "description": "The Sessions header's button that starts a new session (redesign Library board)."
+    },
+    "libraryColumnName": "Name",
+    "@libraryColumnName": {
+        "description": "The Sessions list's first column heading."
+    },
+    "libraryColumnTempo": "Tempo",
+    "@libraryColumnTempo": {
+        "description": "The Sessions list's tempo column heading."
+    },
+    "libraryColumnTracks": "Tracks",
+    "@libraryColumnTracks": {
+        "description": "The Sessions list's track count column heading."
+    },
+    "libraryColumnSaved": "Saved",
+    "@libraryColumnSaved": {
+        "description": "The Sessions list's last-save column heading."
+    },
+    "libraryLoaded": "LOADED",
+    "@libraryLoaded": {
+        "description": "The chip on the Sessions row of the session open on the stage."
+    },
+    "libraryNoTempo": "—",
+    "@libraryNoTempo": {
+        "description": "A Sessions row's tempo when the session has none."
+    },
+    "librarySavedMinutesAgo": "{count} min ago",
+    "@librarySavedMinutesAgo": {
+        "description": "A Sessions row's last save within the hour.",
         "placeholders": {
-            "saved": {
+            "count": {
                 "type": "int"
-            },
-            "onDrive": {
-                "type": "int"
-            },
-            "drive": {
+            }
+        }
+    },
+    "librarySavedTodayAt": "Today, {time}",
+    "@librarySavedTodayAt": {
+        "description": "A Sessions row's last save earlier today, with its time (21:40).",
+        "placeholders": {
+            "time": {
                 "type": "String"
             }
         }
     },
-    "libraryMySoundsNote": "Sounds you saved from a chain",
-    "@libraryMySoundsNote": {
-        "description": "The My sounds card's note at the right of its heading."
+    "librarySavedYesterday": "Yesterday",
+    "@librarySavedYesterday": {
+        "description": "A Sessions row's last save yesterday."
     },
-    "libraryMySoundsLine": "Adding copies the drive’s sounds into My sounds. A name already there asks first.",
-    "@libraryMySoundsLine": {
-        "description": "The My sounds card's line beside its buttons."
-    },
-    "libraryAddFromUsb": "Add {count} from USB",
-    "@libraryAddFromUsb": {
-        "description": "Adds the drive's saved sounds to My sounds.",
+    "libraryModeFact": "{mode} mode",
+    "@libraryModeFact": {
+        "description": "The selected session's loop mode in its facts row; the mode name is drawn bold.",
         "placeholders": {
-            "count": {
-                "type": "int"
+            "mode": {
+                "type": "String"
             }
         }
     },
-    "libraryCopyToUsb": "Copy {count} to USB",
-    "@libraryCopyToUsb": {
-        "description": "Copies the console's saved sounds to the drive.",
+    "librarySavedToday": "Saved today, {time}.",
+    "@librarySavedToday": {
+        "description": "The selected session's line under its tracks: saved earlier today.",
         "placeholders": {
-            "count": {
-                "type": "int"
+            "time": {
+                "type": "String"
             }
         }
     },
-    "libraryCopiedToUsb": "{count, plural, =1{Copied 1 sound to the drive.} other{Copied {count} sounds to the drive.}}",
-    "@libraryCopiedToUsb": {
-        "description": "The My sounds line after a copy to the drive.",
+    "librarySavedYesterdayAt": "Saved yesterday, {time}.",
+    "@librarySavedYesterdayAt": {
+        "description": "The selected session's line under its tracks: saved yesterday.",
         "placeholders": {
-            "count": {
-                "type": "int"
+            "time": {
+                "type": "String"
             }
         }
     },
-    "libraryCopyToUsbFailed": "Could not copy to the drive. Nothing there was replaced.",
-    "@libraryCopyToUsbFailed": {
-        "description": "The My sounds line when the drive refused the copy."
-    },
-    "libraryCopyToUsbBusy": "The drive is busy with another copy. Try again when it ends.",
-    "@libraryCopyToUsbBusy": {
-        "description": "The My sounds line when another write holds the drive."
-    },
-    "libraryAddedFromUsb": "{count, plural, =1{Added 1 sound to My sounds.} other{Added {count} sounds to My sounds.}}",
-    "@libraryAddedFromUsb": {
-        "description": "The My sounds line after adding the drive's sounds.",
+    "librarySavedOn": "Saved {date}, {time}.",
+    "@librarySavedOn": {
+        "description": "The selected session's line under its tracks: saved on an earlier day (14 Dec).",
         "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "libraryReplacedFromUsb": "{count, plural, =1{Replaced 1 sound in My sounds.} other{Replaced {count} sounds in My sounds.}}",
-    "@libraryReplacedFromUsb": {
-        "description": "The My sounds line after Add from USB with Replace, when nothing new was added.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "libraryAddedReplacedFromUsb": "Added {added} and replaced {replaced} in My sounds.",
-    "@libraryAddedReplacedFromUsb": {
-        "description": "The My sounds line after Add from USB with Replace, when some were new and some replaced saved ones.",
-        "placeholders": {
-            "added": {
-                "type": "int"
+            "date": {
+                "type": "String"
             },
-            "replaced": {
+            "time": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryTrackEmpty": "empty",
+    "@libraryTrackEmpty": {
+        "description": "A track card in the selected session that holds no audio."
+    },
+    "libraryLoadSession": "Load session",
+    "@libraryLoadSession": {
+        "description": "Loads the selected session on the stage."
+    },
+    "libraryDeleteSession": "Delete…",
+    "@libraryDeleteSession": {
+        "description": "Deletes the selected session, after asking."
+    },
+    "libraryMore": "More…",
+    "@libraryMore": {
+        "description": "Opens the selected session's other actions: save, folders, the pedal, USB."
+    },
+    "libraryBackupsOpen": "Backups on USB…",
+    "@libraryBackupsOpen": {
+        "description": "Opens the Backups page from the selected session's other actions."
+    },
+    "libraryBackingUpSaved": "Saving, then backing up {name}…",
+    "@libraryBackingUpSaved": {
+        "description": "Backing up the open session: it is saved first, so the drive holds what plays (SEG-177).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "sessionDuplicateName": "{name} copy",
+    "@sessionDuplicateName": {
+        "description": "The name a duplicate starts with on the keyboard sheet.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryBackupsTitle": "Backups",
+    "@libraryBackupsTitle": {
+        "description": "The Backups page's title (redesign LibBackups board)."
+    },
+    "libraryBackupsOn": "On {drive} · {count, plural, =1{1 backup} other{{count} backups}}",
+    "@libraryBackupsOn": {
+        "description": "The Backups page's heading: the drive's label and how many backups it holds.",
+        "placeholders": {
+            "drive": {
+                "type": "String"
+            },
+            "count": {
                 "type": "int"
             }
         }
     },
-    "libraryAddFromUsbFailed": "Could not add the drive’s sounds. My sounds is as it was.",
-    "@libraryAddFromUsbFailed": {
-        "description": "The My sounds line when saving the drive's sounds into My sounds failed."
-    },
-    "librarySoundsClashTitle": "{count, plural, other{Already in My sounds}}",
-    "@librarySoundsClashTitle": {
-        "description": "Title of the sheet that asks before adding the drive's sounds when some names are already saved (LibSoundsClash). count is how many names are.",
+    "libraryBackupFx": "{count} FX",
+    "@libraryBackupFx": {
+        "description": "A backup's effect count, in its line on the Backups page (14 Dec · 5 tracks · 3 FX).",
         "placeholders": {
             "count": {
                 "type": "int"
             }
         }
     },
-    "librarySoundsKeepMine": "Keep mine",
-    "@librarySoundsKeepMine": {
-        "description": "Keeps the saved sounds and adds only the drive's new names."
+    "libraryBackedUpToday": "Backed up today, {time}",
+    "@libraryBackedUpToday": {
+        "description": "When a backup made today was made, with its time (23:04).",
+        "placeholders": {
+            "time": {
+                "type": "String"
+            }
+        }
     },
-    "librarySoundsReplace": "Replace",
-    "@librarySoundsReplace": {
-        "description": "Replaces the saved sounds with the drive's of the same name."
-    },
-    "librarySoundsClashMore": "and {count} more",
-    "@librarySoundsClashMore": {
-        "description": "Under the clashing names when there are more than the sheet lists.",
+    "stageBarsSoFarUnit": "{count, plural, =1{bar so far} other{bars so far}}",
+    "@stageBarsSoFarUnit": {
+        "description": "The unit after a recording track's bar count on its column (SEG-229).",
         "placeholders": {
             "count": {
                 "type": "int"
             }
         }
     },
-    "librarySoundsClashReplaceLine": "Replace puts the drive’s version in its place.",
-    "@librarySoundsClashReplaceLine": {
-        "description": "The name sheet's line: what Replace does."
+    "stageTrackEmpty": "Empty",
+    "@stageTrackEmpty": {
+        "description": "The hint in an empty track's column (SEG-229)."
     },
-    "librarySoundsClashKeepLine": "Keep mine leaves yours as it is and adds the other {count}.",
-    "@librarySoundsClashKeepLine": {
-        "description": "The name sheet's line, after the Replace sentence, when the drive has other sounds: what Keep mine does.",
+    "stageTrackClearing": "Clearing {name} · keep holding",
+    "@stageTrackClearing": {
+        "description": "The bar along a track column's foot while a held pedal clears the track (SEG-229).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "stageQueueStartsIn": "{count, plural, =1{starts in 1 beat} other{starts in {count} beats}}",
+    "@stageQueueStartsIn": {
+        "description": "Under a queued action on its column: the beats left before it fires (SEG-229).",
         "placeholders": {
             "count": {
                 "type": "int"
+            }
+        }
+    },
+    "stageMeterZeroDb": "0 dB",
+    "@stageMeterZeroDb": {
+        "description": "The top mark on a track column's level meter (SEG-229)."
+    },
+    "a11yTrackPedal": "Track pedal {number}",
+    "@a11yTrackPedal": {
+        "description": "The pedal number box on a track column (SEG-229).",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "appearanceTitle": "Appearance",
+    "@appearanceTitle": {
+        "description": "Setup › Appearance page title"
+    },
+    "appearanceBack": "Back to Setup",
+    "@appearanceBack": {
+        "description": "Accessible name of the Appearance page's back button"
+    },
+    "appearanceReset": "Reset to defaults",
+    "@appearanceReset": {
+        "description": "Appearance page button that puts every choice back to its default"
+    },
+    "appearanceTrackView": "Track view",
+    "@appearanceTrackView": {
+        "description": "Appearance section: how the stage's track columns draw"
+    },
+    "appearanceTrackViewMeters": "Meters",
+    "@appearanceTrackViewMeters": {
+        "description": "Track view option: level meters"
+    },
+    "appearanceTrackViewRings": "Rings",
+    "@appearanceTrackViewRings": {
+        "description": "Track view option: loop rings"
+    },
+    "appearanceTrackViewWaves": "Waves",
+    "@appearanceTrackViewWaves": {
+        "description": "Track view option: waveforms"
+    },
+    "appearanceOverdubColour": "Overdub colour",
+    "@appearanceOverdubColour": {
+        "description": "Appearance section: the colour overdub is drawn in"
+    },
+    "appearanceOverdubAmber": "Amber",
+    "@appearanceOverdubAmber": {
+        "description": "Overdub colour option"
+    },
+    "appearanceOverdubRed": "Red",
+    "@appearanceOverdubRed": {
+        "description": "Overdub colour option"
+    },
+    "appearanceTextSize": "Text size",
+    "@appearanceTextSize": {
+        "description": "Appearance section"
+    },
+    "appearanceTextSample": "Aa",
+    "@appearanceTextSample": {
+        "description": "Sample letters on the text size options"
+    },
+    "appearanceTextNormal": "Normal",
+    "@appearanceTextNormal": {
+        "description": "Text size option"
+    },
+    "appearanceTextLarge": "Large",
+    "@appearanceTextLarge": {
+        "description": "Text size option"
+    },
+    "appearanceContrast": "Contrast",
+    "@appearanceContrast": {
+        "description": "Appearance section"
+    },
+    "appearanceContrastStandard": "Standard",
+    "@appearanceContrastStandard": {
+        "description": "Contrast option"
+    },
+    "appearanceContrastHigh": "High",
+    "@appearanceContrastHigh": {
+        "description": "Contrast option"
+    },
+    "appearancePedalStrip": "Pedal strip",
+    "@appearancePedalStrip": {
+        "description": "Appearance section"
+    },
+    "appearancePedalStripNote": "A row at the bottom naming what each pedal does next",
+    "@appearancePedalStripNote": {
+        "description": "Pedal strip section note"
+    },
+    "appearanceOff": "Off",
+    "@appearanceOff": {
+        "description": "Off option"
+    },
+    "appearanceOn": "On",
+    "@appearanceOn": {
+        "description": "On option"
+    },
+    "appearanceMixerMode": "Mixer mode",
+    "@appearanceMixerMode": {
+        "description": "Appearance section"
+    },
+    "appearanceMixerModeNote": "What each track shows when the pedals are in Mixer mode",
+    "@appearanceMixerModeNote": {
+        "description": "Mixer mode section note"
+    },
+    "appearanceMixerLevel": "Level",
+    "@appearanceMixerLevel": {
+        "description": "Mixer mode option"
+    },
+    "appearanceMixerLevelAndPan": "Level and pan",
+    "@appearanceMixerLevelAndPan": {
+        "description": "Mixer mode option"
+    },
+    "appearanceMotion": "Motion",
+    "@appearanceMotion": {
+        "description": "Appearance section"
+    },
+    "appearanceMotionFull": "Full",
+    "@appearanceMotionFull": {
+        "description": "Motion option"
+    },
+    "appearanceMotionReduced": "Reduced",
+    "@appearanceMotionReduced": {
+        "description": "Motion option"
+    },
+    "appearanceSetupOpensAs": "Setup opens as",
+    "@appearanceSetupOpensAs": {
+        "description": "Appearance section"
+    },
+    "appearanceSetupOpensAsNote": "The sheet keeps your tracks in view while you change things",
+    "@appearanceSetupOpensAsNote": {
+        "description": "Setup opens as section note"
+    },
+    "appearanceSetupSheet": "Sheet over the stage",
+    "@appearanceSetupSheet": {
+        "description": "Setup opens as option"
+    },
+    "appearanceSetupFullScreen": "Full screen",
+    "@appearanceSetupFullScreen": {
+        "description": "Setup opens as option"
+    },
+    "appearancePedalColours": "Pedal colours",
+    "@appearancePedalColours": {
+        "description": "Appearance section, and a Foot mode colours option"
+    },
+    "appearancePedalColoursNote": "The LED and the bar beside each action share the pedal's colour",
+    "@appearancePedalColoursNote": {
+        "description": "Pedal colours section note"
+    },
+    "appearancePedalColoursOnePerPedal": "One per pedal",
+    "@appearancePedalColoursOnePerPedal": {
+        "description": "Pedal colours option"
+    },
+    "appearancePedalColoursAllWhite": "All white",
+    "@appearancePedalColoursAllWhite": {
+        "description": "Pedal colours option"
+    },
+    "appearancePedalColoursCustom": "Custom",
+    "@appearancePedalColoursCustom": {
+        "description": "Pedal colours option"
+    },
+    "appearancePedalColoursInPedals": "Pick per pedal ›",
+    "@appearancePedalColoursInPedals": {
+        "description": "Where custom pedal colours are set"
+    },
+    "appearanceFootModeColours": "Foot mode colours",
+    "@appearanceFootModeColours": {
+        "description": "Appearance section"
+    },
+    "appearanceFootModeColoursNote": "What keeps its colour while the pedals run a foot mode",
+    "@appearanceFootModeColoursNote": {
+        "description": "Foot mode colours section note"
+    },
+    "appearanceFootModeLoopColours": "Loop colours",
+    "@appearanceFootModeLoopColours": {
+        "description": "Foot mode colours option"
+    },
+    "displaysAppearance": "Appearance",
+    "@displaysAppearance": {
+        "description": "Displays page button that opens Setup › Appearance"
+    },
+    "appearanceFootModePedalColours": "Pedal colours",
+    "@appearanceFootModePedalColours": {
+        "description": "Foot mode colours option: the pedals keep their own colours"
+    },
+    "a11yUnmuteTrack": "Unmute {name}",
+    "@a11yUnmuteTrack": {
+        "description": "The white speaker-off square on a muted track's column: a press unmutes it (SEG-229).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "stagePedalRecord": "Record",
+    "@stagePedalRecord": {
+        "description": "The chip on an empty Song or Band section's column: its track pedal records it (SEG-229)."
+    },
+    "stagePedalPlayNext": "Play next",
+    "@stagePedalPlayNext": {
+        "description": "The chip on a Song or Band section's column: its track pedal queues it to play after the one sounding (SEG-229)."
+    },
+    "stageTrackStopped": "Stopped",
+    "@stageTrackStopped": {
+        "description": "The word in a stopped track's meter well, under the stop square (SEG-229)."
+    },
+    "setupAppearanceSummaryOf": "{view}, Setup {opens}",
+    "@setupAppearanceSummaryOf": {
+        "description": "The Appearance tile's line on the Setup home: the track view, then how Setup opens.",
+        "placeholders": {
+            "view": {
+                "type": "String"
+            },
+            "opens": {
+                "type": "String"
+            }
+        }
+    },
+    "setupAppearanceOpensSheet": "as a sheet",
+    "@setupAppearanceOpensSheet": {
+        "description": "End of the Appearance tile's line when Setup opens as a sheet over the stage.",
+        "placeholders": {}
+    },
+    "setupAppearanceOpensFull": "full screen",
+    "@setupAppearanceOpensFull": {
+        "description": "End of the Appearance tile's line when Setup opens full screen.",
+        "placeholders": {}
+    },
+    "footMuteClearTrack": "Clear {name}",
+    "@footMuteClearTrack": {
+        "description": "A track pedal's hold in the Mute foot mode when the track hold clears the track.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footMuteBringBackChosen": "Bring back chosen",
+    "@footMuteBringBackChosen": {
+        "description": "Rec/Play in the Mute foot mode while the loop is stopped: starts the loops left unmuted."
+    },
+    "footMuteBringBackAll": "Bring back all",
+    "@footMuteBringBackAll": {
+        "description": "Rec/Play in the Mute foot mode while the loop runs: unmutes every loop."
+    },
+    "footMuteTracksMode": "Tracks",
+    "@footMuteTracksMode": {
+        "description": "The Mode pedal's action when it returns to Tracks."
+    },
+    "pedalColoursTitle": "Pedal colours",
+    "@pedalColoursTitle": {
+        "description": "Title of the Pedal colours page."
+    },
+    "pedalColoursBack": "Back to Setup",
+    "@pedalColoursBack": {
+        "description": "Spoken label of the Pedal colours page's back button."
+    },
+    "pedalColoursPick": "Pick a pedal",
+    "@pedalColoursPick": {
+        "description": "Heading over the pedal board on the Pedal colours page."
+    },
+    "pedalColoursPickNote": "Tap a pedal to choose its colour.",
+    "@pedalColoursPickNote": {
+        "description": "Note under Pick a pedal."
+    },
+    "pedalColoursModeNote": "Mode shows the mode",
+    "@pedalColoursModeNote": {
+        "description": "Under the pedal board: the Mode pedal has no colour of its own."
+    },
+    "pedalColoursPedalNote": "Its LED and the bar beside its action on the stage take this colour. A colour already used shows that pedal's name under it.",
+    "@pedalColoursPedalNote": {
+        "description": "Note under the chosen pedal's name on the Pedal colours page."
+    },
+    "pedalColoursOnStage": "On the stage",
+    "@pedalColoursOnStage": {
+        "description": "Heading over the preview of the chosen pedal's card."
+    },
+    "pedalColoursHold": "Hold",
+    "@pedalColoursHold": {
+        "description": "Before the held action in the Pedal colours preview."
+    },
+    "pedalColoursDefault": "Back to default",
+    "@pedalColoursDefault": {
+        "description": "Puts the chosen pedal back to its One per pedal colour."
+    },
+    "pedalColoursSet": "Colour set",
+    "@pedalColoursSet": {
+        "description": "Heading of the colour set choices."
+    },
+    "pedalColoursSetNote": "Picking a colour above makes the set Custom. Choosing a set again puts every pedal back to it.",
+    "@pedalColoursSetNote": {
+        "description": "Note under Colour set."
+    },
+    "pedalColoursWhen": "When the colours show",
+    "@pedalColoursWhen": {
+        "description": "Heading of the explanation of where pedal colours show."
+    },
+    "pedalColoursWhenNote": "In every foot mode, each pedal lights in its own colour. In Tracks mode the track pedals keep showing their loop: red recording, amber overdub, green playing.",
+    "@pedalColoursWhenNote": {
+        "description": "Where the pedal colours show."
+    },
+    "a11yPedalColourSwatch": "Colour {number}",
+    "@a11yPedalColourSwatch": {
+        "description": "Spoken label of a colour swatch on the Pedal colours page.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "footMixerPanCentre": "C",
+    "@footMixerPanCentre": {
+        "description": "Mixer foot mode: a channel panned to the centre."
+    },
+    "footMixerPanLeft": "L {amount}",
+    "@footMixerPanLeft": {
+        "description": "Mixer foot mode: a channel panned left by amount (1-100).",
+        "placeholders": {
+            "amount": {
+                "type": "int"
+            }
+        }
+    },
+    "footMixerPanRight": "R {amount}",
+    "@footMixerPanRight": {
+        "description": "Mixer foot mode: a channel panned right by amount (1-100).",
+        "placeholders": {
+            "amount": {
+                "type": "int"
+            }
+        }
+    },
+    "tracksStripRecord": "Record {name}",
+    "@tracksStripRecord": {
+        "description": "Pedal strip: Rec/Play starts recording the named track.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "tracksStripOverdub": "Overdub {name}",
+    "@tracksStripOverdub": {
+        "description": "Pedal strip: Rec/Play overdubs the named track.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "tracksStripPlay": "Play {name}",
+    "@tracksStripPlay": {
+        "description": "Pedal strip: Rec/Play plays the named track.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "tracksStripUnmute": "Unmute {name}",
+    "@tracksStripUnmute": {
+        "description": "Pedal strip: Rec/Play brings the muted track back.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "tracksStripStopAll": "Stop all",
+    "@tracksStripStopAll": {
+        "description": "Pedal strip: Stop stops every track."
+    },
+    "tracksStripUndo": "Undo {name}",
+    "@tracksStripUndo": {
+        "description": "Pedal strip: Undo takes back the named track's last layer.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "tracksStripClearHold": "Clear · hold",
+    "@tracksStripClearHold": {
+        "description": "Pedal strip: the Clear pedal's name; its action needs a hold."
+    },
+    "tracksStripClear": "Clear {name}",
+    "@tracksStripClear": {
+        "description": "Pedal strip: holding Clear clears the named track.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "tracksStripTracks": "Tracks",
+    "@tracksStripTracks": {
+        "description": "Pedal strip: the Mode pedal names the mode the pedals are in."
+    },
+    "tracksStripBank": "To bank {bank}",
+    "@tracksStripBank": {
+        "description": "Pedal strip: Bank switches to the named bank (A or B).",
+        "placeholders": {
+            "bank": {
+                "type": "String"
             }
         }
     },
@@ -12281,846 +12344,1028 @@
             }
         }
     },
-    "stageBarsSoFarUnit": "{count, plural, =1{bar so far} other{bars so far}}",
-    "@stageBarsSoFarUnit": {
-        "description": "The unit after a recording track's bar count on its column (SEG-229).",
+    "footReverseSwitchBank": "Switch bank",
+    "@footReverseSwitchBank": {
+        "description": "Foot Reverse: what the Bank pedal does."
+    },
+    "footPeelSwitchBank": "Switch bank",
+    "@footPeelSwitchBank": {
+        "description": "Foot Peel performance surface."
+    },
+    "footLengthDouble": "Double length",
+    "@footLengthDouble": {
+        "description": "Foot Multiply: the Clear pedal doubles the selected track."
+    },
+    "footMixerTitle": "Mixer",
+    "@footMixerTitle": {
+        "description": "Foot Mixer performance surface: footMixerTitle."
+    },
+    "perfSaved": "Recording saved",
+    "@perfSaved": {
+        "description": "The band's message when a performance recording has been saved."
+    },
+    "perfSavedFacts": "{duration} · {count, plural, =1{1 track} other{{count} tracks}}",
+    "@perfSavedFacts": {
+        "description": "Under Recording saved: how long the take ran and the looper tracks it recorded.",
         "placeholders": {
+            "duration": {
+                "type": "String"
+            },
             "count": {
                 "type": "int"
             }
         }
     },
-    "stageTrackEmpty": "Empty",
-    "@stageTrackEmpty": {
-        "description": "The hint in an empty track's column (SEG-229)."
-    },
-    "stageTrackClearing": "Clearing {name} · keep holding",
-    "@stageTrackClearing": {
-        "description": "The bar along a track column's foot while a held pedal clears the track (SEG-229).",
+    "stageTempoTypeHint": "Tap the number to type one · {min} to {max}",
+    "@stageTempoTypeHint": {
+        "description": "Under the tempo panel's tempo: tapping the figure opens the number pad, and the range.",
         "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "stageQueueStartsIn": "{count, plural, =1{starts in 1 beat} other{starts in {count} beats}}",
-    "@stageQueueStartsIn": {
-        "description": "Under a queued action on its column: the beats left before it fires (SEG-229).",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "stageMeterZeroDb": "0 dB",
-    "@stageMeterZeroDb": {
-        "description": "The top mark on a track column's level meter (SEG-229)."
-    },
-    "a11yTrackPedal": "Track pedal {number}",
-    "@a11yTrackPedal": {
-        "description": "The pedal number box on a track column (SEG-229).",
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "appearanceTitle": "Appearance",
-    "@appearanceTitle": {
-        "description": "Setup › Appearance page title"
-    },
-    "appearanceBack": "Back to Setup",
-    "@appearanceBack": {
-        "description": "Accessible name of the Appearance page's back button"
-    },
-    "appearanceReset": "Reset to defaults",
-    "@appearanceReset": {
-        "description": "Appearance page button that puts every choice back to its default"
-    },
-    "appearanceTrackView": "Track view",
-    "@appearanceTrackView": {
-        "description": "Appearance section: how the stage's track columns draw"
-    },
-    "appearanceTrackViewMeters": "Meters",
-    "@appearanceTrackViewMeters": {
-        "description": "Track view option: level meters"
-    },
-    "appearanceTrackViewRings": "Rings",
-    "@appearanceTrackViewRings": {
-        "description": "Track view option: loop rings"
-    },
-    "appearanceTrackViewWaves": "Waves",
-    "@appearanceTrackViewWaves": {
-        "description": "Track view option: waveforms"
-    },
-    "appearanceOverdubColour": "Overdub colour",
-    "@appearanceOverdubColour": {
-        "description": "Appearance section: the colour overdub is drawn in"
-    },
-    "appearanceOverdubAmber": "Amber",
-    "@appearanceOverdubAmber": {
-        "description": "Overdub colour option"
-    },
-    "appearanceOverdubRed": "Red",
-    "@appearanceOverdubRed": {
-        "description": "Overdub colour option"
-    },
-    "appearanceTextSize": "Text size",
-    "@appearanceTextSize": {
-        "description": "Appearance section"
-    },
-    "appearanceTextSample": "Aa",
-    "@appearanceTextSample": {
-        "description": "Sample letters on the text size options"
-    },
-    "appearanceTextNormal": "Normal",
-    "@appearanceTextNormal": {
-        "description": "Text size option"
-    },
-    "appearanceTextLarge": "Large",
-    "@appearanceTextLarge": {
-        "description": "Text size option"
-    },
-    "appearanceContrast": "Contrast",
-    "@appearanceContrast": {
-        "description": "Appearance section"
-    },
-    "appearanceContrastStandard": "Standard",
-    "@appearanceContrastStandard": {
-        "description": "Contrast option"
-    },
-    "appearanceContrastHigh": "High",
-    "@appearanceContrastHigh": {
-        "description": "Contrast option"
-    },
-    "appearancePedalStrip": "Pedal strip",
-    "@appearancePedalStrip": {
-        "description": "Appearance section"
-    },
-    "appearancePedalStripNote": "A row at the bottom naming what each pedal does next",
-    "@appearancePedalStripNote": {
-        "description": "Pedal strip section note"
-    },
-    "appearanceOff": "Off",
-    "@appearanceOff": {
-        "description": "Off option"
-    },
-    "appearanceOn": "On",
-    "@appearanceOn": {
-        "description": "On option"
-    },
-    "appearanceMixerMode": "Mixer mode",
-    "@appearanceMixerMode": {
-        "description": "Appearance section"
-    },
-    "appearanceMixerModeNote": "What each track shows when the pedals are in Mixer mode",
-    "@appearanceMixerModeNote": {
-        "description": "Mixer mode section note"
-    },
-    "appearanceMixerLevel": "Level",
-    "@appearanceMixerLevel": {
-        "description": "Mixer mode option"
-    },
-    "appearanceMixerLevelAndPan": "Level and pan",
-    "@appearanceMixerLevelAndPan": {
-        "description": "Mixer mode option"
-    },
-    "appearanceMotion": "Motion",
-    "@appearanceMotion": {
-        "description": "Appearance section"
-    },
-    "appearanceMotionFull": "Full",
-    "@appearanceMotionFull": {
-        "description": "Motion option"
-    },
-    "appearanceMotionReduced": "Reduced",
-    "@appearanceMotionReduced": {
-        "description": "Motion option"
-    },
-    "appearanceSetupOpensAs": "Setup opens as",
-    "@appearanceSetupOpensAs": {
-        "description": "Appearance section"
-    },
-    "appearanceSetupOpensAsNote": "The sheet keeps your tracks in view while you change things",
-    "@appearanceSetupOpensAsNote": {
-        "description": "Setup opens as section note"
-    },
-    "appearanceSetupSheet": "Sheet over the stage",
-    "@appearanceSetupSheet": {
-        "description": "Setup opens as option"
-    },
-    "appearanceSetupFullScreen": "Full screen",
-    "@appearanceSetupFullScreen": {
-        "description": "Setup opens as option"
-    },
-    "appearancePedalColours": "Pedal colours",
-    "@appearancePedalColours": {
-        "description": "Appearance section, and a Foot mode colours option"
-    },
-    "appearancePedalColoursNote": "The LED and the bar beside each action share the pedal's colour",
-    "@appearancePedalColoursNote": {
-        "description": "Pedal colours section note"
-    },
-    "appearancePedalColoursOnePerPedal": "One per pedal",
-    "@appearancePedalColoursOnePerPedal": {
-        "description": "Pedal colours option"
-    },
-    "appearancePedalColoursAllWhite": "All white",
-    "@appearancePedalColoursAllWhite": {
-        "description": "Pedal colours option"
-    },
-    "appearancePedalColoursCustom": "Custom",
-    "@appearancePedalColoursCustom": {
-        "description": "Pedal colours option"
-    },
-    "appearancePedalColoursInPedals": "Pick per pedal ›",
-    "@appearancePedalColoursInPedals": {
-        "description": "Where custom pedal colours are set"
-    },
-    "appearanceFootModeColours": "Foot mode colours",
-    "@appearanceFootModeColours": {
-        "description": "Appearance section"
-    },
-    "appearanceFootModeColoursNote": "What keeps its colour while the pedals run a foot mode",
-    "@appearanceFootModeColoursNote": {
-        "description": "Foot mode colours section note"
-    },
-    "appearanceFootModeLoopColours": "Loop colours",
-    "@appearanceFootModeLoopColours": {
-        "description": "Foot mode colours option"
-    },
-    "displaysAppearance": "Appearance",
-    "@displaysAppearance": {
-        "description": "Displays page button that opens Setup › Appearance"
-    },
-    "appearanceFootModePedalColours": "Pedal colours",
-    "@appearanceFootModePedalColours": {
-        "description": "Foot mode colours option: the pedals keep their own colours"
-    },
-    "a11yUnmuteTrack": "Unmute {name}",
-    "@a11yUnmuteTrack": {
-        "description": "The white speaker-off square on a muted track's column: a press unmutes it (SEG-229).",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "stagePedalRecord": "Record",
-    "@stagePedalRecord": {
-        "description": "The chip on an empty Song or Band section's column: its track pedal records it (SEG-229)."
-    },
-    "stagePedalPlayNext": "Play next",
-    "@stagePedalPlayNext": {
-        "description": "The chip on a Song or Band section's column: its track pedal queues it to play after the one sounding (SEG-229)."
-    },
-    "stageTrackStopped": "Stopped",
-    "@stageTrackStopped": {
-        "description": "The word in a stopped track's meter well, under the stop square (SEG-229)."
-    },
-    "setupAppearanceSummaryOf": "{view}, Setup {opens}",
-    "@setupAppearanceSummaryOf": {
-        "description": "The Appearance tile's line on the Setup home: the track view, then how Setup opens.",
-        "placeholders": {
-            "view": {
-                "type": "String"
-            },
-            "opens": {
-                "type": "String"
-            }
-        }
-    },
-    "setupAppearanceOpensSheet": "as a sheet",
-    "@setupAppearanceOpensSheet": {
-        "description": "End of the Appearance tile's line when Setup opens as a sheet over the stage.",
-        "placeholders": {}
-    },
-    "setupAppearanceOpensFull": "full screen",
-    "@setupAppearanceOpensFull": {
-        "description": "End of the Appearance tile's line when Setup opens full screen.",
-        "placeholders": {}
-    },
-    "stageFootModeChipBack": "{mode}. Tap to go back to Tracks.",
-    "@stageFootModeChipBack": {
-        "description": "Accessible name of the band's foot-mode chip, which goes back to Tracks when tapped.",
-        "placeholders": {
-            "mode": {
-                "type": "String"
-            }
-        }
-    },
-    "footHoldTag": "HOLD",
-    "@footHoldTag": {
-        "description": "The tag before a pedal's held action on the stage in a foot mode."
-    },
-    "footLoopCounts": "{length} · {layers, plural, =1{1 layer} other{{layers} layers}}",
-    "@footLoopCounts": {
-        "description": "A loop's length and layers in a foot mode column: 4 bars · 3 layers.",
-        "placeholders": {
-            "length": {
-                "type": "String"
-            },
-            "layers": {
-                "type": "int"
-            }
-        }
-    },
-    "footPedalRecPlay": "Rec/Play",
-    "footPedalStop": "Stop",
-    "footPedalUndo": "Undo",
-    "footPedalMode": "Mode",
-    "footPedalClear": "Clear",
-    "footPedalBank": "Bank",
-    "footPedalTrack": "Track pedal {number}",
-    "@footPedalTrack": {
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "footSelect": "Select",
-    "footSelected": "Selected",
-    "footMuteTrack": "Mute {name}",
-    "@footMuteTrack": {
-        "description": "A track pedal's press in the Mute foot mode, on a loop that sounds.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "footUnmuteTrack": "Unmute {name}",
-    "@footUnmuteTrack": {
-        "description": "A track pedal's press in the Mute foot mode, on a muted loop.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "footVolumeDownOf": "{name} volume −",
-    "@footVolumeDownOf": {
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "footVolumeUpOf": "{name} volume +",
-    "@footVolumeUpOf": {
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "footFadeOut": "Fade out",
-    "footFadeIn": "Fade in",
-    "footFadeTimeHold": "Fade time",
-    "footFadeReset": "Reset {name}",
-    "@footFadeReset": {
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "footFadeResetDefault": "Reset default",
-    "footFadeDefaultTimeShort": "Default time",
-    "footFadeMixerLevel": "Mixer level",
-    "footFadeSecondsSpaced": "{value} s",
-    "@footFadeSecondsSpaced": {
-        "placeholders": {
-            "value": {
-                "type": "String"
-            }
-        }
-    },
-    "footReverseOn": "Reverse",
-    "footReverseTurns": "Turns around where it is in the loop.",
-    "footReverseBackwards": "Playing backwards. Overdubbing waits until it plays forward again.",
-    "footReverseBusy": "Recording now. Reverse works once the take ends.",
-    "footPeelHeading": "Layers, newest first",
-    "footPeelLayer": "Layer {number}",
-    "@footPeelLayer": {
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "footPeelOriginal": "Original",
-    "footPeelNext": "Peels next",
-    "footPeelStays": "Stays",
-    "footPeelUndoNote": "Undo in Tracks brings it back.",
-    "footPeelBusyNote": "Overdubbing now. Peel works once the overdub ends.",
-    "footPeelOriginalNote": "Original only: nothing to peel.",
-    "footPeelLayerAction": "Peel layer {number}",
-    "@footPeelLayerAction": {
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "footLengthKeep": "Keep {range}",
-    "@footLengthKeep": {
-        "placeholders": {
-            "range": {
-                "type": "String"
-            }
-        }
-    },
-    "footLengthDoubleOf": "Double {name}",
-    "@footLengthDoubleOf": {
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "footLengthFirstHalfOf": "First half · {range}",
-    "@footLengthFirstHalfOf": {
-        "placeholders": {
-            "range": {
-                "type": "String"
-            }
-        }
-    },
-    "footLengthLastHalfOf": "Last half · {range}",
-    "@footLengthLastHalfOf": {
-        "placeholders": {
-            "range": {
-                "type": "String"
-            }
-        }
-    },
-    "footLengthBarLower": "bar {bar}",
-    "@footLengthBarLower": {
-        "placeholders": {
-            "bar": {
-                "type": "int"
-            }
-        }
-    },
-    "footLengthBarsLower": "bars {first}–{last}",
-    "@footLengthBarsLower": {
-        "placeholders": {
-            "first": {
+            "min": {
                 "type": "int"
             },
-            "last": {
+            "max": {
                 "type": "int"
             }
         }
     },
-    "footLengthBeatLower": "beat {beat}",
-    "@footLengthBeatLower": {
+    "a11yStageTempoType": "Tempo {bpm} BPM, tap to type one",
+    "@a11yStageTempoType": {
+        "description": "Screen reader name of the tempo panel's tempo figure.",
         "placeholders": {
-            "beat": {
-                "type": "int"
-            }
-        }
-    },
-    "footLengthBeatsLower": "beats {first}–{last}",
-    "@footLengthBeatsLower": {
-        "placeholders": {
-            "first": {
-                "type": "int"
-            },
-            "last": {
-                "type": "int"
-            }
-        }
-    },
-    "footDivideNote": "Undo keeps the first half, Clear keeps the last half. Either leaves {name} {length} long. Speed and pitch unchanged.",
-    "@footDivideNote": {
-        "placeholders": {
-            "name": {
-                "type": "String"
-            },
-            "length": {
+            "bpm": {
                 "type": "String"
             }
         }
     },
-    "footDivideNoteShort": "Undo keeps the first half, Clear keeps the last half. Speed and pitch unchanged.",
-    "footMultiplyRepeatsTo": "{name} · repeats to {length}",
-    "@footMultiplyRepeatsTo": {
+    "stageTempoHalf": "Half the tempo",
+    "@stageTempoHalf": {
+        "description": "Screen reader name of the tempo panel's ÷2 button."
+    },
+    "stageTempoDouble": "Double the tempo",
+    "@stageTempoDouble": {
+        "description": "Screen reader name of the tempo panel's ×2 button."
+    },
+    "stageClickFirstTake": "First take",
+    "@stageClickFirstTake": {
+        "description": "Hear click choice on the tempo panel: the click plays until the first loop sets the tempo."
+    },
+    "stageClickAlways": "Always",
+    "@stageClickAlways": {
+        "description": "Hear click choice on the tempo panel: the click always plays."
+    },
+    "stageTempoFoot": "{signature} · {allSettings} ›",
+    "@stageTempoFoot": {
+        "description": "The tempo panel's foot: the time signature and the link to all loop settings.",
         "placeholders": {
-            "name": {
+            "signature": {
                 "type": "String"
             },
-            "length": {
+            "allSettings": {
                 "type": "String"
             }
         }
     },
-    "footMultiplyNote": "Clear doubles {name}: it plays twice, and new overdubs can use all {length}. Speed and pitch unchanged.",
-    "@footMultiplyNote": {
-        "placeholders": {
-            "name": {
-                "type": "String"
-            },
-            "length": {
-                "type": "String"
-            }
-        }
+    "stageRecLabel": "REC",
+    "@stageRecLabel": {
+        "description": "The band's recording timer while a performance records."
     },
-    "footMultiplyNoteShort": "Clear doubles {name}: it plays twice. Speed and pitch unchanged.",
-    "@footMultiplyNoteShort": {
+    "stageSavingLabel": "SAVING",
+    "@stageSavingLabel": {
+        "description": "The band's recording timer while the recorded performance is saved."
+    },
+    "a11yStageRecording": "Recording the performance, {time}. Tap to stop",
+    "@a11yStageRecording": {
+        "description": "Screen reader name of the band's recording timer.",
         "placeholders": {
-            "name": {
+            "time": {
                 "type": "String"
             }
         }
     },
-    "footFxChain": "Chain",
-    "footFxOff": "Off",
-    "footFxMore": "+{count} more",
-    "@footFxMore": {
-        "description": "The last line of an FX column whose chain has more effects than fit: how many are not listed.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
+    "a11yStageSaving": "Saving the recording",
+    "@a11yStageSaving": {
+        "description": "Screen reader name of the band's timer while the take is finished."
     },
-    "footFxNoEffects": "No effects on this track yet.",
-    "footFxNotBound": "Not bound: the pedal turns the track's chain on and off.",
-    "footFxBoundRack": "Bound to the {name} rack.",
-    "@footFxBoundRack": {
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "footFxBoundToggle": "Bound to {name}: toggles it.",
-    "@footFxBoundToggle": {
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "footFxBoundHeld": "Bound to {name}: on while held.",
-    "@footFxBoundHeld": {
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "footFxChainOn": "{name} chain on",
-    "@footFxChainOn": {
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "footFxChainOff": "{name} chain off",
-    "@footFxChainOff": {
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "footCustomStopAll": "Stop all",
-    "footSessionsStageHint": "Press a track pedal to see a session, hold it to open. The loops keep playing until you do.",
-    "@footSessionsStageHint": {
-        "description": "Sessions foot mode: how the track pedals work, beside the page."
-    },
-    "footSessionsPageLower": "page {page} of {pages}",
-    "@footSessionsPageLower": {
-        "description": "Sessions foot mode heading after the mode's name.",
-        "placeholders": {
-            "page": {
-                "type": "int"
-            },
-            "pages": {
-                "type": "int"
-            }
-        }
-    },
-    "footSessionsShown": "Shown · hold to open",
-    "@footSessionsShown": {
-        "description": "Under the name of the session a press showed."
-    },
-    "footSessionsHoldToOpen": "Hold to open",
-    "@footSessionsHoldToOpen": {
-        "description": "Over the bar that fills while a track pedal is held to open its session."
-    },
-    "footTunerTuning": "Tuning",
-    "@footTunerTuning": {
-        "description": "Tuner foot mode, first line: before the input being tuned."
-    },
-    "footTunerMutedLower": "input muted",
-    "@footTunerMutedLower": {
-        "description": "Tuner foot mode first line: the tuned input is silent."
-    },
-    "footTunerAudibleLower": "input audible",
-    "@footTunerAudibleLower": {
-        "description": "Tuner foot mode first line: the tuned input is heard."
-    },
-    "footTunerUnmuteOf": "Unmute {name}",
-    "@footTunerUnmuteOf": {
-        "description": "Stop in the Tuner foot mode: lets the tuned input be heard.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "footTunerMuteOf": "Mute {name}",
-    "@footTunerMuteOf": {
-        "description": "Stop in the Tuner foot mode: silences the tuned input.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "footTunerA4Down": "A4 − 1 Hz",
-    "@footTunerA4Down": {
-        "description": "Undo in the Tuner foot mode: lowers the reference."
-    },
-    "footTunerA4Up": "A4 + 1 Hz",
-    "@footTunerA4Up": {
-        "description": "Clear in the Tuner foot mode: raises the reference."
-    },
-    "footTunerTuningCard": "Tuning",
-    "@footTunerTuningCard": {
-        "description": "Card of the track pedal whose input is being tuned."
-    },
-    "footTunerTune": "Tune {name}",
-    "@footTunerTune": {
-        "description": "Card of a track pedal that switches the tuner to its input.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "footTunerTuningNow": "tuning now",
-    "@footTunerTuningNow": {
-        "description": "After the channel of the input being tuned."
-    },
-    "footTunerNoInput": "No input in this slot",
-    "@footTunerNoInput": {
-        "description": "Tuner foot mode: a column past the last input."
-    },
-    "backupBandTitle": "Backing up {name}",
-    "@backupBandTitle": {
-        "description": "The stage band while a session is copied to a USB drive (SEG-230); name is the session.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "audioPluggedTitle": "{name}",
-    "@audioPluggedTitle": {
-        "description": "The stage band when another audio interface is plugged in (SEG-230): just its name; the plug mark beside it says it was plugged in.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "audioPluggedUse": "Use it",
-    "@audioPluggedUse": {
-        "description": "Button on the plugged-in message: drafts that interface on the Device page."
-    },
-    "backupBandShare": "{percent}%",
-    "@backupBandShare": {
-        "description": "After the backup title in the stage band: how much is copied (SEG-230).",
+    "a11yStageSavingPercent": "Saving the recording, {percent}%",
+    "@a11yStageSavingPercent": {
+        "description": "Screen reader name of the band's timer while the take is written.",
         "placeholders": {
             "percent": {
                 "type": "int"
             }
         }
     },
-    "footMuteClearTrack": "Clear {name}",
-    "@footMuteClearTrack": {
-        "description": "A track pedal's hold in the Mute foot mode when the track hold clears the track.",
+    "a11yStageBacking": "Backing {name}, {at} of {length}. Tap for the backing panel",
+    "@a11yStageBacking": {
+        "description": "Screen reader name of the band's backing pill.",
         "placeholders": {
             "name": {
+                "type": "String"
+            },
+            "at": {
+                "type": "String"
+            },
+            "length": {
                 "type": "String"
             }
         }
     },
-    "footMuteBringBackChosen": "Bring back chosen",
-    "@footMuteBringBackChosen": {
-        "description": "Rec/Play in the Mute foot mode while the loop is stopped: starts the loops left unmuted."
+    "stageBackingTitle": "Backing",
+    "@stageBackingTitle": {
+        "description": "The backing panel's title."
     },
-    "footMuteBringBackAll": "Bring back all",
-    "@footMuteBringBackAll": {
-        "description": "Rec/Play in the Mute foot mode while the loop runs: unmutes every loop."
+    "stageBackingStop": "Stop",
+    "@stageBackingStop": {
+        "description": "Backing panel: stop the backing and rewind; also the At the end choice that stops."
     },
-    "footMuteTracksMode": "Tracks",
-    "@footMuteTracksMode": {
-        "description": "The Mode pedal's action when it returns to Tracks."
+    "stageBackingRestart": "Restart",
+    "@stageBackingRestart": {
+        "description": "Backing panel: play the loaded backing from its start."
     },
-    "pedalColoursTitle": "Pedal colours",
-    "@pedalColoursTitle": {
-        "description": "Title of the Pedal colours page."
+    "stageBackingMissing": "Missing",
+    "@stageBackingMissing": {
+        "description": "Backing panel: a prepared file whose audio is gone; shown in capitals."
     },
-    "pedalColoursBack": "Back to Setup",
-    "@pedalColoursBack": {
-        "description": "Spoken label of the Pedal colours page's back button."
+    "stageBackingEmpty": "No backing files in this session.",
+    "@stageBackingEmpty": {
+        "description": "Backing panel: the list when the session has no backing files."
     },
-    "pedalColoursPick": "Pick a pedal",
-    "@pedalColoursPick": {
-        "description": "Heading over the pedal board on the Pedal colours page."
+    "stageBackingAddHint": "Add files from Library › Audio.",
+    "@stageBackingAddHint": {
+        "description": "Backing panel: where backing files come from."
     },
-    "pedalColoursPickNote": "Tap a pedal to choose its colour.",
-    "@pedalColoursPickNote": {
-        "description": "Note under Pick a pedal."
+    "stageBackingLevel": "Level",
+    "@stageBackingLevel": {
+        "description": "Backing panel: the backing's level slider."
     },
-    "pedalColoursModeNote": "Mode shows the mode",
-    "@pedalColoursModeNote": {
-        "description": "Under the pedal board: the Mode pedal has no colour of its own."
+    "stageBackingCentre": "Centre",
+    "@stageBackingCentre": {
+        "description": "Backing panel: the pan readout in the middle."
     },
-    "pedalColoursPedalNote": "Its LED and the bar beside its action on the stage take this colour. A colour already used shows that pedal's name under it.",
-    "@pedalColoursPedalNote": {
-        "description": "Note under the chosen pedal's name on the Pedal colours page."
+    "stageBackingEnd": "At the end",
+    "@stageBackingEnd": {
+        "description": "Backing panel: what happens when the file ends."
     },
-    "pedalColoursOnStage": "On the stage",
-    "@pedalColoursOnStage": {
-        "description": "Heading over the preview of the chosen pedal's card."
+    "stageBackingRepeat": "Repeat",
+    "@stageBackingRepeat": {
+        "description": "Backing panel At the end choice: play it again."
     },
-    "pedalColoursHold": "Hold",
-    "@pedalColoursHold": {
-        "description": "Before the held action in the Pedal colours preview."
+    "stageBackingNext": "Next",
+    "@stageBackingNext": {
+        "description": "Backing panel At the end choice: play the next file in the list."
     },
-    "pedalColoursDefault": "Back to default",
-    "@pedalColoursDefault": {
-        "description": "Puts the chosen pedal back to its One per pedal colour."
+    "stageBackingRoute": "Plays on {outputs} · Routing ›",
+    "@stageBackingRoute": {
+        "description": "Backing panel foot: the outputs the backing sounds on, and the link to Audio routing.",
+        "placeholders": {
+            "outputs": {
+                "type": "String"
+            }
+        }
     },
-    "pedalColoursSet": "Colour set",
-    "@pedalColoursSet": {
-        "description": "Heading of the colour set choices."
+    "stageBackingRouteNone": "Plays on no output · Routing ›",
+    "@stageBackingRouteNone": {
+        "description": "Backing panel foot when the backing is routed nowhere."
     },
-    "pedalColoursSetNote": "Picking a colour above makes the set Custom. Choosing a set again puts every pedal back to it.",
-    "@pedalColoursSetNote": {
-        "description": "Note under Colour set."
+    "a11yStageBackingRow": "{name}, {state}",
+    "@a11yStageBackingRow": {
+        "description": "Screen reader name of a backing panel row.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "state": {
+                "type": "String"
+            }
+        }
     },
-    "pedalColoursWhen": "When the colours show",
-    "@pedalColoursWhen": {
-        "description": "Heading of the explanation of where pedal colours show."
+    "a11yStageBackingPlaying": "playing",
+    "@a11yStageBackingPlaying": {
+        "description": "Backing panel row state: the loaded file sounds."
     },
-    "pedalColoursWhenNote": "In every foot mode, each pedal lights in its own colour. In Tracks mode the track pedals keep showing their loop: red recording, amber overdub, green playing.",
-    "@pedalColoursWhenNote": {
-        "description": "Where the pedal colours show."
+    "a11yStageBackingLoaded": "loaded, tap to play",
+    "@a11yStageBackingLoaded": {
+        "description": "Backing panel row state: the loaded file is stopped."
     },
-    "a11yPedalColourSwatch": "Colour {number}",
-    "@a11yPedalColourSwatch": {
-        "description": "Spoken label of a colour swatch on the Pedal colours page.",
+    "a11yStageBackingOther": "tap to play",
+    "@a11yStageBackingOther": {
+        "description": "Backing panel row state: a file that is not loaded."
+    },
+    "stageMenuRecordSaving": "Saving the take",
+    "@stageMenuRecordSaving": {
+        "description": "Stage menu record row while the stopped take is saved."
+    },
+    "stageMenuBacking": "Backing track",
+    "@stageMenuBacking": {
+        "description": "Stage menu card that opens the backing panel."
+    },
+    "stageMenuBackingLine": "{name} · {at} of {length}",
+    "@stageMenuBackingLine": {
+        "description": "Stage menu Backing track line: the loaded file and where it is.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "at": {
+                "type": "String"
+            },
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "stageMenuBackingNone": "Add files from Library › Audio",
+    "@stageMenuBackingNone": {
+        "description": "Stage menu Backing track line with no file loaded."
+    },
+    "libraryMySounds": "My sounds · {saved} saved, {onDrive} on {drive}",
+    "@libraryMySounds": {
+        "description": "The Backups page's My sounds card heading (LibBackups): how many sounds are saved on the console and how many on the drive.",
+        "placeholders": {
+            "saved": {
+                "type": "int"
+            },
+            "onDrive": {
+                "type": "int"
+            },
+            "drive": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryMySoundsNote": "Sounds you saved from a chain",
+    "@libraryMySoundsNote": {
+        "description": "The My sounds card's note at the right of its heading."
+    },
+    "libraryMySoundsLine": "Adding copies the drive’s sounds into My sounds. A name already there asks first.",
+    "@libraryMySoundsLine": {
+        "description": "The My sounds card's line beside its buttons."
+    },
+    "libraryAddFromUsb": "Add {count} from USB",
+    "@libraryAddFromUsb": {
+        "description": "Adds the drive's saved sounds to My sounds.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "libraryCopyToUsb": "Copy {count} to USB",
+    "@libraryCopyToUsb": {
+        "description": "Copies the console's saved sounds to the drive.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "libraryCopiedToUsb": "{count, plural, =1{Copied 1 sound to the drive.} other{Copied {count} sounds to the drive.}}",
+    "@libraryCopiedToUsb": {
+        "description": "The My sounds line after a copy to the drive.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "libraryCopyToUsbFailed": "Could not copy to the drive. Nothing there was replaced.",
+    "@libraryCopyToUsbFailed": {
+        "description": "The My sounds line when the drive refused the copy."
+    },
+    "libraryCopyToUsbBusy": "The drive is busy with another copy. Try again when it ends.",
+    "@libraryCopyToUsbBusy": {
+        "description": "The My sounds line when another write holds the drive."
+    },
+    "libraryAddedFromUsb": "{count, plural, =1{Added 1 sound to My sounds.} other{Added {count} sounds to My sounds.}}",
+    "@libraryAddedFromUsb": {
+        "description": "The My sounds line after adding the drive's sounds.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "libraryReplacedFromUsb": "{count, plural, =1{Replaced 1 sound in My sounds.} other{Replaced {count} sounds in My sounds.}}",
+    "@libraryReplacedFromUsb": {
+        "description": "The My sounds line after Add from USB with Replace, when nothing new was added.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "libraryAddedReplacedFromUsb": "Added {added} and replaced {replaced} in My sounds.",
+    "@libraryAddedReplacedFromUsb": {
+        "description": "The My sounds line after Add from USB with Replace, when some were new and some replaced saved ones.",
+        "placeholders": {
+            "added": {
+                "type": "int"
+            },
+            "replaced": {
+                "type": "int"
+            }
+        }
+    },
+    "libraryAddFromUsbFailed": "Could not add the drive’s sounds. My sounds is as it was.",
+    "@libraryAddFromUsbFailed": {
+        "description": "The My sounds line when saving the drive's sounds into My sounds failed."
+    },
+    "librarySoundsClashTitle": "{count, plural, other{Already in My sounds}}",
+    "@librarySoundsClashTitle": {
+        "description": "Title of the sheet that asks before adding the drive's sounds when some names are already saved (LibSoundsClash). count is how many names are.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "librarySoundsKeepMine": "Keep mine",
+    "@librarySoundsKeepMine": {
+        "description": "Keeps the saved sounds and adds only the drive's new names."
+    },
+    "librarySoundsReplace": "Replace",
+    "@librarySoundsReplace": {
+        "description": "Replaces the saved sounds with the drive's of the same name."
+    },
+    "librarySoundsClashMore": "and {count} more",
+    "@librarySoundsClashMore": {
+        "description": "Under the clashing names when there are more than the sheet lists.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "librarySoundsClashReplaceLine": "Replace puts the drive’s version in its place.",
+    "@librarySoundsClashReplaceLine": {
+        "description": "The name sheet's line: what Replace does."
+    },
+    "librarySoundsClashKeepLine": "Keep mine leaves yours as it is and adds the other {count}.",
+    "@librarySoundsClashKeepLine": {
+        "description": "The name sheet's line, after the Replace sentence, when the drive has other sounds: what Keep mine does.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "soundClose": "Close Sound",
+    "@soundClose": {
+        "description": "The Sound page close button, for a screen reader."
+    },
+    "soundHint": "Tap any cell to change it. The loops keep playing.",
+    "@soundHint": {
+        "description": "Under the Sound title."
+    },
+    "soundSource": "Source",
+    "@soundSource": {
+        "description": "Sound table column head."
+    },
+    "soundEffects": "Effects",
+    "@soundEffects": {
+        "description": "Sound table column head, and the edit panel tab."
+    },
+    "soundRecordsInto": "Records into track",
+    "@soundRecordsInto": {
+        "description": "Sound table column head."
+    },
+    "soundHearLive": "Hear live",
+    "@soundHearLive": {
+        "description": "Sound table column head."
+    },
+    "soundLiveInputs": "Live inputs",
+    "@soundLiveInputs": {
+        "description": "Sound section title."
+    },
+    "soundInstruments": "Instruments",
+    "@soundInstruments": {
+        "description": "Sound section title."
+    },
+    "soundInstrumentsNote": "played from the USB keyboard",
+    "@soundInstrumentsNote": {
+        "description": "Beside the Instruments section title."
+    },
+    "soundOpenInstruments": "Open Instruments",
+    "@soundOpenInstruments": {
+        "description": "Link beside the Instruments section."
+    },
+    "soundTracksBank": "Tracks · bank {bank}",
+    "@soundTracksBank": {
+        "description": "Sound section title; bank is a letter.",
+        "placeholders": {
+            "bank": {
+                "type": "String"
+            }
+        }
+    },
+    "soundShowBank": "Show bank {bank}",
+    "@soundShowBank": {
+        "description": "Link that lists the other bank.",
+        "placeholders": {
+            "bank": {
+                "type": "String"
+            }
+        }
+    },
+    "soundBackingAndClick": "Backing and click",
+    "@soundBackingAndClick": {
+        "description": "Sound section title."
+    },
+    "soundLooped": "Looped",
+    "@soundLooped": {
+        "description": "Under an input effect recorded into the loop."
+    },
+    "soundLive": "Live",
+    "@soundLive": {
+        "description": "Under an input effect only heard live."
+    },
+    "soundRecordsIntoTrack": "Records into track {number}",
+    "@soundRecordsIntoTrack": {
+        "description": "A track chip, for a screen reader.",
         "placeholders": {
             "number": {
                 "type": "int"
             }
         }
     },
-    "footMixerPanCentre": "C",
-    "@footMixerPanCentre": {
-        "description": "Mixer foot mode: a channel panned to the centre."
+    "soundHearNever": "Never",
+    "@soundHearNever": {
+        "description": "Hear live choice."
     },
-    "footMixerPanLeft": "L {amount}",
-    "@footMixerPanLeft": {
-        "description": "Mixer foot mode: a channel panned left by amount (1-100).",
+    "soundHearRecording": "Recording",
+    "@soundHearRecording": {
+        "description": "Hear live choice."
+    },
+    "soundHearAlways": "Always",
+    "@soundHearAlways": {
+        "description": "Hear live choice."
+    },
+    "soundSendTo": "Send to {output}",
+    "@soundSendTo": {
+        "description": "An output check, for a screen reader.",
         "placeholders": {
-            "amount": {
+            "output": {
+                "type": "String"
+            }
+        }
+    },
+    "soundInputPair": "In {first}–{second}",
+    "@soundInputPair": {
+        "description": "A stereo input pair.",
+        "placeholders": {
+            "first": {
+                "type": "int"
+            },
+            "second": {
                 "type": "int"
             }
         }
     },
-    "footMixerPanRight": "R {amount}",
-    "@footMixerPanRight": {
-        "description": "Mixer foot mode: a channel panned right by amount (1-100).",
+    "soundInputOne": "In {number}",
+    "@soundInputOne": {
+        "description": "One input jack.",
         "placeholders": {
-            "amount": {
+            "number": {
                 "type": "int"
             }
         }
     },
-    "tracksStripRecord": "Record {name}",
-    "@tracksStripRecord": {
-        "description": "Pedal strip: Rec/Play starts recording the named track.",
+    "soundTrackFrom": "from {source}",
+    "@soundTrackFrom": {
+        "description": "Under a track name: what it records.",
+        "placeholders": {
+            "source": {
+                "type": "String"
+            }
+        }
+    },
+    "soundClick": "Click",
+    "@soundClick": {
+        "description": "The click row."
+    },
+    "soundBacking": "Backing track",
+    "@soundBacking": {
+        "description": "The backing row. A tap opens the backing panel over the stage."
+    },
+    "soundClickBpm": "{bpm} BPM",
+    "@soundClickBpm": {
+        "description": "Under Click.",
+        "placeholders": {
+            "bpm": {
+                "type": "int"
+            }
+        }
+    },
+    "soundBackingSub": "Song file",
+    "@soundBackingSub": {
+        "description": "Under Backing."
+    },
+    "soundOutputs": "Outputs",
+    "@soundOutputs": {
+        "description": "Sound outputs column title."
+    },
+    "soundDb": "{value} dB",
+    "@soundDb": {
+        "description": "An output level.",
+        "placeholders": {
+            "value": {
+                "type": "String"
+            }
+        }
+    },
+    "soundCentre": "Centre",
+    "@soundCentre": {
+        "description": "A balance or pan in the middle."
+    },
+    "soundMute": "Mute",
+    "@soundMute": {
+        "description": "An output Mute button."
+    },
+    "soundInputSetup": "Input setup",
+    "@soundInputSetup": {
+        "description": "Link to Input setup."
+    },
+    "soundInputSetupNote": "Gain, 48 V phantom power, stereo pairs and names.",
+    "@soundInputSetupNote": {
+        "description": "Under Input setup."
+    },
+    "editPanelMix": "Mix",
+    "@editPanelMix": {
+        "description": "Edit panel tab."
+    },
+    "editPanelInput": "Input",
+    "@editPanelInput": {
+        "description": "Edit panel tab."
+    },
+    "editPanelClose": "Close the panel",
+    "@editPanelClose": {
+        "description": "Edit panel close button, for a screen reader."
+    },
+    "editPanelChain": "Chain",
+    "@editPanelChain": {
+        "description": "Label before the chain blocks."
+    },
+    "editPanelAdd": "+ Add",
+    "@editPanelAdd": {
+        "description": "The add block."
+    },
+    "editPanelRouting": "Placement and routing ›",
+    "@editPanelRouting": {
+        "description": "Opens Sound."
+    },
+    "editPanelInputCaption": "Heard live and recorded into new takes",
+    "@editPanelInputCaption": {
+        "description": "What an input chain changes."
+    },
+    "editPanelOutputCaption": "Changes everything sent there",
+    "@editPanelOutputCaption": {
+        "description": "What an output chain changes."
+    },
+    "editPanelTrackCaption": "Changes how the track plays back",
+    "@editPanelTrackCaption": {
+        "description": "What the all tracks chain changes."
+    },
+    "editPanelInputChip": "IN {number}",
+    "@editPanelInputChip": {
+        "description": "The chip before an input name.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "editPanelOutputChip": "OUT",
+    "@editPanelOutputChip": {
+        "description": "The chip before an output name."
+    },
+    "editPanelEncoder": "Encoder",
+    "@editPanelEncoder": {
+        "description": "The encoder strip label."
+    },
+    "editPanelTurnBypass": "Turn to change · push to bypass {name}",
+    "@editPanelTurnBypass": {
+        "description": "Encoder hint on an effect.",
         "placeholders": {
             "name": {
                 "type": "String"
             }
         }
     },
-    "tracksStripOverdub": "Overdub {name}",
-    "@tracksStripOverdub": {
-        "description": "Pedal strip: Rec/Play overdubs the named track.",
+    "editPanelTurnMute": "Turn to change · push to mute",
+    "@editPanelTurnMute": {
+        "description": "Encoder hint in Mix."
+    },
+    "editPanelTurnChange": "Turn to change",
+    "@editPanelTurnChange": {
+        "description": "Encoder hint in Input."
+    },
+    "editPanelEmpty": "No effects here yet. Add one to hear it while you play.",
+    "@editPanelEmpty": {
+        "description": "An empty chain."
+    },
+    "editPanelOn": "On",
+    "@editPanelOn": {
+        "description": "A switch tile value."
+    },
+    "editPanelOff": "Off",
+    "@editPanelOff": {
+        "description": "A switch tile value, and an off block."
+    },
+    "editPanelPan": "Pan",
+    "@editPanelPan": {
+        "description": "Mix tile."
+    },
+    "editPanelLevel": "Level",
+    "@editPanelLevel": {
+        "description": "The Mix tab's tile for a track's playback level."
+    },
+    "editPanelSendsTo": "Sends to",
+    "@editPanelSendsTo": {
+        "description": "Mix tile."
+    },
+    "editPanelRecordsFrom": "Records from",
+    "@editPanelRecordsFrom": {
+        "description": "Mix tile."
+    },
+    "editPanelReverse": "Reverse",
+    "@editPanelReverse": {
+        "description": "Mix tile."
+    },
+    "editPanelFadeTime": "Fade time",
+    "@editPanelFadeTime": {
+        "description": "Mix tile."
+    },
+    "editPanelNothing": "Nothing",
+    "@editPanelNothing": {
+        "description": "A tile with no source or output."
+    },
+    "editPanelSeconds": "{value} s",
+    "@editPanelSeconds": {
+        "description": "A fade time.",
+        "placeholders": {
+            "value": {
+                "type": "String"
+            }
+        }
+    },
+    "editPanelPanLeft": "{percent}% L",
+    "@editPanelPanLeft": {
+        "description": "A pan to the left.",
+        "placeholders": {
+            "percent": {
+                "type": "int"
+            }
+        }
+    },
+    "editPanelPanRight": "{percent}% R",
+    "@editPanelPanRight": {
+        "description": "A pan to the right.",
+        "placeholders": {
+            "percent": {
+                "type": "int"
+            }
+        }
+    },
+    "editPanelStateEmpty": "Empty",
+    "@editPanelStateEmpty": {
+        "description": "Track state in the panel header."
+    },
+    "editPanelStateRecording": "Recording",
+    "@editPanelStateRecording": {
+        "description": "Track state in the panel header."
+    },
+    "editPanelStateOverdub": "Overdub",
+    "@editPanelStateOverdub": {
+        "description": "Track state in the panel header."
+    },
+    "editPanelStatePlaying": "Playing",
+    "@editPanelStatePlaying": {
+        "description": "Track state in the panel header."
+    },
+    "editPanelStateStopped": "Stopped",
+    "@editPanelStateStopped": {
+        "description": "Track state in the panel header."
+    },
+    "editPanelStateMuted": "Muted",
+    "@editPanelStateMuted": {
+        "description": "Track state in the panel header."
+    },
+    "fxAddTo": "Add to {target}",
+    "@fxAddTo": {
+        "description": "Add sheet title.",
+        "placeholders": {
+            "target": {
+                "type": "String"
+            }
+        }
+    },
+    "fxAddHint": "Tap a sound to hear it",
+    "@fxAddHint": {
+        "description": "Beside the add sheet title."
+    },
+    "fxMySounds": "My sounds",
+    "@fxMySounds": {
+        "description": "Add sheet family."
+    },
+    "fxSingleEffects": "Single effects",
+    "@fxSingleEffects": {
+        "description": "Add sheet family."
+    },
+    "fxPlayingOn": "{name} is playing on {target}",
+    "@fxPlayingOn": {
+        "description": "Add sheet footer while a sound is tried.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "target": {
+                "type": "String"
+            }
+        }
+    },
+    "fxPickASound": "Nothing is playing yet",
+    "@fxPickASound": {
+        "description": "Add sheet footer before a sound is tried."
+    },
+    "fxKeep": "Keep",
+    "@fxKeep": {
+        "description": "Keeps the sound being tried."
+    },
+    "fxNotEnoughProcessing": "Not enough processing left",
+    "@fxNotEnoughProcessing": {
+        "description": "Why a sound cannot be added."
+    },
+    "fxNoSavedSounds": "Save a chain as a sound and it appears here.",
+    "@fxNoSavedSounds": {
+        "description": "My sounds with nothing saved."
+    },
+    "fxCategoryDrive": "Drive",
+    "@fxCategoryDrive": {
+        "description": "Single effects group."
+    },
+    "fxCategoryModulation": "Modulation",
+    "@fxCategoryModulation": {
+        "description": "Single effects group."
+    },
+    "fxCategoryDelay": "Delay",
+    "@fxCategoryDelay": {
+        "description": "Single effects group."
+    },
+    "fxCategoryReverb": "Reverb",
+    "@fxCategoryReverb": {
+        "description": "Single effects group."
+    },
+    "fxCategoryPitch": "Pitch",
+    "@fxCategoryPitch": {
+        "description": "Single effects group."
+    },
+    "fxCategoryFilter": "Filter",
+    "@fxCategoryFilter": {
+        "description": "Single effects group."
+    },
+    "fxOptionOn": "{name} on",
+    "@fxOptionOn": {
+        "description": "Options popover switch row.",
         "placeholders": {
             "name": {
                 "type": "String"
             }
         }
     },
-    "tracksStripPlay": "Play {name}",
-    "@tracksStripPlay": {
-        "description": "Pedal strip: Rec/Play plays the named track.",
+    "fxOptionPedal": "Pedal in FX mode",
+    "@fxOptionPedal": {
+        "description": "Options popover row."
+    },
+    "fxOptionPedalTurns": "Turns {name} on and off",
+    "@fxOptionPedalTurns": {
+        "description": "Options popover row value.",
         "placeholders": {
             "name": {
                 "type": "String"
             }
         }
     },
-    "tracksStripUnmute": "Unmute {name}",
-    "@tracksStripUnmute": {
-        "description": "Pedal strip: Rec/Play brings the muted track back.",
+    "fxOptionPedalNone": "No pedal",
+    "@fxOptionPedalNone": {
+        "description": "Options popover: the effect has no pedal in FX mode."
+    },
+    "fxOptionPlacement": "Placement",
+    "@fxOptionPlacement": {
+        "description": "Options popover row."
+    },
+    "fxSaveChainAsSound": "Save the chain as a sound",
+    "@fxSaveChainAsSound": {
+        "description": "Options popover row."
+    },
+    "fxMoving": "Moving {name}",
+    "@fxMoving": {
+        "description": "Encoder strip while a block is lifted.",
         "placeholders": {
             "name": {
                 "type": "String"
             }
         }
     },
-    "tracksStripStopAll": "Stop all",
-    "@tracksStripStopAll": {
-        "description": "Pedal strip: Stop stops every track."
+    "fxMoveFirst": "Let go to put it first in the chain",
+    "@fxMoveFirst": {
+        "description": "Encoder hint while moving."
     },
-    "tracksStripUndo": "Undo {name}",
-    "@tracksStripUndo": {
-        "description": "Pedal strip: Undo takes back the named track's last layer.",
+    "fxMoveAfter": "Let go to put it after {name}",
+    "@fxMoveAfter": {
+        "description": "Encoder hint while moving.",
         "placeholders": {
             "name": {
                 "type": "String"
             }
         }
     },
-    "tracksStripClearHold": "Clear · hold",
-    "@tracksStripClearHold": {
-        "description": "Pedal strip: the Clear pedal's name; its action needs a hold."
+    "fxMoveHint": "Hold a block to move it",
+    "@fxMoveHint": {
+        "description": "Screen reader hint on a chain block."
     },
-    "tracksStripClear": "Clear {name}",
-    "@tracksStripClear": {
-        "description": "Pedal strip: holding Clear clears the named track.",
+    "fxPedalsTitle": "Pedals in FX mode",
+    "@fxPedalsTitle": {
+        "description": "FX pedals page title."
+    },
+    "fxPedalsBack": "Back",
+    "@fxPedalsBack": {
+        "description": "The FX pedals page's back button, for a screen reader."
+    },
+    "fxPedalsFront": "Front row",
+    "@fxPedalsFront": {
+        "description": "FX pedals card."
+    },
+    "fxPedalsFrontNote": "Pressed in FX mode, a pedal turns its effect on or off.",
+    "@fxPedalsFrontNote": {
+        "description": "FX pedals card note."
+    },
+    "fxPedalsRear": "Rear row",
+    "@fxPedalsRear": {
+        "description": "FX pedals card."
+    },
+    "fxPedalsRearNote": "Rec/Play, Stop, Undo and Mode keep their jobs in FX mode.",
+    "@fxPedalsRearNote": {
+        "description": "FX pedals card note."
+    },
+    "fxPedalsWholeSound": "the whole sound",
+    "@fxPedalsWholeSound": {
+        "description": "An FX pedal bound to a whole rack."
+    },
+    "fxPartNumber": "Part {number}",
+    "@fxPartNumber": {
+        "description": "The parts picker choice for a part whose input has no name.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "fxPartsNote": "Each part has its own chain",
+    "@fxPartsNote": {
+        "description": "The line after the parts picker."
+    },
+    "fxPartEncoder": "{name} part",
+    "@fxPartEncoder": {
+        "description": "The encoder strip’s first words while a part’s chain is edited: Guitar part · Drive · Gain.",
         "placeholders": {
             "name": {
                 "type": "String"
             }
         }
     },
-    "tracksStripTracks": "Tracks",
-    "@tracksStripTracks": {
-        "description": "Pedal strip: the Mode pedal names the mode the pedals are in."
+    "fxChainSwitch": "Chain on",
+    "@fxChainSwitch": {
+        "description": "Announced label of the chain switch under Chain."
     },
-    "tracksStripBank": "To bank {bank}",
-    "@tracksStripBank": {
-        "description": "Pedal strip: Bank switches to the named bank (A or B).",
+    "fxChainOffNote": "Effects off · {name} plays dry",
+    "@fxChainOffNote": {
+        "description": "The amber line beside the dimmed blocks while the whole chain is off (FxChainOff).",
         "placeholders": {
-            "bank": {
+            "name": {
                 "type": "String"
             }
         }
+    },
+    "fxPushChainOn": "Push to turn the chain on",
+    "@fxPushChainOn": {
+        "description": "The encoder strip’s hint while the chain is off."
+    },
+    "fxAllTracksCaption": "The tracks together, before Main and Monitor",
+    "@fxAllTracksCaption": {
+        "description": "The All tracks panel’s caption beside its name (FxAllTracks)."
+    },
+    "fxRackRenameTitle": "Rename rack",
+    "@fxRackRenameTitle": {
+        "description": "The console keyboard’s title when a rack is renamed."
+    },
+    "fxRackNameField": "Rack name",
+    "@fxRackNameField": {
+        "description": "Announced label of the rack name field."
+    },
+    "fxRackAddEffect": "Add an effect to {name}",
+    "@fxRackAddEffect": {
+        "description": "The rack options row that opens the add sheet for the rack.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "fxRackSaveAsSound": "Save {name} as a sound",
+    "@fxRackSaveAsSound": {
+        "description": "The rack options row that saves the rack in My sounds.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "fxPushRackOff": "Push to turn the rack off",
+    "@fxPushRackOff": {
+        "description": "The encoder strip’s hint while a rack that is on is selected."
+    },
+    "fxPushRackOn": "Push to turn the rack on",
+    "@fxPushRackOn": {
+        "description": "The encoder strip’s hint while a rack that is off is selected."
+    },
+    "fxPlayingAtEndOf": "{name} is playing at the end of {rack}",
+    "@fxPlayingAtEndOf": {
+        "description": "The add sheet’s footer while an effect is tried at the end of a rack (FxAddToRack).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "rack": {
+                "type": "String"
+            }
+        }
+    },
+    "fxSoundOptions": "{name} options",
+    "@fxSoundOptions": {
+        "description": "Announced label of the ⋯ on a saved sound.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "fxSoundRename": "Rename",
+    "@fxSoundRename": {
+        "description": "The saved sound menu row that renames it."
+    },
+    "fxSoundDelete": "Delete",
+    "@fxSoundDelete": {
+        "description": "The saved sound menu row that deletes it, and the question’s button."
+    },
+    "fxRenameSoundTitle": "Rename sound",
+    "@fxRenameSoundTitle": {
+        "description": "The console keyboard’s title when a saved sound is renamed."
+    },
+    "fxSoundNameTaken": "Already in My sounds",
+    "@fxSoundNameTaken": {
+        "description": "Said at the name field when a rename takes a name another saved sound has."
+    },
+    "fxDeleteSoundTitle": "Delete {name}?",
+    "@fxDeleteSoundTitle": {
+        "description": "The question before a saved sound is deleted (FxMySoundsDelete).",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "fxDeleteSoundBody": "It leaves My sounds. Chains that already use it keep their effects.",
+    "@fxDeleteSoundBody": {
+        "description": "The delete question’s body."
+    },
+    "fxPresetRename": "Rename",
+    "@fxPresetRename": {
+        "description": "Renames a saved preset."
+    },
+    "fxPresetDelete": "Delete",
+    "@fxPresetDelete": {
+        "description": "Deletes a saved preset."
+    },
+    "fxModuleCount": "{count, plural, =1{1 effect} other{{count} effects}}",
+    "@fxModuleCount": {
+        "description": "How many pedals a rack holds, on its card's status line.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "fxPresetDeleteTitle": "Delete {name}?",
+    "@fxPresetDeleteTitle": {
+        "description": "Asked before deleting a saved preset.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "fxPresetDeleteBody": "Effects already added from it are not affected.",
+    "@fxPresetDeleteBody": {
+        "description": "What deleting a saved preset does not do."
     }
 }

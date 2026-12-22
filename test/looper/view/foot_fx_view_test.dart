@@ -211,43 +211,38 @@ void main() {
     given(
       ControlState(
         mode: InteractionMode.fx,
-        globalBindings: PedalBindingSet([bind(PedalButton.undo, master)]),
-        fxSwitches: const {PedalButton.undo: (lit: false, stale: true)},
+        globalBindings: PedalBindingSet([bind(PedalButton.clear, master)]),
+        fxSwitches: const {PedalButton.clear: (lit: false, stale: true)},
       ),
     );
     await pump(tester);
-    expect(within(PedalButton.undo, 'Target missing'), findsOneWidget);
-    await tester.tap(pedal(PedalButton.undo));
+    expect(within(PedalButton.clear, 'Target missing'), findsOneWidget);
+    await tester.tap(pedal(PedalButton.clear));
     await tester.pump();
-    verify(() => control.footFxPressed(PedalButton.undo, any())).called(1);
+    verify(() => control.footFxPressed(PedalButton.clear, any())).called(1);
   });
 
-  testWidgets('bound Rec/Play and Stop act; unbound Undo and Clear are '
-      'dimmed and admit no contact', (tester) async {
+  testWidgets('a bound Clear acts; Rec/Play, Stop and Undo keep their jobs '
+      'and their slots stay empty, as in Tracks', (tester) async {
     given(
       ControlState(
         mode: InteractionMode.fx,
-        globalBindings: PedalBindingSet([
-          bind(PedalButton.recPlay, master),
-          bind(PedalButton.stop, input2),
-        ]),
-        fxSwitches: const {
-          PedalButton.recPlay: (lit: true, stale: false),
-          PedalButton.stop: (lit: false, stale: false),
-        },
+        globalBindings: PedalBindingSet([bind(PedalButton.clear, master)]),
+        fxSwitches: const {PedalButton.clear: (lit: true, stale: false)},
       ),
     );
     await pump(tester);
-    expect(within(PedalButton.recPlay, 'Delay'), findsOneWidget);
-    expect(within(PedalButton.stop, 'Reverb'), findsOneWidget);
-    for (final button in [PedalButton.recPlay, PedalButton.stop]) {
-      await tester.tap(pedal(button));
-      await tester.pump();
-      verify(() => control.footFxPressed(button, any())).called(1);
+    expect(within(PedalButton.clear, 'Delay'), findsOneWidget);
+    await tester.tap(pedal(PedalButton.clear));
+    await tester.pump();
+    verify(() => control.footFxPressed(PedalButton.clear, any())).called(1);
+    for (final button in [
+      PedalButton.recPlay,
+      PedalButton.stop,
+      PedalButton.undo,
+    ]) {
+      expect(pedal(button), findsNothing);
     }
-    // Unbound, they do nothing here: their slots stay empty.
-    expect(pedal(PedalButton.undo), findsNothing);
-    expect(pedal(PedalButton.clear), findsNothing);
   });
 
   testWidgets('unbound track switches name their own chain and light with '
@@ -431,8 +426,14 @@ void main() {
     );
     expect(pedals[PedalButton.clear].role, FootFxRole.binding);
     expect(pedals[PedalButton.clear].lit, isTrue);
-    expect(pedals[PedalButton.stop].role, FootFxRole.inert);
-    expect(pedals[PedalButton.stop].available, isFalse);
+    for (final button in [
+      PedalButton.recPlay,
+      PedalButton.stop,
+      PedalButton.undo,
+    ]) {
+      expect(pedals[button].role, FootFxRole.looper);
+      expect(pedals[button].available, isTrue);
+    }
     expect(pedals[PedalButton.mode].role, FootFxRole.exit);
     // A track the engine does not expose has nothing behind its switch.
     expect(pedals[PedalButton.track1].available, isFalse);

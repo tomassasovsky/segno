@@ -55,6 +55,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/looper_notices_cubit.dart';
+import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/looper/model/stored_track_name.dart';
@@ -241,6 +242,9 @@ class _AppState extends State<App> {
   late final RecordTimingCubit _timingView;
   late final FadeDurationsCubit _fadeView;
 
+  /// The edit panel over the stage (SEG-233), for the process.
+  late final StageEditCubit _stageEdit;
+
   @override
   void initState() {
     super.initState();
@@ -294,6 +298,7 @@ class _AppState extends State<App> {
     _recordView = RecordOptionsCubit(settings: _runtime.record);
     _timingView = RecordTimingCubit(settings: _runtime.timing);
     _fadeView = FadeDurationsCubit(settings: _runtime.fade);
+    _stageEdit = StageEditCubit();
     unawaited(
       _runtime.start().catchError((Object error, StackTrace stack) {
         AppLog.error('settings startup failed', error: error, stack: stack);
@@ -325,6 +330,7 @@ class _AppState extends State<App> {
     await Future.wait([
       _timingView.close(),
       _fadeView.close(),
+      _stageEdit.close(),
       _recordView.close(),
       _playbackView.close(),
       _tempoView.close(),
@@ -660,6 +666,9 @@ class _AppState extends State<App> {
           BlocProvider<BackingCubit>.value(value: _runtime.backingView),
           BlocProvider<BackingMixCubit>.value(value: _runtime.backingMixView),
           BlocProvider<TracksCubit>.value(value: _runtime.tracks),
+          // The edit panel over the stage (SEG-233): opened from the stage,
+          // from Sound above it and from the keyboard, so it is held here.
+          BlocProvider<StageEditCubit>.value(value: _stageEdit),
           // The player's saved sounds. Three FX surfaces touch the same list —
           // the two editors save into it, the library recalls from it, and My
           // presets renames and deletes in it — so it is owned once, here,

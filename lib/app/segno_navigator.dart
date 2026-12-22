@@ -10,11 +10,12 @@ import 'package:segno/control/view/pedal_colours/pedal_colours_page.dart';
 import 'package:segno/control/view/pedal_setup/pedal_setup_page.dart';
 import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
+import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/view/audio_routing/audio_routing_page.dart';
-import 'package:segno/looper/view/fx/fx_page.dart';
 import 'package:segno/looper/view/fx/fx_pedal_assignments_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
+import 'package:segno/looper/view/sound/sound_page.dart';
 import 'package:segno/looper/view/stage_backing_panel.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/settings/appearance/view/appearance_page.dart';
@@ -36,8 +37,8 @@ const String segnoLoopSettingsRouteName = 'segno/loop-settings';
 /// Route name for the Audio routing pages.
 const String segnoAudioRoutingRouteName = 'segno/audio-routing';
 
-/// Route name for the Effects page.
-const String segnoFxRouteName = 'segno/fx';
+/// Route name for Sound.
+const String segnoSoundRouteName = 'segno/sound';
 
 /// Route name for the FX page's pedal assignments.
 const String segnoFxPedalAssignmentsRouteName = 'segno/fx/pedal-assignments';
@@ -101,27 +102,41 @@ const String segnoControllerFirmwareRouteName =
 /// The names of the routes [_pushOnce] currently has on the stack.
 final Set<String> _openRoutes = {};
 
-/// Pushes the Effects route onto the root navigator, pointed at
-/// [destination]; guarded against stacking duplicates like the routes below.
-///
-/// The first open reads the factory catalogue before the page appears, so
-/// Add effects never offers a catalogue still loading; later opens find it
-/// read. A catalogue that fails to load opens nothing, and releases the
-/// route for the next open.
-Future<void> openFx({FxDestination? destination, VoidCallback? onStage}) =>
-    _pushOnce(segnoFxRouteName, () async {
-      final context = segnoNavigatorKey.currentContext;
-      if (context != null) {
-        final catalogue = context.read<FxCatalogueCubit>()..load();
-        final read = catalogue.state.status == FxCatalogueStatus.loading
-            ? await catalogue.stream.firstWhere(
-                (state) => state.status != FxCatalogueStatus.loading,
-              )
-            : catalogue.state;
-        if (read.status != FxCatalogueStatus.loaded) return null;
-      }
-      return (_) => FxPage(initial: destination, onStage: onStage);
-    });
+/// Reads the factory catalogue the add sheet offers, once per process:
+/// true when it is read. A catalogue that fails to load opens nothing.
+Future<bool> _catalogueRead() async {
+  final context = segnoNavigatorKey.currentContext;
+  if (context == null) return true;
+  final catalogue = context.read<FxCatalogueCubit>()..load();
+  final read = catalogue.state.status == FxCatalogueStatus.loading
+      ? await catalogue.stream.firstWhere(
+          (state) => state.status != FxCatalogueStatus.loading,
+        )
+      : catalogue.state;
+  return read.status == FxCatalogueStatus.loaded;
+}
+
+/// Pushes Sound (SEG-233): every source, its effects and its outputs on one
+/// page. Guarded against stacking duplicates like the routes below.
+Future<void> openSound() => _pushOnce(
+  segnoSoundRouteName,
+  () async => await _catalogueRead() ? (_) => const SoundPage() : null,
+);
+
+/// Opens the edit panel over the stage on [destination]'s chain (SEG-233),
+/// with the add sheet over it when [add]: every chain is edited there, so a
+/// page above the stage closes first and the loops come back into view.
+Future<void> openFx({
+  required FxDestination destination,
+  bool add = false,
+}) async {
+  if (!await _catalogueRead()) return;
+  final navigator = segnoNavigatorKey.currentState;
+  final context = segnoNavigatorKey.currentContext;
+  if (navigator == null || context == null || !context.mounted) return;
+  navigator.popUntil((route) => route.isFirst);
+  context.read<StageEditCubit>().open(destination, add: add);
+}
 
 /// Opens the backing panel over the stage (SEG-232): the band's backing
 /// pill, the stage menu's Backing track and the Sound view's row all come
@@ -199,8 +214,8 @@ bool _opensAsSheet(String name) {
   return appearance?.setupOpensAs == SetupOpensAs.sheet;
 }
 
-/// Pushes the FX page's pedal assignments: which effect chain each footswitch
-/// drives in FX mode, per bank.
+/// Pushes Pedals in FX mode (`FxPedals`): what each footswitch turns on or
+/// off in FX mode.
 Future<void> openFxPedalAssignments() => _pushOnce(
   segnoFxPedalAssignmentsRouteName,
   () =>

@@ -21,6 +21,11 @@ class FadeDurationsCubit({required FadeSettings settings})
   static FadeDurations? _durationsOf(FadeSettings settings) =>
       settings.needsRecovery ? null : settings.live;
 
+  /// Moves [channel]'s fade time by [deltaMs], within the range the fade
+  /// settings keep.
+  void step(int channel, int deltaMs) =>
+      unawaited(_settings.step(deltaMs: deltaMs, channel: channel));
+
   @override
   Future<void> close() async {
     await _subscription.cancel();

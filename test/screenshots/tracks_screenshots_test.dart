@@ -7,8 +7,10 @@ import 'dart:typed_data';
 import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
@@ -20,6 +22,7 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/external_feedback_notices.dart';
+import 'package:segno/app/fx_catalogue_bundle.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
@@ -34,9 +37,13 @@ import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/fade_settings.dart';
+import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
+import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/looper.dart';
+import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
+import 'package:segno/looper/view/fx/fx_library_additions.dart';
 import 'package:segno/looper/view/shortcuts_help_sheet.dart';
 import 'package:segno/looper/view/tracks_commands.dart';
 import 'package:segno/notices/notices.dart';
@@ -127,9 +134,19 @@ void main() {
   late MixSettingsCoordinator mixSettings;
   late FxChainPersistence fxPersistence;
 
+  /// The edit panel's cubit (SEG-233), which a scene opens.
+  late StageEditCubit stageEdits;
+
+  /// The factory catalogue, read from the bundle once.
+  var catalogue = FxCatalogue.empty;
+
   setUpAll(() async {
     if (!rendersScreenshots) return;
     await loadScreenshotFonts();
+    await loadFxStompArt();
+    catalogue = await FxCatalogueRepository(
+      source: AssetBundleFxCatalogueSource(rootBundle),
+    ).catalogue();
   });
 
   late LooperBloc bloc;
@@ -170,6 +187,8 @@ void main() {
   setUp(() {
     notices = NoticesCubit();
     addTearDown(notices.close);
+    stageEdits = StageEditCubit();
+    addTearDown(stageEdits.close);
     tunerReading = const TunerState();
     inputNames = null;
     tempoState = loadedTempo;
@@ -380,6 +399,7 @@ void main() {
             // the same store.
             RepositoryProvider<SettingsRepository>.value(value: settings),
             RepositoryProvider<FadeSettings>.value(value: fade),
+            RepositoryProvider<FxChainPersistence>.value(value: fxPersistence),
             RepositoryProvider<SessionRepository>.value(
               value: sessionRepository,
             ),
@@ -387,6 +407,19 @@ void main() {
           child: MultiBlocProvider(
             providers: [
               BlocProvider<LooperBloc>.value(value: bloc),
+              BlocProvider.value(value: stageEdits),
+              BlocProvider(create: (_) => FxPresetsCubit(settings: settings)),
+              BlocProvider(
+                lazy: false,
+                create: (_) => FxCatalogueCubit(
+                  repository: TestFxCatalogue(loaded: catalogue),
+                  log: silentLog,
+                )..load(),
+              ),
+              BlocProvider(
+                create: (_) =>
+                    OutputsCubit(repository: repository, settings: settings),
+              ),
               BlocProvider<TracksCubit>.value(value: tracks),
               BlocProvider<AppearanceCubit>.value(value: appearance),
               BlocProvider<ControlCubit>.value(value: control),
@@ -3043,5 +3076,409 @@ void main() {
       notices.raise(lost());
       await shoot(tester, 'foot_must_act');
     }, skip: !rendersScreenshots);
+  });
+
+  // SEG-233: the edit panel over the stage (PanelFx, PanelMix, FxInput,
+  // FxOptions, FxMove) and the add sheet (FxAddRack, FxAddSingle).
+  group('edit panel', () {
+    const status = EngineStatus(
+      isConnected: true,
+      devicePresent: true,
+      deviceName: 'Segno',
+      sampleRate: 48000,
+      inputChannels: 2,
+      outputChannels: 4,
+    );
+    final chain = [
+      BuiltInEffect(type: TrackEffectType.delay, slotId: 'd1'),
+      BuiltInEffect(type: TrackEffectType.reverb, slotId: 'r1'),
+      BuiltInEffect(type: TrackEffectType.filter, slotId: 'f1', enabled: false),
+      BuiltInEffect(
+        type: TrackEffectType.tremolo,
+        slotId: 't1',
+        enabled: false,
+      ),
+    ];
+
+    LooperState rig({
+      List<TrackEffect> effects = const [],
+      bool chainOn = true,
+    }) => LooperState(
+      status: status,
+      outputBusCount: 2,
+      transport: const TransportState(
+        tempoBpm: 84,
+        tempoSource: TempoSource.manual,
+      ),
+      tracks: [
+        const Track(state: TrackState.playing, lengthFrames: 96000),
+        Track(
+          channel: 1,
+          state: TrackState.overdubbing,
+          lengthFrames: 96000,
+          volume: 1.4,
+          outputMask: 0xF,
+          effects: effects,
+          chainEnabled: chainOn,
+        ),
+        const Track(channel: 2),
+        const Track(channel: 3, state: TrackState.playing, muted: true),
+      ],
+    );
+
+    void stubWrites() {
+      registerFallbackValue(const FxAddress(stage: FxStage.track));
+      when(() => repository.trackEffects(any())).thenReturn(const []);
+      when(
+        () => repository.setTrackEffects(
+          channel: any(named: 'channel'),
+          effects: any(named: 'effects'),
+        ),
+      ).thenReturn(EngineResult.ok);
+      when(
+        () => repository.setMonitorEffects(
+          input: any(named: 'input'),
+          effects: any(named: 'effects'),
+        ),
+      ).thenReturn(EngineResult.ok);
+      when(
+        () => repository.settleFxRecipes(
+          waitForCallback: any(named: 'waitForCallback'),
+          cancelled: any(named: 'cancelled'),
+        ),
+      ).thenAnswer((_) async => EngineResult.ok);
+      when(() => repository.monitorChainEnabled(any())).thenReturn(true);
+      when(() => repository.fxRoomNs).thenReturn(1 << 40);
+      when(() => repository.fxChainHeld(any())).thenReturn(false);
+      when(() => repository.fxHeldChainFits(any())).thenReturn(true);
+      registerFallbackValue(<FxAddress, bool>{});
+      registerFallbackValue(<FxAddress, List<TrackEffect>>{});
+      when(
+        () => repository.fxGrowthNs(
+          any(),
+          chainSwitches: any(named: 'chainSwitches'),
+        ),
+      ).thenReturn(0);
+    }
+
+    /// Lead Crunch from the Guitar family on input 1, as FxInput draws.
+    List<TrackEffect> leadCrunch() {
+      final guitar = catalogue.families.firstWhere((f) => f.slug == 'guitar');
+      final preset = guitar.presets.firstWhere((p) => p.name == 'Lead Crunch');
+      final rack = fxFactoryRack(preset, placement: FxPlacement.pre);
+      return [for (final (i, fx) in rack.indexed) fx.copyWith(slotId: 'm$i')];
+    }
+
+    Future<void> openPanel(
+      WidgetTester tester,
+      FxDestination destination, {
+      Locale? locale,
+      bool animations = false,
+    }) async {
+      await pump(tester, locale: locale, animations: animations);
+      stageEdits.open(destination);
+      // The cubit's change reaches the stage on the next frame, and the
+      // panel's motion starts there.
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
+    Future<void> shoot(WidgetTester tester, String name) => expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/$name.png'),
+    );
+
+    // The panel's motion at 60 frames a second, for the review video: it
+    // slides up (180 ms), the tabs swap, a block's options open and close,
+    // a block is held, moved and let go, the add sheet opens, a rack plays
+    // and is cancelled, and the panel slides away (120 ms).
+    testWidgets('the edit panel, frame by frame', (tester) async {
+      stubWrites();
+      seed(rig(effects: chain));
+      // The rig changes as the engine takes the move.
+      final changes = StreamController<LooperState>();
+      addTearDown(changes.close);
+      whenListen(bloc, changes.stream, initialState: rig(effects: chain));
+      await pump(tester, animations: true);
+      var index = 0;
+      const tick = Duration(microseconds: 16667);
+      Future<void> frame() => expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile(
+          'goldens/anim_panel/frame_${(index++).toString().padLeft(4, '0')}'
+          '.png',
+        ),
+      );
+      Future<void> run(int frames) async {
+        for (var i = 0; i < frames; i++) {
+          await tester.pump(tick);
+          await frame();
+        }
+      }
+
+      await run(10);
+      stageEdits.open(const FxDestination.recordedTrack(1));
+      await run(40);
+      await tester.tap(
+        find.byKey(const ValueKey(('edit_panel_tab', StageEditTab.mix))),
+      );
+      await run(30);
+      await tester.tap(
+        find.byKey(const ValueKey(('edit_panel_tab', StageEditTab.effects))),
+      );
+      await run(30);
+      await tester.tap(find.byKey(const ValueKey('fx_block_d1')));
+      await run(40);
+      await tester.tapAt(const Offset(1600, 880));
+      await run(30);
+      final hold = await tester.startGesture(
+        tester.getCenter(find.byKey(const ValueKey('fx_block_r1'))),
+      );
+      await run(36);
+      for (var i = 0; i < 16; i++) {
+        await hold.moveBy(const Offset(-18, 0));
+        await run(1);
+      }
+      await run(20);
+      await hold.up();
+      changes.add(rig(effects: [chain[1], chain[0], chain[2], chain[3]]));
+      await run(30);
+      await tester.tap(find.byKey(const Key('fx_chain_add')));
+      await run(30);
+      await tester.tap(find.byKey(const ValueKey(('fx_add_family', 'guitar'))));
+      await run(15);
+      final guitar = catalogue.families.firstWhere((f) => f.slug == 'guitar');
+      final preset = guitar.presets.firstWhere((p) => p.name == 'Lead Crunch');
+      await tester.tap(
+        find.byKey(ValueKey(('fx_add_sound', fxRackPresetKey(guitar, preset)))),
+      );
+      await run(30);
+      await tester.tap(find.byKey(const Key('fx_add_cancel')));
+      await run(30);
+      await tester.tap(find.byKey(const Key('edit_panel_close')));
+      await run(30);
+    }, skip: !rendersScreenshots);
+
+    // The old FX features' motion at 60 frames a second, for the review
+    // video: a rack's menu opens and closes, a block cut by the row's edge
+    // scrolls into view, the chain dims off and back, and a saved sound's
+    // menu and the delete question open and close.
+    testWidgets('the FX menus and the chain switch, frame by frame', (
+      tester,
+    ) async {
+      stubWrites();
+      // The whole rack and one more effect: longer than the row.
+      final effects = [
+        ...leadCrunch(),
+        BuiltInEffect(type: TrackEffectType.delay, slotId: 'd1'),
+      ];
+      when(() => repository.trackEffects(any())).thenReturn(effects);
+      seed(rig(effects: effects));
+      final changes = StreamController<LooperState>();
+      addTearDown(changes.close);
+      whenListen(bloc, changes.stream, initialState: rig(effects: effects));
+      await pump(tester, animations: true);
+      final presets = tester
+          .element(find.byType(TracksView))
+          .read<FxPresetsCubit>();
+      await tester.runAsync(
+        () => presets.save(name: 'Warm room', entries: [effects.last]),
+      );
+      var index = 0;
+      const tick = Duration(microseconds: 16667);
+      Future<void> run(int frames) async {
+        for (var i = 0; i < frames; i++) {
+          await tester.pump(tick);
+          await expectLater(
+            find.byType(MaterialApp),
+            matchesGoldenFile(
+              'goldens/anim_fx_more/frame_'
+              '${(index++).toString().padLeft(4, '0')}.png',
+            ),
+          );
+        }
+      }
+
+      stageEdits.open(const FxDestination.recordedTrack(1));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await run(6);
+      await tester.tap(find.text('Lead Crunch'));
+      await run(14);
+      await tester.tap(find.byKey(const Key('fx_rack_more')));
+      await run(24);
+      await tester.tapAt(const Offset(1700, 1000));
+      await run(20);
+      final row = tester.getRect(find.byKey(const Key('fx_chain_scroll')));
+      await tester.tapAt(Offset(row.right - 40, row.bottom - 48));
+      await run(24);
+      changes.add(rig(effects: effects, chainOn: false));
+      await run(30);
+      changes.add(rig(effects: effects));
+      await run(24);
+      // + Add is past the row's edge on this long chain.
+      stageEdits.startAdding();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(const Key('fx_add_saved')));
+      await run(10);
+      await tester.tap(
+        find.byKey(const ValueKey(('fx_sound_more', 'Warm room'))),
+      );
+      await run(24);
+      await tester.tap(find.byKey(const Key('fx_sound_delete')));
+      await run(24);
+      await tester.tap(find.byKey(const Key('fx_delete_sound_cancel')));
+      await run(20);
+      await tester.tap(find.byKey(const Key('fx_add_cancel')));
+      stageEdits.dismiss();
+      await tester.pump(const Duration(milliseconds: 400));
+    }, skip: !rendersScreenshots);
+
+    for (final locale in [const Locale('en'), const Locale('es')]) {
+      final tag = locale.languageCode == 'en' ? '' : '_es';
+      testWidgets('the Effects tab$tag', (tester) async {
+        stubWrites();
+        seed(rig(effects: chain));
+        await openPanel(
+          tester,
+          const FxDestination.recordedTrack(1),
+          locale: locale,
+        );
+        await shoot(tester, 'edit_panel_fx$tag');
+        stageEdits.dismiss();
+        await tester.pump(const Duration(milliseconds: 400));
+      }, skip: !rendersScreenshots);
+
+      testWidgets('the Mix tab$tag', (tester) async {
+        stubWrites();
+        seed(rig(effects: chain));
+        await openPanel(
+          tester,
+          const FxDestination.recordedTrack(1),
+          locale: locale,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey(('edit_panel_tab', StageEditTab.mix))),
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+        await shoot(tester, 'edit_panel_mix$tag');
+        stageEdits.dismiss();
+        await tester.pump(const Duration(milliseconds: 400));
+      }, skip: !rendersScreenshots);
+
+      testWidgets('an input with a rack$tag', (tester) async {
+        stubWrites();
+        final effects = leadCrunch();
+        when(() => repository.monitorEffects(any())).thenReturn(effects);
+        when(() => repository.allMonitors())
+            .thenReturn({0: InputMonitor(input: 0, effects: effects)});
+        seed(rig());
+        await pump(tester, locale: locale);
+        tester
+            .element(find.byType(TracksView))
+            .read<MonitorCubit>()
+            .projectFromRepository();
+        stageEdits.open(const FxDestination.liveInput(0));
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.byKey(const ValueKey('fx_block_m1')));
+        await tester.pump(const Duration(milliseconds: 400));
+        await shoot(tester, 'edit_panel_input$tag');
+        stageEdits.dismiss();
+        await tester.pump(const Duration(milliseconds: 400));
+      }, skip: !rendersScreenshots);
+
+      testWidgets("a block's options$tag", (tester) async {
+        stubWrites();
+        seed(rig(effects: chain));
+        await openPanel(
+          tester,
+          const FxDestination.recordedTrack(1),
+          locale: locale,
+        );
+        await tester.tap(find.byKey(const ValueKey('fx_block_d1')));
+        await tester.pump(const Duration(milliseconds: 400));
+        await shoot(tester, 'edit_panel_options$tag');
+        stageEdits.dismiss();
+        await tester.pump(const Duration(milliseconds: 400));
+      }, skip: !rendersScreenshots);
+
+      testWidgets('moving a block$tag', (tester) async {
+        stubWrites();
+        seed(rig(effects: chain));
+        await openPanel(
+          tester,
+          const FxDestination.recordedTrack(1),
+          locale: locale,
+        );
+        final reverb = tester.getCenter(
+          find.byKey(const ValueKey('fx_block_r1')),
+        );
+        final hold = await tester.startGesture(reverb);
+        await tester.pump(const Duration(milliseconds: 600));
+        await hold.moveBy(const Offset(-130, 0));
+        await tester.pump();
+        await hold.moveBy(const Offset(-130, 0));
+        await tester.pump(const Duration(milliseconds: 400));
+        await shoot(tester, 'edit_panel_move$tag');
+        await hold.cancel();
+        stageEdits.dismiss();
+        await tester.pump(const Duration(milliseconds: 400));
+      }, skip: !rendersScreenshots);
+
+      testWidgets('adding a rack$tag', (tester) async {
+        stubWrites();
+        seed(rig(effects: chain));
+        await openPanel(
+          tester,
+          const FxDestination.recordedTrack(1),
+          locale: locale,
+        );
+        await tester.tap(find.byKey(const Key('fx_chain_add')));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(
+          find.byKey(const ValueKey(('fx_add_family', 'guitar'))),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        final guitar = catalogue.families.firstWhere((f) => f.slug == 'guitar');
+        final preset = guitar.presets.firstWhere(
+          (p) => p.name == 'Lead Crunch',
+        );
+        await tester.tap(
+          find.byKey(
+            ValueKey(('fx_add_sound', fxRackPresetKey(guitar, preset))),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await shoot(tester, 'fx_add_rack$tag');
+        await tester.tap(find.byKey(const Key('fx_add_cancel')));
+        stageEdits.dismiss();
+        await tester.pump(const Duration(milliseconds: 400));
+      }, skip: !rendersScreenshots);
+
+      testWidgets('adding a single effect$tag', (tester) async {
+        stubWrites();
+        seed(rig(effects: chain));
+        await openPanel(
+          tester,
+          const FxDestination.recordedTrack(1),
+          locale: locale,
+        );
+        await tester.tap(find.byKey(const Key('fx_chain_add')));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.byKey(const Key('fx_add_singles')));
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.tap(find.byKey(const ValueKey(('fx_add_single', 'echo'))));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await shoot(tester, 'fx_add_single$tag');
+        await tester.tap(find.byKey(const Key('fx_add_cancel')));
+        stageEdits.dismiss();
+        await tester.pump(const Duration(milliseconds: 400));
+      }, skip: !rendersScreenshots);
+    }
   });
 }

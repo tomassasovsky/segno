@@ -130,7 +130,7 @@ class _SetupSoundsPageState extends State<SetupSoundsPage> {
                 key: const Key('sounds_add'),
                 label: l10n.setupSoundsAddToChain,
                 primary: true,
-                onTap: chosen == null ? null : () => unawaited(openFx()),
+                onTap: chosen == null ? null : () => unawaited(openSound()),
               ),
               const SizedBox(width: 12),
               SetupButton(
@@ -281,8 +281,8 @@ class _PedalThumb extends StatelessWidget {
   }
 }
 
-/// The last tile: how a sound gets saved. Saving happens in the effects
-/// page, so the tile opens it.
+/// The last tile: how a sound gets saved. Saving happens from an
+/// effect chain, so the tile opens Sound, where the chains are.
 class _SaveChainTile extends StatelessWidget {
   const new();
 
@@ -291,7 +291,7 @@ class _SaveChainTile extends StatelessWidget {
     final l10n = context.l10n;
     return SetupFocusable(
       key: const Key('sounds_save_chain'),
-      onActivate: () => unawaited(openFx()),
+      onActivate: () => unawaited(openSound()),
       child: CustomPaint(
         painter: const _DashedEdge(),
         child: Center(

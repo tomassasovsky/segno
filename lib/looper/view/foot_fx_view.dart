@@ -15,7 +15,8 @@ import 'package:segno/theme/theme.dart';
 /// The FX foot mode on the stage (`STAGE / FX foot mode`): each column lists
 /// its track's chain and says what its track pedal is bound to; the card
 /// names what a press drives. A pedal with no binding turns its track's
-/// chain on and off; Rec/Play, Stop, Undo and Clear show only when bound.
+/// chain on and off. Clear shows only when bound; Rec/Play, Stop and Undo
+/// keep their looper jobs, so their strip slots stay empty as in Tracks.
 class FootFxView extends StatelessWidget {
   /// Creates a [FootFxView].
   const new({super.key});
@@ -256,6 +257,18 @@ class _FxWords {
           press: pedal.lit
               ? l10n.footFxChainOff(name)
               : l10n.footFxChainOn(name),
+        );
+      // Rec/Play, Stop and Undo keep their looper jobs, as in Tracks.
+      case FootFxRole.looper:
+        return FootPedal(
+          button: button,
+          press: switch (button) {
+            PedalButton.recPlay => l10n.actionRecordPlay,
+            PedalButton.stop => l10n.actionStop,
+            _ => l10n.actionUndo,
+          },
+          hold: button == PedalButton.undo ? l10n.actionRedo : null,
+          kind: FootPedalKind.same,
         );
       case FootFxRole.trackChain ||
           FootFxRole.inert ||
