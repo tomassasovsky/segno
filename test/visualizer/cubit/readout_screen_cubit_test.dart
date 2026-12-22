@@ -17,10 +17,12 @@ void main() {
   late StreamController<WaveformFrame> frames;
   late StreamController<PerformanceReadout> readouts;
   late StreamController<ReadoutCalibration?> calibrations;
+  late StreamController<ReadoutVisibleArea?> areas;
   final blank = ReadoutScreenState(frame: emptyWaveformFrame);
 
   setUpAll(() {
     registerFallbackValue((x: 0.0, y: 0.0));
+    registerFallbackValue((left: 0, top: 0, right: 0, bottom: 0));
   });
 
   setUp(() {
@@ -29,6 +31,8 @@ void main() {
     frames = StreamController.broadcast(sync: true);
     readouts = StreamController.broadcast(sync: true);
     calibrations = StreamController.broadcast(sync: true);
+    areas = StreamController.broadcast(sync: true);
+    when(() => repository.calibrationAreas).thenAnswer((_) => areas.stream);
     when(() => repository.visibility).thenAnswer((_) => visibility.stream);
     when(() => repository.frames).thenAnswer((_) => frames.stream);
     when(() => repository.readouts).thenAnswer((_) => readouts.stream);
@@ -108,6 +112,25 @@ void main() {
         ];
       },
     );
+
+    test('follows the visible area and sends its changes and answers '
+        'back', () async {
+      when(() => repository.sendCalibrationArea(any())).thenReturn(null);
+      when(() => repository.sendCalibrationAnswer(next: any(named: 'next')))
+          .thenReturn(null);
+      const area = (left: 1, top: 2, right: 3, bottom: 4);
+      final cubit = build();
+      areas.add(area);
+      expect(cubit.state.calibrationArea, area);
+      cubit
+        ..moveCalibrationArea(area)
+        ..answerCalibrationArea(next: true);
+      verify(() => repository.sendCalibrationArea(area)).called(1);
+      verify(() => repository.sendCalibrationAnswer(next: true)).called(1);
+      areas.add(null);
+      expect(cubit.state.calibrationArea, isNull);
+      await cubit.close();
+    });
 
     test('sends touches and calibration taps back', () async {
       when(() => repository.sendActivity()).thenReturn(null);

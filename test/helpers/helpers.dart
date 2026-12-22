@@ -9,7 +9,6 @@ export 'fake_record_length_control.dart';
 export 'fake_record_start_control.dart';
 export 'fake_record_timing_control.dart';
 export 'fake_storage_io.dart';
-export 'fixed_cpu_load.dart';
 export 'live_looper_repository.dart';
 export 'notice_log.dart';
 export 'power_storage.dart';

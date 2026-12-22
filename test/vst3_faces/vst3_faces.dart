@@ -237,7 +237,7 @@ class Vst3FaceArt extends StatelessWidget {
         // The page's Material, which sets the controls' text as the console
         // does.
         child: Material(
-          color: context.surface.frameBackground,
+          color: const Color(0xFF111215),
           child: SizedBox(
             width: size?.width,
             height: size?.height,
@@ -748,7 +748,7 @@ Map<String, Object> vst3Theme() {
     'size': (_kReadoutSize * kVst3Scale * 100).round() / 100,
     // A chip's on a face.
     'faceSize': (_kChipSize * kVst3Scale * 100).round() / 100,
-    'background': hex(surface.frameBackground),
+    'background': hex(const Color(0xFF111215)),
     'readout': hex(surface.textSecondary),
     'chip': hex(surface.card),
     'chipBorder': hex(surface.borderSubtle),

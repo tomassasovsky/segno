@@ -8,6 +8,7 @@ import 'package:settings_repository/src/console_led_settings.dart';
 import 'package:settings_repository/src/display_role.dart';
 import 'package:settings_repository/src/fade_durations.dart';
 import 'package:settings_repository/src/readout_view_setup.dart';
+import 'package:settings_repository/src/visible_area.dart';
 
 /// Exact recording timing scalars. Missing tracks inherit; zero does not.
 typedef RecordTimingCheckpoint = ({
@@ -751,11 +752,6 @@ class SettingsRepository {
         d.overdubColour,
       ),
       textSize: await read(StageTextSize.values, 'textSize', d.textSize),
-      pedalStrip: await read(
-        PedalStripSetting.values,
-        'pedalStrip',
-        d.pedalStrip,
-      ),
       mixerMode: await read(MixerModeShows.values, 'mixerMode', d.mixerMode),
       motion: await read(StageMotion.values, 'motion', d.motion),
       setupOpensAs: await read(
@@ -789,7 +785,6 @@ class SettingsRepository {
     'trackView': value.trackView.name,
     'overdubColour': value.overdubColour.name,
     'textSize': value.textSize.name,
-    'pedalStrip': value.pedalStrip.name,
     'mixerMode': value.mixerMode.name,
     'motion': value.motion.name,
     'setupOpensAs': value.setupOpensAs.name,
@@ -843,6 +838,22 @@ class SettingsRepository {
       _store.setDouble(
         _displayBrightnessKey(role),
         value.clamp(minDisplayBrightness, 1.0),
+      );
+
+  static String _visibleAreaKey(DisplayRole role) =>
+      'ui.visible_area.${role.name}';
+
+  /// How much of [role]'s panel the metal covers; [kWholePanel] when it was
+  /// never set, or when what is stored is not a valid area.
+  Future<VisibleArea> loadVisibleArea(DisplayRole role) async =>
+      decodeVisibleArea(await _store.getString(_visibleAreaKey(role)));
+
+  /// Saves how much of [role]'s panel the metal covers, each side clamped
+  /// into range.
+  Future<void> saveVisibleArea(DisplayRole role, VisibleArea area) =>
+      _store.setString(
+        _visibleAreaKey(role),
+        encodeVisibleArea(clampVisibleArea(area)),
       );
 
   static const String _idleDimKey = 'ui.idle_dim_seconds';

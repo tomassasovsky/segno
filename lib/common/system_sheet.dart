@@ -329,6 +329,7 @@ class SystemButton extends StatelessWidget {
     this.primary = false,
     this.destructive = false,
     this.height = 64,
+    this.padding = 28,
     this.autofocus = false,
     super.key,
   }) : assert(!(primary && destructive), 'A button has one fill.');
@@ -347,6 +348,9 @@ class SystemButton extends StatelessWidget {
 
   /// The button's height.
   final double height;
+
+  /// The space on each side of the caption.
+  final double padding;
 
   /// Whether the encoder starts here.
   final bool autofocus;
@@ -367,7 +371,7 @@ class SystemButton extends StatelessWidget {
         : SystemPalette.buttonInk;
     final button = Container(
       height: height,
-      padding: const EdgeInsets.symmetric(horizontal: 28),
+      padding: EdgeInsets.symmetric(horizontal: padding),
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: fill,

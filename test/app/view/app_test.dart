@@ -7,7 +7,6 @@ import 'package:brightness_repository/brightness_repository.dart';
 import 'package:console_facts_client/console_facts_client.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:controller_repository/controller_repository.dart';
-import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -35,8 +34,12 @@ import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/audio_setup/view/device_page.dart';
+import 'package:segno/control/binding/external_expression.dart';
+import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_mixer.dart';
+import 'package:segno/control/view/external_pedals/external_pedals_page.dart';
+import 'package:segno/control/view/external_pedals/external_setup_flows.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/logging/app_log.dart';
@@ -76,7 +79,6 @@ const _unknownDisplays = DisplayOutputsRepository(
 const TouchCalibrationRepository _unsupportedTouch = TouchCalibrationRepository(
   client: UnsupportedTouchCalibrationClient(),
 );
-const _unsupportedCpuLoad = CpuLoadRepository.unsupported();
 
 /// The unsupported repositories and clients [App] used to construct when a
 /// caller omitted them. Storage built here shares its guard table with that
@@ -230,6 +232,9 @@ class _RecordingWindowService with LinkStreams implements MainScreenLink {
   Future<bool> ping() async => false;
 
   @override
+  Future<bool> showCalibrationArea(PanelInsets area) async => false;
+
+  @override
   Future<bool> showCalibrationTarget(
     ({double x, double y})? target, {
     String label = '',
@@ -321,6 +326,17 @@ class _TrackFxStore extends FakeKeyValueStore {
       }
     }
     await super.setString(key, value);
+  }
+}
+
+/// Reads the pedal setup only once [read] completes.
+class _SlowPedalSetupStore extends FakeKeyValueStore {
+  final read = Completer<void>();
+
+  @override
+  Future<String?> getString(String key) async {
+    if (key == 'pedal.setup') await read.future;
+    return await super.getString(key);
   }
 }
 
@@ -865,7 +881,6 @@ void main() {
           brightness: _unsupportedBrightness,
           displayOutputs: _unknownDisplays,
           touchCalibration: _unsupportedTouch,
-          cpuLoad: _unsupportedCpuLoad,
           mixSettings: testMixSettings(repository, settings: settings),
           repository: repository,
           controllerRepository: controllerRepository,
@@ -905,7 +920,6 @@ void main() {
           displayOutputs: _unknownDisplays,
           touchCalibration: _unsupportedTouch,
           consoleFacts: clients.consoleFacts,
-          cpuLoad: _unsupportedCpuLoad,
           mixSettings: testMixSettings(repository, settings: settings),
           repository: repository,
           controllerRepository: controllerRepository,
@@ -1043,7 +1057,6 @@ void main() {
             displayOutputs: _unknownDisplays,
             touchCalibration: _unsupportedTouch,
             consoleFacts: clients.consoleFacts,
-            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(repository, settings: settings),
             repository: repository,
             controllerRepository: controllers,
@@ -3841,7 +3854,6 @@ void main() {
             displayOutputs: _unknownDisplays,
             touchCalibration: _unsupportedTouch,
             consoleFacts: clients.consoleFacts,
-            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(repository, settings: settings),
             repository: repository,
             controllerRepository: controllerRepository,
@@ -3868,6 +3880,147 @@ void main() {
           ..emit(PdStatusMessage(supply));
         await tester.pumpAndSettle();
       }
+
+      testWidgets('a pedal plugged into a CTRL jack is said until it is '
+          'unplugged, and Set up opens External pedals and teaches it '
+          '(SEG-238)', (tester) async {
+        _console(tester);
+        final (link, pedal) = await pumpWithPedal(tester);
+        Future<void> expression({int? value}) async {
+          link.emit(
+            CtrlMessage(
+              jack: PedalCtrlJack.ctrl2,
+              kind: value == null
+                  ? PedalCtrlKind.none
+                  : PedalCtrlKind.expression,
+              value: value ?? 0,
+            ),
+          );
+          // Not settled: the message's time line would run out first.
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+        }
+
+        // Pedals are judged once the stored setup has been read.
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pumpAndSettle();
+        expect(noticeSaid(AppNoticeId.pedalPlugged), isFalse);
+        await expression(value: 20);
+        expect(noticeUp(tester, AppNoticeId.pedalPlugged), isTrue);
+        await expression();
+        expect(noticeUp(tester, AppNoticeId.pedalPlugged), isFalse);
+
+        await expression(value: 20);
+        await pressNoticeAction(tester, AppNoticeId.pedalPlugged);
+        // The page waits for the stored setup before it opens.
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump();
+        await tester.pumpAndSettle();
+        final page = tester.widget<ExternalPedalsPage>(
+          find.byType(ExternalPedalsPage),
+        );
+        expect(page.focus, PedalCtrlJack.ctrl2);
+        expect(find.byType(TravelFlow), findsOneWidget);
+        expect(noticeUp(tester, AppNoticeId.pedalPlugged), isFalse);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(pedal.helloTimeout);
+      });
+
+      group('a pedal on a CTRL jack at start-up (SEG-238)', () {
+        late _SlowPedalSetupStore store;
+
+        Future<(PedalRepository, void Function(PedalCtrlKind))> start(
+          WidgetTester tester, {
+          PedalSetup? stored,
+        }) async {
+          _console(tester);
+          store = _SlowPedalSetupStore();
+          settings = SettingsRepository(store: store);
+          if (stored != null) store.values['pedal.setup'] = stored.encode();
+          final (link, pedal) = await pumpWithPedal(tester);
+          return (
+            pedal,
+            (PedalCtrlKind kind) => link.emit(
+              CtrlMessage(jack: PedalCtrlJack.ctrl2, kind: kind, value: 20),
+            ),
+          );
+        }
+
+        Future<void> settle(WidgetTester tester) async {
+          for (var i = 0; i < 5; i++) {
+            await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+            await tester.pump(const Duration(milliseconds: 50));
+          }
+        }
+
+        Future<void> end(WidgetTester tester, PedalRepository pedal) async {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(pedal.helloTimeout);
+        }
+
+        testWidgets('is not said when the stored setup, read later, knows it', (
+          tester,
+        ) async {
+          final (pedal, plug) = await start(
+            tester,
+            stored: const PedalSetup().copyWith(
+              external: ExternalPedalSetup().withJack(
+                PedalCtrlJack.ctrl2,
+                ExternalJackSetup(
+                  type: ExternalJackType.expression,
+                  expression: ExternalExpressionSetup(
+                    calibration: ExpressionCalibration(heel: 0, toe: 255),
+                  ),
+                ),
+              ),
+            ),
+          );
+          plug(PedalCtrlKind.expression);
+          await settle(tester);
+          expect(noticeSaid(AppNoticeId.pedalPlugged), isFalse);
+          store.read.complete();
+          await settle(tester);
+          expect(noticeSaid(AppNoticeId.pedalPlugged), isFalse);
+          // Another kind of pedal there is new: the setup has been read.
+          plug(PedalCtrlKind.switchPedal);
+          await settle(tester);
+          expect(noticeSaid(AppNoticeId.pedalPlugged), isTrue);
+          await end(tester, pedal);
+        });
+
+        testWidgets('is said once, after the read, when it is new', (
+          tester,
+        ) async {
+          final (pedal, plug) = await start(tester);
+          plug(PedalCtrlKind.expression);
+          await settle(tester);
+          expect(noticeSaid(AppNoticeId.pedalPlugged), isFalse);
+          store.read.complete();
+          await settle(tester);
+          expect(noticeUp(tester, AppNoticeId.pedalPlugged), isTrue);
+          plug(PedalCtrlKind.expression);
+          await settle(tester);
+          expect(
+            _noticeLog!.shown.where(
+              (notice) => notice.id == AppNoticeId.pedalPlugged,
+            ),
+            hasLength(1),
+          );
+          await end(tester, pedal);
+        });
+
+        testWidgets('is not said when the read fails', (tester) async {
+          final (pedal, plug) = await start(tester);
+          plug(PedalCtrlKind.expression);
+          await settle(tester);
+          store.read.completeError(StateError('storage unavailable'));
+          await settle(tester);
+          plug(PedalCtrlKind.switchPedal);
+          await settle(tester);
+          expect(noticeSaid(AppNoticeId.pedalPlugged), isFalse);
+          await end(tester, pedal);
+        });
+      });
 
       testWidgets('a stale contract raises the power-cycle banner until a '
           'fresh one arrives', (tester) async {
@@ -4060,7 +4213,6 @@ void main() {
         displayOutputs: _unknownDisplays,
         touchCalibration: _unsupportedTouch,
         consoleFacts: selected.consoleFacts,
-        cpuLoad: _unsupportedCpuLoad,
         mixSettings: testMixSettings(repository, settings: settings),
         repository: repository,
         controllerRepository: controllerRepository,
@@ -4122,7 +4274,6 @@ void main() {
             displayOutputs: _unknownDisplays,
             touchCalibration: _unsupportedTouch,
             consoleFacts: clients.consoleFacts,
-            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(repository, settings: settings),
             repository: repository,
             controllerRepository: controllerRepository,
@@ -4175,7 +4326,6 @@ void main() {
           displayOutputs: _unknownDisplays,
           touchCalibration: _unsupportedTouch,
           consoleFacts: clients.consoleFacts,
-          cpuLoad: _unsupportedCpuLoad,
           mixSettings: testMixSettings(repository, settings: settings),
           repository: repository,
           controllerRepository: controllerRepository,
@@ -4384,7 +4534,7 @@ void main() {
     });
 
     testWidgets('a fresh install starts with the default Custom map, the '
-        'Tuner on a Hold of pedal 2, and stores that setup (#1908)', (
+        'Tuner on a Hold of pedal 1, and stores that setup (#1908)', (
       tester,
     ) async {
       final store = FakeKeyValueStore();
@@ -4397,7 +4547,7 @@ void main() {
           .read<ControlCubit>();
       expect(control.state.pedalSetup, PedalSetup.fresh);
       expect(
-        control.state.pedalSetup.customFor(PedalButton.track2, bank: 0).hold,
+        control.state.pedalSetup.customFor(PedalButton.track1, bank: 0).hold,
         const ModeAction(InteractionMode.tuner),
       );
       expect(store.values['pedal.setup'], PedalSetup.fresh.encode());
@@ -4515,7 +4665,6 @@ void main() {
             displayOutputs: _unknownDisplays,
             touchCalibration: _unsupportedTouch,
             consoleFacts: clients.consoleFacts,
-            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(pinned),
             repository: pinned,
             controllerRepository: controllerRepository,
@@ -4628,7 +4777,6 @@ void main() {
             displayOutputs: _unknownDisplays,
             touchCalibration: _unsupportedTouch,
             consoleFacts: clients.consoleFacts,
-            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(pinned),
             repository: pinned,
             controllerRepository: controllerRepository,
@@ -4778,7 +4926,6 @@ void main() {
             displayOutputs: _unknownDisplays,
             touchCalibration: _unsupportedTouch,
             consoleFacts: clients.consoleFacts,
-            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(repository, settings: settings),
             repository: repository,
             controllerRepository: controllerRepository,
@@ -4844,7 +4991,6 @@ void main() {
             displayOutputs: _unknownDisplays,
             touchCalibration: _unsupportedTouch,
             consoleFacts: clients.consoleFacts,
-            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(repository, settings: settings),
             repository: repository,
             controllerRepository: controllerRepository,
@@ -4922,7 +5068,6 @@ void main() {
             displayOutputs: _unknownDisplays,
             touchCalibration: _unsupportedTouch,
             consoleFacts: clients.consoleFacts,
-            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(repository, settings: settings),
             repository: repository,
             controllerRepository: controllerRepository,
@@ -5037,7 +5182,6 @@ void main() {
             displayOutputs: _unknownDisplays,
             touchCalibration: _unsupportedTouch,
             consoleFacts: clients.consoleFacts,
-            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(pinned),
             repository: pinned,
             controllerRepository: controllerRepository,
@@ -5435,7 +5579,6 @@ void main() {
             displayOutputs: _unknownDisplays,
             touchCalibration: _unsupportedTouch,
             consoleFacts: clients.consoleFacts,
-            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(driven),
             repository: driven,
             controllerRepository: controllerRepository,
@@ -5930,7 +6073,6 @@ void main() {
             displayOutputs: _unknownDisplays,
             touchCalibration: _unsupportedTouch,
             consoleFacts: clients.consoleFacts,
-            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(repository, settings: settings),
             repository: repository,
             controllerRepository: controllerRepository,

@@ -1343,7 +1343,7 @@ void main() {
     expect(find.byKey(const Key('midi_source_name')), findsOneWidget);
     // Learn stopped before CC 29 came, so nothing changed and Back leaves.
     await tap(tester, 'setup_leading');
-    expect(find.byKey(const Key('midi_leave_sheet')), findsNothing);
+    expect(find.byKey(const Key('leave_sheet')), findsNothing);
     expect(control.state.midiEdit, isNull);
     expect(control.state.midiMappings.byId('m1'), _mapping());
   });
@@ -1355,7 +1355,9 @@ void main() {
     await tap(tester, 'midi_row_edit_m1');
     await tap(tester, 'midi_add_control');
     await tap(tester, 'midi_performance_actions');
-    await tap(tester, 'pedal_choice_close');
+    // A tap outside the chooser leaves it unchanged.
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
     await tap(tester, 'setup_leading');
     await tap(tester, 'midi_save');
     expect(control.state.midiMappings.byId('m1'), _mapping());
@@ -1882,24 +1884,33 @@ void main() {
     // An unchanged draft leaves at once.
     await tap(tester, 'midi_row_edit_m1');
     await tap(tester, 'setup_leading');
-    expect(find.byKey(const Key('midi_leave_sheet')), findsNothing);
+    expect(find.byKey(const Key('leave_sheet')), findsNothing);
     expect(control.state.midiEdit, isNull);
-    // A changed one asks; Keep editing stays with the draft.
+    // A changed one asks; Cancel stays with the draft.
     await tap(tester, 'midi_row_edit_m1');
     await tap(tester, 'midi_learn');
     await receive(tester, ControllerSourceKind.midiCc, 29, 100);
     await tester.pumpAndSettle();
     await tap(tester, 'setup_leading');
-    expect(find.byKey(const Key('midi_leave_sheet')), findsOneWidget);
-    await tap(tester, 'midi_keep_editing');
-    expect(find.byKey(const Key('midi_leave_sheet')), findsNothing);
+    expect(find.byKey(const Key('leave_sheet')), findsOneWidget);
+    await tap(tester, 'leave_cancel');
+    expect(find.byKey(const Key('leave_sheet')), findsNothing);
     expect(find.byKey(const Key('midi_source_name')), findsOneWidget);
     expect(control.state.midiEdit, isNotNull);
-    // Leave without saving drops it and keeps the saved mapping.
+    // Don't save drops it and keeps the saved mapping.
     await tap(tester, 'setup_leading');
-    await tap(tester, 'midi_leave');
+    await tap(tester, 'leave_discard');
     expect(control.state.midiEdit, isNull);
     expect(control.state.midiMappings.byId('m1'), _mapping());
+    // Save on the question saves it and goes back to the list.
+    await tap(tester, 'midi_row_edit_m1');
+    await tap(tester, 'midi_learn');
+    await receive(tester, ControllerSourceKind.midiCc, 29, 100);
+    await tester.pumpAndSettle();
+    await tap(tester, 'setup_leading');
+    await tap(tester, 'leave_save');
+    expect(control.state.midiEdit, isNull);
+    expect(control.state.midiMappings.byId('m1'), isNot(_mapping()));
     // Back on the list closes the page.
     await tap(tester, 'setup_leading');
     expect(find.text('Stage root'), findsOneWidget);

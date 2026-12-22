@@ -12,6 +12,7 @@ import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/stage_edit_cubit.dart';
+import 'package:segno/looper/model/fx_art.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_labels.dart';
 import 'package:segno/looper/model/fx_library_choice.dart';
@@ -21,6 +22,7 @@ import 'package:segno/looper/view/edit_panel/fx_edit_flows.dart';
 import 'package:segno/looper/view/edit_panel/stage_tap.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 import 'package:segno/looper/view/fx/fx_library_additions.dart';
+import 'package:segno/looper/view/fx/fx_thumb.dart';
 import 'package:segno/theme/theme.dart';
 
 /// The add sheet (SEG-233, `FxAddRack`, `FxAddSingle`): the families at the
@@ -104,13 +106,12 @@ class _FxAddSheetState extends State<FxAddSheet> {
   Future<void> _choose(FxLibraryChoice choice) async {
     setState(() => _chosen = choice);
     if (!fxCanTest(context.read<LooperBloc>().state, _address)) return;
-    final result = await _fx.tryChoice(
-      _address,
-      choice,
-      placement: widget.destination.defaultPlacement,
-      rackId: widget.rack,
+    await tryFxChoice(
+      context,
+      destination: widget.destination,
+      choice: choice,
+      rack: widget.rack,
     );
-    if (mounted) notifyFxEditResult(context, result);
   }
 
   Future<void> _cancel() async {
@@ -286,6 +287,8 @@ class _FxAddSheetState extends State<FxAddSheet> {
                                 key: const Key('fx_add_saved'),
                                 name: l10n.fxMySounds,
                                 count: saved.length,
+                                picture:
+                                    'assets/images/selector/my-presets.png',
                                 selected: shelf is _Saved,
                                 onTap: () =>
                                     setState(() => _shelf = const _Saved()),
@@ -294,6 +297,7 @@ class _FxAddSheetState extends State<FxAddSheet> {
                               key: const Key('fx_add_singles'),
                               name: l10n.fxSingleEffects,
                               count: fxSingleTypes.length,
+                              picture: 'assets/images/selector/singlefx.png',
                               selected: shelf is _Singles,
                               onTap: () =>
                                   setState(() => _shelf = const _Singles()),
@@ -312,6 +316,7 @@ class _FxAddSheetState extends State<FxAddSheet> {
                                   key: ValueKey(('fx_add_family', family.slug)),
                                   name: family.name,
                                   count: family.presets.length,
+                                  picture: family.selectorAsset,
                                   selected:
                                       shelf is _Family &&
                                       shelf.family == family,
@@ -332,6 +337,7 @@ class _FxAddSheetState extends State<FxAddSheet> {
                                   choice: FxSavedChoice(preset),
                                   name: preset.name,
                                   modules: preset.entries,
+                                  rackArt: preset.art,
                                   id: preset.id,
                                 ),
                             ],
@@ -359,6 +365,7 @@ class _FxAddSheetState extends State<FxAddSheet> {
                                   choice: FxRackChoice(preset),
                                   name: preset.name,
                                   modules: fxRackEntries(preset),
+                                  rackArt: family.slug,
                                 ),
                             ],
                             chosen: chosen,
@@ -469,12 +476,13 @@ class _FxAddSheetState extends State<FxAddSheet> {
   }
 }
 
-/// A row of the families list: a name and how many sounds it holds; the
-/// chosen one white.
+/// A row of the families list: its illustration, a name and how many sounds
+/// it holds; the chosen one white.
 class _ShelfRow extends StatelessWidget {
   const new({
     required this.name,
     required this.count,
+    required this.picture,
     required this.selected,
     required this.onTap,
     super.key,
@@ -482,6 +490,9 @@ class _ShelfRow extends StatelessWidget {
 
   final String name;
   final int count;
+
+  /// The shelf's illustration in the catalogue package.
+  final String picture;
   final bool selected;
   final VoidCallback onTap;
 
@@ -497,18 +508,29 @@ class _ShelfRow extends StatelessWidget {
       curve: Curves.easeOut,
       height: 60,
       margin: const EdgeInsets.only(bottom: 4),
-      padding: const EdgeInsets.symmetric(horizontal: 22),
+      padding: const EdgeInsets.fromLTRB(10, 0, 18, 0),
       decoration: BoxDecoration(
         color: selected ? StagePalette.ink : StagePalette.clear,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
+        spacing: 14,
         children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: Image.asset(
+              picture,
+              package: FxCatalogueLoader.package,
+              width: 76,
+              height: 42,
+              fit: BoxFit.cover,
+              excludeFromSemantics: true,
+              errorBuilder: (_, _, _) => const SizedBox(width: 76, height: 42),
+            ),
+          ),
           Expanded(
-            child: AppText(
+            child: FitText(
               name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: selected ? StagePalette.band : StagePalette.ink,
                 fontSize: 28,
@@ -538,6 +560,7 @@ class _Sound {
     required this.choice,
     required this.name,
     required this.modules,
+    this.rackArt,
     this.id,
   });
 
@@ -545,6 +568,17 @@ class _Sound {
   final FxLibraryChoice choice;
   final String name;
   final List<TrackEffect> modules;
+
+  /// The artwork of the rack it is or was saved from, or null.
+  final String? rackArt;
+
+  /// Its picture: its rack's footswitch, or its first effect's pedal.
+  FxArt? get art {
+    final first = modules.firstOrNull;
+    final slug = rackArt ?? first?.rack?.art;
+    if (slug != null) return FxRackPicture(slug);
+    return first == null ? null : fxEntryArt(first, live: false);
+  }
 
   /// A saved sound's id, which its ⋯ names.
   final String? id;
@@ -610,6 +644,8 @@ class _SoundGrid extends StatelessWidget {
       );
     }
     final more = onMore;
+    // A rack's picture is wide; one width keeps the names in a line.
+    final artWidth = sounds.any((s) => s.art is FxRackPicture) ? 100.0 : 48.0;
     return GridView.builder(
       // Saved sounds have a ⋯ and the board's 84 high rows.
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -629,6 +665,8 @@ class _SoundGrid extends StatelessWidget {
         );
         return _SoundRow(
           key: ValueKey(('fx_add_sound', sound.key)),
+          art: sound.art,
+          artWidth: artWidth,
           name: sound.name,
           sub:
               off ??
@@ -651,10 +689,12 @@ class _SoundGrid extends StatelessWidget {
   }
 }
 
-/// A sound: its name over its modules, sky when chosen, with bars while it
-/// plays.
+/// A sound: its picture, its name over its modules, sky when chosen, with
+/// bars while it plays.
 class _SoundRow extends StatelessWidget {
   const new({
+    required this.art,
+    required this.artWidth,
     required this.name,
     required this.sub,
     required this.off,
@@ -667,6 +707,8 @@ class _SoundRow extends StatelessWidget {
     super.key,
   });
 
+  final FxArt? art;
+  final double artWidth;
   final String name;
   final String sub;
   final bool off;
@@ -693,7 +735,7 @@ class _SoundRow extends StatelessWidget {
     child: AnimatedContainer(
       duration: const Duration(milliseconds: 120),
       curve: Curves.easeOut,
-      padding: EdgeInsets.fromLTRB(22, 0, onMore == null ? 22 : 14, 0),
+      padding: EdgeInsets.fromLTRB(16, 0, onMore == null ? 22 : 14, 0),
       decoration: BoxDecoration(
         color: chosen ? StagePalette.skyGround : StagePalette.surface,
         borderRadius: BorderRadius.circular(12),
@@ -704,6 +746,8 @@ class _SoundRow extends StatelessWidget {
       ),
       child: Row(
         children: [
+          FxThumb(art: art, width: artWidth, height: 62, off: off),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -832,6 +876,10 @@ class _SingleColumns extends StatelessWidget {
                           padding: EdgeInsets.only(top: j == 0 ? 0 : 8),
                           child: _SingleChip(
                             key: ValueKey(('fx_add_single', type.name)),
+                            art: fxEntryArt(
+                              BuiltInEffect(type: type),
+                              live: false,
+                            ),
                             name: l10n.effectTypeLabel(type),
                             off: _offReason(
                               l10n,
@@ -871,9 +919,11 @@ enum _Kind {
   };
 }
 
-/// One single effect: its name, and why it cannot be added when it cannot.
+/// One single effect: its pedal, its name, and why it cannot be added when
+/// it cannot.
 class _SingleChip extends StatelessWidget {
   const new({
+    required this.art,
     required this.name,
     required this.off,
     required this.chosen,
@@ -881,6 +931,7 @@ class _SingleChip extends StatelessWidget {
     super.key,
   });
 
+  final FxArt? art;
   final String name;
   final String? off;
   final bool chosen;
@@ -898,8 +949,8 @@ class _SingleChip extends StatelessWidget {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 120),
         curve: Curves.easeOut,
-        constraints: const BoxConstraints(minHeight: 60),
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+        height: 68,
+        padding: const EdgeInsets.fromLTRB(14, 0, 18, 0),
         decoration: BoxDecoration(
           color: chosen ? StagePalette.skyGround : StagePalette.clear,
           borderRadius: BorderRadius.circular(12),
@@ -908,28 +959,39 @@ class _SingleChip extends StatelessWidget {
             width: 2,
           ),
         ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Row(
+          spacing: 14,
           children: [
-            AppText(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: StagePalette.ink,
-                fontSize: 23,
-                fontWeight: FontWeight.w700,
-                height: 1.1,
+            FxThumb(art: art, width: 40, height: 52),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AppText(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: StagePalette.ink,
+                      fontSize: 23,
+                      fontWeight: FontWeight.w700,
+                      height: 1.1,
+                    ),
+                  ),
+                  if (off case final off?)
+                    AppText(
+                      off,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: StagePalette.muted,
+                        fontSize: 17,
+                      ),
+                    ),
+                ],
               ),
             ),
-            if (off case final off?)
-              AppText(
-                off,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: StagePalette.muted, fontSize: 17),
-              ),
           ],
         ),
       ),

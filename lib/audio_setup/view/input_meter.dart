@@ -1,9 +1,14 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:segno/looper/view/audio_routing/audio_routing_widgets.dart';
 import 'package:segno/looper/view/live_meter.dart';
 import 'package:segno/theme/theme.dart';
+
+/// Where the loudest playing should peak on an input's meter, in dBFS
+/// (#1646): low enough to leave headroom over a 32-bit capture, high enough
+/// to keep the source well above the converter's noise. The player sets the
+/// interface's gain knob against it.
+const ({double low, double high}) kInputGainTargetDb = (low: -18, high: -6);
 
 /// An input's live level on the SetupInputs board's meter, following the
 /// engine's levels on its own so a level tick redraws it and nothing else.

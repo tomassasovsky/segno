@@ -12,13 +12,13 @@ import 'package:segno/library/cubit/library_audio_cubit.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/view/library_audio_tab.dart';
 import 'package:segno/library/view/library_backup_view.dart';
+import 'package:segno/library/view/library_list.dart';
 import 'package:segno/library/view/library_preview_card.dart';
 import 'package:segno/library/view/library_sessions_tab.dart';
 import 'package:segno/library/view/library_widgets.dart';
 import 'package:segno/library/view/new_loop_sheet.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/session/session.dart';
@@ -28,7 +28,7 @@ import 'package:storage_repository/storage_repository.dart';
 
 /// The full-screen Library (pen `01 CURRENT UX` 19/01): saved sessions with
 /// search, folders and a preview that never loads, and the Audio section
-/// (pen 18/01) with recordings and session mixdowns.
+/// (`LibAudio`) with recordings and session exports.
 ///
 /// Provides the page's [LibraryCubit], selecting the current session, and
 /// re-reads the session catalog so the list is fresh. The Audio section's
@@ -130,8 +130,8 @@ class _LibraryViewState extends State<LibraryView> {
     }
   }
 
-  /// Shows [section]: Audio reads its folders afresh each time it shows,
-  /// and leaving it ends its Preview.
+  /// Shows [section]: Audio reads its lists afresh each time it shows, and
+  /// leaving it ends its Listen.
   void _show(BuildContext context, LibrarySection section) {
     final library = context.read<LibraryCubit>();
     if (library.state.section == section) return;
@@ -188,7 +188,8 @@ class _LibraryViewState extends State<LibraryView> {
           listener: (context, _) =>
               unawaited(context.read<SessionCubit>().refreshSessions()),
         ),
-        // A track that starts recording ends Listen and Preview (plan D10).
+        // A track that starts recording ends Listen in both sections (plan
+        // D10).
         BlocListener<LooperBloc, LooperState>(
           listenWhen: trackStartedCapturing,
           listener: (context, _) {
@@ -221,7 +222,7 @@ class _LibraryViewState extends State<LibraryView> {
               fit: BoxFit.scaleDown,
               child: SizedBox.fromSize(
                 key: const Key('library_page'),
-                size: kLoopPenSize,
+                size: kLibraryCanvas,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -251,25 +252,16 @@ class _LibraryViewState extends State<LibraryView> {
                           ],
                         ),
                         trailing: audio
-                            ? const <Widget>[]
+                            ? const [LibraryAudioSearch()]
                             : const [
-                                LibrarySearchField(),
+                                LibrarySessionSearch(),
                                 LibraryNewSessionButton(),
                               ],
                       ),
                     ),
                     Expanded(
                       child: audio
-                          ? const Padding(
-                              padding: EdgeInsets.fromLTRB(32, 16, 32, 0),
-                              child: Align(
-                                alignment: Alignment.topCenter,
-                                child: SizedBox(
-                                  height: 820,
-                                  child: LibraryAudioTab(),
-                                ),
-                              ),
-                            )
+                          ? const LibraryAudioTab()
                           : Row(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
@@ -312,10 +304,8 @@ bool trackStartedCapturing(LooperState previous, LooperState current) {
   return false;
 }
 
-/// The header's two titles, `Sessions` and `Audio`, 36/800 and 24 apart:
-/// the section on screen in ink, the other muted, a tap away. While audio
-/// is exported, the Audio title says so (`Exporting audio`, `Exported to
-/// USB`).
+/// The header's two titles, `Sessions` and `Audio`, 36/800 and 28 apart:
+/// the section on screen in ink, the other muted, a tap away.
 class LibrarySectionTabs extends StatelessWidget {
   /// Creates the titles; [onShow] switches the section.
   const new({required this.onShow, super.key});
@@ -338,46 +328,30 @@ class LibrarySectionTabs extends StatelessWidget {
           shown: section == LibrarySection.sessions,
           onTap: () => onShow(LibrarySection.sessions),
         ),
-        const SizedBox(width: 24),
-        // The Audio section's cubit is made the first time it shows, so
-        // its export is read only while it shows.
-        if (section == LibrarySection.audio)
-          const LibraryAudioTitle()
-        else
-          LibrarySectionTitle(
-            key: const Key('library_tab_audio'),
-            label: l10n.libraryAudio,
-            shown: false,
-            onTap: () => onShow(LibrarySection.audio),
-          ),
+        const SizedBox(width: 28),
+        LibrarySectionTitle(
+          key: const Key('library_tab_audio'),
+          label: l10n.libraryAudio,
+          shown: section == LibrarySection.audio,
+          onTap: () => onShow(LibrarySection.audio),
+        ),
       ],
     );
   }
 }
 
-/// The Audio title while Audio shows: `Exporting audio` or `Exported to
-/// USB` while an export is in front of the player.
-class LibraryAudioTitle extends StatelessWidget {
-  /// Creates the title.
+/// The header's `Search sessions`.
+class LibrarySessionSearch extends StatelessWidget {
+  /// Creates the field.
   const new({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final export = context.select<LibraryAudioCubit, LibraryAudioExport?>(
-      (c) => c.state.export,
-    );
-    return LibrarySectionTitle(
-      key: const Key('library_tab_audio'),
-      label: switch (export) {
-        LibraryExportRunning() => l10n.libraryAudioExporting,
-        LibraryExportDone() => l10n.libraryAudioExported,
-        _ => l10n.libraryAudio,
-      },
-      shown: true,
-      onTap: () {},
-    );
-  }
+  Widget build(BuildContext context) => LibrarySearchField(
+    key: const Key('library_search'),
+    label: context.l10n.librarySearchSessions,
+    query: context.select<LibraryCubit, String>((c) => c.state.query),
+    onSearch: context.read<LibraryCubit>().search,
+  );
 }
 
 /// One of the header's section titles, a tap target as tall as the header's

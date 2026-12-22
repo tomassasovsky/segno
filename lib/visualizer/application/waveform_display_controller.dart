@@ -23,6 +23,7 @@ class WaveformDisplayContext extends Equatable {
     this.savingProgress = 0,
     this.brightness = 1,
     this.dimmed = false,
+    this.visibleArea = (left: 0, top: 0, right: 0, bottom: 0),
     this.names = const [],
     this.defaultNames = const [],
     this.views = const ReadoutViews(),
@@ -62,6 +63,9 @@ class WaveformDisplayContext extends Equatable {
   /// The console is idle-dimmed.
   final bool dimmed;
 
+  /// What the metal covers of the second screen's panel.
+  final ReadoutVisibleArea visibleArea;
+
   /// Every track's stored name, by channel (SEG-237).
   final List<String> names;
 
@@ -95,6 +99,7 @@ class WaveformDisplayContext extends Equatable {
     savingProgress,
     brightness,
     dimmed,
+    visibleArea,
     names,
     defaultNames,
     views,
@@ -439,6 +444,7 @@ class WaveformDisplayController {
       savingProgress: _context.savingProgress,
       brightness: _context.brightness,
       dimmed: _context.dimmed,
+      visibleArea: _context.visibleArea,
       tracks: [
         for (final track in looper.tracks)
           ReadoutTrack(

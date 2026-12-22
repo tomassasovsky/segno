@@ -24,8 +24,6 @@ dependencies:
     path: packages/console_services_repository
   controller_repository:
     path: packages/controller_repository
-  cpu_load_repository:
-    path: packages/cpu_load_repository
   cupertino_icons: ^2.0.0
   equatable: ^3.0.0
   flutter:
@@ -132,12 +130,6 @@ flutter:
   generate: true
   uses-material-design: true
   assets:
-    # The external pedals the CTRL jacks take, as generated art rather than a
-    # photograph of any product. WebP because they carry alpha and the PNGs
-    # they came from are 2.6 MB against 284 KB here, on an appliance image.
-    - assets/hardware/external_single.webp
-    - assets/hardware/external_dual.webp
-    - assets/hardware/external_expression.webp
     # The stomp pedals' finish tiles (hammertone, flake, brushed metal,
     # marble), written by tool/stomp_textures.py.
     - assets/images/stomp/

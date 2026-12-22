@@ -337,6 +337,12 @@ final noticeCopies = <NoticeCopy>[
     action: (l) => l.audioPluggedUse,
   ),
   _copy(
+    'pedal plugged in',
+    (l) => l.pedalPluggedTitle('CTRL 2'),
+    tone: NoticeTone.neutral,
+    action: (l) => l.pedalPluggedSetUp,
+  ),
+  _copy(
     'backup',
     (l) => l.backupBandTitle('Night set, second half'),
     tone: NoticeTone.neutral,

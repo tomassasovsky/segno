@@ -15,7 +15,6 @@ import 'package:segno/library/view/library_sessions_tab.dart';
 import 'package:segno/library/view/library_widgets.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/looper/view/looper_mode_change.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/theme/theme.dart';
@@ -769,10 +768,12 @@ class LibraryListenControl extends StatelessWidget {
           ),
           const SizedBox(width: 20),
         ],
-        LoopOutlinedButton(
+        LibraryButton(
           key: const Key('library_listen'),
-          width: 160,
-          leadingIcon: playing ? LucideIcons.square : LucideIcons.play,
+          fontSize: 23,
+          padding: 24,
+          textColor: LibraryPalette.figure,
+          icon: playing ? LucideIcons.square : LucideIcons.play,
           label: playing ? l10n.libraryListenStop : l10n.libraryListen,
           onTap: () => unawaited(context.read<LibraryCubit>().listen()),
         ),

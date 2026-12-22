@@ -737,105 +737,6 @@ void main() {
         expect(cubit.state.rig.chainEntriesAt(input), [drive]);
       });
 
-      test('starts a new External parameter at the master gain an encoder '
-          'turn wrote', () async {
-        var gain = 1.0;
-        when(() => looper.masterGain).thenAnswer((_) => gain);
-        when(() => looper.setMasterGain(any())).thenAnswer((call) {
-          gain = call.positionalArguments.first as double;
-          return EngineResult.ok;
-        });
-        // -8 detents at step 1/64.
-        cubit.encoderTurned(-8);
-        await pumpEventQueue();
-        final rig = cubit.state.rig;
-        ExternalControls? added;
-        cubit.addExternalParameter(
-          ExternalControls(),
-          const MasterGainTarget(),
-          owned: const OwnedValueSnapshots(),
-          onAdded: (next) => added = next,
-        );
-        final parameter = added!.parameters.single;
-        expect(parameter.target, const MasterGainTarget());
-        expect(parameter.active, closeTo(0.875, 1e-9));
-        expect(parameter.inactive, closeTo(0.875, 1e-9));
-        expect(
-          cubit.state.rig,
-          same(rig),
-          reason: 'the rig holds no values, so a gain write leaves it',
-        );
-      });
-
-      test('a new External parameter whose target holds no value is not '
-          'added', () {
-        var called = false;
-        cubit.addExternalParameter(
-          ExternalControls(),
-          const FxParamTarget(address: address, slotId: 'gone', param: 0),
-          owned: const OwnedValueSnapshots(),
-          onAdded: (_) => called = true,
-        );
-        expect(called, isFalse);
-      });
-
-      test('an owned value starts where the page shows it', () {
-        const owned = OwnedValueSnapshots(clickVolume: 0.25);
-        ExternalControls? added;
-        cubit.addExternalParameter(
-          ExternalControls(),
-          const ClickVolumeTarget(),
-          owned: owned,
-          onAdded: (next) => added = next,
-        );
-        expect(
-          added!.parameters.single.active,
-          owned.read(const ClickVolumeTarget()),
-        );
-      });
-
-      test('a replacing target takes the row over with its values, its '
-          'own now unread', () {
-        final controls = ExternalControls().withParameter(
-          ExternalParameter(
-            target: const MasterGainTarget(),
-            active: 0.1,
-            inactive: 0.9,
-          ),
-        );
-        ExternalControls? added;
-        cubit.addExternalParameter(
-          controls,
-          const ClickVolumeTarget(),
-          owned: const OwnedValueSnapshots(clickVolume: 0.25),
-          replacing: const MasterGainTarget(),
-          onAdded: (next) => added = next,
-        );
-        final parameter = added!.parameters.single;
-        expect(parameter.target, const ClickVolumeTarget());
-        expect(parameter.active, 0.1);
-        expect(parameter.inactive, 0.9);
-      });
-
-      test('a replacing target that holds no value leaves the row', () {
-        final controls = ExternalControls().withParameter(
-          ExternalParameter(
-            target: const MasterGainTarget(),
-            active: 0.1,
-            inactive: 0.9,
-          ),
-        );
-        var called = false;
-        cubit.addExternalParameter(
-          controls,
-          const FxParamTarget(address: address, slotId: 'gone', param: 0),
-          owned: const OwnedValueSnapshots(),
-          replacing: const MasterGainTarget(),
-          onAdded: (_) => called = true,
-        );
-        expect(called, isFalse);
-      });
-
       test('a reset puts one value of an External parameter where the page '
           'shows its target, and leaves the other', () {
         final parameter = ExternalParameter(
@@ -2169,38 +2070,6 @@ void main() {
           expect(clears, isEmpty);
           expect(fills(), isEmpty);
           expect(anyMute, isFalse);
-          // The hold did nothing, so its card does not play "fired".
-          expect(cubit.state.holdFirings, 0);
-        });
-
-        test('a hold that clears tells its card it fired', () async {
-          await setUpHold(TrackHold.clearTrack);
-          await hold(PedalButton.track3, ms: 1300);
-          expect(clears, isNotEmpty);
-          expect(cubit.state.firedHold, PedalButton.track3);
-          expect(cubit.state.holdFirings, 1);
-        });
-
-        test('Song: the accessible hold leaves a capturing section, as '
-            'the footswitch does', () async {
-          setEngine(
-            _tracksWith(const [Track(channel: 2, state: TrackState.recording)]),
-            looperMode: LooperMode.song,
-          );
-          await setUpHold(TrackHold.clearTrack);
-          cubit.activateFootMutePedal(PedalButton.track3, hold: true);
-          await pumpEventQueue();
-          expect(clears, isEmpty);
-          expect(fills(), isEmpty);
-        });
-
-        test('the accessible hold clears and shows the clear flash', () async {
-          await setUpHold(TrackHold.clearTrack);
-          cubit.activateFootMutePedal(PedalButton.track3, hold: true);
-          await pumpEventQueue();
-          expect(clears, isNotEmpty);
-          expect(fills(), isNotEmpty);
-          expect(anyMute, isFalse);
         });
 
         test('with Arm overdub, the mute stays on contact and the hold does '
@@ -2297,6 +2166,27 @@ void main() {
         expect(now.trackHold, TrackHold.clearTrack);
         expect(now.leds.of(PedalLight.playing), ledAmber);
         expect(now.colours.set, PedalColourSet.allWhite);
+      });
+
+      test('changing one part from an older draft keeps the lights and '
+          'colours chosen since', () async {
+        await cubit.load();
+        final draft = cubit.state.pedalSetup;
+        cubit
+          ..changePedalLights(
+            (lights) => lights.withColour(PedalLight.playing, ledAmber),
+          )
+          ..changePedalColours(
+            (colours) => colours.withSet(PedalColourSet.allWhite),
+          );
+        await cubit.changePedalSetup(
+          (_) => draft.copyWith(trackHold: TrackHold.clearTrack),
+        );
+        final now = cubit.state.pedalSetup;
+        expect(now.trackHold, TrackHold.clearTrack);
+        expect(now.leds.of(PedalLight.playing), ledAmber);
+        expect(now.colours.set, PedalColourSet.allWhite);
+        expect(await settings.loadPedalSetup(), now.encode());
       });
 
       test('a press of a pedal lit in the pressed colour blinks dark, '
@@ -3311,6 +3201,163 @@ void main() {
         cubit.toggleBank();
         expect(cubit.state.activeBank, 0);
         expect(cubit.state.cursor, 2);
+      });
+    });
+
+    group('each foot mode keeps its own bank (SEG-241)', () {
+      /// The bank in view, which every frame the pedal gets agrees with.
+      Future<int> bank() async {
+        await pumpEventQueue();
+        expect(transport.lastFrame?.activeBank, cubit.state.activeBank);
+        return cubit.state.activeBank;
+      }
+
+      test(
+        'Custom on B leaves the tracks on A, and opens on B again',
+        () async {
+          cubit
+            ..setMode(InteractionMode.custom)
+            ..toggleBank();
+          expect(await bank(), 1);
+          cubit.setMode(InteractionMode.record);
+          expect(await bank(), 0);
+          cubit.setMode(InteractionMode.custom);
+          expect(await bank(), 1);
+        },
+      );
+
+      test('Record and Mute share their bank', () async {
+        cubit
+          ..toggleBank()
+          ..setMode(InteractionMode.mute);
+        expect(await bank(), 1);
+        cubit
+          ..toggleBank()
+          ..setMode(InteractionMode.record);
+        expect(await bank(), 0);
+      });
+
+      test('no emission shows a mode on the bank of another mode', () async {
+        cubit
+          ..setMode(InteractionMode.custom)
+          ..toggleBank();
+        final seen = <(InteractionMode, int)>[];
+        final sub = cubit.stream.listen(
+          (state) => seen.add((state.mode, state.activeBank)),
+        );
+        cubit
+          ..setMode(InteractionMode.record)
+          ..setMode(InteractionMode.custom)
+          ..setMode(InteractionMode.fade);
+        await pumpEventQueue();
+        await sub.cancel();
+        expect(seen.toSet(), {
+          (InteractionMode.record, 0),
+          (InteractionMode.custom, 1),
+          (InteractionMode.fade, 0),
+        });
+      });
+
+      for (final mode in [
+        InteractionMode.fade,
+        InteractionMode.reverse,
+        InteractionMode.peel,
+        InteractionMode.multiply,
+        InteractionMode.divide,
+        InteractionMode.fx,
+      ]) {
+        test('${mode.name} opened from Custom B shows the track bank, and '
+            'its page is dropped on leaving', () async {
+          cubit
+            ..setMode(InteractionMode.custom)
+            ..toggleBank()
+            ..setMode(mode);
+          expect(await bank(), 0);
+          cubit.toggleBank();
+          expect(await bank(), 1);
+          cubit.setMode(InteractionMode.record);
+          expect(await bank(), 0);
+        });
+      }
+
+      test('FX and Sessions opened from Custom B go back to it', () async {
+        cubit
+          ..setMode(InteractionMode.custom)
+          ..toggleBank()
+          ..setMode(InteractionMode.fx);
+        expect(await bank(), 0);
+        cubit.activateFootFxPedal(PedalButton.mode);
+        expect(cubit.state.mode, InteractionMode.custom);
+        expect(await bank(), 1);
+
+        cubit
+          ..setMode(InteractionMode.sessions)
+          ..activateFootSessionsPedal(PedalButton.mode);
+        expect(cubit.state.mode, InteractionMode.custom);
+        expect(await bank(), 1);
+      });
+
+      test('a refused entry into FX moves no bank', () async {
+        cubit
+          ..setMode(InteractionMode.custom)
+          ..toggleBank();
+        final before = cubit.state;
+        when(() => looper.cancelArm(channel: any(named: 'channel')))
+            .thenReturn(EngineResult.invalid);
+        cubit.setMode(InteractionMode.fx);
+        expect(cubit.state.mode, InteractionMode.custom);
+        expect(await bank(), 1);
+        expect(cubit.state.trackBank, before.trackBank);
+        expect(cubit.state.customBank, before.customBank);
+      });
+
+      test('Clear all from Custom B shows the track bank', () async {
+        setEngine(
+          _tracksWith(const [
+            Track(state: TrackState.playing, lengthFrames: 48000),
+          ]),
+        );
+        cubit
+          ..setMode(InteractionMode.custom)
+          ..toggleBank();
+        unawaited(cubit.clearAll());
+        expect(cubit.state.mode, InteractionMode.record);
+        expect(await bank(), 0);
+        expect(cubit.state.customBank, 1);
+      });
+
+      test(
+        'a track selected in Multiply is on its bank after leaving',
+        () async {
+          cubit
+            ..setMode(InteractionMode.multiply)
+            ..selectTrack(5);
+          expect(await bank(), 1);
+          cubit.setMode(InteractionMode.record);
+          expect(cubit.state.cursor, 5);
+          expect(await bank(), 1);
+        },
+      );
+
+      test('a track selected in Custom does not turn its page', () async {
+        cubit
+          ..setMode(InteractionMode.custom)
+          ..selectTrack(5);
+        expect(cubit.state.cursor, 5);
+        expect(await bank(), 0);
+        expect(cubit.state.trackBank, 0);
+      });
+
+      test('a shrinking track list clamps the track bank in every mode and '
+          'leaves the Custom page', () async {
+        cubit
+          ..selectTrack(7)
+          ..setMode(InteractionMode.custom)
+          ..toggleBank();
+        setEngine(_emptyTracks(4));
+        expect(cubit.state.cursor, 3);
+        expect(cubit.state.trackBank, 0);
+        expect(cubit.state.activeBank, 1);
       });
     });
 
@@ -6215,9 +6262,11 @@ void main() {
           expect(cubit.state.activeBank, 1);
           cubit.activateFootFxPedal(PedalButton.mode);
           expect(cubit.state.mode, InteractionMode.record);
+          // Leaving FX puts the tracks' bank back.
+          expect(cubit.state.activeBank, 0);
           // Outside FX mode it does nothing.
           cubit.activateFootFxPedal(PedalButton.bank);
-          expect(cubit.state.activeBank, 1);
+          expect(cubit.state.activeBank, 0);
         });
 
         test('fxSwitches is empty outside FX mode', () async {

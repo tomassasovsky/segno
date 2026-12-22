@@ -30,11 +30,11 @@ void main() {
     });
   });
 
-  group('editOutputMasks', () {
-    test('steps through each output alone, then all of them', () {
-      expect(editOutputMasks(buses: 2, channels: 4), [0x3, 0xC, 0xF]);
-      expect(editOutputMasks(buses: 1, channels: 2), [0x3]);
-      expect(editOutputMasks(buses: 0, channels: 0), isEmpty);
+  group('editOutputLevelText', () {
+    test('reads whole decibels', () {
+      expect(editOutputLevelText(l10n, 1), '0 dB');
+      expect(editOutputLevelText(l10n, 0.5), '-6 dB');
+      expect(editOutputLevelText(l10n, 0), '-∞ dB');
     });
   });
 

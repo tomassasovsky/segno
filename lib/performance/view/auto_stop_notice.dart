@@ -8,13 +8,15 @@ import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
+import 'package:segno/performance/view/saved_notice_hold.dart';
 
 /// Tells the player, when they come back, why a take stopped on its own
 /// (#1767, SEG-232 `Performance recording: auto-stop`): nothing was played
 /// for the idle period, it reached its longest length, the disk filled, the
 /// drive was unplugged. An idle or length-limit stop waits for the
 /// player's next touch, key, encoder, pedal or MIDI message
-/// ([IdleDimCubit.activities]); the others are said at once. It is the one
+/// ([IdleDimCubit.activities]); the others are said at once, or once
+/// the band's `SAVING` pill has gone ([SavedNoticeHold]). It is the one
 /// message such a take gets. A new take forgets a waiting one.
 class PerformanceAutoStopNotice extends StatefulWidget {
   /// Creates a [PerformanceAutoStopNotice] around [child].
@@ -44,17 +46,21 @@ class _PerformanceAutoStopNoticeState extends State<PerformanceAutoStopNotice> {
     unawaited(_back?.cancel());
     _back = null;
     final notices = context.read<NoticesCubit>();
+    final hold = context.read<SavedNoticeHold>();
     final unattended =
         reason == PerformanceStopReason.idle ||
         reason == PerformanceStopReason.lengthLimit;
-    void show() => notices.show(
-      Notice(
-        id: AppNoticeId.performance,
-        tone: NoticeTone.warning,
-        title: (l10n) => perfStoppedTitle(l10n, reason),
-        // The other reasons say themselves what became of the take.
-        body: unattended ? (l10n) => l10n.perfStoppedKept : null,
-        explains: true,
+    // Not beside the band's `SAVING` pill (SEG-242).
+    void show() => hold.show(
+      () => notices.show(
+        Notice(
+          id: AppNoticeId.performance,
+          tone: NoticeTone.warning,
+          title: (l10n) => perfStoppedTitle(l10n, reason),
+          // The other reasons say themselves what became of the take.
+          body: unattended ? (l10n) => l10n.perfStoppedKept : null,
+          explains: true,
+        ),
       ),
     );
     if (!unattended) {

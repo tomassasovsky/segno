@@ -2,18 +2,26 @@ import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/audio_setup/view/device_page.dart';
 import 'package:segno/audio_setup/view/input_setup_page.dart';
 import 'package:segno/audio_setup/view/output_setup_page.dart';
+import 'package:segno/common/board_page_route.dart';
+import 'package:segno/control/binding/pedal_binding.dart';
+import 'package:segno/control/binding/pedal_setup.dart';
+import 'package:segno/control/cubit/control_cubit.dart';
+import 'package:segno/control/view/custom_setup/custom_setup_page.dart';
+import 'package:segno/control/view/external_pedals/external_pedals_page.dart';
 import 'package:segno/control/view/midi_controls/midi_controls_page.dart';
 import 'package:segno/control/view/pedal_colours/pedal_colours_page.dart';
 import 'package:segno/control/view/pedal_lights/pedal_lights_page.dart';
 import 'package:segno/control/view/pedal_setup/pedal_setup_page.dart';
+import 'package:segno/instruments/view/instruments_page.dart';
 import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
-import 'package:segno/looper/view/audio_routing/audio_routing_page.dart';
+import 'package:segno/looper/view/edit_panel/edit_mix_tabs.dart';
 import 'package:segno/looper/view/fx/fx_pedal_assignments_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
@@ -35,8 +43,8 @@ const String segnoSettingsRouteName = 'segno/settings';
 /// Route name for the Loop settings pages.
 const String segnoLoopSettingsRouteName = 'segno/loop-settings';
 
-/// Route name for the Audio routing pages.
-const String segnoAudioRoutingRouteName = 'segno/audio-routing';
+/// Route name for Instruments.
+const String segnoInstrumentsRouteName = 'segno/instruments';
 
 /// Route name for Sound.
 const String segnoSoundRouteName = 'segno/sound';
@@ -46,6 +54,12 @@ const String segnoFxPedalAssignmentsRouteName = 'segno/fx/pedal-assignments';
 
 /// Route name for the Pedals setup page.
 const String segnoPedalSetupRouteName = 'segno/pedal-setup';
+
+/// Route name for External pedals, the two CTRL jacks (SEG-238).
+const String segnoExternalPedalsRouteName = 'segno/external-pedals';
+
+/// Route name for Custom setup (SEG-238).
+const String segnoCustomSetupRouteName = 'segno/custom-setup';
 
 /// Route name for MIDI controls and Learn.
 const String segnoMidiControlsRouteName = 'segno/midi-controls';
@@ -120,11 +134,19 @@ Future<bool> _catalogueRead() async {
   return read.status == FxCatalogueStatus.loaded;
 }
 
-/// Pushes Sound (SEG-233): every source, its effects and its outputs on one
-/// page. Guarded against stacking duplicates like the routes below.
-Future<void> openSound() => _pushOnce(
+/// Pushes Sound (SEG-240): every input, track and output on one page, with
+/// the edit panel under them open on [item] or [player], at [tab]; on the
+/// selected track when neither is given. Guarded against stacking duplicates
+/// like the routes below.
+Future<void> openSound({
+  FxDestination? item,
+  SoundPlayer? player,
+  StageEditTab tab = StageEditTab.effects,
+}) => _pushOnce(
   segnoSoundRouteName,
-  () async => await _catalogueRead() ? (_) => const SoundPage() : null,
+  () async => await _catalogueRead()
+      ? (_) => SoundPage(initial: item, player: player, tab: tab)
+      : null,
 );
 
 /// Opens the edit panel over the stage on [destination]'s chain (SEG-233),
@@ -143,7 +165,7 @@ Future<void> openFx({
 }
 
 /// Opens the backing panel over the stage (SEG-232): the band's backing
-/// pill, the stage menu's Backing track and the Sound view's row all come
+/// pill and the stage menu's Backing track both come
 /// here, so there is one panel. The pages above the stage close first.
 Future<void> openBackingPanel() async {
   segnoNavigatorKey.currentState?.popUntil((route) => route.isFirst);
@@ -155,11 +177,13 @@ Future<void> openBackingPanel() async {
 /// triggers (a tap, a key and a menu item in one frame) cannot stack
 /// duplicates. [page] may load what the page needs first, and answers null
 /// when that fails and nothing opens; the guard is held from the call, so a
-/// load in flight also counts as open.
+/// load in flight also counts as open. A [board] page opens with the
+/// redesign's own transition.
 Future<void> _pushOnce(
   String name,
-  FutureOr<WidgetBuilder?> Function() page,
-) async {
+  FutureOr<WidgetBuilder?> Function() page, {
+  bool board = false,
+}) async {
   final navigator = segnoNavigatorKey.currentState;
   if (navigator == null || !_openRoutes.add(name)) return;
   try {
@@ -177,6 +201,8 @@ Future<void> _pushOnce(
               ),
               settings: settings,
             )
+          : board
+          ? BoardPageRoute<void>(builder: builder, settings: settings)
           : desktopPageRoute<void>(builder, settings: settings),
     );
   } finally {
@@ -227,17 +253,12 @@ Future<void> openFxPedalAssignments() => _pushOnce(
       (_) => const FxPedalAssignmentsPage(),
 );
 
-/// Pushes the Audio routing route (the accepted input and output setup
-/// tasks) onto the root navigator, opened on [initial], or on Instruments
-/// when [instruments] is set (the stage menu's Instruments, SEG-228);
-/// guarded against stacking duplicates like [openLoopSettings].
-Future<void> openAudioRouting({
-  AudioRoutingTab initial = AudioRoutingTab.record,
-  bool instruments = false,
-}) => _pushOnce(
-  segnoAudioRoutingRouteName,
+/// Pushes Instruments onto the root navigator; guarded against stacking
+/// duplicates like [openLoopSettings].
+Future<void> openInstruments() => _pushOnce(
+  segnoInstrumentsRouteName,
   () =>
-      (_) => AudioRoutingPage(initial: initial, instruments: instruments),
+      (_) => const InstrumentsPage(),
 );
 
 /// Pushes the Pedals setup route (the accepted Layout A) onto the root
@@ -247,6 +268,47 @@ Future<void> openPedalSetup() => _pushOnce(
   () =>
       (_) => const PedalSetupPage(),
 );
+
+/// Waits for the stored pedal setup, so a page that edits a part of it never
+/// starts from the defaults. A setup that cannot be read is said on the page.
+Future<void> _pedalSetupRead() async {
+  try {
+    await segnoNavigatorKey.currentContext?.read<ControlCubit>().load();
+  } on Object {
+    // The page opens and its Save reports the failure.
+  }
+}
+
+/// Pushes External pedals with [jack]'s block ringed: the jack rows of
+/// Pedals, the Played by rows of a CTRL jack, and the notice of a new pedal,
+/// which starts teaching it at once ([teach]).
+Future<void> openExternalPedals({PedalCtrlJack? jack, bool teach = false}) =>
+    _pushOnce(segnoExternalPedalsRouteName, board: true, () async {
+      await _pedalSetupRead();
+      return (_) => ExternalPedalsPage(focus: jack, teach: teach);
+    });
+
+/// Whether External pedals is open, where a pedal plugged in shows already.
+bool get isSegnoExternalPedalsOpen =>
+    _openRoutes.contains(segnoExternalPedalsRouteName);
+
+/// Pushes Custom setup on [button] in [bank]. [custom] are the assignments to
+/// start from in place of the saved ones, and [onSaved] is told once the page
+/// has saved.
+Future<void> openCustomSetup({
+  PedalButton button = PedalButton.recPlay,
+  int bank = 0,
+  Map<PedalBindingKey, ControlGesturePair>? custom,
+  VoidCallback? onSaved,
+}) => _pushOnce(segnoCustomSetupRouteName, board: true, () async {
+  await _pedalSetupRead();
+  return (_) => CustomSetupPage(
+    button: button,
+    bank: bank,
+    custom: custom,
+    onSaved: onSaved,
+  );
+});
 
 /// Opens Setup > MIDI, the shared MIDI assignment editor, without stacking
 /// duplicate routes.
@@ -365,22 +427,6 @@ Future<void> openControllerFirmware() => _pushOnce(
   () =>
       (_) => const ControllerFirmwarePage(),
 );
-
-/// Shows the Updates page: back down to it when it is already under the
-/// current page (About and Controller firmware are opened from it), pushed
-/// otherwise.
-///
-/// Pushing a second Updates is what [openUpdateSettings] refuses, so a page
-/// above it that leads to it has to go back instead.
-Future<void> showUpdateSettings() async {
-  final navigator = segnoNavigatorKey.currentState;
-  if (navigator == null) return;
-  if (isSegnoUpdatesSettingsOpen) {
-    navigator.popUntil(ModalRoute.withName(segnoUpdateSettingsRouteName));
-    return;
-  }
-  await openUpdateSettings();
-}
 
 /// Resets the open-route guard.
 ///

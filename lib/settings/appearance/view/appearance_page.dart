@@ -16,8 +16,8 @@ import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
 /// Setup › Appearance (`SETUP / Appearance`, SEG-229): how the stage draws
-/// its tracks, the overdub colour, text size, contrast, the pedal strip, the
-/// Mixer mode, motion, how Setup opens, and the pedal and foot-mode colours.
+/// its tracks, the overdub colour, text size, contrast, the Mixer
+/// mode, motion, how Setup opens, and the pedal and foot-mode colours.
 ///
 /// Each choice applies as it is tapped. Reset to defaults puts every one
 /// back, contrast included.
@@ -182,30 +182,6 @@ class AppearancePage extends StatelessWidget {
                           child: _SectionRow(
                             children: [
                               AppearanceSection(
-                                key: const Key('appearance_pedal_strip'),
-                                title: l10n.appearancePedalStrip,
-                                note: l10n.appearancePedalStripNote,
-                                options: [
-                                  for (final strip in PedalStripSetting.values)
-                                    AppearanceOption(
-                                      key: Key(
-                                        'appearance_strip_${strip.name}',
-                                      ),
-                                      label: switch (strip) {
-                                        PedalStripSetting.off =>
-                                          l10n.appearanceOff,
-                                        PedalStripSetting.on =>
-                                          l10n.appearanceOn,
-                                      },
-                                      chosen: appearance.pedalStrip == strip,
-                                      onTap: () => choose(
-                                        (current) =>
-                                            current.copyWith(pedalStrip: strip),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                              AppearanceSection(
                                 key: const Key('appearance_mixer_mode'),
                                 title: l10n.appearanceMixerMode,
                                 note: l10n.appearanceMixerModeNote,
@@ -256,12 +232,6 @@ class AppearancePage extends StatelessWidget {
                                     ),
                                 ],
                               ),
-                            ],
-                          ),
-                        ),
-                        IntrinsicHeight(
-                          child: _SectionRow(
-                            children: [
                               // Hidden while the sheet is off.
                               if (setupSheetEnabled)
                                 AppearanceSection(
@@ -294,42 +264,44 @@ class AppearancePage extends StatelessWidget {
                                       ),
                                   ],
                                 ),
-                              const _PedalColoursSection(),
-                              AppearanceSection(
-                                key: const Key('appearance_foot_mode_colours'),
-                                title: l10n.appearanceFootModeColours,
-                                note: l10n.appearanceFootModeColoursNote,
-                                compact: true,
-                                options: [
-                                  for (final colours in FootModeColours.values)
-                                    AppearanceOption(
-                                      key: Key(
-                                        'appearance_foot_${colours.name}',
-                                      ),
-                                      label: switch (colours) {
-                                        FootModeColours.pedalColours =>
-                                          l10n.appearanceFootModePedalColours,
-                                        FootModeColours.loopColours =>
-                                          l10n.appearanceFootModeLoopColours,
-                                      },
-                                      chosen:
-                                          appearance.footModeColours == colours,
-                                      onTap: () => choose(
-                                        (current) => current.copyWith(
-                                          footModeColours: colours,
-                                        ),
-                                      ),
-                                      roomy: true,
-                                      minHeight: 0,
-                                      preview: _FootModePreview(
-                                        pedalColours:
-                                            colours ==
-                                            FootModeColours.pedalColours,
+                            ],
+                          ),
+                        ),
+                        IntrinsicHeight(
+                          child: _WideFirstRow(
+                            wide: const _PedalColoursSection(),
+                            narrow: AppearanceSection(
+                              key: const Key('appearance_foot_mode_colours'),
+                              title: l10n.appearanceFootModeColours,
+                              note: l10n.appearanceFootModeColoursNote,
+                              compact: true,
+                              options: [
+                                for (final colours in FootModeColours.values)
+                                  AppearanceOption(
+                                    key: Key('appearance_foot_${colours.name}'),
+                                    label: switch (colours) {
+                                      FootModeColours.pedalColours =>
+                                        l10n.appearanceFootModePedalColours,
+                                      FootModeColours.loopColours =>
+                                        l10n.appearanceFootModeLoopColours,
+                                    },
+                                    chosen:
+                                        appearance.footModeColours == colours,
+                                    onTap: () => choose(
+                                      (current) => current.copyWith(
+                                        footModeColours: colours,
                                       ),
                                     ),
-                                ],
-                              ),
-                            ],
+                                    roomy: true,
+                                    minHeight: 0,
+                                    preview: _FootModePreview(
+                                      pedalColours:
+                                          colours ==
+                                          FootModeColours.pedalColours,
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
                       ],
@@ -478,7 +450,7 @@ class _BackChevronPainter extends CustomPainter {
   bool shouldRepaint(_BackChevronPainter oldDelegate) => false;
 }
 
-/// Three sections side by side, 12 apart.
+/// Sections side by side in equal widths, 12 apart.
 class _SectionRow extends StatelessWidget {
   const new({required this.children});
 
@@ -489,6 +461,36 @@ class _SectionRow extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     spacing: AppearancePage._gap,
     children: [for (final child in children) Expanded(child: child)],
+  );
+}
+
+/// Two sections over the board's three columns: [wide] spans the first two
+/// and the gap between them, [narrow] is the third. Splitting the gap one part
+/// to two lines both up with the rows of three.
+class _WideFirstRow extends StatelessWidget {
+  const new({required this.wide, required this.narrow});
+
+  final Widget wide;
+  final Widget narrow;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Expanded(
+        flex: 2,
+        child: Padding(
+          padding: const EdgeInsets.only(right: AppearancePage._gap / 3),
+          child: wide,
+        ),
+      ),
+      Expanded(
+        child: Padding(
+          padding: const EdgeInsets.only(left: AppearancePage._gap * 2 / 3),
+          child: narrow,
+        ),
+      ),
+    ],
   );
 }
 

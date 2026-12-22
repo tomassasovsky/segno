@@ -6,7 +6,6 @@ import 'package:clock/clock.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:console_services_repository/console_services_repository.dart';
 import 'package:controller_repository/controller_repository.dart';
-import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -35,6 +34,7 @@ import 'package:segno/app/view/standing_notices.dart';
 import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
 import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
+import 'package:segno/appliance/cubit/visible_area_cubit.dart';
 import 'package:segno/appliance/idle_dim_host.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/cubit/power_inputs_cubit.dart';
@@ -42,15 +42,19 @@ import 'package:segno/appliance/power_off/power_goodbye.dart';
 import 'package:segno/appliance/power_off/power_host.dart';
 import 'package:segno/appliance/software_brightness.dart';
 import 'package:segno/appliance/startup/startup_cover.dart';
+import 'package:segno/appliance/visible_area_fit.dart';
 import 'package:segno/appliance/wifi_reconnect_hold_host.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/common/on_screen_keyboard/on_screen_keyboard_host.dart';
 import 'package:segno/console_leds/cubit/console_leds_cubit.dart';
+import 'package:segno/control/binding/pedal_switch_names.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fx.dart';
+import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/control/model/foot_sessions.dart';
+import 'package:segno/control/view/external_pedals/plugged_pedal.dart';
 import 'package:segno/instruments/view/computer_keys_host.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/logging/app_log.dart';
@@ -109,7 +113,6 @@ class App extends StatefulWidget {
     required this.displayOutputs,
     required this.touchCalibration,
     required this.consoleFacts,
-    required this.cpuLoad,
     required this.storage,
     required this.pedalRepository,
     required this.console,
@@ -141,10 +144,6 @@ class App extends StatefulWidget {
   /// Reads what the appliance knows about itself — the disk, the box, and
   /// where it can export to.
   final ConsoleFactsRepository consoleFacts;
-
-  /// The console's CPU load for the stage top bar (#1307). The entrypoint
-  /// injects the `/proc` repository; an unsupported one hides the readout.
-  final CpuLoadRepository cpuLoad;
 
   /// Where a write may go: Internal and the USB volumes. The entrypoint
   /// injects the appliance's. Restart and shutdown refuse while it holds a
@@ -596,7 +595,6 @@ class _AppState extends State<App> {
         RepositoryProvider.value(value: widget.fxCatalogue),
         RepositoryProvider.value(value: _applianceHost),
         RepositoryProvider.value(value: widget.consoleFacts),
-        RepositoryProvider.value(value: widget.cpuLoad),
         RepositoryProvider.value(value: _storage),
         // The instruments' settings, for the Instruments page; absent in a
         // build without instruments.
@@ -611,6 +609,8 @@ class _AppState extends State<App> {
         // Library's exports and backups enter transfer guards on what
         // they read, and touch calibration holds its own guard.
         RepositoryProvider<GuardRegistry>.value(value: widget.guards),
+        // Shared by the stage and the auto-stop notice above it.
+        RepositoryProvider(create: (_) => SavedNoticeHold()),
       ],
       child: MultiBlocProvider(
         providers: [
@@ -639,6 +639,19 @@ class _AppState extends State<App> {
                 settings: context.read<SettingsRepository>(),
                 brightness: context.read<BrightnessRepository>(),
                 outputs: context.read<DisplayOutputsRepository>(),
+              );
+              unawaited(cubit.load());
+              return cubit;
+            },
+          ),
+          // What the console's metal covers of each panel: the main window is
+          // drawn inside the rest in [MaterialApp.builder], the Track display
+          // window through its readout.
+          BlocProvider(
+            lazy: false,
+            create: (context) {
+              final cubit = VisibleAreaCubit(
+                settings: context.read<SettingsRepository>(),
               );
               unawaited(cubit.load());
               return cubit;
@@ -1047,6 +1060,7 @@ class _AppViewState extends State<_AppView> {
   void initState() {
     super.initState();
     _devicesSeen = context.read<AudioSetupCubit>().state.devices;
+    unawaited(_judgePedalsOnceRead());
     _reconcileRestoreNotices();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -1208,6 +1222,70 @@ class _AppViewState extends State<_AppView> {
                   : plugged.captureDeviceId,
             );
             unawaited(openDeviceSettings());
+          },
+        ),
+      ),
+    );
+  }
+
+  /// The pedals' last state judged, so a new one can say what was plugged
+  /// in.
+  PedalState _pedalSeen = const PedalState();
+
+  /// Whether the stored pedal setup has been read. Before that every pedal
+  /// would look new.
+  bool _pedalSetupRead = false;
+
+  /// Judges the pedals on the CTRL jacks as they are once the stored setup
+  /// has been read. If the read fails, none is announced: which are new is
+  /// not known.
+  Future<void> _judgePedalsOnceRead() async {
+    final control = context.read<ControlCubit>();
+    try {
+      await control.load();
+    } on Object {
+      // The app's start reports it.
+      return;
+    }
+    if (!mounted) return;
+    _pedalSetupRead = true;
+    _showPluggedPedal(control.state, context.read<PedalCubit>().state);
+  }
+
+  /// The jack the new pedal message is about, while it may be up.
+  PedalCtrlJack? _pluggedJack;
+
+  /// A pedal nothing was set up for is on a CTRL jack (`EXTERNAL / Plugged`,
+  /// SEG-238): its jack and "Set up", which opens External pedals there and
+  /// starts teaching it. The message goes if the pedal is unplugged, and is
+  /// not said over External pedals, which shows the jack already.
+  void _showPluggedPedal(ControlState control, PedalState state) {
+    if (!_pedalSetupRead) return;
+    final jack = pluggedPedal(_pedalSeen, state, control.pedalSetup.external);
+    _pedalSeen = state;
+    if (_pluggedJack case final said? when pluggedKind(state, said) == null) {
+      _pluggedJack = null;
+      _notices.clear(AppNoticeId.pedalPlugged);
+    }
+    // A stored setup that could not be decoded says nothing about the pedal.
+    if (jack == null ||
+        control.pedalSetupUnavailable ||
+        isSegnoExternalPedalsOpen) {
+      return;
+    }
+    _pluggedJack = jack;
+    _notices.show(
+      Notice(
+        id: AppNoticeId.pedalPlugged,
+        icon: NoticeIcon.pedal,
+        title: (l10n) => l10n.pedalPluggedTitle(externalJackName(l10n, jack)),
+        action: NoticeAction(
+          id: AppNoticeId.pedalPluggedSetUp,
+          label: (l10n) => l10n.pedalPluggedSetUp,
+          filled: true,
+          onPressed: () {
+            _notices.clear(AppNoticeId.pedalPlugged);
+            unawaited(openExternalPedals(jack: jack, teach: true));
           },
         ),
       ),
@@ -1585,49 +1663,58 @@ class _AppViewState extends State<_AppView> {
             ),
           ),
         );
-        return BlocBuilder<DisplayBrightnessCubit, DisplayBrightnessState>(
-          buildWhen: (previous, current) =>
-              previous.softwareOf(DisplayRole.main) !=
-              current.softwareOf(DisplayRole.main),
-          builder: (context, brightness) {
-            final stage = SoftwareBrightness(
-              brightness: brightness.softwareOf(DisplayRole.main),
-              child: IdleDimHost(
-                child: PerformanceAutoStopNotice(
-                  child: WifiReconnectHoldHost(child: typed),
-                ),
-              ),
-            );
-            return BlocBuilder<PowerCubit, PowerState>(
-              buildWhen: (previous, current) => previous != current,
-              builder: (context, power) {
-                // Always the Stack: moving the app in and out of one
-                // would remount it, routes and all, as power-off begins.
-                return Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    // The console's startup screen, over the stage until it
-                    // is ready; a desktop build starts straight on it.
-                    if (context.read<ApplianceHost>().isConsole)
-                      StartupCover(child: stage)
-                    else
-                      stage,
-                    const OffscreenPassWarmup(),
-                    PowerGoodbye(
-                      state: power,
-                      stagedUpdate: context.select<UpdateCubit, String?>(
-                        (update) => stagedUpdateVersion(update.state),
-                      ),
-                      unplugToApply: context.select<PedalCubit, bool>(
-                        (pedal) =>
-                            pedal.state.powerSupply?.needsPowerCycle ?? false,
-                      ),
+        final console =
+            BlocBuilder<DisplayBrightnessCubit, DisplayBrightnessState>(
+              buildWhen: (previous, current) =>
+                  previous.softwareOf(DisplayRole.main) !=
+                  current.softwareOf(DisplayRole.main),
+              builder: (context, brightness) {
+                final stage = SoftwareBrightness(
+                  brightness: brightness.softwareOf(DisplayRole.main),
+                  child: IdleDimHost(
+                    child: PerformanceAutoStopNotice(
+                      child: WifiReconnectHoldHost(child: typed),
                     ),
-                  ],
+                  ),
+                );
+                return BlocBuilder<PowerCubit, PowerState>(
+                  buildWhen: (previous, current) => previous != current,
+                  builder: (context, power) {
+                    // Always the Stack: moving the app in and out of one
+                    // would remount it, routes and all, as power-off begins.
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        // The console's startup screen, over the stage until it
+                        // is ready; a desktop build starts straight on it.
+                        if (context.read<ApplianceHost>().isConsole)
+                          StartupCover(child: stage)
+                        else
+                          stage,
+                        const OffscreenPassWarmup(),
+                        PowerGoodbye(
+                          state: power,
+                          stagedUpdate: context.select<UpdateCubit, String?>(
+                            (update) => stagedUpdateVersion(update.state),
+                          ),
+                          unplugToApply: context.select<PedalCubit, bool>(
+                            (pedal) =>
+                                pedal.state.powerSupply?.needsPowerCycle ??
+                                false,
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 );
               },
             );
-          },
+        // Outside everything the app draws, so overlays, sheets, the
+        // keyboard and the power faces are all inside the visible area.
+        return BlocSelector<VisibleAreaCubit, VisibleAreaState, VisibleArea>(
+          selector: (state) => state.main,
+          builder: (context, area) =>
+              VisibleAreaFit(area: area, child: console),
         );
       },
     );
@@ -1722,6 +1809,12 @@ class _AppViewState extends State<_AppView> {
               current.softwareOf(DisplayRole.track),
           listener: (_, _) => _updateDisplayContext(),
         ),
+        BlocListener<VisibleAreaCubit, VisibleAreaState>(
+          listenWhen: (previous, current) =>
+              previous.areaOf(DisplayRole.track) !=
+              current.areaOf(DisplayRole.track),
+          listener: (_, _) => _updateDisplayContext(),
+        ),
         BlocListener<WaveformWindowCubit, WaveformWindowState>(
           // Two changes re-sync, and deliberately not a third. The preference
           // flipping opens or closes the window; the failure being CLEARED is
@@ -1751,6 +1844,13 @@ class _AppViewState extends State<_AppView> {
               previous.devices != current.devices,
           listener: (context, state) =>
               _showPlugged(context.read<AudioSetupCubit>(), state.devices),
+        ),
+        BlocListener<PedalCubit, PedalState>(
+          listenWhen: (previous, current) =>
+              previous.ctrl != current.ctrl ||
+              previous.status != current.status,
+          listener: (context, state) =>
+              _showPluggedPedal(context.read<ControlCubit>().state, state),
         ),
         BlocListener<MidiSetupCubit, MidiSetupState>(
           listenWhen: (previous, current) =>
@@ -1831,6 +1931,7 @@ WaveformDisplayContext _readoutDisplayContext(
   ReadoutTuner? tuner,
 }) {
   final control = context.read<ControlCubit>().state;
+  final looper = context.read<LooperBloc>().state;
   final power = context.read<PowerCubit>().state;
   final tracks = context.read<TracksCubit>().state;
   final name = tracks.nameOf(control.cursor);
@@ -1857,6 +1958,9 @@ WaveformDisplayContext _readoutDisplayContext(
       DisplayRole.track,
     ),
     dimmed: context.read<IdleDimCubit>().state.dimmed,
+    visibleArea: context.read<VisibleAreaCubit>().state.areaOf(
+      DisplayRole.track,
+    ),
     names: tracks.names,
     defaultNames: [
       for (var channel = 0; channel < tracks.names.length; channel++)
@@ -1877,6 +1981,16 @@ WaveformDisplayContext _readoutDisplayContext(
       bank: control.activeBank,
       trackNames: tracks.names,
       pedalSetup: control.pedalSetup,
+      mixer: control.footMixer,
+      mixerInput: (slot) =>
+          switch (footMixerSlotChannel(looper, control.footMixer, slot)) {
+            null => null,
+            final channel => l10n.inputName(
+              context.read<InputsCubit>().state.names,
+              channel,
+              sources: looper.liveSources,
+            ),
+          },
     ),
     inputNames: context.read<InputsCubit>().state.names,
     outputNames: context.read<OutputsCubit>().state.names,

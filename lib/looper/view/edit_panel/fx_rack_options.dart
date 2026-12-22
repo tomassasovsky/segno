@@ -22,6 +22,7 @@ class FxRackOptions extends StatelessWidget {
     required this.address,
     required this.group,
     required this.onClose,
+    this.arrow = true,
     super.key,
   });
 
@@ -34,8 +35,15 @@ class FxRackOptions extends StatelessWidget {
   /// Closes the popover.
   final VoidCallback onClose;
 
+  /// Whether its arrow points up at the name; not when there is too little
+  /// room under the name and it opens higher.
+  final bool arrow;
+
   /// The popover's width.
   static const double width = 640;
+
+  /// The popover's height: five rows, its padding and its edge.
+  static const double height = 5 * 72 + 24;
 
   /// Where the arrow sits from the popover's left.
   static const double arrowLeft = 70;
@@ -124,24 +132,25 @@ class FxRackOptions extends StatelessWidget {
           ),
         ),
         // The arrow up to the rack's name.
-        Positioned(
-          left: arrowLeft,
-          top: -15,
-          child: Transform.rotate(
-            angle: 0.7853981633974483,
-            child: Container(
-              width: 30,
-              height: 30,
-              decoration: const BoxDecoration(
-                color: StagePalette.popover,
-                border: Border(
-                  left: BorderSide(color: StagePalette.popoverEdge, width: 2),
-                  top: BorderSide(color: StagePalette.popoverEdge, width: 2),
+        if (arrow)
+          Positioned(
+            left: arrowLeft,
+            top: -15,
+            child: Transform.rotate(
+              angle: 0.7853981633974483,
+              child: Container(
+                width: 30,
+                height: 30,
+                decoration: const BoxDecoration(
+                  color: StagePalette.popover,
+                  border: Border(
+                    left: BorderSide(color: StagePalette.popoverEdge, width: 2),
+                    top: BorderSide(color: StagePalette.popoverEdge, width: 2),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
       ],
     );
   }

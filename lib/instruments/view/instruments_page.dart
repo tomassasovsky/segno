@@ -21,13 +21,7 @@ import 'package:segno/theme/theme.dart';
 /// blocks over its Keyboard.
 class InstrumentsPage extends StatelessWidget {
   /// Creates an [InstrumentsPage].
-  const new({required this.onClose, required this.onOutputs, super.key});
-
-  /// Closes the page.
-  final VoidCallback onClose;
-
-  /// Opens Output routing (Sends to).
-  final VoidCallback onOutputs;
+  const new({super.key});
 
   @override
   Widget build(BuildContext context) => BlocProvider(
@@ -37,7 +31,9 @@ class InstrumentsPage extends StatelessWidget {
       ableton: context.read<AbletonLibraryRepository?>(),
     ),
     child: _ReleaseOnPause(
-      child: InstrumentsView(onClose: onClose, onOutputs: onOutputs),
+      child: Scaffold(
+        body: InstrumentsView(onClose: () => Navigator.maybePop(context)),
+      ),
     ),
   );
 }
@@ -81,13 +77,10 @@ class _ReleaseOnPauseState extends State<_ReleaseOnPause> {
 /// The page: the header with the instruments, then the blocks.
 class InstrumentsView extends StatelessWidget {
   /// Creates an [InstrumentsView].
-  const new({required this.onClose, required this.onOutputs, super.key});
+  const new({required this.onClose, super.key});
 
   /// Closes the page.
   final VoidCallback onClose;
-
-  /// Opens Output routing.
-  final VoidCallback onOutputs;
 
   @override
   Widget build(BuildContext context) {
@@ -145,11 +138,7 @@ class InstrumentsView extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(24, 14, 24, 18),
                 child: selected == null
                     ? const _EmptyInstruments()
-                    : _Blocks(
-                        key: ValueKey(selected.id),
-                        instrument: selected,
-                        onOutputs: onOutputs,
-                      ),
+                    : _Blocks(key: ValueKey(selected.id), instrument: selected),
               ),
             ),
           ],
@@ -162,10 +151,9 @@ class InstrumentsView extends StatelessWidget {
 /// The selected instrument's blocks: Sound (the widest), Played by over
 /// Records into track, and Live sound, over the Keyboard.
 class _Blocks extends StatelessWidget {
-  const new({required this.instrument, required this.onOutputs, super.key});
+  const new({required this.instrument, super.key});
 
   final Instrument instrument;
-  final VoidCallback onOutputs;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -190,13 +178,7 @@ class _Blocks extends StatelessWidget {
                 ],
               ),
             ),
-            Expanded(
-              flex: 4,
-              child: LiveSoundBlock(
-                instrument: instrument,
-                onOutputs: onOutputs,
-              ),
-            ),
+            Expanded(flex: 4, child: LiveSoundBlock(instrument: instrument)),
           ],
         ),
       ),

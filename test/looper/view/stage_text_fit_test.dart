@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:backing_repository/backing_repository.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +19,7 @@ import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
+import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/fade_settings.dart';
@@ -26,6 +28,7 @@ import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/stage_lock_layer.dart';
+import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
@@ -218,6 +221,10 @@ void main() {
     ClickMode click = ClickMode.recFirst,
     bool large = false,
     RecordTiming timing = RecordTiming.loopStart,
+    BackingCubitState backingState = const BackingCubitState(
+      backing: BackingState(),
+    ),
+    NoticesCubit? notices,
   }) async {
     // The console's main screen: 1920 x 1080 at a device pixel ratio of 1.
     tester.view
@@ -227,7 +234,7 @@ void main() {
     final session = _MockSessionCubit();
     when(() => session.state).thenReturn(const SessionState());
     final recorder = _MockPerformanceRecorderCubit();
-    final backing = stageBacking();
+    final backing = stageBacking(backingState);
     final backingMix = stageBackingMix();
     when(() => recorder.state).thenReturn(const PerformanceRecorderIdle());
     final audioSetup = _MockAudioSetupCubit();
@@ -271,10 +278,12 @@ void main() {
               ),
 
               RepositoryProvider<LooperRepository>.value(value: repository),
+              RepositoryProvider(create: (_) => SavedNoticeHold()),
               RepositoryProvider<SettingsRepository>.value(value: settings),
             ],
             child: MultiBlocProvider(
               providers: [
+                if (notices != null) BlocProvider.value(value: notices),
                 BlocProvider<LooperBloc>.value(value: bloc),
                 BlocProvider(create: (_) => StageEditCubit()),
                 BlocProvider<TracksCubit>.value(value: tracks),
@@ -361,6 +370,111 @@ void main() {
           expect(clippedTexts(tester, within: within), isEmpty);
           expect(await unbundledTexts(tester, within: within), isEmpty);
         }
+      });
+    }
+
+    // The backing pill's name and time show in full while no message does.
+    // Beside one its name is cut short, never its time (SEG-242).
+    for (final size in StageTextSize.values) {
+      testWidgets('the backing pill makes way for a message and takes its '
+          'width back ($language, ${size.name} text)', (tester) async {
+        final notices = NoticesCubit();
+        addTearDown(notices.close);
+        seedLongCounts();
+        await pump(
+          tester,
+          locale,
+          large: size == StageTextSize.large,
+          notices: notices,
+          backingState: const BackingCubitState(
+            backing: BackingState(
+              loaded: BackingItem(digest: 'a', name: 'Groove in A, slow'),
+              player: BackingPlayerState(
+                transport: BackingTransport.playing,
+                position: 72 * 48000,
+                frames: 220 * 48000,
+                sampleRate: 48000,
+              ),
+            ),
+          ),
+        );
+        final pill = find.byKey(const Key('stage_backing_pill'));
+        final time = find.text('1:12 / 3:40');
+        final message = find.byKey(const Key('notice_bar_lost'));
+        double width() => tester.getSize(pill).width;
+        List<Rect> fixed() => [
+          for (final key in const [
+            'stage_session_name',
+            'stage_band_tempo',
+            'stage_band_mode',
+            'stage_menu_button',
+            'stage_lock',
+          ])
+            tester.getRect(find.byKey(Key(key))),
+        ];
+        final before = fixed();
+        final timeWidth = tester.getSize(time).width;
+        final full = width();
+        expect(clippedTexts(tester, within: pill), isEmpty);
+        expect(await unbundledTexts(tester, within: pill), isEmpty);
+
+        /// The width of the pill at each frame of a change.
+        Future<List<double>> frames(int count) async {
+          final widths = [width()];
+          for (var frame = 0; frame < count; frame++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            widths.add(width());
+            expect(fixed(), before);
+            // The time is whole or not there, never cut.
+            if (time.evaluate().isNotEmpty) {
+              expect(tester.getSize(time).width, timeWidth);
+            }
+            // Never one over the other.
+            if (message.evaluate().isEmpty) continue;
+            final opacity = tester
+                .widgetList<FadeTransition>(
+                  find.ancestor(
+                    of: message,
+                    matching: find.byType(FadeTransition),
+                  ),
+                )
+                .fold<double>(1, (value, fade) => value * fade.opacity.value);
+            if (opacity == 0) continue;
+            expect(
+              tester.getRect(message).right,
+              lessThanOrEqualTo(tester.getRect(pill).left),
+            );
+          }
+          return widths;
+        }
+
+        notices.raise(
+          Notice(
+            id: 'lost',
+            tone: NoticeTone.critical,
+            title: (_) => 'Audio device lost, check its cable',
+          ),
+        );
+        await tester.pump();
+        final shorter = await frames(20);
+        expect(shorter.reversed, orderedEquals([...shorter]..sort()));
+        expect(width(), lessThan(full));
+        expect(message, findsOneWidget);
+        // Spanish in Large has no room for the time beside a message that can
+        // be read: the pill is its play mark there.
+        expect(
+          time,
+          locale.languageCode == 'es' && size == StageTextSize.large
+              ? findsNothing
+              : findsOneWidget,
+        );
+
+        notices.clear('lost');
+        await tester.pump();
+        final wider = await frames(30);
+        expect(wider, orderedEquals([...wider]..sort()));
+        expect(width(), full);
+        expect(tester.takeException(), isNull);
       });
     }
 

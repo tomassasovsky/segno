@@ -36,6 +36,15 @@ class _Engine extends FakeAudioEngine {
   le.EngineResult record({int channel = 0}) =>
       recordResult ?? super.record(channel: channel);
 
+  /// The channels a clear reached.
+  final cleared = <int>{};
+
+  @override
+  le.EngineResult clearUndoable({int channel = 0}) {
+    cleared.add(channel);
+    return super.clearUndoable(channel: channel);
+  }
+
   void publish() => nextSnapshot = nextSnapshot.copyWith(
     tracks: [
       for (var channel = 0; channel < 8; channel++)
@@ -441,6 +450,58 @@ void main() {
         rig.release(PedalButton.track3);
         await _pump();
         expect(rig.control.state.mode, InteractionMode.peel);
+      } finally {
+        await rig.close();
+      }
+    });
+
+    test('Clear on contact-and-release clears only the selected track, and '
+        'held clears every track', () async {
+      final rig = _Rig();
+      try {
+        await rig.control.load();
+        await rig.poll();
+        rig.control.setMode(InteractionMode.custom);
+        await _pump();
+        rig.press(PedalButton.clear);
+        await _pump(const Duration(milliseconds: 50));
+        rig.release(PedalButton.clear);
+        await _pump();
+        expect(rig.engine.cleared, {0});
+        expect(rig.control.state.mode, InteractionMode.custom);
+
+        rig.engine.cleared.clear();
+        rig.press(PedalButton.clear);
+        await _pump(const Duration(milliseconds: 1400));
+        rig.release(PedalButton.clear);
+        await _pump();
+        expect(rig.engine.cleared, containsAll([0, 1]));
+      } finally {
+        await rig.close();
+      }
+    });
+
+    test('bank B: pedal 1 enters Multiply, held Divide, and pedal 2 '
+        'Sessions', () async {
+      final rig = _Rig();
+      try {
+        await rig.control.load();
+        await rig.poll();
+        for (final (button, ms, mode) in [
+          (PedalButton.track1, 50, InteractionMode.multiply),
+          (PedalButton.track1, 900, InteractionMode.divide),
+          (PedalButton.track2, 50, InteractionMode.sessions),
+        ]) {
+          rig.control
+            ..setMode(InteractionMode.custom)
+            ..browseBank(1);
+          await _pump();
+          rig.press(button);
+          await _pump(Duration(milliseconds: ms));
+          rig.release(button);
+          await _pump();
+          expect(rig.control.state.mode, mode);
+        }
       } finally {
         await rig.close();
       }

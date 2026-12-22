@@ -60,13 +60,6 @@ class ControllerFacts extends Equatable {
   /// The link protocol, or null when not reported.
   final int? protocol;
 
-  /// Whether this console can update the board's firmware itself.
-  ///
-  /// Always false: in-app controller updating has not been established for
-  /// this hardware, so the Controller firmware page says so rather than
-  /// offering an action that cannot be trusted.
-  bool get updateSupported => false;
-
   @override
   List<Object?> get props => [source, firmware, protocol];
 }
