@@ -56,6 +56,7 @@ import 'package:segno/looper/view/stage_top_bar.dart';
 import 'package:segno/looper/view/track_column.dart';
 import 'package:segno/looper/view/track_meters.dart';
 import 'package:segno/notices/notices.dart';
+import 'package:segno/pedal/pedal.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
@@ -117,6 +118,8 @@ Finder _column(int channel) => find.byWidgetPredicate(
   (widget) => widget is TrackColumn && widget.track.channel == channel,
 );
 
+class _MockPedalCubit extends MockCubit<PedalState> implements PedalCubit;
+
 class _MockComputerKeys extends MockCubit<ComputerKeysState>
     implements ComputerKeysCubit;
 
@@ -152,6 +155,8 @@ void main() {
   late TempoCubit tempo;
   late RecordTimingCubit recordTiming;
   late PedalRepository pedalRepo;
+  // The pedal link the band's Mute chip reads; none unless a test connects it.
+  late PedalCubit pedalStatus;
   // The top bar's CPU readout; hidden unless a test gives it a figure.
   late FakePedalLink pedalLink;
 
@@ -261,6 +266,12 @@ void main() {
     // reads, and the M key / mode chip / number keys drive it.
     pedalLink = FakePedalLink();
     pedalRepo = PedalRepository(pedalLink);
+    pedalStatus = _MockPedalCubit();
+    whenListen(
+      pedalStatus,
+      const Stream<PedalState>.empty(),
+      initialState: const PedalState(),
+    );
     addTearDown(pedalRepo.dispose);
     performanceEngine = FakeAudioEngine();
     freeBytes = null;
@@ -404,6 +415,7 @@ void main() {
                 BlocProvider<TracksCubit>.value(value: tracks),
                 BlocProvider<AppearanceCubit>.value(value: appearance),
                 BlocProvider<ControlCubit>.value(value: control),
+                BlocProvider<PedalCubit>.value(value: pedalStatus),
                 BlocProvider<SessionCubit>.value(value: session),
                 BlocProvider<BackingCubit>.value(value: backing),
                 BlocProvider<BackingMixCubit>.value(value: backingMix),
@@ -2018,13 +2030,49 @@ void main() {
       }
     });
 
-    testWidgets('Mute shows none, and keeps the track columns', (tester) async {
+    testWidgets('Mute with a connected pedal shows none, and keeps the track '
+        'columns', (tester) async {
+      whenListen(
+        pedalStatus,
+        const Stream<PedalState>.empty(),
+        initialState: const PedalState(status: PedalLinkStatus.connected),
+      );
       seed(const LooperState(tracks: [Track()]));
       await pump(tester);
       control.setMode(InteractionMode.mute);
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('stage_foot_mode')), findsNothing);
       expect(find.byType(TrackColumn), findsWidgets);
+    });
+
+    testWidgets('Mute shows the chip once the pedal link drops, and a tap goes '
+        'back to Record', (tester) async {
+      final link = StreamController<PedalState>();
+      addTearDown(link.close);
+      whenListen(
+        pedalStatus,
+        link.stream,
+        initialState: const PedalState(status: PedalLinkStatus.connected),
+      );
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      control.setMode(InteractionMode.mute);
+      await tester.pumpAndSettle();
+      final chip = find.byKey(const Key('stage_foot_mode'));
+      expect(chip, findsNothing);
+
+      link.add(const PedalState());
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: chip, matching: find.text('MUTE MODE')),
+        findsOneWidget,
+      );
+      expect(find.byType(TrackColumn), findsWidgets);
+
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+      expect(control.state.mode, InteractionMode.record);
+      expect(chip, findsNothing);
     });
 
     for (final mode in [InteractionMode.reverse, InteractionMode.peel]) {

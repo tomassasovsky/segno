@@ -47,6 +47,7 @@ import 'package:segno/looper/view/fx/fx_library_additions.dart';
 import 'package:segno/looper/view/shortcuts_help_sheet.dart';
 import 'package:segno/looper/view/tracks_commands.dart';
 import 'package:segno/notices/notices.dart';
+import 'package:segno/pedal/pedal.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
@@ -98,6 +99,8 @@ class _ScenePerformance extends PerformanceRepository {
 
 class _MockAudioSetupCubit extends MockCubit<AudioSetupState>
     implements AudioSetupCubit;
+
+class _MockPedalCubit extends MockCubit<PedalState> implements PedalCubit;
 
 class _MockTunerCubit extends MockCubit<TunerState> implements TunerCubit;
 
@@ -340,6 +343,13 @@ void main() {
       const Stream<TunerState>.empty(),
       initialState: tunerReading,
     );
+    // The console with its pedal board, as the boards draw it.
+    final pedal = _MockPedalCubit();
+    whenListen(
+      pedal,
+      const Stream<PedalState>.empty(),
+      initialState: const PedalState(status: PedalLinkStatus.connected),
+    );
     final tempo = _MockTempoCubit();
     whenListen(
       tempo,
@@ -423,6 +433,7 @@ void main() {
               BlocProvider<TracksCubit>.value(value: tracks),
               BlocProvider<AppearanceCubit>.value(value: appearance),
               BlocProvider<ControlCubit>.value(value: control),
+              BlocProvider<PedalCubit>.value(value: pedal),
               BlocProvider<FadeDurationsCubit>(
                 create: (_) => FadeDurationsCubit(settings: fade),
               ),
