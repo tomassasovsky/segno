@@ -479,7 +479,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
     final prefix = destination.isAllTracks
         ? '${l10n.fxAllTracks} · '
         : partName != null
-        ? '${l10n.fxPartEncoder(partName)} · '
+        ? '$partName · '
         : '';
     String moveHint() {
       if (move == null || lifted == null || order == null) return '';
@@ -1074,8 +1074,8 @@ class _ChainOffNote extends StatelessWidget {
   );
 }
 
-/// `Effects on` and the parts picker over a track with more than one part
-/// (`FxParts`): the whole track, then each part by its input's name.
+/// `Effects on` over a track that records more than one input (`FxParts`): the
+/// whole track, then each input by its name.
 class _PartsRow extends StatelessWidget {
   const new({required this.destination});
 
@@ -1103,13 +1103,7 @@ class _PartsRow extends StatelessWidget {
       for (final (lane, input) in inputs.split(',').indexed)
         (
           FxTrackPart.part(lane),
-          fxPartName(
-            l10n,
-            lane: lane,
-            input: int.parse(input),
-            names: names,
-            sources: sources,
-          ),
+          l10n.inputName(names, int.parse(input), sources: sources),
         ),
     ];
     return SizedBox(
@@ -1173,7 +1167,7 @@ class _PartsRow extends StatelessWidget {
           ),
           Flexible(
             child: AppText(
-              l10n.fxPartsNote,
+              l10n.fxInputsNote,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(

@@ -1135,15 +1135,16 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
     }
 
-    testWidgets('a track with parts picks whose effects it edits; a track '
-        'with one part has no picker (FxParts)', (tester) async {
+    testWidgets('a track that records two inputs names them by input to pick '
+        'whose effects it edits (FxParts)', (tester) async {
       final edits = await openOn(
         tester,
         rig(lanes: const [Lane(inputChannel: 0), Lane(inputChannel: 1)]),
       );
       expect(find.text('Effects on'), findsOneWidget);
       expect(find.text('Whole track'), findsOneWidget);
-      expect(find.text('Part 2'), findsOneWidget);
+      expect(find.text('Input 1'), findsOneWidget);
+      expect(find.text('Input 2'), findsOneWidget);
       await tester.tap(find.byKey(ValueKey(('fx_part', FxTrackPart.part(1)))));
       await settle(tester);
       expect(edits.state.destination?.part, FxTrackPart.part(1));
@@ -1151,7 +1152,7 @@ void main() {
       await settle(tester);
     });
 
-    testWidgets('one part, no picker', (tester) async {
+    testWidgets('one input, no picker', (tester) async {
       final edits = await openOn(tester, rig());
       expect(find.text('Effects on'), findsNothing);
       edits.dismiss();
