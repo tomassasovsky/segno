@@ -5530,9 +5530,401 @@
     "@pedalSetupHold": {
         "description": "Label over a control's hold assignment."
     },
-    "pedalSetupSubEveryMode": "Every mode",
-    "@pedalSetupSubEveryMode": {
-        "description": "Under a CTRL jack's name on the Pedals page: what is plugged in does the same in every mode."
+    "extPedalsTitle": "External pedals",
+    "@extPedalsTitle": {
+        "description": "The External pedals page's title."
+    },
+    "extTypeExpression": "Expression",
+    "@extTypeExpression": {
+        "description": "A jack's type: an expression pedal."
+    },
+    "extTypeSingle": "Single switch",
+    "@extTypeSingle": {
+        "description": "A jack's type: one footswitch."
+    },
+    "extTypeDual": "Dual switch",
+    "@extTypeDual": {
+        "description": "A jack's type: two footswitches."
+    },
+    "extMomentary": "Momentary",
+    "@extMomentary": {
+        "description": "A switch that closes while held."
+    },
+    "extLatching": "Latching",
+    "@extLatching": {
+        "description": "A switch that flips and stays."
+    },
+    "extLearnAgain": "Learn again",
+    "@extLearnAgain": {
+        "description": "Re-runs stepping on the left switch, then the right one."
+    },
+    "extAddValue": "Add a value",
+    "@extAddValue": {
+        "description": "Adds a value the expression pedal moves."
+    },
+    "extTeachTravel": "Teach the travel",
+    "@extTeachTravel": {
+        "description": "Opens Rock it heel to toe."
+    },
+    "extPressTag": "PRESS",
+    "@extPressTag": {
+        "description": "Small caps tag over what a press does."
+    },
+    "extHoldTag": "HOLD",
+    "@extHoldTag": {
+        "description": "Small caps tag over what a hold does."
+    },
+    "extChangeTag": "ON CHANGE",
+    "@extChangeTag": {
+        "description": "Small caps tag over what a latching switch does when it flips."
+    },
+    "extTip": "Tip",
+    "@extTip": {
+        "description": "The tip switch of a dual footswitch."
+    },
+    "extRing": "Ring",
+    "@extRing": {
+        "description": "The ring switch of a dual footswitch."
+    },
+    "extSwitch": "Switch",
+    "@extSwitch": {
+        "description": "The switch of a single footswitch."
+    },
+    "extCancel": "Cancel",
+    "@extCancel": {
+        "description": "Leaves without saving, or closes a sheet."
+    },
+    "extSave": "Save",
+    "@extSave": {
+        "description": "Saves the page's edits."
+    },
+    "extBack": "Back",
+    "@extBack": {
+        "description": "Back, for a screen reader."
+    },
+    "extHeelTag": "HEEL",
+    "@extHeelTag": {
+        "description": "The heel end of an expression pedal."
+    },
+    "extToeTag": "TOE",
+    "@extToeTag": {
+        "description": "The toe end of an expression pedal."
+    },
+    "extRockTitle": "Rock it heel to toe",
+    "@extRockTitle": {
+        "description": "The travel sheet's title."
+    },
+    "extRockSub": "Once, all the way. Segno learns its travel.",
+    "@extRockSub": {
+        "description": "Under the travel sheet's title."
+    },
+    "extRockStart": "Heel down, then rock it to the toe",
+    "@extRockStart": {
+        "description": "The travel sheet before the pedal moves."
+    },
+    "extRockKeepGoing": "Keep going, all the way to the toe",
+    "@extRockKeepGoing": {
+        "description": "The travel sheet while the pedal moves."
+    },
+    "extRockDone": "Got it",
+    "@extRockDone": {
+        "description": "The travel sheet once the travel is learnt."
+    },
+    "extRockNoPedal": "No expression pedal on {jack}",
+    "@extRockNoPedal": {
+        "description": "The travel sheet when the jack reports no expression pedal.",
+        "placeholders": {
+            "jack": {
+                "type": "String"
+            }
+        }
+    },
+    "extLeftTag": "LEFT",
+    "@extLeftTag": {
+        "description": "The left switch."
+    },
+    "extRightTag": "RIGHT",
+    "@extRightTag": {
+        "description": "The right switch."
+    },
+    "extLearnLeftTitle": "Step on the left one",
+    "@extLearnLeftTitle": {
+        "description": "The learn sheet's first title."
+    },
+    "extLearnLeftSub": "Two presses tell Segno which is which.",
+    "@extLearnLeftSub": {
+        "description": "Under the learn sheet's first title."
+    },
+    "extLearnRightTitle": "Now step on the right one",
+    "@extLearnRightTitle": {
+        "description": "The learn sheet's second title."
+    },
+    "extLearnRightSub": "The left one is done. Two presses tell Segno which is which.",
+    "@extLearnRightSub": {
+        "description": "Under the learn sheet's second title."
+    },
+    "extLearnOneSwitch": "Nothing happens? It only has one switch ›",
+    "@extLearnOneSwitch": {
+        "description": "Link on the learn sheet for a single footswitch."
+    },
+    "extPairsTitle": "What should they do?",
+    "@extPairsTitle": {
+        "description": "The pairs sheet's title."
+    },
+    "extPairsSub": "Pick a pair, or choose each one.",
+    "@extPairsSub": {
+        "description": "Under the pairs sheet's title."
+    },
+    "extChooseEach": "Choose each one…",
+    "@extChooseEach": {
+        "description": "The pairs sheet's last row."
+    },
+    "extSetTitle": "{jack} is set",
+    "@extSetTitle": {
+        "description": "The last setup sheet's title.",
+        "placeholders": {
+            "jack": {
+                "type": "String"
+            }
+        }
+    },
+    "extSetSub": "Plugged in again, it just works.",
+    "@extSetSub": {
+        "description": "Under the last setup sheet's title."
+    },
+    "extFoundDualMomentary": "Two momentary switches on {jack}",
+    "@extFoundDualMomentary": {
+        "description": "What setup found.",
+        "placeholders": {
+            "jack": {
+                "type": "String"
+            }
+        }
+    },
+    "extFoundDualLatching": "Two latching switches on {jack}",
+    "@extFoundDualLatching": {
+        "description": "What setup found.",
+        "placeholders": {
+            "jack": {
+                "type": "String"
+            }
+        }
+    },
+    "extFoundSingleMomentary": "A momentary switch on {jack}",
+    "@extFoundSingleMomentary": {
+        "description": "What setup found.",
+        "placeholders": {
+            "jack": {
+                "type": "String"
+            }
+        }
+    },
+    "extFoundSingleLatching": "A latching switch on {jack}",
+    "@extFoundSingleLatching": {
+        "description": "What setup found.",
+        "placeholders": {
+            "jack": {
+                "type": "String"
+            }
+        }
+    },
+    "extFoundExpression": "Expression pedal on {jack}",
+    "@extFoundExpression": {
+        "description": "What setup found.",
+        "placeholders": {
+            "jack": {
+                "type": "String"
+            }
+        }
+    },
+    "extChangeType": "Change",
+    "@extChangeType": {
+        "description": "Opens the Expression, Single, Dual choice."
+    },
+    "extDone": "Done",
+    "@extDone": {
+        "description": "Closes the last setup sheet."
+    },
+    "extAddAnother": "+ Add another value",
+    "@extAddAnother": {
+        "description": "Adds a value from the set sheet."
+    },
+    "extPickerTitle": "{jack} · {side} · {gesture}",
+    "@extPickerTitle": {
+        "description": "The action picker's title.",
+        "placeholders": {
+            "jack": {
+                "type": "String"
+            },
+            "side": {
+                "type": "String"
+            },
+            "gesture": {
+                "type": "String"
+            }
+        }
+    },
+    "extNoReading": "–",
+    "@extNoReading": {
+        "description": "A value row with no pedal reading."
+    },
+    "customSetupTitle": "Custom setup",
+    "@customSetupTitle": {
+        "description": "The Custom setup page's title."
+    },
+    "customBankA": "Bank A",
+    "@customBankA": {
+        "description": "Track bank A."
+    },
+    "customBankB": "Bank B",
+    "@customBankB": {
+        "description": "Track bank B."
+    },
+    "customPedalRecPlay": "Rec/Play",
+    "@customPedalRecPlay": {
+        "description": "The Record / Play pedal."
+    },
+    "customPedalStop": "Stop",
+    "@customPedalStop": {
+        "description": "The Stop pedal."
+    },
+    "customPedalUndo": "Undo",
+    "@customPedalUndo": {
+        "description": "The Undo pedal."
+    },
+    "customPedalMode": "Mode",
+    "@customPedalMode": {
+        "description": "The Mode pedal."
+    },
+    "customPedalClear": "Clear",
+    "@customPedalClear": {
+        "description": "The Clear pedal."
+    },
+    "customPedalBank": "Bank",
+    "@customPedalBank": {
+        "description": "The Bank pedal."
+    },
+    "customPedalTrack": "Track {number}",
+    "@customPedalTrack": {
+        "description": "A track pedal.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "customExit": "Exit",
+    "@customExit": {
+        "description": "What Mode does in Custom mode."
+    },
+    "customDetailTitle": "{pedal} · {bank}",
+    "@customDetailTitle": {
+        "description": "The picked pedal's title.",
+        "placeholders": {
+            "pedal": {
+                "type": "String"
+            },
+            "bank": {
+                "type": "String"
+            }
+        }
+    },
+    "customDetailHelp": "Tap Press or Hold to change it.",
+    "@customDetailHelp": {
+        "description": "Beside the picked pedal's title."
+    },
+    "customDetailHelpLocked": "This pedal can't change.",
+    "@customDetailHelpLocked": {
+        "description": "Beside a locked pedal's title."
+    },
+    "customPressSub": "Runs as soon as the pedal goes down, unless it has a hold",
+    "@customPressSub": {
+        "description": "Under a pedal's Press."
+    },
+    "customHoldSub": "With a hold, the press runs when the foot lifts",
+    "@customHoldSub": {
+        "description": "Under a pedal's Hold."
+    },
+    "customHoldNoneSub": "Only the track pedals take a hold",
+    "@customHoldNoneSub": {
+        "description": "Under the Hold of a pedal that takes none."
+    },
+    "customFooter": "Press any pedal on the floor to pick it here. Mode always exits and Bank always switches banks; a lock marks what can't change.",
+    "@customFooter": {
+        "description": "Under the Custom setup page."
+    },
+    "customPickerTitle": "{pedal} · {bank} · {gesture}",
+    "@customPickerTitle": {
+        "description": "The action picker's title.",
+        "placeholders": {
+            "pedal": {
+                "type": "String"
+            },
+            "bank": {
+                "type": "String"
+            },
+            "gesture": {
+                "type": "String"
+            }
+        }
+    },
+    "customPressLabel": "Press",
+    "@customPressLabel": {
+        "description": "A pedal's press."
+    },
+    "customHoldLabel": "Hold",
+    "@customHoldLabel": {
+        "description": "A pedal's hold."
+    },
+    "actionChooserSearch": "Search actions",
+    "@actionChooserSearch": {
+        "description": "The action chooser's search box (CustomChooser), and the keyboard sheet it opens."
+    },
+    "actionChooserNoMatch": "No action matches “{query}”",
+    "@actionChooserNoMatch": {
+        "description": "The action chooser when its search finds nothing.",
+        "placeholders": {
+            "query": {
+                "type": "String"
+            }
+        }
+    },
+    "extLearnRingOnly": "That switch is on the ring, one side of a two-switch pedal. Step on the left switch, then the right one.",
+    "@extLearnRingOnly": {
+        "description": "Learn, after a switch found on the ring was taken for a pedal's only one."
+    },
+    "customPickedTitle": "Picked from the floor",
+    "@customPickedTitle": {
+        "description": "Custom setup's title while the pedal shown was picked by pressing it (SEG-238)."
+    },
+    "customPickedFooter": "Pressing a pedal here picks it instead of running it, so nothing records or clears while you set up. Leaving with Save or Cancel gives the pedals back.",
+    "@customPickedFooter": {
+        "description": "The line under Custom setup once a pedal was picked by pressing it (SEG-238)."
+    },
+    "customDetailHelpPicked": "Picked by pressing it on the floor. Its light blinks while it is picked.",
+    "@customDetailHelpPicked": {
+        "description": "Beside the picked pedal's name in Custom setup (SEG-238)."
+    },
+    "setupPedalsCustomSetupSub": "Which mode or action each pedal runs in Custom. Default: Reverse, FX, Fade and Mixer on the track pedals.",
+    "@setupPedalsCustomSetupSub": {
+        "description": "Under Custom setup on the Mode pedal, Setup › Pedals (SEG-238)."
+    },
+    "setupPedalsCustomSetupEdit": "Edit",
+    "@setupPedalsCustomSetupEdit": {
+        "description": "The Custom setup row's value, Setup › Pedals (SEG-238)."
+    },
+    "pedalPluggedTitle": "New pedal on {jack}",
+    "@pedalPluggedTitle": {
+        "description": "The notice when a pedal nothing was set up for is plugged into a CTRL jack (SEG-238).",
+        "placeholders": {
+            "jack": {
+                "type": "String"
+            }
+        }
+    },
+    "pedalPluggedSetUp": "Set up",
+    "@pedalPluggedSetUp": {
+        "description": "The button on the new pedal notice (SEG-238)."
     },
     "pedalSetupHoldValue": "Hold · {action}",
     "@pedalSetupHoldValue": {
@@ -5607,61 +5999,6 @@
     "@externalJackCtrl2": {
         "description": "The second external control jack."
     },
-    "externalPedalType": "Pedal type",
-    "@externalPedalType": {
-        "description": "Accessible name of the field that says what is plugged into a CTRL jack."
-    },
-    "externalPedalTypeTitle": "{jack} · Pedal type",
-    "@externalPedalTypeTitle": {
-        "description": "Title of the picker for what is plugged into a CTRL jack.",
-        "placeholders": {
-            "jack": {
-                "type": "String"
-            }
-        }
-    },
-    "pedalControlsHeading": "{count, plural, =0{Controls} other{Controls · {count}}}",
-    "@pedalControlsHeading": {
-        "description": "Heading over the controls a pedal on a CTRL jack drives, and how many there are.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "pedalControlsMore": "{count} more",
-    "@pedalControlsMore": {
-        "description": "The ninth place in a pedal's controls: shows the next ones.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "pedalControlsRange": "{first}–{last} of {total}",
-    "@pedalControlsRange": {
-        "description": "Which of a pedal's controls are showing.",
-        "placeholders": {
-            "first": {
-                "type": "int"
-            },
-            "last": {
-                "type": "int"
-            },
-            "total": {
-                "type": "int"
-            }
-        }
-    },
-    "pedalControlsBackToFirst": "Back to the first {count}",
-    "@pedalControlsBackToFirst": {
-        "description": "The ninth place in a pedal's controls once the last ones are showing.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
     "externalTypeExpression": "Expression",
     "@externalTypeExpression": {
         "description": "A continuous pedal on a potentiometer."
@@ -5683,41 +6020,13 @@
             }
         }
     },
-    "externalSwitchType": "Switch type",
-    "@externalSwitchType": {
-        "description": "Label of the choice between a momentary and a latching switch."
-    },
-    "externalHardwareMomentary": "Momentary",
-    "@externalHardwareMomentary": {
-        "description": "A switch that closes while held and opens on release."
-    },
-    "externalHardwareLatching": "Latching",
-    "@externalHardwareLatching": {
-        "description": "A switch that flips and stays."
-    },
     "externalOnChange": "On change",
     "@externalOnChange": {
         "description": "The one gesture a latching switch has: its contact changed state."
     },
-    "externalHoldNote": "Holding runs only the Hold action.",
-    "@externalHoldNote": {
-        "description": "Says that a hold does not also run the press, on a momentary switch that has both."
-    },
-    "externalPressNote": "With no Hold, the Press runs the moment the contact closes.",
-    "@externalPressNote": {
-        "description": "Says why a press with no hold beside it fires immediately."
-    },
-    "externalChangeNote": "Each change of contact runs the action once. A latching switch cannot report how long a foot stayed on it, so it has no hold.",
-    "@externalChangeNote": {
-        "description": "Explains what a latching switch can and cannot do."
-    },
     "externalContact": "Contact",
     "@externalContact": {
         "description": "Accessible name of the dot that shows an external switch's received contact state."
-    },
-    "expressionPosition": "Pedal position",
-    "@expressionPosition": {
-        "description": "Label of the readout showing where the expression pedal is in its taught travel."
     },
     "expressionHeel": "Heel",
     "@expressionHeel": {
@@ -5727,70 +6036,9 @@
     "@expressionToe": {
         "description": "The end of an expression pedal's travel with the foot forward."
     },
-    "expressionNoReading": "—",
-    "@expressionNoReading": {
-        "description": "Shown in place of a position when the jack has reported none."
-    },
-    "expressionNotConnected": "Not connected",
-    "@expressionNotConnected": {
-        "description": "Status shown when nothing on a CTRL jack has reported a position."
-    },
-    "expressionCalibrationNeeded": "Calibration needed",
-    "@expressionCalibrationNeeded": {
-        "description": "Status shown when a connected expression pedal has not been taught its travel."
-    },
-    "expressionCalibrate": "Calibrate",
-    "@expressionCalibrate": {
-        "description": "Button that opens the travel-teaching view."
-    },
-    "expressionCalibrateTitle": "Calibrate",
-    "@expressionCalibrateTitle": {
-        "description": "Title of the travel-teaching view."
-    },
-    "expressionTeachTravel": "Teach the pedal's travel",
-    "@expressionTeachTravel": {
-        "description": "Heading of the travel-teaching panel."
-    },
-    "expressionHeelDown": "Heel down",
-    "@expressionHeelDown": {
-        "description": "Heading of the first calibration capture."
-    },
-    "expressionToeDown": "Toe down",
-    "@expressionToeDown": {
-        "description": "Heading of the second calibration capture."
-    },
-    "expressionSetEnd": "Set {end}",
-    "@expressionSetEnd": {
-        "description": "Button that captures one end of the travel. {end} is the lowercase end name.",
-        "placeholders": {
-            "end": {
-                "type": "String"
-            }
-        }
-    },
-    "expressionSetAgain": "Set again",
-    "@expressionSetAgain": {
-        "description": "Button that re-captures an end already captured."
-    },
-    "expressionCalibrateHint": "Move to each end, then set its position.",
-    "@expressionCalibrateHint": {
-        "description": "Instruction shown while teaching an expression pedal's travel."
-    },
-    "expressionCalibrateSpanHint": "Move through more of the pedal's travel.",
-    "@expressionCalibrateSpanHint": {
-        "description": "Shown when the two captured ends are too close together to divide by."
-    },
-    "expressionUseCalibration": "Use calibration",
-    "@expressionUseCalibration": {
-        "description": "Button that stages a captured travel into the draft."
-    },
     "expressionAddControl": "Add control",
     "@expressionAddControl": {
         "description": "Button that starts choosing something for the pedal to sweep."
-    },
-    "expressionEmpty": "Give this pedal something to control.",
-    "@expressionEmpty": {
-        "description": "Shown when an expression pedal sweeps nothing yet."
     },
     "expressionRange": "Pedal range",
     "@expressionRange": {
@@ -5848,10 +6096,6 @@
                 "type": "String"
             }
         }
-    },
-    "externalControlsEmpty": "Choose what this button controls.",
-    "@externalControlsEmpty": {
-        "description": "Shown when a button drives no effects or parameters."
     },
     "externalActiveWhen": "Active when",
     "@externalActiveWhen": {

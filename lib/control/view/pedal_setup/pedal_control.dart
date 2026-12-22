@@ -132,6 +132,7 @@ class PedalControlLabels {
   const new({
     required this.destination,
     required this.name,
+    required this.full,
     required this.available,
     required this.blocked,
     required this.art,
@@ -160,6 +161,7 @@ class PedalControlLabels {
     return PedalControlLabels(
       destination: destination,
       name: name,
+      full: target is FxParamTarget ? name : '$destination · $name',
       available: availability.resolves(target),
       blocked: blocked,
       art: expressionTargetArt(rig, target),
@@ -171,6 +173,11 @@ class PedalControlLabels {
 
   /// What it is there.
   final String name;
+
+  /// The name of a row that stands on its own: an effect's value already
+  /// names its effect (`Delay · Mix`); any other says where it lives
+  /// (`Track 1 · Volume`).
+  final String full;
 
   /// Whether the rig still has it. A control that lost its effect keeps its
   /// place and says so; it is never repointed at whatever replaced it.

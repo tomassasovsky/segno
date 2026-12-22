@@ -2,9 +2,16 @@ import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/audio_setup/view/device_page.dart';
 import 'package:segno/audio_setup/view/input_setup_page.dart';
 import 'package:segno/audio_setup/view/output_setup_page.dart';
+import 'package:segno/common/board_page_route.dart';
+import 'package:segno/control/binding/pedal_binding.dart';
+import 'package:segno/control/binding/pedal_setup.dart';
+import 'package:segno/control/cubit/control_cubit.dart';
+import 'package:segno/control/view/custom_setup/custom_setup_page.dart';
+import 'package:segno/control/view/external_pedals/external_pedals_page.dart';
 import 'package:segno/control/view/midi_controls/midi_controls_page.dart';
 import 'package:segno/control/view/pedal_colours/pedal_colours_page.dart';
 import 'package:segno/control/view/pedal_lights/pedal_lights_page.dart';
@@ -46,6 +53,12 @@ const String segnoFxPedalAssignmentsRouteName = 'segno/fx/pedal-assignments';
 
 /// Route name for the Pedals setup page.
 const String segnoPedalSetupRouteName = 'segno/pedal-setup';
+
+/// Route name for External pedals, the two CTRL jacks (SEG-238).
+const String segnoExternalPedalsRouteName = 'segno/external-pedals';
+
+/// Route name for Custom setup (SEG-238).
+const String segnoCustomSetupRouteName = 'segno/custom-setup';
 
 /// Route name for MIDI controls and Learn.
 const String segnoMidiControlsRouteName = 'segno/midi-controls';
@@ -155,11 +168,13 @@ Future<void> openBackingPanel() async {
 /// triggers (a tap, a key and a menu item in one frame) cannot stack
 /// duplicates. [page] may load what the page needs first, and answers null
 /// when that fails and nothing opens; the guard is held from the call, so a
-/// load in flight also counts as open.
+/// load in flight also counts as open. A [board] page opens with the
+/// redesign's own transition.
 Future<void> _pushOnce(
   String name,
-  FutureOr<WidgetBuilder?> Function() page,
-) async {
+  FutureOr<WidgetBuilder?> Function() page, {
+  bool board = false,
+}) async {
   final navigator = segnoNavigatorKey.currentState;
   if (navigator == null || !_openRoutes.add(name)) return;
   try {
@@ -177,6 +192,8 @@ Future<void> _pushOnce(
               ),
               settings: settings,
             )
+          : board
+          ? BoardPageRoute<void>(builder: builder, settings: settings)
           : desktopPageRoute<void>(builder, settings: settings),
     );
   } finally {
@@ -247,6 +264,47 @@ Future<void> openPedalSetup() => _pushOnce(
   () =>
       (_) => const PedalSetupPage(),
 );
+
+/// Waits for the stored pedal setup, so a page that edits a part of it never
+/// starts from the defaults. A setup that cannot be read is said on the page.
+Future<void> _pedalSetupRead() async {
+  try {
+    await segnoNavigatorKey.currentContext?.read<ControlCubit>().load();
+  } on Object {
+    // The page opens and its Save reports the failure.
+  }
+}
+
+/// Pushes External pedals with [jack]'s block ringed: the jack rows of
+/// Pedals, the Played by rows of a CTRL jack, and the notice of a new pedal,
+/// which starts teaching it at once ([teach]).
+Future<void> openExternalPedals({PedalCtrlJack? jack, bool teach = false}) =>
+    _pushOnce(segnoExternalPedalsRouteName, board: true, () async {
+      await _pedalSetupRead();
+      return (_) => ExternalPedalsPage(focus: jack, teach: teach);
+    });
+
+/// Whether External pedals is open, where a pedal plugged in shows already.
+bool get isSegnoExternalPedalsOpen =>
+    _openRoutes.contains(segnoExternalPedalsRouteName);
+
+/// Pushes Custom setup on [button] in [bank]. [custom] are the assignments to
+/// start from in place of the saved ones, and [onSaved] is told once the page
+/// has saved.
+Future<void> openCustomSetup({
+  PedalButton button = PedalButton.recPlay,
+  int bank = 0,
+  Map<PedalBindingKey, ControlGesturePair>? custom,
+  VoidCallback? onSaved,
+}) => _pushOnce(segnoCustomSetupRouteName, board: true, () async {
+  await _pedalSetupRead();
+  return (_) => CustomSetupPage(
+    button: button,
+    bank: bank,
+    custom: custom,
+    onSaved: onSaved,
+  );
+});
 
 /// Opens Setup > MIDI, the shared MIDI assignment editor, without stacking
 /// duplicate routes.

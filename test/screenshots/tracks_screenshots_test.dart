@@ -3277,6 +3277,25 @@ void main() {
       await shoot(tester, 'audio_plugged');
     }, skip: !rendersScreenshots);
 
+    // SEG-238: `External pedals / a pedal is plugged in`.
+    testWidgets('a new pedal plugged in', (tester) async {
+      await stage(tester);
+      notices.show(
+        Notice(
+          id: 'pedalPlugged',
+          icon: NoticeIcon.pedal,
+          title: (l10n) => l10n.pedalPluggedTitle('CTRL 2'),
+          action: NoticeAction(
+            id: 'pedalPlugged_setUp',
+            label: (l10n) => l10n.pedalPluggedSetUp,
+            filled: true,
+            onPressed: () {},
+          ),
+        ),
+      );
+      await shoot(tester, 'pedal_plugged');
+    }, skip: !rendersScreenshots);
+
     // SEG-230: the power-supply warning, its words and Not now only (the
     // owner's power decision: the console's own button powers it off).
     testWidgets('the power-supply warning in the band', (tester) async {

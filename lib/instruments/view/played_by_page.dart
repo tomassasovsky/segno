@@ -284,7 +284,10 @@ class _ControlsBlock extends StatelessWidget {
               assignment: assignment,
               onTap: () => unawaited(switch (assignment.source) {
                 AssignmentSource.midi => openMidiControls(),
-                _ => openPedalSetup(),
+                AssignmentSource.external => openExternalPedals(
+                  jack: assignment.jack,
+                ),
+                AssignmentSource.builtIn => openCustomSetup(),
               }),
             ),
           BoardLinkRow(

@@ -4962,11 +4962,10 @@ travel and diffuser bridge anchoring still require validation; #1074 stays
   in the font manifest (`loadScreenshotFonts`, one call per suite), so they
   render on Linux CI as well as on a Mac. CI's
   `design` job uploads them as the `screenshots` artifact (a suite that fails
-  to render fails the job) and runs `test/control/external_pedal_art_test.dart`
-  against a segno-design clone next to the main checkout; without that clone
-  the study checks skip. CI clones only segno-design's `docs/design/` (sparse,
-  blobless), at the commit in `.github/segno-design.sha`. Compare the PNGs
-  against the Penpot file.
+  to render fails the job). The job also clones segno-design's `docs/design/`
+  (sparse, blobless) next to the checkout, at the commit in
+  `.github/segno-design.sha`; no check reads it at the moment. Compare the
+  PNGs against the Penpot file.
 - **Scaffolding:** prefer the Very Good CLI templates for normal packages.
   The Very Good MCP `create` tool only makes federated method-channel plugins.
 - **The engine is a code asset (#1783).** `segno_engine` is a plain package

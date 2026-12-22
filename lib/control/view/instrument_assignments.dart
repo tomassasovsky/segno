@@ -25,10 +25,11 @@ enum AssignmentSource {
 }
 
 /// One control assigned to an instrument: where it is, what kind of
-/// control it is, and what it does.
+/// control it is, the CTRL jack it is on, if any, and what it does.
 typedef InstrumentAssignment = ({
   String control,
   AssignmentSource source,
+  PedalCtrlJack? jack,
   String does,
 });
 
@@ -53,9 +54,14 @@ List<InstrumentAssignment> instrumentAssignments(
     _ => null,
   };
   final rows = <InstrumentAssignment>[];
-  void add(String place, AssignmentSource source, String? does) {
+  void add(
+    String place,
+    AssignmentSource source,
+    String? does, {
+    PedalCtrlJack? jack,
+  }) {
     if (does != null) {
-      rows.add((control: place, source: source, does: does));
+      rows.add((control: place, source: source, jack: jack, does: does));
     }
   }
 
@@ -82,6 +88,7 @@ List<InstrumentAssignment> instrumentAssignments(
           l10n.actionScoped(jackName, l10n.externalTypeExpression),
           AssignmentSource.external,
           value(mapping.target),
+          jack: jack,
         );
       }
       continue;
@@ -95,6 +102,7 @@ List<InstrumentAssignment> instrumentAssignments(
           l10n.actionScoped(name, l10n.externalOnChange),
           AssignmentSource.external,
           action(button.change),
+          jack: jack,
         );
       } else {
         final ControlGesturePair(:press, :hold) = button.gestures;
@@ -102,15 +110,22 @@ List<InstrumentAssignment> instrumentAssignments(
           l10n.actionScoped(name, l10n.pedalSetupPress),
           AssignmentSource.external,
           action(press),
+          jack: jack,
         );
         add(
           l10n.actionScoped(name, l10n.pedalSetupHold),
           AssignmentSource.external,
           action(hold),
+          jack: jack,
         );
       }
       for (final parameter in button.controls.parameters) {
-        add(name, AssignmentSource.external, value(parameter.target));
+        add(
+          name,
+          AssignmentSource.external,
+          value(parameter.target),
+          jack: jack,
+        );
       }
     }
   }
