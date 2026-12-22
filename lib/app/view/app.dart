@@ -1245,8 +1245,10 @@ class _AppViewState extends State<_AppView> {
           id: AppNoticeId.pedalPluggedSetUp,
           label: (l10n) => l10n.pedalPluggedSetUp,
           filled: true,
-          onPressed: () =>
-              unawaited(openExternalPedals(jack: jack, teach: true)),
+          onPressed: () {
+            _notices.clear(AppNoticeId.pedalPlugged);
+            unawaited(openExternalPedals(jack: jack, teach: true));
+          },
         ),
       ),
     );

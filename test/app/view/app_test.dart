@@ -3874,6 +3874,7 @@ void main() {
       testWidgets('a pedal plugged into a CTRL jack is said until it is '
           'unplugged, and Set up opens External pedals and teaches it '
           '(SEG-238)', (tester) async {
+        _console(tester);
         final (link, pedal) = await pumpWithPedal(tester);
         Future<void> expression({int? value}) async {
           link.emit(
@@ -3885,7 +3886,9 @@ void main() {
               value: value ?? 0,
             ),
           );
-          await tester.pumpAndSettle();
+          // Not settled: the message's time line would run out first.
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
         }
 
         await tester.pumpAndSettle();
@@ -3897,6 +3900,9 @@ void main() {
 
         await expression(value: 20);
         await pressNoticeAction(tester, AppNoticeId.pedalPlugged);
+        // The page waits for the stored setup before it opens.
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump();
         await tester.pumpAndSettle();
         final page = tester.widget<ExternalPedalsPage>(
           find.byType(ExternalPedalsPage),

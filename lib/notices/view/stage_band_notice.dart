@@ -491,7 +491,7 @@ class _ActionButton extends StatefulWidget {
   static const Duration _release = Duration(milliseconds: 150);
 
   static const TextStyle _filledLabel = TextStyle(
-    color: StagePalette.background,
+    color: StagePalette.band,
     fontSize: 24,
     fontWeight: FontWeight.w800,
   );
@@ -570,9 +570,8 @@ class _ActionButtonState extends State<_ActionButton> {
           child: AppText(
             label,
             maxLines: 1,
-            style: _ActionButton._labelOf(
-              action,
-            ).copyWith(color: widget.quiet ? StagePalette.muted : null),
+            style: _ActionButton._labelOf(action)
+                .copyWith(color: widget.quiet ? StagePalette.muted : null),
           ),
         ),
       ),

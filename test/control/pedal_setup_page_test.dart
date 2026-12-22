@@ -14,6 +14,7 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/common/system_sheet.dart';
 import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/binding/pedal_button_legend.dart';
@@ -47,6 +48,7 @@ import '../helpers/fake_record_timing_control.dart';
 import '../helpers/test_fade_settings.dart';
 import '../helpers/test_log.dart';
 import '../helpers/test_mix_settings.dart';
+import '../helpers/text_fit.dart';
 
 class _MockLooperRepository extends Mock implements LooperRepository;
 
@@ -86,6 +88,9 @@ class _ControlledStore extends FakeKeyValueStore {
 
 /// The Pedals screen keeps changes local until storage confirms Save.
 void main() {
+  // The sheets are measured in the faces the console draws.
+  setUpAll(loadBundledFonts);
+
   late _MockLooperRepository looper;
   late StreamController<LooperState> looperStates;
   late SettingsRepository settings;
@@ -211,6 +216,7 @@ void main() {
             localizationsDelegates: appLocalizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
             theme: ThemeData(
+              fontFamily: SurfaceTheme.displayFont,
               extensions: [
                 SurfaceTheme.dark,
                 routingGraphThemeFromSurface(SurfaceTheme.dark),
@@ -889,7 +895,7 @@ void main() {
       await tester.tap(find.byKey(clear));
       await tester.pumpAndSettle();
       expect(
-        tester.widget<LoopOutlinedButton>(find.byKey(confirm)).onTap,
+        tester.widget<SystemButton>(find.byKey(confirm)).onPressed,
         isNull,
       );
       await tester.tap(find.byKey(const Key('pedal_setup_clear_cancel')));
@@ -1051,15 +1057,15 @@ void main() {
         await tester.tap(find.byKey(open));
         await tester.pumpAndSettle();
         expect(
-          tester.widget<LoopOutlinedButton>(find.byKey(useDefault)).onTap,
+          tester.widget<SystemButton>(find.byKey(useDefault)).onPressed,
           isNull,
         );
         expect(
           tester
-              .widget<LoopOutlinedButton>(
+              .widget<SystemButton>(
                 find.byKey(const Key('pedal_setup_clear_confirm')),
               )
-              .onTap,
+              .onPressed,
           isNotNull,
         );
       });

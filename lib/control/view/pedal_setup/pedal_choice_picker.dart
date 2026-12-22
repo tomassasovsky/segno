@@ -1,14 +1,15 @@
+import 'dart:math' as math;
+
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/board_parts.dart';
+import 'package:segno/common/sheet_scroll_fade.dart';
+import 'package:segno/common/system_sheet.dart';
 import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/control_action_labels.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/control/view/action_chooser/action_chooser.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
-import 'package:segno/theme/theme.dart';
 
 /// One offered choice.
 class PedalChoice<T> {
@@ -56,26 +57,19 @@ class PedalChoiceResult<T> {
   final T value;
 }
 
-/// The accepted action chooser: a titled panel of choices over the page, with
-/// a heading tab per group when there is more than one.
-///
-/// Drawn inside the pen's own 1920 x 1080 canvas and scaled with it, like
-/// every other modal on this console, so the panel keeps the page's
-/// proportions on whatever screen it runs on.
+/// Opens a sheet of choices over the page, with a tile per group over them
+/// when there is more than one. The sheet is as tall as its longest group
+/// needs, so showing another group does not resize it.
 Future<PedalChoiceResult<T>?> showPedalChoicePicker<T>(
   BuildContext context, {
   required String title,
   required List<PedalChoiceGroup<T>> groups,
   required T current,
-}) {
-  final surface = context.surface;
-  return showDialog<PedalChoiceResult<T>>(
-    context: context,
-    barrierColor: surface.scrim.withValues(alpha: 0.86),
-    builder: (context) =>
-        _PedalChoicePicker<T>(title: title, groups: groups, current: current),
-  );
-}
+}) => showSystemSheet<PedalChoiceResult<T>>(
+  context,
+  builder: (context) =>
+      _PedalChoicePicker<T>(title: title, groups: groups, current: current),
+);
 
 class _PedalChoicePicker<T> extends StatefulWidget {
   const new({required this.title, required this.groups, required this.current});
@@ -89,143 +83,90 @@ class _PedalChoicePicker<T> extends StatefulWidget {
 }
 
 class _PedalChoicePickerState<T> extends State<_PedalChoicePicker<T>> {
-  final ScrollController _choicesScroll = ScrollController();
-
-  @override
-  void dispose() {
-    _choicesScroll.dispose();
-    super.dispose();
-  }
-
   /// The open group. Seeded to the one holding the current choice, so a
   /// picker opens showing what the control already does rather than on a
   /// heading the user then has to leave.
-  late int _group = widget.groups.indexWhere(
-    (group) => group.choices.any((choice) => choice.value == widget.current),
+  late int _group = math.max(
+    0,
+    widget.groups.indexWhere(
+      (group) => group.choices.any((choice) => choice.value == widget.current),
+    ),
   );
 
-  /// The pen's panel.
-  static const double _panelWidth = 1400;
-  static const double _panelHeight = 840;
-  static const double _pad = 40;
-  static const double _columns = 3;
-  static const double _rowHeight = 96;
-  static const double _gap = 16;
+  static const double _width = 1400;
+  static const int _columns = 3;
+  static const double _rowHeight = 80;
+  static const double _gap = 14;
+
+  /// The rows shown at once; more scroll inside the sheet.
+  static const int _shown = 6;
 
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final surface = context.surface;
-    final tabbed = widget.groups.length > 1;
-    final index = _group < 0 ? 0 : _group;
-    final choices = widget.groups[index].choices;
-    const cellWidth =
-        (_panelWidth - 2 * _pad - (_columns - 1) * _gap) / _columns;
-    return Center(
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: SizedBox.fromSize(
-          size: kLoopPenSize,
-          child: Center(
-            child: Material(
-              key: const Key('pedal_choice_picker'),
-              color: surface.card,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
-                side: BorderSide(color: surface.borderStrong),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: SizedBox(
-                width: _panelWidth,
-                height: _panelHeight,
-                child: Padding(
-                  padding: const EdgeInsets.all(_pad),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: AppText(
-                              widget.title,
-                              key: const Key('pedal_choice_title'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: surface.textPrimary,
-                                fontSize: 38,
-                                height: 1,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 24),
-                          LoopOutlinedButton(
-                            key: const Key('pedal_choice_close'),
-                            width: 64,
-                            icon: LucideIcons.x,
-                            semanticLabel: l10n.pedalSetupCancel,
-                            onTap: () => Navigator.of(context).pop(),
-                          ),
-                        ],
-                      ),
-                      if (tabbed) ...[
-                        const SizedBox(height: 24),
-                        SizedBox(
-                          height: 64,
-                          child: ListView.separated(
-                            scrollDirection: Axis.horizontal,
-                            itemCount: widget.groups.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(width: _gap),
-                            itemBuilder: (context, i) => LoopChoiceButton(
-                              key: Key(
-                                'pedal_choice_group_${widget.groups[i].id}',
-                              ),
-                              label: widget.groups[i].label,
-                              selected: i == index,
-                              onTap: () => setState(() => _group = i),
-                              width: 260,
-                              height: 64,
-                              fontSize: 22,
-                            ),
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 24),
-                      Expanded(
-                        child: Scrollbar(
-                          controller: _choicesScroll,
-                          thumbVisibility: true,
-                          child: GridView.builder(
-                            controller: _choicesScroll,
-                            padding: const EdgeInsets.only(right: 16),
-                            gridDelegate:
-                                SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: _columns.toInt(),
-                                  mainAxisSpacing: _gap,
-                                  crossAxisSpacing: _gap,
-                                  mainAxisExtent: _rowHeight,
-                                ),
-                            itemCount: choices.length,
-                            itemBuilder: (context, i) => LoopChoiceButton(
-                              key: Key('pedal_choice_${choices[i].id}'),
-                              label: choices[i].label,
-                              selected: choices[i].value == widget.current,
-                              onTap: () => Navigator.of(context)
-                                  .pop(PedalChoiceResult<T>(choices[i].value)),
-                              width: cellWidth,
-                              fontSize: 22,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+    final groups = widget.groups;
+    final choices = groups[_group].choices;
+    final longest = groups
+        .map((group) => group.choices.length)
+        .reduce(math.max);
+    final rows = math.min(_shown, (longest / _columns).ceil());
+    return SystemSheet(
+      key: const Key('pedal_choice_picker'),
+      width: _width,
+      title: widget.title,
+      actions: [
+        SystemButton(
+          key: const Key('pedal_choice_close'),
+          label: context.l10n.pedalSetupCancel,
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 24,
+        children: [
+          if (groups.length > 1)
+            SizedBox(
+              height: 64,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: groups.length,
+                separatorBuilder: (_, _) => const SizedBox(width: _gap),
+                itemBuilder: (context, i) => SizedBox(
+                  width: 260,
+                  child: BoardOption(
+                    key: Key('pedal_choice_group_${groups[i].id}'),
+                    label: groups[i].label,
+                    selected: i == _group,
+                    onTap: () => setState(() => _group = i),
                   ),
                 ),
               ),
             ),
+          SizedBox(
+            height: rows * _rowHeight + (rows - 1) * _gap,
+            child: SheetScrollFade(
+              child: GridView.builder(
+                key: ValueKey(_group),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: _columns,
+                  mainAxisSpacing: _gap,
+                  crossAxisSpacing: _gap,
+                  mainAxisExtent: _rowHeight,
+                ),
+                itemCount: choices.length,
+                itemBuilder: (context, i) => BoardOption(
+                  key: Key('pedal_choice_${choices[i].id}'),
+                  label: choices[i].label,
+                  selected: choices[i].value == widget.current,
+                  minHeight: _rowHeight,
+                  onTap: () =>
+                      Navigator.of(context)
+                          .pop(PedalChoiceResult<T>(choices[i].value)),
+                ),
+              ),
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

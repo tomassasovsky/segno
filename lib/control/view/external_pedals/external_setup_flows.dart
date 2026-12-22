@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/common/board_parts.dart';
+import 'package:segno/common/sheet_scroll_fade.dart';
 import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/external_expression.dart';
@@ -650,8 +651,9 @@ class TravelFlow extends StatefulWidget {
   /// The jack's setup before.
   final ExternalJackSetup setup;
 
-  /// The sheet's one height: Rock, its tallest step.
-  static const double height = 632;
+  /// The sheet's one height: the set step with two values and the row that
+  /// adds another. More values scroll.
+  static const double height = 716;
 
   /// How long the pedal rests at the far end before the travel is taken.
   static const Duration rest = Duration(milliseconds: 700);
@@ -938,37 +940,41 @@ class _ExpressionSetView extends StatelessWidget {
       children: [
         const SizedBox(height: 28),
         Expanded(
-          child: ListView(
-            padding: EdgeInsets.zero,
-            children: [
-              for (final mapping in mappings)
-                _ExpressionSetRow(
-                  key: Key('ext_set_value_${mapping.target.canonicalString()}'),
-                  mapping: mapping,
-                  onTap: () => onEdit(mapping),
-                ),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: BoardTappable(
-                  key: const Key('ext_set_add_value'),
-                  semanticLabel: l10n.extAddAnother,
-                  onTap: onAdd,
-                  builder: (context, pressed) => AnimatedOpacity(
-                    duration: boardPressEase(pressed),
-                    opacity: pressed ? 0.6 : 1,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 29),
-                      child: BoardText(
-                        l10n.extAddAnother,
-                        size: 26,
-                        weight: FontWeight.w700,
-                        color: StagePalette.soft,
+          child: SheetScrollFade(
+            child: ListView(
+              padding: EdgeInsets.zero,
+              children: [
+                for (final mapping in mappings)
+                  _ExpressionSetRow(
+                    key: Key(
+                      'ext_set_value_${mapping.target.canonicalString()}',
+                    ),
+                    mapping: mapping,
+                    onTap: () => onEdit(mapping),
+                  ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: BoardTappable(
+                    key: const Key('ext_set_add_value'),
+                    semanticLabel: l10n.extAddAnother,
+                    onTap: onAdd,
+                    builder: (context, pressed) => AnimatedOpacity(
+                      duration: boardPressEase(pressed),
+                      opacity: pressed ? 0.6 : 1,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 29),
+                        child: BoardText(
+                          l10n.extAddAnother,
+                          size: 26,
+                          weight: FontWeight.w700,
+                          color: StagePalette.soft,
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 28),

@@ -13,6 +13,7 @@ import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/control/view/external_pedals/external_pedals_page.dart';
 import 'package:segno/control/view/external_pedals/external_setup_flows.dart';
 
+import '../../helpers/text_fit.dart';
 import 'external_harness.dart';
 
 /// Opens [open] from a page with one button, as the app does.
@@ -33,6 +34,9 @@ class _Opener extends StatelessWidget {
 }
 
 void main() {
+  // The sheets are measured in the faces the console draws.
+  setUpAll(loadBundledFonts);
+
   final h = ExternalHarness()..register();
 
   Future<void> openPedals(

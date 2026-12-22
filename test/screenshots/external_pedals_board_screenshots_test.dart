@@ -10,6 +10,7 @@ import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/external_expression.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/binding/pedal_setup.dart';
+import 'package:segno/control/view/external_pedals/external_pedal_parts.dart';
 
 import '../control/external_pedals/external_harness.dart';
 import '../helpers/helpers.dart';
@@ -143,6 +144,14 @@ void main() {
       h.end();
     }, skip: !rendersScreenshots);
   }
+
+  testWidgets("a value's range", (tester) async {
+    await openPedals(tester);
+    await tester.tap(find.byType(ExpressionValueRow).last);
+    await tester.pumpAndSettle();
+    await shot(tester, 'ValueRange');
+    h.end();
+  }, skip: !rendersScreenshots);
 
   testWidgets('CustomLearn, picked on the floor', (tester) async {
     await h.pump(tester, home: _Opener((_) => openCustomSetup()));

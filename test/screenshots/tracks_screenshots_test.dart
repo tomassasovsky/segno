@@ -2970,6 +2970,7 @@ void main() {
           action: NoticeAction(
             id: 'pedalPlugged_setUp',
             label: (l10n) => l10n.pedalPluggedSetUp,
+            filled: true,
             onPressed: () {},
           ),
         ),

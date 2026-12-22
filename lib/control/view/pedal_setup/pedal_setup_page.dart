@@ -4,6 +4,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/common/question_sheet.dart';
+import 'package:segno/common/system_sheet.dart';
 import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/control_action_labels.dart';
 import 'package:segno/control/binding/pedal_binding.dart';
@@ -773,7 +775,7 @@ enum PedalClearChoice {
   useDefault,
 }
 
-/// The accepted Clear custom assignments confirmation: what it covers, what
+/// The Clear custom assignments question: what it covers, what
 /// it keeps, and that it is undoable until Save. Its second action puts the
 /// default map back (#1908). Returns `null` when it is dismissed.
 ///
@@ -783,123 +785,49 @@ Future<PedalClearChoice?> showPedalClearDialog(
   BuildContext context, {
   required bool canClear,
   required bool canUseDefault,
-}) {
-  final surface = context.surface;
-  return showDialog<PedalClearChoice>(
-    context: context,
-    barrierColor: surface.scrim.withValues(alpha: 0.86),
-    builder: (context) =>
-        _PedalClearDialog(canClear: canClear, canUseDefault: canUseDefault),
-  );
-}
+}) => showSystemSheet<PedalClearChoice>(
+  context,
+  builder: (context) =>
+      _PedalClearSheet(canClear: canClear, canUseDefault: canUseDefault),
+);
 
-class _PedalClearDialog extends StatelessWidget {
+class _PedalClearSheet extends StatelessWidget {
   const new({required this.canClear, required this.canUseDefault});
 
   final bool canClear;
   final bool canUseDefault;
 
-  static const double _panelWidth = 1040;
-  static const double _pad = 40;
-
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final surface = context.surface;
-    final body = TextStyle(
-      color: surface.textSecondary,
-      fontSize: 24,
-      height: 1.35,
-    );
-    return Center(
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: SizedBox.fromSize(
-          size: kLoopPenSize,
-          child: Center(
-            child: Material(
-              key: const Key('pedal_setup_clear_dialog'),
-              color: surface.card,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
-                side: BorderSide(color: surface.borderStrong),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: SizedBox(
-                width: _panelWidth,
-                child: Padding(
-                  padding: const EdgeInsets.all(_pad),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      AppText(
-                        l10n.pedalSetupClearTitle,
-                        style: TextStyle(
-                          color: surface.textPrimary,
-                          fontSize: 38,
-                          height: 1,
-                        ),
-                      ),
-                      const SizedBox(height: 28),
-                      AppText(l10n.pedalSetupClearScope, style: body),
-                      const SizedBox(height: 16),
-                      AppText(l10n.pedalSetupClearKeeps, style: body),
-                      const SizedBox(height: 16),
-                      AppText(l10n.pedalSetupClearDefault, style: body),
-                      const SizedBox(height: 16),
-                      AppText(l10n.pedalSetupClearDraft, style: body),
-                      const SizedBox(height: 36),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          LoopOutlinedButton(
-                            key: const Key('pedal_setup_clear_cancel'),
-                            width: 160,
-                            label: l10n.pedalSetupCancel,
-                            onTap: () => Navigator.of(context).pop(),
-                          ),
-                          const SizedBox(width: 16),
-                          Opacity(
-                            opacity: canUseDefault
-                                ? 1
-                                : surface.disabledOpacity,
-                            child: LoopOutlinedButton(
-                              key: const Key('pedal_setup_clear_default'),
-                              width: 440,
-                              label: l10n.pedalSetupUseDefault,
-                              onTap: canUseDefault
-                                  ? () =>
-                                        Navigator.of(context)
-                                            .pop(PedalClearChoice.useDefault)
-                                  : null,
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          Opacity(
-                            opacity: canClear ? 1 : surface.disabledOpacity,
-                            child: LoopOutlinedButton(
-                              key: const Key('pedal_setup_clear_confirm'),
-                              width: 300,
-                              tone: LoopButtonTone.accent,
-                              label: l10n.pedalSetupClearConfirm,
-                              onTap: canClear
-                                  ? () =>
-                                        Navigator.of(context)
-                                            .pop(PedalClearChoice.clear)
-                                  : null,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
+    final navigator = Navigator.of(context);
+    return QuestionSheet(
+      key: const Key('pedal_setup_clear_dialog'),
+      title: l10n.pedalSetupClearTitle,
+      body: [
+        l10n.pedalSetupClearScope,
+        l10n.pedalSetupClearKeeps,
+        l10n.pedalSetupClearDefault,
+        l10n.pedalSetupClearDraft,
+      ].join('\n'),
+      cancelKey: const Key('pedal_setup_clear_cancel'),
+      answers: [
+        SystemButton(
+          key: const Key('pedal_setup_clear_default'),
+          label: l10n.pedalSetupUseDefault,
+          onPressed: canUseDefault
+              ? () => navigator.pop(PedalClearChoice.useDefault)
+              : null,
         ),
-      ),
+        SystemButton(
+          key: const Key('pedal_setup_clear_confirm'),
+          label: l10n.pedalSetupClearConfirm,
+          destructive: true,
+          onPressed: canClear
+              ? () => navigator.pop(PedalClearChoice.clear)
+              : null,
+        ),
+      ],
     );
   }
 }

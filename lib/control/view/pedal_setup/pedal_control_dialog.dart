@@ -1,5 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/board_parts.dart';
+import 'package:segno/common/system_sheet.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_expression.dart';
@@ -11,7 +13,6 @@ import 'package:segno/control/view/pedal_setup/external_control_target_list.dart
 import 'package:segno/control/view/pedal_setup/pedal_control.dart';
 import 'package:segno/control/view/playback_endpoint_choice.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -35,9 +36,8 @@ Future<PedalControlRequest?> showPedalControlDialog(
   required bool latching,
   required ValueChanged<PedalControl> onChanged,
   bool canChange = true,
-}) => showDialog<PedalControlRequest>(
-  context: context,
-  barrierColor: context.surface.scrim.withValues(alpha: 0.86),
+}) => showSystemSheet<PedalControlRequest>(
+  context,
   builder: (context) => PedalControlDialog(
     control: control,
     latching: latching,
@@ -78,8 +78,7 @@ class PedalControlDialog extends StatefulWidget {
 class _PedalControlDialogState extends State<PedalControlDialog> {
   late PedalControl _control = widget.control;
 
-  static const double _width = 1120;
-  static const double _pad = 40;
+  static const double _width = 1148;
 
   void _write(PedalControl next) {
     setState(() => _control = next);
@@ -89,141 +88,57 @@ class _PedalControlDialogState extends State<PedalControlDialog> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final surface = context.surface;
     final labels = PedalControlLabels.watch(context, _control);
-    final title = l10n.actionScoped(labels.destination, labels.name);
-    return Center(
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: SizedBox.fromSize(
-          size: kLoopPenSize,
-          child: Center(
-            child: Semantics(
-              container: true,
-              scopesRoute: true,
-              namesRoute: true,
-              explicitChildNodes: true,
-              label: title,
-              child: Material(
-                key: const Key('pedal_control_dialog'),
-                color: surface.card,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                  side: BorderSide(color: surface.borderStrong),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: SizedBox(
-                  width: _width,
-                  child: Padding(
-                    padding: const EdgeInsets.all(_pad),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SizedBox(
-                          height: 40,
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: AppText(
-                              title,
-                              key: const Key('pedal_control_title'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: surface.textPrimary,
-                                fontSize: 30,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 28),
-                        if (!labels.available)
-                          _RuleLabel(
-                            l10n.expressionUnavailableNote,
-                            color: surface.warning,
-                          )
-                        else
-                          switch (_control) {
-                            PedalActivation(:final activation) =>
-                              _ActivationRule(
-                                activation: activation,
-                                latching: widget.latching,
-                                onChanged: (next) =>
-                                    _write(PedalActivation(next)),
-                              ),
-                            PedalParameter(:final parameter) => _ParameterRule(
-                              name: labels.name,
-                              parameter: parameter,
-                              blocked: labels.blocked,
-                              latching: widget.latching,
-                              onChanged: (next) => _write(PedalParameter(next)),
-                            ),
-                            PedalSweep(:final mapping) => _RangeRule(
-                              name: labels.name,
-                              mapping: mapping,
-                              blocked: labels.blocked,
-                              onChanged: (next) => _write(PedalSweep(next)),
-                            ),
-                          },
-                        const SizedBox(height: 36),
-                        _DialogButtons(canChange: widget.canChange),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Change control, Remove and Done.
-class _DialogButtons extends StatelessWidget {
-  const new({required this.canChange});
-
-  final bool canChange;
-
-  static const double _height = 56;
-  static const double _fontSize = 21;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
     final navigator = Navigator.of(context);
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.end,
-      spacing: context.spacing.lg,
-      children: [
-        if (canChange)
-          LoopOutlinedButton(
-            key: const Key('external_change_control'),
-            width: 197,
-            height: _height,
-            fontSize: _fontSize,
-            label: l10n.expressionChangeControl,
-            onTap: () => navigator.pop(PedalControlRequest.change),
-          ),
-        LoopOutlinedButton(
+    return SystemSheet(
+      key: const Key('pedal_control_dialog'),
+      width: _width,
+      title: l10n.actionScoped(labels.destination, labels.name),
+      actions: [
+        SystemButton(
           key: const Key('external_remove_control'),
-          width: 123,
-          height: _height,
-          fontSize: _fontSize,
           label: l10n.expressionRemoveControl,
-          onTap: () => navigator.pop(PedalControlRequest.remove),
+          onPressed: () => navigator.pop(PedalControlRequest.remove),
         ),
-        LoopOutlinedButton(
+        if (widget.canChange)
+          SystemButton(
+            key: const Key('external_change_control'),
+            label: l10n.expressionChangeControl,
+            onPressed: () => navigator.pop(PedalControlRequest.change),
+          ),
+        const Spacer(),
+        SystemButton(
           key: const Key('pedal_control_done'),
-          width: 97,
-          height: _height,
-          fontSize: _fontSize,
-          tone: LoopButtonTone.accent,
           label: l10n.done,
-          onTap: navigator.pop,
+          primary: true,
+          onPressed: navigator.pop,
         ),
       ],
+      child: !labels.available
+          ? _RuleLabel(
+              l10n.expressionUnavailableNote,
+              color: context.surface.warning,
+            )
+          : switch (_control) {
+              PedalActivation(:final activation) => _ActivationRule(
+                activation: activation,
+                latching: widget.latching,
+                onChanged: (next) => _write(PedalActivation(next)),
+              ),
+              PedalParameter(:final parameter) => _ParameterRule(
+                name: labels.name,
+                parameter: parameter,
+                blocked: labels.blocked,
+                latching: widget.latching,
+                onChanged: (next) => _write(PedalParameter(next)),
+              ),
+              PedalSweep(:final mapping) => _RangeRule(
+                name: labels.name,
+                mapping: mapping,
+                blocked: labels.blocked,
+                onChanged: (next) => _write(PedalSweep(next)),
+              ),
+            },
     );
   }
 }
@@ -281,18 +196,18 @@ class _ActivationRule extends StatelessWidget {
           spacing: context.spacing.sm,
           children: [
             for (final value in ExternalCondition.values)
-              LoopChoiceButton(
-                key: Key('external_condition_${value.name}'),
-                label: conditionLabel(l10n, value),
-                selected: value == activation.condition,
-                // A latching switch never says how long a foot stayed on it:
-                // the two conditions that ask are offered and refused, not
-                // hidden, so the rule reads the same on either switch.
-                enabled: !(latching && value.readsContact),
-                onTap: () => onChanged(activation.withCondition(value)),
-                width: 254,
-                height: 56,
-                fontSize: 21,
+              Expanded(
+                child: BoardOption(
+                  key: Key('external_condition_${value.name}'),
+                  label: conditionLabel(l10n, value),
+                  selected: value == activation.condition,
+                  // A latching switch never says how long a foot stayed on it:
+                  // the two conditions that ask are offered and refused, not
+                  // hidden, so the rule reads the same on either switch.
+                  onTap: latching && value.readsContact
+                      ? null
+                      : () => onChanged(activation.withCondition(value)),
+                ),
               ),
           ],
         ),
@@ -361,23 +276,23 @@ class _ParameterRule extends StatelessWidget {
         _RuleLabel(blocked ?? l10n.externalButtonValues),
         const SizedBox(height: 16),
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          spacing: context.spacing.sm,
           children: [
             for (final value in ExternalValueCondition.values)
-              LoopChoiceButton(
-                key: Key('external_value_condition_${value.name}'),
-                label: switch (value) {
-                  ExternalValueCondition.onOff => l10n.externalValueOnOff,
-                  ExternalValueCondition.heldReleased =>
-                    l10n.externalValueHeldReleased,
-                },
-                selected: value == parameter.condition,
-                enabled:
-                    !(latching && value == ExternalValueCondition.heldReleased),
-                onTap: () => onChanged(parameter.copyWith(condition: value)),
-                width: 515,
-                height: 56,
-                fontSize: 21,
+              Expanded(
+                child: BoardOption(
+                  key: Key('external_value_condition_${value.name}'),
+                  label: switch (value) {
+                    ExternalValueCondition.onOff => l10n.externalValueOnOff,
+                    ExternalValueCondition.heldReleased =>
+                      l10n.externalValueHeldReleased,
+                  },
+                  selected: value == parameter.condition,
+                  onTap:
+                      latching && value == ExternalValueCondition.heldReleased
+                      ? null
+                      : () => onChanged(parameter.copyWith(condition: value)),
+                ),
               ),
           ],
         ),
