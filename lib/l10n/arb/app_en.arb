@@ -5178,6 +5178,92 @@
             }
         }
     },
+    "soundTracks": "Tracks",
+    "@soundTracks": {
+        "description": "Sound section title over the eight track cards."
+    },
+    "soundFxOn": "FX",
+    "@soundFxOn": {
+        "description": "Badge on a Sound card whose effect chain is on."
+    },
+    "soundFxOff": "FX off",
+    "@soundFxOff": {
+        "description": "Badge on a Sound card whose effect chain is off."
+    },
+    "soundTrackNoInput": "no input",
+    "@soundTrackNoInput": {
+        "description": "Under a track's name on Sound when it records nothing."
+    },
+    "soundInputPhantom": "{jacks} · 48V",
+    "@soundInputPhantom": {
+        "description": "An input's jacks with phantom power on.",
+        "placeholders": {
+            "jacks": {
+                "type": "String"
+            }
+        }
+    },
+    "soundOutputPair": "Out {first}–{second}",
+    "@soundOutputPair": {
+        "description": "An output's two jacks.",
+        "placeholders": {
+            "first": {
+                "type": "int"
+            },
+            "second": {
+                "type": "int"
+            }
+        }
+    },
+    "soundOutputOne": "Out {number}",
+    "@soundOutputOne": {
+        "description": "An output's single jack.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "editPanelPlaysThrough": "Plays through",
+    "@editPanelPlaysThrough": {
+        "description": "Mix and routing section: the outputs a source reaches."
+    },
+    "editPanelPlaysNowhere": "No output chosen, so it is not heard",
+    "@editPanelPlaysNowhere": {
+        "description": "Beside Plays through when no output is on."
+    },
+    "editPanelPlaysHere": "Plays here",
+    "@editPanelPlaysHere": {
+        "description": "Mix and routing section: what an output carries."
+    },
+    "editPanelPlaysHereHint": "Tap to send something here, or to take it out",
+    "@editPanelPlaysHereHint": {
+        "description": "Beside Plays here."
+    },
+    "editPanelRecordsFromHint": "Tap one input or several",
+    "@editPanelRecordsFromHint": {
+        "description": "Beside Records from."
+    },
+    "editPanelRecordsIntoHint": "Tap one track or several",
+    "@editPanelRecordsIntoHint": {
+        "description": "Beside Records into."
+    },
+    "editPanelRecordsIntoLocked": "A track that is recording cannot change now",
+    "@editPanelRecordsIntoLocked": {
+        "description": "Beside Records into while a track is locked."
+    },
+    "editPanelStereoOrMono": "Stereo or mono",
+    "@editPanelStereoOrMono": {
+        "description": "An output's tile."
+    },
+    "editPanelChainOn": "Chain on",
+    "@editPanelChainOn": {
+        "description": "Over the chain switch while the chain is on."
+    },
+    "editPanelChainOff": "Chain off",
+    "@editPanelChainOff": {
+        "description": "Over the chain switch while the chain is off."
+    },
     "a11yMixerUnsolo": "Stop soloing track {number}",
     "@a11yMixerUnsolo": {
         "placeholders": {
@@ -5485,124 +5571,6 @@
             },
             "gesture": {
                 "type": "String"
-            }
-        }
-    },
-    "pedalLedModeRecord": "Record",
-    "@pedalLedModeRecord": {
-        "description": "LED colors mode tab: Record mode, by its own name (the catalogue calls its Mode action Exit). One of eleven tabs sharing a row, about 160 px wide."
-    },
-    "pedalLedModeMute": "Mute",
-    "@pedalLedModeMute": {
-        "description": "LED colors mode tab: Mute mode, by its own name. One of eleven tabs sharing a row, about 160 px wide."
-    },
-    "pedalLedReset": "Reset to defaults",
-    "@pedalLedReset": {
-        "description": "Puts every LED color of the shown mode back to the pedal's original colors."
-    },
-    "pedalLedStateRecording": "Recording",
-    "@pedalLedStateRecording": {
-        "description": "LED state: capturing a first pass."
-    },
-    "pedalLedStateOverdubbing": "Overdubbing",
-    "@pedalLedStateOverdubbing": {
-        "description": "LED state: overdubbing an existing loop."
-    },
-    "pedalLedStatePlaying": "Playing",
-    "@pedalLedStatePlaying": {
-        "description": "LED state: a loop is playing."
-    },
-    "pedalLedStateSelected": "Selected",
-    "@pedalLedStateSelected": {
-        "description": "LED state: the selected track or channel."
-    },
-    "pedalLedStateArmed": "Armed",
-    "@pedalLedStateArmed": {
-        "description": "LED state, Mute mode: armed and audible."
-    },
-    "pedalLedStateEngaged": "Engaged",
-    "@pedalLedStateEngaged": {
-        "description": "LED state, FX mode: the chain or binding is on."
-    },
-    "pedalLedStateFading": "Fading",
-    "@pedalLedStateFading": {
-        "description": "LED state, Fade mode: fading or faded out."
-    },
-    "pedalLedStateReversed": "Reversed",
-    "@pedalLedStateReversed": {
-        "description": "LED state, Reverse mode: playing reversed."
-    },
-    "pedalLedStatePeelable": "Can peel",
-    "@pedalLedStatePeelable": {
-        "description": "LED state, Peel mode: a press would remove a layer."
-    },
-    "pedalLedStateTuned": "Tuning",
-    "@pedalLedStateTuned": {
-        "description": "LED state, Tuner mode: the input being tuned."
-    },
-    "pedalLedStateMuted": "Muted",
-    "@pedalLedStateMuted": {
-        "description": "LED state, Tuner mode: the tuned input is muted."
-    },
-    "pedalLedStateIdle": "Idle",
-    "@pedalLedStateIdle": {
-        "description": "LED state of Rec/Play: lit with no loop running."
-    },
-    "pedalLedStateCurrent": "Lit",
-    "@pedalLedStateCurrent": {
-        "description": "LED state of MODE, which is always lit."
-    },
-    "pedalLedStateLaterBank": "Bank B",
-    "@pedalLedStateLaterBank": {
-        "description": "LED state of Bank: bank B or a later page."
-    },
-    "pedalLedStateLit": "Active",
-    "@pedalLedStateLit": {
-        "description": "LED state, Custom mode: the assigned function is active."
-    },
-    "pedalLedStatePressed": "Pressed",
-    "@pedalLedStatePressed": {
-        "description": "LED state: the pedal is held. Every press lights its pedal at once."
-    },
-    "pedalColorEditTitle": "Edit color",
-    "@pedalColorEditTitle": {
-        "description": "Title of the colour editor while changing a colour the palette already has."
-    },
-    "pedalColorEditConfirm": "Save color",
-    "@pedalColorEditConfirm": {
-        "description": "Commits a change to a colour the palette already has, moving every footswitch that uses it."
-    },
-    "pedalColorDialogLabel": "LED color",
-    "@pedalColorDialogLabel": {
-        "description": "Accessible name of the colour editor dialog."
-    },
-    "pedalColorHue": "Hue",
-    "@pedalColorHue": {
-        "description": "Which colour it is, in degrees around the colour wheel."
-    },
-    "pedalColorSaturation": "Saturation",
-    "@pedalColorSaturation": {
-        "description": "How much colour there is, against white."
-    },
-    "pedalColorBrightness": "Brightness",
-    "@pedalColorBrightness": {
-        "description": "How hard the LED is driven."
-    },
-    "pedalColorDegrees": "{value}°",
-    "@pedalColorDegrees": {
-        "description": "The hue readout, in degrees.",
-        "placeholders": {
-            "value": {
-                "type": "int"
-            }
-        }
-    },
-    "pedalColorPercent": "{value}%",
-    "@pedalColorPercent": {
-        "description": "The saturation and brightness readouts, as percentages.",
-        "placeholders": {
-            "value": {
-                "type": "int"
             }
         }
     },
@@ -5982,18 +5950,6 @@
     "@midiActionsNeedButton": {
         "description": "Notice when Knob / fader is chosen while the mapping drives actions."
     },
-    "midiButton": "Button",
-    "@midiButton": {
-        "description": "A plain CC read as a press and release."
-    },
-    "midiButtonBehavior": "Button behavior",
-    "@midiButtonBehavior": {
-        "description": "Accessible name of the Momentary or Toggle choice."
-    },
-    "midiCancelLearn": "Cancel Learn",
-    "@midiCancelLearn": {
-        "description": "Stops listening and keeps the editor open."
-    },
     "midiChannel": "Channel {channel}",
     "@midiChannel": {
         "description": "One MIDI channel, numbered from 1.",
@@ -6003,10 +5959,6 @@
             }
         }
     },
-    "midiControlBehavior": "Control behavior",
-    "@midiControlBehavior": {
-        "description": "Accessible name of the Knob / fader or Button choice."
-    },
     "midiControlSettingFailed": "Could not save MIDI control setting",
     "@midiControlSettingFailed": {
         "description": "Notice when writing the MIDI control switch failed."
@@ -6015,15 +5967,11 @@
     "@midiControlsEmpty": {
         "description": "Placeholder when a mapping drives nothing yet."
     },
-    "midiControlsHeading": "Controls",
-    "@midiControlsHeading": {
-        "description": "Heading over what a MIDI mapping drives."
-    },
     "midiControlsTitle": "MIDI controls",
     "@midiControlsTitle": {
         "description": "Title of the MIDI controls page."
     },
-    "midiDelete": "Delete",
+    "midiDelete": "Remove",
     "@midiDelete": {
         "description": "Deletes the saved MIDI mapping being edited."
     },
@@ -6083,17 +6031,9 @@
     "@midiFormatStandardDetail": {
         "description": "Detail under the ordinary MIDI format."
     },
-    "midiKnobOrFader": "Knob / fader",
-    "@midiKnobOrFader": {
-        "description": "A plain CC read as a position."
-    },
     "midiLearn": "Learn",
     "@midiLearn": {
         "description": "Starts listening for a control."
-    },
-    "midiLearnAnother": "Learn another control",
-    "@midiLearnAnother": {
-        "description": "Starts listening for a different control."
     },
     "midiLearnReconnect": "Reconnect the controller to continue.",
     "@midiLearnReconnect": {
@@ -6107,7 +6047,7 @@
     "@midiMappingRemoved": {
         "description": "Notice after a MIDI mapping is deleted."
     },
-    "midiMappingTitle": "Mapping",
+    "midiMappingTitle": "MIDI mapping",
     "@midiMappingTitle": {
         "description": "Title of the MIDI mapping editor."
     },
@@ -6122,10 +6062,6 @@
     "midiMomentary": "Momentary",
     "@midiMomentary": {
         "description": "A button whose values follow the press."
-    },
-    "midiMoveAControl": "Move a control",
-    "@midiMoveAControl": {
-        "description": "Shown while Learn is listening."
     },
     "midiNoControlSelected": "No control selected",
     "@midiNoControlSelected": {
@@ -6159,34 +6095,13 @@
     "@midiPressed": {
         "description": "An action that runs when the control is pressed."
     },
-    "midiRangeFrom": "From",
-    "@midiRangeFrom": {
-        "description": "The value a knob writes at the bottom of its travel."
-    },
-    "midiRangeTo": "To",
-    "@midiRangeTo": {
-        "description": "The value a knob writes at the top of its travel."
-    },
     "midiRangeValue": "Value",
     "@midiRangeValue": {
         "description": "The value a Program Change writes."
     },
-    "midiReceiveChannel": "Receive · Channel {channel}",
-    "@midiReceiveChannel": {
-        "description": "The channel a mapping listens on; opens the channel picker.",
-        "placeholders": {
-            "channel": {
-                "type": "int"
-            }
-        }
-    },
     "midiReceiveChannelTitle": "Receive channel",
     "@midiReceiveChannelTitle": {
         "description": "Title of the MIDI channel picker."
-    },
-    "midiReceiveOmni": "Receive · Omni",
-    "@midiReceiveOmni": {
-        "description": "A mapping that listens on every channel; opens the channel picker."
     },
     "midiReceived": "Received {value} / {maximum}",
     "@midiReceived": {
@@ -10388,6 +10303,74 @@
     "@pedalColoursWhenNote": {
         "description": "Where the pedal colours show."
     },
+    "pedalLightsRecording": "Recording",
+    "@pedalLightsRecording": {
+        "description": "Pedal lights: the light of a pedal whose track records a first take."
+    },
+    "pedalLightsOverdub": "Overdub",
+    "@pedalLightsOverdub": {
+        "description": "Pedal lights: the light of a pedal whose track adds a layer."
+    },
+    "pedalLightsPlaying": "Playing",
+    "@pedalLightsPlaying": {
+        "description": "Pedal lights: the light of a pedal whose loop is heard."
+    },
+    "pedalLightsSelected": "Selected",
+    "@pedalLightsSelected": {
+        "description": "Pedal lights: the light of the selected track's pedal."
+    },
+    "pedalLightsPressed": "Pressed",
+    "@pedalLightsPressed": {
+        "description": "Pedal lights: the light of a pedal while it is held."
+    },
+    "pedalLightsPick": "Pick a light",
+    "@pedalLightsPick": {
+        "description": "Heading over the pedals and the lights on the Pedal lights page."
+    },
+    "pedalLightsPickNote": "The track pedals and Rec/Play show their loop with these in Tracks mode.",
+    "@pedalLightsPickNote": {
+        "description": "Note under Pick a light."
+    },
+    "pedalLightsRecordingWhen": "A first take is going in",
+    "@pedalLightsRecordingWhen": {
+        "description": "Beside Recording on the Pedal lights page: when it shows."
+    },
+    "pedalLightsOverdubWhen": "A layer is going on top",
+    "@pedalLightsOverdubWhen": {
+        "description": "Beside Overdub on the Pedal lights page: when it shows."
+    },
+    "pedalLightsPlayingWhen": "The loop is heard",
+    "@pedalLightsPlayingWhen": {
+        "description": "Beside Playing on the Pedal lights page: when it shows."
+    },
+    "pedalLightsSelectedWhen": "The track you are on, not playing",
+    "@pedalLightsSelectedWhen": {
+        "description": "Beside Selected on the Pedal lights page: when it shows."
+    },
+    "pedalLightsPressedWhen": "While your foot is on the pedal",
+    "@pedalLightsPressedWhen": {
+        "description": "Beside Pressed on the Pedal lights page: when it shows."
+    },
+    "pedalLightsRecordingNote": "Every pedal that shows a recording lights in this colour.",
+    "@pedalLightsRecordingNote": {
+        "description": "Note over the colours of the Recording light."
+    },
+    "pedalLightsOverdubNote": "Every pedal that shows an overdub lights in this colour.",
+    "@pedalLightsOverdubNote": {
+        "description": "Note over the colours of the Overdub light."
+    },
+    "pedalLightsPlayingNote": "Every pedal that shows a playing loop lights in this colour.",
+    "@pedalLightsPlayingNote": {
+        "description": "Note over the colours of the Playing light."
+    },
+    "pedalLightsSelectedNote": "The pedal of the track you are on lights in this colour.",
+    "@pedalLightsSelectedNote": {
+        "description": "Note over the colours of the Selected light."
+    },
+    "pedalLightsPressedNote": "Every pedal you press lights in this colour, in every mode.",
+    "@pedalLightsPressedNote": {
+        "description": "Note over the colours of the Pressed light."
+    },
     "a11yPedalColourSwatch": "Colour {number}",
     "@a11yPedalColourSwatch": {
         "description": "Spoken label of a colour swatch on the Pedal colours page.",
@@ -11834,15 +11817,6 @@
     "@setupPedalsHoldCustom": {
         "description": "Setup > Pedals: row for what a hold of the pedal runs in Custom mode."
     },
-    "setupPedalsColour": "Colour, {state}",
-    "@setupPedalsColour": {
-        "description": "Setup > Pedals: row for the pedal's light colour in Custom mode in one state (Active, Pressed).",
-        "placeholders": {
-            "state": {
-                "type": "String"
-            }
-        }
-    },
     "setupPedalsTrackHoldSub": "The same for all four track pedals",
     "@setupPedalsTrackHoldSub": {
         "description": "Setup > Pedals: under a track pedal's Hold, in Tracks row."
@@ -11880,10 +11854,6 @@
     "setupPedalsLightsTitle": "Pedal lights",
     "@setupPedalsLightsTitle": {
         "description": "Setup > Pedals: the block with the track pedals' light colours."
-    },
-    "setupPedalsLightOverdub": "Overdub",
-    "@setupPedalsLightOverdub": {
-        "description": "Setup > Pedals: under the colour a track pedal lights while overdubbing."
     },
     "setupPedalsColours": "Pedal colours",
     "@setupPedalsColours": {
@@ -12219,6 +12189,10 @@
     "stageTempoDouble": "Double the tempo",
     "@stageTempoDouble": {
         "description": "Screen reader name of the tempo panel's ×2 button."
+    },
+    "stageTempoClear": "Clear",
+    "@stageTempoClear": {
+        "description": "Tempo panel button: back to no tempo. Fits a 156 px button."
     },
     "stageClickFirstTake": "First take",
     "@stageClickFirstTake": {
@@ -13078,90 +13052,137 @@
     "@fxPresetDeleteBody": {
         "description": "What deleting a saved preset does not do."
     },
-    "soundTracks": "Tracks",
-    "@soundTracks": {
-        "description": "Sound section title over the eight track cards."
+    "midiControlBlock": "Control",
+    "@midiControlBlock": {
+        "description": "Title of the mapping editor block that shows which control the mapping reads."
     },
-    "soundFxOn": "FX",
-    "@soundFxOn": {
-        "description": "Badge on a Sound card whose effect chain is on."
+    "midiListening": "Listening… move a control",
+    "@midiListening": {
+        "description": "Learn is listening for the control the performer moves."
     },
-    "soundFxOff": "FX off",
-    "@soundFxOff": {
-        "description": "Badge on a Sound card whose effect chain is off."
+    "midiLearnAgain": "Learn again",
+    "@midiLearnAgain": {
+        "description": "Listens for another control in place of the learned one."
     },
-    "soundTrackNoInput": "no input",
-    "@soundTrackNoInput": {
-        "description": "Under a track's name on Sound when it records nothing."
-    },
-    "soundInputPhantom": "{jacks} · 48V",
-    "@soundInputPhantom": {
-        "description": "An input's jacks with phantom power on.",
+    "midiSourceFullChannel": "{source}, channel {channel}",
+    "@midiSourceFullChannel": {
+        "description": "The learned control and the channel it is read on.",
         "placeholders": {
-            "jacks": {
+            "source": {
+                "type": "String"
+            },
+            "channel": {
+                "type": "int"
+            }
+        }
+    },
+    "midiSourceFullOmni": "{source}, all channels",
+    "@midiSourceFullOmni": {
+        "description": "The learned control, read on every channel.",
+        "placeholders": {
+            "source": {
                 "type": "String"
             }
         }
     },
-    "soundOutputPair": "Out {first}–{second}",
-    "@soundOutputPair": {
-        "description": "An output's two jacks.",
+    "midiKindCc": "CC",
+    "@midiKindCc": {
+        "description": "Learn listens for a CC only."
+    },
+    "midiKindNote": "Note",
+    "@midiKindNote": {
+        "description": "Learn listens for a note only."
+    },
+    "midiKindAny": "Any",
+    "@midiKindAny": {
+        "description": "Learn listens for any message. Short: it shares a small tile with a tick."
+    },
+    "midiChannelShort": "Ch {channel}",
+    "@midiChannelShort": {
+        "description": "A receive channel, short. It shares a small tile with a tick.",
         "placeholders": {
-            "first": {
-                "type": "int"
-            },
-            "second": {
+            "channel": {
                 "type": "int"
             }
         }
     },
-    "soundOutputOne": "Out {number}",
-    "@soundOutputOne": {
-        "description": "An output's single jack.",
+    "midiChannelAll": "All",
+    "@midiChannelAll": {
+        "description": "The mapping reads every channel. Short: it shares a small tile with a tick."
+    },
+    "midiComingIn": "Coming in",
+    "@midiComingIn": {
+        "description": "Title of the block that lists the last MIDI messages received."
+    },
+    "midiComingInEmpty": "Nothing yet",
+    "@midiComingInEmpty": {
+        "description": "No MIDI message has come in since the editor opened."
+    },
+    "midiComingInChannel": "ch {channel}",
+    "@midiComingInChannel": {
+        "description": "The channel a received message came on.",
+        "placeholders": {
+            "channel": {
+                "type": "int"
+            }
+        }
+    },
+    "midiComingInProgram": "PC {number}",
+    "@midiComingInProgram": {
+        "description": "A received Program Change, short.",
         "placeholders": {
             "number": {
                 "type": "int"
             }
         }
     },
-    "editPanelPlaysThrough": "Plays through",
-    "@editPanelPlaysThrough": {
-        "description": "Mix and routing section: the outputs a source reaches."
+    "midiComingInClock": "Clock",
+    "@midiComingInClock": {
+        "description": "MIDI clock is coming in."
     },
-    "editPanelPlaysNowhere": "No output chosen, so it is not heard",
-    "@editPanelPlaysNowhere": {
-        "description": "Beside Plays through when no output is on."
+    "midiComingInTempo": "{bpm} BPM",
+    "@midiComingInTempo": {
+        "description": "The tempo of the MIDI clock coming in.",
+        "placeholders": {
+            "bpm": {
+                "type": "int"
+            }
+        }
     },
-    "editPanelPlaysHere": "Plays here",
-    "@editPanelPlaysHere": {
-        "description": "Mix and routing section: what an output carries."
+    "midiChanges": "Changes",
+    "@midiChanges": {
+        "description": "Title of the block that lists what the control changes."
     },
-    "editPanelPlaysHereHint": "Tap to send something here, or to take it out",
-    "@editPanelPlaysHereHint": {
-        "description": "Beside Plays here."
+    "midiSweep": "Sweep",
+    "@midiSweep": {
+        "description": "The control moves its values through their range."
     },
-    "editPanelRecordsFromHint": "Tap one input or several",
-    "@editPanelRecordsFromHint": {
-        "description": "Beside Records from."
+    "midiSwitch": "Switch",
+    "@midiSwitch": {
+        "description": "The control switches its values between the two ends of their range."
     },
-    "editPanelRecordsIntoHint": "Tap one track or several",
-    "@editPanelRecordsIntoHint": {
-        "description": "Beside Records into."
+    "midiRangeLow": "LO",
+    "@midiRangeLow": {
+        "description": "The low end of a value's range."
     },
-    "editPanelRecordsIntoLocked": "A track that is recording cannot change now",
-    "@editPanelRecordsIntoLocked": {
-        "description": "Beside Records into while a track is locked."
+    "midiRangeHigh": "HI",
+    "@midiRangeHigh": {
+        "description": "The high end of a value's range."
     },
-    "editPanelStereoOrMono": "Stereo or mono",
-    "@editPanelStereoOrMono": {
-        "description": "An output's tile."
+    "midiAddValue": "+ Add a value",
+    "@midiAddValue": {
+        "description": "Chooses the first thing the control changes."
     },
-    "editPanelChainOn": "Chain on",
-    "@editPanelChainOn": {
-        "description": "Over the chain switch while the chain is on."
+    "midiAddAnotherValue": "+ Add another value",
+    "@midiAddAnotherValue": {
+        "description": "Chooses one more thing the control changes."
     },
-    "editPanelChainOff": "Chain off",
-    "@editPanelChainOff": {
-        "description": "Over the chain switch while the chain is off."
+    "midiRangeTitle": "Range",
+    "@midiRangeTitle": {
+        "description": "Title of the block that sets the two ends of a value's range."
+    },
+    "midiWhatItChanges": "What it changes",
+    "@midiWhatItChanges": {
+        "description": "Title of the block that names one thing the control changes."
     }
 }

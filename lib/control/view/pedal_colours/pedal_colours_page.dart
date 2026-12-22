@@ -2,8 +2,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
+import 'package:segno/common/pedal_color_display.dart';
 import 'package:segno/common/press_dim.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/view/pedal_colours/pedal_page_parts.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/view/foot_stage.dart';
@@ -45,12 +47,13 @@ class _PedalColoursPageState extends State<PedalColoursPage> {
       child: DefaultTextStyle.merge(
         style: const TextStyle(
           fontFamily: SurfaceTheme.displayFont,
+          letterSpacing: 0,
           color: StagePalette.ink,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const _Header(),
+            PedalPageHeader(title: l10n.pedalColoursTitle),
             Expanded(
               child: SetupBodyFloor(
                 child: Padding(
@@ -66,7 +69,7 @@ class _PedalColoursPageState extends State<PedalColoursPage> {
                           spacing: 12,
                           children: [
                             Expanded(
-                              child: _Section(
+                              child: PedalPageSection(
                                 title: l10n.pedalColoursPick,
                                 note: l10n.pedalColoursPickNote,
                                 child: Expanded(
@@ -87,7 +90,7 @@ class _PedalColoursPageState extends State<PedalColoursPage> {
                                 spacing: 12,
                                 children: [
                                   Expanded(
-                                    child: _Section(
+                                    child: PedalPageSection(
                                       title: l10n.pedalColoursSet,
                                       note: l10n.pedalColoursSetNote,
                                       child: _SetChoices(
@@ -98,7 +101,7 @@ class _PedalColoursPageState extends State<PedalColoursPage> {
                                     ),
                                   ),
                                   Expanded(
-                                    child: _Section(
+                                    child: PedalPageSection(
                                       title: l10n.pedalColoursWhen,
                                       child: AppText(
                                         l10n.pedalColoursWhenNote,
@@ -139,9 +142,6 @@ class _PedalColoursPageState extends State<PedalColoursPage> {
   }
 }
 
-Color _colourOf(PedalColor colour) =>
-    Color.fromARGB(255, colour.r, colour.g, colour.b);
-
 /// [pedal]'s short name under a swatch: `Track 4`, `Rec/Play`.
 String _shortName(AppLocalizations l10n, PedalButton pedal) => switch (pedal) {
   PedalButton.track1 ||
@@ -152,145 +152,6 @@ String _shortName(AppLocalizations l10n, PedalButton pedal) => switch (pedal) {
   ),
   _ => footPedalName(l10n, pedal),
 };
-
-class _Header extends StatelessWidget {
-  const new();
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return Container(
-      height: 112,
-      padding: const EdgeInsetsDirectional.only(start: 10, end: 24),
-      decoration: const BoxDecoration(
-        border: Border(
-          bottom: BorderSide(color: StagePalette.sectionEdge, width: 2),
-        ),
-      ),
-      child: Row(
-        spacing: 10,
-        children: [
-          PressDim(
-            child: FocusableTapTarget(
-              key: const Key('pedal_colours_back'),
-              semanticLabel: l10n.pedalColoursBack,
-              focusColor: StagePalette.focus,
-              onTap: () => Navigator.maybePop(context),
-              child: const SizedBox.square(
-                dimension: 64,
-                child: Center(
-                  child: SizedBox.square(
-                    dimension: 32,
-                    child: CustomPaint(painter: _BackChevron()),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          AppText(
-            l10n.pedalColoursTitle,
-            maxLines: 1,
-            style: const TextStyle(fontSize: 36, fontWeight: FontWeight.w800),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _BackChevron extends CustomPainter {
-  const new();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas
-      ..scale(size.width / 24, size.height / 24)
-      ..drawPath(
-        Path()
-          ..moveTo(15, 5)
-          ..lineTo(8, 12)
-          ..lineTo(15, 19),
-        Paint()
-          ..color = StagePalette.ink
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.6
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round,
-      );
-  }
-
-  @override
-  bool shouldRepaint(_BackChevron oldDelegate) => false;
-}
-
-/// One of the page's cards: a title, a note, then [child].
-class _Section extends StatelessWidget {
-  const new({
-    required this.title,
-    required this.child,
-    this.note,
-    this.highlighted = false,
-    super.key,
-  });
-
-  final String title;
-  final String? note;
-  final Widget child;
-  final bool highlighted;
-
-  @override
-  Widget build(BuildContext context) {
-    final note = this.note;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
-      decoration: BoxDecoration(
-        color: StagePalette.well,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: highlighted ? StagePalette.focus : StagePalette.sectionEdge,
-          width: highlighted ? 3 : 2,
-        ),
-        boxShadow: highlighted
-            ? [
-                BoxShadow(
-                  color: StagePalette.focus.withValues(alpha: 0.25),
-                  spreadRadius: 3,
-                ),
-              ]
-            : null,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 14,
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 4,
-            children: [
-              AppText(
-                title,
-                style: const TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              if (note != null)
-                AppText(
-                  note,
-                  style: const TextStyle(
-                    fontSize: 19,
-                    height: 1.3,
-                    color: StagePalette.muted,
-                  ),
-                ),
-            ],
-          ),
-          child,
-        ],
-      ),
-    );
-  }
-}
 
 /// The console's pedals as the board draws them, 1060 by 440: Clear and
 /// Bank behind, the eight front pedals in a row, each with its colour's bar
@@ -385,27 +246,14 @@ class _BoardPedal extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final colour = this.colour;
-    final label = switch (pedal) {
-      PedalButton.track1 ||
-      PedalButton.track2 ||
-      PedalButton.track3 ||
-      PedalButton.track4 => '${pedal.index - PedalButton.track1.index + 1}',
-      _ => footPedalName(l10n, pedal).toUpperCase(),
-    };
     final body = Stack(
       children: [
-        Positioned(
-          left: 28,
-          top: 0,
-          width: 60,
-          height: 10,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: colour == null ? null : _colourOf(colour),
-              gradient: colour == null ? _modes : null,
-              borderRadius: BorderRadius.circular(5),
-            ),
-          ),
+        PedalBoardFace(
+          label: pedalFaceLabel(pedal),
+          colour: colour == null
+              ? null
+              : pedalColorDisplay(colour.r, colour.g, colour.b),
+          gradient: _modes,
         ),
         if (selected)
           Positioned(
@@ -421,42 +269,6 @@ class _BoardPedal extends StatelessWidget {
               ),
             ),
           ),
-        Positioned(
-          left: 6,
-          top: 26,
-          width: 104,
-          height: 150,
-          child: Container(
-            alignment: Alignment.topCenter,
-            padding: const EdgeInsets.only(top: 10),
-            decoration: BoxDecoration(
-              color: StagePalette.tile,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: StagePalette.tickOn, width: 2),
-            ),
-            child: Container(
-              width: 80,
-              height: 34,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: StagePalette.previewTile,
-                borderRadius: BorderRadius.circular(6),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 2),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: AppText(
-                  label,
-                  maxLines: 1,
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
       ],
     );
     final onPick = this.onPick;
@@ -494,7 +306,7 @@ class _PedalPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final own = colours.of(pedal);
-    return _Section(
+    return PedalPageSection(
       key: const Key('pedal_colours_panel'),
       title: footPedalName(l10n, pedal),
       note: l10n.pedalColoursPedalNote,
@@ -518,8 +330,9 @@ class _PedalPanel extends StatelessWidget {
                         children: [
                           for (var i = row * 6; i < row * 6 + 6; i++)
                             Expanded(
-                              child: _Swatch(
-                                index: i,
+                              child: PedalSwatch(
+                                key: Key('pedal_colours_swatch_$i'),
+                                number: i + 1,
                                 colour: PedalColours.palette[i],
                                 chosen: PedalColours.palette[i] == own,
                                 usedBy: [
@@ -545,40 +358,17 @@ class _PedalPanel extends StatelessWidget {
             Center(
               child: _StagePreview(
                 pedal: pedal,
-                colour: own == null ? StagePalette.ink : _colourOf(own),
+                colour: own == null
+                    ? StagePalette.ink
+                    : pedalColorDisplay(own.r, own.g, own.b),
               ),
             ),
             const Spacer(),
             Align(
               alignment: AlignmentDirectional.centerStart,
-              child: PressDim(
-                child: FocusableTapTarget(
-                  key: const Key('pedal_colours_default'),
-                  semanticLabel: l10n.pedalColoursDefault,
-                  focusColor: StagePalette.focus,
-                  borderRadius: 12,
-                  onTap: onDefault,
-                  child: Container(
-                    height: 64,
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: StagePalette.edge, width: 2),
-                    ),
-                    child: Center(
-                      widthFactor: 1,
-                      child: AppText(
-                        l10n.pedalColoursDefault,
-                        maxLines: 1,
-                        style: const TextStyle(
-                          fontSize: 23,
-                          fontWeight: FontWeight.w700,
-                          color: StagePalette.soft,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+              child: PedalDefaultButton(
+                key: const Key('pedal_colours_default'),
+                onTap: onDefault,
               ),
             ),
           ],
@@ -586,112 +376,6 @@ class _PedalPanel extends StatelessWidget {
       ),
     );
   }
-}
-
-/// One of the twelve colours, ringed and checked when it is the pedal's,
-/// with the name of another pedal that already uses it underneath.
-class _Swatch extends StatelessWidget {
-  const new({
-    required this.index,
-    required this.colour,
-    required this.chosen,
-    required this.usedBy,
-    required this.onTap,
-  });
-
-  final int index;
-  final PedalColor colour;
-  final bool chosen;
-  final String? usedBy;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final usedBy = this.usedBy;
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Positioned.fill(
-          child: PressDim(
-            child: FocusableTapTarget(
-              key: Key('pedal_colours_swatch_$index'),
-              semanticLabel: context.l10n.a11yPedalColourSwatch(index + 1),
-              selected: chosen,
-              focusColor: StagePalette.focus,
-              borderRadius: 14,
-              onTap: onTap,
-              child: Container(
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: _colourOf(colour),
-                  borderRadius: BorderRadius.circular(14),
-                  boxShadow: chosen
-                      ? const [
-                          BoxShadow(
-                            color: StagePalette.ground,
-                            spreadRadius: 4,
-                          ),
-                          BoxShadow(color: StagePalette.ink, spreadRadius: 7),
-                        ]
-                      : null,
-                ),
-                child: chosen
-                    ? const SizedBox.square(
-                        dimension: 20,
-                        child: CustomPaint(
-                          painter: _Check(colour: StagePalette.ground),
-                        ),
-                      )
-                    : null,
-              ),
-            ),
-          ),
-        ),
-        if (usedBy != null)
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: -26,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: AppText(
-                usedBy,
-                maxLines: 1,
-                style: const TextStyle(fontSize: 16, color: StagePalette.dim),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-/// The board's check, `M5 12l5 5 9-10`, 3 wide.
-class _Check extends CustomPainter {
-  const new({required this.colour});
-
-  final Color colour;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas
-      ..scale(size.width / 24, size.height / 24)
-      ..drawPath(
-        Path()
-          ..moveTo(5, 12)
-          ..lineTo(10, 17)
-          ..lineTo(19, 7),
-        Paint()
-          ..color = colour
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round,
-      );
-  }
-
-  @override
-  bool shouldRepaint(_Check oldDelegate) => oldDelegate.colour != colour;
 }
 
 /// How [pedal] reads on the stage in its [colour]: a track pedal as Mute
@@ -880,7 +564,7 @@ class _SetChoice extends StatelessWidget {
                   child: const SizedBox.square(
                     dimension: 20,
                     child: CustomPaint(
-                      painter: _Check(colour: StagePalette.ground),
+                      painter: PedalPageCheck(colour: StagePalette.ground),
                     ),
                   ),
                 ),

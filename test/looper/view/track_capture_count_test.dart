@@ -238,7 +238,6 @@ void main() {
           bars: null,
           beats: null,
           layers: 1,
-          framesPerBar: null,
         ),
       );
       expect(find.text('0:07'), findsOneWidget);

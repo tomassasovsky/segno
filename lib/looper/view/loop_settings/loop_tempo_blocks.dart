@@ -424,11 +424,7 @@ class LoopTempoToolsBlock extends StatelessWidget {
         id: AppNoticeId.tempoClearRefused,
         tone: NoticeTone.warning,
         title: (l10n) => l10n.loopTempoClearRefused,
-        body: switch (result) {
-          EngineResult.notReady => (l10n) => l10n.loopTempoClearRefusedBody,
-          EngineResult.notRunning => (l10n) => l10n.loopTempoClearStopped,
-          _ => null,
-        },
+        body: tempoClearRefusalReason(result),
       ),
     );
   }

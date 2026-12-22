@@ -7,6 +7,7 @@ import 'package:segno/audio_setup/view/input_setup_page.dart';
 import 'package:segno/audio_setup/view/output_setup_page.dart';
 import 'package:segno/control/view/midi_controls/midi_controls_page.dart';
 import 'package:segno/control/view/pedal_colours/pedal_colours_page.dart';
+import 'package:segno/control/view/pedal_lights/pedal_lights_page.dart';
 import 'package:segno/control/view/pedal_setup/pedal_setup_page.dart';
 import 'package:segno/instruments/view/instruments_page.dart';
 import 'package:segno/library/view/library_page.dart';
@@ -80,6 +81,9 @@ const String segnoAppearanceRouteName = 'segno/settings/appearance';
 
 /// Route name for the Setup › Pedal colours page (SEG-231).
 const String segnoPedalColoursRouteName = 'segno/settings/pedal-colours';
+
+/// Route name for the Setup › Pedal lights page (SEG-244).
+const String segnoPedalLightsRouteName = 'segno/settings/pedal-lights';
 
 /// Route name for the Storage settings page.
 const String segnoStorageSettingsRouteName = 'segno/settings/storage';
@@ -203,6 +207,7 @@ const Set<String> _setupRoutes = {
   segnoDisplaySettingsRouteName,
   segnoAppearanceRouteName,
   segnoPedalColoursRouteName,
+  segnoPedalLightsRouteName,
   segnoStorageSettingsRouteName,
   segnoUpdateSettingsRouteName,
   segnoSoundsSettingsRouteName,
@@ -321,6 +326,13 @@ Future<void> openPedalColours() => _pushOnce(
   segnoPedalColoursRouteName,
   () =>
       (_) => const PedalColoursPage(),
+);
+
+/// Pushes Setup › Pedal lights.
+Future<void> openPedalLights() => _pushOnce(
+  segnoPedalLightsRouteName,
+  () =>
+      (_) => const PedalLightsPage(),
 );
 
 /// Pushes the Storage settings page.

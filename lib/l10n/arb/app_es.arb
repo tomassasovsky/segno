@@ -2017,35 +2017,94 @@
     "routingTrackFull": "Una pista graba como máximo {count} entradas. Libera una para añadir otra.",
     "mixerSolo": "Solo",
     "a11yMixerSolo": "Solo en la pista {number}",
+    "soundTracks": "Pistas",
+    "@soundTracks": {
+        "description": "Sound section title over the eight track cards."
+    },
+    "soundFxOn": "FX",
+    "@soundFxOn": {
+        "description": "Badge on a Sound card whose effect chain is on."
+    },
+    "soundFxOff": "FX no",
+    "@soundFxOff": {
+        "description": "Badge on a Sound card whose effect chain is off."
+    },
+    "soundTrackNoInput": "sin entrada",
+    "@soundTrackNoInput": {
+        "description": "Under a track's name on Sound when it records nothing."
+    },
+    "soundInputPhantom": "{jacks} · 48V",
+    "@soundInputPhantom": {
+        "description": "An input's jacks with phantom power on.",
+        "placeholders": {
+            "jacks": {
+                "type": "String"
+            }
+        }
+    },
+    "soundOutputPair": "Sal. {first}–{second}",
+    "@soundOutputPair": {
+        "description": "An output's two jacks.",
+        "placeholders": {
+            "first": {
+                "type": "int"
+            },
+            "second": {
+                "type": "int"
+            }
+        }
+    },
+    "soundOutputOne": "Sal. {number}",
+    "@soundOutputOne": {
+        "description": "An output's single jack.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "editPanelPlaysThrough": "Suena por",
+    "@editPanelPlaysThrough": {
+        "description": "Mix and routing section: the outputs a source reaches."
+    },
+    "editPanelPlaysNowhere": "Sin salida elegida, no se oye",
+    "@editPanelPlaysNowhere": {
+        "description": "Beside Plays through when no output is on."
+    },
+    "editPanelPlaysHere": "Suena aquí",
+    "@editPanelPlaysHere": {
+        "description": "Mix and routing section: what an output carries."
+    },
+    "editPanelPlaysHereHint": "Toca para enviar algo aquí o quitarlo",
+    "@editPanelPlaysHereHint": {
+        "description": "Beside Plays here."
+    },
+    "editPanelRecordsFromHint": "Toca una entrada o varias",
+    "@editPanelRecordsFromHint": {
+        "description": "Beside Records from."
+    },
+    "editPanelRecordsIntoHint": "Toca una pista o varias",
+    "@editPanelRecordsIntoHint": {
+        "description": "Beside Records into."
+    },
+    "editPanelRecordsIntoLocked": "Una pista que está grabando no se puede cambiar ahora",
+    "@editPanelRecordsIntoLocked": {
+        "description": "Beside Records into while a track is locked."
+    },
+    "editPanelStereoOrMono": "Estéreo o mono",
+    "@editPanelStereoOrMono": {
+        "description": "An output's tile."
+    },
+    "editPanelChainOn": "Cadena sí",
+    "@editPanelChainOn": {
+        "description": "Over the chain switch while the chain is on."
+    },
+    "editPanelChainOff": "Cadena no",
+    "@editPanelChainOff": {
+        "description": "Over the chain switch while the chain is off."
+    },
     "a11yMixerUnsolo": "Quitar el solo de la pista {number}",
     "a11yMixerReset": "Restablecer todos los niveles a la unidad y los panoramas al centro",
-    "pedalLedModeRecord": "Grabación",
-    "pedalLedModeMute": "Silencio",
-    "pedalLedReset": "Restablecer",
-    "pedalLedStateRecording": "Grabando",
-    "pedalLedStateOverdubbing": "Sobregrabando",
-    "pedalLedStatePlaying": "Reproduciendo",
-    "pedalLedStateSelected": "Seleccionada",
-    "pedalLedStateArmed": "Armada",
-    "pedalLedStateEngaged": "Activado",
-    "pedalLedStateFading": "Fundido",
-    "pedalLedStateReversed": "Invertida",
-    "pedalLedStatePeelable": "Se puede pelar",
-    "pedalLedStateTuned": "Afinando",
-    "pedalLedStateMuted": "Silenciada",
-    "pedalLedStateIdle": "En reposo",
-    "pedalLedStateCurrent": "Encendido",
-    "pedalLedStateLaterBank": "Banco B",
-    "pedalLedStateLit": "Activa",
-    "pedalLedStatePressed": "Pulsado",
-    "pedalColorEditTitle": "Editar color",
-    "pedalColorEditConfirm": "Guardar color",
-    "pedalColorDialogLabel": "Color LED",
-    "pedalColorHue": "Tono",
-    "pedalColorSaturation": "Saturación",
-    "pedalColorBrightness": "Brillo",
-    "pedalColorDegrees": "{value}°",
-    "pedalColorPercent": "{value}%",
     "a11yModeCustom": "Controles personalizados",
     "a11yTrackTileCustom": "{name}, {state}, activá para seleccionar",
     "actionNone": "Ninguna",
@@ -2190,16 +2249,11 @@
     "a11yMidiLastReceived": "Último valor recibido {value}",
     "a11yMidiRemoveControl": "Quitar {name}",
     "midiActionsNeedButton": "Las acciones necesitan un botón.",
-    "midiButton": "Botón",
-    "midiButtonBehavior": "Comportamiento del botón",
-    "midiCancelLearn": "Cancelar aprendizaje",
     "midiChannel": "Canal {channel}",
-    "midiControlBehavior": "Comportamiento del control",
     "midiControlSettingFailed": "No se pudo guardar el ajuste de control MIDI",
     "midiControlsEmpty": "Elige qué cambia este control.",
-    "midiControlsHeading": "Controles",
     "midiControlsTitle": "Controles MIDI",
-    "midiDelete": "Eliminar",
+    "midiDelete": "Quitar",
     "midiDeviceConnected": "Conectado",
     "midiDeviceDisconnected": "Desconectado",
     "midiDeviceOpenFailed": "No se pudo abrir",
@@ -2214,17 +2268,14 @@
     "midiFormatRelativeDetail": "Complemento a dos · 1 sube, 127 baja",
     "midiFormatStandard": "CC, nota o programa",
     "midiFormatStandardDetail": "Mensajes normales de 7 bits",
-    "midiKnobOrFader": "Perilla / fader",
     "midiLearn": "Aprender",
-    "midiLearnAnother": "Aprender otro control",
     "midiLearnReconnect": "Reconecta el controlador para continuar.",
     "midiLearnTimedOut": "No se recibió ningún mensaje. Vuelve a intentar aprender.",
     "midiMappingRemoved": "Asignación eliminada",
-    "midiMappingTitle": "Asignación",
+    "midiMappingTitle": "Asignación MIDI",
     "midiMessageFormat": "Formato del mensaje",
     "midiMissingControl": "Control ausente",
     "midiMomentary": "Momentáneo",
-    "midiMoveAControl": "Mueve un control",
     "midiNoControlSelected": "Ningún control seleccionado",
     "midiNoDevices": "No se encontró ningún controlador MIDI. Conecta uno para asignarlo.",
     "midiNoMappings": "Sin asignaciones",
@@ -2233,12 +2284,8 @@
     "midiPerformanceActions": "Acciones de interpretación",
     "midiPerformanceActionsNeedButton": "Acciones de interpretación · usa un botón",
     "midiPressed": "Al pulsar",
-    "midiRangeFrom": "Desde",
-    "midiRangeTo": "Hasta",
     "midiRangeValue": "Valor",
-    "midiReceiveChannel": "Recibir · Canal {channel}",
     "midiReceiveChannelTitle": "Canal de recepción",
-    "midiReceiveOmni": "Recibir · Omni",
     "midiReceived": "Recibido {value} / {maximum}",
     "midiReceivedSteps": "{count, plural, =1{Recibido {delta} paso} other{Recibidos {delta} pasos}}",
     "midiReconnectController": "Reconecta el controlador",
@@ -2668,7 +2715,7 @@
     "loopTempoHalveLabel": "La mitad de compases, a la mitad del tempo",
     "loopTempoDoubleLabel": "El doble de compases, al doble del tempo",
     "loopTempoClearRefused": "No se quitó el tempo",
-    "loopTempoClearRefusedBody": "Una grabación o una cuenta de entrada fija el tempo. Borrá las pistas primero.",
+    "loopTempoClearRefusedBody": "Una grabación o la cuenta fija el tempo. Borrá las pistas primero.",
     "loopTempoClearStopped": "La interfaz de audio está detenida. Iniciala y después quitá el tempo.",
     "loopTempoEntryTitle": "Tempo",
     "loopTempoEntryNow": "Ahora {bpm} BPM",
@@ -3077,6 +3124,23 @@
     "pedalColoursSetNote": "Elegir un color arriba deja el juego en Personalizado. Volver a elegir un juego devuelve todos los pedales a él.",
     "pedalColoursWhen": "Cuándo se ven los colores",
     "pedalColoursWhenNote": "En cada modo de pie, cada pedal se enciende en su propio color. En el modo Pistas los pedales de pista siguen mostrando su loop: rojo al grabar, ámbar al sobregrabar, verde al reproducir.",
+    "pedalLightsRecording": "Grabando",
+    "pedalLightsOverdub": "Sobregrabando",
+    "pedalLightsPlaying": "Sonando",
+    "pedalLightsSelected": "Seleccionada",
+    "pedalLightsPressed": "Pulsado",
+    "pedalLightsPick": "Elige una luz",
+    "pedalLightsPickNote": "Los pedales de pista y Rec/Play muestran su loop con estas luces en el modo Pistas.",
+    "pedalLightsRecordingWhen": "Entra la primera toma",
+    "pedalLightsOverdubWhen": "Se suma una capa",
+    "pedalLightsPlayingWhen": "El loop se oye",
+    "pedalLightsSelectedWhen": "La pista en la que estás, sin sonar",
+    "pedalLightsPressedWhen": "Mientras tienes el pie en el pedal",
+    "pedalLightsRecordingNote": "Todo pedal que muestra una grabación se enciende en este color.",
+    "pedalLightsOverdubNote": "Todo pedal que muestra una sobregrabación se enciende en este color.",
+    "pedalLightsPlayingNote": "Todo pedal que muestra un loop sonando se enciende en este color.",
+    "pedalLightsSelectedNote": "El pedal de la pista en la que estás se enciende en este color.",
+    "pedalLightsPressedNote": "Todo pedal que pisas se enciende en este color, en todos los modos.",
     "a11yPedalColourSwatch": "Color {number}",
     "stagePedalRecord": "Grabar",
     "stagePedalPlayNext": "Tocar después",
@@ -3337,7 +3401,6 @@
     "setupPedalsHoldTracks": "Mantener, en Pistas",
     "setupPedalsPressCustom": "Pulsar, en Personalizado",
     "setupPedalsHoldCustom": "Mantener, en Personalizado",
-    "setupPedalsColour": "Color, {state}",
     "setupPedalsTrackHoldSub": "Igual para los cuatro pedales de pista",
     "setupPedalsCustomHelp": "En Pistas hace su trabajo de siempre. Elige qué ejecuta en Personalizado.",
     "setupPedalsHoldHelp": "Elige qué hace al mantenerlo en Pistas y qué ejecuta en Personalizado.",
@@ -3345,7 +3408,6 @@
     "setupPedalsBankShows": "Los pedales de pista muestran",
     "setupPedalsBankValue": "Banco {bank}",
     "setupPedalsLightsTitle": "Luces de los pedales",
-    "setupPedalsLightOverdub": "Sobregrabar",
     "setupPedalsColours": "Colores de los pedales",
     "setupPedalsColoursSub": "El color de cada pedal, en los modos de pie",
     "setupPedalsColoursCustom": "Personalizados",
@@ -3415,6 +3477,7 @@
     "a11yStageTempoType": "Tempo {bpm} BPM, toca para escribir uno",
     "stageTempoHalf": "La mitad del tempo",
     "stageTempoDouble": "El doble del tempo",
+    "stageTempoClear": "Quitar",
     "stageClickFirstTake": "Primera toma",
     "stageClickAlways": "Siempre",
     "stageTempoFoot": "{signature} · {allSettings} ›",
@@ -3568,90 +3631,29 @@
     "fxModuleCount": "{count, plural, =1{1 efecto} other{{count} efectos}}",
     "fxPresetDeleteTitle": "¿Eliminar {name}?",
     "fxPresetDeleteBody": "Los efectos ya agregados desde él no se ven afectados.",
-    "soundTracks": "Pistas",
-    "@soundTracks": {
-        "description": "Sound section title over the eight track cards."
-    },
-    "soundFxOn": "FX",
-    "@soundFxOn": {
-        "description": "Badge on a Sound card whose effect chain is on."
-    },
-    "soundFxOff": "FX no",
-    "@soundFxOff": {
-        "description": "Badge on a Sound card whose effect chain is off."
-    },
-    "soundTrackNoInput": "sin entrada",
-    "@soundTrackNoInput": {
-        "description": "Under a track's name on Sound when it records nothing."
-    },
-    "soundInputPhantom": "{jacks} · 48V",
-    "@soundInputPhantom": {
-        "description": "An input's jacks with phantom power on.",
-        "placeholders": {
-            "jacks": {
-                "type": "String"
-            }
-        }
-    },
-    "soundOutputPair": "Sal. {first}–{second}",
-    "@soundOutputPair": {
-        "description": "An output's two jacks.",
-        "placeholders": {
-            "first": {
-                "type": "int"
-            },
-            "second": {
-                "type": "int"
-            }
-        }
-    },
-    "soundOutputOne": "Sal. {number}",
-    "@soundOutputOne": {
-        "description": "An output's single jack.",
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "editPanelPlaysThrough": "Suena por",
-    "@editPanelPlaysThrough": {
-        "description": "Mix and routing section: the outputs a source reaches."
-    },
-    "editPanelPlaysNowhere": "Sin salida elegida, no se oye",
-    "@editPanelPlaysNowhere": {
-        "description": "Beside Plays through when no output is on."
-    },
-    "editPanelPlaysHere": "Suena aquí",
-    "@editPanelPlaysHere": {
-        "description": "Mix and routing section: what an output carries."
-    },
-    "editPanelPlaysHereHint": "Toca para enviar algo aquí o quitarlo",
-    "@editPanelPlaysHereHint": {
-        "description": "Beside Plays here."
-    },
-    "editPanelRecordsFromHint": "Toca una entrada o varias",
-    "@editPanelRecordsFromHint": {
-        "description": "Beside Records from."
-    },
-    "editPanelRecordsIntoHint": "Toca una pista o varias",
-    "@editPanelRecordsIntoHint": {
-        "description": "Beside Records into."
-    },
-    "editPanelRecordsIntoLocked": "Una pista que está grabando no se puede cambiar ahora",
-    "@editPanelRecordsIntoLocked": {
-        "description": "Beside Records into while a track is locked."
-    },
-    "editPanelStereoOrMono": "Estéreo o mono",
-    "@editPanelStereoOrMono": {
-        "description": "An output's tile."
-    },
-    "editPanelChainOn": "Cadena sí",
-    "@editPanelChainOn": {
-        "description": "Over the chain switch while the chain is on."
-    },
-    "editPanelChainOff": "Cadena no",
-    "@editPanelChainOff": {
-        "description": "Over the chain switch while the chain is off."
-    }
+    "midiControlBlock": "Control",
+    "midiListening": "Escuchando… mueve un control",
+    "midiLearnAgain": "Aprender otra vez",
+    "midiSourceFullChannel": "{source}, canal {channel}",
+    "midiSourceFullOmni": "{source}, todos los canales",
+    "midiKindCc": "CC",
+    "midiKindNote": "Nota",
+    "midiKindAny": "Todo",
+    "midiChannelShort": "Can {channel}",
+    "midiChannelAll": "Todos",
+    "midiComingIn": "Entrando",
+    "midiComingInEmpty": "Nada todavía",
+    "midiComingInChannel": "can {channel}",
+    "midiComingInProgram": "PC {number}",
+    "midiComingInClock": "Reloj",
+    "midiComingInTempo": "{bpm} BPM",
+    "midiChanges": "Cambia",
+    "midiSweep": "Barrido",
+    "midiSwitch": "Interruptor",
+    "midiRangeLow": "MIN",
+    "midiRangeHigh": "MAX",
+    "midiAddValue": "+ Agregar un valor",
+    "midiAddAnotherValue": "+ Agregar otro valor",
+    "midiRangeTitle": "Rango",
+    "midiWhatItChanges": "Qué cambia"
 }
