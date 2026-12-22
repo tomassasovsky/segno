@@ -78,7 +78,7 @@ without its inputs' effects.
 
 ## Risks
 
-- **Drawing cost.** The travelling light repaints on every frame. It has a
+- **Drawing cost.** The moving light repaints on every frame. It has a
   layer of its own above the still cables, and stops under
   `MediaQuery.disableAnimations`. The cables repaint only while something
   moves. The cost is measured on the console before p2 merges.
