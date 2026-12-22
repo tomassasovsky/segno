@@ -2230,104 +2230,94 @@ void main() {
         expect(cubit.state.pedalSetup, next);
       });
 
-      test(
-        'hue-only Save preserves an accepted held contact and its mask',
-        () async {
-          transport.press(PedalButton.undo, down: true);
-          await pumpEventQueue();
-          final held = transport.lastFrame!;
-          expect(held.isLit(PedalButton.undo), isTrue);
-          const cyan = PedalColor(0, 200, 220);
-          final next = cubit.state.pedalSetup.copyWith(
-            leds: const PedalLedMap().withColor(
-              InteractionMode.record,
-              PedalLedGroup.undo,
-              PedalLedState.pressed,
-              cyan,
-            ),
-          );
-          await cubit.setPedalSetup(next);
-          final recolored = transport.lastFrame!;
-          expect(recolored.isLit(PedalButton.undo), isTrue);
-          expect(recolored.activeButtonMask, held.activeButtonMask);
-          // The held Undo takes the saved pressed colour at once.
-          expect(held.colorFor(PedalButton.undo), ledWhite);
-          expect(recolored.colorFor(PedalButton.undo), cyan);
-          expect(await settings.loadPedalSetup(), next.encode());
-          transport.press(PedalButton.undo, down: false);
-          await pumpEventQueue();
-          expect(transport.lastFrame!.isLit(PedalButton.undo), isFalse);
-        },
-      );
-
-      test('failed hue Save keeps the old frame and durable palette', () async {
+      test('a light chosen while a pedal is held shows at once and keeps the '
+          'press', () async {
         transport.press(PedalButton.undo, down: true);
         await pumpEventQueue();
         final held = transport.lastFrame!;
-        setupStore.refuseSetup = true;
-        await expectLater(
-          cubit.setPedalSetup(
-            cubit.state.pedalSetup.copyWith(
-              leds: const PedalLedMap().withColor(
-                InteractionMode.record,
-                PedalLedGroup.undo,
-                PedalLedState.pressed,
-                ledRed,
-              ),
-            ),
-          ),
-          throwsException,
+        expect(held.isLit(PedalButton.undo), isTrue);
+        const cyan = PedalColor(0, 213, 255);
+        cubit.changePedalLights(
+          (lights) => lights.withColour(PedalLight.pressed, cyan),
         );
-        expect(transport.lastFrame, held);
-        expect(cubit.state.pedalSetup.leds, const PedalLedMap());
+        await pumpEventQueue();
+        final recolored = transport.lastFrame!;
+        expect(recolored.activeButtonMask, held.activeButtonMask);
+        expect(held.colorFor(PedalButton.undo), ledWhite);
+        expect(recolored.colorFor(PedalButton.undo), cyan);
+        expect(
+          await settings.loadPedalSetup(),
+          cubit.state.pedalSetup.encode(),
+        );
         transport.press(PedalButton.undo, down: false);
         await pumpEventQueue();
+        expect(transport.lastFrame!.isLit(PedalButton.undo), isFalse);
       });
 
-      test(
-        'hue-only Save retains a pending Mode gesture and FX return',
-        () async {
-          await cubit.load();
-          transport.press(PedalButton.mode, down: true);
-          await pumpEventQueue();
-          await cubit.setPedalSetup(
-            cubit.state.pedalSetup.copyWith(
-              leds: const PedalLedMap().withColor(
-                InteractionMode.record,
-                PedalLedGroup.mode,
-                PedalLedState.current,
-                ledBlue,
-              ),
-            ),
-          );
-          transport.press(PedalButton.mode, down: false);
-          await pumpEventQueue();
-          expect(cubit.state.mode, InteractionMode.mute);
+      test('a light that cannot be saved is not shown', () async {
+        await cubit.load();
+        final before = transport.lastFrame!;
+        setupStore.refuseSetup = true;
+        cubit.changePedalLights(
+          (lights) => lights.withColour(PedalLight.selected, ledRed),
+        );
+        await pumpEventQueue();
+        expect(transport.lastFrame, before);
+        expect(cubit.state.pedalSetup.leds, const PedalLedMap());
+      });
 
-          await cubit.setPedalSetup(
-            cubit.state.pedalSetup.copyWith(
-              modePress: InteractionMode.fx,
-              clearModeHold: true,
-            ),
+      test('a light chosen during a MODE press keeps the press', () async {
+        await cubit.load();
+        transport.press(PedalButton.mode, down: true);
+        await pumpEventQueue();
+        cubit.changePedalLights(
+          (lights) => lights.withColour(PedalLight.pressed, ledRed),
+        );
+        await pumpEventQueue();
+        transport.press(PedalButton.mode, down: false);
+        await pumpEventQueue();
+        expect(cubit.state.mode, InteractionMode.mute);
+      });
+
+      test('saving an older draft keeps the lights and colours chosen '
+          'since', () async {
+        await cubit.load();
+        final draft = cubit.state.pedalSetup.copyWith(
+          trackHold: TrackHold.clearTrack,
+        );
+        cubit
+          ..changePedalLights(
+            (lights) => lights.withColour(PedalLight.playing, ledAmber),
+          )
+          ..changePedalColours(
+            (colours) => colours.withSet(PedalColourSet.allWhite),
           );
-          cubit.setMode(InteractionMode.fx);
-          await cubit.setPedalSetup(
-            cubit.state.pedalSetup.copyWith(
-              leds: cubit.state.pedalSetup.leds.withColor(
-                InteractionMode.fx,
-                PedalLedGroup.mode,
-                PedalLedState.pressed,
-                ledToolMode,
-              ),
-            ),
-          );
-          transport
-            ..press(PedalButton.mode, down: true)
-            ..press(PedalButton.mode, down: false);
-          await pumpEventQueue();
-          expect(cubit.state.mode, InteractionMode.mute);
-        },
-      );
+        await cubit.setPedalSetup(draft);
+        final now = cubit.state.pedalSetup;
+        expect(now.trackHold, TrackHold.clearTrack);
+        expect(now.leds.of(PedalLight.playing), ledAmber);
+        expect(now.colours.set, PedalColourSet.allWhite);
+      });
+
+      test('a press of a pedal lit in the pressed colour blinks dark, '
+          'whatever that colour is', () async {
+        await cubit.load();
+        cubit.changePedalLights(
+          (lights) => lights.withColour(PedalLight.pressed, ledGreen),
+        );
+        setEngine(
+          _tracksWith(const [
+            Track(state: TrackState.playing, lengthFrames: 48000),
+          ]),
+        );
+        await pumpEventQueue();
+        expect(transport.lastFrame!.colorFor(PedalButton.track1), ledGreen);
+        transport.press(PedalButton.track1, down: true);
+        await pumpEventQueue();
+        expect(transport.lastFrame!.colorFor(PedalButton.track1), ledDark);
+        transport.press(PedalButton.track1, down: false);
+        await pumpEventQueue();
+      });
 
       test(
         'Save waits for an older boot read before publishing its setup',
@@ -2984,23 +2974,16 @@ void main() {
         setEngine(_tracksWith(const [Track(channel: 1, muted: true)]));
         await pumpEventQueue();
         expect(transport.lastFrame?.trackLeds[0], PedalTrackLed.blue);
-        const violet = PedalColor(177, 154, 250);
-        await cubit.setPedalSetup(
-          cubit.state.pedalSetup.copyWith(
-            leds: const PedalLedMap().withCustomColor(
-              const PedalBindingKey(button: PedalButton.track1, bank: 0),
-              PedalLedState.lit,
-              violet,
-            ),
-          ),
-        );
         expect(transport.lastFrame?.trackLeds[0], PedalTrackLed.blue);
-        // Held, the pedal shows its pressed colour; released, its own.
+        // Held, the pedal shows the pressed light; released, its own colour.
         expect(transport.lastFrame?.colorFor(PedalButton.track1), ledWhite);
         transport.press(PedalButton.track1, down: false);
         await pumpEventQueue();
         expect(transport.lastFrame?.trackLeds[0], PedalTrackLed.blue);
-        expect(transport.lastFrame?.colorFor(PedalButton.track1), violet);
+        expect(
+          transport.lastFrame?.colorFor(PedalButton.track1),
+          const PedalColours().of(PedalButton.track1),
+        );
       });
 
       test(
@@ -6630,19 +6613,13 @@ void main() {
             transport.press(button, down: false);
             await pumpEventQueue();
             bool litWhite(PedalStateFrame frame) =>
-                frame.isLit(button) && isWhiteLed(frame.colorFor(button));
+                frame.isLit(button) &&
+                hidesPressFlash(frame.colorFor(button), ledWhite);
             expect(held.isLit(button), isTrue, reason: '$mode $button');
             expect(
               held.colorFor(button),
-              // A pedal lit white before the press blinks dark. Clear
-              // keeps the red it always lit while held; a Custom
-              // assignment's own pressed colour defaults to white.
-              litWhite(before)
-                  ? ledDark
-                  : button == PedalButton.clear &&
-                        mode != InteractionMode.custom
-                  ? ledRed
-                  : ledWhite,
+              // A pedal lit white before the press blinks dark.
+              litWhite(before) ? ledDark : ledWhite,
               reason: '$mode $button',
             );
           }
@@ -6801,7 +6778,7 @@ void main() {
           await pumpEventQueue();
           expect(transport.lastFrame?.clearFadeActive, isFalse);
           expect(transport.lastFrame?.isLit(PedalButton.clear), isTrue);
-          expect(transport.lastFrame?.colorFor(PedalButton.clear), ledRed);
+          expect(transport.lastFrame?.colorFor(PedalButton.clear), ledWhite);
           transport.press(PedalButton.clear, down: false);
           await pumpEventQueue();
           expect(transport.lastFrame?.isLit(PedalButton.clear), isFalse);

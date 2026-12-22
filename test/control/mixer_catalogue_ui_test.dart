@@ -3,7 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/view/control_value_readout.dart';
-import 'package:segno/control/view/midi_controls/midi_control_cards.dart';
+import 'package:segno/control/view/midi_controls/midi_destination.dart';
+import 'package:segno/control/view/midi_controls/midi_destination_view.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -135,25 +136,22 @@ void main() {
     const target = LaneVolumeTarget(0, 1);
     await pumpPanel(
       tester,
-      MidiControlCards(
-        cards: [
-          MidiControlCard(
-            control: MidiParameterControl(
-              key: target.canonicalString(),
-              low: 0.5,
-              high: 1,
-            ),
-            label: 'Lane 2 volume',
-            available: true,
+      MidiDestinationView(
+        destination: MidiDestination(
+          control: MidiParameterControl(
+            key: target.canonicalString(),
+            low: 0.5,
+            high: 1,
           ),
-        ],
+          label: 'Lane 2 volume',
+          available: true,
+        ),
         behavior: MidiBehavior.continuous,
         program: false,
-        onAdd: () {},
-        onChange: (_) {},
-        onRemove: (_) {},
-        onRange: (_, {low, high}) {},
-        onTrigger: (_, _) {},
+        onChange: () {},
+        onRemove: () {},
+        onRange: ({low, high}) {},
+        onTrigger: (_) {},
       ),
     );
 

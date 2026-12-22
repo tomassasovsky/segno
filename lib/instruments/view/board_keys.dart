@@ -4,8 +4,9 @@ import 'package:segno/instruments/view/instrument_labels.dart';
 import 'package:segno/theme/theme.dart';
 
 /// How a [BoardKeys] is drawn: the Instruments page's Keyboard block
-/// (fifteen white keys, a 2 px gap) or a full page's keys along the bottom
-/// (Choose a sound and the editor: seventeen white keys, a 4 px gap).
+/// (fifteen white keys, a 2 px gap), a full page's keys along the bottom
+/// (Choose a sound and the editor: seventeen white keys, a 4 px gap) or the
+/// notes editor's keys (fifteen white keys, a 4 px gap).
 enum BoardKeysLook {
   /// The Keyboard block's keys (the board's `keyboard()` of Instruments).
   block(
@@ -29,6 +30,19 @@ enum BoardKeysLook {
     black: StagePalette.pageKeyBlack,
     labelSize: 18,
     labelBottom: 18,
+  ),
+
+  /// The notes editor's keys (`InstrKeyEdit`).
+  sheet(
+    whites: 15,
+    gap: 4,
+    radius: 8,
+    blackRadius: 6,
+    blackDepth: 0.6,
+    black: StagePalette.pageKeyBlack,
+    labelSize: 18,
+    labelBottom: 16,
+    label: StagePalette.keyLabelDark,
   );
 
   new({
@@ -40,6 +54,7 @@ enum BoardKeysLook {
     required this.black,
     required this.labelSize,
     required this.labelBottom,
+    this.label = StagePalette.keyLabel,
   });
 
   /// How many white keys show.
@@ -65,6 +80,9 @@ enum BoardKeysLook {
 
   /// The C labels' baseline above the keys' bottom.
   final double labelBottom;
+
+  /// The C labels' colour.
+  final Color label;
 }
 
 /// Whether [note] is a black key.
@@ -79,7 +97,7 @@ class BoardKeys extends StatelessWidget {
     required this.base,
     required this.held,
     required this.onDown,
-    required this.onUp,
+    this.onUp,
     this.look = BoardKeysLook.block,
     super.key,
   });
@@ -94,7 +112,7 @@ class BoardKeys extends StatelessWidget {
   final void Function(int pointer, int note) onDown;
 
   /// A pointer lifted.
-  final void Function(int pointer) onUp;
+  final void Function(int pointer)? onUp;
 
   /// How the keys are drawn.
   final BoardKeysLook look;
@@ -171,8 +189,8 @@ class _Key extends StatelessWidget {
       child: Listener(
         behavior: HitTestBehavior.opaque,
         onPointerDown: (event) => keys.onDown(event.pointer, note),
-        onPointerUp: (event) => keys.onUp(event.pointer),
-        onPointerCancel: (event) => keys.onUp(event.pointer),
+        onPointerUp: (event) => keys.onUp?.call(event.pointer),
+        onPointerCancel: (event) => keys.onUp?.call(event.pointer),
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: lit
@@ -180,6 +198,11 @@ class _Key extends StatelessWidget {
                 : black
                 ? look.black
                 : StagePalette.keyWhite,
+            // A lit black key keeps a dark edge, so it stands apart from the
+            // lit white keys under it.
+            border: lit && black
+                ? Border.all(color: look.black, width: look.gap)
+                : null,
             borderRadius: BorderRadius.circular(
               black ? look.blackRadius : look.radius,
             ),
@@ -195,7 +218,7 @@ class _Key extends StatelessWidget {
                       noteName(note),
                       size: look.labelSize,
                       weight: FontWeight.w700,
-                      color: StagePalette.keyLabel,
+                      color: look.label,
                       height: 1,
                     ),
                   ),

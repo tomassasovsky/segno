@@ -9,11 +9,15 @@ import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/looper/model/capture_count.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
+import 'package:segno/looper/view/capture_count_words.dart';
 import 'package:segno/looper/view/foot_hold_card.dart';
 import 'package:segno/looper/view/live_meter.dart';
 import 'package:segno/looper/view/live_playhead.dart';
+import 'package:segno/looper/view/live_take.dart';
 import 'package:segno/looper/view/loop_count_words.dart';
+import 'package:segno/looper/view/take_bar_segments.dart';
 import 'package:segno/looper/view/track_column.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/theme/theme.dart';
@@ -299,16 +303,7 @@ class FootLoopHeader extends StatelessWidget {
       (cubit) => l10n.displayTrackName(cubit.state.nameOf(channel), channel),
     );
     final quiet = facts.empty || facts.muted;
-    final String counts;
-    if (facts.empty) {
-      counts = l10n.readoutStateEmpty;
-    } else {
-      final length = loopCountWords(l10n, bars: facts.bars, beats: facts.beats);
-      counts = l10n.footLoopCounts(
-        '${length.figure} ${length.unit}',
-        facts.layers,
-      );
-    }
+    final length = loopCountWords(l10n, bars: facts.bars, beats: facts.beats);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.baseline,
       textBaseline: TextBaseline.alphabetic,
@@ -336,14 +331,40 @@ class FootLoopHeader extends StatelessWidget {
             ),
           ),
         ),
-        AppText(
-          counts,
-          maxLines: 1,
-          style: const TextStyle(fontSize: 18, color: StagePalette.dim),
-        ),
+        if (facts.state == TrackState.recording)
+          LiveTake<CaptureCount>(
+            channel: channel,
+            select: (take) => take.count,
+            builder: (context, count) => _LoopCounts(
+              l10n.footLoopCounts(captureCountText(l10n, count), facts.layers),
+            ),
+          )
+        else
+          _LoopCounts(
+            facts.empty
+                ? l10n.readoutStateEmpty
+                : l10n.footLoopCounts(
+                    '${length.figure} ${length.unit}',
+                    facts.layers,
+                  ),
+          ),
       ],
     );
   }
+}
+
+/// The length and layers at the end of a column's first line.
+class _LoopCounts extends StatelessWidget {
+  const new(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => AppText(
+    text,
+    maxLines: 1,
+    style: const TextStyle(fontSize: 18, color: StagePalette.dim),
+  );
 }
 
 /// An input column's first line: its slot and the input's name.
@@ -432,7 +453,8 @@ class _LoopFacts extends Equatable {
   List<Object?> get props => [empty, muted, layers, bars, beats, state];
 }
 
-/// The loop's bar: one segment per bar, filling with the loop's playhead.
+/// The loop's bar: one segment per bar, filling with the loop's playhead, or
+/// the take's own while it records.
 class FootLoopBar extends StatelessWidget {
   /// Creates a [FootLoopBar].
   const new({required this.channel, this.loopColours = false, super.key});
@@ -467,6 +489,15 @@ class FootLoopBar extends StatelessWidget {
       fill = facts.empty || facts.muted
           ? StagePalette.segmentMuted
           : StagePalette.segmentGrey;
+    }
+    if (facts.state == TrackState.recording) {
+      return TakeBarSegments(
+        channel: channel,
+        colour: fill,
+        height: 6,
+        gap: 4,
+        radius: 3,
+      );
     }
     return SizedBox(
       height: 6,
