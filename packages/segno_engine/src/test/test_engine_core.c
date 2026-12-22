@@ -7176,6 +7176,26 @@ static int ana_wait_settled(le_engine* e, int ms) {
   return 0;
 }
 
+/* Runs silence until control has handled a snapped close: its Undo entry is
+ * filed or not, and the close is counted. The cache worker makes the take
+ * readable first, so it gets time. */
+static void snap_settle(le_engine* e) {
+  float zero[64] = {0}, out[128];
+  int handled = 0;
+  for (int i = 0; i < 5000 && !handled; ++i) {
+    le_engine_drain_events(e);
+    /* A close in the last block is published at the next block start. */
+    handled = !e->snap_rec_ready &&
+              e->snap_rec_seen == atomic_load_explicit(&e->a_snap_rec_seq,
+                                                       memory_order_acquire);
+    if (!handled) {
+      le_engine_process(e, out, zero, 64);
+      ana_sleep_us(1000);
+    }
+  }
+  CHECK(handled);
+}
+
 /* A free first take of 2 bars at 70 BPM: its length alone reads as 4 bars
  * at 140 (the power of two nearest 120), and the same length holds 2 bars at
  * 70; the onsets repeat at 70's beat, so the analysis reads 2 bars at 70, the
@@ -7233,10 +7253,13 @@ static int32_t snap_take(double bpm, int32_t off, int32_t after, int on,
   le_snapshot s;
   le_engine_get_snapshot(e, &s);
   *pos = s.master_position_frames;
+  const int32_t length = s.master_length_frames;
+  snap_settle(e);
+  le_engine_get_snapshot(e, &s);
   *snaps = s.tracks[0].take_snaps;
   free(x);
   le_engine_destroy(e);
-  return s.master_length_frames;
+  return length;
 }
 
 /* SEG-226: a close within a third of a beat (and 300 ms) of a whole beat
@@ -7339,6 +7362,8 @@ static void test_take_snap_wait_presses(void) {
     } else {
       CHECK(s.tracks[0].state == LE_TRACK_PLAYING);
       CHECK(abs(s.master_length_frames - loop) <= sr / 1000);
+      snap_settle(e);
+      le_engine_get_snapshot(e, &s);
       CHECK(s.tracks[0].take_snaps == 1u);
     }
     free(x);
@@ -7366,22 +7391,7 @@ static le_engine* snap_close(int32_t off, int32_t rec_off, int rec_dub,
   le_engine_record(e, 0);
   ana_feed(e, x + *press, extra);
   CHECK(ana_wait_settled(e, 3000));
-  /* Until control has handled the close (filed its Undo entry or not). */
-  /* The cache worker makes the take readable first: give it time. */
-  float zero[64] = {0}, out[64];
-  int handled = 0;
-  for (int i = 0; i < 5000 && !handled; ++i) {
-    le_engine_drain_events(e);
-    /* A close in the last block is published at the next block start. */
-    handled = !e->snap_rec_ready &&
-              e->snap_rec_seen == atomic_load_explicit(&e->a_snap_rec_seq,
-                                                       memory_order_acquire);
-    if (!handled) {
-      le_engine_process(e, out, zero, 64);
-      ana_sleep_us(1000);
-    }
-  }
-  CHECK(handled);
+  snap_settle(e);
   free(x);
   return e;
 }
@@ -7413,6 +7423,7 @@ static void test_take_snap_undo(void) {
              sb.master_length_frames, sb.tempo_bpm);
       CHECK(sa.master_length_frames == loop);
       CHECK(sa.tracks[0].take_snaps == 1u);
+      CHECK(sa.tracks[0].take_snap_undos == 1u);
       CHECK(sb.master_length_frames == press);
       const float snap_bpm = sa.tempo_bpm;
       le_track* t = &a->tracks[0];
@@ -7512,6 +7523,7 @@ static void test_take_snap_rec_dub(void) {
   CHECK(s.master_length_frames == loop);
   CHECK(s.tracks[0].state == LE_TRACK_OVERDUBBING);
   CHECK(s.tracks[0].take_snaps == 1u);
+  CHECK(s.tracks[0].take_snap_undos == 0u);
   le_track* t = &e->tracks[0];
   for (int k = 0; k < t->undo_count; ++k) {
     CHECK(t->undo_stack[k].kind != LE_HIST_LENGTH);
@@ -41461,20 +41473,7 @@ static le_engine* snap_heard_close(int on, int32_t at, int32_t extra) {
     ana_pace(f);
   }
   CHECK(ana_wait_settled(e, 3000));
-  float zero[64] = {0};
-  int handled = 0;
-  for (int i = 0; i < 5000 && !handled; ++i) {
-    le_engine_drain_events(e);
-    /* A close in the last block is published at the next block start. */
-    handled = !e->snap_rec_ready &&
-              e->snap_rec_seen == atomic_load_explicit(&e->a_snap_rec_seq,
-                                                       memory_order_acquire);
-    if (!handled) {
-      le_engine_process(e, o, zero, 64);
-      ana_sleep_us(1000);
-    }
-  }
-  CHECK(handled);
+  snap_settle(e);
   free(x);
   return e;
 }

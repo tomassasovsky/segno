@@ -1683,7 +1683,6 @@ static void finalize_master(le_engine* e, le_track* t, int32_t end_state,
   if (t->snap_press > len && len == t->snap_cut) phase = t->snap_press - len;
   if (phase >= len) phase = 0;
   if (t->snap_press > 0 && len == t->snap_cut && len != t->snap_press) {
-    atomic_fetch_add_explicit(&t->a_take_snaps, 1u, memory_order_relaxed);
     /* What its Undo needs, published at the next block start (once the
      * heard post-pass has folded and saved this block's images). */
     const int32_t ch = (int32_t)(t - e->tracks);

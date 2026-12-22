@@ -4060,6 +4060,7 @@ static void le_take_snap_collect(le_engine* e) {
       P <= 0 || n < 0 || n > e->snap_head_cap ||
       t->undo_count >= LE_POOL_SLOTS) {
     e->snap_rec_seen = seq; /* the take moved on: the snap stands alone */
+    e->take_snaps[ch]++;
     return;
   }
   /* Not while something is about to write or a tempo answer is pending:
@@ -4070,6 +4071,7 @@ static void le_take_snap_collect(le_engine* e) {
     return;
   }
   e->snap_rec_seen = seq;
+  e->take_snaps[ch]++; /* and take_snap_undos below, if its entry is filed */
   const int32_t lanes = le_lanes_active(t);
   for (int32_t l = 0; l < lanes; ++l) {
     const le_lane* ln = &t->lanes[l];
@@ -4152,6 +4154,7 @@ static void le_take_snap_collect(le_engine* e) {
   entry.start = 0; /* the playhead keeps its index, wrapped into P */
   entry.retempo = 1;
   t->undo_stack[t->undo_count++] = entry;
+  e->take_snap_undos[ch]++;
   le_publish_undo_depth(t);
 }
 

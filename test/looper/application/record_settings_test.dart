@@ -57,6 +57,8 @@ void main() {
         .thenAnswer((_) async => EngineResult.ok);
     when(() => repository.setRecDub(enabled: any(named: 'enabled')))
         .thenReturn(EngineResult.ok);
+    when(() => repository.setTakeSnap(enabled: any(named: 'enabled')))
+        .thenReturn(EngineResult.ok);
     when(() => repository.setDefaultLengthPreset(any())).thenAnswer((call) {
       confirmedLength = call.positionalArguments.single as int;
       return EngineResult.ok;
@@ -125,6 +127,57 @@ void main() {
       ((_) {
         verify(() => repository.setRecDub(enabled: true)).called(1);
       })(owner);
+    });
+
+    group('Auto loop detection', () {
+      test('is on for a device that never chose, and applied', () async {
+        final owner = build();
+        addTearDown(owner.close);
+        await owner.load();
+        expect(owner.state.autoLoopDetection, isTrue);
+        verify(() => repository.setTakeSnap(enabled: true)).called(1);
+      });
+
+      test('load restores and applies a saved Off', () async {
+        await settings.saveAutoLoopDetection(value: false);
+        final owner = build();
+        addTearDown(owner.close);
+        await owner.load();
+        expect(owner.state.autoLoopDetection, isFalse);
+        verify(() => repository.setTakeSnap(enabled: false)).called(1);
+      });
+
+      test('a session or a rec/dub choice during the load does not hold it '
+          'back', () async {
+        final owner = build();
+        addTearDown(owner.close);
+        final loading = owner.load();
+        when(() => repository.sessionRevision).thenReturn(1);
+        await owner.setRecDub(value: true);
+        await loading;
+        verify(() => repository.setTakeSnap(enabled: true)).called(1);
+      });
+
+      test('a choice made during the load stands', () async {
+        final owner = build();
+        addTearDown(owner.close);
+        final loading = owner.load();
+        await owner.setAutoLoopDetection(value: false);
+        await loading;
+        expect(owner.state.autoLoopDetection, isFalse);
+        expect(await settings.loadAutoLoopDetection(), isFalse);
+        verifyNever(() => repository.setTakeSnap(enabled: true));
+      });
+
+      test('a choice the engine refuses changes and saves nothing', () async {
+        when(() => repository.setTakeSnap(enabled: false))
+            .thenReturn(EngineResult.invalid);
+        final owner = build();
+        addTearDown(owner.close);
+        await owner.setAutoLoopDetection(value: false);
+        expect(owner.state.autoLoopDetection, isTrue);
+        expect(await settings.loadAutoLoopDetection(), isTrue);
+      });
     });
 
     test('setRecDub emits, applies, and persists', () async {

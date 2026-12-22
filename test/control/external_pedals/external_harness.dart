@@ -172,6 +172,8 @@ class ExternalHarness {
       ).thenReturn(EngineResult.ok);
       when(() => looper.setRecDub(enabled: any(named: 'enabled')))
           .thenReturn(EngineResult.ok);
+      when(() => looper.setTakeSnap(enabled: any(named: 'enabled')))
+          .thenReturn(EngineResult.ok);
       when(
         () => looper.setTrackEffectParam(
           channel: any(named: 'channel'),

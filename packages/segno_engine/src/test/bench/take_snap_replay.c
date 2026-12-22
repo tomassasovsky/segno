@@ -178,7 +178,7 @@ int main(int argc, char** argv) {
     }
     le_engine_get_snapshot(e, &s);
     printf("%10lld %10d %10d %6s %8.2f\n", (long long)start, press,
-           s.master_length_frames, s.tracks[0].take_snaps > 0 ? "yes" : "no",
+           s.master_length_frames, s.master_length_frames != press ? "yes" : "no",
            s.tempo_bpm);
     le_engine_destroy(e);
     ++takes;

@@ -27,7 +27,8 @@ final class RecoveryRefusedNotice extends LooperNotice {
   List<Object?> get props => [serial, refusal.action, refusal.result];
 }
 
-/// Why a track's press was lost.
+/// What the looper says on a track: why its press was lost, or what it did
+/// to the take.
 enum TrackNoticeKind {
   /// A Record press on a track with no recording input.
   inputRequired,
@@ -46,6 +47,14 @@ enum TrackNoticeKind {
 
   /// A length Undo or Redo that did nothing (#1168).
   lengthHistoryRefused,
+
+  /// Auto loop detection trimmed the track's first loop to its beat, and Undo
+  /// returns it as pressed (SEG-226).
+  autoLoopDetected,
+
+  /// The same with no such Undo: the take ran on into an overdub, or there
+  /// was no room to keep the press.
+  autoLoopDetectedNoUndo,
 }
 
 /// A notice said on one track.
@@ -93,6 +102,14 @@ class LooperNoticesCubit extends Cubit<LooperNotice?> {
       ),
       repository.lengthHistoryRefusals.listen(
         (channel) => onTrack(TrackNoticeKind.lengthHistoryRefused, channel),
+      ),
+      repository.takeSnaps.listen(
+        (snap) => onTrack(
+          snap.undoKeepsPress
+              ? TrackNoticeKind.autoLoopDetected
+              : TrackNoticeKind.autoLoopDetectedNoUndo,
+          snap.channel,
+        ),
       ),
     ];
   }

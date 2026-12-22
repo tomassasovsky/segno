@@ -258,6 +258,9 @@ void main() {
           when(() => repository.setRecDub(enabled: any(named: 'enabled')))
               .thenReturn(EngineResult.ok),
       () =>
+          when(() => repository.setTakeSnap(enabled: any(named: 'enabled')))
+              .thenReturn(EngineResult.ok),
+      () =>
           when(() => repository.setDefaultLengthPreset(any()))
               .thenAnswer((call) {
                 confirmedLength = call.positionalArguments.single as int;
@@ -625,6 +628,39 @@ void main() {
         screen,
         matchesGoldenFile('goldens/loop_settings_more$suffix.png'),
       );
+    }, skip: !rendersScreenshots);
+
+    // The SetupLoopDetect boards: on, off, and locked, a scroll down.
+    testWidgets('Auto loop detection $locale', (tester) async {
+      Future<void> shoot(String name) async {
+        await tester.pumpAndSettle();
+        await expectLater(
+          screen,
+          matchesGoldenFile('goldens/loop_settings_detect$name$suffix.png'),
+        );
+      }
+
+      Future<void> scroll() => tester.drag(
+        find.byKey(const Key('loop_length_auto')),
+        const Offset(0, -1000),
+      );
+      await pump(tester, page: LoopSettingsTab.recording, locale: locale);
+      await scroll();
+      await shoot('');
+      await tester.tap(find.byKey(const Key('loop_detection_off')));
+      await shoot('_off');
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pump(
+        tester,
+        page: LoopSettingsTab.recording,
+        locale: locale,
+        state: const LooperState(
+          tracks: [Track(state: TrackState.recording, lengthFrames: 10)],
+          transport: TransportState(deviceRunning: true, tempoBpm: 84),
+        ),
+      );
+      await scroll();
+      await shoot('_locked');
     }, skip: !rendersScreenshots);
 
     testWidgets('locked while a take records $locale', (tester) async {

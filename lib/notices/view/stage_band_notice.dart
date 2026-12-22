@@ -333,7 +333,7 @@ class _BandMessage extends StatelessWidget {
         alignment: Alignment.center,
         clipBehavior: Clip.none,
         children: [
-          row,
+          Center(widthFactor: 1, child: row),
           Positioned(
             left: 0,
             right: 0,
@@ -364,7 +364,9 @@ class _BandMessage extends StatelessWidget {
     return Stack(
       alignment: Alignment.center,
       children: [
-        row,
+        // As tall as the band, so the line sits on the band's bottom edge
+        // rather than on the words (the NoticeDetectBand board).
+        Center(widthFactor: 1, child: row),
         Positioned(left: 0, right: 0, bottom: 0, height: 3, child: line),
       ],
     );

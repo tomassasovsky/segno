@@ -1414,9 +1414,14 @@ typedef struct le_track_snapshot {
    * increase, so a tap that did nothing is never silent. */
   uint32_t length_history_refusals;
   /* Free first takes on this track whose close snapped to the take's own
-   * beat (SEG-226), counted since the engine was configured and never reset:
-   * the host says each increase once. */
+   * beat (SEG-226), counted since the engine was created and never reset:
+   * the host says each increase once. A close is counted once its Undo is
+   * settled, a few blocks after it. */
   uint32_t take_snaps;
+  /* Those of take_snaps whose first Undo returns the take as pressed. The
+   * others have no such entry: the take ran on into an overdub, or there was
+   * no room for it. Both counts move together. */
+  uint32_t take_snap_undos;
   /* Trailing (#1179 Part 4a): this track's Follow tempo override (-1
    * inherits le_snapshot.follow_tempo, 0 keeps its recorded speed, 1 follows
    * the song tempo). */

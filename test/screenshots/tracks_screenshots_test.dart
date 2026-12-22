@@ -3393,6 +3393,58 @@ void main() {
       }, skip: !rendersScreenshots);
     }
 
+    // The NoticeDetect boards (SEG-226): a trimmed first loop said on its
+    // column, on its column with nothing for Undo while the take runs on into
+    // an overdub, and in the band from the other bank.
+    for (final (name, undo, bank) in [
+      ('detect', true, 0),
+      ('detect_dub', false, 0),
+      ('detect_band', true, 1),
+    ]) {
+      for (final locale in const [Locale('en'), Locale('es')]) {
+        final suffix = locale.languageCode == 'en' ? '' : '_es';
+        testWidgets('a trimmed first loop, $name $locale', (tester) async {
+          await stage(tester, locale: locale);
+          for (var i = 1; i < 4; i++) {
+            await tracks.rename(i, 'TRACK ${i + 1}');
+          }
+          seed(
+            LooperState(
+              status: const EngineStatus(
+                isConnected: true,
+                devicePresent: true,
+                deviceName: 'Segno',
+                sampleRate: 48000,
+                inputChannels: 2,
+                outputChannels: 2,
+              ),
+              transport: const TransportState(
+                deviceRunning: true,
+                tempoBpm: 84,
+                tempoSource: TempoSource.derived,
+                loopBeats: 16,
+                masterLengthFrames: 548571,
+              ),
+              tracks: [
+                Track(
+                  state: undo ? TrackState.playing : TrackState.overdubbing,
+                  lengthFrames: 548571,
+                ),
+                for (var channel = 1; channel < 8; channel++)
+                  Track(channel: channel),
+              ],
+            ),
+          );
+          await tester.pumpWidget(const SizedBox.shrink());
+          await pump(tester, locale: locale);
+          if (bank == 1) control.browseBank(1);
+          await tester.pumpAndSettle();
+          notices.showOnTrack(0, autoLoopDetectedNotice(undoKeepsPress: undo));
+          await shoot(tester, '$name$suffix');
+        }, skip: !rendersScreenshots);
+      }
+    }
+
     // SEG-230: `System / Backing up`, the share copied as a growing line.
     Notice backup(double progress) => Notice(
       id: 'backup',

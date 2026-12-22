@@ -225,7 +225,9 @@ class _TrackMessage extends StatelessWidget {
       child: KeyedSubtree(
         key: Key('track_notice_$channel'),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 28),
+          // 20, not the boards' 28: the app's letters run a little wider than
+          // the boards', and the words break where the boards break them.
+          padding: const EdgeInsets.symmetric(horizontal: 20),
           // The console's columns hold the whole message at full size; a
           // smaller window (a desktop, a test) cuts it at the area's edges
           // rather than shrinking the type.

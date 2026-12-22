@@ -294,6 +294,45 @@ class LoopSecondPressBlock extends StatelessWidget {
   }
 }
 
+/// Auto loop detection (the SetupLoopDetect board): whether a first loop
+/// stopped a little early or late is trimmed to its beat. A set First loop
+/// length ends the recording by itself, so there is nothing to choose then.
+class LoopDetectionBlock extends StatelessWidget {
+  /// Creates a [LoopDetectionBlock].
+  const new({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final (on, set) = context.select<RecordOptionsCubit, (bool, bool)>((cubit) {
+      final options = cubit.state.options;
+      return (options.autoLoopDetection, options.defaultLengthBars > 0);
+    });
+    final locked = watchLoopRecordingLocked(context);
+    return SetupBlock(
+      title: l10n.setupLoopDetectionTitle,
+      help: set ? l10n.setupLoopDetectionHelpSet : l10n.setupLoopDetectionHelp,
+      children: [
+        LoopBlockFoot(
+          child: SetupChoice<bool>(
+            values: const [true, false],
+            selected: on,
+            label: (on) => on ? l10n.toggleOn : l10n.toggleOff,
+            keyOf: (on) => Key(on ? 'loop_detection_on' : 'loop_detection_off'),
+            onChanged: set || locked
+                ? null
+                : (on) => unawaited(
+                    context.read<RecordOptionsCubit>().setAutoLoopDetection(
+                      value: on,
+                    ),
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// First loop length: Auto, or Set with the bars stepper. The help says what
 /// the choice does, or that the engine refused the last one. For a [track]
 /// in Multi the length is the shared default, shown and not editable.
