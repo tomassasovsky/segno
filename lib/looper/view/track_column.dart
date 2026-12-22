@@ -277,7 +277,6 @@ class TrackColumn extends StatelessWidget {
       ),
       QueueAction.play => trackStateColour(looper, LooperMeterState.playing),
     };
-    final noticeRing = trackNoticeRing(context, track.channel);
 
     final body = switch (view) {
       TrackView.meters => TrackMeterBody(
@@ -303,107 +302,115 @@ class TrackColumn extends StatelessWidget {
       ),
     };
 
-    return TrackColumnFrame(
-      key: Key('tracks_column_${track.channel}'),
-      state: meterState,
-      selected: selected,
-      noticeRing: noticeRing,
-      // A touch anywhere on the column dims its content at once and eases
-      // it back on release (rule 10); the frame and its selection ring stay
-      // as they are.
-      child: PressDim(
-        child: Stack(
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(padding),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: gap,
-                children: [
-                  TrackColumnHeader(
-                    channel: track.channel,
-                    name: name,
-                    muted: meterState == LooperMeterState.muted,
-                    fx: fx,
-                    onToggleMute: () =>
-                        bloc.add(LooperMuteToggled(track.channel)),
-                    pedalVerb: view == TrackView.rings ? null : pedalVerb,
-                  ),
-                  Expanded(
-                    child: FocusableTapTarget(
-                      key: Key('tracks_tile_${track.channel}'),
-                      // The tile hides its own text from a screen reader, so
-                      // its name carries the loop's bars and layers too.
-                      semanticLabel: [
-                        switch (mode) {
-                          InteractionMode.record => l10n.a11yTrackTile(
-                            name,
-                            stateWord,
-                          ),
-                          _ => l10n.a11yTrackTileCustom(name, stateWord),
+    // A message this track caused rings the column (SEG-230).
+    return TrackNoticeRing(
+      channel: track.channel,
+      child: TrackColumnFrame(
+        key: Key('tracks_column_${track.channel}'),
+        state: meterState,
+        selected: selected,
+        // A touch anywhere on the column dims its content at once and eases
+        // it back on release (rule 10); the frame and its selection ring stay
+        // as they are.
+        child: PressDim(
+          child: Stack(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(padding),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: gap,
+                  children: [
+                    TrackColumnHeader(
+                      channel: track.channel,
+                      name: name,
+                      muted: meterState == LooperMeterState.muted,
+                      fx: fx,
+                      onToggleMute: () =>
+                          bloc.add(LooperMuteToggled(track.channel)),
+                      pedalVerb: view == TrackView.rings ? null : pedalVerb,
+                    ),
+                    Expanded(
+                      child: FocusableTapTarget(
+                        key: Key('tracks_tile_${track.channel}'),
+                        // The tile hides its own text from a screen reader, so
+                        // its name carries the loop's bars and layers too.
+                        semanticLabel: [
+                          switch (mode) {
+                            InteractionMode.record => l10n.a11yTrackTile(
+                              name,
+                              stateWord,
+                            ),
+                            _ => l10n.a11yTrackTileCustom(name, stateWord),
+                          },
+                          if (meterState != LooperMeterState.empty)
+                            l10n.a11yStageTrackMeta(
+                              track.channel + 1,
+                              loopCountWords(
+                                l10n,
+                                bars: bars,
+                                beats: beats,
+                              ).spoken,
+                              l10n.stageLayersFigure(track.layers),
+                            ),
+                        ].join(', '),
+                        selected: selected,
+                        borderRadius: 10,
+                        focusColor: StagePalette.focus,
+                        onTap: () {
+                          // Record/Play operates the selected track.
+                          context.read<ControlCubit>().selectTrack(
+                            track.channel,
+                          );
                         },
-                        if (meterState != LooperMeterState.empty)
-                          l10n.a11yStageTrackMeta(
-                            track.channel + 1,
-                            loopCountWords(
-                              l10n,
-                              bars: bars,
-                              beats: beats,
-                            ).spoken,
-                            l10n.stageLayersFigure(track.layers),
+                        child: GestureDetector(
+                          key: Key('tracks_tileStop_${track.channel}'),
+                          behavior: HitTestBehavior.opaque,
+                          onLongPress: () =>
+                              bloc.add(LooperStopPressed(track.channel)),
+                          // A message this track caused takes the loop's
+                          // place for as long as it is up (#1562), and steps
+                          // aside for a queued action's cue.
+                          child: TrackNotice(
+                            channel: track.channel,
+                            yields: queued,
+                            child: body,
                           ),
-                      ].join(', '),
-                      selected: selected,
-                      borderRadius: 10,
-                      focusColor: StagePalette.focus,
-                      onTap: () {
-                        // Record/Play operates the selected track.
-                        context.read<ControlCubit>().selectTrack(track.channel);
-                      },
-                      child: GestureDetector(
-                        key: Key('tracks_tileStop_${track.channel}'),
-                        behavior: HitTestBehavior.opaque,
-                        onLongPress: () =>
-                            bloc.add(LooperStopPressed(track.channel)),
-                        // A message this track caused takes the loop's place
-                        // for as long as it is up (#1562), and steps aside for
-                        // a queued action's cue.
-                        child: TrackNotice(
-                          channel: track.channel,
-                          yields: queued,
-                          child: body,
                         ),
                       ),
                     ),
+                  ],
+                ),
+              ),
+              if (queued)
+                Align(
+                  // The cue's centre sits at 52% of the column (54% on Waves).
+                  alignment: Alignment(
+                    0,
+                    view == TrackView.waves ? 0.08 : 0.04,
                   ),
-                ],
-              ),
-            ),
-            if (queued)
-              Align(
-                // The cue's centre sits at 52% of the column (54% on Waves).
-                alignment: Alignment(0, view == TrackView.waves ? 0.08 : 0.04),
-                child: QueuedCue(
-                  key: Key('tracks_queued_${track.channel}'),
-                  action: queueActionLabel(l10n, queueAction),
-                  timing: queueTiming,
-                  colour: queueColour,
-                  cardAlpha: view == TrackView.waves ? 0.9 : 0.92,
+                  child: QueuedCue(
+                    key: Key('tracks_queued_${track.channel}'),
+                    action: queueActionLabel(l10n, queueAction),
+                    timing: queueTiming,
+                    colour: queueColour,
+                    cardAlpha: view == TrackView.waves ? 0.9 : 0.92,
+                  ),
                 ),
-              ),
-            if (clearFill case final fill?)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: ClearingBar(
-                  key: Key('tracks_clearing_${track.channel}'),
-                  name: name,
-                  fillTime: fill.fillTime,
-                  elapsed: fill.elapsed,
+              if (clearFill case final fill?)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: ClearingBar(
+                    key: Key('tracks_clearing_${track.channel}'),
+                    name: name,
+                    fillTime: fill.fillTime,
+                    elapsed: fill.elapsed,
+                  ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -433,15 +440,13 @@ String queueTimingLabel(AppLocalizations l10n, QueueTiming timing) =>
 /// The column's ground, edge and selection ring by state (the boards'
 /// `bg`, `border` and `shadow`): recording and overdub tint the top and
 /// take a 3 px edge in their colour, an empty track a 2 px dashed edge, and
-/// the selected column a 4 px white ring inside its edge. A message this
-/// track caused colours the edge in its tone (#1562).
+/// the selected column a 4 px white ring inside its edge.
 class TrackColumnFrame extends StatelessWidget {
   /// Creates a [TrackColumnFrame].
   const new({
     required this.state,
     required this.selected,
     required this.child,
-    this.noticeRing,
     super.key,
   });
 
@@ -450,9 +455,6 @@ class TrackColumnFrame extends StatelessWidget {
 
   /// Whether the column is selected.
   final bool selected;
-
-  /// A track message's tone, which takes the edge's colour.
-  final Color? noticeRing;
 
   /// The column's content.
   final Widget child;
@@ -474,8 +476,8 @@ class TrackColumnFrame extends StatelessWidget {
         ? StagePalette.recordingTint
         : StagePalette.overdubTint;
     final edgeWidth = tinted ? 3.0 : 2.0;
-    final edge = noticeRing ?? (tinted ? colour : StagePalette.columnEdge);
-    final dashed = state == LooperMeterState.empty && noticeRing == null;
+    final edge = tinted ? colour : StagePalette.columnEdge;
+    final dashed = state == LooperMeterState.empty;
     const outer = BorderRadius.all(Radius.circular(TrackColumn.radius));
     final inner = BorderRadius.circular(TrackColumn.radius - edgeWidth);
     return CustomPaint(

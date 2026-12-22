@@ -159,10 +159,7 @@ void main() {
       expect(bannerId(), AppNoticeId.deviceLost);
       expect(notices.state.banners, hasLength(1));
       expect(notices.state.banner?.notice.tone, NoticeTone.critical);
-      expect(
-        find.text('Scarlett 2i2 disconnected. Nothing is heard.'),
-        findsOneWidget,
-      );
+      expect(find.text('Scarlett 2i2 unplugged'), findsOneWidget);
       expect(find.byKey(const Key('deviceLost_setup')), findsOneWidget);
     });
 
@@ -173,10 +170,7 @@ void main() {
           deviceConnectivity: DeviceConnectivity.lost,
         ),
       );
-      expect(
-        find.text('Audio interface disconnected. Nothing is heard.'),
-        findsOneWidget,
-      );
+      expect(find.text('Audio interface unplugged'), findsOneWidget);
     });
 
     testWidgets('a boot that waits for it says so, and when it comes back', (

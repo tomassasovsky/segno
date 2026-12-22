@@ -3568,6 +3568,129 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     });
 
+    testWidgets('one message giving way to another fades out, then the '
+        'next fades in, never both at once (SEG-230)', (tester) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      double opacityOf(String text) => tester
+          .widget<FadeTransition>(
+            find
+                .ancestor(
+                  of: find.text(text),
+                  matching: find.byType(FadeTransition),
+                )
+                .first,
+          )
+          .opacity
+          .value;
+      Notice said(String id, String label) => Notice(
+        id: id,
+        title: (_) => id,
+        action: NoticeAction(label: (_) => label, onPressed: () {}),
+      );
+
+      notices.show(said('Cleared', 'Undo'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(opacityOf('Undo'), 1);
+
+      notices.show(said('Restored', 'Redo'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(opacityOf('Undo'), inExclusiveRange(0, 1));
+      expect(find.text('Redo'), findsNothing);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('Undo'), findsNothing);
+      expect(opacityOf('Redo'), lessThan(1));
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(opacityOf('Redo'), 1);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('a message said again while it fades out fades back in '
+        '(SEG-230)', (tester) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      Notice saved() => Notice(id: 'saved', title: (_) => 'Saved');
+      double opacity() => tester
+          .widget<FadeTransition>(
+            find
+                .ancestor(
+                  of: find.text('Saved'),
+                  matching: find.byType(FadeTransition),
+                )
+                .first,
+          )
+          .opacity
+          .value;
+
+      notices.show(saved());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      notices.clear('saved');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(opacity(), lessThan(1));
+      notices.show(saved());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(opacity(), 1);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    for (final (name, locale, action) in const [
+      ('with an action', Locale('en'), true),
+      ('without one', Locale('en'), false),
+      ('in Spanish', Locale('es'), true),
+    ]) {
+      testWidgets('a band message and its line centre on the band, x = 960, '
+          '$name (SEG-230)', (tester) async {
+        seed(const LooperState(tracks: [Track()]));
+        await pump(tester, locale: locale);
+        notices.show(
+          Notice(
+            id: 'plugged',
+            icon: NoticeIcon.plugZap,
+            title: (l10n) => l10n.audioPluggedTitle('X'),
+            action: action
+                ? NoticeAction(
+                    id: 'plugged_use',
+                    // Short: the test font draws every letter a full em, so
+                    // a real label leaves the words no room in this band.
+                    label: (_) => 'Go',
+                    onPressed: () {},
+                  )
+                : null,
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        final parts = [
+          find.byKey(const Key('notice_glyph')),
+          find.descendant(
+            of: find.byKey(const Key('notice_bar_text')),
+            matching: find.byType(RichText),
+          ),
+        ];
+        // The Spanish readouts leave the test font too little room for the
+        // button; the message stays centred without it.
+        final button = find.byKey(const Key('plugged_use'));
+        if (action && locale.languageCode == 'en') {
+          expect(button, findsOneWidget);
+        }
+        if (button.evaluate().isNotEmpty) parts.add(button);
+        final group = parts
+            .map((part) => tester.getRect(part.first))
+            .reduce((a, b) => a.expandToInclude(b));
+        expect(group.center.dx, moreOrLessEquals(960, epsilon: 0.5));
+        final line = tester.getRect(
+          find.byKey(const Key('notice_bar_time_left')),
+        );
+        expect(line.center.dx, moreOrLessEquals(960, epsilon: 0.5));
+        await tester.pump(const Duration(seconds: 10));
+      });
+    }
+
     testWidgets('with no count-in a standing must-act message keeps the '
         'line', (tester) async {
       seed(const LooperState(tracks: [Track()]));

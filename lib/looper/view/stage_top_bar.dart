@@ -85,7 +85,7 @@ class StageTopBar extends StatelessWidget {
       ),
       // The backing panel hangs from the band: its pill and the menu's
       // Backing track open it (SEG-232).
-      child: NoticeBar(
+      child: StageNoticeBand(
         child: StageBackingPanelHost(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: bandInset),
@@ -486,8 +486,7 @@ class _BandButtonState extends State<_BandButton> {
 /// (SEG-232). The message is out of the row's flow, so nothing else moves
 /// when it comes or goes, and it stays on the centre whatever is beside
 /// it: with too little room its words are cut short, it never slides.
-/// Part 3's `StageNoticeSlot` (#2137) replaces the message slot when both
-/// land.
+/// The message is part 3's `StageNoticeMessage` (SEG-230).
 class _BandRow extends StatelessWidget {
   const new({required this.locked});
 
@@ -551,7 +550,7 @@ class _BandRow extends StatelessWidget {
               maxWidth: math.max(box.maxWidth, _BandLayout.least),
               child: AbsorbPointer(
                 absorbing: locked,
-                child: const _StageMessage(),
+                child: const StageNoticeMessage(),
               ),
             ),
           ),
@@ -647,40 +646,6 @@ class _BandLayout extends MultiChildLayoutDelegate {
 
   @override
   bool shouldRelayout(_BandLayout oldDelegate) => false;
-}
-
-/// A message on the band (#1562), beside the session name.
-///
-/// A track's message is said on its column when the column is on screen and
-/// free to say it, and here otherwise: the other bank's tracks, and a column
-/// that gives its place to a queued action's cue.
-class _StageMessage extends StatelessWidget {
-  const new();
-
-  @override
-  Widget build(BuildContext context) {
-    final bank = context.select<ControlCubit, int>(
-      (cubit) => cubit.state.activeBank,
-    );
-    // One bit per channel whose card says its own message: an int, so a
-    // meter tick that changes none of them rebuilds nothing.
-    final cards = context.select<LooperBloc, int>((bloc) {
-      final looper = bloc.state;
-      var mask = 0;
-      for (final track in looper.tracks) {
-        final channel = track.channel;
-        if (channel ~/ ControlState.tracksPerBank != bank) continue;
-        final cue = track.pending || looper.songWaitingSection == channel;
-        if (cue) continue;
-        mask |= 1 << channel;
-      }
-      return mask;
-    });
-    return NoticeBarMessage(
-      rise: true,
-      trackCards: (channel) => cards & (1 << channel) != 0,
-    );
-  }
 }
 
 /// The open session's name at the band's leading edge — a readout; the

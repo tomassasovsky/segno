@@ -5,6 +5,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/notices/model/notice.dart';
 import 'package:segno/notices/notice_types.dart';
+import 'package:segno/notices/view/notice_body.dart';
 import 'package:segno/notices/view/notice_countdown.dart';
 import 'package:segno/notices/view/notice_palette.dart';
 import 'package:segno/notices/view/notice_sentence.dart';
@@ -27,10 +28,19 @@ const Duration _tintFade = Duration(milliseconds: 240);
 /// one: the stage's, the performance views' and the settings frame's.
 class NoticeBar extends StatelessWidget {
   /// Creates a [NoticeBar] around a top bar's [child].
-  const new({required this.child, this.restingRule, super.key});
+  const new({
+    required this.child,
+    this.restingRule,
+    this.leaves = const {},
+    super.key,
+  });
 
   /// The bar's content.
   final Widget child;
+
+  /// Must-act messages a page shows in its own way, by id: the bar neither
+  /// says them nor takes their tone.
+  final Set<String> leaves;
 
   /// The rule's colour while no must-act message stands; the stage's
   /// [SurfaceTheme.line] when null.
@@ -40,9 +50,10 @@ class NoticeBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final surface = context.surface;
     final theme = context.noticeTheme;
-    final tone = context.selectNotices<NoticeTone?>(
-      (state) => state.banner?.notice.tone,
-    );
+    final tone = context.selectNotices<NoticeTone?>((state) {
+      final banner = state.banner?.notice;
+      return banner == null || leaves.contains(banner.id) ? null : banner.tone;
+    });
     final colors = tone == null ? null : NoticePalette.of(surface, tone);
     return Stack(
       fit: StackFit.passthrough,
@@ -88,7 +99,16 @@ class NoticeBar extends StatelessWidget {
 /// Laid out by `TopBarLayout` at the bar's full height.
 class NoticeBarMessage extends StatelessWidget {
   /// Creates a [NoticeBarMessage].
-  const new({this.fallback, this.trackCards, this.rise = false, super.key});
+  const new({
+    this.fallback,
+    this.trackCards,
+    this.rise = false,
+    this.leaves = const {},
+    super.key,
+  });
+
+  /// Must-act messages a page shows in its own way, by id: left unsaid.
+  final Set<String> leaves;
 
   /// The stage band's motion (SEG-232): a message going fades out in place
   /// over [_bandOut]; the next waits [_bandWait], the band's morph, so a
@@ -113,15 +133,18 @@ class NoticeBarMessage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final passing = context.selectNotices<({int? channel, ShownNotice shown})?>(
-      (state) => state.passing(onCard: trackCards, includeDetailCards: false),
+      (state) => state.passing(onCard: trackCards),
     );
-    final banner = context.selectNotices<ShownNotice?>((state) => state.banner);
+    final banner = context.selectNotices<ShownNotice?>(
+      (state) => leaves.contains(state.banner?.notice.id) ? null : state.banner,
+    );
     final Widget current;
     if (passing case (:final channel, :final shown)) {
       current = _PassingMessage(
         key: ValueKey('message_${channel}_${shown.notice.id}'),
         shown: shown,
         channel: channel,
+        onCard: trackCards,
         band: rise,
       );
     } else if (banner != null) {
@@ -211,9 +234,18 @@ class _BandMotion extends StatelessWidget {
 
 /// A message that goes by itself, with its time-left line.
 class _PassingMessage extends StatelessWidget {
-  const new({required this.shown, this.channel, this.band = false, super.key});
+  const new({
+    required this.shown,
+    this.channel,
+    this.onCard,
+    this.band = false,
+    super.key,
+  });
 
   final ShownNotice shown;
+
+  /// Which tracks' columns are on screen to show their own values.
+  final bool Function(int channel)? onCard;
 
   /// On the stage band: the words give way before the buttons do.
   final bool band;
@@ -232,6 +264,7 @@ class _PassingMessage extends StatelessWidget {
           ? null
           : _Icon(notice: notice, color: colors.mark),
       channel: channel,
+      onCard: onCard,
       band: band,
     );
     final timeLeft = _TimeLeft(
@@ -323,12 +356,14 @@ class _MessageRow extends StatelessWidget {
     required this.notice,
     required this.lead,
     this.channel,
+    this.onCard,
     this.band = false,
   });
 
   final Notice notice;
   final Widget? lead;
   final int? channel;
+  final bool Function(int channel)? onCard;
 
   /// On the stage band (SEG-232), where the message keeps the band's centre
   /// and its room is what that leaves: the words go to two smaller lines
@@ -352,7 +387,7 @@ class _MessageRow extends StatelessWidget {
             channel,
           );
     final title = notice.title(l10n);
-    final body = notice.body?.call(l10n);
+    final body = noticeBodyText(notice, l10n, onCard: onCard);
     final titleStyle = theme.barTitle.copyWith(color: surface.textPrimary);
     final bodyStyle = theme.barBody.copyWith(color: surface.textSecondary);
     // The buttons take at most half of the room: in a bar too narrow for
