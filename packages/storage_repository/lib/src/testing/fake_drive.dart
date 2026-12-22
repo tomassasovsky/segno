@@ -32,6 +32,7 @@ class FakeDrive implements StorageRepository {
     this.mount, {
     required this._storageIo,
     this.generation = 3,
+    this.label = 'USB',
     this.status = RemovableVolumeStatus.mounted,
     this.fsType = 'exfat',
   });
@@ -43,6 +44,9 @@ class FakeDrive implements StorageRepository {
 
   /// The attach counter it was given.
   final int generation;
+
+  /// The drive's name.
+  final String label;
 
   /// Its state.
   RemovableVolumeStatus status;
@@ -72,6 +76,9 @@ class FakeDrive implements StorageRepository {
   /// When set, every copy waits for it first: an export held mid-way.
   Completer<void>? hold;
 
+  /// The bytes a held copy reports written before it waits.
+  int? heldAt;
+
   /// Every copy asked for, in order.
   final List<DriveCopy> copies = [];
 
@@ -85,7 +92,7 @@ class FakeDrive implements StorageRepository {
   RemovableVolume get volume => RemovableVolume(
     generation: generation,
     fingerprint: 'fake-$generation',
-    label: 'USB',
+    label: label,
     fsType: fsType,
     sizeBytes: 1 << 30,
     status: status,
@@ -138,6 +145,8 @@ class FakeDrive implements StorageRepository {
     StorageDestination destination,
     String relativePath, {
     required ConflictPolicy onConflict,
+    void Function(int bytes)? onWritten,
+    bool Function()? cancelled,
   }) async {
     copies.add((
       source: sourcePath,
@@ -145,7 +154,11 @@ class FakeDrive implements StorageRepository {
       policy: onConflict,
     ));
     beforeCopy?.call(copies.length);
-    if (hold case final hold?) await hold.future;
+    if (hold case final hold?) {
+      if (heldAt case final bytes?) onWritten?.call(bytes);
+      await hold.future;
+    }
+    if (cancelled?.call() ?? false) throw const DriveExportCancelled();
     if (failOnCopy == copies.length) throw failure;
     segmentsInsideRoot(relativePath);
     var target = '$mount/$relativePath';

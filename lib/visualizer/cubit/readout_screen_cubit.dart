@@ -13,6 +13,7 @@ class ReadoutScreenState extends Equatable {
     this.visible = false,
     this.readout = const PerformanceReadout(),
     this.calibration,
+    this.calibrationArea,
     this.view = ReadoutView.selectedTrack,
     this.footModeChanged = false,
   });
@@ -31,6 +32,10 @@ class ReadoutScreenState extends Equatable {
   /// being calibrated.
   final ReadoutCalibration? calibration;
 
+  /// The visible area whose calibration step is on screen, or `null` when it
+  /// is not.
+  final ReadoutVisibleArea? calibrationArea;
+
   /// The view on the readout while nothing takes it over (SEG-237).
   final ReadoutView view;
 
@@ -47,6 +52,7 @@ class ReadoutScreenState extends Equatable {
     WaveformFrame? frame,
     PerformanceReadout? readout,
     ReadoutCalibration? Function()? calibration,
+    ReadoutVisibleArea? Function()? calibrationArea,
     ReadoutView? view,
     bool? footModeChanged,
   }) => ReadoutScreenState(
@@ -54,6 +60,9 @@ class ReadoutScreenState extends Equatable {
     frame: frame ?? this.frame,
     readout: readout ?? this.readout,
     calibration: calibration == null ? this.calibration : calibration(),
+    calibrationArea: calibrationArea == null
+        ? this.calibrationArea
+        : calibrationArea(),
     view: view ?? this.view,
     footModeChanged: footModeChanged ?? this.footModeChanged,
   );
@@ -64,6 +73,7 @@ class ReadoutScreenState extends Equatable {
     frame,
     readout,
     calibration,
+    calibrationArea,
     view,
     footModeChanged,
   ];
@@ -83,6 +93,7 @@ class ReadoutScreenCubit extends Cubit<ReadoutScreenState> {
           frame: repository.frame,
           readout: repository.readout,
           calibration: repository.calibration,
+          calibrationArea: repository.calibrationArea,
           view: readoutStartViewOf(repository.readout),
         ),
       ) {
@@ -92,6 +103,9 @@ class ReadoutScreenCubit extends Cubit<ReadoutScreenState> {
       repository.readouts.listen(_onReadout),
       repository.calibrations.listen(
         (c) => emit(state.copyWith(calibration: () => c)),
+      ),
+      repository.calibrationAreas.listen(
+        (a) => emit(state.copyWith(calibrationArea: () => a)),
       ),
     ]);
   }
@@ -163,6 +177,15 @@ class ReadoutScreenCubit extends Cubit<ReadoutScreenState> {
   /// coordinates.
   void calibrationTap(({double x, double y}) tap) =>
       _repository.sendCalibrationTap(tap);
+
+  /// A player moved a side of the visible area being calibrated.
+  void moveCalibrationArea(ReadoutVisibleArea area) =>
+      _repository.sendCalibrationArea(area);
+
+  /// The visible area's question was answered: [next] goes on to the touch
+  /// targets, otherwise the calibration is cancelled.
+  void answerCalibrationArea({required bool next}) =>
+      _repository.sendCalibrationAnswer(next: next);
 
   @override
   Future<void> close() async {

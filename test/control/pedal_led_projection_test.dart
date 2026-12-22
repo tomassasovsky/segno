@@ -289,7 +289,7 @@ void main() {
 
     test('a bound Clear lights for what it drives; Rec/Play, Stop and Undo '
         'keep their jobs and their Record mode lights', () {
-      const on = (lit: true, stale: false);
+      const on = (lit: true, stale: false, press: null, hold: null);
       final lights = _lights(
         _empty,
         overlay,

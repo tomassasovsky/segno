@@ -583,7 +583,8 @@ class SetupCard extends StatelessWidget {
 
 /// One option in a row of choices: the chosen one has a 3 px white edge and
 /// a white tick badge in its corner. [picture] sits over the label and
-/// [sub] under it.
+/// [sub] under it. The words keep clear of the tick's corner whether or not
+/// the option is chosen, so they never move and it never covers them.
 class SetupOption extends StatelessWidget {
   /// Creates a [SetupOption].
   const new({
@@ -594,6 +595,7 @@ class SetupOption extends StatelessWidget {
     this.sub,
     this.minHeight = 64,
     this.size = 23,
+    this.underTick = false,
     this.autofocus = false,
     super.key,
   });
@@ -601,8 +603,9 @@ class SetupOption extends StatelessWidget {
   /// The option's name.
   final String label;
 
-  /// Whether it is the chosen one.
-  final bool selected;
+  /// Whether it is the chosen one, or null for a card that opens something
+  /// and is never chosen: it has no tick and keeps no room for one.
+  final bool? selected;
 
   /// Chooses it; null shows it disabled.
   final VoidCallback? onTap;
@@ -619,17 +622,31 @@ class SetupOption extends StatelessWidget {
   /// The label's size: 23, or 21 in a row of four.
   final double size;
 
+  /// Whether the words sit under the tick's corner, across the card's whole
+  /// width, rather than beside it: for a narrow card with height to spare.
+  final bool underTick;
+
   /// Whether it takes focus when its page opens.
   final bool autofocus;
 
+  /// How far the tick sits inside the edge, from the top and the right.
+  static const double _tickInset = 10;
+
+  /// The least space between the tick and the words beside it.
+  static const double _tickGap = 8;
+
   @override
   Widget build(BuildContext context) {
+    final side = size < 23 ? 12.0 : 14.0;
+    const tickEnd = _tickInset + SetupTickBadge.size;
+    final ticks = this.selected != null;
+    final selected = this.selected ?? false;
     final edge = selected ? 3.0 : 2.0;
     final sub = this.sub;
     final picture = this.picture;
     return Semantics(
       button: true,
-      selected: selected,
+      selected: this.selected,
       enabled: onTap != null,
       label: label,
       excludeSemantics: true,
@@ -653,9 +670,14 @@ class SetupOption extends StatelessWidget {
             child: Stack(
               children: [
                 Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: size < 23 ? 12 : 14,
-                    vertical: 8,
+                  padding: EdgeInsets.fromLTRB(
+                    side,
+                    underTick ? tickEnd + 2 : 8,
+                    // Under a picture the words start below the tick.
+                    !ticks || underTick || picture != null
+                        ? side
+                        : tickEnd + _tickGap,
+                    8,
                   ),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -689,16 +711,16 @@ class SetupOption extends StatelessWidget {
                     ],
                   ),
                 ),
-                // The tick sits 10 px inside the edge, top right.
-                Positioned(
-                  top: 10,
-                  right: 10,
-                  child: AnimatedOpacity(
-                    opacity: selected ? 1 : 0,
-                    duration: const Duration(milliseconds: 120),
-                    child: const SetupTickBadge(),
+                if (ticks)
+                  Positioned(
+                    top: _tickInset,
+                    right: _tickInset,
+                    child: AnimatedOpacity(
+                      opacity: selected ? 1 : 0,
+                      duration: const Duration(milliseconds: 120),
+                      child: const SetupTickBadge(),
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -713,10 +735,13 @@ class SetupTickBadge extends StatelessWidget {
   /// Creates a [SetupTickBadge].
   const new({super.key});
 
+  /// The disc's diameter.
+  static const double size = 30;
+
   @override
   Widget build(BuildContext context) => Container(
-    width: 30,
-    height: 30,
+    width: size,
+    height: size,
     decoration: const BoxDecoration(
       color: SetupPalette.ink,
       shape: BoxShape.circle,
@@ -744,6 +769,7 @@ class SetupChoice<T> extends StatelessWidget {
     this.picture,
     this.minHeight = 64,
     this.size = 23,
+    this.underTick = false,
     this.flex,
     this.enabled,
     this.keyOf,
@@ -773,6 +799,10 @@ class SetupChoice<T> extends StatelessWidget {
 
   /// The labels' size.
   final double size;
+
+  /// Whether each option's words sit under its tick
+  /// ([SetupOption.underTick]).
+  final bool underTick;
 
   /// Each option's share of the row; equal when null.
   final int Function(T value)? flex;
@@ -805,6 +835,7 @@ class SetupChoice<T> extends StatelessWidget {
                 selected: value == selected,
                 minHeight: minHeight,
                 size: size,
+                underTick: underTick,
                 onTap: onChanged == null || !(enabled?.call(value) ?? true)
                     ? null
                     : () => onChanged(value),

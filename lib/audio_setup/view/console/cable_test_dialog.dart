@@ -11,11 +11,21 @@ import 'package:segno/theme/theme.dart';
 /// leaving the page cancel a run in flight.
 Future<void> showCableTestDialog(BuildContext context) {
   final cubit = context.read<AudioSetupCubit>();
+  final l10n = context.l10n;
+  final state = cubit.state;
+  // Said once, as the sheet opens: the run it starts changes the state.
+  final reason = !state.hasLoopback
+      ? l10n.audioCableBodyNoLoopback
+      : state.loopbackMeasure == LoopbackMeasure.failed
+      ? l10n.audioCableBody
+      : l10n.audioCableBodyConverters;
   return showSystemSheet<void>(
     context,
     barrierDismissible: false,
-    builder: (_) =>
-        BlocProvider.value(value: cubit, child: const CableTestDialog()),
+    builder: (_) => BlocProvider.value(
+      value: cubit,
+      child: CableTestDialog(reason: reason),
+    ),
   );
 }
 
@@ -36,7 +46,10 @@ List<int> cableJackWindow(int jack, int count) {
 /// turns through the jacks, Cancel and Start test.
 class CableTestDialog extends StatelessWidget {
   /// Creates a [CableTestDialog].
-  const new({super.key});
+  const new({required this.reason, super.key});
+
+  /// Why a cable is needed, and what to connect.
+  final String reason;
 
   /// The jack after [jack], wrapping past [count] back to 1.
   static int next(int jack, int count) =>
@@ -126,7 +139,7 @@ class CableTestDialog extends StatelessWidget {
           spacing: 28,
           children: [
             AppText(
-              l10n.audioCableBody,
+              reason,
               style: const TextStyle(color: StagePalette.muted, fontSize: 26),
             ),
             Center(

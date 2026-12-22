@@ -1,14 +1,17 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
+import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/common/press_dim.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/live_playhead.dart';
 import 'package:segno/looper/view/loop_count_words.dart';
@@ -317,65 +320,87 @@ class TrackColumn extends StatelessWidget {
           child: Stack(
             children: [
               Padding(
-                padding: const EdgeInsets.all(padding),
+                padding: const EdgeInsets.only(bottom: padding),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: gap,
                   children: [
-                    TrackColumnHeader(
-                      channel: track.channel,
-                      name: name,
-                      muted: meterState == LooperMeterState.muted,
-                      fx: fx,
-                      onToggleMute: () =>
-                          bloc.add(LooperMuteToggled(track.channel)),
-                      pedalVerb: view == TrackView.rings ? null : pedalVerb,
+                    // The header holds the inset above it and the gap below
+                    // it, so the FX chip's touch area can reach into both.
+                    Stack(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                            padding,
+                            padding,
+                            padding,
+                            gap,
+                          ),
+                          child: TrackColumnHeader(
+                            channel: track.channel,
+                            name: name,
+                            muted: meterState == LooperMeterState.muted,
+                            fx: fx,
+                            onToggleMute: () =>
+                                bloc.add(LooperMuteToggled(track.channel)),
+                            pedalVerb: view == TrackView.rings
+                                ? null
+                                : pedalVerb,
+                          ),
+                        ),
+                        if (fx != FxChip.absent)
+                          _FxTouch(channel: track.channel, name: name, fx: fx),
+                      ],
                     ),
                     Expanded(
-                      child: FocusableTapTarget(
-                        key: Key('tracks_tile_${track.channel}'),
-                        // The tile hides its own text from a screen reader, so
-                        // its name carries the loop's bars and layers too.
-                        semanticLabel: [
-                          switch (mode) {
-                            InteractionMode.record => l10n.a11yTrackTile(
-                              name,
-                              stateWord,
-                            ),
-                            _ => l10n.a11yTrackTileCustom(name, stateWord),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: padding,
+                        ),
+                        child: FocusableTapTarget(
+                          key: Key('tracks_tile_${track.channel}'),
+                          // The tile hides its own text from a screen reader,
+                          // so its name carries the loop's bars and layers too.
+                          semanticLabel: [
+                            switch (mode) {
+                              InteractionMode.record => l10n.a11yTrackTile(
+                                name,
+                                stateWord,
+                              ),
+                              _ => l10n.a11yTrackTileCustom(name, stateWord),
+                            },
+                            if (meterState != LooperMeterState.empty)
+                              l10n.a11yStageTrackMeta(
+                                track.channel + 1,
+                                loopCountWords(
+                                  l10n,
+                                  bars: bars,
+                                  beats: beats,
+                                ).spoken,
+                                l10n.stageLayersFigure(track.layers),
+                              ),
+                          ].join(', '),
+                          selected: selected,
+                          borderRadius: 10,
+                          focusColor: StagePalette.focus,
+                          onTap: () {
+                            // Record/Play operates the selected track.
+                            context.read<ControlCubit>().selectTrack(
+                              track.channel,
+                            );
                           },
-                          if (meterState != LooperMeterState.empty)
-                            l10n.a11yStageTrackMeta(
-                              track.channel + 1,
-                              loopCountWords(
-                                l10n,
-                                bars: bars,
-                                beats: beats,
-                              ).spoken,
-                              l10n.stageLayersFigure(track.layers),
+                          child: GestureDetector(
+                            key: Key('tracks_tileStop_${track.channel}'),
+                            behavior: HitTestBehavior.opaque,
+                            onLongPress: () =>
+                                bloc.add(LooperStopPressed(track.channel)),
+                            // A message this track caused takes the loop's
+                            // place for as long as it is up (#1562), and steps
+                            // aside for a queued action's cue.
+                            child: TrackNotice(
+                              channel: track.channel,
+                              yields: queued,
+                              child: body,
                             ),
-                        ].join(', '),
-                        selected: selected,
-                        borderRadius: 10,
-                        focusColor: StagePalette.focus,
-                        onTap: () {
-                          // Record/Play operates the selected track.
-                          context.read<ControlCubit>().selectTrack(
-                            track.channel,
-                          );
-                        },
-                        child: GestureDetector(
-                          key: Key('tracks_tileStop_${track.channel}'),
-                          behavior: HitTestBehavior.opaque,
-                          onLongPress: () =>
-                              bloc.add(LooperStopPressed(track.channel)),
-                          // A message this track caused takes the loop's
-                          // place for as long as it is up (#1562), and steps
-                          // aside for a queued action's cue.
-                          child: TrackNotice(
-                            channel: track.channel,
-                            yields: queued,
-                            child: body,
                           ),
                         ),
                       ),
@@ -785,8 +810,60 @@ class _PedalVerbChip extends StatelessWidget {
   );
 }
 
+/// The touch area over a column's FX chip, 68 by 64 round the 56 by 44 it
+/// draws: a tap opens the track's effects in the edit panel. It keeps its
+/// centre on the chip's whatever the header row's height, which follows the
+/// name's font. It ends above the tile, and the column's own press dim covers
+/// it.
+class _FxTouch extends StatelessWidget {
+  const new({required this.channel, required this.name, required this.fx});
+
+  final int channel;
+  final String name;
+  final FxChip fx;
+
+  /// The room past the chip on its left and right.
+  static const double _side = 6;
+
+  /// The room past the chip above and below it.
+  static const double _over = 10;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Positioned(
+      // As far past the row above it as below it, so the centre is the row's.
+      top: TrackColumn.padding - TrackColumn.gap,
+      bottom: 0,
+      right: TrackColumn.padding - _side,
+      width: TrackColumnHeader.fxWidth + 2 * _side,
+      child: Center(
+        child: SizedBox(
+          height: TrackColumnHeader.boxSize + 2 * _over,
+          child: FocusableTapTarget(
+            key: Key('tracks_fx_open_$channel'),
+            semanticLabel: [
+              name,
+              if (fx == FxChip.active)
+                l10n.a11yStageFxActive
+              else
+                l10n.a11yStageFxBypassed,
+            ].join(', '),
+            borderRadius: 14,
+            focusColor: StagePalette.focus,
+            onTap: () => unawaited(
+              openFx(destination: FxDestination.recordedTrack(channel)),
+            ),
+            child: const SizedBox.expand(),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// The FX chip, 56 by 44: drawn while the track's chain is engaged, dimmed
-/// while it is bypassed.
+/// while it is bypassed. [_FxTouch] speaks for it.
 class _FxChip extends StatelessWidget {
   const new({required this.fx, super.key});
 
@@ -796,30 +873,27 @@ class _FxChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final active = fx == FxChip.active;
-    return Semantics(
-      label: active ? l10n.a11yStageFxActive : l10n.a11yStageFxBypassed,
-      child: ExcludeSemantics(
-        child: Container(
-          width: TrackColumnHeader.fxWidth,
-          height: TrackColumnHeader.boxSize,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: active ? StagePalette.chipEdge : StagePalette.line,
-              width: 2,
-            ),
+    return ExcludeSemantics(
+      child: Container(
+        width: TrackColumnHeader.fxWidth,
+        height: TrackColumnHeader.boxSize,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: active ? StagePalette.chipEdge : StagePalette.line,
+            width: 2,
           ),
-          child: AppText(
-            l10n.stageFxMarker,
-            maxLines: 1,
-            style: TextStyle(
-              fontFamily: SurfaceTheme.displayFont,
-              color: active ? StagePalette.inkSoft : StagePalette.empty,
-              fontSize: 24,
-              fontWeight: FontWeight.w800,
-              height: 1,
-            ),
+        ),
+        child: AppText(
+          l10n.stageFxMarker,
+          maxLines: 1,
+          style: TextStyle(
+            fontFamily: SurfaceTheme.displayFont,
+            color: active ? StagePalette.inkSoft : StagePalette.empty,
+            fontSize: 24,
+            fontWeight: FontWeight.w800,
+            height: 1,
           ),
         ),
       ),

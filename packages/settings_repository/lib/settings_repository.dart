@@ -19,3 +19,5 @@ export 'src/settings_repository.dart'
         StoredInputSetup,
         StoredMixSettings,
         StoredOutputSetup;
+export 'src/visible_area.dart'
+    show VisibleArea, clampVisibleArea, kMaxVisibleAreaInset, kWholePanel;

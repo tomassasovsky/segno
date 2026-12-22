@@ -678,16 +678,31 @@ void onPerformanceRecorderState(
     NoticeText? body,
     NoticeAction? action,
     bool detailed = false,
-  }) => context.read<NoticesCubit>().show(
-    Notice(
-      id: AppNoticeId.performance,
-      tone: tone,
-      title: title,
-      body: body,
-      action: action,
-      detailed: detailed,
-    ),
-  );
+    bool delivered = false,
+  }) {
+    // The stage can be gone by the time a held notice shows.
+    final notices = context.read<NoticesCubit>();
+    final hold = context.read<SavedNoticeHold>();
+    void show() => notices.show(
+      Notice(
+        id: AppNoticeId.performance,
+        tone: tone,
+        title: title,
+        body: body,
+        action: action,
+        detailed: detailed,
+      ),
+    );
+    // What is said about a delivered take waits until the band's pill has
+    // gone (SEG-242); any other says itself now, after a held one.
+    if (delivered) {
+      hold.show(show);
+    } else {
+      hold.flush();
+      show();
+    }
+  }
+
   // A refused arm has to say so. Silently doing nothing is indistinguishable
   // from a dead control, and the operator would simply press again (#640).
   if (state is PerformanceRecorderIdle && state.lowDiskBlocked) {
@@ -788,6 +803,7 @@ void onPerformanceRecorderState(
         state.endedBySessionChange ||
         result is! PerformanceRecordDone ||
         state.hadGlitch,
+    delivered: true,
   );
 }
 

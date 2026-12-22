@@ -205,6 +205,7 @@ void main() {
     appearance = AppearanceCubit(settings: settings);
     repository = _MockLooperRepository();
     registerFallbackValue(<FxControlReach>[]);
+    registerFallbackValue(const FxAddress(stage: FxStage.track));
     when(() => repository.fxReachFits(any())).thenReturn(true);
     // Live levels reach the meters apart from the state (#1301); a test sets
     // them with [levels].
@@ -459,7 +460,10 @@ void main() {
               // audio setup cubit (#453).
               BlocProvider<AudioSetupCubit>.value(value: audioSetup),
             ],
-            child: const TracksView(),
+            child: RepositoryProvider(
+              create: (_) => SavedNoticeHold(),
+              child: const TracksView(),
+            ),
           ),
         ),
       ),
@@ -1288,10 +1292,117 @@ void main() {
   // `pedal`: switch 1 drives one pedal of a factory rack by its slot, the
   // Lo-Fi Rack's Distortion built on the Overdrive, so the face names the
   // pedal (#1750).
+  // SEG-240, board FootFxStates: a chain on, one with effects off, an empty
+  // one and one off; then more effects than fit, and in Spanish.
+  for (final scene in ['states', 'states_es', 'states_long']) {
+    testWidgets('Foot FX $scene', (tester) async {
+      const names = ['GUITAR', 'BOOM', 'RC20', 'VOX'];
+      for (final (channel, name) in names.indexed) {
+        await tracks.rename(channel, name);
+      }
+      BuiltInEffect fx(TrackEffectType type, {bool on = true}) =>
+          BuiltInEffect(type: type, slotId: type.name, enabled: on);
+      final boom = [
+        fx(TrackEffectType.delay),
+        fx(TrackEffectType.reverb),
+        fx(TrackEffectType.filter, on: false),
+        fx(TrackEffectType.tremolo, on: false),
+        if (scene == 'states_long') ...[
+          fx(TrackEffectType.drive),
+          fx(TrackEffectType.octaver),
+        ],
+      ];
+      when(repository.allTrackChains).thenReturn(const {1: FxChainEnvelope()});
+      when(() => repository.trackEffects(1)).thenReturn(boom);
+      when(() => repository.trackChainEnabled(1)).thenReturn(true);
+      when(() => repository.fxChainHeld(any())).thenReturn(false);
+      const main = FxChainTarget(FxAddress(stage: FxStage.output));
+      if (scene == 'states_long') {
+        when(() => repository.outputEffects(0)).thenReturn([boom.first]);
+        when(() => repository.outputChainEnabled(0)).thenReturn(true);
+      }
+      seed(
+        LooperState(
+          outputBusCount: 1,
+          status: const EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 2,
+            outputChannels: 2,
+          ),
+          tracks: [
+            Track(
+              state: TrackState.playing,
+              lengthFrames: 96000,
+              effects: [fx(TrackEffectType.drive), fx(TrackEffectType.delay)],
+            ),
+            Track(
+              channel: 1,
+              state: TrackState.playing,
+              lengthFrames: 96000,
+              effects: boom,
+            ),
+            const Track(
+              channel: 2,
+              state: TrackState.playing,
+              lengthFrames: 96000,
+            ),
+            Track(
+              channel: 3,
+              state: TrackState.playing,
+              lengthFrames: 96000,
+              chainEnabled: false,
+              effects: [fx(TrackEffectType.echo), fx(TrackEffectType.reverb)],
+            ),
+          ],
+        ),
+      );
+      await tester.runAsync(
+        () => control.setGlobalBindings(
+          PedalBindingSet([
+            PedalBinding(
+              key: const PedalBindingKey(button: PedalButton.track2, bank: 0),
+              target: const FxSlotTarget(
+                address: FxAddress(stage: FxStage.track, index: 1),
+                slotId: 'filter',
+              ).canonicalString(),
+            ),
+            // A pedal with a hold, and Clear bound to the output.
+            if (scene == 'states_long') ...[
+              PedalBinding(
+                key: const PedalBindingKey(button: PedalButton.track4, bank: 0),
+                target: main.canonicalString(),
+                holdTarget: const FxSlotTarget(
+                  address: FxAddress(stage: FxStage.track, index: 1),
+                  slotId: 'delay',
+                ).canonicalString(),
+              ),
+              PedalBinding(
+                key: const PedalBindingKey(button: PedalButton.clear),
+                target: main.canonicalString(),
+              ),
+            ],
+          ]),
+        ),
+      );
+      control.setMode(InteractionMode.fx);
+      await pump(
+        tester,
+        locale: scene == 'states_es' ? const Locale('es') : null,
+      );
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(TracksView),
+        matchesGoldenFile('goldens/foot_fx_$scene.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
   for (final scene in ['default', 'held', 'spanish', 'pedal', 'pedal-es']) {
     testWidgets('Foot FX $scene accepted scene', (tester) async {
-      // The pen's racks: pedal 1's chain spans two racks, so it reads as
-      // its slot (`FX A1`); the others are one rack each.
+      // Every pedal is bound to an input's chain, or to one effect in it.
       List<TrackEffect> rack(
         String id,
         String name,
@@ -1404,6 +1515,8 @@ void main() {
         control.footFxPressed(PedalButton.track2, contact);
         await tester.pump();
         await tester.pump();
+        // The state's words have swapped.
+        await tester.pump(const Duration(milliseconds: 200));
       }
       expect(tester.takeException(), isNull);
       await expectLater(
@@ -1923,8 +2036,10 @@ void main() {
           ),
         );
       }
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
+      // The SAVING pill goes first, then the message comes up.
+      for (var frame = 0; frame < 60; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
       expect(find.byKey(const Key('stage_session_name')), findsOneWidget);
       if (scene == 'saved') {
         // Too long for one line: the facts take a second line, and the
@@ -2046,10 +2161,77 @@ void main() {
           ],
         ),
       );
-      await run(tester, 60);
+      await run(tester, 120);
       // The saved message's time in the band.
       await tester.pump(const Duration(seconds: 10));
     }, skip: !rendersScreenshots);
+
+    // SEG-242: the backing pill makes way for a message, then takes its
+    // width back.
+    testWidgets('the backing pill and a message', (tester) async {
+      folder = 'anim_backing_message';
+      seed(stageWithFour);
+      backing = stageBacking(const BackingCubitState(backing: backingFiles));
+      await pump(tester, animations: true);
+      await run(tester, 30);
+      notices.raise(
+        Notice(
+          id: 'lost',
+          tone: NoticeTone.critical,
+          title: (_) => 'Audio device lost',
+        ),
+      );
+      await run(tester, 60);
+      notices.clear('lost');
+      await run(tester, 60);
+    }, skip: !rendersScreenshots);
+
+    // SEG-242: the saving pill for a save over at once and for one of about
+    // three seconds, polled every 200 ms as the recorder does.
+    for (final (name, polls) in const [('instant', 0), ('three_s', 15)]) {
+      testWidgets('the saving pill: $name', (tester) async {
+        folder = 'anim_saving_$name';
+        seed(stageWithFour);
+        final states = StreamController<PerformanceRecorderState>();
+        addTearDown(states.close);
+        whenListen(
+          performanceRecorder,
+          states.stream,
+          initialState: const PerformanceRecorderIdle(),
+        );
+        await pump(tester, animations: true);
+        const elapsed = Duration(minutes: 3, seconds: 42);
+        states.add(
+          const PerformanceRecorderArmed(elapsed: elapsed, overrun: false),
+        );
+        await run(tester, 45);
+        states.add(const PerformanceRecorderFinalizing(elapsed: elapsed));
+        await run(tester, 2);
+        for (var poll = 0; poll <= polls; poll++) {
+          states.add(
+            PerformanceRecorderRendering(
+              percent: polls == 0 ? 100 : 100 * poll ~/ polls,
+            ),
+          );
+          await run(tester, polls == 0 ? 1 : 12);
+        }
+        states.add(
+          const PerformanceRecorderCompleted(
+            PerformanceRecordDone('/a/take'),
+            duration: elapsed,
+            tracks: [
+              DawTrack(
+                name: 'T1',
+                group: DawGroup(name: 'Track 1'),
+              ),
+            ],
+          ),
+        );
+        await run(tester, polls == 0 ? 170 : 100);
+        // The saved message's time in the band.
+        await tester.pump(const Duration(seconds: 10));
+      }, skip: !rendersScreenshots);
+    }
 
     testWidgets('a count-in', (tester) async {
       folder = 'anim_count_in';

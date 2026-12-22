@@ -1,6 +1,10 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+/// How far in from each side of the Track display's panel the visible area
+/// starts, in whole panel pixels.
+typedef PanelInsets = ({int left, int top, int right, int bottom});
+
 /// The main screen's end of the screen link to the readout on the Track
 /// display (the 7"): showing and hiding the readout and pushing to it what
 /// it draws. The appliance's is `ScreenLinkMain`; the macOS dev host, which
@@ -73,6 +77,20 @@ abstract interface class MainScreenLink {
     String label = '',
   });
 
+  /// Shows the step that finds the part of the Track display the metal leaves
+  /// visible, with its line at [area]. [showCalibrationTarget] replaces it, or
+  /// ends calibration there. Returns `false` when the Track display cannot be
+  /// reached.
+  Future<bool> showCalibrationArea(PanelInsets area);
+
+  /// Each time a player moves a side of the visible area on the Track
+  /// display: the area it makes.
+  Stream<PanelInsets> get calibrationAreas;
+
+  /// Each answer to the visible area's question on the Track display: `true`
+  /// goes on to the touch targets, `false` cancels.
+  Stream<bool> get calibrationAnswers;
+
   /// Each tap on the Track display while it shows a calibration target, as a
   /// point in its normalized coordinates.
   Stream<({double x, double y})> get calibrationTaps;
@@ -105,6 +123,15 @@ class NoopMainScreenLink implements MainScreenLink {
     ({double x, double y})? target, {
     String label = '',
   }) async => false;
+
+  @override
+  Future<bool> showCalibrationArea(PanelInsets area) async => false;
+
+  @override
+  Stream<PanelInsets> get calibrationAreas => const Stream.empty();
+
+  @override
+  Stream<bool> get calibrationAnswers => const Stream.empty();
 
   @override
   Future<void> close() async {}

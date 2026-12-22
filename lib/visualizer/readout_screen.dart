@@ -3,7 +3,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/appliance/screen_capture.dart';
+import 'package:segno/l10n/l10n.dart';
 import 'package:segno/settings/touch_calibration/view/calibration_target.dart';
+import 'package:segno/settings/touch_calibration/view/visible_area_step.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/visualizer/cubit/readout_screen_cubit.dart';
 import 'package:segno/visualizer/segno_screen.dart';
@@ -92,10 +94,20 @@ class _ReadoutScreenViewState extends State<ReadoutScreenView> {
       child: BlocBuilder<ReadoutScreenCubit, ReadoutScreenState>(
         buildWhen: (previous, current) =>
             previous.calibration != current.calibration ||
+            previous.calibrationArea != current.calibrationArea ||
             previous.visible != current.visible ||
             previous.view != current.view ||
             previous.footModeChanged != current.footModeChanged,
         builder: (context, state) {
+          final area = state.calibrationArea;
+          if (area != null) {
+            return ReadoutVisibleAreaFace(
+              area: area,
+              onActivity: cubit.activity,
+              onChanged: cubit.moveCalibrationArea,
+              onAnswer: cubit.answerCalibrationArea,
+            );
+          }
           final calibration = state.calibration;
           if (calibration != null) {
             return ReadoutCalibrationFace(
@@ -117,6 +129,58 @@ class _ReadoutScreenViewState extends State<ReadoutScreenView> {
       ),
     );
   }
+}
+
+/// The 7" while the part of it the metal leaves visible is found
+/// ([VisibleAreaStep]). What a player does goes back to the main screen,
+/// which moves the line and leads on.
+class ReadoutVisibleAreaFace extends StatelessWidget {
+  /// Creates a [ReadoutVisibleAreaFace].
+  const new({
+    required this.area,
+    required this.onActivity,
+    required this.onChanged,
+    required this.onAnswer,
+    super.key,
+  });
+
+  /// Where the line is.
+  final ReadoutVisibleArea area;
+
+  /// Called with each touch, so a long hold keeps the console awake.
+  final VoidCallback onActivity;
+
+  /// Called with the area a moved side makes.
+  final ValueChanged<ReadoutVisibleArea> onChanged;
+
+  /// Called with the answer to the question.
+  final void Function({required bool next}) onAnswer;
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    behavior: HitTestBehavior.translucent,
+    onPointerDown: (_) => onActivity(),
+    child: MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.readout,
+      localizationsDelegates: appLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      builder: (context, child) =>
+          AppTextDefaults(child: child ?? const SizedBox.shrink()),
+      home: Scaffold(
+        backgroundColor: SystemPalette.ground,
+        body: SizedBox.expand(
+          child: VisibleAreaStep(
+            area: area,
+            metrics: VisibleAreaMetrics.readout,
+            onChanged: onChanged,
+            onCancel: () => onAnswer(next: false),
+            onNext: () => onAnswer(next: true),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// The 7" while its touch is calibrated: the calibration area's ground, the

@@ -10,6 +10,8 @@ import 'package:screen_link_client/screen_link_client.dart';
 mixin LinkStreams implements MainScreenLink {
   final ready = StreamController<void>.broadcast(sync: true);
   final activity = StreamController<void>.broadcast(sync: true);
+  final areas = StreamController<PanelInsets>.broadcast(sync: true);
+  final answers = StreamController<bool>.broadcast(sync: true);
   final taps = StreamController<({double x, double y})>.broadcast(sync: true);
 
   @override
@@ -17,6 +19,12 @@ mixin LinkStreams implements MainScreenLink {
 
   @override
   Stream<void> get windowActivity => activity.stream;
+
+  @override
+  Stream<PanelInsets> get calibrationAreas => areas.stream;
+
+  @override
+  Stream<bool> get calibrationAnswers => answers.stream;
 
   @override
   Stream<({double x, double y})> get calibrationTaps => taps.stream;

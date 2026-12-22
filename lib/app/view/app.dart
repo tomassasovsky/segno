@@ -35,6 +35,7 @@ import 'package:segno/app/view/standing_notices.dart';
 import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
 import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
+import 'package:segno/appliance/cubit/visible_area_cubit.dart';
 import 'package:segno/appliance/idle_dim_host.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/cubit/power_inputs_cubit.dart';
@@ -42,6 +43,7 @@ import 'package:segno/appliance/power_off/power_goodbye.dart';
 import 'package:segno/appliance/power_off/power_host.dart';
 import 'package:segno/appliance/software_brightness.dart';
 import 'package:segno/appliance/startup/startup_cover.dart';
+import 'package:segno/appliance/visible_area_fit.dart';
 import 'package:segno/appliance/wifi_reconnect_hold_host.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
@@ -49,6 +51,7 @@ import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/common/on_screen_keyboard/on_screen_keyboard_host.dart';
 import 'package:segno/console_leds/cubit/console_leds_cubit.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/instruments/view/computer_keys_host.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -610,6 +613,8 @@ class _AppState extends State<App> {
         // Library's exports and backups enter transfer guards on what
         // they read, and touch calibration holds its own guard.
         RepositoryProvider<GuardRegistry>.value(value: widget.guards),
+        // Shared by the stage and the auto-stop notice above it.
+        RepositoryProvider(create: (_) => SavedNoticeHold()),
       ],
       child: MultiBlocProvider(
         providers: [
@@ -638,6 +643,19 @@ class _AppState extends State<App> {
                 settings: context.read<SettingsRepository>(),
                 brightness: context.read<BrightnessRepository>(),
                 outputs: context.read<DisplayOutputsRepository>(),
+              );
+              unawaited(cubit.load());
+              return cubit;
+            },
+          ),
+          // What the console's metal covers of each panel: the main window is
+          // drawn inside the rest in [MaterialApp.builder], the Track display
+          // window through its readout.
+          BlocProvider(
+            lazy: false,
+            create: (context) {
+              final cubit = VisibleAreaCubit(
+                settings: context.read<SettingsRepository>(),
               );
               unawaited(cubit.load());
               return cubit;
@@ -1584,49 +1602,58 @@ class _AppViewState extends State<_AppView> {
             ),
           ),
         );
-        return BlocBuilder<DisplayBrightnessCubit, DisplayBrightnessState>(
-          buildWhen: (previous, current) =>
-              previous.softwareOf(DisplayRole.main) !=
-              current.softwareOf(DisplayRole.main),
-          builder: (context, brightness) {
-            final stage = SoftwareBrightness(
-              brightness: brightness.softwareOf(DisplayRole.main),
-              child: IdleDimHost(
-                child: PerformanceAutoStopNotice(
-                  child: WifiReconnectHoldHost(child: typed),
-                ),
-              ),
-            );
-            return BlocBuilder<PowerCubit, PowerState>(
-              buildWhen: (previous, current) => previous != current,
-              builder: (context, power) {
-                // Always the Stack: moving the app in and out of one
-                // would remount it, routes and all, as power-off begins.
-                return Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    // The console's startup screen, over the stage until it
-                    // is ready; a desktop build starts straight on it.
-                    if (context.read<ApplianceHost>().isConsole)
-                      StartupCover(child: stage)
-                    else
-                      stage,
-                    const OffscreenPassWarmup(),
-                    PowerGoodbye(
-                      state: power,
-                      stagedUpdate: context.select<UpdateCubit, String?>(
-                        (update) => stagedUpdateVersion(update.state),
-                      ),
-                      unplugToApply: context.select<PedalCubit, bool>(
-                        (pedal) =>
-                            pedal.state.powerSupply?.needsPowerCycle ?? false,
-                      ),
+        final console =
+            BlocBuilder<DisplayBrightnessCubit, DisplayBrightnessState>(
+              buildWhen: (previous, current) =>
+                  previous.softwareOf(DisplayRole.main) !=
+                  current.softwareOf(DisplayRole.main),
+              builder: (context, brightness) {
+                final stage = SoftwareBrightness(
+                  brightness: brightness.softwareOf(DisplayRole.main),
+                  child: IdleDimHost(
+                    child: PerformanceAutoStopNotice(
+                      child: WifiReconnectHoldHost(child: typed),
                     ),
-                  ],
+                  ),
+                );
+                return BlocBuilder<PowerCubit, PowerState>(
+                  buildWhen: (previous, current) => previous != current,
+                  builder: (context, power) {
+                    // Always the Stack: moving the app in and out of one
+                    // would remount it, routes and all, as power-off begins.
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        // The console's startup screen, over the stage until it
+                        // is ready; a desktop build starts straight on it.
+                        if (context.read<ApplianceHost>().isConsole)
+                          StartupCover(child: stage)
+                        else
+                          stage,
+                        const OffscreenPassWarmup(),
+                        PowerGoodbye(
+                          state: power,
+                          stagedUpdate: context.select<UpdateCubit, String?>(
+                            (update) => stagedUpdateVersion(update.state),
+                          ),
+                          unplugToApply: context.select<PedalCubit, bool>(
+                            (pedal) =>
+                                pedal.state.powerSupply?.needsPowerCycle ??
+                                false,
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 );
               },
             );
-          },
+        // Outside everything the app draws, so overlays, sheets, the
+        // keyboard and the power faces are all inside the visible area.
+        return BlocSelector<VisibleAreaCubit, VisibleAreaState, VisibleArea>(
+          selector: (state) => state.main,
+          builder: (context, area) =>
+              VisibleAreaFit(area: area, child: console),
         );
       },
     );
@@ -1663,6 +1690,13 @@ class _AppViewState extends State<_AppView> {
             _followTuner(control);
             _updateDisplayContext();
           },
+        ),
+        // In FX mode the readout words each track pedal by its chain.
+        BlocListener<LooperBloc, LooperState>(
+          listenWhen: (previous, current) =>
+              context.read<ControlCubit>().state.mode == InteractionMode.fx &&
+              !sameTrackChains(previous, current),
+          listener: (_, _) => _updateDisplayContext(),
         ),
         BlocListener<ReadoutViewsCubit, ReadoutViewSetup>(
           listener: (_, _) => _updateDisplayContext(),
@@ -1712,6 +1746,12 @@ class _AppViewState extends State<_AppView> {
           listenWhen: (previous, current) =>
               previous.softwareOf(DisplayRole.track) !=
               current.softwareOf(DisplayRole.track),
+          listener: (_, _) => _updateDisplayContext(),
+        ),
+        BlocListener<VisibleAreaCubit, VisibleAreaState>(
+          listenWhen: (previous, current) =>
+              previous.areaOf(DisplayRole.track) !=
+              current.areaOf(DisplayRole.track),
           listener: (_, _) => _updateDisplayContext(),
         ),
         BlocListener<WaveformWindowCubit, WaveformWindowState>(
@@ -1849,6 +1889,9 @@ WaveformDisplayContext _readoutDisplayContext(
       DisplayRole.track,
     ),
     dimmed: context.read<IdleDimCubit>().state.dimmed,
+    visibleArea: context.read<VisibleAreaCubit>().state.areaOf(
+      DisplayRole.track,
+    ),
     names: tracks.names,
     defaultNames: [
       for (var channel = 0; channel < tracks.names.length; channel++)
@@ -1858,6 +1901,13 @@ WaveformDisplayContext _readoutDisplayContext(
     tuner: tuner,
     pedals: readoutPedalsOf(
       l10n,
+      fx: control.mode == InteractionMode.fx
+          ? projectFootFx(
+              control,
+              context.read<LooperBloc>().state,
+              chainAt: control.rig.chainEntriesAt,
+            )
+          : null,
       mode: control.mode,
       bank: control.activeBank,
       trackNames: tracks.names,

@@ -10,9 +10,9 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/binding/control_rig_reader.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fx.dart';
-import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/foot_fx_view.dart';
+import 'package:segno/looper/view/foot_hold_card.dart';
 
 import '../../helpers/helpers.dart';
 
@@ -23,6 +23,22 @@ class _Looper extends MockBloc<LooperEvent, LooperState> implements LooperBloc;
 class _Tracks extends MockCubit<TracksState> implements TracksCubit;
 
 class _Repository extends Mock implements LooperRepository;
+
+const FxSwitchReading _stale = (
+  lit: false,
+  stale: true,
+  press: null,
+  hold: null,
+);
+
+/// A bound switch whose press target is [on] and, when it is, heard unless
+/// [sounds] says otherwise.
+FxSwitchReading _reading(bool on, {bool? sounds, bool? holdOn}) => (
+  lit: sounds ?? on,
+  stale: false,
+  press: (on: on, sounds: sounds ?? on),
+  hold: holdOn == null ? null : (on: holdOn, sounds: holdOn),
+);
 
 /// The FX face (pen 10/03 `noDGu`, `ri60q`; #1229, #884, #873).
 void main() {
@@ -136,7 +152,13 @@ void main() {
             BlocProvider<LooperBloc>.value(value: looper),
             BlocProvider<TracksCubit>.value(value: tracks),
           ],
-          child: const Scaffold(body: FootFxView()),
+          // Under the band, as on the stage.
+          child: const Scaffold(
+            body: Padding(
+              padding: EdgeInsets.only(top: 112),
+              child: FootFxView(),
+            ),
+          ),
         ),
       ),
     );
@@ -154,15 +176,18 @@ void main() {
       ControlState(
         mode: InteractionMode.fx,
         globalBindings: PedalBindingSet([bind(PedalButton.track1, input2)]),
-        fxSwitches: const {PedalButton.track1: (lit: true, stale: false)},
+        fxSwitches: {PedalButton.track1: _reading(true)},
       ),
     );
     await pump(tester);
-    expect(within(PedalButton.track1, 'Reverb'), findsOneWidget);
     expect(
-      within(PedalButton.track1, 'Bound to Reverb: toggles it.'),
+      within(PedalButton.track1, 'Turn Input 2 chain off'),
       findsOneWidget,
     );
+    // Its state shows over the card, under the column's own empty chain.
+    expect(within(PedalButton.track1, 'No effects'), findsOneWidget);
+    expect(within(PedalButton.track1, 'Input 2'), findsOneWidget);
+    expect(within(PedalButton.track1, 'Chain on'), findsOneWidget);
   });
 
   testWidgets('a lane target is named 1-based with its track (#873)', (
@@ -172,17 +197,20 @@ void main() {
       ControlState(
         mode: InteractionMode.fx,
         globalBindings: PedalBindingSet([bind(PedalButton.track2, lane)]),
-        fxSwitches: const {PedalButton.track2: (lit: false, stale: false)},
+        fxSwitches: {PedalButton.track2: _reading(false)},
       ),
     );
     await pump(tester);
-    // An empty lane chain falls back to the binding's own label.
-    expect(within(PedalButton.track2, 'TRACK 2 lane 1 chain'), findsOneWidget);
+    expect(
+      within(PedalButton.track2, 'Turn TRACK 2 lane 1 chain on'),
+      findsOneWidget,
+    );
+    expect(within(PedalButton.track2, 'Chain off'), findsOneWidget);
     expect(find.textContaining('LANE 0'), findsNothing);
   });
 
-  testWidgets('a momentary binding reads Hold, lights and highlights only '
-      'while held, and a Hold target is named', (tester) async {
+  testWidgets('a held-only binding says so and shows its state, and a hold '
+      'names its own next action', (tester) async {
     given(
       ControlState(
         mode: InteractionMode.fx,
@@ -190,20 +218,59 @@ void main() {
           bind(PedalButton.track3, master, behavior: BindingBehavior.momentary),
           bind(PedalButton.track4, input2, hold: master),
         ]),
-        fxSwitches: const {
-          PedalButton.track3: (lit: true, stale: false),
-          PedalButton.track4: (lit: false, stale: false),
+        fxSwitches: {
+          PedalButton.track3: _reading(true),
+          PedalButton.track4: _reading(false, holdOn: true),
         },
       ),
     );
     await pump(tester);
-    expect(within(PedalButton.track3, 'Delay'), findsOneWidget);
     expect(
-      within(PedalButton.track3, 'Bound to Delay: on while held.'),
+      within(PedalButton.track3, 'Hold to turn Output 1 chain on'),
       findsOneWidget,
     );
-    expect(within(PedalButton.track4, 'Reverb'), findsOneWidget);
-    expect(within(PedalButton.track4, 'Delay'), findsOneWidget);
+    expect(within(PedalButton.track3, 'Output 1'), findsOneWidget);
+    expect(within(PedalButton.track3, 'Chain on'), findsWidgets);
+    expect(within(PedalButton.track4, 'Turn Input 2 chain on'), findsOneWidget);
+    expect(
+      within(PedalButton.track4, 'Turn Output 1 chain off'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a hold bound elsewhere shows and acts when the press has only '
+      'an empty chain', (tester) async {
+    const own = FxChainTarget(FxAddress(stage: FxStage.track));
+    given(
+      ControlState(
+        mode: InteractionMode.fx,
+        globalBindings: PedalBindingSet([
+          bind(PedalButton.track1, own, hold: master),
+        ]),
+        fxSwitches: {PedalButton.track1: _reading(true, holdOn: true)},
+      ),
+    );
+    await pump(tester);
+    expect(within(PedalButton.track1, 'No effects'), findsOneWidget);
+    expect(find.byKey(const Key('foot_card_track1')), findsNothing);
+    final hold = within(PedalButton.track1, 'Turn Output 1 chain off');
+    expect(hold, findsOneWidget);
+    // At the column's foot, inside its 24 px padding and 2 px edge.
+    expect(
+      tester.getRect(pedal(PedalButton.track1)).bottom -
+          tester
+              .getRect(
+                find.descendant(
+                  of: pedal(PedalButton.track1),
+                  matching: find.byType(FootHoldCard),
+                ),
+              )
+              .bottom,
+      26,
+    );
+    await tester.tap(hold);
+    verify(() => control.footFxPressed(PedalButton.track1, any())).called(1);
+    verify(() => control.footFxReleased(PedalButton.track1, any())).called(1);
   });
 
   testWidgets('a stale binding reads Target missing and still takes the '
@@ -212,7 +279,7 @@ void main() {
       ControlState(
         mode: InteractionMode.fx,
         globalBindings: PedalBindingSet([bind(PedalButton.clear, master)]),
-        fxSwitches: const {PedalButton.clear: (lit: false, stale: true)},
+        fxSwitches: const {PedalButton.clear: _stale},
       ),
     );
     await pump(tester);
@@ -228,11 +295,15 @@ void main() {
       ControlState(
         mode: InteractionMode.fx,
         globalBindings: PedalBindingSet([bind(PedalButton.clear, master)]),
-        fxSwitches: const {PedalButton.clear: (lit: true, stale: false)},
+        fxSwitches: {PedalButton.clear: _reading(true)},
       ),
     );
     await pump(tester);
-    expect(within(PedalButton.clear, 'Delay'), findsOneWidget);
+    expect(
+      within(PedalButton.clear, 'Turn Output 1 chain off'),
+      findsOneWidget,
+    );
+    expect(within(PedalButton.clear, 'Chain on'), findsOneWidget);
     await tester.tap(pedal(PedalButton.clear));
     await tester.pump();
     verify(() => control.footFxPressed(PedalButton.clear, any())).called(1);
@@ -245,30 +316,49 @@ void main() {
     }
   });
 
-  testWidgets('unbound track switches name their own chain and light with '
-      'it', (tester) async {
+  testWidgets('a column says whether its chain is on, and its card what a '
+      'press does next (FootFxStates)', (tester) async {
+    whenListen(
+      looper,
+      const Stream<LooperState>.empty(),
+      initialState: LooperState(
+        tracks: [
+          const Track(),
+          const Track(channel: 1),
+          Track(
+            channel: 2,
+            effects: [
+              BuiltInEffect(type: TrackEffectType.delay),
+              BuiltInEffect(type: TrackEffectType.tremolo, enabled: false),
+            ],
+          ),
+          Track(
+            channel: 3,
+            chainEnabled: false,
+            effects: [BuiltInEffect(type: TrackEffectType.echo)],
+          ),
+        ],
+      ),
+    );
     given(const ControlState(mode: InteractionMode.fx));
     await pump(tester);
-    // Track 1: no chain, no card; its pedal has nothing to turn.
-    expect(
-      within(PedalButton.track1, 'No effects on this track yet.'),
-      findsOneWidget,
-    );
+    // Track 1: no chain, no strip, no card; its pedal has nothing to turn.
+    expect(within(PedalButton.track1, 'No effects'), findsOneWidget);
+    expect(within(PedalButton.track1, 'Chain on'), findsNothing);
+    expect(find.byKey(const Key('foot_card_track1')), findsNothing);
     await tester.tap(pedal(PedalButton.track1));
     verifyNever(() => control.footFxPressed(PedalButton.track1, any()));
-    expect(within(PedalButton.track3, 'Filter'), findsOneWidget);
-    expect(within(PedalButton.track3, 'TRACK 3 chain off'), findsOneWidget);
-    expect(
-      within(
-        PedalButton.track3,
-        "Not bound: the pedal turns the track's chain on and off.",
-      ),
-      findsOneWidget,
-    );
+    expect(within(PedalButton.track3, 'Chain on'), findsOneWidget);
+    expect(within(PedalButton.track3, 'Turn chain off'), findsOneWidget);
+    // Only the effect that is off reads Off.
+    expect(within(PedalButton.track3, 'Off'), findsOneWidget);
+    expect(within(PedalButton.track4, 'Chain off'), findsOneWidget);
+    expect(within(PedalButton.track4, 'Turn chain on'), findsOneWidget);
+    expect(within(PedalButton.track4, 'Off'), findsNothing);
   });
 
-  testWidgets('a chain longer than the board lists two effects and how many '
-      'more it holds', (tester) async {
+  testWidgets('a pedal on one effect of its own track names the effect; its '
+      'row shows the state', (tester) async {
     whenListen(
       looper,
       const Stream<LooperState>.empty(),
@@ -276,31 +366,79 @@ void main() {
         tracks: [
           Track(
             effects: [
-              BuiltInEffect(type: TrackEffectType.drive),
-              BuiltInEffect(type: TrackEffectType.filter),
-              BuiltInEffect(type: TrackEffectType.delay),
-              BuiltInEffect(type: TrackEffectType.reverb),
-            ],
-          ),
-          Track(
-            channel: 1,
-            effects: [
-              BuiltInEffect(type: TrackEffectType.drive),
-              BuiltInEffect(type: TrackEffectType.filter),
-              BuiltInEffect(type: TrackEffectType.delay),
+              BuiltInEffect(
+                type: TrackEffectType.filter,
+                slotId: 'f',
+                enabled: false,
+              ),
             ],
           ),
         ],
       ),
     );
+    const slot = FxSlotTarget(
+      address: FxAddress(stage: FxStage.track),
+      slotId: 'f',
+    );
+    when(repository.allTrackChains).thenReturn(const {0: FxChainEnvelope()});
+    when(() => repository.trackEffects(0)).thenReturn([
+      BuiltInEffect(type: TrackEffectType.filter, slotId: 'f', enabled: false),
+    ]);
+    given(
+      ControlState(
+        mode: InteractionMode.fx,
+        globalBindings: PedalBindingSet([bind(PedalButton.track1, slot)]),
+        fxSwitches: {PedalButton.track1: _reading(false)},
+      ),
+    );
+    await pump(tester);
+    expect(within(PedalButton.track1, 'Turn Filter on'), findsOneWidget);
+    expect(within(PedalButton.track1, 'Off'), findsOneWidget);
+    expect(find.byKey(const Key('foot_fx_driven')), findsNothing);
+  });
+
+  testWidgets('an effect that is on in a chain that is off reads as the '
+      'chain, and its card still names its own switch', (tester) async {
+    const slot = FxSlotTarget(
+      address: FxAddress(stage: FxStage.input, index: 1),
+      slotId: 'r',
+    );
+    when(() => repository.monitorEffects(1))
+        .thenReturn([BuiltInEffect(type: TrackEffectType.reverb, slotId: 'r')]);
+    given(
+      ControlState(
+        mode: InteractionMode.fx,
+        globalBindings: PedalBindingSet([bind(PedalButton.track1, slot)]),
+        fxSwitches: {PedalButton.track1: _reading(true, sounds: false)},
+      ),
+    );
+    await pump(tester);
+    expect(within(PedalButton.track1, 'Turn Reverb off'), findsOneWidget);
+    expect(within(PedalButton.track1, 'Chain off'), findsOneWidget);
+    expect(within(PedalButton.track1, 'Reverb on'), findsNothing);
+  });
+
+  testWidgets('a chain longer than the column lists what fits whole and how '
+      'many more it holds', (tester) async {
+    List<TrackEffect> chain(int count) => [
+      for (var i = 0; i < count; i++)
+        BuiltInEffect(type: TrackEffectType.drive, slotId: '$i'),
+    ];
+    whenListen(
+      looper,
+      const Stream<LooperState>.empty(),
+      initialState: LooperState(
+        tracks: [
+          Track(effects: chain(7)),
+          Track(channel: 1, effects: chain(4)),
+        ],
+      ),
+    );
     given(const ControlState(mode: InteractionMode.fx));
     await pump(tester);
-    expect(within(PedalButton.track1, 'Drive'), findsOneWidget);
-    expect(within(PedalButton.track1, 'Filter'), findsOneWidget);
-    expect(within(PedalButton.track1, 'Delay'), findsNothing);
-    expect(within(PedalButton.track1, '+2 more'), findsOneWidget);
-    // Three fit as drawn.
-    expect(within(PedalButton.track2, 'Delay'), findsOneWidget);
+    expect(within(PedalButton.track1, 'Drive'), findsNWidgets(4));
+    expect(within(PedalButton.track1, '+ 3 more'), findsOneWidget);
+    expect(within(PedalButton.track2, 'Drive'), findsNWidgets(4));
     expect(
       find.descendant(
         of: pedal(PedalButton.track2),
@@ -311,12 +449,17 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('MODE is Exit and the columns follow the bank', (tester) async {
-    given(const ControlState(mode: InteractionMode.fx, activeBank: 1));
-    await pump(tester);
-    expect(within(PedalButton.mode, 'Exit'), findsOneWidget);
-    expect(find.text('TRACK 5'), findsOneWidget);
-  });
+  testWidgets(
+    'MODE is Exit, BANK names the other tracks and the columns follow '
+    'the bank',
+    (tester) async {
+      given(const ControlState(mode: InteractionMode.fx, activeBank: 1));
+      await pump(tester);
+      expect(within(PedalButton.mode, 'Exit'), findsOneWidget);
+      expect(within(PedalButton.bank, 'Tracks 1–4'), findsOneWidget);
+      expect(find.text('TRACK 5'), findsOneWidget);
+    },
+  );
 
   testWidgets('a cancelled contact is reported, not released', (tester) async {
     given(const ControlState(mode: InteractionMode.fx));
@@ -331,58 +474,41 @@ void main() {
     verifyNever(() => control.footFxReleased(PedalButton.track3, any()));
   });
 
-  testWidgets('a chain of one rack reads as the rack; a slot target as its '
-      'effect; a chain of several racks as its label', (tester) async {
+  testWidgets('a rack target reads as the rack; a slot target as its '
+      'effect; a chain as its place', (tester) async {
     const funk = FxRack(id: 'r1', name: 'Funk Wah');
-    const ballad = FxRack(id: 'r2', name: 'Ballad');
-    const slot = FxSlotTarget(
-      address: FxAddress(stage: FxStage.input, index: 1),
-      slotId: 'drive',
-    );
+    const address = FxAddress(stage: FxStage.input, index: 1);
     when(() => repository.monitorEffects(1)).thenReturn([
       BuiltInEffect(type: TrackEffectType.filter, rack: funk),
       BuiltInEffect(type: TrackEffectType.drive, rack: funk, slotId: 'drive'),
-    ]);
-    when(() => repository.outputEffects(0)).thenReturn([
-      BuiltInEffect(type: TrackEffectType.filter, rack: funk),
-      BuiltInEffect(type: TrackEffectType.reverb, rack: ballad),
     ]);
     given(
       ControlState(
         mode: InteractionMode.fx,
         globalBindings: PedalBindingSet([
-          bind(PedalButton.track1, input2),
-          bind(PedalButton.track2, slot),
+          bind(
+            PedalButton.track1,
+            const FxRackTarget(address: address, rackId: 'r1'),
+          ),
+          bind(
+            PedalButton.track2,
+            const FxSlotTarget(address: address, slotId: 'drive'),
+          ),
           bind(PedalButton.track3, master),
-          bind(PedalButton.clear, master),
         ]),
+        fxSwitches: {
+          for (final button in PedalBindingKey.trackButtons)
+            button: _reading(true),
+        },
       ),
     );
     await pump(tester);
-    expect(within(PedalButton.track1, 'Funk Wah'), findsOneWidget);
-    expect(within(PedalButton.track2, 'Drive'), findsOneWidget);
-    // A chain of several racks: the binding's label, on a column and on
-    // Clear alike.
+    expect(within(PedalButton.track1, 'Turn Funk Wah off'), findsOneWidget);
+    expect(within(PedalButton.track1, 'Funk Wah on'), findsOneWidget);
+    expect(within(PedalButton.track2, 'Turn Drive off'), findsOneWidget);
+    expect(within(PedalButton.track2, 'Drive on'), findsOneWidget);
     expect(
-      within(
-        PedalButton.track3,
-        bindingTargetLabel(
-          lookupAppLocalizations(const Locale('en')),
-          const [],
-          master,
-        ),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      within(
-        PedalButton.clear,
-        bindingTargetLabel(
-          lookupAppLocalizations(const Locale('en')),
-          const [],
-          master,
-        ),
-      ),
+      within(PedalButton.track3, 'Turn Output 1 chain off'),
       findsOneWidget,
     );
   });
@@ -407,11 +533,11 @@ void main() {
       ControlState(
         mode: InteractionMode.fx,
         globalBindings: PedalBindingSet([bind(PedalButton.track2, slot)]),
+        fxSwitches: {PedalButton.track2: _reading(true)},
       ),
     );
     await pump(tester);
-    expect(within(PedalButton.track2, 'Distortion'), findsOneWidget);
-    expect(within(PedalButton.track2, 'Overdrive'), findsNothing);
+    expect(within(PedalButton.track2, 'Turn Distortion off'), findsOneWidget);
   });
 
   test('the projection reads the published switch values', () {
@@ -419,23 +545,22 @@ void main() {
       ControlState(
         mode: InteractionMode.fx,
         globalBindings: PedalBindingSet([bind(PedalButton.clear, master)]),
-        fxSwitches: const {PedalButton.clear: (lit: true, stale: false)},
+        fxSwitches: {PedalButton.clear: _reading(true)},
       ),
       const LooperState(),
       chainAt: (_) => null,
     );
     expect(pedals[PedalButton.clear].role, FootFxRole.binding);
-    expect(pedals[PedalButton.clear].lit, isTrue);
+    expect(pedals[PedalButton.clear].press!.reading!.on, isTrue);
     for (final button in [
       PedalButton.recPlay,
       PedalButton.stop,
       PedalButton.undo,
     ]) {
       expect(pedals[button].role, FootFxRole.looper);
-      expect(pedals[button].available, isTrue);
     }
     expect(pedals[PedalButton.mode].role, FootFxRole.exit);
     // A track the engine does not expose has nothing behind its switch.
-    expect(pedals[PedalButton.track1].available, isFalse);
+    expect(pedals[PedalButton.track1].press, isNull);
   });
 }

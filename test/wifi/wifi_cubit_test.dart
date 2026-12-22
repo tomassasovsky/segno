@@ -237,8 +237,45 @@ void main() {
         ),
       ),
       act: (cubit) => cubit.load(),
-      expect: () => [const WifiState(busy: true), const WifiState()],
+      expect: () => [
+        const WifiState(busy: true),
+        const WifiState(settled: true),
+      ],
     );
+
+    test('a first read that fails is tried again until one answers, and the '
+        'page follows the monitor from then on', () {
+      fakeAsync((async) {
+        final gate = Completer<void>();
+        final client = _FakeWifiClient()..statusGate = gate;
+        final cubit = WifiCubit(log: silentLog, repository: _repo(client));
+        unawaited(cubit.start());
+        async.flushMicrotasks();
+        expect(cubit.state.settled, isFalse);
+
+        gate.completeError(
+          const WifiHelperException('segno-wifi-ctl: unreadable status'),
+        );
+        async.flushMicrotasks();
+        expect(cubit.state.settled, isFalse);
+        expect(cubit.state.errorMessage, isNotNull);
+        expect(client.monitors, 0);
+
+        async.elapse(WifiCubit.firstReadRetry);
+        expect(client.statusReads, 2);
+        expect(cubit.state.settled, isFalse);
+
+        client.statusGate = null;
+        async.elapse(WifiCubit.firstReadRetry);
+        expect(cubit.state.settled, isTrue);
+        expect(cubit.state.supported, isTrue);
+        expect(cubit.state.errorMessage, isNull);
+        expect(client.monitors, 1);
+
+        unawaited(cubit.close());
+        async.flushMicrotasks();
+      });
+    });
 
     blocTest<WifiCubit, WifiState>(
       'scan dedupes by ssid keeping the stronger signal',

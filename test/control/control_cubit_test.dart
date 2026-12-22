@@ -6098,6 +6098,8 @@ void main() {
           expect(cubit.state.fxSwitches[PedalButton.clear], (
             lit: true,
             stale: false,
+            press: (on: true, sounds: true),
+            hold: null,
           ));
 
           await stomp(PedalButton.clear);
@@ -6107,6 +6109,8 @@ void main() {
           expect(cubit.state.fxSwitches[PedalButton.clear], (
             lit: false,
             stale: false,
+            press: (on: false, sounds: false),
+            hold: null,
           ));
         });
 
@@ -6126,6 +6130,8 @@ void main() {
           expect(cubit.state.fxSwitches[PedalButton.clear], (
             lit: false,
             stale: true,
+            press: null,
+            hold: null,
           ));
           final before = cubit.state.footFxFailure;
           await stomp(PedalButton.clear);
@@ -6172,6 +6178,8 @@ void main() {
           expect(cubit.state.fxSwitches[PedalButton.clear], (
             lit: true,
             stale: false,
+            press: (on: true, sounds: true),
+            hold: null,
           ));
           cubit.footFxCancelled(PedalButton.clear, held);
           await pumpEventQueue();
@@ -6179,6 +6187,8 @@ void main() {
           expect(cubit.state.fxSwitches[PedalButton.clear], (
             lit: false,
             stale: false,
+            press: (on: false, sounds: false),
+            hold: null,
           ));
         });
 

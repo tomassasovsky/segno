@@ -135,18 +135,30 @@ void main() {
     );
   }
 
-  Future<LibraryAudioCubit> withRecording(
-    CaptureSummary capture, {
+  /// The Audio tab over [captures], the first one selected.
+  Future<LibraryAudioCubit> withRecordings(
+    List<CaptureSummary> captures, {
     DawProjectWriter? dawProject,
   }) async {
-    when(() => performance.listCaptures()).thenAnswer((_) async => [capture]);
+    when(() => performance.listCaptures()).thenAnswer((_) async => captures);
     final cubit = build(dawProject: dawProject);
     addTearDown(cubit.close);
     await cubit.load();
-    cubit.openFolder(LibraryAudioFolder.performances);
-    await cubit.select(cubit.state.items.single);
+    await cubit.select(cubit.state.items.first);
     return cubit;
   }
+
+  Future<LibraryAudioCubit> withRecording(
+    CaptureSummary capture, {
+    DawProjectWriter? dawProject,
+  }) => withRecordings([capture], dawProject: dawProject);
+
+  /// Why the selected item's copy failed.
+  LibraryAudioError? failureOf(LibraryAudioCubit cubit) =>
+      switch (cubit.state.selectedExport) {
+        LibraryExportFailed(:final error) => error,
+        _ => null,
+      };
 
   /// Waits for the preview poll to end the preview. It needs five ticks of
   /// a 1 ms periodic timer, and a loaded runner can stall the event loop past
@@ -190,14 +202,11 @@ void main() {
       await cubit.load();
 
       expect(cubit.state.loaded, isTrue);
-      expect(cubit.state.items, isEmpty);
-      cubit.openFolder(LibraryAudioFolder.performances);
+      expect(cubit.state.folder, LibraryAudioFolder.performances);
       expect(cubit.state.items.map((i) => i.name), ['perf-a', 'perf-b']);
       cubit.openFolder(LibraryAudioFolder.sessions);
       expect(cubit.state.items.map((i) => i.name), ['Gig']);
       verifyNever(() => sessions.mixdownOf('s-c'));
-      cubit.closeFolder();
-      expect(cubit.state.folder, isNull);
     });
 
     test('a listing that fails leaves the folders empty', () async {
@@ -347,7 +356,7 @@ void main() {
       final cubit = await withRecording(take('perf-a'));
       await cubit.preview();
 
-      cubit.closeFolder();
+      cubit.openFolder(LibraryAudioFolder.sessions);
       expect(cubit.state.preview, isNull);
 
       cubit.openFolder(LibraryAudioFolder.performances);
@@ -426,9 +435,10 @@ void main() {
 
       expect(
         cubit.state.export,
-        const LibraryExportDone(
-          name: 'Evening loop.wav',
-          folder: LibraryAudioFolder.performances,
+        LibraryExportDone(
+          '$exports/Evening loop',
+          drive: 'SANDISK',
+          folder: 'Performances',
         ),
       );
       expect(
@@ -438,7 +448,7 @@ void main() {
       expect(storage.leases, isEmpty);
     });
 
-    test('Exported to USB comes only after every file was fsynced and the '
+    test('Done comes only after every file was fsynced and the '
         'volume holding the placed package was synced (#1797)', () async {
       final mount = '${temp.path}/3-SANDISK';
       Directory(mount).createSync();
@@ -551,9 +561,10 @@ void main() {
       expect(drive.files, ['Segno/Performances/Evening loop.wav']);
       expect(
         cubit.state.export,
-        const LibraryExportDone(
-          name: 'Evening loop.wav',
-          folder: LibraryAudioFolder.performances,
+        LibraryExportDone(
+          '$exports/Evening loop',
+          drive: 'USB',
+          folder: 'Performances',
         ),
       );
       cubit.dismissExport();
@@ -617,7 +628,10 @@ void main() {
 
       await cubit.export(LibraryAudioExportKind.recording, purpose: 'p');
 
-      expect(cubit.state.export, const LibraryExportConflict('Evening loop'));
+      expect(
+        cubit.state.export,
+        LibraryExportConflict('$exports/Evening loop', name: 'Evening loop'),
+      );
       expect(drive.copies, isEmpty);
 
       await cubit.resolveConflict(ConflictPolicy.keepBoth);
@@ -655,10 +669,16 @@ void main() {
       drive.present = false;
 
       await cubit.export(LibraryAudioExportKind.recording, purpose: 'p');
-      expect(cubit.state.export, const LibraryExportNeedsDrive());
+      expect(
+        cubit.state.export,
+        LibraryExportNeedsDrive('$exports/Evening loop'),
+      );
 
       await cubit.retryExport();
-      expect(cubit.state.export, const LibraryExportNeedsDrive());
+      expect(
+        cubit.state.export,
+        LibraryExportNeedsDrive('$exports/Evening loop'),
+      );
 
       drive.present = true;
       await cubit.retryExport();
@@ -671,8 +691,7 @@ void main() {
 
       await cubit.export(LibraryAudioExportKind.recording, purpose: 'p');
 
-      expect(cubit.state.error, LibraryAudioError.readOnly);
-      expect(cubit.state.export, isNull);
+      expect(failureOf(cubit), LibraryAudioError.readOnly);
       expect(drive.copies, isEmpty);
     });
 
@@ -682,8 +701,7 @@ void main() {
 
       await cubit.export(LibraryAudioExportKind.recording, purpose: 'p');
 
-      expect(cubit.state.error, LibraryAudioError.exportBusy);
-      expect(cubit.state.export, isNull);
+      expect(failureOf(cubit), LibraryAudioError.exportBusy);
       expect(drive.copies, isEmpty);
     });
 
@@ -702,8 +720,7 @@ void main() {
 
       expect(drive.copies, hasLength(3));
       expect(drive.files, isEmpty);
-      expect(cubit.state.error, LibraryAudioError.notEnoughSpace);
-      expect(cubit.state.export, isNull);
+      expect(failureOf(cubit), LibraryAudioError.notEnoughSpace);
       expect(File('${capture.path}/master-003.wav').readAsBytesSync(), [3, 3]);
     });
 
@@ -730,8 +747,7 @@ void main() {
 
       expect(drive.copies, isEmpty);
       expect(drive.files, isEmpty);
-      expect(cubit.state.error, LibraryAudioError.tooLargeForDrive);
-      expect(cubit.state.export, isNull);
+      expect(failureOf(cubit), LibraryAudioError.tooLargeForDrive);
     });
 
     test(
@@ -747,7 +763,10 @@ void main() {
         await cubit.export(LibraryAudioExportKind.dawPackage, purpose: 'p');
 
         expect(drive.files, isEmpty);
-        expect(cubit.state.export, const LibraryExportNeedsDrive());
+        expect(
+          cubit.state.export,
+          LibraryExportNeedsDrive('$exports/Evening loop'),
+        );
       },
     );
 
@@ -758,7 +777,7 @@ void main() {
       await cubit.export(LibraryAudioExportKind.recording, purpose: 'p');
 
       expect(drive.files, isEmpty);
-      expect(cubit.state.error, LibraryAudioError.exportFailed);
+      expect(failureOf(cubit), LibraryAudioError.exportFailed);
     });
 
     test('Cancel while it runs removes what it placed', () async {
@@ -791,6 +810,94 @@ void main() {
       expect(seen, [0, 0.5, 1]);
     });
 
+    test('one file reports how far into it the copy is, and Cancel is '
+        'shown as taken until it stops', () async {
+      final cubit = await withRecording(take('Evening loop'));
+      final hold = Completer<void>();
+      drive
+        ..hold = hold
+        ..heldAt = 1;
+
+      final copying = cubit.export(
+        LibraryAudioExportKind.recording,
+        purpose: 'p',
+      );
+      await pumpEventQueue();
+      LibraryExportRunning running({bool cancelling = false}) =>
+          LibraryExportRunning(
+            '$exports/Evening loop',
+            name: 'Evening loop',
+            drive: 'USB',
+            fraction: 0.5,
+            cancelling: cancelling,
+          );
+      expect(cubit.state.export, running());
+
+      cubit.cancelExport();
+      expect(cubit.state.export, running(cancelling: true));
+      hold.complete();
+      await copying;
+      expect(cubit.state.export, isNull);
+      expect(drive.files, isEmpty);
+    });
+
+    test('a copy stays with its take while another is selected, and only '
+        'one runs', () async {
+      final a = take('a');
+      final b = take('b');
+      final cubit = await withRecordings([a, b]);
+      final hold = Completer<void>();
+      drive.hold = hold;
+      final copying = cubit.export(
+        LibraryAudioExportKind.recording,
+        purpose: 'p',
+      );
+      await pumpEventQueue();
+
+      await cubit.select(cubit.state.items.last);
+      expect(cubit.state.selectedExport, isNull);
+      expect(cubit.state.otherRunning?.name, 'a');
+      cubit.askWhatToCopy();
+      await cubit.export(LibraryAudioExportKind.recording, purpose: 'p');
+      expect(drive.copies, hasLength(1));
+
+      await cubit.select(cubit.state.items.first);
+      expect(cubit.state.selectedExport, isA<LibraryExportRunning>());
+      expect(cubit.state.otherRunning, isNull);
+      hold.complete();
+      await copying;
+      expect(cubit.state.selectedExport, isA<LibraryExportDone>());
+    });
+
+    test('a failure is dropped once the player has seen it and moves '
+        'on', () async {
+      final cubit = await withRecordings([take('a'), take('b')]);
+      drive.failOnCopy = 1;
+      await cubit.export(LibraryAudioExportKind.recording, purpose: 'p');
+      expect(failureOf(cubit), LibraryAudioError.exportFailed);
+
+      await cubit.select(cubit.state.items.last);
+      expect(cubit.state.export, isNull);
+    });
+
+    test('what to copy is asked only once a drive can take it', () async {
+      final cubit = await withRecording(take('Evening loop'));
+      final key = '$exports/Evening loop';
+      drive.present = false;
+      cubit.askWhatToCopy();
+      expect(cubit.state.export, LibraryExportNeedsDrive(key));
+
+      drive.present = true;
+      await cubit.retryExport();
+      expect(cubit.state.export, LibraryExportChoosing(key, drive: 'USB'));
+
+      cubit.cancelExport();
+      expect(cubit.state.export, isNull);
+      drive.status = RemovableVolumeStatus.readOnly;
+      cubit.askWhatToCopy();
+      expect(failureOf(cubit), LibraryAudioError.readOnly);
+    });
+
     test("a session's mixdown lands under Sessions, named safely for the "
         'drive', () async {
       when(() => sessions.exportMixdown('s-a', any())).thenAnswer((call) async {
@@ -810,8 +917,9 @@ void main() {
       expect(
         cubit.state.export,
         const LibraryExportDone(
-          name: 'Gig- night-.wav',
-          folder: LibraryAudioFolder.sessions,
+          'session:s-a',
+          drive: 'USB',
+          folder: 'Sessions',
         ),
       );
     });
@@ -959,7 +1067,7 @@ void main() {
 
         await cubit.export(LibraryAudioExportKind.dawPackage, purpose: 'p');
 
-        expect(cubit.state.error, LibraryAudioError.exportFailed);
+        expect(failureOf(cubit), LibraryAudioError.exportFailed);
         expect(dawWrites, isEmpty);
         expect(drive.copies, isEmpty);
         expect(File('${capture.path}/project.als').readAsBytesSync(), [
@@ -1073,7 +1181,7 @@ void main() {
       final cubit = await withRecording(take('Evening loop'));
 
       await cubit.export(LibraryAudioExportKind.dawPackage, purpose: 'p');
-      expect(cubit.state.error, LibraryAudioError.stillRendering);
+      expect(failureOf(cubit), LibraryAudioError.stillRendering);
       expect(drive.copies, isEmpty);
 
       await cubit.writeProject();
@@ -1096,7 +1204,7 @@ void main() {
 
       await cubit.export(LibraryAudioExportKind.stems, purpose: 'p');
 
-      expect(cubit.state.error, LibraryAudioError.exportFailed);
+      expect(failureOf(cubit), LibraryAudioError.exportFailed);
       expect(Directory(scratch!).existsSync(), isFalse);
     });
 

@@ -24,6 +24,7 @@ class FakeWifiClient implements WifiClient {
   /// The one passphrase that joins a secured network.
   static const workingPassphrase = 'segno123';
 
+  static const _statusDelay = Duration(milliseconds: 150);
   static const _scanDelay = Duration(milliseconds: 900);
   static const _actionDelay = Duration(milliseconds: 500);
   static const _joinDelay = Duration(milliseconds: 1600);
@@ -43,6 +44,10 @@ class FakeWifiClient implements WifiClient {
   /// What the connectivity check answers. Public so a desktop run can reach
   /// "Connected · No internet".
   bool internet = true;
+
+  /// Whether [status] fails as the helper does when it answers nothing
+  /// readable. Public so a desktop run can reach a first read that failed.
+  bool statusUnreadable = false;
 
   final List<WifiNetwork> _networks = [
     const WifiNetwork(
@@ -67,6 +72,10 @@ class FakeWifiClient implements WifiClient {
 
   @override
   Future<WifiStatus> status() async {
+    await Future<void>.delayed(_statusDelay);
+    if (statusUnreadable) {
+      throw const WifiHelperException('segno-wifi-ctl: unreadable status');
+    }
     final joined = _enabled && _connected.isNotEmpty;
     return WifiStatus(
       supported: true,

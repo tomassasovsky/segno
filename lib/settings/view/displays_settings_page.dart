@@ -260,7 +260,7 @@ class _StageBlock extends StatelessWidget {
             _SettingRow(
               label: l10n.systemRefreshRateTitle,
               trailing: SizedBox(
-                width: 420,
+                width: 480,
                 child: SetupChoice<int>(
                   key: const Key('displays_refresh_rate'),
                   values: RefreshRateCubit.options,

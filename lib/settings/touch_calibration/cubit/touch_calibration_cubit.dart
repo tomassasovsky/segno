@@ -5,12 +5,16 @@ import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:readout_repository/readout_repository.dart';
+import 'package:segno/appliance/visible_area.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
 /// Where a touch calibration is (pen 30).
 enum TouchCalibrationPhase {
   /// Reading the calibration in force.
   loading,
+
+  /// Finding the part of the panel the metal leaves visible.
+  area,
 
   /// Tapping the capture targets.
   capture,
@@ -52,6 +56,8 @@ class TouchCalibrationState extends Equatable {
     this.target,
     this.secondsLeft = 0,
     this.busyKind,
+    this.area = kWholePanel,
+    this.targets = const [],
   });
 
   /// Where the calibration is.
@@ -74,6 +80,13 @@ class TouchCalibrationState extends Equatable {
   /// [TouchCalibrationPhase.refused].
   final GuardKind? busyKind;
 
+  /// What the metal covers of the panel, as this calibration has it: the kept
+  /// area until the player moves a side.
+  final VisibleArea area;
+
+  /// Every capture target, in the panel's normalized coordinates.
+  final List<TouchPoint> targets;
+
   @override
   List<Object?> get props => [
     phase,
@@ -82,16 +95,25 @@ class TouchCalibrationState extends Equatable {
     target,
     secondsLeft,
     busyKind,
+    area,
+    targets,
   ];
 }
 
-/// Measures one screen's touch calibration (SysCalibrate, SysCalibrateTest):
-/// the player taps the capture targets, the fit that maps where the taps
+/// Calibrates one screen (SysVisibleArea, SysCalibrate, SysCalibrateTest):
+/// the player moves the sides of the visible area to where the metal leaves
+/// them in view, taps the capture targets, the fit that maps where the taps
 /// landed onto where they were aimed is applied, and the player tries it
 /// before keeping it: on the test targets, or by drawing anywhere when there
 /// are none (the main display). Not kept within the test duration (30 s by
 /// default), and the previous calibration comes back on its own, so a
 /// calibration that made the screen untouchable undoes itself.
+///
+/// The targets are placed in the visible area, where the layout fitted into
+/// it would draw them, and are measured in the coordinates of the whole
+/// panel, because that is the space the touch matrix maps onto. The area is
+/// tried with the touch and kept with it, through [_keepArea]; any other end
+/// leaves the kept one as it was.
 ///
 /// Taps arrive through [tap], already in the screen's normalized coordinates,
 /// and already through the calibration in force: the fit is composed with it.
@@ -118,10 +140,23 @@ class TouchCalibrationCubit({
   required final TouchCalibrationRepository _calibration,
   required final GuardRegistry _guards,
   required final TouchScreen _screen,
-  required List<TouchPoint> captureTargets,
 
-  /// Where the test asks for taps; empty for a test drawn freely.
-  required List<TouchPoint> testTargets,
+  /// The panel's size in its own pixels.
+  required final ({int width, int height}) _panel,
+
+  /// What the metal covers of the panel, as it was last kept.
+  required final VisibleArea _keptArea,
+
+  /// Saves the area once the player keeps the calibration.
+  required final Future<void> Function(VisibleArea area) _keepArea,
+
+  /// Where the capture asks for taps, normalized to the layout that is drawn
+  /// inside the visible area.
+  required final List<TouchPoint> _captureTargets,
+
+  /// Where the test asks for taps, as [_captureTargets]; empty for a test
+  /// drawn freely.
+  required final List<TouchPoint> _testTargets,
 
   /// The Track display, when it is the panel being calibrated.
   final ReadoutRepository? _readout,
@@ -134,15 +169,24 @@ class TouchCalibrationCubit({
 }) extends Cubit<TouchCalibrationState> {
   /// Creates a [TouchCalibrationCubit] for [_screen].
   this
-    : assert(captureTargets.length >= 3, 'a fit needs three points'),
-      super(const TouchCalibrationState()) {
-    _readoutTaps = _readout?.calibrationTaps.listen(tap);
+    : assert(_captureTargets.length >= 3, 'a fit needs three points'),
+      super(TouchCalibrationState(area: _keptArea)) {
+    if (_readout case final readout?) {
+      _readoutInput.addAll([
+        readout.calibrationTaps.listen(tap),
+        readout.calibrationAreas.listen(setArea),
+        readout.calibrationAnswers.listen(_answer),
+      ]);
+    }
   }
 
-  StreamSubscription<TouchPoint>? _readoutTaps;
+  final _readoutInput = <StreamSubscription<void>>[];
 
-  final List<TouchPoint> _captureTargets = captureTargets;
-  final List<TouchPoint> _testTargets = testTargets;
+  late VisibleArea _area = _keptArea;
+
+  /// The targets on the panel, once the area is known.
+  List<TouchPoint> _capturePoints = const [];
+  List<TouchPoint> _testPoints = const [];
 
   TouchMatrix? _previous;
   TouchMatrix? _tried;
@@ -161,6 +205,26 @@ class TouchCalibrationCubit({
   /// no test countdown.
   var _closing = false;
 
+  void _show(
+    TouchCalibrationPhase phase, {
+    int step = 0,
+    int steps = 0,
+    TouchPoint? target,
+    int secondsLeft = 0,
+    GuardKind? busyKind,
+  }) => emit(
+    TouchCalibrationState(
+      phase: phase,
+      step: step,
+      steps: steps,
+      target: target,
+      secondsLeft: secondsLeft,
+      busyKind: busyKind,
+      area: _area,
+      targets: _capturePoints,
+    ),
+  );
+
   /// Runs [op] after every helper call made before it.
   Future<void> _serial(Future<void> Function() op) {
     final next = _helper.then((_) => op());
@@ -169,7 +233,7 @@ class TouchCalibrationCubit({
   }
 
   /// Holds the calibration guard, reads the calibration in force and shows
-  /// the first target. Refused while an operation the guard table forbids
+  /// the visible area. Refused while an operation the guard table forbids
   /// alongside a calibration is running.
   void start() {
     if (_guard != null) return;
@@ -180,12 +244,7 @@ class TouchCalibrationCubit({
         purpose: 'touch calibration',
       );
     } on GuardRefused catch (refused) {
-      emit(
-        TouchCalibrationState(
-          phase: .refused,
-          busyKind: refused.blockers.first.kind,
-        ),
-      );
+      _show(.refused, busyKind: refused.blockers.first.kind);
       return;
     }
     unawaited(_start());
@@ -198,23 +257,44 @@ class TouchCalibrationCubit({
       // Nothing was applied, so nothing needs the guard any more.
       if (isClosed || state.phase != .loading) return;
       _releaseGuard();
-      emit(const TouchCalibrationState(phase: .failed));
+      _show(.failed);
       return;
     }
     // Cancelled, or left, while it was read: that already ended the session.
     if (isClosed || state.phase != .loading) return;
+    _show(.area);
+  }
+
+  /// Moves the visible area's sides to [area], each kept in range.
+  void setArea(VisibleArea area) {
+    if (state.phase != .area) return;
+    _area = clampVisibleArea(area);
+    _show(.area);
+  }
+
+  /// The whole line is in view: goes on to the touch targets, inside it.
+  void areaSeen() {
+    if (state.phase != .area) return;
+    _capturePoints = _onPanel(_captureTargets);
+    _testPoints = _onPanel(_testTargets);
     _capture();
   }
 
+  /// The answer given on the Track display. One that comes after its step
+  /// has gone is not one for the step that replaced it.
+  void _answer(bool next) {
+    if (state.phase != .area) return;
+    next ? areaSeen() : cancel();
+  }
+
+  List<TouchPoint> _onPanel(List<TouchPoint> targets) => [
+    for (final target in targets)
+      panelPointOf(target, area: _area, panel: _panel),
+  ];
+
   void _capture() {
     _observed.clear();
-    emit(
-      TouchCalibrationState(
-        phase: .capture,
-        steps: _captureTargets.length,
-        target: _captureTargets.first,
-      ),
-    );
+    _show(.capture, steps: _capturePoints.length, target: _capturePoints.first);
   }
 
   /// A tap on the screen being calibrated, in its normalized coordinates.
@@ -222,14 +302,12 @@ class TouchCalibrationCubit({
     switch (state.phase) {
       case .capture:
         _observed.add(point);
-        if (_observed.length < _captureTargets.length) {
-          emit(
-            TouchCalibrationState(
-              phase: .capture,
-              step: _observed.length,
-              steps: _captureTargets.length,
-              target: _captureTargets[_observed.length],
-            ),
+        if (_observed.length < _capturePoints.length) {
+          _show(
+            .capture,
+            step: _observed.length,
+            steps: _capturePoints.length,
+            target: _capturePoints[_observed.length],
           );
         } else {
           unawaited(_fitAndApply());
@@ -238,16 +316,15 @@ class TouchCalibrationCubit({
         final target = state.target;
         if (target == null || !_hits(point, target)) return;
         final next = state.step + 1;
-        emit(
-          TouchCalibrationState(
-            phase: .test,
-            step: next,
-            steps: _testTargets.length,
-            target: next < _testTargets.length ? _testTargets[next] : null,
-            secondsLeft: state.secondsLeft,
-          ),
+        _show(
+          .test,
+          step: next,
+          steps: _testPoints.length,
+          target: next < _testPoints.length ? _testPoints[next] : null,
+          secondsLeft: state.secondsLeft,
         );
       case .loading ||
+          .area ||
           .applying ||
           .saving ||
           .reverting ||
@@ -266,7 +343,7 @@ class TouchCalibrationCubit({
       _hitTolerance;
 
   Future<void> _fitAndApply() async {
-    final fit = _calibration.fit(List.of(_observed), _captureTargets);
+    final fit = _calibration.fit(List.of(_observed), _capturePoints);
     if (fit == null) {
       // The taps were too far off one another to fix a matrix (all on a line,
       // say): start the capture over rather than store nonsense.
@@ -274,31 +351,23 @@ class TouchCalibrationCubit({
       return;
     }
     final matrix = _tried = fit.after(_previous ?? TouchMatrix.identity);
-    emit(
-      TouchCalibrationState(
-        phase: .applying,
-        step: _captureTargets.length,
-        steps: _captureTargets.length,
-      ),
-    );
+    _show(.applying, step: _capturePoints.length, steps: _capturePoints.length);
     _applied = true;
     try {
       await _serial(() => _calibration.apply(_screen, matrix));
     } on Object {
       if (!isClosed && state.phase == .applying) {
-        emit(const TouchCalibrationState(phase: .failed));
+        _show(.failed);
       }
       return;
     }
     // Left, or cancelled, while it was applied: the revert is already queued.
     if (isClosed || _closing || state.phase != .applying) return;
-    emit(
-      TouchCalibrationState(
-        phase: .test,
-        steps: _testTargets.length,
-        target: _testTargets.firstOrNull,
-        secondsLeft: _testDuration.inSeconds,
-      ),
+    _show(
+      .test,
+      steps: _testPoints.length,
+      target: _testPoints.firstOrNull,
+      secondsLeft: _testDuration.inSeconds,
     );
     _countdown = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
   }
@@ -307,42 +376,54 @@ class TouchCalibrationCubit({
     if (state.phase != .test) return;
     final left = state.secondsLeft - 1;
     if (left > 0) {
-      emit(
-        TouchCalibrationState(
-          phase: .test,
-          step: state.step,
-          steps: state.steps,
-          target: state.target,
-          secondsLeft: left,
-        ),
+      _show(
+        .test,
+        step: state.step,
+        steps: state.steps,
+        target: state.target,
+        secondsLeft: left,
       );
       return;
     }
-    unawaited(_revertThen(const TouchCalibrationState(phase: .reverted)));
+    unawaited(_revertThen(.reverted));
   }
 
-  /// Stores the new calibration.
+  /// Stores the new calibration and visible area.
   void keep() {
     final matrix = _tried;
     if (state.phase != .test || matrix == null) return;
     _countdown?.cancel();
-    emit(const TouchCalibrationState(phase: .saving));
+    _show(.saving);
     unawaited(_save(matrix));
   }
 
   Future<void> _save(TouchMatrix matrix) async {
     try {
-      await _serial(() => _calibration.write(_screen, matrix));
+      await _serial(() => _store(matrix));
     } on Object {
-      if (!isClosed) emit(const TouchCalibrationState(phase: .failed));
+      if (!isClosed) _show(.failed);
       return;
     }
     _applied = false;
     _releaseGuard();
-    if (!isClosed) emit(const TouchCalibrationState(phase: .kept));
+    if (!isClosed) _show(.kept);
   }
 
-  /// Puts the stored calibration back and starts the capture over.
+  /// Saves the area, then the matrix; the old area comes back when the matrix
+  /// does not go in, so the two are kept together or not at all.
+  Future<void> _store(TouchMatrix matrix) async {
+    final moved = _area != _keptArea;
+    if (moved) await _keepArea(_area);
+    try {
+      await _calibration.write(_screen, matrix);
+    } on Object {
+      if (moved) await _keepArea(_keptArea);
+      rethrow;
+    }
+  }
+
+  /// Puts the stored calibration back and starts the capture over, inside the
+  /// visible area already found.
   void restart() {
     if (state.phase != .test) return;
     unawaited(_revertThen(null));
@@ -354,20 +435,26 @@ class TouchCalibrationCubit({
     switch (state.phase) {
       case .saving || .reverting || .kept || .reverted:
         return;
-      case .loading || .capture || .applying || .test || .failed || .refused:
-        unawaited(_revertThen(const TouchCalibrationState(phase: .reverted)));
+      case .loading ||
+          .area ||
+          .capture ||
+          .applying ||
+          .test ||
+          .failed ||
+          .refused:
+        unawaited(_revertThen(.reverted));
     }
   }
 
   /// Reverts what this calibration applied, then emits [next], or starts the
   /// capture over when [next] is null.
-  Future<void> _revertThen(TouchCalibrationState? next) async {
+  Future<void> _revertThen(TouchCalibrationPhase? next) async {
     _countdown?.cancel();
-    emit(const TouchCalibrationState(phase: .reverting));
+    _show(.reverting);
     try {
       await _revert();
     } on Object {
-      if (!isClosed) emit(const TouchCalibrationState(phase: .failed));
+      if (!isClosed) _show(.failed);
       return;
     }
     if (isClosed) return;
@@ -375,7 +462,7 @@ class TouchCalibrationCubit({
       _capture();
     } else {
       _releaseGuard();
-      emit(next);
+      _show(next);
     }
   }
 
@@ -400,6 +487,18 @@ class TouchCalibrationCubit({
     });
   }
 
+  /// Shows the visible area's step on the Track display. One that cannot be
+  /// reached ends the calibration, as in [mirror].
+  void mirrorArea() {
+    final readout = _readout;
+    if (readout == null) return;
+    unawaited(readout.showCalibrationArea(_area).then(_mirrored));
+  }
+
+  void _mirrored(bool shown) {
+    if (!shown && !isClosed) cancel();
+  }
+
   /// Shows [target] on the Track display, with [label] saying which step it
   /// is; `null` clears it. A Track display that cannot be reached went away:
   /// nothing can be measured, so the calibration ends.
@@ -407,9 +506,7 @@ class TouchCalibrationCubit({
     final readout = _readout;
     if (readout == null) return;
     unawaited(
-      readout.showCalibrationTarget(target, label: label).then((shown) {
-        if (!shown && !isClosed) cancel();
-      }),
+      readout.showCalibrationTarget(target, label: label).then(_mirrored),
     );
   }
 
@@ -418,7 +515,9 @@ class TouchCalibrationCubit({
     _closing = true;
     // The Track display stops answering taps and drops its target as the
     // page leaves.
-    unawaited(_readoutTaps?.cancel());
+    for (final input in _readoutInput) {
+      unawaited(input.cancel());
+    }
     unawaited(_readout?.showCalibrationTarget(null));
     _countdown?.cancel();
     // A revert or an apply already running finishes first: a Cancel's revert
