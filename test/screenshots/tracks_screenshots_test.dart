@@ -1308,8 +1308,7 @@ void main() {
           fx(TrackEffectType.octaver),
         ],
       ];
-      when(repository.allTrackChains)
-          .thenReturn(const {1: FxChainEnvelope()});
+      when(repository.allTrackChains).thenReturn(const {1: FxChainEnvelope()});
       when(() => repository.trackEffects(1)).thenReturn(boom);
       when(() => repository.trackChainEnabled(1)).thenReturn(true);
       when(() => repository.fxChainHeld(any())).thenReturn(false);
@@ -1333,10 +1332,7 @@ void main() {
             Track(
               state: TrackState.playing,
               lengthFrames: 96000,
-              effects: [
-                fx(TrackEffectType.drive),
-                fx(TrackEffectType.delay),
-              ],
+              effects: [fx(TrackEffectType.drive), fx(TrackEffectType.delay)],
             ),
             Track(
               channel: 1,
@@ -1354,10 +1350,7 @@ void main() {
               state: TrackState.playing,
               lengthFrames: 96000,
               chainEnabled: false,
-              effects: [
-                fx(TrackEffectType.echo),
-                fx(TrackEffectType.reverb),
-              ],
+              effects: [fx(TrackEffectType.echo), fx(TrackEffectType.reverb)],
             ),
           ],
         ),
