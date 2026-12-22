@@ -32,16 +32,17 @@ class PedalBoardDrawing extends StatelessWidget {
   final ValueChanged<PedalButton> onSelect;
 
   /// The drawing's size on the board.
-  static const Size size = Size(1060, 420);
+  static const Size size = Size(1060, 440);
 
   /// Where the first pedal starts, and how far apart two pedals start.
   static const double _left = 30;
   static const double _step = 128;
 
-  /// The tops of the raised row and of the front row, whose lights start as
-  /// far under the raised pedals as two pedals stand apart.
-  static const double _rearTop = 50;
-  static const double _frontTop = 250;
+  /// The tops of the raised row and of the front row. The front row is where
+  /// the board draws it; the raised pedals end as far over its lights as two
+  /// pedals stand apart.
+  static const double _rearTop = 70;
+  static const double _frontTop = 270;
 
   static const List<PedalButton> _front = [
     PedalButton.recPlay,
