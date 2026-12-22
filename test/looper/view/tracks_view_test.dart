@@ -32,9 +32,9 @@ import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/backing/model/backing_state.dart';
-import 'package:segno/common/console_surface.dart';
 import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/common/press_dim.dart';
+import 'package:segno/common/system_sheet.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/instruments/cubit/computer_keys_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -4608,7 +4608,7 @@ void main() {
         await pump(tester);
         await tester.pump();
 
-        expect(find.byType(ConsoleDialogShell), findsNothing);
+        expect(find.byType(SystemSheet), findsNothing);
       },
     );
 
@@ -4654,7 +4654,7 @@ void main() {
       await fillPill(tester);
 
       final l10n = await AppLocalizations.delegate.load(const Locale('en'));
-      expect(find.byType(ConsoleDialogShell), findsNothing);
+      expect(find.byType(SystemSheet), findsNothing);
       expect(said.titles, ['Recording saved']);
       final saved = said.shown.single;
       expect(saved.tone, NoticeTone.success);
@@ -4898,7 +4898,7 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(find.byType(ConsoleDialogShell), findsNothing);
+      expect(find.byType(SystemSheet), findsNothing);
       // PerformanceAutoStopNotice says why when the player is back.
       expect(said.titles, isEmpty);
     });
@@ -4922,7 +4922,7 @@ void main() {
       await tester.pump();
 
       final l10n = await AppLocalizations.delegate.load(const Locale('en'));
-      expect(find.byType(ConsoleDialogShell), findsNothing);
+      expect(find.byType(SystemSheet), findsNothing);
       expect(said.titles, [l10n.perfSaved]);
       expect(said.shown.single.tone, NoticeTone.success);
       await tester.pump(const Duration(seconds: 10));
