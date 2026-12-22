@@ -3651,6 +3651,7 @@ struct le_engine {
    * emitting the pulse, then cross-correlates it with the pulse to find the
    * round-trip by its peak (robust to crosstalk/noise). */
   int lat_active;
+  int32_t lat_settle_remaining; /* silent frames left before the burst */
   int32_t lat_emit_remaining;
   int32_t lat_out;        /* the output the burst plays on */
   int32_t lat_in;         /* the input it returns on, or the loopback input */

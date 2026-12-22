@@ -237,7 +237,7 @@ class LooperRepository {
         if (importing != null)
           for (final _ in importing) TakeCapture.none
         else
-          for (final track in s.tracks) _captureOf(track),
+          for (final track in s.tracks) _captureOf(track, s),
       ],
       tempoEstimateBpm: s.tempoEstimateBpm,
       tempoConfidence: s.tempoConfidence,
@@ -264,16 +264,9 @@ class LooperRepository {
   /// share of the take's target, `0` with none (#1936).
   static double _progressOf(TrackSnapshot track, EngineSnapshot s) {
     if (track.state == engine.TrackState.recording) {
-      if (s.masterLengthFrames <= 0) return _captureOf(track).progress;
-      if (track.captureTargetFrames > 0) {
-        final target = track.captureTargetFrames;
-        return (track.positionFrames % target) / target;
-      }
-      var span = s.masterLengthFrames;
-      while (track.positionFrames >= span) {
-        span *= 2;
-      }
-      return track.positionFrames / span;
+      final capture = _captureOf(track, s);
+      final span = capture.spanFrames;
+      return span > 0 ? (capture.placeFrames % span) / span : capture.progress;
     }
     return track.lengthFrames > 0
         ? (track.positionFrames / track.lengthFrames).clamp(0.0, 1.0)
@@ -281,12 +274,14 @@ class LooperRepository {
   }
 
   /// [track]'s take in flight ([Playhead.captures]).
-  static TakeCapture _captureOf(TrackSnapshot track) =>
+  static TakeCapture _captureOf(TrackSnapshot track, EngineSnapshot s) =>
       track.state == engine.TrackState.recording
       ? TakeCapture(
           frames: track.captureFrames,
           targetFrames: track.captureTargetFrames,
           vizPoints: track.captureVizPoints,
+          loopFrames: s.masterLengthFrames,
+          placeFrames: s.masterLengthFrames > 0 ? track.positionFrames : 0,
         )
       : TakeCapture.none;
 

@@ -2023,8 +2023,8 @@ void main() {
       }
     });
 
-    testWidgets('Mute with a connected pedal shows none, and keeps the track '
-        'columns', (tester) async {
+    testWidgets('Mute shows the chip with a pedal connected too, over the '
+        'track columns, and a tap goes back to Record', (tester) async {
       whenListen(
         pedalStatus,
         const Stream<PedalState>.empty(),
@@ -2032,29 +2032,9 @@ void main() {
       );
       seed(const LooperState(tracks: [Track()]));
       await pump(tester);
-      control.setMode(InteractionMode.mute);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('stage_foot_mode')), findsNothing);
-      expect(find.byType(TrackColumn), findsWidgets);
-    });
-
-    testWidgets('Mute shows the chip once the pedal link drops, and a tap goes '
-        'back to Record', (tester) async {
-      final link = StreamController<PedalState>();
-      addTearDown(link.close);
-      whenListen(
-        pedalStatus,
-        link.stream,
-        initialState: const PedalState(status: PedalLinkStatus.connected),
-      );
-      seed(const LooperState(tracks: [Track()]));
-      await pump(tester);
-      control.setMode(InteractionMode.mute);
-      await tester.pumpAndSettle();
       final chip = find.byKey(const Key('stage_foot_mode'));
       expect(chip, findsNothing);
-
-      link.add(const PedalState());
+      control.setMode(InteractionMode.mute);
       await tester.pumpAndSettle();
       expect(
         find.descendant(of: chip, matching: find.text('MUTE MODE')),

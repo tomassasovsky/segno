@@ -1034,19 +1034,11 @@ class _ExpressionSetRow extends StatelessWidget {
             ),
             BoardCapsTag(l10n.extHeelTag, size: 20),
             const SizedBox(width: 22),
-            BoardText(
-              controlValueReadout(l10n, target, mapping.heel),
-              size: 30,
-              weight: FontWeight.w700,
-            ),
+            _SetValue(controlValueReadout(l10n, target, mapping.heel)),
             const SizedBox(width: 22),
             BoardCapsTag(l10n.extToeTag, size: 20),
             const SizedBox(width: 22),
-            BoardText(
-              controlValueReadout(l10n, target, mapping.toe),
-              size: 30,
-              weight: FontWeight.w700,
-            ),
+            _SetValue(controlValueReadout(l10n, target, mapping.toe)),
             const SizedBox(width: 22),
             const BoardGlyphView(
               glyph: BoardGlyph.chevron,
@@ -1058,4 +1050,24 @@ class _ExpressionSetRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A heel or toe value on [_ExpressionSetRow], in a column as wide on every
+/// row, so HEEL and TOE stand under each other.
+class _SetValue extends StatelessWidget {
+  const new(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(minWidth: 150),
+    child: BoardText(
+      text,
+      size: 30,
+      weight: FontWeight.w700,
+      align: TextAlign.end,
+      tabular: true,
+    ),
+  );
 }

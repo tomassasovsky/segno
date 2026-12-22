@@ -464,12 +464,7 @@ class BoardBlock extends StatelessWidget {
           : null,
     ),
     child: Padding(
-      padding: EdgeInsets.fromLTRB(
-        22 - (focus ? 1 : 0),
-        18 - (focus ? 1 : 0),
-        22 - (focus ? 1 : 0),
-        18 - (focus ? 1 : 0),
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
       // A block in a column that sizes to its content (Played by over
       // Records into track) is as tall as its content; one given a height
       // (Sound) lets its content take the rest of it.
@@ -648,7 +643,7 @@ class _DashedEdge extends CustomPainter {
 }
 
 /// An option tile (the boards' `opt`): selected is outlined white with a
-/// tick in the corner.
+/// tick at its right.
 class BoardOption extends StatelessWidget {
   /// Creates a [BoardOption].
   const new({
@@ -687,6 +682,8 @@ class BoardOption extends StatelessWidget {
   /// The tile's least height.
   final double minHeight;
 
+  double get _edge => selected ? 3 : 2;
+
   @override
   Widget build(BuildContext context) => BoardTappable(
     semanticLabel: [label, ?sub].join(', '),
@@ -698,7 +695,11 @@ class BoardOption extends StatelessWidget {
       duration: boardPressEase(pressed),
       curve: Curves.easeOut,
       constraints: BoxConstraints(minHeight: minHeight),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      // The chosen tile's edge is 1 px wider; the words stay where they are.
+      padding: EdgeInsets.symmetric(
+        horizontal: 16 - _edge,
+        vertical: 10 - _edge,
+      ),
       decoration: BoxDecoration(
         color: selected
             ? StagePalette.toast
@@ -708,7 +709,7 @@ class BoardOption extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: selected ? StagePalette.ink : StagePalette.edge,
-          width: selected ? 3 : 2,
+          width: _edge,
         ),
       ),
       child: Stack(
@@ -716,7 +717,7 @@ class BoardOption extends StatelessWidget {
         alignment: AlignmentDirectional.centerStart,
         children: [
           // Holds the tile's least height, so the label sits centred in it.
-          SizedBox(height: minHeight - 16 - (selected ? 6 : 4)),
+          SizedBox(height: minHeight - 20),
           Padding(
             padding: EdgeInsets.only(right: tickRoom ? 36 : 0),
             child: Column(
@@ -731,21 +732,25 @@ class BoardOption extends StatelessWidget {
           ),
           if (selected)
             Positioned(
-              top: 10 - 8,
-              right: 10 - 14,
-              child: Container(
-                width: 30,
-                height: 30,
-                decoration: const BoxDecoration(
-                  color: StagePalette.ink,
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: const BoardGlyphView(
-                  glyph: BoardGlyph.tick,
-                  color: StagePalette.band,
-                  size: 20,
-                  stroke: 3,
+              // Level with a single line of words; in the corner beside two.
+              top: sub == null ? 0 : 3,
+              bottom: sub == null ? 0 : null,
+              right: -3,
+              child: Center(
+                child: Container(
+                  width: 30,
+                  height: 30,
+                  decoration: const BoxDecoration(
+                    color: StagePalette.ink,
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: const BoardGlyphView(
+                    glyph: BoardGlyph.tick,
+                    color: StagePalette.band,
+                    size: 20,
+                    stroke: 3,
+                  ),
                 ),
               ),
             ),

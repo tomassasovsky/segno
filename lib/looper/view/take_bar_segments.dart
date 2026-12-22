@@ -8,8 +8,9 @@ import 'package:segno/theme/theme.dart';
 
 /// A recording take's bars as blocks (`TrackTakeBars`): one per bar so far
 /// with the last one filling, one per bar of a take whose length is set, or
-/// one full block while nothing counts its bars. When a bar joins, the
-/// blocks before it narrow to make room for it.
+/// one full block while nothing counts its bars. Over a running loop it draws
+/// that loop's bars and fills them where the take plays. When bars join, the
+/// blocks before them narrow to make room.
 class TakeBarSegments extends StatelessWidget {
   /// Creates a [TakeBarSegments] in the track column's size.
   const new({
@@ -55,6 +56,8 @@ class TakeBarSegments extends StatelessWidget {
           size: Size.infinite,
           painter: TakeBlocksPainter(
             bars: bars,
+            from: blocks.from,
+            wraps: bars == blocks.bars,
             filled: blocks.filled >= blocks.bars
                 ? double.infinity
                 : blocks.filled,
@@ -75,7 +78,9 @@ class TakeBlocksPainter extends CustomPainter {
   /// Creates a [TakeBlocksPainter].
   const new({
     required this.bars,
+    required this.from,
     required this.filled,
+    required this.wraps,
     required this.colour,
     required this.gap,
     required this.radius,
@@ -84,8 +89,14 @@ class TakeBlocksPainter extends CustomPainter {
   /// The bars drawn; not whole while one joins or leaves.
   final double bars;
 
-  /// The bars filled, or infinity for all of them.
+  /// Where in [bars] the fill begins.
+  final double from;
+
+  /// The bars filled from there, or infinity for all of them.
   final double filled;
+
+  /// Whether a fill that passes the last block goes on from the first.
+  final bool wraps;
 
   /// The fill.
   final Color colour;
@@ -96,20 +107,36 @@ class TakeBlocksPainter extends CustomPainter {
   /// The corner radius.
   final double radius;
 
-  /// Each block across [width] and how much of it is filled, `0..1`. Past
+  /// Each block across [width] and the parts of it that are filled, each from
+  /// and to a share of the block, `0..1`. Past
   /// [TrackBarSegments.maxSegments] bars the row keeps that many blocks,
   /// each an equal share of the bars.
-  List<({double left, double right, double fill})> blocksIn(double width) {
+  List<({double left, double right, List<(double, double)> fills})> blocksIn(
+    double width,
+  ) {
     final span = math.min(bars, TrackBarSegments.maxSegments.toDouble());
     final step = (width + gap) / span;
-    final full = filled * span / bars;
+    final scale = span / bars;
+    // The fill in blocks, and again from the first block where it wraps.
+    final runs = [
+      if (filled.isInfinite)
+        (0.0, double.infinity)
+      else ...[
+        (from * scale, (from + filled) * scale),
+        if (wraps) (0.0, (from + filled) * scale - span),
+      ],
+    ];
     return [
       for (var i = 0; i < span.ceil(); i++)
         if (i * step < width)
           (
             left: i * step,
             right: math.min(width, (i + 1) * step - gap),
-            fill: (full - i).clamp(0.0, 1.0),
+            fills: [
+              for (final (start, end) in runs)
+                if (start < i + 1 && end > i)
+                  (math.max(start - i, 0), math.min(end - i, 1)),
+            ],
           ),
     ];
   }
@@ -123,19 +150,28 @@ class TakeBlocksPainter extends CustomPainter {
       canvas
         ..save()
         ..clipRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius)))
-        ..drawRect(rect, ground)
-        ..drawRect(
-          Rect.fromLTWH(rect.left, 0, rect.width * block.fill, size.height),
+        ..drawRect(rect, ground);
+      for (final (start, end) in block.fills) {
+        canvas.drawRect(
+          Rect.fromLTRB(
+            rect.left + rect.width * start,
+            0,
+            rect.left + rect.width * end,
+            size.height,
+          ),
           fill,
-        )
-        ..restore();
+        );
+      }
+      canvas.restore();
     }
   }
 
   @override
   bool shouldRepaint(TakeBlocksPainter oldDelegate) =>
       oldDelegate.bars != bars ||
+      oldDelegate.from != from ||
       oldDelegate.filled != filled ||
+      oldDelegate.wraps != wraps ||
       oldDelegate.colour != colour ||
       oldDelegate.gap != gap ||
       oldDelegate.radius != radius;

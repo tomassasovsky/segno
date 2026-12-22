@@ -8,8 +8,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/view/live_take.dart';
 import 'package:segno/looper/view/take_bar_segments.dart';
 import 'package:segno/looper/view/track_capture_count.dart';
+import 'package:segno/looper/view/track_ring_body.dart';
 import 'package:segno/theme/theme.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
@@ -86,7 +88,9 @@ void main() {
     await tester.pump();
   }
 
-  List<({double left, double right, double fill})> blocks(WidgetTester tester) {
+  List<({double left, double right, List<(double, double)> fills})> blocks(
+    WidgetTester tester,
+  ) {
     final paint = find.descendant(
       of: find.byType(TakeBarSegments),
       matching: find.byType(CustomPaint),
@@ -97,7 +101,11 @@ void main() {
 
   List<double> fills(WidgetTester tester) => [
     for (final block in blocks(tester))
-      double.parse(block.fill.toStringAsFixed(3)),
+      double.parse(
+        block.fills
+            .fold<double>(0, (sum, part) => sum + part.$2 - part.$1)
+            .toStringAsFixed(3),
+      ),
   ];
 
   (String, String) figure(WidgetTester tester) {
@@ -187,6 +195,59 @@ void main() {
       after.last.right - after.last.left,
       closeTo(after.first.right, 0.001),
     );
+  });
+
+  group('over a running loop of 4 bars', () {
+    Playhead over(int frames, {required int place, int target = 0}) => Playhead(
+      captures: [
+        TakeCapture(
+          frames: frames,
+          targetFrames: target,
+          loopFrames: 8000,
+          placeFrames: place,
+        ),
+      ],
+    );
+
+    testWidgets("an open take draws the loop's bars from the start, and the "
+        "next loop's once it reaches them", (tester) async {
+      await pump(tester, over(3000, place: 3000));
+      expect(fills(tester), [1, 0.5, 0, 0]);
+      expect(figure(tester).$1, '2');
+
+      await move(tester, over(9000, place: 9000));
+      await tester.pump(TakeBarSegments.join);
+      expect(fills(tester), [1, 1, 1, 1, 0.5, 0, 0, 0]);
+      expect(figure(tester).$1, '5');
+    });
+
+    testWidgets('a take pressed inside the loop fills from there', (
+      tester,
+    ) async {
+      await pump(tester, over(2000, place: 5000));
+      expect(fills(tester), [0, 0.5, 0.5, 0]);
+      expect(blocks(tester)[1].fills, [(0.5, 1.0)]);
+    });
+
+    testWidgets('one with a target goes on from the first bar', (tester) async {
+      await pump(tester, over(6000, place: 11000, target: 8000));
+      expect(fills(tester), [1, 0.5, 0.5, 1]);
+      expect(blocks(tester)[1].fills, [(0.0, 0.5)]);
+    });
+
+    test('the ring stands at its place in the loop, with a target too', () {
+      double ring(Playhead playhead) => takeRingProgress(
+        TakeReading(
+          capture: playhead.capture(0),
+          framesPerBar: 2000,
+          sampleRate: 1000,
+          estimateFramesPerBar: null,
+        ),
+      );
+      expect(ring(over(2000, place: 5000)), 0.625);
+      expect(ring(over(2000, place: 6000, target: 8000)), 0.75);
+      expect(ring(over(6000, place: 11000, target: 8000)), 0.375);
+    });
   });
 
   testWidgets('with reduced motion a bar joins at once', (tester) async {
