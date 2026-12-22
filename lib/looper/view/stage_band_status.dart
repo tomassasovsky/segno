@@ -86,6 +86,7 @@ class StageCountInBeats extends StatelessWidget {
                         maxLines: 1,
                         style: const TextStyle(
                           color: StagePalette.muted,
+                          fontFamily: SurfaceTheme.displayFont,
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 1.6,
@@ -399,8 +400,8 @@ class _StageRecTimerState extends State<StageRecTimer>
   }
 }
 
-/// The filling pill's `64%`, as wide as `100%` from the start so the pill
-/// keeps its size.
+/// The filling pill's `64%`, at the right of the room `100%` takes, so the
+/// pill keeps its size and the `%` stays still.
 class _SavingPercent extends StatelessWidget {
   const new({required this.shown, required this.style});
 
@@ -409,6 +410,7 @@ class _SavingPercent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Stack(
+    alignment: Alignment.centerRight,
     children: [
       // The figures are tabular: these are as wide as the widest number.
       Visibility(
@@ -428,6 +430,39 @@ class _SavingPercent extends StatelessWidget {
         ),
       ),
     ],
+  );
+}
+
+/// The timer's `REC` or `SAVING`, on one centre line with its figures.
+class _TimerWord extends StatelessWidget {
+  const new(this.word, {required this.color});
+
+  final String word;
+  final Color color;
+
+  /// The letter spacing, which also follows the last letter.
+  static const double tracking = 1.6;
+
+  @override
+  Widget build(BuildContext context) => AppText(
+    word,
+    maxLines: 1,
+    // Inter's capitals are centred on its ascent and descent. A line of
+    // exactly the font's size keeps them there; its natural line rounds
+    // both to whole pixels, which moves them up to 1 px, more or less by
+    // the text size.
+    textHeightBehavior: const TextHeightBehavior(
+      leadingDistribution: TextLeadingDistribution.even,
+    ),
+    style: TextStyle(
+      color: color,
+      fontFamily: SurfaceTheme.displayFont,
+      fontSize: 18,
+      height: 1,
+      leadingDistribution: TextLeadingDistribution.even,
+      fontWeight: FontWeight.w700,
+      letterSpacing: tracking,
+    ),
   );
 }
 
@@ -452,10 +487,14 @@ class _TimerPill extends StatelessWidget {
   final String semanticLabel;
   final VoidCallback? onTap;
 
-  /// The grey pill's width on the board.
-  static const double savingWidth = 230;
+  static const double _edge = 2;
 
-  static const double _pad = 20;
+  /// From the pill's outer edge to its contents. A figure keeps about 1 px
+  /// more clear at its right than a letter does at its left, so 1 less there
+  /// leaves the same room to see at both ends.
+  static const EdgeInsets _pad = EdgeInsets.only(left: 20, right: 19);
+
+  static const double _gap = 12;
 
   @override
   Widget build(BuildContext context) {
@@ -463,36 +502,22 @@ class _TimerPill extends StatelessWidget {
     final saving = face == _RecFace.saving;
     final reduced = MediaQuery.disableAnimationsOf(context);
     final ease = reduced ? Duration.zero : StageMorph.duration;
-    const word = TextStyle(
-      fontSize: 18,
-      fontWeight: FontWeight.w700,
-      letterSpacing: 1.6,
-    );
     const figure = TextStyle(
+      fontFamily: SurfaceTheme.displayFont,
       color: StagePalette.ink,
       fontSize: 30,
       fontWeight: FontWeight.w600,
       fontFeatures: [FontFeature.tabularFigures()],
     );
     final contents = saving
-        ? ConstrainedBox(
+        ? Row(
             key: const ValueKey('saving'),
-            // The board's 230, wider where the words need it (`GUARDANDO`).
-            constraints: const BoxConstraints(
-              minWidth: savingWidth - 2 * _pad - 4,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 12,
-              children: [
-                AppText(
-                  l10n.stageSavingLabel,
-                  maxLines: 1,
-                  style: word.copyWith(color: StagePalette.muted),
-                ),
-                _SavingPercent(shown: shown, style: figure),
-              ],
-            ),
+            mainAxisSize: MainAxisSize.min,
+            spacing: _gap - _TimerWord.tracking,
+            children: [
+              _TimerWord(l10n.stageSavingLabel, color: StagePalette.muted),
+              _SavingPercent(shown: shown, style: figure),
+            ],
           )
         : Row(
             key: ValueKey(face),
@@ -508,12 +533,11 @@ class _TimerPill extends StatelessWidget {
                   ),
                 ),
               ),
-              AppText(
+              _TimerWord(
                 face == _RecFace.recording
                     ? l10n.stageRecLabel
                     : l10n.stageSavingLabel,
-                maxLines: 1,
-                style: word.copyWith(color: StagePalette.record),
+                color: StagePalette.record,
               ),
               AppText(
                 time,
@@ -538,7 +562,7 @@ class _TimerPill extends StatelessWidget {
           borderRadius: BorderRadius.circular(30),
           border: Border.all(
             color: saving ? StagePanelPalette.pillEdge : StagePalette.record,
-            width: 2,
+            width: _edge,
           ),
         ),
         child: Stack(
@@ -565,8 +589,16 @@ class _TimerPill extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: _pad),
-              child: Align(widthFactor: 1, child: StageMorph(child: contents)),
+              padding: _pad - const EdgeInsets.symmetric(horizontal: _edge),
+              child: Align(
+                widthFactor: 1,
+                // The figures are on the pill's centre line as they are; the
+                // caps' nudge would put them under it.
+                child: AppTextOptics(
+                  opticalOffset: Offset.zero,
+                  child: StageMorph(child: contents),
+                ),
+              ),
             ),
           ],
         ),
@@ -692,6 +724,7 @@ class _StageBackingPillState extends State<StageBackingPill> {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: StagePalette.ink,
+                          fontFamily: SurfaceTheme.displayFont,
                           fontSize: 24,
                           fontWeight: FontWeight.w600,
                         ),
@@ -706,6 +739,7 @@ class _StageBackingPillState extends State<StageBackingPill> {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: StagePalette.muted,
+                        fontFamily: SurfaceTheme.displayFont,
                         fontSize: 22,
                         fontFeatures: [FontFeature.tabularFigures()],
                       ),
