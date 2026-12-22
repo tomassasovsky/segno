@@ -71,6 +71,9 @@ abstract final class SetupPalette {
   /// The page under an open sheet: the ground at 62 %.
   static const Color scrim = Color(0x9E050506);
 
+  /// My sounds under one of its bottom sheets, dimmed to 72%.
+  static const Color bottomSheetScrim = Color(0xB8050506);
+
   /// A sheet's ground.
   static const Color sheet = Color(0xFF121216);
 

@@ -92,14 +92,18 @@ class FxPresetsCubit({required final SettingsRepository _settings})
     ],
   );
 
-  /// Renames the preset [id].
-  Future<void> rename(String id, String name) {
+  /// Renames the preset [id]. The preset [replacing], which has that name,
+  /// leaves the list in the same write.
+  Future<void> rename(String id, String name, {String? replacing}) {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return Future<void>.value();
     return _write(
       (current) => [
         for (final preset in current)
-          if (preset.id == id) preset.copyWith(name: trimmed) else preset,
+          if (preset.id == id)
+            preset.copyWith(name: trimmed)
+          else if (preset.id != replacing)
+            preset,
       ],
     );
   }

@@ -306,6 +306,8 @@ class FxCubit({
     final trial = addition.trial;
     final before = _trial;
     _trial = (address: address, trial: trial, groupId: addition.groupId);
+    // Before the write: the chain never shows the trial as its own.
+    emit(state.copyWith(trialSlots: {...state.trialSlots, ...trial.added}));
     final failed = await _writeChain(
       address,
       live,
@@ -317,10 +319,15 @@ class FxCubit({
       // What played before plays on when the engine never took this one.
       if (newest && !_persistence.trialsAt(address).contains(trial)) {
         _trial = before;
+        if (!isClosed) {
+          emit(state.copyWith(trialSlots: before?.trial.added ?? const {}));
+        }
       }
       return FxEditResult(failed);
     }
-    if (newest && !isClosed) emit(state.withTrying(choice));
+    if (newest && !isClosed) {
+      emit(state.withTrying(choice, trialSlots: trial.added));
+    }
     return FxEditResult(FxEditStatus.applied, groupId: addition.groupId);
   }
 
@@ -966,6 +973,27 @@ class FxCubit({
         fitsRoom: {
           for (final MapEntry(:key, value: added) in additions.entries)
             key:
+                _repository.fxGrowthNs({
+                  address: [...chain, ...added],
+                }) <=
+                room,
+        },
+      ),
+    );
+  }
+
+  /// Weighs what appending [added] to each of [chains] would cost there
+  /// against the processing left, into [FxState.fitsAt].
+  void weighPlaces(
+    Map<FxAddress, List<TrackEffect>> chains,
+    List<TrackEffect> added,
+  ) {
+    final room = _repository.fxRoomNs;
+    emit(
+      state.copyWith(
+        fitsAt: {
+          for (final MapEntry(key: address, value: chain) in chains.entries)
+            address:
                 _repository.fxGrowthNs({
                   address: [...chain, ...added],
                 }) <=
