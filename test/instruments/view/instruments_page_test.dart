@@ -8,7 +8,6 @@ import 'package:looper_repository/looper_repository.dart' show MonitorMode;
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/instruments/view/instrument_labels.dart';
 import 'package:segno/l10n/gen/app_localizations_en.dart';
-import 'package:segno/looper/view/audio_routing/audio_routing_page.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
 
 import '../helpers/instruments_harness.dart';
@@ -330,12 +329,4 @@ void main() {
       await act(tester, () => gesture.up());
     });
   }
-
-  testPage('Back returns from Instruments to the routing tasks', (
-    tester,
-  ) async {
-    await pumpInstruments(tester, rig);
-    expect(find.byType(AudioRoutingPage), findsOneWidget);
-    expect(find.byKey(const Key('instruments_add')), findsOneWidget);
-  });
 }

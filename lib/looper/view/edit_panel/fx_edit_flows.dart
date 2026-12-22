@@ -252,17 +252,14 @@ String watchFxDestinationName(BuildContext context, FxDestination destination) {
 
 /// What the panel calls [destination] in its title and its lines: a named
 /// track with its number (`2 BOOM`), anything else by its own name.
-String watchFxPanelName(BuildContext context, FxDestination destination) {
-  final name = watchFxDestinationName(context, destination);
-  if (destination.kind != FxDestinationKind.recordedTrack ||
-      destination.isAllTracks) {
-    return name;
-  }
-  final channel = destination.index;
-  return name == context.l10n.trackName(const [], channel)
-      ? name
-      : '${channel + 1} $name';
-}
+String watchFxPanelName(BuildContext context, FxDestination destination) =>
+    destination.kind == FxDestinationKind.recordedTrack &&
+        !destination.isAllTracks
+    ? context.l10n.numberedTrackName(
+        context.select<TracksCubit, List<String>>((c) => c.state.names),
+        destination.index,
+      )
+    : watchFxDestinationName(context, destination);
 
 /// The selected part's name when [destination] is one part of a track
 /// (`FxParts`), else null. Watched.

@@ -345,9 +345,7 @@ class _MenuSheet extends StatelessWidget {
                       ) =>
                         l10n.stageMenuInstrumentOn(instrument, device),
                     },
-                    onTap: () => onGo(
-                      () => unawaited(openAudioRouting(instruments: true)),
-                    ),
+                    onTap: () => onGo(() => unawaited(openInstruments())),
                   ),
                 ),
                 Expanded(

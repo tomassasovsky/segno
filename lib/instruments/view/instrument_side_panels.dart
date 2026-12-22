@@ -16,6 +16,7 @@ import 'package:segno/instruments/cubit/instruments_cubit.dart';
 import 'package:segno/instruments/view/played_by_page.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_names.dart';
 import 'package:segno/theme/theme.dart';
@@ -226,13 +227,10 @@ class _TrackChip extends StatelessWidget {
 /// rows to the instrument's Effects and to where it Sends to.
 class LiveSoundBlock extends StatelessWidget {
   /// Creates a [LiveSoundBlock].
-  const new({required this.instrument, required this.onOutputs, super.key});
+  const new({required this.instrument, super.key});
 
   /// The instrument shown.
   final Instrument instrument;
-
-  /// Opens Output routing.
-  final VoidCallback onOutputs;
 
   @override
   Widget build(BuildContext context) {
@@ -314,7 +312,12 @@ class LiveSoundBlock extends StatelessWidget {
                 label: l10n.instrumentsSendsTo,
                 value: _sendsTo(context, monitor.outputMask),
                 last: true,
-                onTap: onOutputs,
+                onTap: () => unawaited(
+                  openSound(
+                    item: FxDestination.liveInput(source),
+                    tab: StageEditTab.mix,
+                  ),
+                ),
               ),
             ],
           ),

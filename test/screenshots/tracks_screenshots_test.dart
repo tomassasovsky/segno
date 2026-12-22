@@ -3288,6 +3288,25 @@ void main() {
       await shoot(tester, 'audio_plugged');
     }, skip: !rendersScreenshots);
 
+    // SEG-238: `External pedals / a pedal is plugged in`.
+    testWidgets('a new pedal plugged in', (tester) async {
+      await stage(tester);
+      notices.show(
+        Notice(
+          id: 'pedalPlugged',
+          icon: NoticeIcon.pedal,
+          title: (l10n) => l10n.pedalPluggedTitle('CTRL 2'),
+          action: NoticeAction(
+            id: 'pedalPlugged_setUp',
+            label: (l10n) => l10n.pedalPluggedSetUp,
+            filled: true,
+            onPressed: () {},
+          ),
+        ),
+      );
+      await shoot(tester, 'pedal_plugged');
+    }, skip: !rendersScreenshots);
+
     // SEG-230: the power-supply warning, its words and Not now only (the
     // owner's power decision: the console's own button powers it off).
     testWidgets('the power-supply warning in the band', (tester) async {
@@ -3690,6 +3709,7 @@ void main() {
         await tester.tap(
           find.byKey(const ValueKey(('edit_panel_tab', StageEditTab.mix))),
         );
+        await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         await shoot(tester, 'edit_panel_mix$tag');
         stageEdits.dismiss();
@@ -3713,6 +3733,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         await tester.tap(find.byKey(const ValueKey('fx_block_m1')));
+        await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         await shoot(tester, 'edit_panel_input$tag');
         stageEdits.dismiss();
@@ -3728,6 +3749,7 @@ void main() {
           locale: locale,
         );
         await tester.tap(find.byKey(const ValueKey('fx_block_d1')));
+        await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         await shoot(tester, 'edit_panel_options$tag');
         stageEdits.dismiss();

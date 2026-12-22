@@ -1514,6 +1514,57 @@ class ControlCubit({
   /// The frame last sent to the pedal.
   PedalStateFrame? _shownFrame;
 
+  /// Who the floor's presses go to while Custom setup is open.
+  ({Object owner, void Function(PedalButton button) onPick})? _floorPick;
+
+  /// The pedal whose light blinks while it is picked, and whether the blink
+  /// is in its lit half.
+  PedalButton? _floorPicked;
+  bool _floorPickLit = false;
+  Timer? _floorPickBlink;
+
+  /// How long each half of a picked pedal's blink lasts.
+  static const Duration floorPickBlinkTime = Duration(milliseconds: 400);
+
+  /// Hands every press on the floor to [onPick] instead of running it, until
+  /// [endFloorPick] with the same [owner]. A pedal held now is let go first.
+  void beginFloorPick({
+    required Object owner,
+    required void Function(PedalButton button) onPick,
+  }) {
+    if (isClosed) return;
+    _floorPick = (owner: owner, onPick: onPick);
+    _pressedButtons.clear();
+    _cancelPressBlinks();
+    PedalButton.values.forEach(_letGoButton);
+    _invalidateGestures();
+  }
+
+  /// Blinks [button]'s light as the pedal picked; null blinks none.
+  void showFloorPick(PedalButton? button) {
+    if (isClosed || _floorPick == null || button == _floorPicked) return;
+    _floorPickBlink?.cancel();
+    _floorPicked = button;
+    _floorPickLit = true;
+    _floorPickBlink = button == null
+        ? null
+        : Timer.periodic(floorPickBlinkTime, (_) {
+            _floorPickLit = !_floorPickLit;
+            _pushProjected();
+          });
+    _pushProjected();
+  }
+
+  /// Gives the floor back to the looper, when [owner] still holds it.
+  void endFloorPick(Object owner) {
+    if (!identical(_floorPick?.owner, owner)) return;
+    _floorPick = null;
+    _floorPicked = null;
+    _floorPickBlink?.cancel();
+    _floorPickBlink = null;
+    if (!_closing && !isClosed) _pushProjected();
+  }
+
   /// Ends [button]'s press, and its blink with it.
   void _releasePressed(PedalButton button) {
     _pressedButtons.remove(button);
@@ -1862,11 +1913,22 @@ class ControlCubit({
 
   /// Saves the built-in pedal setup before making it live. A storage refusal
   /// leaves both the current gestures and the confirmed setup untouched.
+  Future<void> setPedalSetup(PedalSetup setup) =>
+      changePedalSetup((_) => setup);
+
+  /// Saves what [change] makes of the setup as it stands when the write's
+  /// turn comes, like [setPedalSetup]. The pages that edit one part of the
+  /// setup (Pedals, External pedals, Custom setup) save through this, so none
+  /// writes back an old copy of a part another one saved.
   ///
   /// The pedal lights and colours stay the live ones: their own pages save
-  /// them as they are chosen, and [setup] may be a draft from before that.
-  Future<void> setPedalSetup(PedalSetup setup) => _enqueuePedalSetup(
-    () => _withLiveLogicalIntent(
+  /// them as they are chosen, and [change] may return a draft from before
+  /// that.
+  Future<void> changePedalSetup(
+    PedalSetup Function(PedalSetup current) change,
+  ) => _enqueuePedalSetup(() {
+    final setup = change(state.pedalSetup);
+    return _withLiveLogicalIntent(
       setup.copyWith(
         external: state.pedalSetup.external.withConfigurationFrom(
           setup.external,
@@ -1874,8 +1936,8 @@ class ControlCubit({
         leds: state.pedalSetup.leds,
         colours: state.pedalSetup.colours,
       ),
-    ),
-  );
+    );
+  });
 
   /// Changes the pedal colours alone (Setup › Pedal colours, Appearance).
   /// [change] runs on the colours read from storage, after the boot read,
@@ -3388,6 +3450,10 @@ class ControlCubit({
   void _handleEvent(PedalEvent event, {Object? contact}) {
     if (_inputRetired) return;
     final owner = contact ?? _physicalContact;
+    if (_floorPick case (owner: _, :final onPick)?) {
+      if (event case ButtonPressed(:final button)) onPick(button);
+      return;
+    }
     switch (event) {
       case ButtonPressed(:final button):
         _onPress(button, owner);
@@ -4998,35 +5064,11 @@ class ControlCubit({
     _pushProjected();
   }
 
-  /// Adds [target] to an External button's [controls] with both its values
-  /// at what it holds now, so adding the mapping invents no sound change, or
-  /// points [replacing] at it instead, and hands the result to [onAdded].
-  /// Nothing happens when [target] holds no value now. An owned value is
+  /// Puts one of [parameter]'s two values, the [active] one or the other,
+  /// back at what its target holds now, and hands the result to [onReset].
+  /// Nothing happens when the target holds no value now. An owned value is
   /// read from [owned], the read models the page shows, and an instrument's
   /// parameter, which no page holds, from its owner.
-  void addExternalParameter(
-    ExternalControls controls,
-    ControlValueTarget target, {
-    required OwnedValueSnapshots owned,
-    required void Function(ExternalControls next) onAdded,
-    ControlValueTarget? replacing,
-  }) {
-    if (isClosed) return;
-    final now = _valueNow(target, owned);
-    if (now == null) return;
-    onAdded(
-      replacing != null
-          ? controls.repointParameter(replacing, target)
-          : controls.withParameter(
-              ExternalParameter(target: target, active: now, inactive: now),
-            ),
-    );
-  }
-
-  /// Puts one of [parameter]'s two values, the [active] one or the other,
-  /// back where [addExternalParameter] starts it, at what its target holds
-  /// now, and hands the result to [onReset]. Nothing happens when the target
-  /// holds no value now.
   void resetExternalParameter(
     ExternalParameter parameter, {
     required bool active,
@@ -5103,7 +5145,7 @@ class ControlCubit({
         ),
       );
     }
-    final frame = projectFrame(
+    var frame = projectFrame(
       looperState,
       state,
       clearFadeActive: _clearHeld,
@@ -5122,6 +5164,14 @@ class ControlCubit({
       clearFilling: _clearFills.keys.toSet(),
       overdubRed: _overdubRed,
     );
+    if (_floorPicked case final picked?) {
+      final bit = 1 << picked.index;
+      frame = frame.copyWith(
+        activeButtonMask: _floorPickLit
+            ? frame.activeButtonMask | bit
+            : frame.activeButtonMask & ~bit,
+      );
+    }
     _shownFrame = frame;
     _pedal.pushState(frame);
   }
@@ -5377,6 +5427,7 @@ class ControlCubit({
     _midiLearnTimer?.cancel();
     _midiLevelTimer?.cancel();
     _cancelPressBlinks();
+    _floorPickBlink?.cancel();
     _closing = true;
     _undoGesture.cancel();
     _modeGesture.cancel();

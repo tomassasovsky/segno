@@ -7,7 +7,7 @@ import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
 @immutable
 class EditControl {
   /// Creates an [EditControl].
-  const new({required this.tile, required this.onStep, this.onSet});
+  const new({required this.tile, required this.onStep, this.onSet, this.onTap});
 
   /// What the tile reads.
   final EditTileData tile;
@@ -19,19 +19,32 @@ class EditControl {
   /// Sets the setting to a place in its range, `0..1`, for a drag; null for
   /// a setting with no range, which a drag steps instead.
   final ValueChanged<double>? onSet;
+
+  /// Switches a setting of two values: a tap does it at once, and a drag
+  /// does nothing.
+  final VoidCallback? onTap;
 }
 
-/// The Mix and Input tabs (SEG-233, `PanelMix`): the tiles and the
-/// encoder strip under them. A turn changes the focused tile, a push does
-/// [onPush].
+/// The Mix and routing tab (SEG-240, `SoundMapTrack`): the [choices], the
+/// tiles in one row, and the encoder strip under them. A turn changes the
+/// focused tile, a push does [onPush].
 class EditControlsView extends StatefulWidget {
   /// Creates an [EditControlsView].
   const new({
+    required this.name,
     required this.controls,
     required this.hint,
+    this.choices = const [],
     this.onPush,
     super.key,
   });
+
+  /// What the settings belong to, which the strip names before the tile:
+  /// `BOOM · Level`.
+  final String name;
+
+  /// The groups of choices over the tiles.
+  final List<Widget> choices;
 
   /// The tiles, in order.
   final List<EditControl> controls;
@@ -68,9 +81,14 @@ class _EditControlsViewState extends State<EditControlsView> {
     });
   }
 
-  /// A tap: focuses tile [index], or steps it when it is focused and has
-  /// no range.
+  /// A tap: focuses tile [index], and switches it when it has two values
+  /// or steps it when it is focused and has no range.
   void _focus(int index) {
+    if (widget.controls[index].onTap case final onTap?) {
+      _select(index);
+      onTap();
+      return;
+    }
     if (index == _index) {
       final control = widget.controls[index];
       if (control.onSet == null) control.onStep(1);
@@ -84,8 +102,9 @@ class _EditControlsViewState extends State<EditControlsView> {
 
   void _dragBy(int index, double delta) {
     final control = widget.controls[index];
+    if (control.onTap != null) return;
     if (control.onSet case final set?) {
-      set((control.tile.fraction + delta).clamp(0.0, 1.0));
+      set(((control.tile.fraction ?? 0) + delta).clamp(0.0, 1.0));
       return;
     }
     _drag += delta;
@@ -98,7 +117,7 @@ class _EditControlsViewState extends State<EditControlsView> {
   @override
   Widget build(BuildContext context) {
     final controls = widget.controls;
-    final focused = controls.isEmpty ? null : controls[_index].tile;
+    final focused = controls[_index].tile;
     return Actions(
       actions: {
         StageEncoderTurnIntent: CallbackAction<StageEncoderTurnIntent>(
@@ -112,8 +131,9 @@ class _EditControlsViewState extends State<EditControlsView> {
         autofocus: true,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 18,
+          spacing: 16,
           children: [
+            ...widget.choices,
             Expanded(
               child: EditTileGrid(
                 tiles: [for (final c in controls) c.tile],
@@ -121,12 +141,13 @@ class _EditControlsViewState extends State<EditControlsView> {
                 onFocus: _select,
                 onTap: _focus,
                 onDrag: _dragBy,
+                columns: controls.length,
               ),
             ),
             EncoderStrip(
-              label: focused?.name ?? '',
+              label: '${widget.name} · ${focused.name}',
               hint: widget.hint,
-              fraction: focused?.fraction,
+              fraction: focused.fraction,
             ),
           ],
         ),

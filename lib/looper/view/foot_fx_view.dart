@@ -339,7 +339,7 @@ class _EffectRow extends StatelessWidget {
               constraints: const BoxConstraints(maxWidth: 140),
               child: AppText(
                 effect.effectiveEnabled
-                    ? fxBlockSub(l10n, effect)
+                    ? fxBlockSub(l10n, effect, chainOn: true)
                     : l10n.footFxOff,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,

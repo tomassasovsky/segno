@@ -94,6 +94,8 @@ abstract final class AppNoticeId {
   static const backup = 'backup';
   static const audioPlugged = 'audioPlugged';
   static const audioPluggedUse = 'audioPlugged_use';
+  static const pedalPlugged = 'pedalPlugged';
+  static const pedalPluggedSetUp = 'pedalPlugged_setUp';
 }
 
 /// Retry on the must-act recovery [id]: [retry] runs it, and the owner ends

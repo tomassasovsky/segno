@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/common/board_parts.dart';
-import 'package:segno/looper/view/audio_routing/audio_routing_page.dart';
+import 'package:segno/instruments/view/instruments_page.dart';
 import 'package:segno/notices/notices.dart';
 
 import '../../helpers/notice_log.dart';
@@ -435,7 +435,7 @@ void main() {
     await act(tester, () => seedPenInstruments(rig));
     await pumpInstruments(tester, rig);
     final said = NoticeLog(
-      tester.element(find.byType(AudioRoutingPage)).read<NoticesCubit>(),
+      tester.element(find.byType(InstrumentsPage)).read<NoticesCubit>(),
     );
     addTearDown(said.close);
     await openRow(tester, 'keys');

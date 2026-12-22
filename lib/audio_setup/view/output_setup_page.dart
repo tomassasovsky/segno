@@ -1,12 +1,15 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/audio_setup/cubit/alias_rename_result.dart';
 import 'package:segno/audio_setup/cubit/outputs_cubit.dart';
+import 'package:segno/audio_setup/view/level_labels.dart';
+import 'package:segno/common/console_rename_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
-import 'package:segno/looper/view/audio_routing/audio_routing_widgets.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -82,6 +85,7 @@ class OutputSetupPage extends StatelessWidget {
                                         bus,
                                         channels: values.outputChannels,
                                       ),
+                                      given: names[bus] ?? '',
                                       jacks: l10n.outputBusLabel(
                                         bus,
                                         channels: values.outputChannels,
@@ -114,12 +118,16 @@ class _OutputBlock extends StatefulWidget {
   const new({
     required this.bus,
     required this.name,
+    required this.given,
     required this.jacks,
     super.key,
   });
 
   final int bus;
   final String name;
+
+  /// The name the player gave it, or empty while it has none.
+  final String given;
   final String jacks;
 
   @override
@@ -152,6 +160,36 @@ class _OutputBlockState extends State<_OutputBlock> {
         current.status.outputChannels == drawn.status.outputChannels &&
         _bus < current.outputBusCount &&
         check(current.outputSetup.of(_bus));
+  }
+
+  Future<void> _rename() async {
+    final l10n = context.l10n;
+    final outputs = context.read<OutputsCubit>();
+    final lifetime = outputs.state.lifetime;
+    await showConsoleRenameSheet(
+      context,
+      title: l10n.routingRenameTitle,
+      subtitle: widget.jacks,
+      current: widget.given,
+      fieldLabel: l10n.routingRenameField(widget.jacks),
+      allowEmpty: true,
+      onSave: (name) async {
+        AliasRenameResult? result;
+        await outputs.rename(
+          _bus,
+          name,
+          expectedLifetime: lifetime,
+          onResult: (value) => result = value,
+        );
+        return switch (result) {
+          AliasRenameResult.applied => null,
+          AliasRenameResult.refused => l10n.routingNameChangedDevice,
+          AliasRenameResult.recoveryRequired =>
+            l10n.routingNameRecoveryRequired,
+          AliasRenameResult.storageFailed || null => l10n.routingNameSaveFailed,
+        };
+      },
+    );
   }
 
   @override
@@ -223,13 +261,13 @@ class _OutputBlockState extends State<_OutputBlock> {
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              widget.jacks,
-              style: const TextStyle(
-                fontSize: 20,
-                color: SetupPalette.muted,
-                height: 1.2,
-              ),
+            // The name's row, as Input setup has it.
+            SetupLinkRow(
+              key: Key('output_rename_$_bus'),
+              label: widget.name,
+              sub: widget.jacks,
+              last: true,
+              onTap: () => unawaited(_rename()),
             ),
             const SizedBox(height: 12),
             SetupChoice<bool>(
