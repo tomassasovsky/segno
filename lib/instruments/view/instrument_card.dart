@@ -5,7 +5,7 @@ import 'package:instrument_repository/instrument_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/common/board_parts.dart';
 import 'package:segno/common/console_rename_sheet.dart';
-import 'package:segno/common/console_surface.dart';
+import 'package:segno/common/question_sheet.dart';
 import 'package:segno/instruments/cubit/instruments_cubit.dart';
 import 'package:segno/instruments/model/instrument_feedback.dart';
 import 'package:segno/instruments/view/board_keys.dart';
@@ -151,11 +151,12 @@ class _RemoveButton extends StatelessWidget {
   Future<void> _remove(BuildContext context) async {
     final l10n = context.l10n;
     final cubit = context.read<InstrumentsCubit>();
-    final confirmed = await showConsoleConfirmDialog(
+    final confirmed = await showConfirmSheet(
       context,
       title: l10n.instrumentsRemoveTitle(instrument.name),
       body: l10n.instrumentsRemoveBody,
       confirmLabel: l10n.instrumentsRemove,
+      destructive: true,
     );
     if (confirmed) await cubit.remove();
   }
