@@ -605,22 +605,29 @@ class BoardSwap extends StatelessWidget {
   const new({
     required this.child,
     this.alignment = Alignment.topLeft,
+    this.fit = StackFit.loose,
     super.key,
   });
 
-  /// What shows. Another kind of widget, or another key, replaces it.
+  /// What shows. One with another key replaces it.
   final Widget child;
 
   /// Where the two sit against each other.
   final Alignment alignment;
+
+  /// How they fill the room they are given.
+  final StackFit fit;
 
   @override
   Widget build(BuildContext context) => AnimatedSwitcher(
     duration: const Duration(milliseconds: 160),
     switchInCurve: const Interval(0.5, 1, curve: Curves.easeOut),
     switchOutCurve: const Interval(0.5, 1, curve: Curves.easeOut),
-    layoutBuilder: (current, previous) =>
-        Stack(alignment: alignment, children: [...previous, ?current]),
+    layoutBuilder: (current, previous) => Stack(
+      alignment: alignment,
+      fit: fit,
+      children: [...previous, ?current],
+    ),
     child: child,
   );
 }
@@ -733,7 +740,15 @@ class BoardSetupSheet extends StatelessWidget {
                   ),
                 ],
               ),
-              Expanded(child: BoardSwap(child: child)),
+              Expanded(
+                child: BoardSwap(
+                  fit: StackFit.expand,
+                  child: KeyedSubtree(
+                    key: ValueKey(child.runtimeType),
+                    child: child,
+                  ),
+                ),
+              ),
             ],
           ),
         ),

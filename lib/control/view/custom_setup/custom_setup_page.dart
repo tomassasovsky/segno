@@ -502,8 +502,10 @@ class _PedalTile extends StatelessWidget {
                 : null,
           ),
           // The tile keeps the board's height; words longer than it runs
-          // are cut at its foot rather than pushing the floor apart.
+          // are cut at its foot rather than pushing the floor apart. The
+          // light's glow is free of the other edges.
           child: ClipRect(
+            clipper: const _FootClipper(),
             child: OverflowBox(
               alignment: Alignment.topLeft,
               maxHeight: double.infinity,
@@ -786,4 +788,16 @@ class _DetailField extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Cuts at the bottom edge alone.
+class _FootClipper extends CustomClipper<Rect> {
+  const new();
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(-size.width, -size.height, size.width * 2, size.height);
+
+  @override
+  bool shouldReclip(_FootClipper oldClipper) => false;
 }
