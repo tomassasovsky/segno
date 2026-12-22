@@ -217,6 +217,10 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   Timer? _turnEnds;
   VoidCallback? _keepTurn;
 
+  /// Where the encoder has turned it to. What is on show can be a frame
+  /// behind, and a quick turn would lose steps to it.
+  double? _turned;
+
   bool get _reduced => _motion.reduced;
   String? get _held => _press?.lifted ?? false ? _press?.pedal?.id : null;
 
@@ -679,6 +683,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     _turnEnds = null;
     final keep = _keepTurn;
     _keepTurn = null;
+    _turned = null;
     keep?.call();
   }
 
@@ -693,21 +698,22 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
       _keepTurn =
           before ??
           () => _edits.keepParams(pedal.home, pedal.id, {control.index: was});
-      _edits.setParam(
-        pedal.home,
-        pedal.id,
-        control.index,
-        control.written(control.setting + delta * control.detent),
-      );
+      final to = _turned =
+          ((_turned ?? control.setting) + delta * control.detent).clamp(
+            0.0,
+            1.0,
+          );
+      _edits.setParam(pedal.home, pedal.id, control.index, control.written(to));
     } else {
       final spot = _spot;
       final was = readSpotLevel(context, spot);
       if (was == null) return;
       _keepTurn = before ?? () => _edits.keepLevel(spot, was);
-      _edits.setLevel(
-        spot,
-        (was + delta * 0.01).clamp(0.0, spotLevelMost(spot)),
+      final to = _turned = ((_turned ?? was) + delta * 0.01).clamp(
+        0.0,
+        spotLevelMost(spot),
       );
+      _edits.setLevel(spot, to);
       _shown.value++;
     }
     _turnEnds?.cancel();
@@ -717,6 +723,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   // ---------- touch ----------
 
   void _down(PointerDownEvent event) {
+    _endTurn();
     final pedal = _downOn;
     final floor = _downOnFloor;
     final onMenu = _onMenu;
@@ -1281,7 +1288,11 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                         child: _SlideIn(
                           open: close,
                           still: still,
-                          onGone: () => setState(() => _closeUp = null),
+                          onGone: () {
+                            if (mounted && _zoomed == null) {
+                              setState(() => _closeUp = null);
+                            }
+                          },
                           child: BoardCloseUp(
                             pedal: closeUp,
                             controls: controls,
@@ -1472,9 +1483,11 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                         child: _RiseUp(
                           open: _shelfOpen,
                           still: still,
-                          onGone: () => setState(() {
-                            if (!_shelfOpen) _shelf = null;
-                          }),
+                          onGone: () {
+                            if (mounted && !_shelfOpen) {
+                              setState(() => _shelf = null);
+                            }
+                          },
                           child: BoardShelf(
                             swapping: shelf.swapping == null
                                 ? null
@@ -1635,6 +1648,11 @@ class _FloorPainter extends CustomPainter {
   bool shouldRepaint(_FloorPainter oldDelegate) => false;
 }
 
+/// Runs [then] once the frame is drawn: with motion reduced, what closes has
+/// closed while the page is still being built.
+void _afterFrame(VoidCallback then) =>
+    WidgetsBinding.instance.addPostFrameCallback((_) => then());
+
 /// Slides [child] in from the right while it is [open], and out again.
 class _SlideIn extends StatelessWidget {
   const new({
@@ -1653,7 +1671,7 @@ class _SlideIn extends StatelessWidget {
   Widget build(BuildContext context) => TweenAnimationBuilder<double>(
     tween: Tween(begin: 0, end: open ? 1 : 0),
     duration: still ? Duration.zero : const Duration(milliseconds: 350),
-    onEnd: open ? null : onGone,
+    onEnd: open ? null : () => _afterFrame(onGone),
     child: IgnorePointer(
       ignoring: !open,
       child: ExcludeFocus(excluding: !open, child: child),
@@ -1684,7 +1702,7 @@ class _RiseUp extends StatelessWidget {
     tween: Tween(begin: 1, end: open ? 0 : 1),
     duration: still ? Duration.zero : const Duration(milliseconds: 420),
     curve: const Cubic(0.2, 0.85, 0.25, 1),
-    onEnd: open ? null : onGone,
+    onEnd: open ? null : () => _afterFrame(onGone),
     child: IgnorePointer(
       ignoring: !open,
       child: ExcludeFocus(

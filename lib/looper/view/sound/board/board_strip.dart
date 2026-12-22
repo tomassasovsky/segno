@@ -268,10 +268,14 @@ class _BoardTile extends StatefulWidget {
 
 class _BoardTileState extends State<_BoardTile> {
   double? _before;
+
+  /// The last level written: what is on show can be a frame behind it.
+  double _to = 0;
   double _from = 0;
 
   void _start(DragStartDetails details) {
     _before = readSpotLevel(context, widget.spot);
+    _to = _before ?? 0;
     _from = details.localPosition.dy;
   }
 
@@ -280,21 +284,18 @@ class _BoardTileState extends State<_BoardTile> {
     if (before == null) return;
     final spot = widget.spot;
     final most = spotLevelMost(spot);
-    widget.strip.onLevel(
-      spot,
-      (before - (details.localPosition.dy - _from) / 560 * most).clamp(
-        0.0,
-        most,
-      ),
+    _to = (before - (details.localPosition.dy - _from) / 560 * most).clamp(
+      0.0,
+      most,
     );
+    widget.strip.onLevel(spot, _to);
   }
 
   void _end() {
     final before = _before;
     _before = null;
     if (before == null) return;
-    final now = readSpotLevel(context, widget.spot);
-    if (now != null && (now - before).abs() > 0.004) {
+    if ((_to - before).abs() > 0.004) {
       widget.strip.onLevelKept(widget.spot, before);
     }
   }

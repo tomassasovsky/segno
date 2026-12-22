@@ -169,6 +169,9 @@ class _BoardSpeakerState extends State<BoardSpeaker> {
   bool _number = false;
   Timer? _hide;
   double? _before;
+
+  /// The last level written: what is on show can be a frame behind it.
+  double _to = 0;
   Offset _from = Offset.zero;
 
   @override
@@ -209,6 +212,7 @@ class _BoardSpeakerState extends State<BoardSpeaker> {
     _hide?.cancel();
     _from = details.localPosition;
     _before = readSpotLevel(context, widget.spot);
+    _to = _before ?? 0;
     setState(() => _number = true);
   }
 
@@ -217,9 +221,8 @@ class _BoardSpeakerState extends State<BoardSpeaker> {
     if (before == null) return;
     final moved = details.localPosition - _from;
     final most = spotLevelMost(widget.spot);
-    widget.onLevel(
-      (before + (moved.dx - moved.dy) / 420 * most).clamp(0.0, most),
-    );
+    _to = (before + (moved.dx - moved.dy) / 420 * most).clamp(0.0, most);
+    widget.onLevel(_to);
   }
 
   void _end() {
@@ -227,8 +230,7 @@ class _BoardSpeakerState extends State<BoardSpeaker> {
     _before = null;
     _hideSoon();
     if (before == null) return;
-    final now = readSpotLevel(context, widget.spot);
-    if (now != null && (now - before).abs() > 0.004) widget.onLevelKept(before);
+    if ((_to - before).abs() > 0.004) widget.onLevelKept(before);
   }
 
   @override

@@ -223,6 +223,9 @@ class _Control extends StatefulWidget {
 class _ControlState extends State<_Control> {
   double _from = 0;
   double _before = 0;
+
+  /// The last value written: what is on show can be a frame behind it.
+  double _to = 0;
   Offset _start = Offset.zero;
   Duration? _tapped;
   bool _turning = false;
@@ -250,7 +253,7 @@ class _ControlState extends State<_Control> {
     final control = widget.control;
     _start = details.localPosition;
     _from = control.setting;
-    _before = control.entry.params[control.index];
+    _before = _to = control.entry.params[control.index];
     setState(() => _turning = true);
   }
 
@@ -259,15 +262,15 @@ class _ControlState extends State<_Control> {
     final moved = details.localPosition - _start;
     final by = widget.sideways ? moved.dx : moved.dx - moved.dy;
     final control = widget.control;
-    widget.onSet(control.index, control.written(_from + by / 420));
+    _to = control.written(_from + by / 420);
+    widget.onSet(control.index, _to);
   }
 
   void _end() {
     if (!_turning) return;
     setState(() => _turning = false);
-    final control = widget.control;
-    if ((control.entry.params[control.index] - _before).abs() > 0.004) {
-      widget.onKept({control.index: _before});
+    if ((_to - _before).abs() > 0.004) {
+      widget.onKept({widget.control.index: _before});
     }
   }
 

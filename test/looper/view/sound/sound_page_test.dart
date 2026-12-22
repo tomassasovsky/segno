@@ -5,239 +5,428 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
-import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
-import 'package:segno/looper/view/edit_panel/edit_mix_tabs.dart';
+import 'package:segno/looper/model/sound_board.dart';
+import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 
 import '../../../helpers/sound_harness.dart';
 import '../../../helpers/text_fit.dart';
 
 void main() {
-  late SoundHarness sound;
-
   setUpAll(loadBundledFonts);
 
-  // Made inside the test, whose clock its cubits' futures run on.
-  void testSound(String name, Future<void> Function(WidgetTester) body) =>
-      testWidgets(name, (tester) {
-        sound = SoundHarness();
-        return body(tester);
-      });
-
   Finder key(String name) => find.byKey(Key(name));
-  Finder choice(String section, Object id) => find.descendant(
-    of: key(section),
-    matching: find.byKey(ValueKey(('edit_choice', id))),
-  );
-  Finder inCard(String card, String words) =>
-      find.descendant(of: key(card), matching: find.text(words));
-  const mixTab = ValueKey(('edit_panel_tab', StageEditTab.mix));
+  Finder pedal(String id) => find.byKey(ValueKey(('board_pedal', id)));
+  Finder tile(FxDestination of) =>
+      find.byKey(ValueKey(('board_tile', ChainSpot(of) as SoundSpot)));
+  Finder trackTile(int channel) => tile(FxDestination.recordedTrack(channel));
 
-  testSound('shows every input, all eight tracks, the outputs, the backing '
-      'and the click at once', (tester) async {
-    await sound.pump(tester, rig: soundBoardRig());
-    for (final name in [
-      for (final input in [0, 1, 2]) 'sound_input_$input',
-      'sound_input_setup',
-      for (var track = 0; track < 8; track++) 'sound_track_$track',
-      'sound_all_tracks',
-      'sound_output_0',
-      'sound_output_1',
-      'sound_backing',
-      'sound_click',
-    ]) {
-      expect(key(name).hitTestable(), findsOneWidget, reason: name);
-    }
-    expect(inCard('sound_track_1', 'from Synth'), findsOneWidget);
-    expect(inCard('sound_track_7', 'TRACK 8'), findsOneWidget);
-  });
+  /// The picture of a pedal, away from its switch.
+  Offset faceOf(WidgetTester tester, String id) =>
+      tester.getRect(soundPedalArt(id)).topCenter + const Offset(0, 60);
 
-  testSound('a badge says whether the chain is on; no effects, no badge', (
-    tester,
-  ) async {
-    await sound.pump(tester, rig: soundBoardRig());
-    expect(inCard('sound_track_1', 'FX'), findsOneWidget);
-    expect(inCard('sound_track_3', 'FX off'), findsOneWidget);
-    expect(inCard('sound_track_2', 'FX'), findsNothing);
-    expect(inCard('sound_track_2', 'FX off'), findsNothing);
-  });
+  /// Every text cut short. A tile scrolled out of sight is not.
+  Iterable<String> cut(WidgetTester tester) =>
+      clippedTexts(tester)
+          .where((each) => !each.contains('reaches past the clip'));
 
-  testSound('starts on the selected track, and the panel moves to what is '
-      'tapped and stays open', (tester) async {
-    await sound.pump(tester, rig: soundBoardRig());
-    expect(find.byKey(const ValueKey('fx_block_d1')), findsOneWidget);
-    expect(key('edit_panel_close'), findsNothing);
-
-    await tester.tap(key('sound_track_0'));
+  Future<void> tap(WidgetTester tester, Finder at) async {
+    await tester.tap(at);
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('fx_block_g1')), findsOneWidget);
-    await tester.pump(const Duration(minutes: 1));
-    expect(find.byKey(const ValueKey('fx_block_g1')), findsOneWidget);
-  });
-
-  testSound('an input records into the tracks tapped, is heard when '
-      'chosen and plays through the outputs tapped', (tester) async {
-    await sound.pump(
-      tester,
-      rig: soundBoardRig(),
-      page: const SoundPage(
-        initial: FxDestination.liveInput(0),
-        tab: StageEditTab.mix,
-      ),
-    );
-    await tester.tap(choice('edit_records_into', 1));
-    await tester.tap(choice('edit_records_into', 0));
-    verify(
-      () => sound.bloc.add(
-        const LooperRecordingInputChanged(1, 0, selected: true),
-      ),
-    ).called(1);
-    verify(
-      () => sound.bloc.add(
-        const LooperRecordingInputChanged(0, 0, selected: false),
-      ),
-    ).called(1);
-    expect(choice('edit_hear_live', MonitorMode.auto), findsOneWidget);
-    expect(choice('edit_plays_through', 1), findsOneWidget);
-  });
-
-  testSound('only the track that records is locked', (tester) async {
-    await sound.pump(
-      tester,
-      rig: soundBoardRig(seventh: TrackState.recording),
-      page: const SoundPage(
-        initial: FxDestination.liveInput(1),
-        tab: StageEditTab.mix,
-      ),
-    );
-    await tester.tap(choice('edit_records_into', 6), warnIfMissed: false);
-    await tester.tap(choice('edit_records_into', 7));
-    verifyNever(
-      () => sound.bloc.add(
-        const LooperRecordingInputChanged(6, 1, selected: true),
-      ),
-    );
-    verify(
-      () => sound.bloc.add(
-        const LooperRecordingInputChanged(7, 1, selected: true),
-      ),
-    ).called(1);
-  });
-
-  testSound('a track chooses its inputs and outputs, and Mute switches on '
-      'a tap', (tester) async {
-    await sound.pump(tester, rig: soundBoardRig());
-    await tester.tap(find.byKey(mixTab));
-    await tester.pumpAndSettle();
-    await tester.tap(choice('edit_records_from', 0));
-    verify(
-      () => sound.bloc.add(
-        const LooperRecordingInputChanged(1, 0, selected: true),
-      ),
-    ).called(1);
-    await tester.tap(choice('edit_plays_through', 1));
-    verify(() => sound.bloc.add(const LooperTrackOutputChanged(1, 0x3)))
-        .called(1);
-    await tester.tap(find.byKey(const ValueKey(('edit_tile', 3))));
-    verify(() => sound.bloc.add(const LooperMuteToggled(1))).called(1);
-  });
-
-  testSound('an output takes any player in or out, and switches to mono', (
-    tester,
-  ) async {
-    when(() => sound.tempo.setClickOutput(any())).thenAnswer((_) async {});
-    await sound.pump(
-      tester,
-      rig: soundBoardRig(),
-      page: const SoundPage(initial: FxDestination.output(0)),
-    );
-    await tester.tap(find.byKey(mixTab));
-    await tester.pumpAndSettle();
-    await tester.tap(choice('edit_plays_here', const ('track', 0)));
-    verify(() => sound.bloc.add(const LooperTrackOutputChanged(0, 0)))
-        .called(1);
-    await tester.tap(choice('edit_plays_here', SoundPlayer.backing));
-    verify(() => sound.backing.setOutput(0)).called(1);
-    await tester.tap(choice('edit_plays_here', SoundPlayer.click));
-    verify(() => sound.tempo.setClickOutput(0xF)).called(1);
-    await tester.tap(find.byKey(const ValueKey(('edit_tile', 2))));
-    verify(() => sound.bloc.add(const LooperOutputMuteChanged(0, muted: true)))
-        .called(1);
-    await tester.tap(find.byKey(const ValueKey(('edit_tile', 3))));
-    verify(() => sound.bloc.add(const LooperOutputMonoChanged(0, mono: true)))
-        .called(1);
-  });
-
-  testSound('the encoder turns the panel, not the page', (tester) async {
-    await sound.pump(
-      tester,
-      rig: soundBoardRig(),
-      page: const SoundPage(tab: StageEditTab.mix),
-    );
-    Actions.invoke(
-      FocusManager.instance.primaryFocus!.context!,
-      const StageEncoderTurnIntent(2),
-    );
-    verify(() => sound.bloc.add(const LooperVolumeStepped(1, 2))).called(1);
-  });
-
-  testSound('Escape closes the add sheet before the page', (tester) async {
-    await sound.pump(tester, rig: soundBoardRig());
-    await tester.tap(key('fx_chain_add'));
-    await tester.pumpAndSettle();
-    expect(key('fx_add_cancel'), findsOneWidget);
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pumpAndSettle();
-    expect(key('fx_add_cancel'), findsNothing);
-    expect(find.byType(SoundPage), findsOneWidget);
-  });
-
-  testSound('falls back to a track when the output shown goes away', (
-    tester,
-  ) async {
-    await sound.pump(
-      tester,
-      rig: soundBoardRig(),
-      page: const SoundPage(
-        initial: FxDestination.output(1),
-        tab: StageEditTab.mix,
-      ),
-    );
-    expect(key('edit_panel_output'), findsOneWidget);
-    final next = soundBoardRig(outputChannels: 2);
-    when(() => sound.bloc.state).thenReturn(next);
-    sound.changes.add(next);
-    await tester.pumpAndSettle();
-    expect(key('edit_panel_output'), findsNothing);
-    expect(key('edit_panel_mix'), findsOneWidget);
-  });
-
-  for (final locale in const [Locale('en'), Locale('es')]) {
-    for (final large in [false, true]) {
-      testSound('no words are cut (${locale.languageCode}'
-          '${large ? ', Large' : ''})', (tester) async {
-        await sound.pump(
-          tester,
-          rig: soundBoardRig(),
-          locale: locale,
-          largeText: large,
-        );
-        expect(clippedTexts(tester), isEmpty);
-        await tester.tap(find.byKey(mixTab));
-        await tester.pumpAndSettle();
-        expect(clippedTexts(tester), isEmpty);
-        for (final card in [
-          'sound_input_0',
-          'sound_output_0',
-          'sound_backing',
-          'sound_click',
-        ]) {
-          await tester.tap(key(card));
-          await tester.pumpAndSettle();
-          expect(clippedTexts(tester), isEmpty, reason: card);
-        }
-      });
-    }
   }
+
+  group('what the page shows', () {
+    // Made inside the test, whose clock its cubits' futures run on.
+    void testSound(
+      String name,
+      Future<void> Function(WidgetTester tester, SoundHarness sound) body,
+    ) => testWidgets(name, (tester) => body(tester, SoundHarness()));
+
+    testSound('every input, track, player and output has a tile', (
+      tester,
+      sound,
+    ) async {
+      await sound.pump(tester, rig: soundBoardRig());
+      for (final spot in [
+        for (var i = 0; i < 3; i++) ChainSpot(FxDestination.liveInput(i)),
+        for (var i = 0; i < 8; i++) ChainSpot(FxDestination.recordedTrack(i)),
+        const ChainSpot(FxDestination.allTracks()),
+        const PlayerSpot(SoundPlayer.backing),
+        const PlayerSpot(SoundPlayer.click),
+        for (var i = 0; i < 2; i++) ChainSpot(FxDestination.output(i)),
+      ]) {
+        expect(
+          find.byKey(ValueKey(('board_tile', spot))),
+          findsOneWidget,
+          reason: '$spot',
+        );
+      }
+    });
+
+    testSound('it opens on the selected track, and a tile shows its board', (
+      tester,
+      sound,
+    ) async {
+      await sound.pump(tester, rig: soundPedalRig(), cursor: 0);
+      expect(pedal('t0-0 0 Compressor'), findsOneWidget);
+      await tap(tester, trackTile(2));
+      expect(pedal('t0-0 0 Compressor'), findsNothing);
+      expect(pedal('t2-1 0 Compressor'), findsOneWidget);
+      expect(find.text('RC20'), findsOneWidget);
+    });
+
+    testSound('an input records into the tracks tapped, unless one records '
+        'now', (tester, sound) async {
+      await sound.pump(
+        tester,
+        rig: soundBoardRig(seventh: TrackState.recording),
+        page: const SoundPage(initial: FxDestination.liveInput(1)),
+      );
+      await tap(tester, key('board_record_7'));
+      verify(
+        () => sound.bloc.add(
+          const LooperRecordingInputChanged(7, 1, selected: true),
+        ),
+      ).called(1);
+      await tester.tap(key('board_record_6'), warnIfMissed: false);
+      verifyNever(
+        () => sound.bloc.add(
+          const LooperRecordingInputChanged(6, 1, selected: true),
+        ),
+      );
+      await tap(tester, key('board_undo'));
+      verify(
+        () => sound.bloc.add(
+          const LooperRecordingInputChanged(7, 1, selected: false),
+        ),
+      ).called(1);
+    });
+
+    testSound('the speaker lists the outputs, and its opener closes it', (
+      tester,
+      sound,
+    ) async {
+      await sound.pump(tester, rig: soundPedalRig(), cursor: 0);
+      await tap(tester, key('board_outputs'));
+      await tap(tester, key('board_output_1'));
+      verify(() => sound.bloc.add(const LooperTrackOutputChanged(0, 0xF)))
+          .called(1);
+      expect(key('board_output_1').hitTestable(), findsOneWidget);
+      await tap(tester, key('board_outputs'));
+      expect(key('board_output_1').hitTestable(), findsNothing);
+    });
+
+    testSound('the encoder turns the level, and one undo takes the turn '
+        'back', (tester, sound) async {
+      await sound.pump(tester, rig: soundPedalRig(), cursor: 0);
+      void turn(int by) => Actions.invoke(
+        FocusManager.instance.primaryFocus!.context!,
+        StageEncoderTurnIntent(by),
+      );
+      turn(2);
+      verify(() => sound.bloc.add(const LooperVolumeChanged(0, 1.02)))
+          .called(1);
+      turn(1);
+      verify(() => sound.bloc.add(const LooperVolumeChanged(0, 1.03)))
+          .called(1);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      await tap(tester, key('board_undo'));
+      verify(() => sound.bloc.add(const LooperVolumeChanged(0, 1))).called(1);
+      expect(key('board_undo').hitTestable(), findsNothing);
+    });
+
+    testSound('Escape closes what is on top, one at a time', (
+      tester,
+      sound,
+    ) async {
+      await sound.pump(tester, rig: soundPedalRig(), cursor: 0);
+      await tester.tapAt(faceOf(tester, 't0-0 0 Compressor'));
+      await tester.pumpAndSettle();
+      expect(key('board_swap').hitTestable(), findsOneWidget);
+      await tap(tester, key('board_swap'));
+      expect(key('board_shelf_close'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(key('board_shelf_close'), findsNothing);
+      expect(key('board_swap').hitTestable(), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(key('board_swap'), findsNothing);
+      expect(find.byType(SoundPage), findsOneWidget);
+    });
+
+    testSound('it falls back to a track when the output shown goes away', (
+      tester,
+      sound,
+    ) async {
+      await sound.pump(
+        tester,
+        rig: soundBoardRig(),
+        page: const SoundPage(initial: FxDestination.output(1)),
+      );
+      final next = soundBoardRig(outputChannels: 2);
+      when(() => sound.bloc.state).thenReturn(next);
+      sound.changes.add(next);
+      await tester.pumpAndSettle();
+      expect(tile(const FxDestination.output(1)), findsNothing);
+      expect(find.text('GUITAR'), findsOneWidget);
+    });
+
+    for (final locale in const [Locale('en'), Locale('es')]) {
+      for (final large in [false, true]) {
+        testSound('no words are cut (${locale.languageCode}'
+            '${large ? ', Large' : ''})', (tester, sound) async {
+          await sound.pump(
+            tester,
+            rig: soundPedalRig(),
+            cursor: 0,
+            locale: locale,
+            largeText: large,
+          );
+          expect(cut(tester), isEmpty, reason: 'track 1');
+          for (final spot in [
+            trackTile(1),
+            trackTile(2),
+            trackTile(3),
+            trackTile(4),
+            tile(const FxDestination.liveInput(0)),
+            tile(const FxDestination.allTracks()),
+          ]) {
+            await tap(tester, spot);
+            expect(cut(tester), isEmpty, reason: '$spot');
+          }
+          await tap(tester, key('board_levels'));
+          expect(cut(tester), isEmpty, reason: 'levels');
+        });
+      }
+    }
+  });
+
+  group('what the player does', () {
+    void testLive(
+      String name,
+      Future<void> Function(WidgetTester tester, LiveSound sound) body,
+    ) => testWidgets(name, (tester) async {
+      final sound = LiveSound();
+      await sound.pump(
+        tester,
+        tracks: [
+          (
+            inputs: [
+              (0, ['Compressor', 'Overdrive']),
+            ],
+            shared: ['Reverb'],
+          ),
+          (
+            inputs: [
+              (0, ['Overdrive']),
+              (1, []),
+            ],
+            shared: ['Reverb'],
+          ),
+          (
+            inputs: [
+              (0, ['Overdrive']),
+              for (var i = 1; i < 4; i++) (i, []),
+            ],
+            shared: ['Reverb'],
+          ),
+        ],
+      );
+      await body(tester, sound);
+    });
+
+    Future<void> undo(WidgetTester tester, LiveSound sound) async {
+      await tester.tap(key('board_undo'));
+      await sound.settle(tester);
+    }
+
+    /// Holds pedal [id] until it lifts, carries it to [to] and lets go.
+    Future<void> carry(
+      WidgetTester tester,
+      LiveSound sound,
+      String id,
+      Offset to,
+    ) async {
+      final finger = await tester.startGesture(faceOf(tester, id));
+      await tester.pump(const Duration(milliseconds: 300));
+      await finger.moveTo(to);
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 16));
+      await finger.up();
+      await sound.settle(tester);
+    }
+
+    testLive('a tap on its switch turns a pedal off, and undo turns it on', (
+      tester,
+      sound,
+    ) async {
+      bool on() =>
+          (sound.repository.laneEffects(0, 0).last as BuiltInEffect).enabled;
+      final art = tester.getRect(soundPedalArt('t0-0 Overdrive'));
+      await tester.tapAt(art.bottomCenter - const Offset(0, 40));
+      await sound.settle(tester);
+      expect(on(), isFalse);
+      await undo(tester, sound);
+      expect(on(), isTrue);
+    });
+
+    testLive('a pedal goes where it is dropped, and undo puts it back', (
+      tester,
+      sound,
+    ) async {
+      final first = sound.own(0, 0);
+      await carry(
+        tester,
+        sound,
+        't0-0 Overdrive',
+        faceOf(tester, 't0-0 Compressor') - const Offset(90, 0),
+      );
+      expect(sound.own(0, 0), first.reversed);
+      await undo(tester, sound);
+      expect(sound.own(0, 0), first);
+    });
+
+    testLive('dropped at the top it leaves the board', (tester, sound) async {
+      await carry(tester, sound, 't0-0 Compressor', const Offset(960, 60));
+      expect(sound.own(0, 0), ['overdrive']);
+      expect(pedal('t0-0 Compressor'), findsNothing);
+      await undo(tester, sound);
+      expect(sound.own(0, 0), hasLength(2));
+      expect(pedal('t0-0 Compressor'), findsOneWidget);
+    });
+
+    testLive('dropped on another track it is copied there', (
+      tester,
+      sound,
+    ) async {
+      final before = sound.shared(1);
+      await carry(
+        tester,
+        sound,
+        't0-0 Compressor',
+        tester.getCenter(trackTile(1)),
+      );
+      expect(sound.own(0, 0), hasLength(2));
+      expect(sound.shared(1), hasLength(before.length + 1));
+      expect(pedal('t0-0 Compressor'), findsOneWidget);
+    });
+
+    testLive('dropped past the join, it is everyone’s; undo makes it the '
+        'input’s again', (tester, sound) async {
+      await tap(tester, trackTile(1));
+      final after =
+          tester.getRect(soundPedalArt('t1 Reverb')).centerRight +
+          const Offset(60, 0);
+      await carry(tester, sound, 't1-0 Overdrive', after);
+      expect(sound.own(1, 0), isEmpty);
+      expect(sound.shared(1), hasLength(2));
+      await undo(tester, sound);
+      expect(sound.own(1, 0), hasLength(1));
+      expect(sound.shared(1), hasLength(1));
+    });
+
+    testLive('dropped on another input of the box it goes there, and that '
+        'input opens', (tester, sound) async {
+      await tap(tester, trackTile(2));
+      await carry(
+        tester,
+        sound,
+        't2-0 Overdrive',
+        tester.getCenter(key('board_input_2')),
+      );
+      expect(sound.own(2, 0), isEmpty);
+      expect(sound.own(2, 2), hasLength(1));
+      expect(
+        find.byWidgetPredicate(
+          (widget) => switch (widget.key) {
+            ValueKey(value: ('board_pedal', final String _)) => true,
+            _ => false,
+          },
+        ),
+        findsNWidgets(2),
+      );
+    });
+
+    testLive('the shelf adds a pedal at the end, and undo takes it off', (
+      tester,
+      sound,
+    ) async {
+      await tap(tester, find.byKey(const ValueKey(('board_add', 0))));
+      await tester.tap(find.byKey(const ValueKey(('board_pedal', 'Delay'))));
+      await sound.settle(tester);
+      expect(key('board_shelf_close'), findsNothing);
+      expect(sound.shared(0), hasLength(2));
+      await undo(tester, sound);
+      expect(sound.shared(0), hasLength(1));
+    });
+
+    testLive('a swap keeps the place, and stays close up', (
+      tester,
+      sound,
+    ) async {
+      await tester.tapAt(faceOf(tester, 't0-0 Compressor'));
+      await tester.pumpAndSettle();
+      await tap(tester, key('board_swap'));
+      await tester.tap(find.byKey(const ValueKey(('board_pedal', 'Delay'))));
+      await sound.settle(tester);
+      expect(sound.own(0, 0), ['modeDelay', 'overdrive']);
+      expect(key('board_swap').hitTestable(), findsOneWidget);
+      expect(find.text('Delay'), findsWidgets);
+    });
+
+    testLive('a knob turns, and undo takes the whole turn back', (
+      tester,
+      sound,
+    ) async {
+      List<double> knobs() =>
+          (sound.repository.laneEffects(0, 0).last as BuiltInEffect).params;
+      final before = [...knobs()];
+      await tester.tapAt(faceOf(tester, 't0-0 Overdrive'));
+      await tester.pumpAndSettle();
+      await tester.drag(key('board_control_1'), const Offset(0, -120));
+      await sound.settle(tester);
+      expect(knobs(), isNot(before));
+      await undo(tester, sound);
+      expect(knobs(), before);
+    });
+
+    testLive('removed close up, the whole board comes back', (
+      tester,
+      sound,
+    ) async {
+      await tester.tapAt(faceOf(tester, 't0-0 Overdrive'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('board_remove'));
+      await sound.settle(tester);
+      expect(sound.own(0, 0), hasLength(1));
+      expect(key('board_swap'), findsNothing);
+      expect(key('board_effects'), findsOneWidget);
+    });
+
+    testLive('Effects off silences the input’s and the track’s chains '
+        'together', (tester, sound) async {
+      bool on(FxAddress at) => fxChainOnAt(sound.repository.state, at);
+      const own = FxAddress(stage: FxStage.loop, lane: 0);
+      const all = FxAddress(stage: FxStage.track);
+      await tester.tap(key('board_effects'));
+      await sound.settle(tester);
+      expect((on(own), on(all)), (false, false));
+      await undo(tester, sound);
+      expect((on(own), on(all)), (true, true));
+    });
+
+    testLive('undo goes back to the board the edit was on', (
+      tester,
+      sound,
+    ) async {
+      await carry(tester, sound, 't0-0 Compressor', const Offset(960, 60));
+      await tap(tester, trackTile(2));
+      await undo(tester, sound);
+      expect(pedal('t0-0 Compressor'), findsOneWidget);
+      expect(sound.own(0, 0), hasLength(2));
+    });
+  });
 }
