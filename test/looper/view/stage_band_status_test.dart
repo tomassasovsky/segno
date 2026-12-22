@@ -328,8 +328,10 @@ void main() {
         tester,
         () => percent(tester) == 100,
         each: () {
-          expect(tester.getSize(timer), size);
-          expect(tester.getTopRight(percentText).dx, right);
+          // Laid out from fractional widths, so to a hundredth of a pixel.
+          expect(tester.getSize(timer).width, closeTo(size.width, 0.01));
+          expect(tester.getSize(timer).height, size.height);
+          expect(tester.getTopRight(percentText).dx, closeTo(right, 0.01));
         },
       );
       await tester.pumpAndSettle();
