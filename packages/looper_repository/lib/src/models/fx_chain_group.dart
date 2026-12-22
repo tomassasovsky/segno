@@ -328,6 +328,163 @@ List<TrackEffect> fxRemoveRange(List<TrackEffect> chain, int start, int end) {
   return result;
 }
 
+/// Returns [chain] with [added] (one or more new entries) put before the entry
+/// at [at], reading the chain as one line of pedals whatever its racks.
+///
+/// Between two modules of one rack, or anywhere in a chain that is one rack
+/// end to end ([fxSoleRack]), they join that rack. Anywhere else they stay as
+/// they are. They take the placement of the entry before them, else the one
+/// after, so no rack ends up on both sides of the loop player.
+List<TrackEffect> fxInsertAt(
+  List<TrackEffect> chain,
+  int at,
+  List<TrackEffect> added,
+) {
+  if (at < 0 || at > chain.length || added.isEmpty) return chain;
+  final before = at > 0 ? chain[at - 1] : null;
+  final after = at < chain.length ? chain[at] : null;
+  final shared = before?.rack != null && before?.rack?.id == after?.rack?.id
+      ? before!.rack
+      : null;
+  return _putAt(
+    chain,
+    at,
+    added,
+    rack: shared ?? fxSoleRack(chain),
+    placement: (before ?? after)?.placement,
+    keepRacks: true,
+  );
+}
+
+/// Returns [chain] with the entry [slotId] moved so that [to] entries stand
+/// before it, reading the chain as one line of pedals whatever its racks.
+///
+/// Between two modules of one rack it joins that rack. Beside a module of its
+/// own rack it stays in it, and the only module of a rack takes the rack along.
+/// Anywhere else it becomes a single effect. It keeps its placement beside an
+/// entry of the same one, and otherwise takes its neighbour's.
+///
+/// Returns [chain] itself when nothing would move.
+List<TrackEffect> fxMoveEntry(List<TrackEffect> chain, String slotId, int to) {
+  final from = chain.indexWhere((fx) => fx.slotId == slotId);
+  if (from < 0 || to < 0 || to >= chain.length || to == from) return chain;
+  final moved = chain[from];
+  final rest = fxRemoveRange(chain, from, from + 1);
+  final before = to > 0 ? rest[to - 1] : null;
+  final after = to < rest.length ? rest[to] : null;
+  final home = moved.rack;
+  final alone = home == null || !rest.any((fx) => fx.rack?.id == home.id);
+  final rack = before?.rack != null && before?.rack?.id == after?.rack?.id
+      ? before!.rack
+      : alone || home.id == before?.rack?.id || home.id == after?.rack?.id
+      ? home
+      : null;
+  final beside = {?before?.placement, ?after?.placement};
+  return _putAt(
+    rest,
+    to,
+    // A rack's own channel handling stays with the rest of the rack.
+    [if (alone) moved else _withChannels(moved, FxChannels.defaults)],
+    rack: rack,
+    // A rack sits on one side of the loop player.
+    placement: rack != null && rack.id != home?.id
+        ? before!.placement
+        : beside.contains(moved.placement)
+        ? moved.placement
+        : beside.firstOrNull,
+  );
+}
+
+/// [chain] with [added] before [at], in [rack] and at [placement] when given.
+/// With no [rack] they are single effects, or stay in their own racks when
+/// [keepRacks].
+/// The rack keeps its channel handling, and its path modules one section.
+List<TrackEffect> _putAt(
+  List<TrackEffect> chain,
+  int at,
+  List<TrackEffect> added, {
+  required FxRack? rack,
+  required FxPlacement? placement,
+  bool keepRacks = false,
+}) {
+  final group = rack == null
+      ? null
+      : fxChainGroups(chain).where((g) => g.rack?.id == rack.id).firstOrNull;
+  final next = [
+    ...chain.sublist(0, at),
+    for (final fx in added)
+      _withPlacement(
+        rack == null && !keepRacks
+            ? fx.inRack(null)
+            : fx.inRack(rack ?? fx.rack),
+        placement ?? fx.placement,
+      ),
+    ...chain.sublist(at),
+  ];
+  if (group == null) return next;
+  final end = group.end + added.length;
+  return fxSetGroupChannels(
+    [
+      ...next.sublist(0, group.start),
+      ...fxKeepPathsTogether(next.sublist(group.start, end)),
+      ...next.sublist(end),
+    ],
+    group.start,
+    end,
+    group.channels,
+  );
+}
+
+/// Returns [chain] with [entry] in the place of the entry [slotId]: in its
+/// rack, at its placement, with its channel handling. The rack's path modules
+/// stay one section. [chain] itself when it holds no such entry.
+List<TrackEffect> fxSwapEntry(
+  List<TrackEffect> chain,
+  String slotId,
+  TrackEffect entry,
+) {
+  final at = chain.indexWhere((fx) => fx.slotId == slotId);
+  if (at < 0) return chain;
+  final old = chain[at];
+  return _putAt(
+    fxRemoveRange(chain, at, at + 1),
+    at,
+    [_withChannels(entry, old.channels)],
+    rack: old.rack,
+    placement: old.placement,
+  );
+}
+
+/// Returns [before], a chain as it was, for an undo of an edit that made it
+/// [now].
+///
+/// An entry still in [now] keeps its present settings and power, and a group
+/// its present switch, level and pan, so a pedal pressed or a control turned
+/// since then is not undone with the edit.
+List<TrackEffect> fxRestored(List<TrackEffect> before, List<TrackEffect> now) {
+  final live = {for (final fx in now) ?fx.slotId: fx};
+  final racks = {for (final fx in now) ?fx.rack?.id: fx.rack!};
+  final channels = {for (final g in fxChainGroups(now)) fxGroupId(g): g};
+  var result = [
+    for (final fx in before)
+      _withChannels(
+        _withPlacement(
+          (live[fx.slotId] ?? fx).inRack(
+            fx.rack?.copyWith(bypassed: racks[fx.rack?.id]?.bypassed),
+          ),
+          fx.placement,
+        ),
+        fx.channels,
+      ),
+  ];
+  for (final group in fxChainGroups(result)) {
+    if (channels[fxGroupId(group)]?.channels case final present?) {
+      result = fxSetGroupChannels(result, group.start, group.end, present);
+    }
+  }
+  return result;
+}
+
 /// Returns [chain] with the group at [from] moved to position [to], counting
 /// in GROUPS rather than entries.
 ///
