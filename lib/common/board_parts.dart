@@ -687,8 +687,8 @@ class BoardOption extends StatelessWidget {
           BoardText(label, size: 23, weight: FontWeight.w700),
           if (selected)
             Positioned(
-              top: -9 + 10 - 8,
-              right: -12 + 10 - 3,
+              top: 10 - 8,
+              right: 10 - 14,
               child: Container(
                 width: 30,
                 height: 30,
@@ -720,8 +720,12 @@ class BoardChoice<T> extends StatelessWidget {
     required this.labelOf,
     required this.onSelected,
     this.keyOf,
+    this.minHeight = 64,
     super.key,
   });
+
+  /// The tiles' least height.
+  final double minHeight;
 
   /// The choices.
   final List<T> values;
@@ -748,6 +752,7 @@ class BoardChoice<T> extends StatelessWidget {
             key: keyOf?.call(value),
             label: labelOf(value),
             selected: value == selected,
+            minHeight: minHeight,
             onTap: () => onSelected(value),
           ),
         ),

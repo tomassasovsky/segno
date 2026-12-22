@@ -37,6 +37,8 @@ import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/audio_setup/view/device_page.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_mixer.dart';
+import 'package:segno/control/view/external_pedals/external_pedals_page.dart';
+import 'package:segno/control/view/external_pedals/external_setup_flows.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/logging/app_log.dart';
@@ -3868,6 +3870,43 @@ void main() {
           ..emit(PdStatusMessage(supply));
         await tester.pumpAndSettle();
       }
+
+      testWidgets('a pedal plugged into a CTRL jack is said until it is '
+          'unplugged, and Set up opens External pedals and teaches it '
+          '(SEG-238)', (tester) async {
+        final (link, pedal) = await pumpWithPedal(tester);
+        Future<void> expression({int? value}) async {
+          link.emit(
+            CtrlMessage(
+              jack: PedalCtrlJack.ctrl2,
+              kind: value == null
+                  ? PedalCtrlKind.none
+                  : PedalCtrlKind.expression,
+              value: value ?? 0,
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        await tester.pumpAndSettle();
+        expect(noticeSaid(AppNoticeId.pedalPlugged), isFalse);
+        await expression(value: 20);
+        expect(noticeUp(tester, AppNoticeId.pedalPlugged), isTrue);
+        await expression();
+        expect(noticeUp(tester, AppNoticeId.pedalPlugged), isFalse);
+
+        await expression(value: 20);
+        await pressNoticeAction(tester, AppNoticeId.pedalPlugged);
+        await tester.pumpAndSettle();
+        final page = tester.widget<ExternalPedalsPage>(
+          find.byType(ExternalPedalsPage),
+        );
+        expect(page.focus, PedalCtrlJack.ctrl2);
+        expect(find.byType(TravelFlow), findsOneWidget);
+        expect(noticeUp(tester, AppNoticeId.pedalPlugged), isFalse);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(pedal.helloTimeout);
+      });
 
       testWidgets('a stale contract raises the power-cycle banner until a '
           'fresh one arrives', (tester) async {

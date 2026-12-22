@@ -48,8 +48,11 @@ import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/common/on_screen_keyboard/on_screen_keyboard_host.dart';
 import 'package:segno/console_leds/cubit/console_leds_cubit.dart';
+import 'package:segno/control/binding/external_pedal.dart';
+import 'package:segno/control/binding/pedal_switch_names.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_sessions.dart';
+import 'package:segno/control/view/external_pedals/plugged_pedal.dart';
 import 'package:segno/instruments/view/computer_keys_host.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/logging/app_log.dart';
@@ -1046,6 +1049,7 @@ class _AppViewState extends State<_AppView> {
   void initState() {
     super.initState();
     _devicesSeen = context.read<AudioSetupCubit>().state.devices;
+    _pedalSeen = context.read<PedalCubit>().state;
     _reconcileRestoreNotices();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -1208,6 +1212,41 @@ class _AppViewState extends State<_AppView> {
             );
             unawaited(openDeviceSettings());
           },
+        ),
+      ),
+    );
+  }
+
+  /// The pedals' last state, so a new one can say what was plugged in.
+  late PedalState _pedalSeen;
+
+  /// The jack the new pedal message is about, while it may be up.
+  PedalCtrlJack? _pluggedJack;
+
+  /// A pedal nothing was set up for is on a CTRL jack (`EXTERNAL / Plugged`,
+  /// SEG-238): its jack and "Set up", which opens External pedals there and
+  /// starts teaching it. The message goes if the pedal is unplugged, and is
+  /// not said over External pedals, which shows the jack already.
+  void _showPluggedPedal(ExternalPedalSetup setup, PedalState state) {
+    final jack = pluggedPedal(_pedalSeen, state, setup);
+    _pedalSeen = state;
+    if (_pluggedJack case final said? when pluggedKind(state, said) == null) {
+      _pluggedJack = null;
+      _notices.clear(AppNoticeId.pedalPlugged);
+    }
+    if (jack == null || isSegnoExternalPedalsOpen) return;
+    _pluggedJack = jack;
+    _notices.show(
+      Notice(
+        id: AppNoticeId.pedalPlugged,
+        icon: NoticeIcon.pedal,
+        title: (l10n) => l10n.pedalPluggedTitle(externalJackName(l10n, jack)),
+        action: NoticeAction(
+          id: AppNoticeId.pedalPluggedSetUp,
+          label: (l10n) => l10n.pedalPluggedSetUp,
+          filled: true,
+          onPressed: () =>
+              unawaited(openExternalPedals(jack: jack, teach: true)),
         ),
       ),
     );
@@ -1743,6 +1782,15 @@ class _AppViewState extends State<_AppView> {
               previous.devices != current.devices,
           listener: (context, state) =>
               _showPlugged(context.read<AudioSetupCubit>(), state.devices),
+        ),
+        BlocListener<PedalCubit, PedalState>(
+          listenWhen: (previous, current) =>
+              previous.ctrl != current.ctrl ||
+              previous.status != current.status,
+          listener: (context, state) => _showPluggedPedal(
+            context.read<ControlCubit>().state.pedalSetup.external,
+            state,
+          ),
         ),
         BlocListener<MidiSetupCubit, MidiSetupState>(
           listenWhen: (previous, current) =>

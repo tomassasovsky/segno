@@ -37,7 +37,7 @@ class PedalSelectedBlock extends StatelessWidget {
     required this.onEditModeHold,
     required this.onEditRecordHold,
     required this.onEditTrackHold,
-    required this.onEditCustom,
+    required this.onOpenCustom,
     required this.onEditColor,
     required this.onToggleBank,
     super.key,
@@ -67,8 +67,8 @@ class PedalSelectedBlock extends StatelessWidget {
   /// Opens the picker for the track pedals' hold in Tracks.
   final VoidCallback onEditTrackHold;
 
-  /// Opens the picker for the selected pedal's Press or Hold in Custom.
-  final void Function({required bool hold}) onEditCustom;
+  /// Opens Custom setup, on the selected pedal.
+  final VoidCallback onOpenCustom;
 
   /// Opens the colour editor on one Custom state of the selected pedal.
   final ValueChanged<PedalLedState> onEditColor;
@@ -110,6 +110,7 @@ class PedalSelectedBlock extends StatelessWidget {
               setup: setup,
               onEditPress: onEditModePress,
               onEditHold: onEditModeHold,
+              onOpenCustom: onOpenCustom,
             ),
           ],
           PedalButton.bank => [
@@ -129,7 +130,7 @@ class PedalSelectedBlock extends StatelessWidget {
               colors: colors,
               onEditRecordHold: onEditRecordHold,
               onEditTrackHold: onEditTrackHold,
-              onEditCustom: onEditCustom,
+              onOpenCustom: onOpenCustom,
               onEditColor: onEditColor,
             ),
           ],
@@ -139,17 +140,20 @@ class PedalSelectedBlock extends StatelessWidget {
   }
 }
 
-/// MODE: the mode its press and its hold enter in Tracks.
+/// MODE: the mode its press and its hold enter in Tracks, and the way to
+/// Custom setup.
 class _ModeRows extends StatelessWidget {
   const new({
     required this.setup,
     required this.onEditPress,
     required this.onEditHold,
+    required this.onOpenCustom,
   });
 
   final PedalSetup setup;
   final VoidCallback onEditPress;
   final VoidCallback onEditHold;
+  final VoidCallback onOpenCustom;
 
   @override
   Widget build(BuildContext context) {
@@ -171,8 +175,15 @@ class _ModeRows extends StatelessWidget {
             null => controlActionNone(l10n),
             final mode => controlActionLabel(l10n, names, ModeAction(mode)),
           },
-          last: true,
           onTap: onEditHold,
+        ),
+        SetupLinkRow(
+          key: const Key('pedal_setup_custom'),
+          label: l10n.customSetupTitle,
+          sub: l10n.setupPedalsCustomSetupSub,
+          value: l10n.setupPedalsCustomSetupEdit,
+          last: true,
+          onTap: onOpenCustom,
         ),
       ],
     );
@@ -180,7 +191,8 @@ class _ModeRows extends StatelessWidget {
 }
 
 /// A pedal Custom mode can assign: its hold in Tracks where that can be set,
-/// then its Press, Hold and colours in Custom.
+/// then its Press and Hold in Custom, which open Custom setup on it, and its
+/// colours there.
 class _AssignableRows extends StatelessWidget {
   const new({
     required this.selected,
@@ -189,7 +201,7 @@ class _AssignableRows extends StatelessWidget {
     required this.colors,
     required this.onEditRecordHold,
     required this.onEditTrackHold,
-    required this.onEditCustom,
+    required this.onOpenCustom,
     required this.onEditColor,
   });
 
@@ -199,7 +211,7 @@ class _AssignableRows extends StatelessWidget {
   final Map<PedalLedState, PedalColor> colors;
   final VoidCallback onEditRecordHold;
   final VoidCallback onEditTrackHold;
-  final void Function({required bool hold}) onEditCustom;
+  final VoidCallback onOpenCustom;
   final ValueChanged<PedalLedState> onEditColor;
 
   @override
@@ -243,14 +255,14 @@ class _AssignableRows extends StatelessWidget {
           key: const Key('pedal_setup_press'),
           label: l10n.setupPedalsPressCustom,
           value: action(pair.press),
-          onTap: () => onEditCustom(hold: false),
+          onTap: onOpenCustom,
         ),
         SetupLinkRow(
           key: const Key('pedal_setup_hold'),
           label: l10n.setupPedalsHoldCustom,
           value: action(pair.hold),
           last: colorEntries.isEmpty,
-          onTap: () => onEditCustom(hold: true),
+          onTap: onOpenCustom,
         ),
         for (final (i, MapEntry(key: state, value: color))
             in colorEntries.indexed)
@@ -408,7 +420,7 @@ class ExternalPedalsBlock extends StatelessWidget {
   /// Creates an [ExternalPedalsBlock].
   const new({required this.external, required this.onOpen, super.key});
 
-  /// The draft's jacks.
+  /// The saved jacks.
   final ExternalPedalSetup external;
 
   /// Opens a jack's setup.

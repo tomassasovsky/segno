@@ -61,6 +61,7 @@ Object? _markOf(Notice notice) {
   final icon = notice.icon ?? notice.action?.icon;
   return switch (icon) {
     NoticeIcon.undo => StageGlyph.undo,
+    NoticeIcon.pedal => StageGlyph.pedal,
     NoticeIcon.plugZap => StageGlyph.plug,
     NoticeIcon.usb => StageGlyph.usb,
     final icon? => noticeIconData(icon),

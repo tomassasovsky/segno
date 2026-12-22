@@ -16,6 +16,7 @@ enum NoticeIcon {
   hourglass,
   info,
   layers,
+  pedal,
   plugZap,
   undo,
   usb,
@@ -33,7 +34,13 @@ typedef NoticeTextOf<L> = String Function(L l10n);
 @immutable
 class NoticeActionOf<L> {
   /// Creates a [NoticeActionOf].
-  const new({required this.label, required this.onPressed, this.icon, this.id});
+  const new({
+    required this.label,
+    required this.onPressed,
+    this.icon,
+    this.id,
+    this.filled = false,
+  });
 
   /// The button's label.
   final NoticeTextOf<L> label;
@@ -46,6 +53,10 @@ class NoticeActionOf<L> {
 
   /// The button's widget key, for tests and the encoder.
   final String? id;
+
+  /// Whether the button is the white one, for a task the message invites
+  /// (`ExternalPlugged`'s Set up).
+  final bool filled;
 }
 
 /// One target a brief confirmation changed, and its value (SEG-230).

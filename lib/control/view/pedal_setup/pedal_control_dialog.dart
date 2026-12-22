@@ -27,12 +27,14 @@ enum PedalControlRequest {
 /// Opens [control] for editing. Every edit goes to [onChanged] as it is made;
 /// the result is what is left to do once the dialog has closed, or `null`.
 ///
-/// [latching] is whether the control is on a latching switch.
+/// [latching] is whether the control is on a latching switch. [canChange] is
+/// whether Change control is offered.
 Future<PedalControlRequest?> showPedalControlDialog(
   BuildContext context, {
   required PedalControl control,
   required bool latching,
   required ValueChanged<PedalControl> onChanged,
+  bool canChange = true,
 }) => showDialog<PedalControlRequest>(
   context: context,
   barrierColor: context.surface.scrim.withValues(alpha: 0.86),
@@ -40,6 +42,7 @@ Future<PedalControlRequest?> showPedalControlDialog(
     control: control,
     latching: latching,
     onChanged: onChanged,
+    canChange: canChange,
   ),
 );
 
@@ -51,6 +54,7 @@ class PedalControlDialog extends StatefulWidget {
     required this.control,
     required this.latching,
     required this.onChanged,
+    this.canChange = true,
     super.key,
   });
 
@@ -63,6 +67,9 @@ class PedalControlDialog extends StatefulWidget {
   /// Takes each edit. It writes the page's draft, never the parameter:
   /// moving a value here changes no sound.
   final ValueChanged<PedalControl> onChanged;
+
+  /// Whether Change control is offered.
+  final bool canChange;
 
   @override
   State<PedalControlDialog> createState() => _PedalControlDialogState();
@@ -159,7 +166,7 @@ class _PedalControlDialogState extends State<PedalControlDialog> {
                             ),
                           },
                         const SizedBox(height: 36),
-                        const _DialogButtons(),
+                        _DialogButtons(canChange: widget.canChange),
                       ],
                     ),
                   ),
@@ -175,7 +182,9 @@ class _PedalControlDialogState extends State<PedalControlDialog> {
 
 /// Change control, Remove and Done.
 class _DialogButtons extends StatelessWidget {
-  const new();
+  const new({required this.canChange});
+
+  final bool canChange;
 
   static const double _height = 56;
   static const double _fontSize = 21;
@@ -188,14 +197,15 @@ class _DialogButtons extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.end,
       spacing: context.spacing.lg,
       children: [
-        LoopOutlinedButton(
-          key: const Key('external_change_control'),
-          width: 197,
-          height: _height,
-          fontSize: _fontSize,
-          label: l10n.expressionChangeControl,
-          onTap: () => navigator.pop(PedalControlRequest.change),
-        ),
+        if (canChange)
+          LoopOutlinedButton(
+            key: const Key('external_change_control'),
+            width: 197,
+            height: _height,
+            fontSize: _fontSize,
+            label: l10n.expressionChangeControl,
+            onTap: () => navigator.pop(PedalControlRequest.change),
+          ),
         LoopOutlinedButton(
           key: const Key('external_remove_control'),
           width: 123,

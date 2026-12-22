@@ -490,10 +490,25 @@ class _ActionButton extends StatefulWidget {
   /// How long a press takes to ease back (brief rule 10).
   static const Duration _release = Duration(milliseconds: 150);
 
+  static const TextStyle _filledLabel = TextStyle(
+    color: StagePalette.background,
+    fontSize: 24,
+    fontWeight: FontWeight.w800,
+  );
+
+  /// The white button's 28 each side of the word.
+  static const double _filledPadding = 28;
+
+  static TextStyle _labelOf(NoticeAction action) =>
+      action.filled ? _filledLabel : _label;
+
+  static double _paddingOf(NoticeAction action) =>
+      action.filled ? _filledPadding : _padding;
+
   /// How wide [action]'s button is drawn.
   static double widthOf(BuildContext context, NoticeAction action) =>
-      2 * _padding +
-      noticeTextWidth(context, action.label(context.l10n), _label);
+      2 * _paddingOf(action) +
+      noticeTextWidth(context, action.label(context.l10n), _labelOf(action));
 
   @override
   State<_ActionButton> createState() => _ActionButtonState();
@@ -512,7 +527,8 @@ class _ActionButtonState extends State<_ActionButton> {
   Widget build(BuildContext context) {
     final action = widget.action;
     final label = action.label(context.l10n);
-    final edge = widget.quiet
+    final radius = action.filled ? 14.0 : 12.0;
+    final edge = widget.quiet || action.filled
         ? null
         : _pressed
         ? StagePalette.edgePressed
@@ -529,21 +545,23 @@ class _ActionButtonState extends State<_ActionButton> {
           null => null,
         },
         semanticLabel: label,
-        borderRadius: 12,
+        borderRadius: radius,
         onTap: action.onPressed,
         child: AnimatedContainer(
           duration: _pressed ? Duration.zero : _ActionButton._release,
           curve: Curves.easeOut,
           height: 56,
-          padding: const EdgeInsets.symmetric(
-            horizontal: _ActionButton._padding - 2,
+          padding: EdgeInsets.symmetric(
+            horizontal: _ActionButton._paddingOf(action) - 2,
           ),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: _pressed
+            color: action.filled
+                ? StagePalette.ink.withValues(alpha: _pressed ? 0.8 : 1)
+                : _pressed
                 ? StagePalette.buttonPressed
                 : StagePalette.buttonPressed.withValues(alpha: 0),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(radius),
             border: Border.all(
               color: edge ?? StagePalette.noticeEdge.withValues(alpha: 0),
               width: 2,
@@ -552,9 +570,9 @@ class _ActionButtonState extends State<_ActionButton> {
           child: AppText(
             label,
             maxLines: 1,
-            style: _ActionButton._label.copyWith(
-              color: widget.quiet ? StagePalette.muted : StagePalette.ink,
-            ),
+            style: _ActionButton._labelOf(
+              action,
+            ).copyWith(color: widget.quiet ? StagePalette.muted : null),
           ),
         ),
       ),
