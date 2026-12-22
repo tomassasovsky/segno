@@ -757,7 +757,7 @@ class _TargetRow extends StatelessWidget {
               curve: Curves.easeOut,
               child: const StageGlyphView(
                 key: Key('pedal_target_current_mark'),
-                glyph: StageGlyph.check,
+                glyph: StageGlyph.tick,
                 color: StagePalette.sky,
                 size: 28,
                 stroke: 2.8,

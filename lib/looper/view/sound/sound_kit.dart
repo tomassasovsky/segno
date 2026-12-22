@@ -156,7 +156,7 @@ class StageCheck extends StatelessWidget {
           child: on
               ? const Center(
                   child: StageGlyphView(
-                    glyph: StageGlyph.check,
+                    glyph: StageGlyph.tick,
                     color: StagePalette.band,
                     size: 26,
                     stroke: 3,

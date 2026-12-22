@@ -32,7 +32,7 @@ enum StageGlyph {
   setup,
 
   /// A tick, `M5 12l5 5 9-10` (SEG-233, `Sound`).
-  check,
+  tick,
 
   /// A speaker with a cross, `M4 9v6h4l5 4V5L8 9z` and `M16 9l5 6M21 9l-5 6`
   /// (SEG-233, `Sound`'s Mute).
@@ -130,7 +130,7 @@ class StageGlyphPainter extends CustomPainter {
           line(x, 5, x, 13);
           line(x, 13, x, 19);
         }
-      case StageGlyph.check:
+      case StageGlyph.tick:
         canvas.drawPath(
           Path()
             ..moveTo(5, 12)
