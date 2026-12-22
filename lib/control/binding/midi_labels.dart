@@ -43,16 +43,19 @@ String _control(
 /// board writes them. Lists that join several sources with commas keep
 /// [midiSourceName].
 String midiSourceLabel(AppLocalizations l10n, MidiSource source) {
-  final control =
-      source.protocol == MidiProtocol.standard &&
-          source.kind == ControllerSourceKind.midiNote
-      ? l10n.setupMidiSourceNote(noteName(source.number))
-      : _control(l10n, source);
+  final control = _pageControl(l10n, source);
   final channel = source.channel;
   return channel == null
       ? l10n.setupMidiSourceOnOmni(control)
       : l10n.setupMidiSourceOnChannel(control, channel + 1);
 }
+
+/// The control alone as the MIDI page names it: a note by its pitch.
+String _pageControl(AppLocalizations l10n, MidiSource source) =>
+    source.protocol == MidiProtocol.standard &&
+        source.kind == ControllerSourceKind.midiNote
+    ? l10n.setupMidiSourceNote(noteName(source.number))
+    : _control(l10n, source);
 
 /// What Learn received: the value out of the largest the format carries, or
 /// the step a relative control moved.
@@ -62,10 +65,21 @@ String midiReceivedLine(AppLocalizations l10n, MidiControlEvent event) {
   return l10n.midiReceivedSteps(delta.abs(), delta > 0 ? '+$delta' : '$delta');
 }
 
-/// The channel a mapping receives on, as its picker button reads.
-String midiReceiveLabel(AppLocalizations l10n, int? channel) => channel == null
-    ? l10n.midiReceiveOmni
-    : l10n.midiReceiveChannel(channel + 1);
+/// How the mapping editor names the control it learned: "CC 22, channel 1".
+String midiLearnedLabel(AppLocalizations l10n, MidiSource source) {
+  final control = _pageControl(l10n, source);
+  final channel = source.channel;
+  return channel == null
+      ? l10n.midiSourceFullOmni(control)
+      : l10n.midiSourceFullChannel(control, channel + 1);
+}
+
+/// How the mapping editor names a message as it comes in, without its
+/// channel: "CC 22", "Note C1", "PC 12".
+String midiIncomingLabel(AppLocalizations l10n, MidiSource source) =>
+    source.kind == ControllerSourceKind.midiProgram
+    ? l10n.midiComingInProgram(source.number)
+    : _pageControl(l10n, source);
 
 /// What a message format is called.
 String midiFormatLabel(AppLocalizations l10n, MidiProtocol protocol) =>

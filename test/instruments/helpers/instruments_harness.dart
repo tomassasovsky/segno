@@ -112,6 +112,7 @@ Future<void> pumpInstruments(
             supportedLocales: AppLocalizations.supportedLocales,
             theme: ThemeData(
               fontFamily: SurfaceTheme.displayFont,
+              fontFamilyFallback: SurfaceTheme.fontFallback,
               extensions: [
                 SurfaceTheme.dark,
                 routingGraphThemeFromSurface(SurfaceTheme.dark),

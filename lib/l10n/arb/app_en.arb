@@ -5587,124 +5587,6 @@
             }
         }
     },
-    "pedalLedModeRecord": "Record",
-    "@pedalLedModeRecord": {
-        "description": "LED colors mode tab: Record mode, by its own name (the catalogue calls its Mode action Exit). One of eleven tabs sharing a row, about 160 px wide."
-    },
-    "pedalLedModeMute": "Mute",
-    "@pedalLedModeMute": {
-        "description": "LED colors mode tab: Mute mode, by its own name. One of eleven tabs sharing a row, about 160 px wide."
-    },
-    "pedalLedReset": "Reset to defaults",
-    "@pedalLedReset": {
-        "description": "Puts every LED color of the shown mode back to the pedal's original colors."
-    },
-    "pedalLedStateRecording": "Recording",
-    "@pedalLedStateRecording": {
-        "description": "LED state: capturing a first pass."
-    },
-    "pedalLedStateOverdubbing": "Overdubbing",
-    "@pedalLedStateOverdubbing": {
-        "description": "LED state: overdubbing an existing loop."
-    },
-    "pedalLedStatePlaying": "Playing",
-    "@pedalLedStatePlaying": {
-        "description": "LED state: a loop is playing."
-    },
-    "pedalLedStateSelected": "Selected",
-    "@pedalLedStateSelected": {
-        "description": "LED state: the selected track or channel."
-    },
-    "pedalLedStateArmed": "Armed",
-    "@pedalLedStateArmed": {
-        "description": "LED state, Mute mode: armed and audible."
-    },
-    "pedalLedStateEngaged": "Engaged",
-    "@pedalLedStateEngaged": {
-        "description": "LED state, FX mode: the chain or binding is on."
-    },
-    "pedalLedStateFading": "Fading",
-    "@pedalLedStateFading": {
-        "description": "LED state, Fade mode: fading or faded out."
-    },
-    "pedalLedStateReversed": "Reversed",
-    "@pedalLedStateReversed": {
-        "description": "LED state, Reverse mode: playing reversed."
-    },
-    "pedalLedStatePeelable": "Can peel",
-    "@pedalLedStatePeelable": {
-        "description": "LED state, Peel mode: a press would remove a layer."
-    },
-    "pedalLedStateTuned": "Tuning",
-    "@pedalLedStateTuned": {
-        "description": "LED state, Tuner mode: the input being tuned."
-    },
-    "pedalLedStateMuted": "Muted",
-    "@pedalLedStateMuted": {
-        "description": "LED state, Tuner mode: the tuned input is muted."
-    },
-    "pedalLedStateIdle": "Idle",
-    "@pedalLedStateIdle": {
-        "description": "LED state of Rec/Play: lit with no loop running."
-    },
-    "pedalLedStateCurrent": "Lit",
-    "@pedalLedStateCurrent": {
-        "description": "LED state of MODE, which is always lit."
-    },
-    "pedalLedStateLaterBank": "Bank B",
-    "@pedalLedStateLaterBank": {
-        "description": "LED state of Bank: bank B or a later page."
-    },
-    "pedalLedStateLit": "Active",
-    "@pedalLedStateLit": {
-        "description": "LED state, Custom mode: the assigned function is active."
-    },
-    "pedalLedStatePressed": "Pressed",
-    "@pedalLedStatePressed": {
-        "description": "LED state: the pedal is held. Every press lights its pedal at once."
-    },
-    "pedalColorEditTitle": "Edit color",
-    "@pedalColorEditTitle": {
-        "description": "Title of the colour editor while changing a colour the palette already has."
-    },
-    "pedalColorEditConfirm": "Save color",
-    "@pedalColorEditConfirm": {
-        "description": "Commits a change to a colour the palette already has, moving every footswitch that uses it."
-    },
-    "pedalColorDialogLabel": "LED color",
-    "@pedalColorDialogLabel": {
-        "description": "Accessible name of the colour editor dialog."
-    },
-    "pedalColorHue": "Hue",
-    "@pedalColorHue": {
-        "description": "Which colour it is, in degrees around the colour wheel."
-    },
-    "pedalColorSaturation": "Saturation",
-    "@pedalColorSaturation": {
-        "description": "How much colour there is, against white."
-    },
-    "pedalColorBrightness": "Brightness",
-    "@pedalColorBrightness": {
-        "description": "How hard the LED is driven."
-    },
-    "pedalColorDegrees": "{value}°",
-    "@pedalColorDegrees": {
-        "description": "The hue readout, in degrees.",
-        "placeholders": {
-            "value": {
-                "type": "int"
-            }
-        }
-    },
-    "pedalColorPercent": "{value}%",
-    "@pedalColorPercent": {
-        "description": "The saturation and brightness readouts, as percentages.",
-        "placeholders": {
-            "value": {
-                "type": "int"
-            }
-        }
-    },
     "externalJackCtrl1": "CTRL 1",
     "@externalJackCtrl1": {
         "description": "The first external control jack, named as the socket is silkscreened."
@@ -6081,18 +5963,6 @@
     "@midiActionsNeedButton": {
         "description": "Notice when Knob / fader is chosen while the mapping drives actions."
     },
-    "midiButton": "Button",
-    "@midiButton": {
-        "description": "A plain CC read as a press and release."
-    },
-    "midiButtonBehavior": "Button behavior",
-    "@midiButtonBehavior": {
-        "description": "Accessible name of the Momentary or Toggle choice."
-    },
-    "midiCancelLearn": "Cancel Learn",
-    "@midiCancelLearn": {
-        "description": "Stops listening and keeps the editor open."
-    },
     "midiChannel": "Channel {channel}",
     "@midiChannel": {
         "description": "One MIDI channel, numbered from 1.",
@@ -6102,10 +5972,6 @@
             }
         }
     },
-    "midiControlBehavior": "Control behavior",
-    "@midiControlBehavior": {
-        "description": "Accessible name of the Knob / fader or Button choice."
-    },
     "midiControlSettingFailed": "Could not save MIDI control setting",
     "@midiControlSettingFailed": {
         "description": "Notice when writing the MIDI control switch failed."
@@ -6114,15 +5980,11 @@
     "@midiControlsEmpty": {
         "description": "Placeholder when a mapping drives nothing yet."
     },
-    "midiControlsHeading": "Controls",
-    "@midiControlsHeading": {
-        "description": "Heading over what a MIDI mapping drives."
-    },
     "midiControlsTitle": "MIDI controls",
     "@midiControlsTitle": {
         "description": "Title of the MIDI controls page."
     },
-    "midiDelete": "Delete",
+    "midiDelete": "Remove",
     "@midiDelete": {
         "description": "Deletes the saved MIDI mapping being edited."
     },
@@ -6182,17 +6044,9 @@
     "@midiFormatStandardDetail": {
         "description": "Detail under the ordinary MIDI format."
     },
-    "midiKnobOrFader": "Knob / fader",
-    "@midiKnobOrFader": {
-        "description": "A plain CC read as a position."
-    },
     "midiLearn": "Learn",
     "@midiLearn": {
         "description": "Starts listening for a control."
-    },
-    "midiLearnAnother": "Learn another control",
-    "@midiLearnAnother": {
-        "description": "Starts listening for a different control."
     },
     "midiLearnReconnect": "Reconnect the controller to continue.",
     "@midiLearnReconnect": {
@@ -6206,7 +6060,7 @@
     "@midiMappingRemoved": {
         "description": "Notice after a MIDI mapping is deleted."
     },
-    "midiMappingTitle": "Mapping",
+    "midiMappingTitle": "MIDI mapping",
     "@midiMappingTitle": {
         "description": "Title of the MIDI mapping editor."
     },
@@ -6221,10 +6075,6 @@
     "midiMomentary": "Momentary",
     "@midiMomentary": {
         "description": "A button whose values follow the press."
-    },
-    "midiMoveAControl": "Move a control",
-    "@midiMoveAControl": {
-        "description": "Shown while Learn is listening."
     },
     "midiNoControlSelected": "No control selected",
     "@midiNoControlSelected": {
@@ -6258,34 +6108,13 @@
     "@midiPressed": {
         "description": "An action that runs when the control is pressed."
     },
-    "midiRangeFrom": "From",
-    "@midiRangeFrom": {
-        "description": "The value a knob writes at the bottom of its travel."
-    },
-    "midiRangeTo": "To",
-    "@midiRangeTo": {
-        "description": "The value a knob writes at the top of its travel."
-    },
     "midiRangeValue": "Value",
     "@midiRangeValue": {
         "description": "The value a Program Change writes."
     },
-    "midiReceiveChannel": "Receive · Channel {channel}",
-    "@midiReceiveChannel": {
-        "description": "The channel a mapping listens on; opens the channel picker.",
-        "placeholders": {
-            "channel": {
-                "type": "int"
-            }
-        }
-    },
     "midiReceiveChannelTitle": "Receive channel",
     "@midiReceiveChannelTitle": {
         "description": "Title of the MIDI channel picker."
-    },
-    "midiReceiveOmni": "Receive · Omni",
-    "@midiReceiveOmni": {
-        "description": "A mapping that listens on every channel; opens the channel picker."
     },
     "midiReceived": "Received {value} / {maximum}",
     "@midiReceived": {
@@ -8631,7 +8460,7 @@
     "@instrumentsUseComputerKeys": {
         "description": "The computer keys row's toggle, accessible name."
     },
-    "instrumentsButtonNotes": "Notes played by buttons",
+    "instrumentsButtonNotes": "Notes the pedals play",
     "@instrumentsButtonNotes": {
         "description": "Row and title: the notes pedals and MIDI buttons are offered for this instrument."
     },
@@ -8639,9 +8468,9 @@
     "@instrumentsNoAssignments": {
         "description": "The Pedals & controls list before any control names the instrument."
     },
-    "instrumentsUseNotes": "Use notes",
+    "instrumentsUseNotes": "Use these notes",
     "@instrumentsUseNotes": {
-        "description": "Saves the notes played by buttons."
+        "description": "Keeps the notes chosen in the notes editor."
     },
     "instrumentsLiveSound": "Live sound",
     "@instrumentsLiveSound": {
@@ -8658,22 +8487,6 @@
     "instrumentsEffects": "Effects",
     "@instrumentsEffects": {
         "description": "Opens the instrument's input effects."
-    },
-    "instrumentsPlayKeyboard": "Play the keyboard",
-    "@instrumentsPlayKeyboard": {
-        "description": "The touch keyboard's legend."
-    },
-    "instrumentsPlayPads": "Play the pads",
-    "@instrumentsPlayPads": {
-        "description": "The touch pads' legend."
-    },
-    "instrumentsLowerOctave": "Lower octave",
-    "@instrumentsLowerOctave": {
-        "description": "Moves the mapping editor's keyboard down an octave."
-    },
-    "instrumentsHigherOctave": "Higher octave",
-    "@instrumentsHigherOctave": {
-        "description": "Moves the mapping editor's keyboard up an octave."
     },
     "instrumentsFamily": "{family, select, keys{Keys} organs{Organs} synths{Synths} bass{Bass} strings{Strings} drums{Drums} percussion{Percussion} other{Sounds}}",
     "@instrumentsFamily": {
@@ -8738,26 +8551,9 @@
             }
         }
     },
-    "instrumentsMidiInputTitle": "MIDI input",
-    "@instrumentsMidiInputTitle": {
-        "description": "The MIDI input sheet's title."
-    },
-    "instrumentsPortDisconnected": "{name} · Disconnected",
-    "@instrumentsPortDisconnected": {
-        "description": "A MIDI device in the MIDI input sheet that is not plugged in.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "instrumentsReceiveChannel": "Receive channel",
-    "@instrumentsReceiveChannel": {
-        "description": "The MIDI input sheet's channel field."
-    },
-    "instrumentsAllChannels": "All channels",
+    "instrumentsAllChannels": "All",
     "@instrumentsAllChannels": {
-        "description": "The channel field's value when the instrument listens on every channel."
+        "description": "The MIDI input popup's Channel when the instrument listens on every channel."
     },
     "instrumentsLowestNote": "Lowest note",
     "@instrumentsLowestNote": {
@@ -8776,59 +8572,13 @@
             }
         }
     },
-    "instrumentsFullRange": "Incoming pitch and velocity pass through the full selected range.",
-    "@instrumentsFullRange": {
-        "description": "The MIDI input sheet's hint when no other instrument overlaps."
-    },
-    "instrumentsMidiExtras": "Sustain · pitch bend ±2 semitones · modulation · pressure",
-    "@instrumentsMidiExtras": {
-        "description": "What else the MIDI input passes to the instrument."
-    },
-    "instrumentsRemapping": "Note & pad remapping",
-    "@instrumentsRemapping": {
-        "description": "Opens the MIDI note mappings from the MIDI input sheet."
-    },
-    "instrumentsKeyMappingsTitle": "Computer key mappings",
-    "@instrumentsKeyMappingsTitle": {
-        "description": "The computer key mappings sheet's title."
-    },
-    "instrumentsMidiMappingsTitle": "MIDI note mappings",
-    "@instrumentsMidiMappingsTitle": {
-        "description": "The MIDI note and pad remaps list's title."
-    },
-    "instrumentsAddMapping": "Add mapping",
-    "@instrumentsAddMapping": {
-        "description": "Adds a row to a mappings list."
-    },
     "instrumentsNoMappings": "No custom mappings.",
     "@instrumentsNoMappings": {
         "description": "A mappings list with no rows."
     },
-    "instrumentsRemoveMapping": "Remove mapping {number}",
-    "@instrumentsRemoveMapping": {
-        "description": "The accessible name of a mapping row's remove button.",
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "instrumentsComputerKeyboard": "Computer keyboard",
-    "@instrumentsComputerKeyboard": {
-        "description": "The detail line of a computer key mapping's source."
-    },
-    "instrumentsMidiNoteSource": "MIDI {note}",
-    "@instrumentsMidiNoteSource": {
-        "description": "A MIDI note mapping's source, by note name.",
-        "placeholders": {
-            "note": {
-                "type": "String"
-            }
-        }
-    },
-    "instrumentsMidiCcSource": "MIDI CC {number}",
+    "instrumentsMidiCcSource": "CC {number}",
     "@instrumentsMidiCcSource": {
-        "description": "A MIDI controller mapping's source.",
+        "description": "A MIDI controller mapping's source, on its keycap.",
         "placeholders": {
             "number": {
                 "type": "int"
@@ -8856,33 +8606,9 @@
             }
         }
     },
-    "instrumentsAddKeyMapping": "Add computer key mapping",
-    "@instrumentsAddKeyMapping": {
-        "description": "The mapping editor's title for a new computer key mapping."
-    },
-    "instrumentsEditKeyMapping": "Edit computer key mapping",
-    "@instrumentsEditKeyMapping": {
-        "description": "The mapping editor's title for a computer key mapping."
-    },
-    "instrumentsAddMidiMapping": "Add MIDI mapping",
-    "@instrumentsAddMidiMapping": {
-        "description": "The mapping editor's title for a new MIDI mapping."
-    },
-    "instrumentsEditMidiMapping": "Edit MIDI mapping",
-    "@instrumentsEditMidiMapping": {
-        "description": "The mapping editor's title for a MIDI mapping."
-    },
-    "instrumentsMappingControl": "Control",
-    "@instrumentsMappingControl": {
-        "description": "The mapping editor's control field."
-    },
     "instrumentsComputerKey": "Computer key",
     "@instrumentsComputerKey": {
         "description": "The kind of control a computer key mapping learns."
-    },
-    "instrumentsMidiNoteOrButton": "MIDI note or button",
-    "@instrumentsMidiNoteOrButton": {
-        "description": "The kind of control a MIDI mapping learns."
     },
     "instrumentsPressAKey": "Press a key",
     "@instrumentsPressAKey": {
@@ -8896,13 +8622,13 @@
     "@instrumentsLearnControl": {
         "description": "The Learn button before a control is learned."
     },
-    "instrumentsLearnKeyHint": "Press Learn, then a key on your keyboard.",
+    "instrumentsLearnKeyHint": "Press a key on your keyboard. Escape cancels.",
     "@instrumentsLearnKeyHint": {
-        "description": "The control field's hint before a computer key is learned."
+        "description": "Beside the keycap while the editor waits for a computer key."
     },
-    "instrumentsLearnMidiHint": "Press Learn, then play a MIDI note or button.",
+    "instrumentsLearnMidiHint": "Play the pad or note.",
     "@instrumentsLearnMidiHint": {
-        "description": "The control field's hint before a MIDI control is learned."
+        "description": "Beside the keycap while the editor waits for a MIDI pad, note or controller."
     },
     "instrumentsKeyRefused": "Choose a letter, number or punctuation key.",
     "@instrumentsKeyRefused": {
@@ -8911,10 +8637,6 @@
     "instrumentsMappingNotes": "Notes",
     "@instrumentsMappingNotes": {
         "description": "The mapping editor's notes field."
-    },
-    "instrumentsChooseBelow": "Choose on the keyboard below",
-    "@instrumentsChooseBelow": {
-        "description": "The notes field before any note is chosen."
     },
     "instrumentsRemoveNote": "Remove {note}",
     "@instrumentsRemoveNote": {
@@ -8925,17 +8647,13 @@
             }
         }
     },
-    "instrumentsLearnNotes": "Learn notes",
+    "instrumentsLearnNotes": "Learn by playing",
     "@instrumentsLearnNotes": {
-        "description": "Starts learning the mapping's notes from MIDI."
+        "description": "Starts learning the notes from MIDI in the notes editor."
     },
     "instrumentsPlayNotesNow": "Play notes now",
     "@instrumentsPlayNotesNow": {
         "description": "The Learn notes button while it waits for MIDI notes."
-    },
-    "instrumentsNoteNumber": "MIDI note number",
-    "@instrumentsNoteNumber": {
-        "description": "The accessible name of the note number entry."
     },
     "instrumentsStepDown": "Decrease",
     "@instrumentsStepDown": {
@@ -8945,33 +8663,78 @@
     "@instrumentsStepUp": {
         "description": "Screen reader name of a controller editor number field's plus button, after the field's name."
     },
-    "instrumentsAddNote": "Add note",
-    "@instrumentsAddNote": {
-        "description": "Adds the note number entry's note."
-    },
-    "instrumentsNotesToPlay": "Notes to play · choose one or more",
+    "instrumentsNotesToPlay": "Tap the notes to play together.",
     "@instrumentsNotesToPlay": {
-        "description": "The mapping editor's keyboard heading."
+        "description": "Over the notes editor's keyboard."
     },
-    "instrumentsViewRange": "View {low}–{high}",
-    "@instrumentsViewRange": {
-        "description": "The notes the mapping editor's keyboard shows.",
+    "instrumentsMappingConflict": "Already in the list. Change its notes there.",
+    "@instrumentsMappingConflict": {
+        "description": "Beside the keycap when another row has the learned key or pad."
+    },
+    "instrumentsChannel": "Channel",
+    "@instrumentsChannel": {
+        "description": "The MIDI input popup's channel stepper."
+    },
+    "instrumentsRemappingHelp": "Make a pad or key play other notes",
+    "@instrumentsRemappingHelp": {
+        "description": "Under Note and pad remapping in the MIDI input popup."
+    },
+    "instrumentsKeysHelp": "Tap a key to change the notes it plays.",
+    "@instrumentsKeysHelp": {
+        "description": "Under the Computer keys popup's title."
+    },
+    "instrumentsPadsHelp": "Tap a pad to change the notes it plays.",
+    "@instrumentsPadsHelp": {
+        "description": "Under the Note and pad remapping title."
+    },
+    "instrumentsAddKey": "+ Add a key",
+    "@instrumentsAddKey": {
+        "description": "Adds a computer key to the list."
+    },
+    "instrumentsAddPad": "+ Add a pad",
+    "@instrumentsAddPad": {
+        "description": "Adds a MIDI pad or note to the list."
+    },
+    "instrumentsPadOrNote": "Pad or note",
+    "@instrumentsPadOrNote": {
+        "description": "The title of a MIDI remap's editor."
+    },
+    "instrumentsKeyLabel": "Key",
+    "@instrumentsKeyLabel": {
+        "description": "The label of the editor row that shows the computer key."
+    },
+    "instrumentsPadLabel": "Pad",
+    "@instrumentsPadLabel": {
+        "description": "The label of the editor row that shows the MIDI pad, note or controller."
+    },
+    "instrumentsChooseKey": "Choose a key",
+    "@instrumentsChooseKey": {
+        "description": "Learns the computer key of a new mapping."
+    },
+    "instrumentsChoosePad": "Choose a pad",
+    "@instrumentsChoosePad": {
+        "description": "Learns the MIDI pad or note of a new mapping."
+    },
+    "instrumentsUseAnotherKey": "Use another key",
+    "@instrumentsUseAnotherKey": {
+        "description": "Learns another computer key for a mapping."
+    },
+    "instrumentsUseAnotherPad": "Use another pad",
+    "@instrumentsUseAnotherPad": {
+        "description": "Learns another MIDI pad or note for a mapping."
+    },
+    "instrumentsRemoveKey": "Remove",
+    "@instrumentsRemoveKey": {
+        "description": "Takes the key or pad being edited out of the list."
+    },
+    "instrumentsNotesFull": "Up to {count} notes. Take one out to add another.",
+    "@instrumentsNotesFull": {
+        "description": "Over the notes editor's keyboard when no more notes fit.",
         "placeholders": {
-            "low": {
-                "type": "String"
-            },
-            "high": {
-                "type": "String"
+            "count": {
+                "type": "int"
             }
         }
-    },
-    "instrumentsMappingConflict": "This source already has a mapping. Edit its existing notes.",
-    "@instrumentsMappingConflict": {
-        "description": "The mapping editor's message when another row has the learned control."
-    },
-    "instrumentsUseMapping": "Use mapping",
-    "@instrumentsUseMapping": {
-        "description": "Keeps the mapping and returns to the list."
     },
     "instrumentsEditorClosed": "This instrument changed elsewhere, so its editor closed without saving.",
     "@instrumentsEditorClosed": {
@@ -10553,6 +10316,74 @@
     "@pedalColoursWhenNote": {
         "description": "Where the pedal colours show."
     },
+    "pedalLightsRecording": "Recording",
+    "@pedalLightsRecording": {
+        "description": "Pedal lights: the light of a pedal whose track records a first take."
+    },
+    "pedalLightsOverdub": "Overdub",
+    "@pedalLightsOverdub": {
+        "description": "Pedal lights: the light of a pedal whose track adds a layer."
+    },
+    "pedalLightsPlaying": "Playing",
+    "@pedalLightsPlaying": {
+        "description": "Pedal lights: the light of a pedal whose loop is heard."
+    },
+    "pedalLightsSelected": "Selected",
+    "@pedalLightsSelected": {
+        "description": "Pedal lights: the light of the selected track's pedal."
+    },
+    "pedalLightsPressed": "Pressed",
+    "@pedalLightsPressed": {
+        "description": "Pedal lights: the light of a pedal while it is held."
+    },
+    "pedalLightsPick": "Pick a light",
+    "@pedalLightsPick": {
+        "description": "Heading over the pedals and the lights on the Pedal lights page."
+    },
+    "pedalLightsPickNote": "The track pedals and Rec/Play show their loop with these in Tracks mode.",
+    "@pedalLightsPickNote": {
+        "description": "Note under Pick a light."
+    },
+    "pedalLightsRecordingWhen": "A first take is going in",
+    "@pedalLightsRecordingWhen": {
+        "description": "Beside Recording on the Pedal lights page: when it shows."
+    },
+    "pedalLightsOverdubWhen": "A layer is going on top",
+    "@pedalLightsOverdubWhen": {
+        "description": "Beside Overdub on the Pedal lights page: when it shows."
+    },
+    "pedalLightsPlayingWhen": "The loop is heard",
+    "@pedalLightsPlayingWhen": {
+        "description": "Beside Playing on the Pedal lights page: when it shows."
+    },
+    "pedalLightsSelectedWhen": "The track you are on, not playing",
+    "@pedalLightsSelectedWhen": {
+        "description": "Beside Selected on the Pedal lights page: when it shows."
+    },
+    "pedalLightsPressedWhen": "While your foot is on the pedal",
+    "@pedalLightsPressedWhen": {
+        "description": "Beside Pressed on the Pedal lights page: when it shows."
+    },
+    "pedalLightsRecordingNote": "Every pedal that shows a recording lights in this colour.",
+    "@pedalLightsRecordingNote": {
+        "description": "Note over the colours of the Recording light."
+    },
+    "pedalLightsOverdubNote": "Every pedal that shows an overdub lights in this colour.",
+    "@pedalLightsOverdubNote": {
+        "description": "Note over the colours of the Overdub light."
+    },
+    "pedalLightsPlayingNote": "Every pedal that shows a playing loop lights in this colour.",
+    "@pedalLightsPlayingNote": {
+        "description": "Note over the colours of the Playing light."
+    },
+    "pedalLightsSelectedNote": "The pedal of the track you are on lights in this colour.",
+    "@pedalLightsSelectedNote": {
+        "description": "Note over the colours of the Selected light."
+    },
+    "pedalLightsPressedNote": "Every pedal you press lights in this colour, in every mode.",
+    "@pedalLightsPressedNote": {
+        "description": "Note over the colours of the Pressed light."
+    },
     "a11yPedalColourSwatch": "Colour {number}",
     "@a11yPedalColourSwatch": {
         "description": "Spoken label of a colour swatch on the Pedal colours page.",
@@ -11999,15 +11830,6 @@
     "@setupPedalsHoldCustom": {
         "description": "Setup > Pedals: row for what a hold of the pedal runs in Custom mode."
     },
-    "setupPedalsColour": "Colour, {state}",
-    "@setupPedalsColour": {
-        "description": "Setup > Pedals: row for the pedal's light colour in Custom mode in one state (Active, Pressed).",
-        "placeholders": {
-            "state": {
-                "type": "String"
-            }
-        }
-    },
     "setupPedalsTrackHoldSub": "The same for all four track pedals",
     "@setupPedalsTrackHoldSub": {
         "description": "Setup > Pedals: under a track pedal's Hold, in Tracks row."
@@ -12045,10 +11867,6 @@
     "setupPedalsLightsTitle": "Pedal lights",
     "@setupPedalsLightsTitle": {
         "description": "Setup > Pedals: the block with the track pedals' light colours."
-    },
-    "setupPedalsLightOverdub": "Overdub",
-    "@setupPedalsLightOverdub": {
-        "description": "Setup > Pedals: under the colour a track pedal lights while overdubbing."
     },
     "setupPedalsColours": "Pedal colours",
     "@setupPedalsColours": {
@@ -12421,6 +12239,10 @@
     "stageTempoDouble": "Double the tempo",
     "@stageTempoDouble": {
         "description": "Screen reader name of the tempo panel's ×2 button."
+    },
+    "stageTempoClear": "Clear",
+    "@stageTempoClear": {
+        "description": "Tempo panel button: back to no tempo. Fits a 156 px button."
     },
     "stageClickFirstTake": "First take",
     "@stageClickFirstTake": {
@@ -13367,5 +13189,138 @@
                 "type": "int"
             }
         }
+    },
+    "midiControlBlock": "Control",
+    "@midiControlBlock": {
+        "description": "Title of the mapping editor block that shows which control the mapping reads."
+    },
+    "midiListening": "Listening… move a control",
+    "@midiListening": {
+        "description": "Learn is listening for the control the performer moves."
+    },
+    "midiLearnAgain": "Learn again",
+    "@midiLearnAgain": {
+        "description": "Listens for another control in place of the learned one."
+    },
+    "midiSourceFullChannel": "{source}, channel {channel}",
+    "@midiSourceFullChannel": {
+        "description": "The learned control and the channel it is read on.",
+        "placeholders": {
+            "source": {
+                "type": "String"
+            },
+            "channel": {
+                "type": "int"
+            }
+        }
+    },
+    "midiSourceFullOmni": "{source}, all channels",
+    "@midiSourceFullOmni": {
+        "description": "The learned control, read on every channel.",
+        "placeholders": {
+            "source": {
+                "type": "String"
+            }
+        }
+    },
+    "midiKindCc": "CC",
+    "@midiKindCc": {
+        "description": "Learn listens for a CC only."
+    },
+    "midiKindNote": "Note",
+    "@midiKindNote": {
+        "description": "Learn listens for a note only."
+    },
+    "midiKindAny": "Any",
+    "@midiKindAny": {
+        "description": "Learn listens for any message. Short: it shares a small tile with a tick."
+    },
+    "midiChannelShort": "Ch {channel}",
+    "@midiChannelShort": {
+        "description": "A receive channel, short. It shares a small tile with a tick.",
+        "placeholders": {
+            "channel": {
+                "type": "int"
+            }
+        }
+    },
+    "midiChannelAll": "All",
+    "@midiChannelAll": {
+        "description": "The mapping reads every channel. Short: it shares a small tile with a tick."
+    },
+    "midiComingIn": "Coming in",
+    "@midiComingIn": {
+        "description": "Title of the block that lists the last MIDI messages received."
+    },
+    "midiComingInEmpty": "Nothing yet",
+    "@midiComingInEmpty": {
+        "description": "No MIDI message has come in since the editor opened."
+    },
+    "midiComingInChannel": "ch {channel}",
+    "@midiComingInChannel": {
+        "description": "The channel a received message came on.",
+        "placeholders": {
+            "channel": {
+                "type": "int"
+            }
+        }
+    },
+    "midiComingInProgram": "PC {number}",
+    "@midiComingInProgram": {
+        "description": "A received Program Change, short.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "midiComingInClock": "Clock",
+    "@midiComingInClock": {
+        "description": "MIDI clock is coming in."
+    },
+    "midiComingInTempo": "{bpm} BPM",
+    "@midiComingInTempo": {
+        "description": "The tempo of the MIDI clock coming in.",
+        "placeholders": {
+            "bpm": {
+                "type": "int"
+            }
+        }
+    },
+    "midiChanges": "Changes",
+    "@midiChanges": {
+        "description": "Title of the block that lists what the control changes."
+    },
+    "midiSweep": "Sweep",
+    "@midiSweep": {
+        "description": "The control moves its values through their range."
+    },
+    "midiSwitch": "Switch",
+    "@midiSwitch": {
+        "description": "The control switches its values between the two ends of their range."
+    },
+    "midiRangeLow": "LO",
+    "@midiRangeLow": {
+        "description": "The low end of a value's range."
+    },
+    "midiRangeHigh": "HI",
+    "@midiRangeHigh": {
+        "description": "The high end of a value's range."
+    },
+    "midiAddValue": "+ Add a value",
+    "@midiAddValue": {
+        "description": "Chooses the first thing the control changes."
+    },
+    "midiAddAnotherValue": "+ Add another value",
+    "@midiAddAnotherValue": {
+        "description": "Chooses one more thing the control changes."
+    },
+    "midiRangeTitle": "Range",
+    "@midiRangeTitle": {
+        "description": "Title of the block that sets the two ends of a value's range."
+    },
+    "midiWhatItChanges": "What it changes",
+    "@midiWhatItChanges": {
+        "description": "Title of the block that names one thing the control changes."
     }
 }

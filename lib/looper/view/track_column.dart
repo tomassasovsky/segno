@@ -15,6 +15,7 @@ import 'package:segno/looper/view/loop_count_words.dart';
 import 'package:segno/looper/view/looper_meter_state.dart';
 import 'package:segno/looper/view/queued_blink.dart';
 import 'package:segno/looper/view/rename_track_dialog.dart';
+import 'package:segno/looper/view/take_bar_segments.dart';
 import 'package:segno/looper/view/track_capture_count.dart';
 import 'package:segno/looper/view/track_meters.dart';
 import 'package:segno/looper/view/track_ring_body.dart';
@@ -882,13 +883,20 @@ class TrackMeterBody extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: TrackColumn.gap,
       children: [
-        TrackBarSegments(
-          key: Key('tracks_progress_${track.channel}'),
-          channel: track.channel,
-          state: state,
-          colour: colour,
-          bars: bars,
-        ),
+        if (track.state == TrackState.recording)
+          TakeBarSegments(
+            key: Key('tracks_progress_${track.channel}'),
+            channel: track.channel,
+            colour: colour,
+          )
+        else
+          TrackBarSegments(
+            key: Key('tracks_progress_${track.channel}'),
+            channel: track.channel,
+            state: state,
+            colour: colour,
+            bars: bars,
+          ),
         if (!empty)
           TrackCountRow(
             channel: track.channel,
@@ -1161,10 +1169,10 @@ class TrackCountRow extends StatelessWidget {
 
 /// The loop's bars as segments, filling as the loop goes (the Meters
 /// board's `segs`): one per bar of a recorded loop, done bars full and the
-/// bar under the playhead filling; four per take while a first take records,
-/// cycling as its bars pass; all full and grey while stopped; one empty
-/// segment on an empty track. A loop longer than [maxSegments] bars draws
-/// [maxSegments], each an equal share.
+/// bar under the playhead filling; all full and grey while stopped; one
+/// empty segment on an empty track. A loop longer than [maxSegments] bars
+/// draws [maxSegments], each an equal share. A take that records draws
+/// [TakeBarSegments] in their place.
 ///
 /// A leaf on the live playheads, like [TrackPeakMeter] on the levels.
 class TrackBarSegments extends StatelessWidget {
@@ -1195,13 +1203,9 @@ class TrackBarSegments extends StatelessWidget {
   /// The segments' height.
   static const double height = 18;
 
-  /// The segments a recording take cycles through.
-  static const int takeSegments = 4;
-
   @override
   Widget build(BuildContext context) {
     final count = switch (state) {
-      LooperMeterState.recording => takeSegments,
       LooperMeterState.empty => 1,
       _ => math.min(math.max(bars ?? 1, 1), maxSegments),
     };
@@ -1215,28 +1219,6 @@ class TrackBarSegments extends StatelessWidget {
         ground: state == LooperMeterState.empty
             ? StagePalette.segmentEmpty
             : StagePalette.segment,
-      );
-    }
-    if (state == LooperMeterState.recording) {
-      final framesPerBar = context.select<LooperBloc, double?>(
-        (bloc) =>
-            bloc.state.transport.framesPerBar(bloc.state.status.sampleRate),
-      );
-      return LivePlayhead<double>(
-        key: ValueKey(('take', channel, framesPerBar)),
-        select: (playhead) {
-          final capture = playhead.capture(channel);
-          if (framesPerBar == null || framesPerBar <= 0) return 0;
-          final barsSoFar = capture.frames / framesPerBar;
-          // The cycle of four the take is in, as a fraction of it.
-          return (barsSoFar % takeSegments) / takeSegments;
-        },
-        builder: (context, progress) => BarSegmentRow(
-          count: count,
-          progress: progress,
-          colour: colour,
-          ground: StagePalette.segment,
-        ),
       );
     }
     return LivePlayhead<double>(
