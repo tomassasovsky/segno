@@ -6,6 +6,9 @@ import 'package:segno/theme/stage_palette.dart';
 /// on a USB drive`). The Library, its New session sheet and the Backups page
 /// use these values exactly.
 abstract final class LibraryPalette {
+  /// The header's title of the section that is not shown (`LibAudio`).
+  static const Color otherTitle = Color(0xFF6B6B75);
+
   /// A column heading and the search placeholder.
   static const Color label = Color(0xFF8C8C96);
 
@@ -44,6 +47,15 @@ abstract final class LibraryPalette {
 
   /// The sheet's shadow.
   static const Color shadow = Color(0xB2000000);
+
+  /// The page under an audio sheet, dimmed (`LibAudioCopy`).
+  static const Color audioScrim = Color(0xB8050506);
+
+  /// An audio sheet's shadow.
+  static const Color audioShadow = Color(0x73000000);
+
+  /// An audio recording's waveform (`LibAudio`).
+  static const Color wave = Color(0xFF5A5A64);
 
   /// A refusal or a failure.
   static const Color failure = Color(0xFFFF3B4E);

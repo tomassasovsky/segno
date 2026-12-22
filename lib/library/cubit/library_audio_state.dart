@@ -1,7 +1,6 @@
 part of 'library_audio_cubit.dart';
 
-/// The Audio tab's two folders (pen 18/01's file browser; deviation 4 adds
-/// `Sessions`).
+/// The Audio tab's two lists (`LibAudio`'s chips).
 enum LibraryAudioFolder {
   /// Finished recordings, the recovered ones included.
   performances,
@@ -84,66 +83,103 @@ enum LibraryAudioExportKind {
   stems,
 }
 
-/// An export in front of the player.
+/// A copy to USB, of the item [key]: asked about, running, or over. It stays
+/// with its item, so another one can be selected meanwhile.
 sealed class LibraryAudioExport extends Equatable {
-  const new();
+  const new(this.key);
+
+  /// The item it copies ([LibraryAudioItem.key]).
+  final String key;
 }
 
-/// Copying (pen 20/08).
-final class LibraryExportRunning extends LibraryAudioExport {
-  /// Creates the running export of [name] into [folder].
-  const new({required this.name, required this.folder, this.fraction = 0});
+/// What to copy is being asked (`LibAudioCopy`).
+final class LibraryExportChoosing extends LibraryAudioExport {
+  /// Creates the question for the item [key], going to [drive].
+  const new(super.key, {required this.drive});
 
-  /// What is being exported.
+  /// The drive's label; empty when it has none.
+  final String drive;
+
+  @override
+  List<Object?> get props => [key, drive];
+}
+
+/// Copying (`LibAudioCopying`).
+final class LibraryExportRunning extends LibraryAudioExport {
+  /// Creates the running copy of [name] to [drive].
+  const new(
+    super.key, {
+    required this.name,
+    required this.drive,
+    this.fraction = 0,
+    this.cancelling = false,
+  });
+
+  /// What is being copied.
   final String name;
 
-  /// Where it goes on the drive.
-  final LibraryAudioFolder folder;
+  /// The drive's label; empty when it has none.
+  final String drive;
 
   /// The share of its bytes copied.
   final double fraction;
 
+  /// Whether `Cancel` was pressed and the copy is stopping.
+  final bool cancelling;
+
   @override
-  List<Object?> get props => [name, folder, fraction];
+  List<Object?> get props => [key, name, drive, fraction, cancelling];
 }
 
-/// The name is taken on the drive (pen 20/09): `Keep both` or `Replace`.
+/// The name is taken on the drive: `Keep both` or `Replace`.
 final class LibraryExportConflict extends LibraryAudioExport {
   /// Creates the conflict for [name].
-  const new(this.name);
+  const new(super.key, {required this.name});
 
-  /// The export's name.
+  /// The copy's name.
   final String name;
 
   @override
-  List<Object?> get props => [name];
+  List<Object?> get props => [key, name];
 }
 
-/// No writable drive, or it went away (pen 20/10).
+/// No writable drive, or it went away.
 final class LibraryExportNeedsDrive extends LibraryAudioExport {
   /// Creates the request for a drive.
-  const new();
+  const new(super.key);
 
   @override
-  List<Object?> get props => const [];
+  List<Object?> get props => [key];
 }
 
-/// Done (pen 20/12).
+/// Done (`LibAudioCopied`).
 final class LibraryExportDone extends LibraryAudioExport {
-  /// Creates the done state for [name], written into [folder].
-  const new({required this.name, required this.folder});
+  /// Creates the done state of a copy into [folder] on [drive].
+  const new(super.key, {required this.drive, required this.folder});
 
-  /// What landed on the drive: the file or the package's name.
-  final String name;
+  /// The drive's label; empty when it has none.
+  final String drive;
 
-  /// The folder it is in.
-  final LibraryAudioFolder folder;
+  /// The folder it is in, as the drive names it.
+  final String folder;
 
   @override
-  List<Object?> get props => [name, folder];
+  List<Object?> get props => [key, drive, folder];
 }
 
-/// What the preview card's line reports (pen 20/11's place).
+/// It stopped with [error], and the drive is as it was.
+final class LibraryExportFailed extends LibraryAudioExport {
+  /// Creates the failure.
+  const new(super.key, this.error);
+
+  /// Why.
+  final LibraryAudioError error;
+
+  @override
+  List<Object?> get props => [key, error];
+}
+
+/// Why an action on the selected item did not go through.
 enum LibraryAudioError {
   /// The drive has too little room for the export.
   notEnoughSpace,
@@ -176,7 +212,7 @@ enum LibraryAudioError {
   deleteFailed,
 }
 
-/// A file playing through `Preview`.
+/// A file playing through Listen.
 class LibraryAudioPreview extends Equatable {
   /// Creates the preview of the item [key].
   const new({
@@ -226,14 +262,13 @@ class LibraryAudioPreview extends Equatable {
   ];
 }
 
-/// The Audio tab's state: the two folders' items, where the browser is,
-/// the selection with its waveform, `Preview`, and the export in front of
-/// the player.
+/// The Audio tab's state: the two lists' items, which one shows, the
+/// selection with its waveform, Listen, and the copy to USB.
 class LibraryAudioState extends Equatable {
   /// Creates a [LibraryAudioState].
   const new({
     this.loaded = false,
-    this.folder,
+    this.folder = LibraryAudioFolder.performances,
     this.query = '',
     this.recordings = const [],
     this.mixdowns = const [],
@@ -247,11 +282,11 @@ class LibraryAudioState extends Equatable {
     this.deleteBlockedBy,
   });
 
-  /// Whether the folders have been read once.
+  /// Whether the lists have been read once.
   final bool loaded;
 
-  /// The open folder, or null at the top.
-  final LibraryAudioFolder? folder;
+  /// The list that shows.
+  final LibraryAudioFolder folder;
 
   /// The search text; empty lists every item.
   final String query;
@@ -269,16 +304,16 @@ class LibraryAudioState extends Equatable {
   /// does not read.
   final List<double>? peaks;
 
-  /// What `Preview` plays, or null.
+  /// What Listen plays, or null.
   final LibraryAudioPreview? preview;
 
-  /// Why the last `Preview` did not start.
+  /// Why the last Listen did not start.
   final LibraryListenRefusal? previewRefusal;
 
-  /// The export in front of the player, or null.
+  /// The copy to USB, or null.
   final LibraryAudioExport? export;
 
-  /// What the card's line reports, or null.
+  /// Why the last DAW project or Delete failed, or null.
   final LibraryAudioError? error;
 
   /// Whether `DAW project` just wrote the project into the recording.
@@ -288,13 +323,12 @@ class LibraryAudioState extends Equatable {
   /// export), while Delete would be refused; null when Delete may go.
   final String? deleteBlockedBy;
 
-  /// The open folder's items that match the search; empty at the top.
+  /// The list's items that match the search.
   List<LibraryAudioItem> get items {
     final needle = query.trim().toLowerCase();
     final all = switch (folder) {
       LibraryAudioFolder.performances => recordings,
       LibraryAudioFolder.sessions => mixdowns,
-      null => const <LibraryAudioItem>[],
     };
     return [
       for (final item in all)
@@ -302,9 +336,21 @@ class LibraryAudioState extends Equatable {
     ];
   }
 
-  /// The selected item, while the browser shows it.
+  /// The selected item, while the list shows it.
   LibraryAudioItem? get selected =>
       items.where((i) => i.key == selectedKey).firstOrNull;
+
+  /// The selected item's copy to USB, or null when it has none.
+  LibraryAudioExport? get selectedExport =>
+      export?.key == selectedKey ? export : null;
+
+  /// The copy that runs for an item other than the selected one, which has
+  /// to end before the selected one can be copied; or null.
+  LibraryExportRunning? get otherRunning => switch (export) {
+    final LibraryExportRunning running when running.key != selectedKey =>
+      running,
+    _ => null,
+  };
 
   /// Returns a copy for the next emit.
   LibraryAudioState copyWith({
@@ -322,7 +368,6 @@ class LibraryAudioState extends Equatable {
     bool? dawProjectWritten,
     String? deleteBlockedBy,
     bool clearDeleteBlockedBy = false,
-    bool atTop = false,
     bool clearSelection = false,
     bool clearPeaks = false,
     bool clearPreview = false,
@@ -331,7 +376,7 @@ class LibraryAudioState extends Equatable {
     bool clearError = false,
   }) => LibraryAudioState(
     loaded: loaded ?? this.loaded,
-    folder: atTop ? null : (folder ?? this.folder),
+    folder: folder ?? this.folder,
     query: query ?? this.query,
     recordings: recordings ?? this.recordings,
     mixdowns: mixdowns ?? this.mixdowns,
