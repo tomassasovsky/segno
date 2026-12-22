@@ -420,6 +420,18 @@ abstract final class StagePalette {
   /// A key's C label.
   static const Color keyLabel = Color(0xFF6B6B75);
 
+  /// A C label on the notes editor's keys (`InstrKeyEdit`).
+  static const Color keyLabelDark = Color(0xFF4A4A52);
+
+  /// The words of a button that removes something (`InstrKeyEdit`).
+  static const Color remove = Color(0xFFE5484D);
+
+  /// The page under an instrument popup, dimmed to 72% (`InstrMidiInput`).
+  static const Color popupPageScrim = Color(0xB8050506);
+
+  /// An instrument popup's shadow: black at 45%.
+  static const Color popupPageShadow = Color(0x73000000);
+
   /// A small tag's ground (`IN USE`, `MIDI`).
   static const Color tag = Color(0xFF1C1C22);
 

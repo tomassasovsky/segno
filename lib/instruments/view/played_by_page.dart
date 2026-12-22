@@ -13,6 +13,7 @@ import 'package:segno/instruments/cubit/controller_editor_state.dart';
 import 'package:segno/instruments/cubit/instruments_cubit.dart';
 import 'package:segno/instruments/view/controller_editor_dialog.dart';
 import 'package:segno/instruments/view/instrument_labels.dart';
+import 'package:segno/instruments/view/note_range_strip.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -183,16 +184,14 @@ class _MidiInputBlock extends StatelessWidget {
   }
 }
 
-/// The notes the device plays: the lowest and highest named over a strip
-/// of the 128 MIDI notes in 52 cells, the cells in range lit sky.
+/// The notes the device plays: the lowest and highest named over a
+/// [NoteRangeStrip].
 class _NoteRange extends StatelessWidget {
   const new({required this.low, required this.high, required this.onTap});
 
   final int low;
   final int high;
   final VoidCallback onTap;
-
-  static const int _cells = 52;
 
   @override
   Widget build(BuildContext context) {
@@ -234,28 +233,7 @@ class _NoteRange extends StatelessWidget {
               ),
             ],
           ),
-          SizedBox(
-            height: 56,
-            child: Row(
-              spacing: 2,
-              children: [
-                for (var i = 0; i < _cells; i++)
-                  Expanded(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color:
-                            (i + 1) * 128 / _cells > low &&
-                                i * 128 / _cells <= high
-                            ? StagePalette.accent
-                            : StagePalette.rangeOff,
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                      child: const SizedBox.expand(),
-                    ),
-                  ),
-              ],
-            ),
-          ),
+          NoteRangeStrip(low: low, high: high),
         ],
       ),
     );
