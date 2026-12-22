@@ -157,7 +157,8 @@ The trim is one history entry above the take, built like a length edit
 - Dart: `AudioEngine.setTakeSnap` (native and mock), the regenerated
   bindings, and `TrackSnapshot.takeSnaps`.
 - `LooperRepository.setTakeSnap({required bool enabled})` and
-  `Stream<int> takeSnaps` (the channel), raised when the counter grows, in
+  `Stream<TakeSnap> takeSnaps` (the channel, and whether Undo returns the
+  press), raised when the counter grows, in
   the same snapshot pass as `lengthHistoryRefusals`.
 
 ### The app (part 2)
@@ -187,7 +188,7 @@ board). The new block is `LoopDetectionBlock` in
   Every on/off setting on this page is drawn that way (Second Rec/Play press,
   When the tempo changes), and none uses `SetupSwitch`.
 - Title "Auto loop detection" (`setupLoopDetectionTitle`), options "On" and
-  "Off" (`setupLoopDetectionOn`, `setupLoopDetectionOff`). The help is "Trims
+  "Off" (the shared `toggleOn` and `toggleOff`). The help is "Trims
   a first loop stopped a little early or late to the beat."
   (`setupLoopDetectionHelp`), on or off.
 - While First loop length is Set, the recording stops by itself, so the
@@ -214,8 +215,8 @@ caused shows on that track's column, in place of its meter, inside a dashed
 white ring. When the column is not on screen, the band says it after the
 track's name.
 
-- `TrackNoticeKind.autoLoopDetected` in `LooperNoticesCubit`, from the
-  repository's `takeSnaps`.
+- `TrackNoticeKind.autoLoopDetected` and `autoLoopDetectedNoUndo` in
+  `LooperNoticesCubit`, from the repository's `takeSnaps`.
 - `_showLooperNotice` in `lib/app/view/app.dart` maps it to a `Notice` with a
   new `AppNoticeId.autoLoopDetected` and passes it to `NoticesCubit.showOnTrack`.
   `TrackNotice`, `TrackNoticeRing` and the band already draw the rest,
@@ -226,12 +227,16 @@ track's name.
   second line "Undo keeps your press" (`autoLoopDetectedOverline`,
   `autoLoopDetectedTitle`, `autoLoopDetectedBody`). It leads with the grey undo mark
   (`NoticeIcon.undo`).
-- **The second line and the undo mark show only with Second Rec/Play press on
-  Plays.** On Overdubs, the trim has no Undo entry of its own (Undo peels the overdub,
-  then empties the track), so the line would be false. The engine also skips
-  the entry in rare cases (no free slot or memory), and `take_snaps` rises
-  before the entry is filed. The app cannot see either today. The build
-  settles whether that needs a flag from the engine.
+- **The second line and the undo mark show only when Undo returns the
+  press.** On Overdubs the trim has no Undo entry of its own (Undo peels the
+  overdub, then empties the track), and the engine skips the entry when no
+  slot or memory is free. The engine says which: `take_snap_undos` on the
+  track's snapshot counts the trims whose entry was filed, and `take_snaps`
+  now rises with it, once the entry is settled. The repository's
+  `takeSnaps` carries both facts (`TakeSnap`: the channel and
+  `undoKeepsPress`). The notice therefore comes a moment after the close.
+- The band's time line sits on the band's bottom edge, as the boards draw it.
+  It was drawn against the words for every passing message.
 - Nothing is added to the 7-inch readout.
 
 #### The boards
@@ -357,8 +362,8 @@ Dart:
 - Part 2: `settings_repository` default and round trip; `RecordSettings`
   applies the saved value at start; `RecordOptionsCubit.setAutoLoopDetection`
   (`blocTest`); `LooperNoticesCubit` says the notice; `app_test.dart` shows it
-  on the track that trimmed, with the second line only when Second Rec/Play
-  press is on Plays; a widget test of the block, including disabled during a
+  on the track that trimmed, with the second line only when Undo returns the
+  press; a widget test of the block, including disabled during a
   take and absent from a track's page; screenshots.
 
 On the console, by the owner, before part 2 merges:
