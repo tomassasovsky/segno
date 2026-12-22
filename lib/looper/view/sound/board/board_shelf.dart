@@ -221,7 +221,7 @@ class _Tabs extends StatelessWidget {
               decoration: BoxDecoration(
                 color: sounds == on
                     ? SoundBoardPalette.ink
-                    : const Color(0x00F3F4F7),
+                    : SoundBoardPalette.inkClear,
                 borderRadius: BorderRadius.circular(36),
               ),
               child: Center(
@@ -588,7 +588,9 @@ class _FamilyChip extends StatelessWidget {
       height: 76,
       padding: const EdgeInsets.symmetric(horizontal: 32),
       decoration: BoxDecoration(
-        color: on ? const Color(0xFF2A2A34) : const Color(0x002A2A34),
+        color: on
+            ? SoundBoardPalette.shelfTab
+            : SoundBoardPalette.shelfTabClear,
         borderRadius: BorderRadius.circular(38),
       ),
       child: Center(

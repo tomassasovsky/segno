@@ -156,7 +156,7 @@ class BoardPedalView extends StatelessWidget {
                               ),
                               boxShadow: [
                                 BoxShadow(
-                                  color: Color(0xAA000000),
+                                  color: SoundBoardPalette.pedalShadow,
                                   blurRadius: 80,
                                   offset: Offset(0, 80),
                                 ),

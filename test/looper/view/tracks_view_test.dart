@@ -2580,6 +2580,23 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
     }
 
+    testWidgets("a double tap puts the click's pan back in the middle", (
+      tester,
+    ) async {
+      backingMix = stageBackingMix(
+        const BackingMixState(clickPan: -0.5, clickPanReady: true),
+      );
+      seed(const LooperState(tracks: [Track()], transport: manual));
+      await pump(tester);
+      await open(tester);
+      final slider = tester.widget<StagePanelSlider>(key('stage_click_pan'));
+      expect(slider.value, 0.25);
+      slider.onReset!();
+      verify(() => backingMix.setClickPan(0)).called(1);
+      slider.onChanged(1);
+      verify(() => backingMix.setClickPan(1)).called(1);
+    });
+
     /// The panel button under [name], whose tap is null while it can't be
     /// used.
     StagePanelButton button(WidgetTester tester, String name) =>

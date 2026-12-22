@@ -117,6 +117,29 @@ void main() {
     });
   });
 
+  test('a ready-made sound keeps its name with a pedal of none before it', () {
+    const preset = FxPreset(
+      family: 'studio',
+      name: 'Blue Sky',
+      id: 'p1',
+      type: 0,
+      params: {},
+    );
+    const catalogue = FxCatalogue(
+      families: [
+        FxFamily(slug: 'studio', name: 'Studio', presets: [preset]),
+      ],
+    );
+    TrackEffect of(String id) => BuiltInEffect(
+      type: TrackEffectType.drive,
+      rack: const FxRack(id: 'rack', name: 'Blue Sky', art: 'studio'),
+      presetId: id,
+    );
+    final name = SoundName.of([of(''), of('p1')], catalogue, const []);
+    expect(name.preset, preset);
+    expect(name.changed, isTrue);
+  });
+
   test('the right of a stereo pair is shown as its left', () {
     final state = soundBoardRig();
     expect(soundInputShown(state, 3), 2);

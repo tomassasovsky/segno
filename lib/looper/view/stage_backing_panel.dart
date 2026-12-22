@@ -390,7 +390,7 @@ class _Mix extends StatelessWidget {
             label: l10n.routingPan,
             semanticLabel: l10n.mixerBackingPan,
             value: (mix.pan + 1) / 2,
-            readoutOf: (value) => _pan(l10n, value * 2 - 1),
+            readoutOf: (value) => stagePanelPan(l10n, value * 2 - 1),
             enabled: mix.ready,
             onChanged: (value) => cubit.setPan(value * 2 - 1),
             onReset: () => cubit.setPan(0),
@@ -398,14 +398,6 @@ class _Mix extends StatelessWidget {
         ),
       ],
     );
-  }
-
-  static String _pan(AppLocalizations l10n, double pan) {
-    final percent = (pan.abs() * 100).round();
-    if (percent == 0) return l10n.stageBackingCentre;
-    return pan < 0
-        ? l10n.routingPanLeftAmount(percent)
-        : l10n.routingPanRightAmount(percent);
   }
 }
 

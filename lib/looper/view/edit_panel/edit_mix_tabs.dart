@@ -273,8 +273,9 @@ EditControl _onOff(
   onTap: onTap,
 );
 
-/// A live input's or an instrument's Mix and routing tab (SEG-240): the tracks it records into, when it is heard live, the
-/// outputs it plays through, and its pan.
+/// A live input's or an instrument's Mix and routing tab (SEG-240): the tracks
+/// it records into, when it is heard live, the outputs it plays through, and
+/// its pan.
 class InputMixTab extends StatelessWidget {
   /// Creates an [InputMixTab].
   const new({required this.input, super.key});

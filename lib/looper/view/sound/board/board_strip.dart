@@ -696,8 +696,8 @@ class BoardThumbs extends StatelessWidget {
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: pedal.id == selected
-                              ? const Color(0x14FFFFFF)
-                              : const Color(0x00FFFFFF),
+                              ? SoundBoardPalette.rim
+                              : SoundBoardPalette.rimClear,
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: BoardThumb(

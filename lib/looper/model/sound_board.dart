@@ -171,14 +171,17 @@ class SoundName extends Equatable {
         );
       }
     }
-    final id = chain.map((fx) => fx.presetIdOrNull).nonNulls.firstOrNull;
-    final preset = id == null
-        ? null
-        : catalogue.families
-              .where((family) => family.slug == rack.art)
-              .expand((family) => family.presets)
-              .where((preset) => preset.id == id)
-              .firstOrNull;
+    // A pedal added to the sound can be of another one, or of none.
+    final ids = {for (final fx in chain) ?fx.presetIdOrNull};
+    final from = [
+      for (final family in catalogue.families)
+        if (family.slug == rack.art)
+          for (final preset in family.presets)
+            if (preset.id.isNotEmpty && ids.contains(preset.id)) preset,
+    ];
+    final preset =
+        from.where((preset) => preset.name == rack.name).firstOrNull ??
+        from.firstOrNull;
     if (preset == null) return SoundName._(name: rack.name);
     final all = fxRackEntries(preset);
     return SoundName._(
@@ -210,7 +213,8 @@ class SoundName extends Equatable {
     if (a.length != b.length) return true;
     for (final (i, one) in a.indexed) {
       final other = b[i];
-      if (one.enabled != other.enabled || one.module != other.module) {
+      if (one.effectiveEnabled != other.effectiveEnabled ||
+          one.module != other.module) {
         return true;
       }
       if (one is BuiltInEffect && other is BuiltInEffect) {

@@ -51,7 +51,7 @@ class BoardButton extends StatelessWidget {
         constraints: const BoxConstraints(minWidth: 80),
         padding: EdgeInsets.symmetric(horizontal: picture ? 0 : 22),
         decoration: BoxDecoration(
-          color: on ? SoundBoardPalette.ink : const Color(0x00FFFFFF),
+          color: on ? SoundBoardPalette.ink : SoundBoardPalette.rimClear,
           borderRadius: BorderRadius.circular(40),
         ),
         child: Row(
@@ -224,7 +224,7 @@ class BoardSoundPill extends StatelessWidget {
     final onStep = this.onStep;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: const Color(0xFF1A1A20),
+        color: SoundBoardPalette.raised,
         borderRadius: BorderRadius.circular(40),
       ),
       child: Row(

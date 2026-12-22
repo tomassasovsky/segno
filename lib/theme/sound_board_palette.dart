@@ -168,4 +168,70 @@ abstract final class SoundBoardPalette {
 
   /// What a pressed button lays over the ground.
   static const Color pressed = Color(0x1CFFFFFF);
+
+  /// Words and lines on the hottest ground.
+  static const Color bright = Color(0xFFFFFFFF);
+
+  /// [ink] gone, for a choice that fades in.
+  static const Color inkClear = Color(0x00F3F4F7);
+
+  /// [sky] gone, for a mark that fades in.
+  static const Color skyClear = Color(0x0038BDF8);
+
+  /// [rim] gone.
+  static const Color rimClear = Color(0x00FFFFFF);
+
+  /// The shadow under the ends of the board.
+  static const Color deepShadow = Color(0x99000000);
+
+  /// The shadow under a pedal.
+  static const Color pedalShadow = Color(0xAA000000);
+
+  /// The shadow under a popover.
+  static const Color popoverShadow = Color(0x77000000);
+
+  /// The dark edge of a plug.
+  static const Color plugEdge = Color(0xAA000000);
+
+  /// The dark edge and grooves of a socket's metal.
+  static const Color softEdge = Color(0x77000000);
+
+  /// The dark edge of a socket's nut.
+  static const Color nutEdge = Color(0x66000000);
+
+  /// The lines between the flats of a socket's nut.
+  static const Color nutFlat = Color(0x55000000);
+
+  /// The hole of a socket.
+  static const Color socketHole = Color(0xFF0B0B0D);
+
+  /// The track of a dial in the close-up.
+  static const Color dialTrack = Color(0xFF2A2A32);
+
+  /// The shelf's chosen kind of pedal.
+  static const Color shelfTab = Color(0xFF2A2A34);
+
+  /// [shelfTab] gone.
+  static const Color shelfTabClear = Color(0x002A2A34);
+
+  /// A raised box.
+  static const Color raised = Color(0xFF1A1A20);
+
+  /// The light on the speaker's edge.
+  static const Color cabinetEdge = Color(0x1CFFFFFF);
+
+  /// The lines of the speaker's cloth.
+  static const Color grille = Color(0x07FFFFFF);
+
+  /// A round button held down.
+  static const Color knobCap = Color(0xFF38383F);
+
+  /// Small words under a picture.
+  static const Color caption = Color(0xFFC9CAD3);
+
+  /// What a fade mask hides.
+  static const Color maskOut = Color(0x00000000);
+
+  /// What a fade mask keeps.
+  static const Color maskIn = Color(0xFF000000);
 }

@@ -329,14 +329,40 @@ List<TrackEffect> fxRemoveRange(List<TrackEffect> chain, int start, int end) {
   return result;
 }
 
-/// Returns [chain] as one rack called [name], with [art]. Its first rack keeps
-/// its identity, so what is assigned to it still is.
+/// Returns [chain] as one rack called [name], with [art], sounding as it did.
+/// Its first rack keeps its identity, so what is assigned to it still is.
 ///
-/// A chain on both sides of the loop player stays as it is: a rack sits on
-/// one side.
+/// A chain one rack cannot hold stays as it is: a rack sits on one side of the
+/// loop player, and has one input choice, before its first effect, and one
+/// level, balance and output choice, after its last.
 List<TrackEffect> fxNamed(List<TrackEffect> chain, String name, {String? art}) {
-  if (chain.isEmpty || chain.any((fx) => fx.placement != chain[0].placement)) {
-    return chain;
+  if (chain.isEmpty) return chain;
+  final sole = fxSoleRack(chain);
+  if (sole != null) {
+    final rack = FxRack(
+      id: sole.id,
+      name: name,
+      art: art,
+      bypassed: sole.bypassed,
+    );
+    return [for (final fx in chain) fx.inRack(rack)];
+  }
+  final groups = fxChainGroups(chain);
+  for (final group in groups) {
+    final channels = group.channels;
+    final fits = FxChannels(
+      input: group.start == 0 ? channels.input : FxChannelInput.stereo,
+      output: group.end == chain.length
+          ? channels.output
+          : FxChannelOutput.stereo,
+      placement: group.end == chain.length ? channels.placement : 0,
+      level: group.end == chain.length ? channels.level : 1,
+    );
+    if (group.placement != chain[0].placement ||
+        channels != fits ||
+        (!group.audible && !channels.isDefault)) {
+      return chain;
+    }
   }
   final rack = FxRack(
     id: chain.map((fx) => fx.rack?.id).nonNulls.firstOrNull ?? SlotIds.mint(),
@@ -344,7 +370,8 @@ List<TrackEffect> fxNamed(List<TrackEffect> chain, String name, {String? art}) {
     art: art,
   );
   return [
-    for (final fx in chain) _withChannels(fx.inRack(rack), chain[0].channels),
+    for (final fx in chain)
+      _withEnabled(fx.inRack(rack), enabled: fx.effectiveEnabled),
   ];
 }
 
@@ -654,6 +681,12 @@ List<TrackEffect> fxSetGroupPlacement(
       ? [...same, ...moved, ...other]
       : [...other, ...same, ...moved];
 }
+
+TrackEffect _withEnabled(TrackEffect fx, {required bool enabled}) =>
+    switch (fx) {
+      BuiltInEffect() => fx.copyWith(enabled: enabled),
+      PluginEffect() => fx.copyWith(enabled: enabled),
+    };
 
 TrackEffect _withRack(TrackEffect fx, FxRack rack) => switch (fx) {
   BuiltInEffect() => fx.copyWith(rack: rack),

@@ -451,7 +451,9 @@ class _ControlName extends StatelessWidget {
       decoration: BoxDecoration(
         border: Border(
           bottom: BorderSide(
-            color: selected ? SoundBoardPalette.sky : const Color(0x0038BDF8),
+            color: selected
+                ? SoundBoardPalette.sky
+                : SoundBoardPalette.skyClear,
             width: 5,
           ),
         ),
@@ -505,7 +507,7 @@ class _NoteOrTime extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: control.onTime == time
                       ? SoundBoardPalette.ink
-                      : const Color(0x00F3F4F7),
+                      : SoundBoardPalette.inkClear,
                   borderRadius: BorderRadius.circular(26),
                 ),
                 child: Center(
@@ -562,7 +564,7 @@ class _KnobPainter extends CustomPainter {
         start,
         whole,
         false,
-        stroke..color = const Color(0xFF2A2A32),
+        stroke..color = SoundBoardPalette.dialTrack,
       )
       ..drawArc(
         box,

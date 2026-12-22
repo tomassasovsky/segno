@@ -273,6 +273,36 @@ void main() {
       expect(on(), isTrue);
     });
 
+    testWidgets('undo of an edit to another input leaves the close-up', (
+      tester,
+    ) async {
+      final sound = LiveSound();
+      await sound.pump(
+        tester,
+        tracks: [
+          (
+            inputs: [
+              (0, ['Overdrive']),
+              (1, ['Delay']),
+              (2, []),
+            ],
+            shared: ['Reverb'],
+          ),
+        ],
+      );
+      final art = tester.getRect(soundPedalArt('t0-0 Overdrive'));
+      await tester.tapAt(art.bottomCenter - const Offset(0, 20));
+      await sound.settle(tester);
+      await tap(tester, key('board_input_1'));
+      await tester.tapAt(faceOf(tester, 't0-1 Delay'));
+      await tester.pumpAndSettle();
+      expect(key('board_swap').hitTestable(), findsOneWidget);
+      await undo(tester, sound);
+      expect(tester.takeException(), isNull);
+      expect(key('board_swap').hitTestable(), findsNothing);
+      expect(pedal('t0-0 Overdrive'), findsOneWidget);
+    });
+
     testLive('a pedal goes where it is dropped, and undo puts it back', (
       tester,
       sound,

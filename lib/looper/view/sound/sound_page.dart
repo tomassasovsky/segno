@@ -473,8 +473,13 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
       _enter = (_) => Offset(0, 150 * way);
       _exit = Offset(0, -150 * way);
       _open = open;
+      // A pedal of the input that was open left with it.
+      _zoomed = null;
+      _copying = false;
+      _menuOpen = false;
       _edits.here = (spot: _spot, open: open);
     });
+    _lightUp();
   }
 
   void _zoom(String id) {
@@ -1769,7 +1774,7 @@ class _DropPill extends StatelessWidget {
     final duration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : const Duration(milliseconds: 250);
-    final ink = hot ? const Color(0xFFFFFFFF) : SoundBoardPalette.removeInk;
+    final ink = hot ? SoundBoardPalette.bright : SoundBoardPalette.removeInk;
     return AnimatedPositioned(
       duration: duration,
       curve: Curves.ease,

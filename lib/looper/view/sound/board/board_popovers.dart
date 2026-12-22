@@ -58,7 +58,7 @@ class BoardPopover extends StatelessWidget {
                   borderRadius: BorderRadius.circular(28),
                   boxShadow: const [
                     BoxShadow(
-                      color: Color(0x77000000),
+                      color: SoundBoardPalette.popoverShadow,
                       blurRadius: 40,
                       offset: Offset(0, 14),
                     ),

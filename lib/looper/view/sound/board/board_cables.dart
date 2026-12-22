@@ -131,7 +131,7 @@ class BoardCables {
         6 * k,
         SoundBoardPalette.plug,
         _plugStops,
-        edge: const Color(0xAA000000),
+        edge: SoundBoardPalette.plugEdge,
       );
       _metalBox(
         canvas,
@@ -172,7 +172,7 @@ class BoardCables {
       11,
       SoundBoardPalette.plug,
       _plugStops,
-      edge: const Color(0x99000000),
+      edge: SoundBoardPalette.deepShadow,
     );
     canvas.drawCircle(centre, 5, Paint()..color = SoundBoardPalette.sky);
   });
@@ -232,7 +232,7 @@ class BoardCables {
       6,
       SoundBoardPalette.plug,
       _plugStops,
-      edge: const Color(0xAA000000),
+      edge: SoundBoardPalette.plugEdge,
     );
   });
 
@@ -247,7 +247,7 @@ void _metalBox(
   List<Color> colors,
   List<double> stops, {
   bool down = false,
-  Color? edge = const Color(0x77000000),
+  Color? edge = SoundBoardPalette.softEdge,
   double edgeWidth = 1,
 }) {
   final shape = RRect.fromRectAndRadius(rect, Radius.circular(radius));
@@ -297,7 +297,7 @@ class BoardSocketPainter extends CustomPainter {
       edge: null,
     );
     final groove = Paint()
-      ..color = const Color(0x77000000)
+      ..color = SoundBoardPalette.softEdge
       ..strokeWidth = 1.6;
     for (final x in const [5.5, 9.5, 13.5]) {
       canvas.drawLine(Offset(x, 8), Offset(x, 52), groove);
@@ -307,7 +307,7 @@ class BoardSocketPainter extends CustomPainter {
         const Rect.fromLTWH(0, 12, 3.5, 36),
         const Radius.circular(1.5),
       ),
-      Paint()..color = const Color(0xFF0B0B0D),
+      Paint()..color = SoundBoardPalette.socketHole,
     );
     _metalBox(
       canvas,
@@ -316,10 +316,10 @@ class BoardSocketPainter extends CustomPainter {
       SoundBoardPalette.nut,
       BoardCables._nutStops,
       down: true,
-      edge: const Color(0x66000000),
+      edge: SoundBoardPalette.nutEdge,
     );
     final flat = Paint()
-      ..color = const Color(0x55000000)
+      ..color = SoundBoardPalette.nutFlat
       ..strokeWidth = 1.5;
     for (final y in const [20.0, 40.0]) {
       canvas.drawLine(Offset(17, y), Offset(29, y), flat);

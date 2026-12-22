@@ -21,7 +21,11 @@ import 'package:segno/theme/sound_board_palette.dart';
 import 'package:segno/theme/theme.dart';
 
 const List<BoxShadow> _raised = [
-  BoxShadow(color: Color(0x99000000), blurRadius: 30, offset: Offset(0, 14)),
+  BoxShadow(
+    color: SoundBoardPalette.deepShadow,
+    blurRadius: 30,
+    offset: Offset(0, 14),
+  ),
 ];
 
 /// What comes into a board: a disc with its picture over its name, centred
@@ -68,7 +72,7 @@ class BoardSource extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment(0, -0.94),
-          colors: [SoundBoardPalette.rim, Color(0x00FFFFFF)],
+          colors: [SoundBoardPalette.rim, SoundBoardPalette.rimClear],
         ),
       ),
       child: Row(
@@ -368,7 +372,7 @@ class _CabinetPainter extends CustomPainter {
     );
     canvas.drawRRect(box, Paint()..color = SoundBoardPalette.cabinet);
     final line = Paint()
-      ..color = const Color(0x07FFFFFF)
+      ..color = SoundBoardPalette.grille
       ..strokeWidth = 2;
     for (var i = 0; i < 9; i++) {
       final y = 26.0 + i * 26;
@@ -378,7 +382,7 @@ class _CabinetPainter extends CustomPainter {
       box.deflate(0.5),
       Paint()
         ..style = PaintingStyle.stroke
-        ..color = const Color(0x1CFFFFFF),
+        ..color = SoundBoardPalette.cabinetEdge,
     );
     const centre = Offset(140, 128);
     canvas.drawCircle(centre, 72, Paint()..color = SoundBoardPalette.coneRing);
@@ -739,7 +743,7 @@ class _GapButtonState extends State<_GapButton> {
           duration: _down ? Duration.zero : const Duration(milliseconds: 200),
           child: const DecoratedBox(
             decoration: BoxDecoration(
-              color: Color(0xFF38383F),
+              color: SoundBoardPalette.knobCap,
               shape: BoxShape.circle,
             ),
             child: Padding(
@@ -871,7 +875,7 @@ class BoardInputsBox extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(30),
             gradient: const LinearGradient(
-              colors: [Color(0xFF1A1A20), Color(0xFF141418)],
+              colors: [SoundBoardPalette.raised, SoundBoardPalette.pad],
             ),
             boxShadow: const [
               BoxShadow(
@@ -893,10 +897,10 @@ class BoardInputsBox extends StatelessWidget {
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
                     colors: [
-                      Color(0x00000000),
-                      Color(0xFF000000),
-                      Color(0xFF000000),
-                      Color(0x00000000),
+                      SoundBoardPalette.maskOut,
+                      SoundBoardPalette.maskIn,
+                      SoundBoardPalette.maskIn,
+                      SoundBoardPalette.maskOut,
                     ],
                     stops: [0, 0.065, 0.935, 1],
                   ).createShader(rect),
@@ -949,7 +953,7 @@ class _BoxedInput extends StatelessWidget {
                   : SoundBoardPalette.disc,
               boxShadow: const [
                 BoxShadow(
-                  color: Color(0x99000000),
+                  color: SoundBoardPalette.deepShadow,
                   blurRadius: 22,
                   offset: Offset(0, 10),
                 ),
@@ -1084,7 +1088,7 @@ class BoardLoomLabel extends StatelessWidget {
             text,
             maxLines: 1,
             style: const TextStyle(
-              color: Color(0xFFC9CAD3),
+              color: SoundBoardPalette.caption,
               fontSize: 24,
               fontWeight: FontWeight.w600,
             ),
