@@ -3343,10 +3343,6 @@
     "@librarySessions": {
         "description": "The Library crumb tab that lists saved sessions."
     },
-    "libraryInternal": "Internal",
-    "@libraryInternal": {
-        "description": "Library location: the appliance's own storage."
-    },
     "libraryNewLoop": "New session",
     "@libraryNewLoop": {
         "description": "Library action that starts an empty session."
@@ -7462,69 +7458,146 @@
     },
     "libraryAudioPerformances": "Performances",
     "@libraryAudioPerformances": {
-        "description": "The folder of finished recordings in Library > Audio."
+        "description": "Library > Audio's chip for the finished recordings (LibAudio)."
     },
-    "libraryAudioFolderCount": "{count, plural, =0{Empty} =1{1 file} other{{count} files}}",
-    "@libraryAudioFolderCount": {
-        "description": "A folder row's count in Library > Audio.",
+    "libraryAudioSessionExports": "Session exports",
+    "@libraryAudioSessionExports": {
+        "description": "Library > Audio's chip for the saved sessions' mixdowns (LibAudio)."
+    },
+    "libraryAudioColumnLength": "Length",
+    "@libraryAudioColumnLength": {
+        "description": "Library > Audio's length column heading (LibAudio)."
+    },
+    "libraryAudioColumnRecorded": "Recorded",
+    "@libraryAudioColumnRecorded": {
+        "description": "Library > Audio's date column heading over recordings (LibAudio)."
+    },
+    "libraryAudioLong": "{length} long",
+    "@libraryAudioLong": {
+        "description": "The selected audio's length, over its waveform; the length is drawn bold (LibAudio).",
+        "placeholders": {
+            "length": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryAudioWavFile": "{format} file",
+    "@libraryAudioWavFile": {
+        "description": "The selected audio's format, WAV, drawn bold (LibAudio).",
+        "placeholders": {
+            "format": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryAudioWavFiles": "{format} file in {count} parts",
+    "@libraryAudioWavFiles": {
+        "description": "The format of a recording written as several consecutive parts.",
+        "placeholders": {
+            "format": {
+                "type": "String"
+            },
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "libraryAudioCopyTitle": "Copy to {drive}",
+    "@libraryAudioCopyTitle": {
+        "description": "The copy sheet's title (LibAudioCopy).",
+        "placeholders": {
+            "drive": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryAudioChooseRecordingBody": "{count, plural, =1{One WAV file, as it was played.} other{{count} WAV files, as it was played.}}",
+    "@libraryAudioChooseRecordingBody": {
+        "description": "Under the copy sheet's first choice (LibAudioCopy).",
         "placeholders": {
             "count": {
                 "type": "int"
+            }
+        }
+    },
+    "libraryAudioChooseDawBody": "Every track as its own WAV, and a project that opens them in place.",
+    "@libraryAudioChooseDawBody": {
+        "description": "Under the copy sheet's second choice (LibAudioCopy)."
+    },
+    "libraryAudioCopy": "Copy",
+    "@libraryAudioCopy": {
+        "description": "Starts the copy (LibAudioCopy)."
+    },
+    "libraryAudioCopying": "Copying to {drive}",
+    "@libraryAudioCopying": {
+        "description": "Over the copy's progress bar (LibAudioCopying).",
+        "placeholders": {
+            "drive": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryAudioCopyingPercent": "{percent}%",
+    "@libraryAudioCopyingPercent": {
+        "description": "How much of the copy is done (LibAudioCopying).",
+        "placeholders": {
+            "percent": {
+                "type": "int"
+            }
+        }
+    },
+    "libraryAudioCopied": "On {drive}, in {folder}",
+    "@libraryAudioCopied": {
+        "description": "Where the finished copy is; the folder is its name on the drive (LibAudioCopied).",
+        "placeholders": {
+            "drive": {
+                "type": "String"
+            },
+            "folder": {
+                "type": "String"
+            }
+        }
+    },
+    "libraryAudioOtherCopying": "Copying {name}. You can copy this one when it finishes.",
+    "@libraryAudioOtherCopying": {
+        "description": "Beside another item's dimmed Copy to USB while a copy runs.",
+        "placeholders": {
+            "name": {
+                "type": "String"
             }
         }
     },
     "libraryAudioEmpty": "Nothing here yet.",
     "@libraryAudioEmpty": {
-        "description": "An empty folder in Library > Audio."
+        "description": "An empty list in Library > Audio."
     },
     "libraryAudioNoMatches": "No audio matches.",
     "@libraryAudioNoMatches": {
         "description": "A search with no match in Library > Audio."
     },
-    "libraryAudioNoSelection": "Choose a file to preview it.",
+    "libraryAudioNoSelection": "Choose a recording to listen to it.",
     "@libraryAudioNoSelection": {
-        "description": "The Audio preview card with nothing selected."
+        "description": "The right side of Library > Audio with nothing selected."
     },
-    "libraryAudioParentFolder": "Parent folder",
-    "@libraryAudioParentFolder": {
-        "description": "Accessible name of the browser's back-up-one-folder button."
-    },
-    "libraryAudioWav": "WAV",
-    "@libraryAudioWav": {
-        "description": "The preview card's file kind."
-    },
-    "libraryAudioParts": "WAV · {count} parts",
-    "@libraryAudioParts": {
-        "description": "The file kind of a recording written as several consecutive parts.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "libraryAudioRecovered": "Recovered",
+    "libraryAudioRecovered": "RECOVERED",
     "@libraryAudioRecovered": {
-        "description": "Marks a recording that was recovered after a crash or power loss."
+        "description": "The tag on the row of a recording that was recovered after a crash or power loss (LibAudio)."
     },
-    "libraryAudioPreview": "Preview",
-    "@libraryAudioPreview": {
-        "description": "Library > Audio's preview button (pen 18/01)."
-    },
-    "libraryAudioExportUsb": "Export to USB",
+    "libraryAudioExportUsb": "Copy to USB",
     "@libraryAudioExportUsb": {
-        "description": "Action on an audio file in Library > Audio."
+        "description": "Copies the selected audio to a USB drive (LibAudio)."
     },
-    "libraryAudioDawProject": "DAW project",
+    "libraryAudioDawProject": "Make DAW project",
     "@libraryAudioDawProject": {
-        "description": "Writes a recording's Ableton project and effect chains into it."
+        "description": "Writes a recording's DAW project and effect chains into it (LibAudio)."
     },
     "libraryAudioDawProjectWritten": "The DAW project is saved in this recording.",
     "@libraryAudioDawProjectWritten": {
         "description": "After DAW project succeeds."
     },
-    "libraryAudioExportStems": "Export stems",
+    "libraryAudioExportStems": "Copy stems",
     "@libraryAudioExportStems": {
-        "description": "Exports a session's stems to USB."
+        "description": "Copies a session's stems to USB."
     },
     "libraryAudioDelete": "Delete",
     "@libraryAudioDelete": {
@@ -7543,55 +7616,25 @@
     "@libraryAudioDeleteBody": {
         "description": "Body of a recording's Delete confirmation."
     },
-    "libraryAudioChooserTitle": "Export to USB",
-    "@libraryAudioChooserTitle": {
-        "description": "Title of a recording's export choice."
-    },
-    "libraryAudioChooseRecording": "Recording only (WAV)",
+    "libraryAudioChooseRecording": "Just the recording",
     "@libraryAudioChooseRecording": {
-        "description": "Exports the recording alone."
+        "description": "The copy sheet's first choice (LibAudioCopy)."
     },
-    "libraryAudioChooseDaw": "DAW package (WAV, stems, Ableton project)",
+    "libraryAudioChooseDaw": "Recording, tracks and DAW project",
     "@libraryAudioChooseDaw": {
-        "description": "Exports the recording with its stems and Ableton project."
+        "description": "The copy sheet's second choice (LibAudioCopy)."
     },
-    "libraryAudioExporting": "Exporting audio",
-    "@libraryAudioExporting": {
-        "description": "Title while an export runs (pen 20/08)."
-    },
-    "libraryAudioExportRoute": "Internal → USB drive / {folder}",
-    "@libraryAudioExportRoute": {
-        "description": "Where a running export goes (pen 20/08).",
-        "placeholders": {
-            "folder": {
-                "type": "String"
-            }
-        }
-    },
-    "libraryAudioExportPlace": "USB drive / {folder}",
-    "@libraryAudioExportPlace": {
-        "description": "Where a finished export is (pen 20/12).",
-        "placeholders": {
-            "folder": {
-                "type": "String"
-            }
-        }
-    },
-    "libraryAudioExported": "Exported to USB",
-    "@libraryAudioExported": {
-        "description": "Title once an export is done (pen 20/12)."
-    },
-    "libraryAudioRecordingKept": "Your internal recording is kept.",
+    "libraryAudioRecordingKept": "The recording stays on this console when you copy it.",
     "@libraryAudioRecordingKept": {
-        "description": "After a recording is exported (pen 20/12)."
+        "description": "Under a recording's waveform (LibAudio)."
     },
-    "libraryAudioSessionKept": "Your internal session is kept.",
+    "libraryAudioSessionKept": "The session stays on this console when you copy its audio.",
     "@libraryAudioSessionKept": {
-        "description": "After a session's audio is exported."
+        "description": "Under a session export's waveform."
     },
     "libraryAudioDone": "Done",
     "@libraryAudioDone": {
-        "description": "Closes the finished export (pen 20/12)."
+        "description": "Closes the finished copy (LibAudioCopied)."
     },
     "libraryAudioConflictTitle": "Already on USB",
     "@libraryAudioConflictTitle": {
@@ -7601,13 +7644,9 @@
     "@libraryAudioKeepBoth": {
         "description": "Exports beside the existing file under a new name."
     },
-    "libraryAudioReplace": "Replace file",
-    "@libraryAudioReplace": {
-        "description": "Exports over the existing file."
-    },
-    "libraryAudioConnectBody": "Your recording stays in Internal.",
+    "libraryAudioConnectBody": "Your audio stays on this console.",
     "@libraryAudioConnectBody": {
-        "description": "Export with no drive (pen 20/10)."
+        "description": "Copy to USB with no drive."
     },
     "libraryAudioTryAgain": "Try again",
     "@libraryAudioTryAgain": {
@@ -7625,9 +7664,9 @@
     "@libraryAudioTooLargeForDrive": {
         "description": "A file of the export is 4 GiB or more and the drive is FAT32; nothing was written (#1794)."
     },
-    "libraryAudioExportFailed": "Could not export. Nothing was left on the drive.",
+    "libraryAudioExportFailed": "Could not copy. Nothing was left on the drive.",
     "@libraryAudioExportFailed": {
-        "description": "An export failed and was removed from the drive."
+        "description": "A copy failed and was removed from the drive."
     },
     "libraryAudioDawProjectFailed": "Could not write the DAW project.",
     "@libraryAudioDawProjectFailed": {
@@ -7641,9 +7680,9 @@
     "@libraryAudioDeleteFailed": {
         "description": "A recording's Delete failed."
     },
-    "libraryAudioPurpose": "Exporting {name}",
+    "libraryAudioPurpose": "Copying {name}",
     "@libraryAudioPurpose": {
-        "description": "What the Storage page shows on Eject while an export runs.",
+        "description": "Names a running copy beside a recording's disabled Delete.",
         "placeholders": {
             "name": {
                 "type": "String"
