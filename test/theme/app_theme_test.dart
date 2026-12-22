@@ -278,18 +278,26 @@ void main() {
       }
     });
 
-    test('the stage meter tops follow the meter tables, playing aside', () {
-      // Playing takes the Looper X's green (SEG-114); every other state keeps
-      // the colour its meter and progress bar use.
+    test('the stage meter draws the TrackMeter board gradients', () {
+      // The redesign's TrackMeter board (SEG-229): each state's colour at the
+      // top of the fill, darker at its foot; stopped is solid.
       final looper = AppTheme.neon.extension<LooperTheme>()!;
-      for (final state in LooperMeterState.values) {
-        if (state == LooperMeterState.playing) continue;
-        expect(
-          looper.stageMeterGradient(state).top,
-          looper.meterColor(state, mode: InteractionMode.record),
-          reason: '$state',
-        );
-      }
+      expect(looper.stageMeterGradient(LooperMeterState.playing), (
+        top: const Color(0xFF5BE85A),
+        bottom: const Color(0xFF1F7A1E),
+      ));
+      expect(looper.stageMeterGradient(LooperMeterState.recording), (
+        top: const Color(0xFFFF4D5E),
+        bottom: const Color(0xFF8A0E1D),
+      ));
+      expect(looper.stageMeterGradient(LooperMeterState.overdubbing), (
+        top: const Color(0xFFFFC24D),
+        bottom: const Color(0xFF8A5A05),
+      ));
+      expect(looper.stageMeterGradient(LooperMeterState.stopped), (
+        top: const Color(0xFFF3F4F7),
+        bottom: const Color(0xFFF3F4F7),
+      ));
     });
 
     test('the record and mute meter tables agree, so the stage meter needs '
@@ -566,7 +574,6 @@ List<Color> _colors(SurfaceTheme s) => [
   s.chromeBar,
   s.meterTrack,
   s.pageGlow,
-  s.menuArtGround,
   s.menuArtLine,
   s.menuPowerLine,
   s.encoderFocus,

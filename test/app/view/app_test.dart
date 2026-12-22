@@ -10,6 +10,7 @@ import 'package:controller_repository/controller_repository.dart';
 import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -44,11 +45,11 @@ import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/owned_setting.dart';
+import 'package:segno/looper/view/foot_stage.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/cubit/recording_destination_cubit.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/settings/settings.dart';
-import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
 import 'package:segno/visualizer/visualizer.dart';
 import 'package:segno_engine/segno_engine.dart' as le;
@@ -227,13 +228,6 @@ class _RecordingWindowService with LinkStreams implements MainScreenLink {
 
   @override
   Future<bool> ping() async => false;
-
-  /// Every refusal the app sent back to the readout.
-  final refusals = <ReadoutRefusal>[];
-
-  @override
-  void showRefusal(String refusal) =>
-      refusals.add(ReadoutRefusal.fromName(refusal)!);
 
   @override
   Future<bool> showCalibrationTarget(
@@ -822,6 +816,10 @@ void main() {
         guards: GuardRegistry(),
         engine: FakeAudioEngine(),
         syncDirectory: (_) {},
+        // A root that is never made, so the Setup home's session count lists
+        // nothing.
+        sessionsRoot: () async =>
+            '${Directory.systemTemp.path}/segno-app-test-no-sessions',
       );
       performanceRepository = PerformanceRepository(
         bootId: () => '',
@@ -921,6 +919,39 @@ void main() {
       );
       watchNotices(tester);
       await tester.pumpAndSettle();
+    }
+
+    // Setup › Appearance › Text size (SEG-229): Large grows the band's
+    // caption and keeps its tempo readout at the board's size.
+    for (final size in StageTextSize.values) {
+      testWidgets('Text size ${size.name} sizes the small text only', (
+        tester,
+      ) async {
+        await tester.runAsync(
+          () => settings.saveAppearance(AppearanceSettings(textSize: size)),
+        );
+        await pumpApp(tester, NoopMainScreenLink());
+        // The saved choices are read off the fake clock.
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+        double drawn(String key) {
+          final paragraph = tester.renderObject<RenderParagraph>(
+            find.descendant(
+              of: find.byKey(Key(key)),
+              matching: find.byType(RichText),
+            ),
+          );
+          return paragraph.textScaler.scale(paragraph.text.style!.fontSize!);
+        }
+
+        expect(
+          drawn('stage_band_signature'),
+          size == StageTextSize.large ? 24 : 20,
+        );
+        expect(drawn('stage_band_bpm'), 44);
+      });
     }
 
     testWidgets('disposal logs a window close failure and retires delivery', (
@@ -1356,37 +1387,32 @@ void main() {
           ..setMode(InteractionMode.mixer)
           ..selectFootMixerDomain(FootMixerDomain.inputs);
         await tester.pumpAndSettle();
-        final gain = find.byKey(const Key('foot_mixer_selected_gain'));
-        expect(tester.widget<AppText>(gain).data, '100%');
-        await tester.tap(find.byKey(const Key('foot_mixer_pedal_undo')));
+        // Input 1 is selected, so its column's figure is the first.
+        String gain() => tester
+            .widgetList<FootFigure>(find.byKey(const Key('foot_mixer_gain')))
+            .first
+            .text;
+        expect(gain(), '100%');
+        await tester.tap(find.byKey(const Key('foot_pedal_undo')));
         await tester.pumpAndSettle();
         expect(repository.monitorVolume(0), closeTo(.95, 1e-9));
-        expect(tester.widget<AppText>(gain).data, '95%');
-        expect(
-          tester
-              .widget<LinearProgressIndicator>(
-                find.byKey(const Key('foot_mixer_gain_bar')),
-              )
-              .value,
-          closeTo(.95, 1e-9),
-        );
+        expect(gain(), '95%');
         // External/MIDI controllers share this exact transaction owner.
         await context.read<MixSettingsCoordinator>().setControllerValues({
           const MonitorVolumeTarget(0): .4,
         });
         await tester.pumpAndSettle();
-        expect(tester.widget<AppText>(gain).data, '40%');
+        expect(gain(), '40%');
         expect(repository.monitorVolume(0), .4);
         await context.read<MixSettingsCoordinator>().setControllerValues({
           const MonitorVolumeTarget(0): .98,
         });
         await tester.pumpAndSettle();
-        expect(tester.widget<AppText>(gain).data, '98%');
-        expect(find.text('Limit · Hold reset'), findsOneWidget);
-        await tester.tap(find.byKey(const Key('foot_mixer_pedal_clear')));
+        expect(gain(), '98%');
+        await tester.tap(find.byKey(const Key('foot_pedal_clear')));
         await tester.pumpAndSettle();
         expect(repository.monitorVolume(0), .98);
-        expect(tester.widget<AppText>(gain).data, '98%');
+        expect(gain(), '98%');
         expect(control.state.footMixer.domain, FootMixerDomain.inputs);
         expect(monitor.state.restoreFailed, failedRestore);
         if (failedRestore) expect(monitor.state.inputs, isEmpty);
@@ -1412,7 +1438,7 @@ void main() {
           ..setMode(InteractionMode.mixer)
           ..selectFootMixerDomain(FootMixerDomain.inputs);
         await tester.pumpAndSettle();
-        final pedal = find.byKey(const Key('foot_mixer_pedal_track1'));
+        final pedal = find.byKey(const Key('foot_pedal_track1'));
         final hold = await tester.startGesture(tester.getCenter(pedal));
         await tester.pump(const Duration(milliseconds: 801));
         await hold.up();
@@ -1422,17 +1448,17 @@ void main() {
         expect(monitor.state.restoreFailed, isTrue);
         expect(monitor.state.inputs, isEmpty);
         expect(
-          find.descendant(of: pedal, matching: find.text('Hold · Unmute')),
+          find.descendant(of: pedal, matching: find.textContaining('Unmute ')),
           findsOneWidget,
         );
-        expect(find.text('100% · Muted'), findsOneWidget);
+        expect(find.text('Muted · Live volume'), findsOneWidget);
         final unmute = await tester.startGesture(tester.getCenter(pedal));
         await tester.pump(const Duration(milliseconds: 801));
         await unmute.up();
         await tester.pumpAndSettle();
         expect(repository.monitorMuted(0), isFalse);
         expect(
-          find.descendant(of: pedal, matching: find.text('Hold · Mute')),
+          find.descendant(of: pedal, matching: find.textContaining('Mute ')),
           findsOneWidget,
         );
         await tester.pumpWidget(const SizedBox.shrink());
@@ -1504,6 +1530,8 @@ void main() {
     testWidgets('monitor notice yields to actionable Session boot Retry', (
       tester,
     ) async {
+      // The power sheet is drawn for the console's 1920 x 1080.
+      _console(tester);
       final store = _MonitorRestoreStore();
       settings = SettingsRepository(store: store);
       final bundles = _NoticeSessionRepository();
@@ -1518,7 +1546,9 @@ void main() {
       store
         ..refuseRead = false
         ..refuseBootWrite = true;
-      await tester.tap(find.byKey(const Key('stage_library')));
+      await tester.tap(find.byKey(const Key('stage_menu_button')));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.byKey(const Key('stage_menu_sessions')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('library_page')), findsOneWidget);
       // Catalog refresh is unrelated work; it must not suppress Monitor Retry.
@@ -1637,6 +1667,8 @@ void main() {
     testWidgets(
       'Session projection retires monitor recovery across Power overlay',
       (tester) async {
+        // The power sheet is drawn for the console's 1920 x 1080.
+        _console(tester);
         final store = _MonitorRestoreStore();
         settings = SettingsRepository(store: store);
         await pumpApp(tester, NoopMainScreenLink());
@@ -1928,6 +1960,7 @@ void main() {
 
     testWidgets('the app hands the session catalogue to the Sessions face, '
         'which asks for it on entry (#1910)', (tester) async {
+      _console(tester);
       final bundles = _NoticeSessionRepository();
       bundles.readRelease.complete();
       sessionRepository = bundles;
@@ -3363,6 +3396,8 @@ void main() {
     testWidgets(
       'Record timing held memory survives capture and safe power key',
       (tester) async {
+        // The power sheet is drawn for the console's 1920 x 1080.
+        _console(tester);
         final ticker = StreamController<void>.broadcast();
         repository = LooperRepository(engine: engine, ticker: ticker.stream);
         addTearDown(repository.dispose);
@@ -3510,6 +3545,8 @@ void main() {
     testWidgets(
       'Record length release during capture keeps actual power key safe',
       (tester) async {
+        // The power sheet is drawn for the console's 1920 x 1080.
+        _console(tester);
         final ticker = StreamController<void>.broadcast();
         repository = LooperRepository(engine: engine, ticker: ticker.stream);
         addTearDown(repository.dispose);
@@ -3859,11 +3896,7 @@ void main() {
       ) async {
         final (link, pedal) = await pumpWithPedal(tester);
         await report(tester, link, stale);
-        await pressNoticeAction(
-          tester,
-          AppNoticeId.powerCycle,
-          secondary: true,
-        );
+        await pressNoticeAction(tester, AppNoticeId.powerCycle);
         await tester.pumpAndSettle();
         expect(noticeUp(tester, AppNoticeId.powerCycle), isFalse);
         // A changed but still stale contract does not bring it back.
@@ -3882,15 +3915,15 @@ void main() {
         await tester.pump(pedal.helloTimeout);
       });
 
-      testWidgets('Power off… opens Power options', (tester) async {
+      testWidgets('the banner has its words and Not now only: the console '
+          'powers off with its own button', (tester) async {
         final (link, pedal) = await pumpWithPedal(tester);
         await report(tester, link, stale);
-        await pressNoticeAction(tester, AppNoticeId.powerCycle);
-        await tester.pumpAndSettle();
-        expect(noticeUp(tester, AppNoticeId.powerCycle), isFalse);
-        expect(find.byKey(const Key('power_restart')), findsOneWidget);
-        await tester.tap(find.byKey(const Key('power_cancel')));
-        await tester.pumpAndSettle();
+        final notice = noticesOf(tester).state.banners
+            .firstWhere((shown) => shown.notice.id == AppNoticeId.powerCycle)
+            .notice;
+        expect(notice.action?.id, AppNoticeId.powerCycleDismiss);
+        expect(notice.secondary, isNull);
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(pedal.helloTimeout);
       });
@@ -3940,7 +3973,7 @@ void main() {
       expect(noticeUp(tester, AppNoticeId.update), isFalse);
       // Pop so the navigator's open-route guard clears for later tests in
       // this file that also open Settings.
-      await tester.tap(find.byKey(const Key('loop_settings_back')));
+      await tester.tap(find.byKey(const Key('setup_leading')));
       await tester.pumpAndSettle();
     });
 
@@ -3972,7 +4005,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(UpdatesSettingsPage), findsOneWidget);
       expect(noticeSaid(AppNoticeId.update), isFalse);
-      await tester.tap(find.byKey(const Key('loop_settings_back')));
+      await tester.tap(find.byKey(const Key('setup_leading')));
       await tester.pumpAndSettle();
     });
 
@@ -4105,7 +4138,9 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
 
-        await tester.tap(find.byKey(const Key('stage_library')));
+        await tester.tap(find.byKey(const Key('stage_menu_button')));
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.tap(find.byKey(const Key('stage_menu_sessions')));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
         expect(find.byKey(const Key('library_page')), findsOneWidget);
@@ -4186,6 +4221,11 @@ void main() {
 
     testWidgets('right-click opens Settings; disabling the waveform window '
         'on Displays closes it', (tester) async {
+      // The console's screen: shorter windows scroll Setup's pages.
+      tester.view.physicalSize = const Size(1920, 1080);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       final windowService = _RecordingWindowService();
       await pumpApp(tester, windowService);
       expect(windowService.isOpen, isTrue);
@@ -4195,19 +4235,24 @@ void main() {
         buttons: kSecondaryButton,
       );
       await tester.pumpAndSettle();
-      expect(find.byType(SettingsHomePage), findsOneWidget);
+      expect(find.byType(SetupHomePage), findsOneWidget);
 
       // Disable the secondary waveform window from Displays; it closes
       // (Tracks is the only mode now, so the window follows this toggle).
-      await tester.tap(find.byKey(const Key('settings_tile_displays')));
+      await tester.tap(find.byKey(const Key('setup_tile_displays')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('displays_waveform_switch')));
       await tester.pumpAndSettle();
 
       expect(windowService.isOpen, isFalse);
 
-      // Back to the stage, so the open-route guard resets for the next test.
-      await tester.tap(find.byKey(const Key('loop_settings_stage')));
+      // Back to the Setup home, then closed to the stage, so the open-route
+      // guard resets for the next test. Setup opens as a sheet by default,
+      // and the home's sheet stays drawn under the page's.
+      await tester.tap(find.byKey(const Key('setup_leading')).last);
+      await tester.pumpAndSettle();
+      expect(find.byType(SetupHomePage), findsOneWidget);
+      await tester.tap(find.byKey(const Key('setup_leading')));
       await tester.pumpAndSettle();
 
       // The layout never swaps — Tracks is the only mode.
@@ -4303,7 +4348,9 @@ void main() {
       });
       await pumpApp(tester, NoopMainScreenLink(), storage: storage);
 
-      await tester.tap(find.byKey(const Key('stage_library')));
+      await tester.tap(find.byKey(const Key('stage_menu_button')));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.byKey(const Key('stage_menu_sessions')));
       await tester.pumpAndSettle();
       final library = tester.element(find.byKey(const Key('library_page')));
 
@@ -4403,12 +4450,12 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
       await tester.pumpAndSettle();
-      expect(find.byType(SettingsHomePage), findsOneWidget);
+      expect(find.byType(SetupHomePage), findsOneWidget);
 
       // Close it so the open-route guard resets for the next test.
-      await tester.tap(find.byKey(const Key('loop_settings_back')));
+      await tester.tap(find.byKey(const Key('setup_leading')));
       await tester.pumpAndSettle();
-      expect(find.byType(SettingsHomePage), findsNothing);
+      expect(find.byType(SetupHomePage), findsNothing);
     });
 
     // The successor to the device-lost BANNER tests the toast rewrite
@@ -4657,6 +4704,8 @@ void main() {
         ticker.add(null);
         await tester.pump();
         await tester.pump();
+        // The band's last message fades out before this one fades in.
+        await tester.pump(const Duration(milliseconds: 200));
         expect(find.byKey(deviceBanner), findsOneWidget);
         engine.nextSnapshot = snapshot(devicePresent: true);
         ticker.add(null);
@@ -5130,6 +5179,7 @@ void main() {
     testWidgets('pushes a fresh readout snapshot when control state changes', (
       tester,
     ) async {
+      _console(tester);
       final windowService = _RecordingWindowService();
       await pumpApp(tester, windowService);
 
@@ -5157,80 +5207,6 @@ void main() {
           .browseBank(1);
       await tester.pump(const Duration(milliseconds: 40));
       expect(windowService.readouts.last.activeBank, 1);
-    });
-
-    testWidgets('a change on the readout reaches the rig and comes back in '
-        'the readout (#1654)', (tester) async {
-      // Construct the writer under the widget clock so startup completes here.
-      settings = SettingsRepository(store: FakeKeyValueStore());
-      final windowService = _RecordingWindowService();
-      await pumpApp(tester, windowService);
-      await tester.pump(const Duration(milliseconds: 40));
-      expect(windowService.readouts.last.loop.ready, isTrue);
-
-      windowService.commands.add(const LengthSet(8).toMap());
-      windowService.commands.add(const TimingSet(RecordTiming.half).toMap());
-      windowService.commands.add(const SignatureSet(6, 8).toMap());
-      await tester.pump(const Duration(milliseconds: 40));
-      await tester.pump(const Duration(milliseconds: 40));
-
-      final readout = windowService.readouts.last;
-      expect(readout.loop.lengthBars, 8);
-      expect(readout.loop.timing, RecordTiming.half);
-      // This harness's engine publishes no snapshots, so the signature is
-      // read from the rig rather than from the readout.
-      final transport = repository.sessionTransport;
-      expect((transport.tsNum, transport.tsDen), (6, 8));
-      expect(await settings.loadTimeSignature(), (6, 8));
-    });
-
-    testWidgets('a refused Clear tempo from the readout comes back with the '
-        "main screen's reason (#1654)", (tester) async {
-      settings = SettingsRepository(store: FakeKeyValueStore());
-      final windowService = _RecordingWindowService();
-      await pumpApp(tester, windowService);
-      await tester.pump(const Duration(milliseconds: 40));
-      final tempo = tester
-          .element(find.byType(LooperPage))
-          .read<TempoSettings>();
-      await tempo.setTempo(100);
-
-      // This harness never starts the audio engine, so the clear is
-      // refused as the main screen's is: the interface is stopped.
-      windowService.commands.add(const TempoClear().toMap());
-      await tester.pump(const Duration(milliseconds: 40));
-
-      expect(windowService.refusals, [ReadoutRefusal.tempoClearStopped]);
-      expect(tempo.state.bpm, 100);
-      expect(await settings.loadTempoBpm(), 100);
-    });
-
-    testWidgets('the touch on the readout that wakes the console presses '
-        'nothing, even a button that acts on release (#1654)', (tester) async {
-      settings = SettingsRepository(store: FakeKeyValueStore());
-      final windowService = _RecordingWindowService();
-      await pumpApp(tester, windowService);
-      await tester.pump(const Duration(milliseconds: 40));
-      final record = tester
-          .element(find.byType(LooperPage))
-          .read<RecordSettings>();
-      final before = record.state.defaultLengthBars;
-      final idle = tester.element(find.byType(LooperPage)).read<IdleDimCubit>();
-      await idle.setSeconds(120);
-      await tester.pump(const Duration(seconds: 121));
-
-      // Touch down wakes the console; the release then sends the length.
-      windowService.activity.add(null);
-      windowService.commands.add(LengthSet(before == 8 ? 4 : 8).toMap());
-      await tester.pump(const Duration(milliseconds: 40));
-      expect(record.state.defaultLengthBars, before);
-
-      // A touch after the waking one acts.
-      await tester.pump(const Duration(seconds: 1));
-      windowService.activity.add(null);
-      windowService.commands.add(LengthSet(before == 8 ? 4 : 8).toMap());
-      await tester.pump(const Duration(milliseconds: 40));
-      expect(record.state.defaultLengthBars, before == 8 ? 4 : 8);
     });
 
     testWidgets('the readout knows when the console is dimmed (#1654)', (
@@ -5312,6 +5288,7 @@ void main() {
     testWidgets('a late failed readout cannot invalidate a newer delivery', (
       tester,
     ) async {
+      _console(tester);
       final window = _RecordingWindowService();
       await pumpApp(tester, window);
       await tester.pump(const Duration(milliseconds: 40));
@@ -5970,6 +5947,8 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 10));
         await tester.pump();
+        // The band's last message fades out before this one fades in.
+        await tester.pump(const Duration(milliseconds: 200));
 
         // One message for one cause: the must-act line, with no
         // engine-stopped message beside it.
@@ -6149,4 +6128,13 @@ Future<void> pressNoticeAction(
   final notice = _noticeLog!.shown.lastWhere((notice) => notice.id == id);
   (secondary ? notice.secondary : notice.action)!.onPressed();
   await tester.pump();
+}
+
+/// Sizes the test view as the console's 1920 x 1080 screen.
+void _console(WidgetTester tester) {
+  tester.view
+    ..physicalSize = const Size(1920, 1080)
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
 }

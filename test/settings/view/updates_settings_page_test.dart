@@ -11,12 +11,11 @@ import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
-import 'package:segno/looper/view/loop_settings/loop_select.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/session/cubit/session_cubit.dart';
+import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/settings/view/updates_settings_page.dart';
-import 'package:segno/settings/view/updates_usb_panel.dart';
+import 'package:segno/settings/view/usb_update_page.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
 import 'package:update_repository/update_repository.dart';
@@ -146,9 +145,11 @@ void main() {
     return inside || focus == target;
   }
 
-  Finder title(String text) => find.descendant(
-    of: find.byKey(const Key('updates_status_title')),
-    matching: find.text(text),
+  Finder title(String text) => find.byWidgetPredicate(
+    (widget) =>
+        widget is Text &&
+        widget.key == const Key('updates_status_title') &&
+        widget.data == text,
   );
 
   group('the five panel states', () {
@@ -157,15 +158,16 @@ void main() {
       await pump(tester, _running);
       final l10n = l10nOf(tester);
 
-      expect(find.text(l10n.updatesPageInstalled('1.0.0')), findsOneWidget);
-      expect(title(l10n.updatesPanelSoftware), findsOneWidget);
+      expect(find.text(l10n.setupSegnoVersion('1.0.0')), findsOneWidget);
+      // The board's resting state has no state title, only the sentence.
+      expect(find.byKey(const Key('updates_status_title')), findsNothing);
       expect(find.text(l10n.updatesPageIdle), findsOneWidget);
       expect(focused(tester, 'updates_check'), isTrue);
 
       await tester.tap(find.byKey(const Key('updates_check')));
       await tester.pumpAndSettle();
       verify(update.check).called(1);
-      // Load from USB sits beside the check (pen 33).
+      // Install from USB sits beside Check now (SetupUpdates).
       expect(find.byKey(const Key('updates_load_usb')), findsOneWidget);
     });
 
@@ -214,7 +216,7 @@ void main() {
       await tester.pumpAndSettle();
       verifyNever(update.startDownload);
       verifyNever(update.check);
-      expect(find.byType(UpdatesUsbPanel), findsNothing);
+      expect(find.byType(UsbUpdatePage), findsNothing);
 
       // Once RAUC is idle the offer is live again.
       await emit(
@@ -245,9 +247,10 @@ void main() {
       expect(find.text(l10n.updatesPageRaucInstalling), findsOneWidget);
       expect(
         tester
-            .widget<LoopNote>(find.byKey(const Key('updates_status_sentence')))
-            .tone,
-        LoopNoteTone.plain,
+            .widget<Text>(find.byKey(const Key('updates_status_sentence')))
+            .style!
+            .color,
+        SetupPalette.muted,
       );
       expect(find.byKey(const Key('updates_retry')), findsNothing);
       expect(find.byKey(const Key('updates_discard')), findsNothing);
@@ -258,19 +261,21 @@ void main() {
             .widget<Opacity>(
               find
                   .ancestor(
-                    of: find.byKey(const Key('updates_status')),
+                    of: find.byKey(const Key('updates_check')),
                     matching: find.byType(Opacity),
                   )
-                  .first,
+                  .last,
             )
             .opacity,
         1,
       );
       expect(
         tester
-            .widget<LoopSelect<bool>>(find.byKey(const Key('updates_channel')))
-            .enabled,
-        isFalse,
+            .widget<SetupOption>(
+              find.byKey(const Key('updates_channel_experimental')),
+            )
+            .onTap,
+        isNull,
       );
 
       // RAUC finished; the helper staged what it wrote.
@@ -335,9 +340,11 @@ void main() {
       expect(focused(tester, 'updates_cancel'), isTrue);
       expect(
         tester
-            .widget<LoopSelect<bool>>(find.byKey(const Key('updates_channel')))
-            .enabled,
-        isFalse,
+            .widget<SetupOption>(
+              find.byKey(const Key('updates_channel_experimental')),
+            )
+            .onTap,
+        isNull,
       );
 
       await tester.tap(find.byKey(const Key('updates_check')));
@@ -553,55 +560,30 @@ void main() {
   });
 
   group('layout', () {
-    testWidgets('the installed version has a line of its own above the '
-        'buttons (#1590 UPD-3)', (tester) async {
+    testWidgets('This version fills the left half; its buttons sit centred '
+        'under the version (SetupUpdates)', (tester) async {
       await pump(tester, _running);
+      final status = tester.getRect(find.byKey(const Key('updates_status')));
+      expect(status.left, 24);
+      expect(status.top, 112 + 14);
+      expect(status.bottom, 1080 - 18);
+      expect(status.width, (1920 - 48 - 12) / 2);
       final installed = tester.getRect(
         find.byKey(const Key('updates_installed')),
       );
-      final usb = tester.getRect(find.byKey(const Key('updates_load_usb')));
       final check = tester.getRect(find.byKey(const Key('updates_check')));
-
-      // One line of the 28 px section label, not two at line height 1 (the
-      // line box differs a little between the test hosts' font setups).
-      expect(installed.height, lessThan(2 * 28));
-      expect(usb.top - installed.bottom, SpacingTheme.standard.lg);
-      expect(check.top, usb.top);
-      expect(check.left - usb.right, SpacingTheme.standard.lg);
-      // The version, the buttons and the panel under them share one left
-      // edge.
-      expect(usb.left, installed.left);
-      expect(
-        tester.getRect(find.byKey(const Key('updates_status'))).left,
-        installed.left,
-      );
+      final usb = tester.getRect(find.byKey(const Key('updates_load_usb')));
+      expect(installed.center.dx, closeTo(status.center.dx, 0.5));
+      expect(check.top, greaterThan(installed.bottom));
+      expect(usb.top, check.top);
+      expect(usb.left - check.right, 12);
+      expect((check.left + usb.right) / 2, closeTo(status.center.dx, 0.5));
     });
   });
 
-  testWidgets('without the update helper the version sits an xl gap over '
-      'the panel, and with no version the panel starts the column', (
-    tester,
-  ) async {
-    await pump(tester, UpdateState(currentVersion: Version.parse('1.0.0')));
-    final installed = tester.getRect(
-      find.byKey(const Key('updates_installed')),
-    );
-    expect(
-      tester.getRect(find.byKey(const Key('updates_status'))).top -
-          installed.bottom,
-      SpacingTheme.standard.xl,
-    );
-
-    await pump(tester, const UpdateState());
-    expect(find.byKey(const Key('updates_installed')), findsNothing);
-    expect(
-      tester.getRect(find.byKey(const Key('updates_status'))).top,
-      installed.top,
-    );
-  });
-
   group('settings and links', () {
-    testWidgets('Check automatically is a pick of Off and On', (tester) async {
+    testWidgets('Check for updates is a pick of Automatically and Only when '
+        'I ask', (tester) async {
       await pump(tester, _running);
 
       await tester.tap(find.byKey(const Key('updates_auto_check_off')));
@@ -609,13 +591,13 @@ void main() {
       verify(() => update.setAutoCheck(value: false)).called(1);
     });
 
-    testWidgets('the channel is a select', (tester) async {
+    testWidgets('the channel is a pick of Stable and Experimental', (
+      tester,
+    ) async {
       await pump(tester, _running);
       final l10n = l10nOf(tester);
 
-      expect(find.text(l10n.updatesPageChannelProduction), findsOneWidget);
-      await tester.tap(find.byKey(const Key('updates_channel')));
-      await tester.pumpAndSettle();
+      expect(find.text(l10n.setupStable), findsOneWidget);
       await tester.tap(find.byKey(const Key('updates_channel_experimental')));
       await tester.pumpAndSettle();
       verify(() => update.setExperimentalChannel(value: true)).called(1);

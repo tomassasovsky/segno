@@ -3,15 +3,26 @@ library;
 
 import 'dart:async';
 
+import 'package:console_facts_client/console_facts_client.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:pedal_repository/testing.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/console_leds/view/console_leds_page.dart';
-import 'package:segno/settings/settings.dart';
+import 'package:segno/session/session.dart';
+import 'package:segno/settings/view/setup_sheet.dart';
+import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:segno/visualizer/cubit/waveform_window_cubit.dart';
+import 'package:session_repository/session_repository.dart';
+import 'package:settings_repository/settings_repository.dart';
+import 'package:update_repository/update_repository.dart';
+import 'package:wifi_client/wifi_client.dart';
 
 import '../helpers/screenshot_fonts.dart';
+import '../helpers/text_fit.dart';
+import '../settings/touch_calibration/fake_touch_calibration_client.dart';
 import '../settings/view/destination_harness.dart';
 
 /// Settings (pen `05 Loop setup / 01 Settings`) and the five interim
@@ -26,49 +37,224 @@ void main() {
   setUp(resetSegnoNavigatorForTest);
 
   final pages = <String, Future<void> Function()>{
-    // With Power, as the console draws it (a desktop build has none).
-    'home': () => segnoNavigatorKey.currentState!.push<void>(
-      MaterialPageRoute(
-        builder: (_) => const SettingsHomePage(powerAvailable: true),
-      ),
-    ),
     'device': openDeviceSettings,
     'network': openNetworkSettings,
     'displays': openDisplaySettings,
-    // Displays > Console LEDs (#1564), on a board that reports no sensor.
+    // Setup > Appearance (SEG-229), the Appearance board.
+    'appearance': openAppearance,
+    // Displays > the light sensor (#1564), on a board that reports none.
     'console_leds': () =>
         segnoNavigatorKey.currentState!.push(ConsoleLedsPage.route()),
     'storage': openStorageSettings,
     'updates': openUpdateSettings,
   };
 
+  // Each page at Setup › Appearance › Text size › Large too (SEG-229), where
+  // every text shows in full on the console's 1920 x 1080.
   for (final MapEntry(key: name, value: open) in pages.entries) {
-    testWidgets(name, (tester) async {
-      await DestinationHarness().pump(tester);
-      unawaited(open());
-      await tester.pumpAndSettle();
-      // The tile art decodes off the test's fake clock; let the real decode
-      // finish so the golden is not an empty picture.
-      final context = tester.element(find.byType(Scaffold).last);
-      await tester.runAsync(() async {
-        for (final destination in SettingsDestination.values) {
-          await precacheImage(
-            ResizeImage(
-              AssetImage(destination.artAsset),
-              width: SettingsTile.artSize.round(),
-              height: SettingsTile.artSize.round(),
-            ),
-            context,
-          );
+    for (final large in const [false, true]) {
+      final shotName = large ? '${name}_large' : name;
+      testWidgets(shotName, (tester) async {
+        await DestinationHarness().pump(tester, largeText: large);
+        unawaited(open());
+        await tester.pumpAndSettle();
+        if (large) {
+          expect(tester.takeException(), isNull);
+          expect(await clippedTextsAtScrollEnds(tester), isEmpty);
         }
-      });
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/settings_$shotName.png'),
+        );
+      }, skip: !rendersScreenshots);
+    }
+  }
+
+  // The Setup home with the SetupHome board's values on its tiles.
+  testWidgets('home', (tester) async {
+    final link = FakePedalLink();
+    final harness = DestinationHarness();
+    harness.wifi.reply = const WifiStatus(
+      supported: true,
+      enabled: true,
+      connected: true,
+      ssid: 'Home Wi-Fi',
+    );
+    await harness.pump(
+      tester,
+      pedalLink: link,
+      factsClient: _BoardFactsClient(),
+      looperState: const LooperState(
+        transport: TransportState(
+          tempoBpm: 84,
+          tempoSource: TempoSource.external,
+        ),
+        status: EngineStatus(
+          isConnected: true,
+          devicePresent: true,
+          inputChannels: 4,
+        ),
+        tracks: [
+          Track(lanes: [Lane(inputChannel: 0)]),
+          Track(channel: 1, lanes: [Lane(inputChannel: 1)]),
+        ],
+      ),
+      sessionState: SessionState(
+        sessions: [
+          for (var i = 0; i < 41; i++)
+            SessionSummary(id: 's-$i', name: 'Session $i'),
+        ],
+      ),
+      updateState: UpdateState(
+        supported: true,
+        phase: UpdatePhase.upToDate,
+        currentVersion: Version.parse('2.4.0'),
+      ),
+    );
+    link.hello(firmwareMajor: 2, firmwareMinor: 7);
+    await tester.pump();
+    for (var i = 0; i < 12; i++) {
+      await harness.presets.save(name: 'Sound $i', entries: const []);
+    }
+    await harness.brightness.setBrightness(DisplayRole.main, 0.8);
+    unawaited(openSegnoSettings());
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/settings_home.png'),
+    );
+    await tester.pump(const Duration(seconds: 4));
+  }, skip: !rendersScreenshots);
+
+  // Appearance › Setup opens as › Sheet: the home in a sheet over the
+  // stage, where the SetupAltSheet board draws the sheet.
+  testWidgets('home_sheet', (tester) async {
+    setupSheetEnabled = true;
+    await DestinationHarness(setupOpensAs: SetupOpensAs.sheet).pump(tester);
+    unawaited(openSegnoSettings());
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/settings_home_sheet.png'),
+    );
+    await tester.pump(const Duration(seconds: 4));
+  }, skip: !rendersScreenshots);
+
+  // Appearance › Setup opens as › Sheet (owner, 2026-12-21): every Setup
+  // page laid out at full size inside the sheet, scrolling where it is
+  // taller than the sheet. Loop, Pedals, MIDI, Inputs, Outputs, Pedal
+  // colours and the USB update have theirs in their own suites, which
+  // provide what those pages read.
+  final sheetPages = <String, Future<void> Function()>{
+    'device': openDeviceSettings,
+    'network': openNetworkSettings,
+    'displays': openDisplaySettings,
+    'appearance': openAppearance,
+    'storage': openStorageSettings,
+    'updates': openUpdateSettings,
+    'sounds': openSoundsSettings,
+    'about': openAboutSettings,
+    'controller_firmware': openControllerFirmware,
+  };
+
+  for (final MapEntry(key: name, value: open) in sheetPages.entries) {
+    testWidgets('sheet_$name', (tester) async {
+      setupSheetEnabled = true;
+      await DestinationHarness(setupOpensAs: SetupOpensAs.sheet).pump(tester);
+      unawaited(open());
       await tester.pumpAndSettle();
       await expectLater(
         find.byType(MaterialApp),
-        matchesGoldenFile('goldens/settings_$name.png'),
+        matchesGoldenFile('goldens/settings_sheet_$name.png'),
       );
+      await tester.pump(const Duration(seconds: 4));
     }, skip: !rendersScreenshots);
   }
+
+  // My sounds as the SetupPresets board draws it: seven saved chains.
+  testWidgets('sounds_board', (tester) async {
+    final harness = DestinationHarness();
+    const sounds = [
+      ('Warm rhythm', [TrackEffectType.drive, TrackEffectType.reverb]),
+      ('Clean verse', [TrackEffectType.reverb]),
+      (
+        'Ambient pad',
+        [
+          TrackEffectType.delay,
+          TrackEffectType.reverb,
+          TrackEffectType.tremolo,
+        ],
+      ),
+      ('Octave bass', [TrackEffectType.octaver, TrackEffectType.filter]),
+      ('Slapback', [TrackEffectType.echo]),
+      ('Lead boost', [TrackEffectType.drive, TrackEffectType.delay]),
+      (
+        'Swirl',
+        [
+          TrackEffectType.filter,
+          TrackEffectType.tremolo,
+          TrackEffectType.delay,
+        ],
+      ),
+    ];
+    await harness.settings.saveFxUserPresets(
+      FxUserPreset.encodeAll([
+        for (final (i, (name, types)) in sounds.indexed)
+          FxUserPreset(
+            id: 's$i',
+            name: name,
+            entries: [for (final type in types) BuiltInEffect(type: type)],
+            isRack: false,
+          ),
+      ]),
+    );
+    await harness.pump(tester);
+    unawaited(openSoundsSettings());
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/settings_sounds_board.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  // Displays as the SetupDisplays board draws it: touch calibration on
+  // offer and the lights following the room through a fitted sensor.
+  testWidgets('displays_board', (tester) async {
+    final link = FakePedalLink();
+    final harness = DestinationHarness()..touch = FakeTouchCalibrationClient();
+    await harness.pump(tester, pedalLink: link);
+    link
+      ..hello(firmwareMajor: 2, firmwareMinor: 7)
+      ..emit(
+        const AmbientLightMessage(
+          PedalAmbientLight(sensor: PedalLightSensor.reading, level: 160),
+        ),
+      );
+    await tester.pump();
+    await harness.leds.setAutomatic(automatic: true);
+    unawaited(openDisplaySettings());
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/settings_displays_board.png'),
+    );
+    await tester.pump(const Duration(seconds: 4));
+  }, skip: !rendersScreenshots);
+
+  // Displays when the readout's window did not open: the failure in red
+  // under Readout, with Try again beside the switch.
+  testWidgets('displays_waveform_failed', (tester) async {
+    await DestinationHarness().pump(
+      tester,
+      waveformState: const WaveformWindowState(openFailed: true),
+    );
+    unawaited(openDisplaySettings());
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/settings_displays_waveform_failed.png'),
+    );
+  }, skip: !rendersScreenshots);
 
   // Console LEDs with a sensor reading 1024 of 4095, in Automatic.
   testWidgets('console_leds_sensor', (tester) async {
@@ -93,4 +279,20 @@ void main() {
     // The board falls silent so its hello watchdog does not outlive the test.
     await tester.pump(const Duration(seconds: 4));
   }, skip: !rendersScreenshots);
+}
+
+/// The board's disk: 36 GB free of 59 GB.
+class _BoardFactsClient extends FakeConsoleFactsClient {
+  new() : super(latency: Duration.zero);
+
+  @override
+  Future<StorageReading> storage() async => (
+    known: true,
+    sessionBytes: 15000000000,
+    captureBytes: 3000000000,
+    pluginBytes: 1000000000,
+    systemBytes: 4000000000,
+    freeBytes: 36000000000,
+    pluginCount: 0,
+  );
 }

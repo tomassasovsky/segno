@@ -11,7 +11,6 @@ library;
 
 import 'package:looper_repository/looper_repository.dart';
 import 'package:pedal_repository/pedal_repository.dart';
-import 'package:segno/control/binding/pedal_binding.dart';
 import 'package:segno/control/binding/pedal_led_map.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/control/invariants.dart';
@@ -253,7 +252,9 @@ PedalStateFrame projectFrame(
   Set<PedalButton> sessionHeld = const {},
   ({PedalButton button, int progress})? openFill,
   Set<PedalButton> pressed = const {},
+  Set<PedalButton> pressBlink = const {},
   Set<PedalButton> clearFilling = const {},
+  bool overdubRed = false,
 }) {
   // A hold to open belongs to the Sessions face alone (#1921).
   final onSessions = overlay.mode == InteractionMode.sessions;
@@ -268,9 +269,10 @@ PedalStateFrame projectFrame(
         customFunctions: customFunctions,
       ),
   ];
-  // global_color carries the ring's activity color: red while recording,
-  // amber while overdubbing, green while a loop plays, off when idle. (The
-  // pedal's Rec/Mute interaction mode is shown separately by the mode LED.)
+  // global_color carries the ring's activity color, in the track states'
+  // code (SEG-229): red while a take records, amber while a loop overdubs,
+  // green while a loop plays, off when idle. (The pedal's Rec/Mute
+  // interaction mode is shown separately by the mode LED.)
   final anyRecording = looper.tracks.any(
     (t) => t.state == TrackState.recording,
   );
@@ -280,12 +282,11 @@ PedalStateFrame projectFrame(
   final anyPlaying = looper.tracks.any(
     (t) => t.state == TrackState.playing && !t.muted,
   );
-  final global = anyRecording && anyPlaying
-      ? GlobalColor.amber
-      : anyRecording
+  final global = anyRecording
       ? GlobalColor.red
       : anyOverdub
-      ? GlobalColor.amber
+      // Setup › Appearance › Overdub colour › Red draws it as a take.
+      ? (overdubRed ? GlobalColor.red : GlobalColor.amber)
       : anyPlaying
       ? GlobalColor.green
       : GlobalColor.off;
@@ -303,6 +304,39 @@ PedalStateFrame projectFrame(
     pressed: pressed,
     clearFilling: clearFilling,
   );
+  // The pressed colour does not show on a pedal already lit in it (white by
+  // default: All white, MODE in Tracks). There a press blinks dark for
+  // [pressBlink]'s short while, then the pedal shows its own colour again
+  // while it is held. Every other pedal, lit or dark, flashes in the pressed
+  // colour.
+  final unpressed = pressed.isEmpty
+      ? lights
+      : projectPedalLights(
+          looper,
+          overlay,
+          leds,
+          global: global,
+          performanceArmed: performanceArmed,
+          physicalCustomStates: physicalCustomStates,
+          tunerStates: tunerStates,
+          sessionStates: sessionStates,
+          sessionHeld: onSessions ? sessionHeld : const {},
+          boundSwitches: boundSwitches,
+        );
+  PedalColor? pressedColour(PedalButton button) {
+    if (!pressed.contains(button) ||
+        clearFilling.contains(button) ||
+        lights[button.index] != PedalLedState.pressed) {
+      return null;
+    }
+    final before = unpressed[button.index];
+    if (before == null) return null;
+    final own = _colorOf(overlay, button, before, overdubRed: overdubRed);
+    final flash = overlay.pedalSetup.leds.of(PedalLight.pressed);
+    if (!hidesPressFlash(own, flash)) return null;
+    return pressBlink.contains(button) ? ledDark : own;
+  }
+
   var activeButtonMask = 0;
   for (final button in PedalButton.values) {
     if (lights[button.index] != null) activeButtonMask |= 1 << button.index;
@@ -357,14 +391,13 @@ PedalStateFrame projectFrame(
     masterGain: masterGain,
     pedalColors: [
       for (final button in PedalButton.values)
-        _colorOf(
-          overlay,
-          button,
-          lights[button.index],
-          // A waiting section fills in the Record map's playing or
-          // recording colour in every mode that shows it (#1323).
-          mode: button == queued.button ? InteractionMode.record : null,
-        ),
+        pressedColour(button) ??
+            _colorOf(
+              overlay,
+              button,
+              lights[button.index],
+              overdubRed: overdubRed,
+            ),
     ],
     activeButtonMask: activeButtonMask,
     queuedButton: fill.button,
@@ -420,8 +453,8 @@ List<PedalLedState?> projectPedalLights(
   // Rec/Play reports the loop whatever lit it: a take, a playing loop, or
   // nothing running.
   PedalLedState loopState() => switch (global) {
-    // Amber is overdub, or a new take over playing loops: both record.
-    GlobalColor.red || GlobalColor.amber => PedalLedState.recording,
+    GlobalColor.red => PedalLedState.recording,
+    GlobalColor.amber => PedalLedState.overdubbing,
     GlobalColor.green => PedalLedState.playing,
     GlobalColor.blue || GlobalColor.off => PedalLedState.idle,
   };
@@ -430,7 +463,7 @@ List<PedalLedState?> projectPedalLights(
         overlay.bankBaseChannel + button.index - PedalButton.track1.index;
     if (trackLeds[channel] == PedalTrackLed.off) return null;
     // A waiting section lights as what it is about to become, so its pill
-    // fills in the Record map's playing or recording colour (#1077, #1323).
+    // fills in the playing or recording light (#1077, #1323).
     if (channel == queuedSongTrack(looper, overlay)) {
       return looper.transport.songQueueRecord
           ? PedalLedState.recording
@@ -509,18 +542,13 @@ List<PedalLedState?> projectPedalLights(
     _ when _slotless(mode, button) => null,
     _ when mode == InteractionMode.custom =>
       (physicalCustomStates[button] ?? false) ? PedalLedState.lit : null,
-    // FX mode (#1229): Rec/Play, Stop, Undo and Clear light only for what
-    // their binding drives, as their face does; unbound they are inert and
-    // dark, as pen 10/03 draws them.
-    PedalButton.recPlay ||
-    PedalButton.stop ||
-    PedalButton.undo ||
+    // FX mode (#1229): Clear lights only for what its binding drives, as
+    // its face does, and is dark unbound. Rec/Play, Stop and Undo keep their
+    // looper jobs (`PedalBindingKey.keepsItsJob`), so they fall through and
+    // light as in Record mode: Rec/Play shows the loop state, Stop and Undo
+    // stay dark.
     PedalButton.clear when mode == InteractionMode.fx =>
-      (boundSwitches[button]?.lit ?? false)
-          ? (button == PedalButton.recPlay
-                ? loopState()
-                : PedalLedState.engaged)
-          : null,
+      (boundSwitches[button]?.lit ?? false) ? PedalLedState.engaged : null,
     PedalButton.track1 ||
     PedalButton.track2 ||
     PedalButton.track3 ||
@@ -545,34 +573,25 @@ List<PedalLedState?> projectPedalLights(
   return [for (final button in PedalButton.values) state(button)];
 }
 
-/// The colour [button] lights in for [state]: the mode's colour map, or the
-/// pedal's own assignment colour for a Custom-assignable switch in Custom
-/// mode. A dark pedal carries its group's first colour, which the board
-/// does not show.
+/// The colour [button] lights in for [lit]: MODE the mode's, a pedal showing
+/// one of the Pedal lights that light's ([PedalLight.of]), and every other
+/// pedal its own (Setup › Pedal colours). A dark pedal carries no colour.
 PedalColor _colorOf(
   ControlState overlay,
   PedalButton button,
-  PedalLedState? state, {
-  InteractionMode? mode,
+  PedalLedState? lit, {
+  bool overdubRed = false,
 }) {
-  final colors = overlay.pedalSetup.leds;
-  final map = mode ?? overlay.mode;
-  if (overlay.mode == InteractionMode.custom &&
-      !PedalBindingKey.unbindable.contains(button)) {
-    return colors.customColorFor(
-      PedalBindingKey(
-        button: button,
-        bank: PedalBindingKey.isBankKeyed(button) ? overlay.activeBank : null,
-      ),
-      state ?? PedalLedState.lit,
-    );
-  }
-  final group = PedalLedMap.groupOf(button);
-  return colors.colorFor(
-    map,
-    group,
-    state ?? PedalLedMap.schema(map)[group]!.keys.first,
-  );
+  if (lit == null) return ledDark;
+  if (lit == PedalLedState.current) return pedalModeColour(overlay.mode);
+  // Overdub in red (Setup › Appearance) lights in the recording colour.
+  final state = overdubRed && lit == PedalLedState.overdubbing
+      ? PedalLedState.recording
+      : lit;
+  final setup = overlay.pedalSetup;
+  final light = PedalLight.of(overlay.mode, state);
+  if (light != null) return setup.leds.of(light);
+  return setup.colours.of(button) ?? ledWhite;
 }
 
 /// Whether [button] is a slot-less pedal on a hold-less performance surface
@@ -586,3 +605,14 @@ bool _slotless(InteractionMode mode, PedalButton button) => switch (mode) {
     FootLengthProjection.rolesFor(mode)[button]!.slot == null,
   _ => false,
 };
+
+/// A dark pedal's colour, and the one a press blinks to on a pedal already
+/// lit in the pressed colour.
+const PedalColor ledDark = PedalColor(0, 0, 0);
+
+/// Whether a flash in [pressed] would not show on a pedal lit in [colour]:
+/// the two read as the same colour on an LED.
+bool hidesPressFlash(PedalColor colour, PedalColor pressed) =>
+    (colour.r - pressed.r).abs() < 0x20 &&
+    (colour.g - pressed.g).abs() < 0x20 &&
+    (colour.b - pressed.b).abs() < 0x20;

@@ -315,8 +315,11 @@ and owns it while the app runs; its audio thread runs at real-time priority
   interface's own loopback at start and after an apply in Settings → Audio,
   silently, and saves it. That loopback is digital, so it leaves the
   converters out (about 0.6 ms on a Scarlett 4i4). Measure with a physical
-  out→in cable to include them; a cable result replaces the loopback one and
-  is never measured over.
+  out→in cable to include them (Measure with a cable); a cable result
+  replaces the loopback one, and the automatic measurement never replaces a
+  saved offset. Pressing Measure measures through the loopback again and
+  replaces what was saved, a cable result included. An interface with no
+  loopback has only the cable.
 - **Channel count can depend on the sample rate.** USB interfaces switch
   their USB alternate setting by rate: a Clarett+ 8Pre has 18 in / 20 out at 44.1/48 kHz, 14/16 at
   88.2/96 kHz and 10/10 at 176.4/192 kHz.

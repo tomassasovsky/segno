@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:segno_engine/segno_engine.dart' as engine show StorageIo;
 import 'package:storage_repository/src/copy_names.dart';
 import 'package:storage_repository/src/drive_export.dart';
+import 'package:storage_repository/src/drive_texts.dart';
 import 'package:storage_repository/storage_repository.dart';
 
 /// One `copyFile` call a [FakeDrive] received.
@@ -221,6 +222,27 @@ class FakeDrive implements StorageRepository {
     onSwapStep: onSwapStep,
   );
 
+  /// No titled export is reported.
+  @override
+  Stream<DriveExportProgress> get exports => const Stream.empty();
+
+  /// The repository's own reading of the drive's text files.
+  @override
+  Map<String, String> readDriveTexts(
+    int generation,
+    String folder, {
+    required String extension,
+  }) => DriveTexts(this).read(generation, folder, extension: extension);
+
+  /// The repository's own writing of text files, through [exportToDrive].
+  @override
+  Future<void> writeDriveTexts(
+    int generation,
+    String folder,
+    Map<String, String> texts, {
+    required String extension,
+  }) => DriveTexts(this).write(generation, folder, texts, extension: extension);
+
   /// Closes the change stream.
   Future<void> close() => _changes.close();
 
@@ -232,6 +254,9 @@ class FakeDrive implements StorageRepository {
 
 /// The storage of a console with no drive plugged in.
 class NoDrive implements StorageRepository {
+  @override
+  Stream<DriveExportProgress> get exports => const Stream.empty();
+
   @override
   List<RemovableVolume> get current => const [];
 

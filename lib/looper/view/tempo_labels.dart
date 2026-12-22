@@ -1,3 +1,4 @@
+import 'package:looper_repository/looper_repository.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/record_start.dart';
 
@@ -7,4 +8,14 @@ Map<int, String> countInLabels(AppLocalizations l10n) => {
   1: l10n.countInBarsLabel1,
   2: l10n.countInBarsLabel2,
   4: l10n.countInBarsLabel4,
+};
+
+/// Why the engine refused to clear the tempo, or null when [result] says no
+/// more than that it did.
+String Function(AppLocalizations l10n)? tempoClearRefusalReason(
+  EngineResult result,
+) => switch (result) {
+  EngineResult.notReady => (l10n) => l10n.loopTempoClearRefusedBody,
+  EngineResult.notRunning => (l10n) => l10n.loopTempoClearStopped,
+  _ => null,
 };

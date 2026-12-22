@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:performance_repository/performance_repository.dart';
+import 'package:segno/app/app_notices.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_audio_cubit.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
@@ -226,6 +227,9 @@ class _LibraryViewState extends State<LibraryView> {
                   children: [
                     NoticeBar(
                       restingRule: StagePalette.bandRule,
+                      // The backup shows its progress on the Library's own
+                      // view and card, not twice.
+                      leaves: const {AppNoticeId.backup},
                       child: LibraryHeader(
                         leading: LibraryHeaderButton.close(
                           key: const Key('library_close'),
@@ -239,7 +243,11 @@ class _LibraryViewState extends State<LibraryView> {
                             ),
                             const SizedBox(width: 24),
                             // The app's messages (#1562), in the band.
-                            const Expanded(child: NoticeBarMessage()),
+                            const Expanded(
+                              child: NoticeBarMessage(
+                                leaves: {AppNoticeId.backup},
+                              ),
+                            ),
                           ],
                         ),
                         trailing: audio

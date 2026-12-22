@@ -1,5 +1,4 @@
 import 'package:bloc_test/bloc_test.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -8,9 +7,9 @@ import 'package:mocktail/mocktail.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_sessions.dart';
-import 'package:segno/control/view/pedal_setup/pedal_hardware_face.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/foot_sessions_view.dart';
+import 'package:segno/looper/view/foot_stage.dart';
 import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:session_repository/session_repository.dart';
@@ -27,13 +26,6 @@ class _Looper extends MockBloc<LooperEvent, LooperState> implements LooperBloc;
 
 class _Recorder extends MockCubit<PerformanceRecorderState>
     implements PerformanceRecorderCubit;
-
-const List<PedalButton> _tracks = [
-  PedalButton.track1,
-  PedalButton.track2,
-  PedalButton.track3,
-  PedalButton.track4,
-];
 
 FootSessionCatalogue _catalogue(List<String> names, {String? openId}) =>
     FootSessionCatalogue(
@@ -124,8 +116,13 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpApp(
-      RepositoryProvider<SessionRepository>.value(
-        value: sessions,
+      MultiRepositoryProvider(
+        providers: [
+          RepositoryProvider<SessionRepository>.value(value: sessions),
+          RepositoryProvider<LooperRepository>.value(
+            value: liveLooperRepository(),
+          ),
+        ],
         child: MultiBlocProvider(
           providers: [
             BlocProvider<ControlCubit>.value(value: control),
@@ -140,7 +137,7 @@ void main() {
   }
 
   Finder pedal(PedalButton button) =>
-      find.byKey(Key('foot_sessions_pedal_${button.name}'));
+      find.byKey(Key('foot_pedal_${button.name}'));
 
   Finder under(PedalButton button, String text) =>
       find.descendant(of: pedal(button), matching: find.text(text));
@@ -150,199 +147,78 @@ void main() {
   Finder inReadout(String text) =>
       find.descendant(of: find.byKey(readout), matching: find.text(text));
 
-  /// The baseline of the one text [finder] finds, from the screen's top.
-  double baselineOf(WidgetTester tester, Finder finder) {
-    final rich = find.descendant(
-      of: finder,
-      matching: find.byType(RichText),
-      matchRoot: true,
-    );
-    final paragraph = tester.renderObject<RenderParagraph>(rich.first);
-    final painter = TextPainter(
-      text: paragraph.text,
-      textDirection: paragraph.textDirection,
-      textScaler: paragraph.textScaler,
-      strutStyle: paragraph.strutStyle,
-    )..layout(maxWidth: paragraph.size.width);
-    return tester.getTopLeft(rich.first).dy +
-        painter.computeDistanceToActualBaseline(TextBaseline.alphabetic);
-  }
-
-  testWidgets('draws the ten pedals and names each track switch for the '
-      'session in its position', (tester) async {
-    given(_catalogue(const ['a', 'b', 'c', 'd', 'e', 'f'], openId: 'b'));
+  testWidgets('names the page and puts each session under its track pedal', (
+    tester,
+  ) async {
+    given(_catalogue(const ['a', 'b', 'c', 'd', 'e'], openId: 'a'));
     await pump(tester);
 
-    expect(find.byType(PedalHardwareFace), findsNWidgets(10));
-    expect(find.text('Sessions'), findsOneWidget);
-    for (final (index, button) in _tracks.indexed) {
-      expect(under(button, ['a', 'b', 'c', 'd'][index]), findsOneWidget);
-    }
-    // The setup under the name: the looper mode and the tempo.
-    expect(under(PedalButton.track1, 'Song · 84 BPM'), findsOneWidget);
-    // A session whose manifest names neither says what it holds.
-    expect(under(PedalButton.track4, '4 tracks'), findsOneWidget);
-    expect(under(PedalButton.track2, 'Open now'), findsOneWidget);
-    expect(find.text('Open now'), findsOneWidget);
-    // A Hold opens every session but the open one.
-    expect(find.text('Hold · Open'), findsNWidgets(3));
-    expect(under(PedalButton.track2, 'Hold · Open'), findsNothing);
-    // Undo saves on a press and starts a new session on its Hold.
+    expect(find.text('Sessions · page 1 of 2'), findsOneWidget);
+    expect(find.byKey(const Key('foot_sessions_hint')), findsOneWidget);
+    expect(under(PedalButton.track1, 'a'), findsOneWidget);
+    expect(under(PedalButton.track1, 'Open now'), findsOneWidget);
+    expect(under(PedalButton.track2, '2 tracks'), findsOneWidget);
+    expect(under(PedalButton.track3, 'Song · 84 BPM'), findsOneWidget);
+    expect(find.text('e'), findsNothing);
+    // The loops stay on top.
+    expect(find.byType(FootColumn), findsNWidgets(4));
     expect(under(PedalButton.undo, 'Save'), findsOneWidget);
-    expect(under(PedalButton.undo, 'Hold · New session'), findsOneWidget);
     expect(under(PedalButton.clear, 'Previous page'), findsOneWidget);
     expect(under(PedalButton.bank, 'Next page'), findsOneWidget);
-    expect(find.text('1 / 2'), findsOneWidget);
-    expect(tester.takeException(), isNull);
+    expect(under(PedalButton.mode, 'Exit'), findsOneWidget);
+    // Rec/Play and Stop work as in Tracks: no cell.
+    expect(pedal(PedalButton.recPlay), findsNothing);
   });
 
-  testWidgets('with no session shown the readout names the page and how '
-      'many sessions there are, says what a press and a Hold do, and reads '
-      'nothing', (tester) async {
-    given(_catalogue(const ['a', 'b', 'c', 'd', 'e', 'f'], openId: 'b'));
-    await pump(tester);
-
-    expect(find.text('Page 1 of 2'), findsOneWidget);
-    expect(find.text('6 sessions'), findsOneWidget);
-    expect(
-      find.text('Press a switch to see its session. Hold it to open.'),
-      findsOneWidget,
-    );
-    expect(find.byKey(readout), findsNothing);
-    verifyNever(() => sessions.readPreview(any()));
-  });
-
-  testWidgets('with a loop playing and no session shown, the readout says '
-      'what an Open would end before any press', (tester) async {
-    rig(tracks: const [Track(state: TrackState.playing, lengthFrames: 48000)]);
-    given(_catalogue(const ['a', 'b'], openId: 'a'));
-    await pump(tester);
-
-    expect(find.byKey(const Key('foot_sessions_ends')), findsOneWidget);
-    expect(find.text('Opening a session stops playback'), findsOneWidget);
-    // With the hint, not in its place.
-    expect(find.byKey(const Key('foot_sessions_hint')), findsOneWidget);
-  });
-
-  testWidgets('with nothing playing, or no sessions, it says nothing about '
-      'an Open', (tester) async {
-    given(_catalogue(const ['a', 'b'], openId: 'a'));
-    await pump(tester);
-    expect(find.byKey(const Key('foot_sessions_ends')), findsNothing);
-  });
-
-  testWidgets('the readout lines up with the pedals beside it: its last '
-      "line on their captions' baseline, its left edge on the first track "
-      "switch's face", (tester) async {
-    given(_catalogue(const ['a', 'b'], openId: 'a'));
-    await pump(tester);
-
-    expect(
-      baselineOf(tester, find.byKey(const Key('foot_sessions_hint'))),
-      moreOrLessEquals(
-        baselineOf(tester, under(PedalButton.clear, 'Previous page')),
-        epsilon: 1,
-      ),
-    );
-    final face = find.descendant(
-      of: pedal(PedalButton.track1),
-      matching: find.byType(PedalHardwareFace),
-    );
-    expect(
-      tester.getTopLeft(find.byKey(const Key('foot_sessions_page'))).dx,
-      moreOrLessEquals(tester.getTopLeft(face).dx, epsilon: 1),
-    );
-  });
-
-  testWidgets('the last page says Empty under the switches with no session', (
+  testWidgets('the last page has no card under the pedals with no session', (
     tester,
   ) async {
     given(
-      _catalogue(const ['a', 'b', 'c', 'd', 'e', 'f']),
+      _catalogue(const ['a', 'b', 'c', 'd', 'e']),
       selection: const FootSessionsSelection(page: 1),
     );
     await pump(tester);
 
-    expect(find.text('Page 2 of 2'), findsOneWidget);
+    expect(find.text('Sessions · page 2 of 2'), findsOneWidget);
     expect(under(PedalButton.track1, 'e'), findsOneWidget);
-    expect(under(PedalButton.track2, 'f'), findsOneWidget);
-    expect(under(PedalButton.track3, 'Empty'), findsOneWidget);
-    expect(under(PedalButton.track4, 'Empty'), findsOneWidget);
-    expect(find.text('Hold · Open'), findsNWidgets(2));
+    expect(pedal(PedalButton.track2), findsNothing);
   });
 
-  testWidgets('a session the player hid is under no switch, and the readout '
-      'names it when it is the open one', (tester) async {
+  testWidgets('a session the player hid is under no pedal, and the heading '
+      'names the open one', (tester) async {
     given(
       const FootSessionCatalogue(
         sessions: [
-          FootSessionEntry(id: 'a', name: 'a'),
+          FootSessionEntry(id: 'a', name: 'Alpha'),
           FootSessionEntry(id: 'x', name: 'Scratch', onFace: false),
-          FootSessionEntry(id: 'z', name: 'z'),
         ],
         openId: 'x',
       ),
     );
     await pump(tester);
 
-    expect(under(PedalButton.track1, 'a'), findsOneWidget);
-    expect(under(PedalButton.track2, 'z'), findsOneWidget);
-    expect(under(PedalButton.track3, 'Empty'), findsOneWidget);
     expect(find.text('Scratch'), findsNothing);
-    expect(find.text('2 sessions · Open: Scratch'), findsOneWidget);
-    expect(find.text('Open now'), findsNothing);
+    expect(find.textContaining('Open: Scratch'), findsOneWidget);
   });
 
-  testWidgets('an open session the face lists is not named in the readout', (
+  testWidgets('with every session hidden it says where to show them', (
     tester,
   ) async {
-    given(_catalogue(const ['a', 'b'], openId: 'a'));
-    await pump(tester);
-
-    expect(find.text('2 sessions'), findsOneWidget);
-    expect(find.textContaining('Open:'), findsNothing);
-  });
-
-  testWidgets('the session being opened says so under its switch and in '
-      'the readout, and nothing says what an Open would end', (tester) async {
-    rig(tracks: const [Track(state: TrackState.playing, lengthFrames: 48000)]);
-    given(
-      _catalogue(const ['a', 'b', 'c'], openId: 'a'),
-      selection: const FootSessionsSelection().opening('c', 0),
-    );
-    await pump(tester);
-    await tester.pump();
-
-    expect(under(PedalButton.track3, 'Opening…'), findsOneWidget);
-    expect(under(PedalButton.track1, 'Open now'), findsOneWidget);
-    expect(inReadout('Opening…'), findsOneWidget);
-    expect(find.text('Opening a session stops playback'), findsNothing);
-    // No switch offers a Hold while an Open is in flight.
-    expect(find.text('Hold · Open'), findsNothing);
-  });
-
-  testWidgets('with every session hidden it says so and where to show them, '
-      'and names the open one', (tester) async {
     given(
       const FootSessionCatalogue(
         sessions: [FootSessionEntry(id: 'x', name: 'Scratch', onFace: false)],
-        openId: 'x',
       ),
     );
     await pump(tester);
 
+    expect(find.byKey(const Key('foot_sessions_none')), findsOneWidget);
     expect(
       find.text(
         'Every session is hidden from the pedal. Show them in Library.',
       ),
       findsOneWidget,
     );
-    expect(
-      find.text('No sessions yet. Save or start a new session.'),
-      findsNothing,
-    );
-    expect(find.text('Open: Scratch'), findsOneWidget);
-    expect(find.text('Empty'), findsNWidgets(4));
+    expect(find.text('Sessions'), findsOneWidget);
   });
 
   testWidgets('with no saved session it says how the first one comes to be', (
@@ -355,37 +231,46 @@ void main() {
       find.text('No sessions yet. Save or start a new session.'),
       findsOneWidget,
     );
-    expect(find.text('Empty'), findsNWidgets(4));
-    expect(find.text('Hold · Open'), findsNothing);
     expect(find.byKey(const Key('foot_sessions_hint')), findsNothing);
   });
 
-  testWidgets('a contact on a drawn pedal is the switch', (tester) async {
+  testWidgets('the session being opened says so, and no pedal offers a Hold', (
+    tester,
+  ) async {
+    rig(tracks: const [Track(state: TrackState.playing, lengthFrames: 48000)]);
+    given(
+      _catalogue(const ['a', 'b', 'c'], openId: 'a'),
+      selection: const FootSessionsSelection().opening('c', 0),
+    );
+    await pump(tester);
+    await tester.pump();
+
+    expect(under(PedalButton.track3, 'Opening…'), findsOneWidget);
+    expect(under(PedalButton.track1, 'Open now'), findsOneWidget);
+    expect(find.text('Opening a session stops playback'), findsNothing);
+    expect(find.text('Hold to open'), findsNothing);
+    // Undo offers no new session either.
+    expect(
+      find.textContaining('New session', findRichText: true),
+      findsNothing,
+    );
+  });
+
+  testWidgets('a contact on a card is its pedal', (tester) async {
     given(_catalogue(const ['a', 'b'], openId: 'a'));
     await pump(tester);
 
-    final gesture = await tester.startGesture(
-      tester.getCenter(pedal(PedalButton.track2)),
-    );
+    await tester.tap(pedal(PedalButton.track2));
     await tester.pump();
     verify(() => control.footSessionsPressed(PedalButton.track2, any()))
         .called(1);
-    await gesture.up();
-    await tester.pump();
     verify(() => control.footSessionsReleased(PedalButton.track2, any()))
         .called(1);
   });
 
-  testWidgets('Exit on the top bar goes back as MODE does', (tester) async {
-    given(_catalogue(const ['a']));
-    await pump(tester);
-
-    await tester.tap(find.byKey(const Key('foot_sessions_exit')));
-    verify(() => control.activateFootSessionsPedal(PedalButton.mode)).called(1);
-  });
-
-  testWidgets("a pending Hold to open fills the drawn switch's LED bar from "
-      'the left, in place of the bar under the face', (tester) async {
+  testWidgets("a pending Hold to open fills the shown card's bar", (
+    tester,
+  ) async {
     whenListen(
       control,
       const Stream<ControlState>.empty(),
@@ -399,21 +284,21 @@ void main() {
     await pump(tester);
     await tester.pump(const Duration(milliseconds: 400));
 
-    final fill = find.byKey(const Key('foot_sessions_pedal_track2_led_fill'));
-    expect(fill, findsOneWidget);
+    final fill = find.byKey(const Key('foot_sessions_hold_fill_track2'));
     // Halfway through the 800 ms hold.
     expect(
       tester.widget<FractionallySizedBox>(fill).widthFactor,
       moreOrLessEquals(0.5, epsilon: 0.05),
     );
+    // The open session has nothing to open.
     expect(
-      find.byKey(const Key('foot_sessions_pedal_track1_led_fill')),
+      find.byKey(const Key('foot_sessions_hold_fill_track1')),
       findsNothing,
     );
     await tester.pump(const Duration(seconds: 1));
   });
 
-  group('what an Open would end is the last line of the readout', () {
+  group('what an Open would end is in the card', () {
     const playing = Track(state: TrackState.playing, lengthFrames: 48000);
     const ends = Key('foot_sessions_preview_ends');
 
@@ -430,14 +315,9 @@ void main() {
       rig(tracks: const [playing]);
       await show(tester, 'b');
 
-      expect(inReadout('Opening a session stops playback'), findsOneWidget);
-      // On the pedals' caption baseline, where the hint was.
       expect(
-        baselineOf(tester, find.byKey(ends)),
-        moreOrLessEquals(
-          baselineOf(tester, under(PedalButton.clear, 'Previous page')),
-          epsilon: 1,
-        ),
+        under(PedalButton.track2, 'Opening a session stops playback'),
+        findsOneWidget,
       );
     });
 
@@ -450,7 +330,7 @@ void main() {
       );
       await show(tester, 'b');
 
-      expect(inReadout('Opening a session ends the take'), findsOneWidget);
+      expect(find.text('Opening a session ends the take'), findsWidgets);
       expect(find.text('Opening a session stops playback'), findsNothing);
     });
 
@@ -458,7 +338,7 @@ void main() {
       rig(tracks: const [playing], recording: true);
       await show(tester, 'b');
 
-      expect(inReadout('Opening a session ends the recording'), findsOneWidget);
+      expect(find.text('Opening a session ends the recording'), findsWidgets);
     });
 
     testWidgets('nothing, with the rig stopped', (tester) async {
@@ -477,14 +357,16 @@ void main() {
       rig(tracks: const [playing]);
       await show(tester, 'a');
 
-      expect(inReadout('Open now'), findsOneWidget);
-      expect(find.text('Opening a session stops playback'), findsNothing);
+      expect(under(PedalButton.track1, 'Open now'), findsOneWidget);
+      expect(
+        under(PedalButton.track1, 'Opening a session stops playback'),
+        findsNothing,
+      );
     });
   });
 
-  testWidgets('the session whose Open failed says so under its switch, and '
-      'in the readout while it is shown', (tester) async {
-    rig(tracks: const [Track(state: TrackState.playing, lengthFrames: 48000)]);
+  testWidgets('the session whose Open failed says so, and can be tried '
+      'again', (tester) async {
     given(
       _catalogue(const ['a', 'b', 'c'], openId: 'a'),
       selection: const FootSessionsSelection()
@@ -495,49 +377,25 @@ void main() {
     await tester.pump();
 
     expect(under(PedalButton.track2, 'Could not open'), findsOneWidget);
-    expect(inReadout('Could not open'), findsOneWidget);
-    expect(find.text('Opening a session stops playback'), findsNothing);
-    // It can be tried again.
-    expect(under(PedalButton.track2, 'Hold · Open'), findsOneWidget);
+    expect(under(PedalButton.track2, 'Hold to open'), findsOneWidget);
   });
 
-  testWidgets('with one page Clear and Bank are dimmed, and Undo keeps its '
+  testWidgets('with one page Clear and Bank have no cell, and Undo keeps its '
       'Hold', (tester) async {
     given(_catalogue(const ['a', 'b'], openId: 'a'));
     await pump(tester);
 
-    expect(find.text('Page 1 of 1'), findsOneWidget);
-    expect(find.text('Previous page'), findsOneWidget);
-    expect(find.text('Next page'), findsOneWidget);
-    expect(find.text('1 / 1'), findsOneWidget);
-    expect(find.text('Hold · New session'), findsOneWidget);
-    // No switch has a bare Hold.
-    expect(find.text('Hold'), findsNothing);
-  });
-
-  testWidgets('while an Open is in flight Undo offers no new session', (
-    tester,
-  ) async {
-    given(
-      _catalogue(const ['a', 'b'], openId: 'a'),
-      selection: const FootSessionsSelection().opening('b', 0),
+    expect(find.text('Sessions · page 1 of 1'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: pedal(PedalButton.undo),
+        matching: find.textContaining('New session', findRichText: true),
+      ),
+      findsOneWidget,
     );
-    await pump(tester);
-
-    expect(find.text('Hold · New session'), findsNothing);
-  });
-
-  testWidgets("a contact on Undo's drawn pedal is the switch's, so its "
-      'press and its Hold are told apart as on the pedal', (tester) async {
-    given(_catalogue(const ['a', 'b'], openId: 'a'));
-    await pump(tester);
-
-    await tester.tap(pedal(PedalButton.undo));
-    await tester.pump();
-    verify(() => control.footSessionsPressed(PedalButton.undo, any()))
-        .called(1);
-    verify(() => control.footSessionsReleased(PedalButton.undo, any()))
-        .called(1);
+    // Nothing to turn to: the page pedals have no cell.
+    expect(pedal(PedalButton.bank), findsNothing);
+    expect(pedal(PedalButton.clear), findsNothing);
   });
 
   testWidgets('a session with no recordings is not called empty', (
@@ -558,20 +416,15 @@ void main() {
     );
     await pump(tester);
 
-    // Neither a mode nor a tempo in its manifest: what it holds.
     expect(under(PedalButton.track2, 'No recordings'), findsOneWidget);
     expect(under(PedalButton.track1, 'Band · 84 BPM'), findsOneWidget);
-    expect(find.text('No tracks'), findsNothing);
   });
 
-  testWidgets('a 40-character name stays under its own switch', (tester) async {
+  testWidgets('a 40-character name stays in its own card', (tester) async {
     const long = 'Friday night at the corner bar, late set';
-    expect(long.length, 40);
-    // It sorts first, so it is under switch 1.
     given(_catalogue(const [long, 'x', 'y', 'z'], openId: long));
     await pump(tester);
 
-    expect(under(PedalButton.track1, long), findsOneWidget);
     expect(tester.takeException(), isNull);
     final own = tester.getRect(pedal(PedalButton.track1));
     final name = tester.getRect(under(PedalButton.track1, long));
@@ -579,7 +432,7 @@ void main() {
     expect(name.right, lessThanOrEqualTo(own.right));
   });
 
-  group('the readout of the session under the foot', () {
+  group('the shown session', () {
     String chainOf(List<TrackEffectType> types) => encodeFxChain(
       FxChainEnvelope(
         entries: [for (final type in types) BuiltInEffect(type: type)],
@@ -616,8 +469,9 @@ void main() {
       return texts.map((text) => text.data).join(' | ');
     }
 
-    testWidgets('is a labelled list: loop mode, tempo, loop length, tracks '
-        'and effects, in that order', (tester) async {
+    testWidgets('lists loop mode, tempo, loop length, tracks and effects', (
+      tester,
+    ) async {
       previewIs(
         SessionPreview(
           summary: const SessionSummary(
@@ -634,7 +488,6 @@ void main() {
           loopBars: 8,
           inputChains: [
             chainOf(const [TrackEffectType.delay, TrackEffectType.reverb]),
-            // The same effect on a second input is named once.
             chainOf(const [TrackEffectType.delay]),
           ],
           allTracksChain: chainOf(const [TrackEffectType.reverb]),
@@ -642,42 +495,17 @@ void main() {
       );
       await show(tester);
 
-      expect(
-        tester
-            .widget<AppText>(
-              find.byKey(const Key('foot_sessions_preview_name')),
-            )
-            .data,
-        'b',
-      );
+      expect(under(PedalButton.track2, 'Shown · hold to open'), findsOneWidget);
       expect(label(tester, 0), 'Loop mode | Song');
       expect(label(tester, 1), 'Tempo | 84 BPM · 6/8');
       expect(label(tester, 2), 'Loop length | 8 bars');
       expect(label(tester, 3), 'Tracks | 2 recorded');
       expect(label(tester, 4), 'Effects | Delay, Reverb');
-      // The strip lights the tracks that hold a recording.
-      final surface = tester.element(find.byKey(readout)).surface;
-      for (var channel = 0; channel < 8; channel++) {
-        final segment = tester.widget<ColoredBox>(
-          find.descendant(
-            of: find.byKey(Key('foot_sessions_preview_track_$channel')),
-            matching: find.byType(ColoredBox),
-          ),
-        );
-        expect(
-          segment.color,
-          const {0, 3}.contains(channel)
-              ? surface.textPrimary
-              : surface.controlStrong,
-          reason: 'track $channel',
-        );
-      }
-      verify(() => sessions.readPreview('b')).called(1);
-      expect(tester.takeException(), isNull);
     });
 
-    testWidgets('a setup with nothing recorded, no tempo, no loop length and '
-        'no effects says each of those in words', (tester) async {
+    testWidgets('a setup with nothing in it says each of those in words', (
+      tester,
+    ) async {
       previewIs(
         const SessionPreview(
           summary: SessionSummary(id: 'b', name: 'b'),
@@ -691,7 +519,6 @@ void main() {
 
       expect(label(tester, 0), 'Loop mode | Free');
       expect(label(tester, 1), 'Tempo | No tempo');
-      // No loop length set: the line is left out, not written as zero.
       expect(label(tester, 2), 'Tracks | None recorded');
       expect(label(tester, 3), 'Effects | None');
       expect(
@@ -732,7 +559,10 @@ void main() {
       when(() => sessions.readPreview(any())).thenThrow(StateError('gone'));
       await show(tester);
 
-      expect(inReadout('This session could not be read.'), findsOneWidget);
+      expect(
+        under(PedalButton.track2, 'This session could not be read.'),
+        findsOneWidget,
+      );
       expect(
         tester
             .widget<AppText>(
@@ -741,25 +571,8 @@ void main() {
             .data,
         'b',
       );
-      expect(
-        find.byKey(const Key('foot_sessions_preview_row_0')),
-        findsNothing,
-      );
+      expect(find.byKey(readout), findsNothing);
       expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('the name of the session shown reads in the primary colour '
-        'under its switch', (tester) async {
-      await show(tester);
-
-      final surface = tester.element(find.byKey(readout)).surface;
-      final shown = tester.widget<AppText>(
-        find.descendant(
-          of: pedal(PedalButton.track2),
-          matching: find.widgetWithText(AppText, '2 tracks'),
-        ),
-      );
-      expect(shown.style?.color, surface.textPrimary);
     });
   });
 }

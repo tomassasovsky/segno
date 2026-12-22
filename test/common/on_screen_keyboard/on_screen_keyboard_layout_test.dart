@@ -26,7 +26,10 @@ void main() {
         final board = tester.getRect(find.byType(OnScreenKeyboard));
         final done = tester.getRect(
           find
-              .ancestor(of: find.text('Set'), matching: find.byType(SizedBox))
+              .ancestor(
+                of: find.text('Set'),
+                matching: find.byType(GestureDetector),
+              )
               .first,
         );
         expect(done.right, board.right);
@@ -37,7 +40,7 @@ void main() {
                 of: find.text(
                   layout == OnScreenKeyboardLayout.numeric ? '1' : 'q',
                 ),
-                matching: find.byType(SizedBox),
+                matching: find.byType(GestureDetector),
               )
               .first,
         );
@@ -48,7 +51,10 @@ void main() {
         final below = layout == OnScreenKeyboardLayout.numeric ? '4' : 'a';
         Rect keyOf(String text) => tester.getRect(
           find
-              .ancestor(of: find.text(text), matching: find.byType(SizedBox))
+              .ancestor(
+                of: find.text(text),
+                matching: find.byType(GestureDetector),
+              )
               .first,
         );
         expect(keyOf(next).left - keyOf(first).right, OnScreenKeyboard.keyGap);

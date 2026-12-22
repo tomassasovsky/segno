@@ -9,14 +9,14 @@ import 'package:mocktail/mocktail.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/appliance/display_role.dart';
-import 'package:segno/common/console_surface.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/settings/settings.dart';
+import 'package:segno/settings/touch_calibration/view/touch_calibration_page.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/visualizer/cubit/waveform_window_cubit.dart';
 
 import '../../helpers/helpers.dart';
+import '../touch_calibration/fake_touch_calibration_client.dart';
 import 'destination_harness.dart';
 
 class _RefusingStore extends FakeKeyValueStore {
@@ -44,11 +44,8 @@ void main() {
 
   Finder slider(DisplayRole role) =>
       find.byKey(Key('displays_brightness_${role.name}'));
-  String readout(WidgetTester tester, DisplayRole role) => tester
-      .widget<AppText>(
-        find.byKey(Key('displays_brightness_readout_${role.name}')),
-      )
-      .data!;
+  String readout(WidgetTester tester, DisplayRole role) =>
+      tester.widget<SetupSlider>(slider(role)).label;
 
   Future<void> openDisplays(
     WidgetTester tester, {
@@ -61,28 +58,40 @@ void main() {
 
   void focusSlider(WidgetTester tester, DisplayRole role) => Focus.of(
     tester.element(
-      find.descendant(of: slider(role), matching: find.byType(Container)),
+      find.descendant(
+        of: slider(role),
+        matching: find.byType(SetupSliderTrack),
+      ),
     ),
   ).requestFocus();
 
-  testWidgets('the Track display card comes first, then the Main display, '
-      'Dim while idle and Display options', (tester) async {
+  testWidgets('the SetupDisplays board: Readout and Stage side by side, '
+      'then Dim when idle, Console lights and Touch', (tester) async {
     await openDisplays(tester);
     final strings = l10n(tester);
-    final track = tester.getRect(find.byKey(const Key('displays_card_track')));
-    final main = tester.getRect(find.byKey(const Key('displays_card_main')));
-    expect(track.left, lessThan(main.left));
-    expect(track.top, main.top);
-    expect(find.text(strings.displaysTrackDisplay), findsOneWidget);
-    expect(find.text(strings.displaysMainDisplay), findsOneWidget);
-    expect(find.text(strings.displaysConnected), findsNWidgets(2));
+    final readoutBlock = tester.getRect(
+      find.byKey(const Key('displays_block_track')),
+    );
+    final stage = tester.getRect(find.byKey(const Key('displays_block_main')));
+    // The board's `1fr 1.4fr` columns, 12 apart, under the 112 band.
+    expect(readoutBlock.left, 24);
+    expect(readoutBlock.top, 112 + 14);
+    expect(readoutBlock.width, 775);
+    expect(stage.width, 1085);
+    expect(stage.top, readoutBlock.top);
+    expect(find.text(strings.setupDisplaysReadout), findsOneWidget);
+    expect(find.text(strings.setupDisplaysStage), findsOneWidget);
+    // Both screens plugged in: no status in either head.
+    expect(find.byKey(const Key('displays_status_track')), findsNothing);
+    expect(find.byKey(const Key('displays_status_main')), findsNothing);
 
     final dim = tester.getRect(find.byKey(const Key('displays_dim_0')));
-    final options = tester.getRect(
-      find.byKey(const Key('displays_waveform_switch')),
+    final lights = tester.getRect(
+      find.byKey(const Key('displays_block_lights')),
     );
-    expect(dim.top, greaterThan(track.bottom));
-    expect(options.top, greaterThan(dim.bottom));
+    expect(dim.top, greaterThan(readoutBlock.bottom));
+    expect(lights.left, greaterThan(dim.right));
+    expect(find.text(strings.setupDisplaysTouch), findsOneWidget);
     // Two brightness readouts at the 80% a fresh console starts on.
     expect(
       readout(tester, DisplayRole.track),
@@ -115,7 +124,14 @@ void main() {
       expect(harness.brightness.state.levelOf(DisplayRole.main), 0.8);
 
       // Halfway along is halfway between the floor and full.
-      await tester.tapAt(tester.getCenter(slider(DisplayRole.main)));
+      await tester.tapAt(
+        tester.getCenter(
+          find.descendant(
+            of: slider(DisplayRole.main),
+            matching: find.byType(SetupSliderTrack),
+          ),
+        ),
+      );
       await tester.pump(kDoubleTapTimeout);
       await tester.pumpAndSettle();
       expect(
@@ -142,36 +158,28 @@ void main() {
       );
     });
 
-    testWidgets('the encoder steps it by 5%: Enter, turn, Enter; Back '
-        'cancels the edit and stays on the page', (tester) async {
+    testWidgets('the encoder steps it by 5% and each step is saved', (
+      tester,
+    ) async {
       await openDisplays(tester);
       focusSlider(tester, DisplayRole.track);
       await tester.pump();
 
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-      await tester.pump();
-      expect(harness.brightness.state.levelOf(DisplayRole.track), 0.7);
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(harness.brightness.state.levelOf(DisplayRole.track), 0.7);
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pump();
-      expect(harness.brightness.state.levelOf(DisplayRole.track), 0.75);
-      await tester.tap(find.byKey(const Key('loop_settings_back')));
-      await tester.pumpAndSettle();
-      expect(harness.brightness.state.levelOf(DisplayRole.track), 0.7);
-      expect(find.byType(DisplaysSettingsPage), findsOneWidget);
       expect(
         await harness.settings.loadDisplayBrightness(DisplayRole.track),
         0.7,
       );
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(harness.brightness.state.levelOf(DisplayRole.track), 0.75);
 
-      // With no edit open, Back leaves.
-      await tester.tap(find.byKey(const Key('loop_settings_back')));
+      // Back leaves the page.
+      await tester.tap(find.byKey(const Key('setup_leading')));
       await tester.pumpAndSettle();
       expect(find.byType(DisplaysSettingsPage), findsNothing);
     });
@@ -219,7 +227,7 @@ void main() {
   });
 
   group('presence', () {
-    testWidgets('an unplugged Track display says Not connected', (
+    testWidgets('an unplugged readout says Not connected in its head', (
       tester,
     ) async {
       harness.outputs.status['HDMI-A-2'] = false;
@@ -227,19 +235,14 @@ void main() {
       final strings = l10n(tester);
       expect(
         tester
-            .widget<AppText>(find.byKey(const Key('displays_status_track')))
-            .data,
+            .widget<SetupStatus>(find.byKey(const Key('displays_status_track')))
+            .label,
         strings.displaysNotConnected,
       );
-      expect(
-        tester
-            .widget<AppText>(find.byKey(const Key('displays_status_main')))
-            .data,
-        strings.displaysConnected,
-      );
+      expect(find.byKey(const Key('displays_status_main')), findsNothing);
     });
 
-    testWidgets('a panel plugged in while the page is open says so', (
+    testWidgets('a screen plugged in while the page is open says so', (
       tester,
     ) async {
       harness.outputs.status['HDMI-A-2'] = false;
@@ -247,46 +250,42 @@ void main() {
       harness.outputs.status['HDMI-A-2'] = true;
       await tester.pump(const Duration(seconds: 2));
       await tester.pump();
-      expect(
-        tester
-            .widget<AppText>(find.byKey(const Key('displays_status_track')))
-            .data,
-        l10n(tester).displaysConnected,
-      );
+      expect(find.byKey(const Key('displays_status_track')), findsNothing);
     });
 
-    testWidgets('a disconnected display disables its Calibrate button', (
+    testWidgets('Calibrate opens for a plugged-in screen, not for an '
+        'unplugged one', (tester) async {
+      harness
+        ..touch = FakeTouchCalibrationClient()
+        ..outputs.status['HDMI-A-2'] = false;
+      await openDisplays(tester);
+      SetupLinkRow row(String key) =>
+          tester.widget<SetupLinkRow>(find.byKey(Key(key)));
+      expect(row('displays_calibrate_track').onTap, isNull);
+      expect(row('displays_calibrate_main').onTap, isNotNull);
+
+      await tester.ensureVisible(
+        find.byKey(const Key('displays_calibrate_main')),
+      );
+      await tester.tap(find.byKey(const Key('displays_calibrate_main')));
+      await tester.pumpAndSettle();
+      expect(find.byType(TouchCalibrationPage), findsOneWidget);
+    });
+
+    testWidgets('a console that cannot calibrate offers neither row', (
       tester,
     ) async {
-      var calibrations = 0;
-      Future<void> card({required bool connected}) async {
-        await harness.pump(
-          tester,
-          home: DisplayCard(
-            role: DisplayRole.track,
-            title: 'Track display',
-            roleLabel: 'Selected track and waveform',
-            panelLabel: '7″',
-            connected: connected,
-            onCalibrate: () => calibrations++,
-          ),
+      await openDisplays(tester);
+      for (final key in [
+        'displays_calibrate_track',
+        'displays_calibrate_main',
+      ]) {
+        expect(
+          tester.widget<SetupLinkRow>(find.byKey(Key(key))).onTap,
+          isNull,
+          reason: key,
         );
       }
-
-      const button = Key('displays_calibrate_track');
-      await card(connected: false);
-      await tester.tap(find.byKey(button));
-      await tester.pump();
-      expect(calibrations, 0);
-      expect(
-        tester.widget<LoopOutlinedButton>(find.byKey(button)).onTap,
-        isNull,
-      );
-
-      await card(connected: true);
-      await tester.tap(find.byKey(button));
-      await tester.pump();
-      expect(calibrations, 1);
     });
   });
 
@@ -300,6 +299,7 @@ void main() {
         expect(find.text(strings.displaysDimMinutes(minutes)), findsOneWidget);
       }
 
+      await tester.ensureVisible(find.byKey(const Key('displays_dim_120')));
       await tester.tap(find.byKey(const Key('displays_dim_120')));
       await tester.pumpAndSettle();
       expect(harness.idle.state.seconds, 120);
@@ -309,24 +309,18 @@ void main() {
     });
   });
 
-  group('Display options', () {
+  group('the settings the board does not draw', () {
     testWidgets('the switches and the refresh rate drive their settings', (
       tester,
     ) async {
       await openDisplays(tester);
       when(() => harness.waveform.setEnabled(value: any(named: 'value')))
           .thenAnswer((_) async {});
-      when(() => harness.contrast.setEnabled(value: any(named: 'value')))
-          .thenAnswer((_) async {});
       when(() => harness.refresh.setHz(any())).thenAnswer((_) async {});
 
       await tester.tap(find.byKey(const Key('displays_waveform_switch')));
       verify(() => harness.waveform.setEnabled(value: false)).called(1);
-      await tester.tap(find.byKey(const Key('displays_high_contrast_switch')));
-      verify(() => harness.contrast.setEnabled(value: true)).called(1);
 
-      await tester.tap(find.byKey(const Key('displays_refresh_rate')));
-      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('displays_refresh_rate_30')));
       await tester.pumpAndSettle();
       verify(() => harness.refresh.setHz(30)).called(1);
@@ -339,35 +333,27 @@ void main() {
       expect(find.byKey(const Key('shortcutsHelp_dialog')), findsOneWidget);
     });
 
-    testWidgets('the legend is a 744 panel sized to its rows, with one '
-        'description column (#1590 DLG-1, DLG-2)', (tester) async {
+    testWidgets('the legend shows every shortcut at once, in two columns', (
+      tester,
+    ) async {
       await openDisplays(tester);
       await tester.tap(find.byKey(const Key('displays_shortcuts')));
       await tester.pumpAndSettle();
-      final panel = tester.getRect(
-        find
-            .descendant(
-              of: find.byKey(const Key('shortcutsHelp_dialog')),
-              matching: find.byType(Material),
-            )
-            .first,
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('shortcutsHelp_dialog')),
+          matching: find.byType(Scrollable),
+        ),
+        findsNothing,
       );
-      final screen = tester.getRect(find.byType(Scaffold).first);
-      expect(panel.width, ConsoleDialogShell.defaultWidth);
-      expect(panel.center, screen.center);
-      final close = tester.getRect(
-        find.byKey(const Key('shortcutsHelp_close')),
-      );
-      expect(close.bottom, panel.bottom - ConsoleDialogShell.padding - 1);
-
-      final starts = {
-        for (final id in const ['playStop', 'clear', 'undo', 'undoClearAll'])
-          tester.getTopLeft(find.byKey(Key('shortcutDescription_$id'))).dx,
-      };
-      expect(starts, hasLength(1));
+      double left(String id) =>
+          tester.getTopLeft(find.byKey(Key('shortcutDescription_$id'))).dx;
+      expect(left('signal'), left('playStop'));
+      expect(left('undoClearAll'), left('select'));
+      expect(left('select'), greaterThan(left('playStop')));
     });
 
-    testWidgets('a Track display window that did not open says so, and '
+    testWidgets('a readout window that did not open says so in red, and '
         'offers a retry', (tester) async {
       await openDisplays(
         tester,
@@ -377,6 +363,12 @@ void main() {
       expect(
         find.text(l10n(tester).waveformWindowFailedBanner),
         findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<SetupBlock>(find.byKey(const Key('displays_block_track')))
+            .helpColor,
+        SetupPalette.red,
       );
       await tester.tap(find.byKey(const Key('displays_waveform_retry')));
       verify(harness.waveform.retryOpen).called(1);
@@ -397,11 +389,12 @@ void main() {
       Key('displays_dim_0'),
       Key('displays_dim_600'),
       Key('displays_waveform_switch'),
-      Key('displays_high_contrast_switch'),
-      Key('displays_refresh_rate'),
+      Key('displays_refresh_rate_120'),
       Key('displays_shortcuts'),
+      Key('console_leds_manual'),
+      Key('displays_console_leds'),
     ];
-    for (var i = 0; i < 30; i++) {
+    for (var i = 0; i < 45; i++) {
       final focused = FocusManager.instance.primaryFocus?.context;
       if (focused != null) {
         for (final key in wanted) {
@@ -428,5 +421,31 @@ void main() {
       await tester.pump();
     }
     expect(reached, containsAll(wanted));
+  });
+
+  testWidgets('a console lights drag cut short leaves the lights as saved', (
+    tester,
+  ) async {
+    await openDisplays(tester);
+    final saved = harness.leds.state.settings;
+    final track = find.descendant(
+      of: find.byKey(const Key('console_leds_brightness')),
+      matching: find.byType(SetupSliderTrack),
+    );
+    await tester.ensureVisible(track);
+    await tester.pumpAndSettle();
+    final finger = await tester.startGesture(tester.getCenter(track));
+    await finger.moveBy(const Offset(-120, 0));
+    await tester.pump();
+    expect(harness.leds.state.draft, isNotNull);
+
+    // The page goes away under the finger.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(harness.leds.state.draft, isNull);
+    expect(harness.leds.state.shown, saved);
+    await finger.cancel();
+    // Lets the double-tap window close.
+    await tester.pump(const Duration(seconds: 1));
   });
 }

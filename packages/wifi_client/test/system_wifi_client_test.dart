@@ -96,6 +96,29 @@ exit $exitCode
       expect(argsLog.readAsStringSync(), 'connectivity\nconnectivity\n');
     });
 
+    for (final stdout in ['', 'not json', '[]']) {
+      test('a status that reads "$stdout" throws: it does not say there is no '
+          'Wi-Fi', () async {
+        helper(stdout: stdout);
+        await expectLater(client.status(), throwsA(isA<WifiHelperException>()));
+      });
+    }
+
+    test('status gives the helper a time limit', () async {
+      helper();
+      Duration? limit;
+      final timed = SystemWifiClient(
+        run: (executable, arguments, {stdin, timeout, killOnTimeout = true}) {
+          limit = timeout;
+          return runProcess(executable, arguments, stdin: stdin);
+        },
+        start: _start,
+        helperPath: client.helperPath,
+      );
+      await timed.status();
+      expect(limit, SystemWifiClient.statusTimeout);
+    });
+
     test('a refusal throws with the helper stderr', () async {
       helper(exitCode: 1);
       await expectLater(

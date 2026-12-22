@@ -6,7 +6,7 @@ import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
-import 'package:segno/looper/view/fx/fx_page.dart';
+import 'package:segno/looper/view/sound/sound_page.dart';
 
 import '../helpers/helpers.dart';
 import '../helpers/test_log.dart';
@@ -27,7 +27,7 @@ class _Unloadable extends TestFxCatalogue {
 void main() {
   tearDown(resetSegnoNavigatorForTest);
 
-  group('openFx', () {
+  group('openSound', () {
     testWidgets('a catalogue that fails to load opens nothing and frees the '
         'route for the next open', (tester) async {
       final repository = _Unloadable();
@@ -45,13 +45,13 @@ void main() {
 
       var opens = 0;
       for (var i = 0; i < 2; i++) {
-        unawaited(openFx().then((_) => opens++));
+        unawaited(openSound().then((_) => opens++));
         await tester.pumpAndSettle();
       }
 
       expect(opens, 2);
       expect(repository.asked, 2);
-      expect(find.byType(FxPage), findsNothing);
+      expect(find.byType(SoundPage), findsNothing);
     });
   });
 }

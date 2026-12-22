@@ -309,7 +309,7 @@ class TracksCommands {
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.keyG) {
-      unawaited(openFx());
+      unawaited(openSound());
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.space) {
@@ -662,9 +662,9 @@ void onPerformanceArmRefusedWhileFinishing(
   );
 }
 
-/// Reacts to a settled [PerformanceRecorderCubit] transition: opens the
-/// completion sheet when a capture finishes, or says in the top bar why a
-/// capture did not start or was not kept. Boot-time crash salvage opens
+/// Reacts to a settled [PerformanceRecorderCubit] transition: says in the
+/// band that a take was saved, or why a take did not start or was not
+/// kept. Boot-time crash salvage opens
 /// nothing here: it recovers silently in the repository (D-SALVAGE, #679);
 /// only a press refused while it runs is answered (#1633).
 /// Wired as the `TracksView`'s performance [BlocListener].
@@ -677,6 +677,7 @@ void onPerformanceRecorderState(
     NoticeTone tone = NoticeTone.warning,
     NoticeText? body,
     NoticeAction? action,
+    bool detailed = false,
   }) => context.read<NoticesCubit>().show(
     Notice(
       id: AppNoticeId.performance,
@@ -684,6 +685,7 @@ void onPerformanceRecorderState(
       title: title,
       body: body,
       action: action,
+      detailed: detailed,
     ),
   );
   // A refused arm has to say so. Silently doing nothing is indistinguishable
@@ -747,44 +749,57 @@ void onPerformanceRecorderState(
     );
     return;
   }
-  // Entering Rendering opens the dialog on its rendering face; entering
-  // Completed opens it for a capture the operator hid (or one whose render
-  // was instant). While it is already up it morphs in place — the show
-  // function refuses to stack a second copy.
-  // A take that stopped on its own (#1767) stopped with nobody there: no
-  // dialog waits for them; PerformanceAutoStopNotice tells them when they
-  // come back.
-  // A take an Open or a New session ended (#1229, #1910) is not drawn over the
-  // new session either: the stage says it was saved once it is delivered.
-  // One that did not come out whole, or that dropped frames, still opens
-  // the dialog, which is where the player reads what is wrong with it.
-  if (state is PerformanceRecorderRendering) {
-    if (!state.stoppedOnItsOwn && !state.endedBySessionChange) {
-      unawaited(showPerformanceCompletionSheet(context));
-    }
+  // While a take is written the band's timer says so (SEG-232); nothing
+  // opens over the stage.
+  if (state is! PerformanceRecorderCompleted) return;
+  if (state.discarded) {
+    say((l10n) => l10n.perfDiscarded, tone: NoticeTone.neutral);
     return;
   }
-  if (state is PerformanceRecorderCompleted) {
-    if (state.discarded) {
-      say((l10n) => l10n.perfDiscarded, tone: NoticeTone.neutral);
-    } else if (state.endedBySessionChange &&
-        state.result is PerformanceRecordDone &&
-        !state.hadGlitch) {
-      context.read<NoticesCubit>().show(
-        Notice(
-          id: AppNoticeId.performance,
-          tone: NoticeTone.success,
-          title: (l10n) => l10n.perfSavedBySessionChange,
-          body: (l10n) => l10n.perfSavedFindInLibrary,
-          // Kept: the session's own notice arrives around the same time
-          // and would otherwise replace it unread.
-          detailed: true,
-        ),
-      );
-    } else if (!perfStoppedOnItsOwn(state.result)) {
-      unawaited(showPerformanceCompletionSheet(context));
-    }
-  }
+  final result = state.result;
+  // A take that stopped on its own is said when the player is back
+  // (PerformanceAutoStopNotice).
+  if (result == null || result is PerformanceRecordStoppedEarly) return;
+  // Saved (`Performance recording: saved`): the take's length and tracks,
+  // and the way to the Library, where it is renamed or deleted. One that
+  // did not come out whole, or that dropped frames, says that instead.
+  final duration = state.duration;
+  final recorded = {for (final t in state.tracks) ?t.group}.length;
+  say(
+    (l10n) => switch (result) {
+      PerformanceRecordPartial() => l10n.perfPartial,
+      _ when state.hadGlitch => l10n.perfCaptureGlitch,
+      _ => l10n.perfSaved,
+    },
+    tone: result is PerformanceRecordDone && !state.hadGlitch
+        ? NoticeTone.success
+        : NoticeTone.warning,
+    body: duration == null
+        ? null
+        : (l10n) => perfSavedFacts(l10n, duration, recorded),
+    action: NoticeAction(
+      label: (l10n) => l10n.stageLibrary,
+      onPressed: () => unawaited(openLibrary()),
+    ),
+    // Kept until read: an Open or New session's own notice arrives around
+    // the same time and would replace it unread, and a take that did not
+    // come out whole has to be seen.
+    detailed:
+        state.endedBySessionChange ||
+        result is! PerformanceRecordDone ||
+        state.hadGlitch,
+  );
+}
+
+/// `6:12 · 4 tracks`: how long a saved take ran, `1:15:04` past the hour,
+/// and the looper tracks it recorded, when it recorded any.
+String perfSavedFacts(AppLocalizations l10n, Duration duration, int tracks) {
+  final seconds = (duration.inSeconds % 60).toString().padLeft(2, '0');
+  final length = duration.inHours > 0
+      ? '${duration.inHours}:'
+            '${(duration.inMinutes % 60).toString().padLeft(2, '0')}:$seconds'
+      : '${duration.inMinutes}:$seconds';
+  return tracks == 0 ? length : l10n.perfSavedFacts(length, tracks);
 }
 
 /// Try again on the notice that says [count] takes could not be recovered

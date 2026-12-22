@@ -11,9 +11,10 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_mixer.dart';
-import 'package:segno/control/view/pedal_setup/pedal_hardware_face.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/foot_mixer_view.dart';
+import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
+import 'package:settings_repository/settings_repository.dart';
 
 import '../../helpers/helpers.dart';
 
@@ -48,6 +49,15 @@ void main() {
     looper = _Looper();
     repository = _Repository();
     when(repository.allMonitors).thenReturn(const {});
+    when(() => repository.meters).thenReturn(const MeterLevels());
+    when(() => repository.meterLevels)
+        .thenAnswer((_) => const Stream<MeterLevels>.empty());
+    when(() => repository.playhead).thenReturn(const Playhead());
+    when(() => repository.playheads)
+        .thenAnswer((_) => const Stream<Playhead>.empty());
+    when(() => repository.mixChanges).thenAnswer((_) => const Stream.empty());
+    when(() => repository.trackPans).thenReturn(const {});
+    when(() => repository.inputSetup).thenReturn(const InputSetup.empty());
     when(() => repository.monitorChanges)
         .thenAnswer((_) => const Stream<int>.empty());
     inputs = _Inputs();
@@ -95,12 +105,13 @@ void main() {
     );
   });
 
-  Future<void> pump(WidgetTester tester) async {
+  Future<void> pump(WidgetTester tester, {AppearanceCubit? appearance}) async {
     tester.view.physicalSize = const Size(1920, 1080);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpApp(
+      appearance: appearance,
       RepositoryProvider<LooperRepository>.value(
         value: repository,
         child: MultiBlocProvider(
@@ -117,74 +128,62 @@ void main() {
   }
 
   Finder pedal(PedalButton button) =>
-      find.byKey(Key('foot_mixer_pedal_${button.name}'));
+      find.byKey(Key('foot_pedal_${button.name}'));
 
-  testWidgets(
-    'accepted layout has two raised controls and eight front pedals',
-    (tester) async {
+  group('Setup › Appearance › Mixer mode (SEG-231)', () {
+    testWidgets('Level and pan shows each pan under the gain', (tester) async {
+      when(() => repository.trackPans).thenReturn(const {0: -.3, 2: .5});
       await pump(tester);
-      expect(find.byType(PedalHardwareFace), findsNWidgets(10));
-      expect(
-        tester.getTopLeft(pedal(PedalButton.clear)).dy,
-        lessThan(tester.getTopLeft(pedal(PedalButton.undo)).dy),
-      );
-      expect(
-        tester.getTopLeft(pedal(PedalButton.clear)).dy,
-        tester.getTopLeft(pedal(PedalButton.bank)).dy,
-      );
-      expect(
-        tester.getTopLeft(pedal(PedalButton.recPlay)).dy,
-        tester.getTopLeft(pedal(PedalButton.track4)).dy,
-      );
-      expect(
-        tester
-            .widget<LinearProgressIndicator>(
-              find.byKey(const Key('foot_mixer_gain_bar')),
-            )
-            .value,
-        .4,
-      );
-      expect(find.text('65% · Muted'), findsOneWidget);
-      expect(find.text('Empty'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
+      expect(find.byKey(const Key('foot_mixer_pan')), findsNWidgets(3));
+      expect(find.text('L 30'), findsOneWidget);
+      expect(find.text('C'), findsOneWidget);
+      expect(find.text('R 50'), findsOneWidget);
+    });
 
-  testWidgets('a pending hold draws the cue on its own pedal only', (
+    testWidgets('a pan changed elsewhere shows at once', (tester) async {
+      final changes = StreamController<void>.broadcast();
+      addTearDown(changes.close);
+      when(() => repository.mixChanges).thenAnswer((_) => changes.stream);
+      await pump(tester);
+      expect(find.text('R 40'), findsNothing);
+      when(() => repository.trackPans).thenReturn(const {1: .4});
+      changes.add(null);
+      await tester.pump();
+      expect(find.text('R 40'), findsOneWidget);
+    });
+
+    testWidgets('Level shows the gain alone', (tester) async {
+      final appearance = AppearanceCubit(
+        settings: SettingsRepository(store: FakeKeyValueStore()),
+      );
+      addTearDown(appearance.close);
+      await appearance.choose(
+        const AppearanceSettings(mixerMode: MixerModeShows.level),
+      );
+      await pump(tester, appearance: appearance);
+      expect(find.byKey(const Key('foot_mixer_pan')), findsNothing);
+      expect(find.text('80%'), findsOneWidget);
+    });
+  });
+
+  testWidgets('the columns show each gain, the strip its pedals', (
     tester,
   ) async {
-    whenListen(
-      control,
-      const Stream<ControlState>.empty(),
-      initialState: const ControlState(
-        mode: InteractionMode.mixer,
-        footMixer: FootMixerSelection(channel: 0),
-        pendingHolds: {PedalButton.undo},
-        holdThreshold: Duration(milliseconds: 600),
-      ),
-    );
     await pump(tester);
-    double opacity(PedalButton button) => tester
-        .widget<Opacity>(
-          find.descendant(
-            of: find.byKey(Key('foot_mixer_pedal_${button.name}_hold')),
-            matching: find.byType(Opacity),
-          ),
-        )
-        .opacity;
-    double fill(PedalButton button) => tester
-        .widget<FractionallySizedBox>(
-          find.descendant(
-            of: find.byKey(Key('foot_mixer_pedal_${button.name}_hold')),
-            matching: find.byType(FractionallySizedBox),
-          ),
-        )
-        .widthFactor!;
-    expect(opacity(PedalButton.undo), 1);
-    expect(opacity(PedalButton.clear), 0);
-    expect(opacity(PedalButton.track1), 0);
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(fill(PedalButton.undo), closeTo(0.5, 1e-9));
+    expect(find.text('80%'), findsOneWidget);
+    expect(find.text('65%'), findsOneWidget);
+    expect(find.text('110%'), findsOneWidget);
+    expect(find.text('Muted'), findsOneWidget);
+    expect(find.text('Selected'), findsOneWidget);
+    expect(find.text('Select'), findsNWidgets(2));
+    expect(find.text('Unmute TRACK 2'), findsOneWidget);
+    expect(find.text('TRACK 1 volume +'), findsOneWidget);
+    expect(find.text('Tracks 5–8'), findsOneWidget);
+    expect(find.text('Exit'), findsOneWidget);
+    // Rec/Play and Stop work as in Tracks: their slots stay empty.
+    expect(pedal(PedalButton.recPlay), findsNothing);
+    expect(pedal(PedalButton.stop), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('touch forwards both contact edges; cancel never releases', (
@@ -344,7 +343,8 @@ void main() {
     final semantics = tester.widget<Semantics>(
       find.byWidgetPredicate(
         (widget) =>
-            widget is Semantics && widget.properties.label == 'Volume +',
+            widget is Semantics &&
+            widget.properties.label == 'TRACK 1 volume +',
       ),
     );
     semantics.properties.onTap!();
@@ -353,19 +353,6 @@ void main() {
     verify(() => control.activateFootMixerPedal(PedalButton.clear, hold: true))
         .called(1);
   });
-
-  testWidgets(
-    'source and exit actions delegate without changing normal cursor',
-    (tester) async {
-      await pump(tester);
-      await tester.tap(find.text('Inputs'));
-      verify(() => control.selectFootMixerDomain(FootMixerDomain.inputs))
-          .called(1);
-      await tester.tap(find.byKey(const Key('foot_mixer_exit')));
-      verify(() => control.setMode(InteractionMode.record)).called(1);
-      verifyNever(() => control.selectTrack(any()));
-    },
-  );
 
   testWidgets('last eighteen-input page leaves two inert slots', (
     tester,
@@ -383,19 +370,11 @@ void main() {
     when(() => looper.state)
         .thenReturn(const LooperState(status: EngineStatus(inputChannels: 18)));
     await pump(tester);
-    expect(find.text('Inputs 17–18'), findsOneWidget);
-    expect(find.text('—'), findsNWidgets(2));
+    // Bank goes round to the first page.
+    expect(find.text('Inputs 1–4'), findsOneWidget);
+    expect(find.text('Select'), findsOneWidget);
     await tester.tap(pedal(PedalButton.track3));
     verifyNever(() => control.footMixerPressed(PedalButton.track3, any()));
-    expect(
-      tester
-          .widget<LinearProgressIndicator>(
-            find.byKey(const Key('foot_mixer_gain_bar')),
-          )
-          .value,
-      1,
-    );
-    expect(find.text('Limit · Hold reset'), findsOneWidget);
   });
 
   testWidgets('an instrument has a pedal after the jacks and is named '
@@ -425,12 +404,11 @@ void main() {
       ),
     );
     await pump(tester);
-    // The page holds two jacks and an instrument: the label names both.
+    // The page holds two jacks and an instrument: Bank's label names both.
     expect(find.text('Inputs 1–2 + instruments'), findsOneWidget);
-    // The selected channel's title and its pedal both name it; the slot past
-    // the instrument is the only inert one.
-    expect(find.text('Electric keys'), findsNWidgets(2));
-    expect(find.text('—'), findsOneWidget);
+    // The instrument's column and the pedals that act on it name it.
+    expect(find.text('Electric keys'), findsOneWidget);
+    expect(find.text('Mute Electric keys'), findsOneWidget);
   });
 
   testWidgets('a page of instruments is labelled by what it holds, not by '
@@ -460,10 +438,11 @@ void main() {
       ),
     );
     await pump(tester);
-    expect(find.text('Instruments'), findsOneWidget);
+    expect(find.text('I0'), findsOneWidget);
+    expect(find.text('I1'), findsOneWidget);
     expect(find.textContaining('Inputs 33'), findsNothing);
     // Two instruments, two inert slots; neither inert slot is selected.
-    expect(find.text('—'), findsNWidgets(2));
+    expect(find.text('Select'), findsOneWidget);
   });
 
   for (final (instruments, label) in const [
@@ -489,15 +468,14 @@ void main() {
           mode: InteractionMode.mixer,
           footMixer: FootMixerSelection(
             domain: FootMixerDomain.inputs,
-            page: 1,
-            channel: 4,
+            channel: 0,
           ),
         ),
       );
       when(() => looper.state).thenReturn(rig(instruments));
       await pump(tester);
-      // The Bank pedal turns the page; its title is the page label (the jack
-      // itself is also called "Input 5" elsewhere on screen).
+      // The Bank pedal turns to the next page; its title is that page's
+      // label.
       expect(
         find.descendant(
           of: pedal(PedalButton.bank),
@@ -536,7 +514,8 @@ void main() {
       ),
     );
     await pump(tester);
-    expect(find.text('Inputs 1–4'), findsOneWidget);
+    // Bank turns to the next page, which holds only the instrument.
+    expect(find.text('Instruments'), findsOneWidget);
   });
 
   testWidgets('Auto closed readout stays truthful at the partial-step limit', (
@@ -557,14 +536,13 @@ void main() {
       0: InputMonitor(input: 0, mode: MonitorMode.auto, volume: .98),
     });
     await pump(tester);
-    expect(find.text('Auto · Live off'), findsOneWidget);
-    expect(find.text('Limit · Hold reset'), findsOneWidget);
+    expect(find.text('Auto · Live off · Live volume'), findsOneWidget);
     final gesture = await tester.startGesture(
       tester.getCenter(pedal(PedalButton.clear)),
     );
     verify(() => control.footMixerPressed(PedalButton.clear, any())).called(1);
     await gesture.up();
-    expect(find.text('Guitar'), findsNWidgets(2));
+    expect(find.text('Guitar'), findsOneWidget);
   });
 
   testWidgets('empty Tracks keeps source choices available and level absent', (
@@ -572,12 +550,11 @@ void main() {
   ) async {
     when(() => looper.state).thenReturn(const LooperState());
     await pump(tester);
-    expect(find.text('No recorded tracks'), findsOneWidget);
-    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.text('Tracks 5–8'), findsOneWidget);
+    expect(find.byKey(const Key('foot_mixer_gain')), findsNothing);
     await tester.tap(pedal(PedalButton.clear));
     verifyNever(() => control.footMixerPressed(PedalButton.clear, any()));
-    await tester.tap(find.text('Inputs'));
-    verify(() => control.selectFootMixerDomain(FootMixerDomain.inputs))
-        .called(1);
+    // Bank's hold goes to the Inputs.
+    expect(find.textContaining('Inputs', findRichText: true), findsOneWidget);
   });
 }
