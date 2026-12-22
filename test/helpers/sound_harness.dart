@@ -356,6 +356,7 @@ class LiveSound {
   );
   late LooperBloc bloc;
   late MonitorCubit monitors;
+  bool _moving = false;
 
   /// Shows [page] with these `tracks`: each one's inputs, and the pedals each
   /// goes through by itself, then the pedals of the whole track.
@@ -367,6 +368,7 @@ class LiveSound {
     FxCatalogue catalogue = FxCatalogue.empty,
     bool moving = false,
   }) async {
+    _moving = moving;
     le.TrackSnapshot track(
       ({List<(int, List<String>)> inputs, List<String> shared})? of,
     ) => of == null
@@ -394,6 +396,8 @@ class LiveSound {
           );
     repository.startEngine(const EngineConfig());
     engine.nextSnapshot = engine.nextSnapshot.copyWith(
+      isRunning: true,
+      devicePresent: true,
       inputChannels: 8,
       outputChannels: 4,
       outputBusCount: 2,
@@ -448,13 +452,16 @@ class LiveSound {
     await settle(tester);
   }
 
+  /// Lets the engine answer once.
+  void poll() => _polls.add(null);
+
   /// Lets the engine answer and the page follow.
   Future<void> settle(WidgetTester tester) async {
     for (var i = 0; i < 4; i++) {
-      _polls.add(null);
+      poll();
       await tester.pump(const Duration(milliseconds: 20));
     }
-    await tester.pumpAndSettle();
+    if (!_moving) await tester.pumpAndSettle();
   }
 
   /// The pedals of input [lane] of [channel], by name, in order.

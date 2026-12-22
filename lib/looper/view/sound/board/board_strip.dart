@@ -137,13 +137,23 @@ class BoardStripState extends State<BoardStrip> {
   /// The board whose tile is under [global], or null.
   SoundSpot? spotAt(Offset global) {
     for (final MapEntry(key: spot, value: key) in _tiles.entries) {
-      final box = key.currentContext?.findRenderObject();
-      if (box is! RenderBox || !box.attached) continue;
-      if ((Offset.zero & box.size).contains(box.globalToLocal(global))) {
-        return spot;
+      final tile = key.currentContext;
+      // A tile slid out of its group is still laid out, behind the next one.
+      if (tile == null ||
+          !_covers(tile, global) ||
+          !_covers(Scrollable.of(tile).context, global)) {
+        continue;
       }
+      return spot;
     }
     return null;
+  }
+
+  bool _covers(BuildContext context, Offset global) {
+    final box = context.findRenderObject();
+    return box is RenderBox &&
+        box.attached &&
+        (Offset.zero & box.size).contains(box.globalToLocal(global));
   }
 
   /// Slides the group under [x] on when it is near that group's edge, for
@@ -344,7 +354,8 @@ class _BoardTileState extends State<_BoardTile> {
       selected: selected,
       semanticLabel: name,
       borderRadius: 20,
-      onTap: () => strip.onTap(spot),
+      // A level being dragged stays bright.
+      onTap: levels ? null : () => strip.onTap(spot),
       child: GestureDetector(
         onVerticalDragStart: levels && level != null ? _start : null,
         onVerticalDragUpdate: levels && level != null ? _drag : null,

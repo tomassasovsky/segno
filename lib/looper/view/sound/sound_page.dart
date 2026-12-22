@@ -425,15 +425,16 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     }
     if (fresh.isNotEmpty) _enter = null;
     if (left) _exit = null;
+    if (_plan.shape == BoardShape.line) {
+      _motion.drop('junction');
+    } else {
+      _motion.send('junction', _plan.junction, jump: _fresh);
+    }
     if (_plan.shape == BoardShape.box) {
       _scroll = _box.keeping(_open, _scroll);
-      _motion
-        ..send('junction', _plan.junction, jump: _fresh)
-        ..send('inputs', _scroll, jump: _fresh);
+      _motion.send('inputs', _scroll, jump: _fresh);
     } else {
-      _motion
-        ..drop('junction')
-        ..drop('inputs');
+      _motion.drop('inputs');
     }
     _fresh = false;
     _seen.removeWhere((id, _) => !_motion.motes.containsKey(id));
@@ -1245,9 +1246,13 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                           excluding: behind || _shelfOpen,
                           child: AnimatedOpacity(
                             opacity: _levels ? 0 : 1,
+                            // Gone before the faders rise over it.
                             duration: still
                                 ? Duration.zero
-                                : const Duration(milliseconds: 250),
+                                : Duration(milliseconds: _levels ? 110 : 250),
+                            curve: _levels
+                                ? Curves.easeOutCubic
+                                : Curves.linear,
                             child: board,
                           ),
                         ),

@@ -49,10 +49,30 @@ class BoardPlan {
       );
     }
     final own = runs.sublist(0, runs.length - 1);
-    if (own.length == 2 &&
-        (keep == null
-            ? own.every((run) => run.length <= 3)
-            : keep == BoardShape.pair)) {
+    final shared = runs.last;
+    final most = own.map((run) => run.length).reduce(math.max);
+    final fits = shared.length < 2
+        ? most <= 3
+        : shared.length == 2 && most <= 2;
+    if (own.length == 2 && (keep == null ? fits : keep == BoardShape.pair)) {
+      // Two shared pedals need more of the board than one.
+      final crowded = shared.length > 1;
+      final junction = crowded ? 864.0 : 1010.0;
+      final gap = crowded ? 64.0 : 84.0;
+      double height(List<BoardPedalSize> run) => run.fold(
+        0,
+        (tallest, pedal) => math.max(
+          tallest,
+          pedal.kind.size.height * boardFaceScale(pedal.kind),
+        ),
+      );
+      // The two rows stand clear of each other and of the top of the page.
+      final (upper, lower) = (height(own.first), height(own.last));
+      final largest = [
+        0.5,
+        if (upper + lower > 0) 2 * (_rowsApart - 26) / (upper + lower),
+        if (upper > 0) 2 * (_upperRow - 116) / upper,
+      ].reduce(math.min);
       return BoardPlan._(
         BoardShape.pair,
         [
@@ -60,25 +80,26 @@ class BoardPlan {
             BoardSection.lay(
               run,
               left: 300,
-              right: 960,
-              centre: 300 + i * 350,
-              largest: 0.5,
-              smallest: 0.3,
+              right: junction - 50,
+              centre: _upperRow + i * _rowsApart,
+              largest: largest,
+              smallest: math.min(largest, crowded ? 0.2 : 0.3),
+              gap: gap,
             ),
           BoardSection.lay(
-            runs.last,
-            left: 1050,
+            shared,
+            left: junction + 40,
             right: 1530,
             centre: middle,
             largest: 0.6,
-            smallest: 0.3,
+            smallest: 0.2,
+            gap: gap,
           ),
         ],
         const [0, 1, 2],
-        0,
+        junction,
       );
     }
-    final most = own.map((run) => run.length).reduce(math.max);
     final junction = runs.last.length > 1
         ? const [690.0, 820.0, 900.0][math.min(2, most)]
         : 1012.0;
@@ -110,6 +131,11 @@ class BoardPlan {
   /// The line every single row stands on.
   static const double middle = 475;
 
+  /// The line the first of two inputs' pedals stand on, and how far below it
+  /// the second's is.
+  static const double _upperRow = 300;
+  static const double _rowsApart = 350;
+
   /// How it stands.
   final BoardShape shape;
 
@@ -119,7 +145,7 @@ class BoardPlan {
   /// Which run each section is.
   final List<int> runs;
 
-  /// Where the open input meets the others, in a [BoardShape.box].
+  /// Where the inputs meet, unless the board is one [BoardShape.line].
   final double junction;
 
   /// How far the board slides.
@@ -180,22 +206,23 @@ void layBoard(
       const from = Offset(243, middle);
       out = plan.sections.isEmpty ? from : through(0, from);
     case BoardShape.pair:
+      final x = motion.value('junction', or: plan.junction);
       for (var i = 0; i < 2; i++) {
         final y = 286.0 + i * 350;
         cables.collar(206, y);
         final from = through(i, Offset(224, y));
-        final to = Offset(1010, i == 0 ? 447 : 503);
+        final to = Offset(x, i == 0 ? 447 : 503);
         swung(
           'j$i',
           (
             at: from,
-            toward: from.translate(math.min(90, (1010 - from.dx) * 0.6), 0),
+            toward: from.translate(math.min(90, (x - from.dx) * 0.6), 0),
           ),
           (at: to, toward: to.translate(0, i == 0 ? -90 : 90)),
         );
       }
-      cables.junction(const Offset(1010, middle), const Size(46, 56));
-      out = through(2, const Offset(1033, middle));
+      cables.junction(Offset(x, middle), const Size(46, 56));
+      out = through(2, Offset(x + 23, middle));
     case BoardShape.box:
       final x = motion.value('junction', or: plan.junction);
       final y = inputs[open.clamp(0, inputs.length - 1)];
