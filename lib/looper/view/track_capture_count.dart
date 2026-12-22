@@ -1,10 +1,8 @@
-import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/capture_count.dart';
 import 'package:segno/looper/view/capture_count_words.dart';
-import 'package:segno/looper/view/live_playhead.dart';
+import 'package:segno/looper/view/live_take.dart';
 import 'package:segno/theme/theme.dart';
 
 /// A recording track's count on its column (#1936, SEG-229): `2 / 4 bars`
@@ -12,7 +10,7 @@ import 'package:segno/theme/theme.dart';
 /// a take with no bar grid (a first take with no tempo). The figure in
 /// [figureStyle], the unit after it in [unitStyle].
 ///
-/// A leaf on the live playheads, like `TrackBarSegments`: the take's frames
+/// A leaf on the live playheads, like `TakeBarSegments`: the take's frames
 /// move on every poll, so this follows them itself and rebuilds only when the
 /// bar or the second it shows changes.
 class TrackCaptureCount extends StatelessWidget {
@@ -36,28 +34,9 @@ class TrackCaptureCount extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final tsNum = context.select<LooperBloc, int>(
-      (bloc) => bloc.state.transport.tsNum,
-    );
-    final (framesPerBar, sampleRate) = context
-        .select<LooperBloc, (double?, int)>((bloc) {
-          final sampleRate = bloc.state.status.sampleRate;
-          return (bloc.state.transport.framesPerBar(sampleRate), sampleRate);
-        });
-    return LivePlayhead<CaptureCount>(
-      // The grid is part of the key: the selection reads it.
-      key: ValueKey((channel, framesPerBar, sampleRate, tsNum)),
-      select: (playhead) => captureCountOf(
-        playhead.capture(channel),
-        framesPerBar: framesPerBar,
-        sampleRate: sampleRate,
-        // The beat analysis's estimate, while a free first take records.
-        estimateFramesPerBar: estimateFramesPerBar(
-          playhead.tempoEstimateOf(channel),
-          tsNum,
-          sampleRate,
-        ),
-      ),
+    return LiveTake<CaptureCount>(
+      channel: channel,
+      select: (take) => take.count,
       builder: (context, count) {
         final (figure, unit) = takeCountWords(l10n, count);
         return CountFigure(

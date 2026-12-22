@@ -1,16 +1,14 @@
 import 'dart:math' as math;
 
-import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/capture_count.dart';
 import 'package:segno/looper/view/live_playhead.dart';
+import 'package:segno/looper/view/live_take.dart';
 import 'package:segno/looper/view/loop_count_words.dart';
 import 'package:segno/looper/view/track_capture_count.dart';
-import 'package:segno/looper/view/track_column.dart'
-    show TrackBarSegments, TrackEmptyHint;
+import 'package:segno/looper/view/track_column.dart' show TrackEmptyHint;
 import 'package:segno/theme/theme.dart';
 
 /// The Rings view's body (`LOOK AND FEEL / TrackRing`): a 400 px ring that
@@ -49,26 +47,15 @@ class TrackRingBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final channel = track.channel;
     final empty = state == LooperMeterState.empty;
-    final recording = state == LooperMeterState.recording;
-    final framesPerBar = recording
-        ? context.select<LooperBloc, double?>(
-            (bloc) =>
-                bloc.state.transport.framesPerBar(bloc.state.status.sampleRate),
-          )
-        : null;
+    final recording = track.state == TrackState.recording;
     final ticks = empty || recording ? 0 : math.max(bars ?? 0, 0);
     final Widget live;
     if (empty || state == LooperMeterState.stopped) {
       live = _RingFace(colour: colour, state: state, progress: 0, ticks: ticks);
     } else if (recording) {
-      live = LivePlayhead<double>(
-        key: ValueKey(('take', channel, framesPerBar)),
-        select: (playhead) {
-          if (framesPerBar == null || framesPerBar <= 0) return 0;
-          final barsSoFar = playhead.capture(channel).frames / framesPerBar;
-          const cycle = TrackBarSegments.takeSegments;
-          return (barsSoFar % cycle) / cycle;
-        },
+      live = LiveTake<double>(
+        channel: channel,
+        select: takeRingProgress,
         builder: (context, progress) => _RingFace(
           colour: colour,
           state: state,
@@ -113,7 +100,6 @@ class TrackRingBody extends StatelessWidget {
                         bars: bars,
                         beats: beats,
                         layers: track.layers,
-                        framesPerBar: framesPerBar,
                       ),
               ),
             ),
@@ -122,6 +108,14 @@ class TrackRingBody extends StatelessWidget {
       ),
     );
   }
+}
+
+/// How far round the ring [take] is: to its target's end, once round for each
+/// bar of an open take, or the whole ring while nothing counts its bars.
+double takeRingProgress(TakeReading take) {
+  if (take.capture.targetFrames > 0) return take.capture.progress;
+  final blocks = take.blocks;
+  return blocks.filled - (blocks.bars - 1);
 }
 
 /// The figure inside the ring: the loop's bars (or the take's bars so far)
@@ -135,7 +129,6 @@ class RingCount extends StatelessWidget {
     required this.bars,
     required this.beats,
     required this.layers,
-    required this.framesPerBar,
     super.key,
   });
 
@@ -157,33 +150,15 @@ class RingCount extends StatelessWidget {
   /// The track's layers.
   final int layers;
 
-  /// Frames per bar, to count a take; null when nothing counts it.
-  final double? framesPerBar;
-
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     if (recording) {
       // The same count as the Meters view's take: bars so far, a target, or
       // the time on a take with no bar grid (a first take with no tempo).
-      final tsNum = context.select<LooperBloc, int>(
-        (bloc) => bloc.state.transport.tsNum,
-      );
-      final sampleRate = context.select<LooperBloc, int>(
-        (bloc) => bloc.state.status.sampleRate,
-      );
-      return LivePlayhead<CaptureCount>(
-        key: ValueKey(('ring_take', channel, framesPerBar, sampleRate, tsNum)),
-        select: (playhead) => captureCountOf(
-          playhead.capture(channel),
-          framesPerBar: framesPerBar,
-          sampleRate: sampleRate,
-          estimateFramesPerBar: estimateFramesPerBar(
-            playhead.tempoEstimateOf(channel),
-            tsNum,
-            sampleRate,
-          ),
-        ),
+      return LiveTake<CaptureCount>(
+        channel: channel,
+        select: (take) => take.count,
         builder: (context, count) {
           final (figure, unit) = takeCountWords(l10n, count);
           return _RingFigure(
