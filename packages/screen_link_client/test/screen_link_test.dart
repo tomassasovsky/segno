@@ -367,8 +367,55 @@ void main() {
       expect(answers, [true, false]);
     });
 
+    test('a garbled area or answer is dropped, either way, and the link '
+        'goes on', () async {
+      final link = startReadout();
+      final shown = <PanelInsets>[];
+      final moved = <PanelInsets>[];
+      final answers = <bool>[];
+      link.link.calibrationAreas.listen(shown.add);
+      final heard = [
+        service.calibrationAreas.listen(moved.add),
+        service.calibrationAnswers.listen(answers.add),
+      ];
+      addTearDown(() => Future.wait(heard.map((h) => h.cancel())));
+      await service.open();
+      await settle();
+
+      directory.lookup(screenLinkReadoutPort)!.send({
+        'op': ScreenLinkOp.calibrationArea,
+        'area': [1, 2, 3],
+      });
+      directory.lookup(screenLinkMainPort)!
+        ..send({'op': ScreenLinkOp.calibrationArea, 'area': 'wide'})
+        ..send({'op': ScreenLinkOp.calibrationAnswer, 'next': 'yes'});
+      await settle();
+      expect(shown, isEmpty);
+      expect(moved, isEmpty);
+      expect(answers, isEmpty);
+
+      const area = (left: 1, top: 2, right: 3, bottom: 4);
+      await service.showCalibrationArea(area);
+      link.link
+        ..sendCalibrationArea(area)
+        ..sendCalibrationAnswer(next: false);
+      await settle();
+      expect(shown, [area]);
+      expect(moved, [area]);
+      expect(answers, [false]);
+    });
+
     test('reports an unreachable readout', () async {
       expect(await service.showCalibrationTarget((x: 0.5, y: 0.5)), isFalse);
+      expect(
+        await service.showCalibrationArea((
+          left: 1,
+          top: 2,
+          right: 3,
+          bottom: 4,
+        )),
+        isFalse,
+      );
     });
   });
 
