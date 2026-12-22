@@ -3073,6 +3073,89 @@ void main() {
     expect(control.state.cursor, 1);
   });
 
+  group('the FX chip', () {
+    final rig = LooperState(
+      tracks: [
+        const Track(),
+        Track(
+          channel: 1,
+          effects: [BuiltInEffect(type: TrackEffectType.drive, slotId: 'd')],
+        ),
+      ],
+    );
+    final open = find.byKey(const Key('tracks_fx_open_1'));
+
+    StageEditState edits(WidgetTester tester) =>
+        tester.element(find.byType(TracksView)).read<StageEditCubit>().state;
+
+    testWidgets("opens its track's effects from 64 px round it, and leaves "
+        'the tile and the selection alone', (tester) async {
+      seed(rig);
+      await pump(tester);
+      final touch = tester.getRect(open);
+      final chip = tester.getRect(find.byKey(const Key('tracks_fx_1')));
+      expect(chip.size, const Size(56, 44));
+      expect(touch.size, const Size(68, 64));
+      expect(touch.center, chip.center);
+      expect(
+        touch.overlaps(tester.getRect(find.byKey(const Key('tracks_tile_1')))),
+        isFalse,
+      );
+      expect(find.byKey(const Key('tracks_fx_open_0')), findsNothing);
+      expect(
+        tester.getSemantics(open),
+        isSemantics(label: 'TRACK 2, Track effects active', isButton: true),
+      );
+
+      // The corner of the touch area, outside the drawn chip.
+      await tester.tapAt(touch.topLeft + const Offset(2, 2));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(edits(tester).destination, const FxDestination.recordedTrack(1));
+      expect(find.byKey(const Key('edit_panel')), findsOneWidget);
+      expect(control.state.cursor, 0);
+    });
+
+    testWidgets('keeps its touch area centred on it, clear of the tile, when '
+        'the name makes the row taller', (tester) async {
+      final heights = <double>{};
+      seed(rig);
+      for (final scale in [1.0, 1.2, 1.5]) {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await pump(tester);
+        final touch = tester.getRect(open);
+        heights.add(
+          tester.getSize(find.byKey(const Key('tracks_name_1'))).height,
+        );
+        expect(touch.size, const Size(68, 64));
+        expect(
+          touch.center,
+          tester.getCenter(find.byKey(const Key('tracks_fx_1'))),
+        );
+        expect(
+          touch.overlaps(
+            tester.getRect(find.byKey(const Key('tracks_tile_1'))),
+          ),
+          isFalse,
+        );
+      }
+      expect(heights, hasLength(3));
+    });
+
+    testWidgets('does nothing while the stage is locked', (tester) async {
+      seed(rig);
+      await pump(tester);
+      await tester.tap(find.byKey(const Key('stage_lock')));
+      await tester.pump();
+      await tester.tapAt(tester.getCenter(open));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(edits(tester).open, isFalse);
+      // The unlock hint's timer.
+      await tester.pump(const Duration(seconds: 5));
+    });
+  });
+
   testWidgets('FX mode draws the FX face instead of the track tiles', (
     tester,
   ) async {

@@ -1,6 +1,9 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:readout_repository/readout_repository.dart';
+import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/l10n/gen/app_localizations.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/visualizer/application/readout_pedal_facts.dart';
@@ -66,6 +69,38 @@ void main() {
       final reverse = of(InteractionMode.reverse)!;
       expect(pedal(reverse, 'undo').job, isEmpty);
       expect(pedal(reverse, 'track2').job, 'Reverse BOOM');
+    });
+
+    test('FX says what the stage says: the next action of each pedal', () {
+      final looper = LooperState(
+        tracks: [
+          Track(effects: [BuiltInEffect(type: TrackEffectType.drive)]),
+          Track(
+            channel: 1,
+            chainEnabled: false,
+            effects: [BuiltInEffect(type: TrackEffectType.delay)],
+          ),
+          const Track(channel: 2),
+        ],
+      );
+      final fx = readoutPedalsOf(
+        l10n,
+        mode: InteractionMode.fx,
+        bank: 0,
+        trackNames: names,
+        fx: projectFootFx(
+          const ControlState(mode: InteractionMode.fx),
+          looper,
+          chainAt: (_) => null,
+        ),
+      )!;
+      expect(pedal(fx, 'track1').job, 'Turn chain off');
+      expect(pedal(fx, 'track2').job, 'Turn chain on');
+      expect(pedal(fx, 'track3').job, isEmpty);
+      expect(pedal(fx, 'bank').job, 'Tracks 5–8');
+      expect(pedal(fx, 'clear').job, isEmpty);
+      // Undo keeps its job.
+      expect(pedal(fx, 'undo').differs, isFalse);
     });
 
     test('Speed sets the factors', () {

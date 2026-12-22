@@ -195,6 +195,24 @@ void main() {
       }
     });
 
+    testWidgets('the Network line says Checking until the radio is '
+        'read', (tester) async {
+      final reading = harness.wifi.pending = Completer<WifiStatus>();
+      await pumpHome(tester);
+      final strings = l10n(tester);
+      final network = tile(SetupDestination.network);
+      Finder says(String text) =>
+          find.descendant(of: network, matching: find.text(text));
+      expect(says(strings.setupChecking), findsOneWidget);
+      expect(says(strings.setupNotConnected), findsNothing);
+
+      reading.completeError(
+        const WifiHelperException('segno-wifi-ctl: unreadable status'),
+      );
+      await tester.pumpAndSettle();
+      expect(says(strings.setupNotAvailable), findsOneWidget);
+    });
+
     testWidgets('the lines and pictures read the console', (tester) async {
       harness.wifi.reply = const WifiStatus(
         supported: true,

@@ -237,7 +237,7 @@
     "engineStoppedBanner": "Audio engine stopped",
     "audioStartingBanner": "Audio is starting…",
     "@audioStartingBanner": {
-        "description": "Stage strip while the audio device warms up after a start, before the player's own audio settings open and anything is heard (#1533)."
+        "description": "Stage strip while the audio device warms up after a start, before the player's own audio settings open and anything is heard (#1533). Also under the delay on Inputs and outputs, as why Measure is disabled."
     },
     "trackStateEmpty": "empty",
     "trackStateRecording": "recording",
@@ -2351,7 +2351,15 @@
     },
     "audioMeasure": "Measure",
     "@audioMeasure": {
-        "description": "The latency row's button that opens the cable test (#1270 Part 3b)."
+        "description": "The delay block's button: measures through the interface's own loopback, or opens the cable test when it has none."
+    },
+    "deviceMeasureCable": "Measure with a cable",
+    "@deviceMeasureCable": {
+        "description": "Beside Measure on an interface with a loopback: opens the cable test."
+    },
+    "deviceMeasureStops": "Measuring stops playback.",
+    "@deviceMeasureStops": {
+        "description": "Under the delay while music plays: Measure stops it first."
     },
     "audioMeasureUnavailable": "Connect the interface to measure.",
     "@audioMeasureUnavailable": {
@@ -2364,6 +2372,14 @@
     "audioCableBody": "The interface could not measure itself. Connect a spare output to an input with a cable.",
     "@audioCableBody": {
         "description": "What the cable test needs (pen 28/03)."
+    },
+    "audioCableBodyNoLoopback": "This interface cannot measure itself. Connect a spare output to an input with a cable.",
+    "@audioCableBodyNoLoopback": {
+        "description": "What the cable test needs, on an interface with no loopback of its own."
+    },
+    "audioCableBodyConverters": "A cable also counts the interface’s converters. Connect a spare output to an input with a cable.",
+    "@audioCableBodyConverters": {
+        "description": "What the cable test needs, opened from Measure with a cable on an interface that can measure itself."
     },
     "audioCableOutput": "Output",
     "@audioCableOutput": {
@@ -9310,9 +9326,82 @@
             }
         }
     },
-    "footFxChain": "Chain",
+    "footFxChainOn": "Chain on",
+    "@footFxChainOn": {
+        "description": "FX foot mode: the strip over a chain that is on."
+    },
+    "footFxChainOff": "Chain off",
+    "@footFxChainOff": {
+        "description": "FX foot mode: the strip over a chain that is off."
+    },
+    "footFxTargetOn": "{name} on",
+    "@footFxTargetOn": {
+        "description": "FX foot mode: the state of the rack or effect a pedal is bound to.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footFxTargetOff": "{name} off",
+    "@footFxTargetOff": {
+        "description": "FX foot mode: the state of the rack or effect a pedal is bound to.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footFxPlaceChain": "{place} chain",
+    "@footFxPlaceChain": {
+        "description": "FX foot mode: a chain other than the column's own, inside a phrase such as Turn {name} off.",
+        "placeholders": {
+            "place": {
+                "type": "String"
+            }
+        }
+    },
+    "footFxTurnChainOn": "Turn chain on",
+    "@footFxTurnChainOn": {
+        "description": "FX foot mode: what a press does to the track's own chain."
+    },
+    "footFxTurnChainOff": "Turn chain off",
+    "@footFxTurnChainOff": {
+        "description": "FX foot mode: what a press does to the track's own chain."
+    },
+    "footFxTurnOn": "Turn {name} on",
+    "@footFxTurnOn": {
+        "description": "FX foot mode: what a press does to an effect, a rack or another chain.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footFxTurnOff": "Turn {name} off",
+    "@footFxTurnOff": {
+        "description": "FX foot mode: what a press does to an effect, a rack or another chain.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footFxHoldChainOn": "Hold to turn chain on",
+    "@footFxHoldChainOn": {
+        "description": "FX foot mode: a pedal that keeps the chain on only while it is held."
+    },
+    "footFxHoldOn": "Hold to turn {name} on",
+    "@footFxHoldOn": {
+        "description": "FX foot mode: a pedal that keeps its target on only while it is held.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
     "footFxOff": "Off",
-    "footFxMore": "+{count} more",
+    "footFxMore": "+ {count} more",
     "@footFxMore": {
         "description": "The last line of an FX column whose chain has more effects than fit: how many are not listed.",
         "placeholders": {
@@ -9321,48 +9410,7 @@
             }
         }
     },
-    "footFxNoEffects": "No effects on this track yet.",
-    "footFxNotBound": "Not bound: the pedal turns the track's chain on and off.",
-    "footFxBoundRack": "Bound to the {name} rack.",
-    "@footFxBoundRack": {
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "footFxBoundToggle": "Bound to {name}: toggles it.",
-    "@footFxBoundToggle": {
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "footFxBoundHeld": "Bound to {name}: on while held.",
-    "@footFxBoundHeld": {
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "footFxChainOn": "{name} chain on",
-    "@footFxChainOn": {
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "footFxChainOff": "{name} chain off",
-    "@footFxChainOff": {
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
+    "footFxNoEffects": "No effects",
     "footCustomStopAll": "Stop all",
     "footSessionsStageHint": "Press a track pedal to see a session, hold it to open. The loops keep playing until you do.",
     "@footSessionsStageHint": {
@@ -10675,15 +10723,6 @@
             }
         }
     },
-    "readoutPedalTrackFx": "{name} FX",
-    "@readoutPedalTrackFx": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
     "readoutPedalFadeTrack": "Fade {name}",
     "@readoutPedalFadeTrack": {
         "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
@@ -11755,14 +11794,6 @@
     "setupPedalsIncompatible": "Needs a firmware update",
     "@setupPedalsIncompatible": {
         "description": "Setup > Pedals: the pedal board speaks another link protocol; its firmware must be updated."
-    },
-    "setupPedalsBehindUndo": "behind Undo",
-    "@setupPedalsBehindUndo": {
-        "description": "Setup > Pedals: caption under the raised CLEAR pedal, which sits behind UNDO."
-    },
-    "setupPedalsBehindMode": "behind Mode",
-    "@setupPedalsBehindMode": {
-        "description": "Setup > Pedals: caption under the raised BANK pedal, which sits behind MODE."
     },
     "setupPedalsTitleRecPlay": "Rec/Play pedal",
     "@setupPedalsTitleRecPlay": {

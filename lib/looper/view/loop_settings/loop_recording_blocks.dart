@@ -150,6 +150,7 @@ class LoopTakesNoteBlock extends StatelessWidget {
             values: _noteTimings,
             selected: timing.timing,
             size: 19,
+            underTick: true,
             label: (value) => labels[value]!,
             keyOf: (value) => Key('loop_timing_${value.name}'),
             onChanged: timing.enabled

@@ -359,7 +359,7 @@ class _TrackOption extends StatelessWidget {
     final own = _ownSettings(context, channel);
     return SetupOption(
       label: name,
-      selected: false,
+      selected: null,
       sub: own == 0 ? l10n.setupLoopTrackDefaults : l10n.setupLoopTrackOwn(own),
       onTap: onTap,
     );
@@ -392,6 +392,7 @@ class LoopTrackPickBlock extends StatelessWidget {
           child: SetupChoice<int>(
             values: [for (var i = 0; i < count; i++) i],
             selected: track,
+            underTick: true,
             size: 21,
             label: (channel) => names[channel],
             keyOf: (channel) => Key('loop_scope_track_$channel'),
