@@ -146,28 +146,22 @@ sets it in an empty rig.
 
 ### Design
 
-**The redesign does not draw the import.** Checked on 2026-12-22:
+**The redesign canvas draws the import since 2026-12-22.** The boards
+were added for this plan, on the owner's yes, to the Library and Stage
+notices pages of the canvas ("Segno redesign designs"). Section 6 lists them.
+Before that no redesign board had it, and SEG-246 does not mention it.
 
-- **The redesign canvas** ("Segno redesign designs", all its boards): no
-  board loads a file into a track. The boards the flow starts from are
-  "Library: recorded audio" (`LibAudio`), "Library: what to copy to the USB
-  drive" (`LibAudioCopy`), "Library: copying, the list stays usable"
-  (`LibAudioCopying`) and "Library: copied" (`LibAudioCopied`). None has Use
-  in loop, a USB list or an imported-audio list.
-- **SEG-246** ("what the redesign's edit panel left out") lists effects,
-  Sound and external pedal items. Import is not in it.
-- **The live Penpot file** has no redesign pages yet. Its page `01 CURRENT UX
-  / 18 Audio library, backing & import` still has the four older import
-  boards: `12 / Track import / Choose destination`, `13 / Ready to load`,
-  `14 / No empty tracks` and `15 / USB source`. They are full pages in the
-  old look (the Sessions, Audio and Stage tabs, the Internal / USB drive
-  segment), which the app no longer has.
+The live Penpot file has no redesign pages yet. Its page `01 CURRENT UX
+/ 18 Audio library, backing & import` still has the four older import
+boards: `12 / Track import / Choose destination`, `13 / Ready to load`,
+`14 / No empty tracks` and `15 / USB source`. They are full pages in the
+old look (the Sessions, Audio and Stage tabs, the Internal / USB drive
+segment), which the app no longer has.
 
 The four old boards and the study `docs/design/audio-library-study.js`
 (`importPlan` `:105-121`, `timingBody` `:128-131`, `trackImportBody`
 `:132-135`, the commit `:192-209`) still settle **what** the flow asks and
-its wording. They do not settle how it looks. Section 6 lists every board to
-draw.
+its wording. The new boards settle how it looks.
 
 ## 3. Decisions for the owner
 
@@ -257,7 +251,7 @@ Follow treats it like any other.
 bar count."). Signalsmith accepts up to 16×, but beyond 2× a drum groove
 smears audibly. This is a taste call; any limit is a one-line constant.
 
-### Q6 The import is a sheet over the Library, and needs drawing
+### Q6 The import is a sheet over the Library
 
 The old boards drew a full page. The redesign keeps sheets for questions and
 tasks and puts messages in the top band or beside the setting. An import is a
@@ -273,8 +267,10 @@ task, so the recommendation is:
 | Load failed | The line above the foot | `LibraryAudioLine` |
 | Loaded or failed after the player left the Library | The track's column, or the band after the track's name | Stage notices: a track's message |
 
-There is no "Audio loaded" page and no pop-up for the outcome. Nothing is
-built before its board is drawn and agreed (section 6).
+There is no "Audio loaded" page and no pop-up for the outcome. The boards
+are drawn (section 6). Nothing is built before the owner agrees them. The
+sheet fits in one step at one size: 1560 wide, the tracks on the left, the
+timing on the right, and the bar count below both.
 
 ### Q7 A USB file is copied to Internal first, as accepted
 
@@ -452,7 +448,8 @@ Part 3, and the PR says so.
 
 ### D1. Design: the import sheet and the foot (before Part 3)
 
-Section 6, items 1-7, Adapt included, so Part 4 needs no design PR of its own.
+Drawn: section 6, items 1-7, Adapt included, so Part 4 needs no design step of
+its own. Left: the owner agrees them, then they go into Penpot.
 
 ### Part 3. The import sheet for Internal files (about 650 lines)
 
@@ -491,7 +488,7 @@ Part 5 criterion).
 
 ### D2. Design: the drive's list and Imported (before Part 5)
 
-Section 6, items 8-10.
+Drawn: section 6, items 8-10. Left: as D1.
 
 ### Part 5. USB sources and Imported (about 600 lines)
 
@@ -524,8 +521,8 @@ If it passes the ceiling, Imported moves to a 5b.
 
 Waits for SEG-66 to expose the clock state (WAITING, SYNCED, LOST) in Dart.
 Only Adapt is offered, with the line "MIDI clock owns the loop tempo.", and
-Load waits for SYNCED. This replaces Part 3's blanket refusal. Its drawing
-(section 6, item 11) is a small design step of its own. Closes SEG-225.
+Load waits for SYNCED. This replaces Part 3's blanket refusal. Its
+boards are drawn (section 6, item 11). Closes SEG-225.
 
 ### Later, separate issue: Import into Track N from a track
 
@@ -535,43 +532,60 @@ The study reaches the flow from a track (`destination`), titled "Import into
 point on the stage, so it is proposed as its own issue after Part 3, not part
 of this plan.
 
-## 6. What needs drawing
+## 6. The boards
 
-No redesign board draws any of this. The boards belong on the redesign canvas
-with the Library ones, then in Penpot as `Redesign / Library`, each with a
-`c/` note. Penpot boards 12-15 on page 18 move to a superseded page when
-these are agreed.
+Drawn on 2026-12-22 on the redesign canvas ("Segno redesign designs"), in the
+look of `LibAudio`, `LibAudioCopy`, `NoticePassing` and `NoticeTrim`. The
+generator is `gen_import.py`, beside the canvas's other generators. The owner
+has not agreed them yet. After that they go into Penpot as `Redesign /
+Library`, each with a `c/` note, and Penpot boards 12-15 on page 18 move to a
+superseded page.
 
 **D1, before Part 3**
 
-1. `LibAudio` with **Use in loop** in the foot of a performance, which
-   already has three buttons, and of a session export.
-2. The import sheet: the file's name and length, the eight tracks by name
-   with the ones that hold audio dimmed, the three timing choices, and
-   **Load into {track}**. It must fit under the 112-high header at one size.
-   With nothing chosen yet, and with a track chosen.
-3. Use file tempo chosen: Bars in the file, unconfirmed and confirmed, File
-   tempo "From your bar count", and Listen.
-4. Adapt chosen, and the out-of-range reason.
-5. The reasons beside a choice: no empty track, tempo outside 30-300, other
-   tracks keep their timing, longer than the loop, over the Max loop length,
-   set a tempo first, wait for a stable MIDI clock.
-6. The foot while it loads (share done, Cancel), when it is done ("On BOOM,
-   stopped", Done), and a failure on the line above it.
-7. The stage: the track's column with the loaded message and with the failed
-   one, and both in the band when the track is in the other bank.
+| # | What | Boards |
+|---|---|---|
+| 1 | **Use in loop** in the foot of a performance and of a session export | `LibUse`, `LibUseExport` |
+| 2 | The sheet with no track chosen, and with one | `LibImport`, `LibImportTrack` |
+| 3 | Use file tempo: the bars not confirmed, and confirmed | `LibImportBars`, `LibImportBarsSet` |
+| 4 | Adapt, and too far from the loop tempo | `LibImportAdapt`, `LibImportFar` |
+| 5 | The other reasons: no empty track, a tempo outside 30-300, longer than the loop, over the maximum loop length | `LibImportFull`, `LibImportRange`, `LibImportLong`, `LibImportMax` |
+| 6 | The foot: loading, loaded, failed | `LibUseLoading`, `LibUseLoaded`, `LibUseFailed` |
+| 7 | The stage: on the track's column, and in the band for a track in the other bank | `NoticeLoaded`, `NoticeLoadFailed`, `NoticeLoadedBand`, `NoticeLoadFailedBand` |
+
+"The other tracks keep their timing" is on `LibImport`, and "Set a tempo
+first" is on `LibImportBars`.
 
 **D2, before Part 5**
 
-8. The chips with **Imported** and the drive's name, and the drive's list
-   with an unreadable file and its reason.
-9. The Imported list, and the drive with no audio files.
-10. The foot while a file is copied from the drive and then loaded, and the
-    sheet's "Copies from USB into Internal." line.
+| # | What | Boards |
+|---|---|---|
+| 8 | The drive's list, with files that cannot be used and why | `LibUsb` |
+| 9 | Imported, and a drive with no audio | `LibImported`, `LibUsbEmpty` |
+| 10 | The sheet for a USB file, the copy, then the load | `LibImportUsb`, `LibUsbCopying`, `LibUsbLoading` |
 
 **Before Part 6**
 
-11. The sheet under a MIDI clock: Adapt only, and waiting for the clock.
+| # | What | Boards |
+|---|---|---|
+| 11 | Under a MIDI clock: Adapt only, and waiting for the clock | `LibImportClock`, `LibImportClockWait` |
+
+Choices the boards make that no earlier board settled, for the owner to
+agree with them:
+
+- A performance's foot has two rows, because its buttons and **Use in loop**
+  do not fit in one. Copy to USB stays the main button. For a USB or
+  Imported file, Use in loop is the main button.
+- The bar count keeps its place, dimmed, while Leave unchanged is chosen, so
+  the sheet never changes size.
+- A choice that is not available keeps its row, dimmed, with its reason in
+  it. A chosen one that is refused stays chosen, and Load is off.
+- **Imported** shows once it holds a file or a drive is in. It has no Delete:
+  a session may use the same file as a backing track, so removing files from
+  the store is SEG-60's to settle.
+
+Not drawn: motion. The sheet, the foot's changes and the chips use the
+redesign's existing animations.
 
 ## 7. Risks
 
@@ -585,10 +599,8 @@ these are agreed.
   96 kHz while eight tracks play logs no xrun.
 - **The decoder reads untrusted files in the app's process.** It was fuzzed
   for SEG-60, and import reads only files that passed its probe.
-- **The sheet may not fit.** Eight tracks, three choices, the bars and the
-  reasons in one constant size under the header is tight at 1080 high. If D1
-  cannot fit them, the sheet takes two steps, track then timing. That is
-  settled on the board, before Part 3.
+- **Long translations in the sheet.** The boards are in English. A reason has
+  room for two lines in its row, and Part 3's size test runs in Spanish too.
 - **SEG-60 Part 9 touches the same files** (`library_audio_tab.dart`,
   `storage_repository.dart`). It builds on Part 5's read hold.
 - **SEG-64 wires Bounce in Dart.** Part 2's Undo routing for a Bounce entry
@@ -662,7 +674,8 @@ Library with its progress and end in the file's foot; the outcome after
 leaving the Library goes to the track's column; the USB segment became a chip
 with the drive's name; the read hold reuses the lease update packages take;
 Part 5 no longer waits for SEG-171. The native parts, the timing rules and
-the other decisions are unchanged.
+the other decisions are unchanged. The same day the boards were drawn on the
+redesign canvas (section 6), and Q6 stopped asking for a drawing.
 
 Not applied: decoding a USB file straight from the drive instead of copying
 it. That changes accepted behaviour §6.5, so it is left to the owner as Q7.
