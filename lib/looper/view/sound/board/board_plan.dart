@@ -83,7 +83,7 @@ class BoardPlan {
               right: junction - 50,
               centre: _upperRow + i * _rowsApart,
               largest: largest,
-              smallest: math.min(largest, crowded ? 0.2 : 0.3),
+              smallest: 0.2,
               gap: gap,
             ),
           BoardSection.lay(

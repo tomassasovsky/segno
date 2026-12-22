@@ -967,4 +967,23 @@ void main() {
       expect(rack.channels, channels);
     });
   });
+
+  group('a chain under one name', () {
+    test('becomes one rack, keeping the identity of its first', () {
+      final named = fxNamed(
+        [_fx('a'), _fx('b', rackId: 'B'), _fx('c', rackId: 'C')],
+        'Warm room',
+        art: 'mine',
+      );
+      expect(_slots(named), ['a', 'b', 'c']);
+      final rack = fxSoleRack(named)!;
+      expect((rack.id, rack.name, rack.art), ('B', 'Warm room', 'mine'));
+    });
+
+    test('on both sides of the loop player stays as it is', () {
+      final chain = [_fx('a', placement: FxPlacement.pre), _fx('b')];
+      expect(fxNamed(chain, 'Warm room'), same(chain));
+      expect(fxNamed(const [], 'Warm room'), isEmpty);
+    });
+  });
 }
