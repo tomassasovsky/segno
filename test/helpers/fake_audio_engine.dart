@@ -793,6 +793,15 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
     return EngineResult.ok;
   }
 
+  /// The last value passed to [setTakeSnap].
+  bool? lastTakeSnap;
+
+  @override
+  EngineResult setTakeSnap({required bool enabled}) {
+    lastTakeSnap = enabled;
+    return EngineResult.ok;
+  }
+
   @override
   EngineResult setMasterGain(double gain) {
     lastMasterGain = gain;

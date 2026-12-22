@@ -614,6 +614,13 @@ abstract interface class LooperTransport {
   /// with a record press continues into overdub instead of playback.
   EngineResult setRecDub({required bool enabled});
 
+  /// Sets whether a free first take's close snaps to the take's own beat
+  /// (SEG-226), off until set: a press within a third of a beat (and
+  /// 300 ms) of a whole beat count closes the loop on it, a late one
+  /// playing on in time and an early one recording up to it.
+  /// [TrackSnapshot.takeSnaps] counts each snapped close.
+  EngineResult setTakeSnap({required bool enabled});
+
   /// Sets track [channel]'s overdub feedback override: `null` inherits the
   /// global [setOverdubFeedback], otherwise the coefficient (clamped to
   /// `0..1`) for this track's overdub passes. Live: a change during a pass
