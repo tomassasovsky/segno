@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:controller_repository/controller_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:segno/audio_setup/cubit/midi_setup_cubit.dart';
@@ -17,15 +18,19 @@ import 'package:segno/control/binding/midi_labels.dart';
 import 'package:segno/control/binding/midi_mapping_draft.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/control/view/control_availability_view.dart';
+import 'package:segno/control/view/midi_controls/midi_changes_panel.dart';
 import 'package:segno/control/view/midi_controls/midi_choice_grid.dart';
-import 'package:segno/control/view/midi_controls/midi_control_cards.dart';
+import 'package:segno/control/view/midi_controls/midi_destination.dart';
+import 'package:segno/control/view/midi_controls/midi_destination_view.dart';
 import 'package:segno/control/view/midi_controls/midi_device_cards.dart';
+import 'package:segno/control/view/midi_controls/midi_incoming_panel.dart';
 import 'package:segno/control/view/midi_controls/midi_mapping_rows.dart';
 import 'package:segno/control/view/midi_controls/midi_source_panel.dart';
 import 'package:segno/control/view/pedal_setup/expression_target_picker.dart';
 import 'package:segno/control/view/pedal_setup/external_control_target_list.dart';
 import 'package:segno/control/view/pedal_setup/pedal_choice_picker.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
@@ -56,6 +61,9 @@ enum _MidiView {
   /// One mapping.
   editor,
 
+  /// One thing the mapping changes: what it is and its range.
+  destination,
+
   /// Where a new control lives.
   destinations,
 
@@ -77,6 +85,23 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
 
   /// The format the next Learn reads in.
   MidiProtocol _protocol = MidiProtocol.standard;
+
+  /// The only kind of message the next Learn hears, or `null` for any.
+  ControllerSourceKind? _kindHeard;
+
+  /// The channel the next Learn hears before there is a control to read it
+  /// from, or `null` for all.
+  int? _learnChannel;
+
+  /// The channel the channel option names: the last one learned or chosen.
+  int _namedChannel = 0;
+
+  /// Whether Learn was listening when the channel or format picker opened,
+  /// so it goes on when the picker closes.
+  bool _resumesLearn = false;
+
+  /// The control whose range is open.
+  String? _openKey;
 
   /// What just happened, or what is in the way, or `null`.
   String? _notice;
@@ -107,10 +132,6 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
   bool _saving = false;
   int _editGeneration = 0;
 
-  /// The editor's gap between its two columns, and the pickers' height.
-  static const double _editorGap = 60;
-  static const double _pickerHeight = 808;
-
   @override
   void dispose() {
     final owner = _editOwner;
@@ -130,80 +151,35 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
     // Read only by the views that show what can be mapped, so the page
     // depends on it only while one of them is open.
     late final availability = controlAvailability(context, watch: true);
-    // The picker views draw one full-width chooser under the title.
-    final picker = draft == null
-        ? null
-        : switch (_view) {
-            _MidiView.list || _MidiView.editor => null,
-            _MidiView.destinations => ExpressionDestinationPicker(
-              destinations: expressionDestinations(
+    // Learn needs the controller there to hear.
+    final connected =
+        draft != null &&
+        connection.statusOf(draft.device) == MidiConnectionStatus.connected;
+    MidiDestination destinationOf(MidiMappingDraft draft, MidiControl control) {
+      final key = control.key;
+      final parameter = control is MidiParameterControl;
+      return MidiDestination(
+        control: control,
+        label: _controlLabel(context, control),
+        activation: parameter && _parameterTarget(key) is FxBindingTarget,
+        available: parameter
+            ? availability.resolvesKey(key)
+            : _actionResolves(availability, key),
+        conflict: draft.heldConflict(control)
+            ? l10n.midiHeldActionConflict
+            : null,
+        disabledReason: parameter
+            ? controlEditBlockLabel(
                 l10n,
-                context.watch<TracksCubit>().state.names,
-                availability,
-                withActivations: true,
-              ),
-              kind: _kind,
-              onKind: (kind) => setState(() => _kind = kind),
-              onOpen: (destination) => setState(() {
-                _destination = destination;
-                _view = _MidiView.parameters;
-              }),
-            ),
-            _MidiView.parameters => switch (_destination) {
-              null => null,
-              final destination => ExternalControlTargetList(
-                destination: destination,
-                taken: {
-                  for (final control in draft.controls)
-                    if (control is MidiParameterControl &&
-                        control.key != _replacing)
-                      ?_parameterTarget(control.key),
-                },
-                replacing: _replacing == null
-                    ? null
-                    : _parameterTarget(_replacing!),
-                onParameter: (control) =>
-                    _pickTarget(context, draft, control.target),
-                onActivation: (activation) =>
-                    _pickTarget(context, draft, activation.target),
-              ),
-            },
-            _MidiView.channel => MidiChoiceGrid<int?>(
-              keyPrefix: 'midi_channel',
-              selected: draft.source?.channel,
-              choices: [
-                MidiChoice(
-                  value: null,
-                  id: 'omni',
-                  label: l10n.midiOmniAllChannels,
-                ),
-                for (var channel = 0; channel < 16; channel++)
-                  MidiChoice(
-                    value: channel,
-                    id: '$channel',
-                    label: l10n.midiChannel(channel + 1),
-                  ),
-              ],
-              onPick: (channel) => setState(() {
-                _draft = draft.withChannel(channel);
-                _view = _MidiView.editor;
-              }),
-            ),
-            _MidiView.format => MidiChoiceGrid<MidiProtocol>(
-              keyPrefix: 'midi_format',
-              selected: _protocol,
-              choices: [
-                for (final protocol in MidiProtocol.values)
-                  MidiChoice(
-                    value: protocol,
-                    id: protocol.name,
-                    label: midiFormatLabel(l10n, protocol),
-                    detail: midiFormatDetail(l10n, protocol),
-                  ),
-              ],
-              onPick: (protocol) => _pickFormat(control, draft, protocol),
-            ),
-          };
+                availability.blockedBy(ControlValueTarget.tryParse(key)),
+              )
+            : null,
+      );
+    }
+
+    final open = draft?.controls
+        .where((control) => control.key == _openKey)
+        .firstOrNull;
     return PopScope(
       canPop: !_saving && _view == _MidiView.list,
       onPopInvokedWithResult: (didPop, _) {
@@ -235,7 +211,8 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
               key: const Key('midi_controls_page'),
               title: switch (_view) {
                 _MidiView.list => l10n.settingsMidiTitle,
-                _MidiView.editor => l10n.midiMappingTitle,
+                _MidiView.editor ||
+                _MidiView.destination => l10n.midiMappingTitle,
                 _MidiView.destinations => l10n.expressionChooseDestination,
                 _MidiView.parameters =>
                   _destination?.label ?? l10n.expressionChooseControl,
@@ -262,129 +239,162 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
                   ),
                 _ => null,
               },
-              body: _view == _MidiView.list
-                  ? _ListBody(
-                      state: control.state,
-                      connection: connection,
-                      rows: [
-                        for (final mapping
-                            in control.state.midiMappings.mappings)
-                          if (mapping.source.device == connection.selectedId)
-                            _row(
-                              context,
-                              mapping,
-                              connection.status ==
-                                  MidiConnectionStatus.connected,
-                            ),
-                      ],
-                      notice: _notice,
-                      listenNotice: _listenNotice,
-                      onSelect: (id) => unawaited(_selectDevice(id)),
-                      onRetryDevice: () =>
-                          unawaited(_selectDevice(connection.selectedId)),
-                      onListen: ({required enabled}) => unawaited(
-                        _setControlEnabled(control, enabled: enabled),
-                      ),
-                      onReset: () => unawaited(_resetConfiguration(control)),
-                      onAdd: () => _add(control, connection),
-                      onEdit: (mapping) => _edit(control, mapping),
-                      onEnabled: (mapping, {required enabled}) => unawaited(
-                        _setMappingEnabled(control, mapping, enabled: enabled),
-                      ),
-                    )
-                  : _EditorCanvas(
-                      children: [
-                        if (draft != null && _view == _MidiView.editor) ...[
-                          Positioned(
-                            left: 0,
-                            top: 0,
-                            child: MidiSourcePanel(
-                              deviceName: _deviceName(connection, draft.device),
-                              draft: draft,
-                              protocol: _protocol,
-                              learn: control.state.midiEdit?.learn,
-                              connected:
-                                  connection.statusOf(draft.device) ==
-                                  MidiConnectionStatus.connected,
-                              conflicting:
-                                  draft.conflictIn(
-                                    control.state.midiMappings,
-                                  ) !=
-                                  null,
-                              notice: _notice,
-                              onFormat: () =>
-                                  _openPicker(control, _MidiView.format),
-                              onChannel: () =>
-                                  _openPicker(control, _MidiView.channel),
-                              onLearn: () => _learn(control, draft, _protocol),
-                              onCancelLearn: () {
-                                if (_editOwner case final owner?) {
-                                  control.cancelMidiLearn(owner);
-                                }
-                              },
-                              onEditExisting: () =>
-                                  _editExisting(control, draft),
-                              onBehavior: _behavior,
-                            ),
-                          ),
-                          Positioned(
-                            left: MidiSourcePanel.penSize.width + _editorGap,
-                            top: 0,
-                            child: MidiControlCards(
-                              cards: [
-                                for (final control in draft.controls)
-                                  MidiControlCard(
-                                    control: control,
-                                    label: _controlLabel(context, control),
-                                    activation:
-                                        control is MidiParameterControl &&
-                                        _parameterTarget(control.key)
-                                            is FxBindingTarget,
-                                    available: switch (control) {
-                                      MidiActionControl(:final key) =>
-                                        _actionResolves(availability, key),
-                                      MidiParameterControl(:final key) =>
-                                        availability.resolvesKey(key),
-                                    },
-                                    conflict: draft.heldConflict(control)
-                                        ? l10n.midiHeldActionConflict
-                                        : null,
-                                    disabledReason:
-                                        control is MidiParameterControl
-                                        ? controlEditBlockLabel(
-                                            l10n,
-                                            availability.blockedBy(
-                                              ControlValueTarget.tryParse(
-                                                control.key,
-                                              ),
-                                            ),
-                                          )
-                                        : null,
-                                  ),
-                              ],
-                              behavior: draft.behavior,
-                              program: draft.isProgram,
-                              onAdd: () =>
-                                  _openPicker(control, _MidiView.destinations),
-                              onChange: (key) => _changeControl(control, key),
-                              onRemove: (key) => _write(draft.without(key)),
-                              onRange: (key, {low, high}) => _write(
-                                draft.withRange(key, low: low, high: high),
-                              ),
-                              onTrigger: (key, trigger) =>
-                                  _write(draft.withTrigger(key, trigger)),
-                            ),
-                          ),
-                        ] else if (picker != null)
-                          Positioned(
-                            left: 0,
-                            top: 0,
-                            right: 0,
-                            height: _pickerHeight,
-                            child: picker,
-                          ),
-                      ],
+              body: switch (_view) {
+                _MidiView.editor when draft != null => _EditorBody(
+                  source: MidiSourcePanel(
+                    deviceName: _deviceName(connection, draft.device),
+                    draft: draft,
+                    protocol: _protocol,
+                    kind: _kindHeard,
+                    channel: _channelOf(draft),
+                    namedChannel: _namedChannel,
+                    learn: control.state.midiEdit?.learn,
+                    connected: connected,
+                    conflicting:
+                        draft.conflictIn(control.state.midiMappings) != null,
+                    notice: _notice,
+                    onFormat: () => _openPicker(control, _MidiView.format),
+                    onKind: (kind) => _setKind(control, draft, kind),
+                    onChooseChannel: () =>
+                        _openPicker(control, _MidiView.channel),
+                    onAllChannels: () => _setChannel(control, draft, null),
+                    onLearn: () => _learn(control, draft, _protocol),
+                    onCancelLearn: () {
+                      if (_editOwner case final owner?) {
+                        control.cancelMidiLearn(owner);
+                      }
+                    },
+                    onEditExisting: () => _editExisting(control, draft),
+                  ),
+                  incoming: MidiIncomingPanel(
+                    messages: control.state.midiEdit?.incoming ?? const [],
+                    clockBpm: context.select<LooperBloc, int?>((bloc) {
+                      final transport = bloc.state.transport;
+                      return transport.tempoSource == TempoSource.external
+                          ? transport.tempoBpm.round()
+                          : null;
+                    }),
+                  ),
+                  changes: MidiChangesPanel(
+                    destinations: [
+                      for (final control in draft.controls)
+                        destinationOf(draft, control),
+                    ],
+                    draft: draft,
+                    position: _position(control.state, draft),
+                    onOpen: (key) => _openDestination(control, key),
+                    onAdd: () => _openPicker(control, _MidiView.destinations),
+                    onBehavior: _behavior,
+                  ),
+                ),
+                _MidiView.destination when draft != null && open != null =>
+                  MidiDestinationView(
+                    destination: destinationOf(draft, open),
+                    behavior: draft.behavior,
+                    program: draft.isProgram,
+                    onChange: () => _changeControl(control, open.key),
+                    onRemove: () => _removeControl(draft, open.key),
+                    onRange: ({low, high}) =>
+                        _write(draft.withRange(open.key, low: low, high: high)),
+                    onTrigger: (edge) =>
+                        _write(draft.withTrigger(open.key, edge)),
+                  ),
+                _MidiView.destinations when draft != null => _PickerCanvas(
+                  child: ExpressionDestinationPicker(
+                    destinations: expressionDestinations(
+                      l10n,
+                      context.watch<TracksCubit>().state.names,
+                      availability,
+                      withActivations: true,
                     ),
+                    kind: _kind,
+                    onKind: (kind) => setState(() => _kind = kind),
+                    onOpen: (destination) => setState(() {
+                      _destination = destination;
+                      _view = _MidiView.parameters;
+                    }),
+                  ),
+                ),
+                _MidiView.parameters
+                    when draft != null && _destination != null =>
+                  _PickerCanvas(
+                    child: ExternalControlTargetList(
+                      destination: _destination!,
+                      taken: {
+                        for (final control in draft.controls)
+                          if (control is MidiParameterControl &&
+                              control.key != _replacing)
+                            ?_parameterTarget(control.key),
+                      },
+                      replacing: _replacing == null
+                          ? null
+                          : _parameterTarget(_replacing!),
+                      onParameter: (control) =>
+                          _pickTarget(context, draft, control.target),
+                      onActivation: (activation) =>
+                          _pickTarget(context, draft, activation.target),
+                    ),
+                  ),
+                _MidiView.channel when draft != null => MidiChoiceGrid<int?>(
+                  keyPrefix: 'midi_channel',
+                  selected: _channelOf(draft),
+                  choices: [
+                    MidiChoice(
+                      value: null,
+                      id: 'omni',
+                      label: l10n.midiOmniAllChannels,
+                    ),
+                    for (var channel = 0; channel < 16; channel++)
+                      MidiChoice(
+                        value: channel,
+                        id: '$channel',
+                        label: l10n.midiChannel(channel + 1),
+                      ),
+                  ],
+                  onPick: (channel) => _setChannel(control, draft, channel),
+                ),
+                _MidiView.format when draft != null =>
+                  MidiChoiceGrid<MidiProtocol>(
+                    keyPrefix: 'midi_format',
+                    selected: _protocol,
+                    choices: [
+                      for (final protocol in MidiProtocol.values)
+                        MidiChoice(
+                          value: protocol,
+                          id: protocol.name,
+                          label: midiFormatLabel(l10n, protocol),
+                          detail: midiFormatDetail(l10n, protocol),
+                        ),
+                    ],
+                    onPick: (protocol) => _learn(control, draft, protocol),
+                  ),
+                _ => _ListBody(
+                  state: control.state,
+                  connection: connection,
+                  rows: [
+                    for (final mapping in control.state.midiMappings.mappings)
+                      if (mapping.source.device == connection.selectedId)
+                        _row(
+                          context,
+                          mapping,
+                          connection.status == MidiConnectionStatus.connected,
+                        ),
+                  ],
+                  notice: _notice,
+                  listenNotice: _listenNotice,
+                  onSelect: (id) => unawaited(_selectDevice(id)),
+                  onRetryDevice: () =>
+                      unawaited(_selectDevice(connection.selectedId)),
+                  onListen: ({required enabled}) =>
+                      unawaited(_setControlEnabled(control, enabled: enabled)),
+                  onReset: () => unawaited(_resetConfiguration(control)),
+                  onAdd: () => _add(control, connection),
+                  onEdit: (mapping) => _edit(control, mapping),
+                  onEnabled: (mapping, {required enabled}) => unawaited(
+                    _setMappingEnabled(control, mapping, enabled: enabled),
+                  ),
+                ),
+              },
             ),
           ),
         ),
@@ -492,7 +502,8 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
     );
   }
 
-  /// Add mapping: a new draft on the controller in use, listening at once.
+  /// Learn a control: a new draft on the controller in use, listening at
+  /// once.
   void _add(ControlCubit control, MidiConnection connection) {
     final device = connection.selectedId;
     _closeEditor(control);
@@ -504,8 +515,10 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
     final draft = MidiMappingDraft(device: device);
     setState(() {
       _draft = _baseline = draft;
-      _view = _MidiView.format;
+      _kindHeard = _learnChannel = null;
+      _namedChannel = 0;
     });
+    _learn(control, draft, MidiProtocol.standard);
   }
 
   void _edit(ControlCubit control, MidiMapping mapping) {
@@ -518,6 +531,8 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
     setState(() {
       _draft = _baseline = MidiMappingDraft.of(mapping);
       _protocol = mapping.source.protocol;
+      _kindHeard = _learnChannel = null;
+      _namedChannel = mapping.source.channel ?? 0;
       _view = _MidiView.editor;
       _notice = null;
     });
@@ -544,6 +559,7 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
     if (reading != null) {
       setState(() {
         _draft = draft.learned(reading.source);
+        _namedChannel = reading.source.channel ?? _namedChannel;
         _editGeneration++;
       });
       return;
@@ -580,11 +596,86 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
     _write(draft.withBehavior(behavior));
   }
 
-  void _pickFormat(
+  /// The channel the mapping reads, or that Learn hears before there is a
+  /// control.
+  int? _channelOf(MidiMappingDraft draft) {
+    final source = draft.source;
+    return source == null ? _learnChannel : source.channel;
+  }
+
+  /// Chooses what Learn listens for; one already listening starts again.
+  void _setKind(
     ControlCubit control,
     MidiMappingDraft draft,
-    MidiProtocol protocol,
-  ) => _learn(control, draft, protocol);
+    ControllerSourceKind? kind,
+  ) {
+    if (_saving) return;
+    setState(() => _kindHeard = kind);
+    if (control.state.midiEdit?.learn?.isListening ?? false) {
+      _learn(control, draft, _protocol);
+    }
+  }
+
+  /// Reads [channel], or all of them, back on the editor. A Learn that was
+  /// listening goes on, on the new channel.
+  void _setChannel(ControlCubit control, MidiMappingDraft draft, int? channel) {
+    if (_saving) return;
+    final listening =
+        _resumesLearn || (control.state.midiEdit?.learn?.isListening ?? false);
+    final next = draft.withChannel(channel);
+    setState(() {
+      _learnChannel = channel;
+      _namedChannel = channel ?? _namedChannel;
+      _draft = next;
+      _editGeneration++;
+      _resumesLearn = false;
+      _view = _MidiView.editor;
+    });
+    if (listening) _learn(control, next, _protocol);
+  }
+
+  /// Leaves the channel or format picker without choosing.
+  void _closePicker(ControlCubit? control) {
+    final draft = _draft;
+    final resumes = _resumesLearn;
+    setState(() {
+      _resumesLearn = false;
+      _view = _MidiView.editor;
+    });
+    if (resumes && control != null && draft != null) {
+      _learn(control, draft, _protocol);
+    }
+  }
+
+  /// Where the learned control is, `0..1`, from the last message it sent.
+  double? _position(ControlState state, MidiMappingDraft draft) {
+    final source = draft.source;
+    if (source == null) return null;
+    final event =
+        state.midiEdit?.incoming
+            .where((event) => event.source.sameAs(source))
+            .firstOrNull ??
+        state.midiLevels[source] ??
+        state.midiEdit?.learn?.reading;
+    return event == null || event.delta != null
+        ? null
+        : event.value / event.maximum;
+  }
+
+  /// Opens what one destination is and its range. A Learn still listening
+  /// stops, as it does for a picker.
+  void _openDestination(ControlCubit control, String key) {
+    _openPicker(control, _MidiView.destination);
+    setState(() => _openKey = key);
+  }
+
+  void _removeControl(MidiMappingDraft draft, String key) {
+    _write(draft.without(key));
+    setState(() {
+      _openKey = null;
+      _view = _MidiView.editor;
+    });
+  }
 
   /// Starts Learn in [protocol], back on the editor — unless the draft drives
   /// actions and [protocol] carries no press to run them on, which every
@@ -598,6 +689,7 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
     if (!MidiMappingDraft.carriesActions(protocol) && draft.drivesActions) {
       setState(() {
         _notice = context.l10n.midiRemoveActionsFirst;
+        _resumesLearn = false;
         _view = _MidiView.editor;
       });
       return;
@@ -605,6 +697,7 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
     setState(() {
       _protocol = protocol;
       _notice = null;
+      _resumesLearn = false;
       _view = _MidiView.editor;
     });
     final owner = _editOwner;
@@ -612,7 +705,8 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
     control.startMidiLearn(
       protocol,
       owner: owner,
-      channel: draft.source?.channel,
+      channel: _channelOf(draft),
+      kind: protocol == MidiProtocol.standard ? _kindHeard : null,
     );
     _learnToken = control.state.midiEdit?.learn?.token;
   }
@@ -623,11 +717,14 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
   /// Learn that already heard its control keeps what it received on show.
   void _openPicker(ControlCubit control, _MidiView view, {String? replacing}) {
     if (_saving) return;
-    if (control.state.midiEdit?.learn?.isListening ?? false) {
+    final listening = control.state.midiEdit?.learn?.isListening ?? false;
+    if (listening) {
       if (_editOwner case final owner?) control.cancelMidiLearn(owner);
     }
     setState(() {
       _editGeneration++;
+      _resumesLearn =
+          listening && (view == _MidiView.channel || view == _MidiView.format);
       _replacing = replacing;
       _view = view;
     });
@@ -855,20 +952,18 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
         await Navigator.of(context).maybePop();
       case _MidiView.editor:
         if (control != null && await _mayDrop()) _leaveEditor(control);
+      case _MidiView.destination:
+        setState(() => _view = _MidiView.editor);
       case _MidiView.destinations:
         setState(() {
+          _view = _replacing == null ? _MidiView.editor : _MidiView.destination;
           _replacing = null;
-          _view = _MidiView.editor;
         });
       case _MidiView.parameters:
         setState(() => _view = _MidiView.destinations);
       case _MidiView.channel:
       case _MidiView.format:
-        if (_view == _MidiView.format && _draft?.source == null) {
-          if (control != null && await _mayDrop()) _leaveEditor(control);
-        } else {
-          setState(() => _view = _MidiView.editor);
-        }
+        _closePicker(control);
     }
   }
 
@@ -1153,28 +1248,58 @@ class _ListBody extends StatelessWidget {
   }
 }
 
-/// The editor and its pickers, laid out at the console's body size and
-/// scaled down whole on a smaller window.
-class _EditorCanvas extends StatelessWidget {
-  const new({required this.children});
+/// The editor, as the ExternalMidiLearn board lays it out: Control on the
+/// left, Coming in over Changes on the right.
+class _EditorBody extends StatelessWidget {
+  const new({
+    required this.source,
+    required this.incoming,
+    required this.changes,
+  });
 
-  final List<Widget> children;
+  final Widget source;
+  final Widget incoming;
+  final Widget changes;
 
-  /// The body under the band at 1920 x 1080, less the page inset.
-  static const Size _size = Size(1872, 936);
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Expanded(child: source),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            incoming,
+            const SizedBox(height: 12),
+            Expanded(child: changes),
+          ],
+        ),
+      ),
+    ],
+  );
+}
+
+/// A destination picker, laid out at the console's body size and scaled down
+/// whole on a smaller window.
+class _PickerCanvas extends StatelessWidget {
+  const new({required this.child});
+
+  final Widget child;
+
+  /// The body's width at 1920 x 1080 less the inset, by the pickers' height.
+  static const Size _size = Size(1872, 808);
 
   @override
   Widget build(BuildContext context) => FittedBox(
     fit: BoxFit.scaleDown,
     alignment: Alignment.topLeft,
-    child: SizedBox.fromSize(
-      size: _size,
-      child: Stack(children: children),
-    ),
+    child: SizedBox.fromSize(size: _size, child: child),
   );
 }
 
-/// The editor's actions in the band: Delete for a saved mapping, Cancel and
+/// The editor's actions in the band: Remove for a saved mapping, Cancel and
 /// Save.
 class _EditorActions extends StatelessWidget {
   const new({
@@ -1211,14 +1336,14 @@ class _EditorActions extends StatelessWidget {
             label: l10n.midiDelete,
             onTap: saving ? null : onDelete,
           ),
-          const SizedBox(width: 14),
+          const SizedBox(width: 12),
         ],
         SetupButton(
           key: const Key('midi_cancel'),
           label: l10n.pedalSetupCancel,
           onTap: saving ? null : onCancel,
         ),
-        const SizedBox(width: 14),
+        const SizedBox(width: 12),
         SetupButton(
           key: const Key('midi_save'),
           label: l10n.pedalSetupSave,

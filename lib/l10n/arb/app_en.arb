@@ -5963,18 +5963,6 @@
     "@midiActionsNeedButton": {
         "description": "Notice when Knob / fader is chosen while the mapping drives actions."
     },
-    "midiButton": "Button",
-    "@midiButton": {
-        "description": "A plain CC read as a press and release."
-    },
-    "midiButtonBehavior": "Button behavior",
-    "@midiButtonBehavior": {
-        "description": "Accessible name of the Momentary or Toggle choice."
-    },
-    "midiCancelLearn": "Cancel Learn",
-    "@midiCancelLearn": {
-        "description": "Stops listening and keeps the editor open."
-    },
     "midiChannel": "Channel {channel}",
     "@midiChannel": {
         "description": "One MIDI channel, numbered from 1.",
@@ -5984,10 +5972,6 @@
             }
         }
     },
-    "midiControlBehavior": "Control behavior",
-    "@midiControlBehavior": {
-        "description": "Accessible name of the Knob / fader or Button choice."
-    },
     "midiControlSettingFailed": "Could not save MIDI control setting",
     "@midiControlSettingFailed": {
         "description": "Notice when writing the MIDI control switch failed."
@@ -5996,15 +5980,11 @@
     "@midiControlsEmpty": {
         "description": "Placeholder when a mapping drives nothing yet."
     },
-    "midiControlsHeading": "Controls",
-    "@midiControlsHeading": {
-        "description": "Heading over what a MIDI mapping drives."
-    },
     "midiControlsTitle": "MIDI controls",
     "@midiControlsTitle": {
         "description": "Title of the MIDI controls page."
     },
-    "midiDelete": "Delete",
+    "midiDelete": "Remove",
     "@midiDelete": {
         "description": "Deletes the saved MIDI mapping being edited."
     },
@@ -6064,17 +6044,9 @@
     "@midiFormatStandardDetail": {
         "description": "Detail under the ordinary MIDI format."
     },
-    "midiKnobOrFader": "Knob / fader",
-    "@midiKnobOrFader": {
-        "description": "A plain CC read as a position."
-    },
     "midiLearn": "Learn",
     "@midiLearn": {
         "description": "Starts listening for a control."
-    },
-    "midiLearnAnother": "Learn another control",
-    "@midiLearnAnother": {
-        "description": "Starts listening for a different control."
     },
     "midiLearnReconnect": "Reconnect the controller to continue.",
     "@midiLearnReconnect": {
@@ -6088,7 +6060,7 @@
     "@midiMappingRemoved": {
         "description": "Notice after a MIDI mapping is deleted."
     },
-    "midiMappingTitle": "Mapping",
+    "midiMappingTitle": "MIDI mapping",
     "@midiMappingTitle": {
         "description": "Title of the MIDI mapping editor."
     },
@@ -6103,10 +6075,6 @@
     "midiMomentary": "Momentary",
     "@midiMomentary": {
         "description": "A button whose values follow the press."
-    },
-    "midiMoveAControl": "Move a control",
-    "@midiMoveAControl": {
-        "description": "Shown while Learn is listening."
     },
     "midiNoControlSelected": "No control selected",
     "@midiNoControlSelected": {
@@ -6140,34 +6108,13 @@
     "@midiPressed": {
         "description": "An action that runs when the control is pressed."
     },
-    "midiRangeFrom": "From",
-    "@midiRangeFrom": {
-        "description": "The value a knob writes at the bottom of its travel."
-    },
-    "midiRangeTo": "To",
-    "@midiRangeTo": {
-        "description": "The value a knob writes at the top of its travel."
-    },
     "midiRangeValue": "Value",
     "@midiRangeValue": {
         "description": "The value a Program Change writes."
     },
-    "midiReceiveChannel": "Receive · Channel {channel}",
-    "@midiReceiveChannel": {
-        "description": "The channel a mapping listens on; opens the channel picker.",
-        "placeholders": {
-            "channel": {
-                "type": "int"
-            }
-        }
-    },
     "midiReceiveChannelTitle": "Receive channel",
     "@midiReceiveChannelTitle": {
         "description": "Title of the MIDI channel picker."
-    },
-    "midiReceiveOmni": "Receive · Omni",
-    "@midiReceiveOmni": {
-        "description": "A mapping that listens on every channel; opens the channel picker."
     },
     "midiReceived": "Received {value} / {maximum}",
     "@midiReceived": {
@@ -13226,5 +13173,138 @@
     "fxPresetDeleteBody": "Effects already added from it are not affected.",
     "@fxPresetDeleteBody": {
         "description": "What deleting a saved preset does not do."
+    },
+    "midiControlBlock": "Control",
+    "@midiControlBlock": {
+        "description": "Title of the mapping editor block that shows which control the mapping reads."
+    },
+    "midiListening": "Listening… move a control",
+    "@midiListening": {
+        "description": "Learn is listening for the control the performer moves."
+    },
+    "midiLearnAgain": "Learn again",
+    "@midiLearnAgain": {
+        "description": "Listens for another control in place of the learned one."
+    },
+    "midiSourceFullChannel": "{source}, channel {channel}",
+    "@midiSourceFullChannel": {
+        "description": "The learned control and the channel it is read on.",
+        "placeholders": {
+            "source": {
+                "type": "String"
+            },
+            "channel": {
+                "type": "int"
+            }
+        }
+    },
+    "midiSourceFullOmni": "{source}, all channels",
+    "@midiSourceFullOmni": {
+        "description": "The learned control, read on every channel.",
+        "placeholders": {
+            "source": {
+                "type": "String"
+            }
+        }
+    },
+    "midiKindCc": "CC",
+    "@midiKindCc": {
+        "description": "Learn listens for a CC only."
+    },
+    "midiKindNote": "Note",
+    "@midiKindNote": {
+        "description": "Learn listens for a note only."
+    },
+    "midiKindAny": "Any",
+    "@midiKindAny": {
+        "description": "Learn listens for any message. Short: it shares a small tile with a tick."
+    },
+    "midiChannelShort": "Ch {channel}",
+    "@midiChannelShort": {
+        "description": "A receive channel, short. It shares a small tile with a tick.",
+        "placeholders": {
+            "channel": {
+                "type": "int"
+            }
+        }
+    },
+    "midiChannelAll": "All",
+    "@midiChannelAll": {
+        "description": "The mapping reads every channel. Short: it shares a small tile with a tick."
+    },
+    "midiComingIn": "Coming in",
+    "@midiComingIn": {
+        "description": "Title of the block that lists the last MIDI messages received."
+    },
+    "midiComingInEmpty": "Nothing yet",
+    "@midiComingInEmpty": {
+        "description": "No MIDI message has come in since the editor opened."
+    },
+    "midiComingInChannel": "ch {channel}",
+    "@midiComingInChannel": {
+        "description": "The channel a received message came on.",
+        "placeholders": {
+            "channel": {
+                "type": "int"
+            }
+        }
+    },
+    "midiComingInProgram": "PC {number}",
+    "@midiComingInProgram": {
+        "description": "A received Program Change, short.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "midiComingInClock": "Clock",
+    "@midiComingInClock": {
+        "description": "MIDI clock is coming in."
+    },
+    "midiComingInTempo": "{bpm} BPM",
+    "@midiComingInTempo": {
+        "description": "The tempo of the MIDI clock coming in.",
+        "placeholders": {
+            "bpm": {
+                "type": "int"
+            }
+        }
+    },
+    "midiChanges": "Changes",
+    "@midiChanges": {
+        "description": "Title of the block that lists what the control changes."
+    },
+    "midiSweep": "Sweep",
+    "@midiSweep": {
+        "description": "The control moves its values through their range."
+    },
+    "midiSwitch": "Switch",
+    "@midiSwitch": {
+        "description": "The control switches its values between the two ends of their range."
+    },
+    "midiRangeLow": "LO",
+    "@midiRangeLow": {
+        "description": "The low end of a value's range."
+    },
+    "midiRangeHigh": "HI",
+    "@midiRangeHigh": {
+        "description": "The high end of a value's range."
+    },
+    "midiAddValue": "+ Add a value",
+    "@midiAddValue": {
+        "description": "Chooses the first thing the control changes."
+    },
+    "midiAddAnotherValue": "+ Add another value",
+    "@midiAddAnotherValue": {
+        "description": "Chooses one more thing the control changes."
+    },
+    "midiRangeTitle": "Range",
+    "@midiRangeTitle": {
+        "description": "Title of the block that sets the two ends of a value's range."
+    },
+    "midiWhatItChanges": "What it changes",
+    "@midiWhatItChanges": {
+        "description": "Title of the block that names one thing the control changes."
     }
 }
