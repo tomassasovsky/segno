@@ -315,6 +315,26 @@ void main() {
       expect(tester.binding.transientCallbackCount, 0);
     });
 
+    testWidgets('the pill keeps its size and the % its place from 3% to '
+        '100%', (tester) async {
+      when(() => recorder.state)
+          .thenReturn(const PerformanceRecorderRendering(percent: 3));
+      await pump(tester);
+      final size = tester.getSize(timer);
+      final right = tester.getTopRight(percentText).dx;
+      recorderStates.add(completed);
+      await tester.pump();
+      await until(
+        tester,
+        () => percent(tester) == 100,
+        each: () {
+          expect(tester.getSize(timer), size);
+          expect(tester.getTopRight(percentText).dx, right);
+        },
+      );
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('never reads 100% before the take is saved, and rests '
         'there', (tester) async {
       await pump(tester);
