@@ -3057,6 +3057,33 @@ void main() {
       expect(control.state.cursor, 0);
     });
 
+    testWidgets('keeps its touch area centred on it, clear of the tile, when '
+        'the name makes the row taller', (tester) async {
+      final heights = <double>{};
+      seed(rig);
+      for (final scale in [1.0, 1.2, 1.5]) {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await pump(tester);
+        final touch = tester.getRect(open);
+        heights.add(
+          tester.getSize(find.byKey(const Key('tracks_name_1'))).height,
+        );
+        expect(touch.size, const Size(68, 64));
+        expect(
+          touch.center,
+          tester.getCenter(find.byKey(const Key('tracks_fx_1'))),
+        );
+        expect(
+          touch.overlaps(
+            tester.getRect(find.byKey(const Key('tracks_tile_1'))),
+          ),
+          isFalse,
+        );
+      }
+      expect(heights, hasLength(3));
+    });
+
     testWidgets('does nothing while the stage is locked', (tester) async {
       seed(rig);
       await pump(tester);
