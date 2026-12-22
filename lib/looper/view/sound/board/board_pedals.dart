@@ -1,0 +1,309 @@
+import 'package:looper_repository/looper_repository.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/model/fx_art.dart';
+import 'package:segno/looper/model/fx_destination.dart';
+import 'package:segno/looper/model/fx_names.dart';
+import 'package:segno/looper/view/fx/fx_thumb.dart';
+import 'package:segno/looper/view/fx/stomp/fx_stomp_face.dart';
+import 'package:segno/looper/view/fx/stomp/fx_stomp_pedal.dart';
+import 'package:segno/looper/view/fx/stomp/fx_stomp_spec.dart';
+import 'package:segno/looper/view/sound/board/board_cables.dart';
+import 'package:segno/looper/view/sound/board/board_layout.dart';
+import 'package:segno/looper/view/sound/board/board_motion.dart';
+import 'package:segno/theme/sound_board_palette.dart';
+import 'package:segno/theme/theme.dart';
+
+/// One pedal of a board.
+class BoardPedal {
+  /// Creates a [BoardPedal]: [fx], an entry of [home]'s chain, which is
+  /// switched on when [chainOn].
+  const new({required this.fx, required this.home, required this.chainOn});
+
+  /// The effect.
+  final TrackEffect fx;
+
+  /// Whose chain it is in.
+  final FxDestination home;
+
+  /// Whether that chain is switched on.
+  final bool chainOn;
+
+  /// Its identity on the board.
+  String get id => fx.slotId ?? '$home/${fx.typeCode}';
+
+  /// Whether it works on the sound now.
+  bool get on => chainOn && fx.effectiveEnabled;
+
+  /// Its picture, or null for one with no look of its own.
+  FxPedalPicture? get art => fxEntryArt(fx, live: true, chainOn: on);
+
+  /// The shape of its face.
+  FxStompFaceKind get kind =>
+      kFxStompSpecs[art?.look]?.face ?? FxStompFaceKind.box;
+
+  /// What the layout needs to know.
+  BoardPedalSize get size => (id: id, kind: kind);
+}
+
+/// A pedal where its [mote] has it, with its two sockets.
+class BoardPedalView extends StatelessWidget {
+  /// Creates a [BoardPedalView].
+  const new({
+    required this.pedal,
+    required this.mote,
+    required this.motion,
+    required this.onDown,
+    required this.onOpen,
+    this.pressed = false,
+    this.close = false,
+    this.lifted = false,
+    this.slides = false,
+    super.key,
+  });
+
+  /// The pedal.
+  final BoardPedal pedal;
+
+  /// Where it is.
+  final BoardMote mote;
+
+  /// What moves it.
+  final BoardMotion motion;
+
+  /// Told a finger went down on it.
+  final VoidCallback onDown;
+
+  /// Opens it close up, for a screen reader.
+  final VoidCallback onOpen;
+
+  /// Whether a finger is on it.
+  final bool pressed;
+
+  /// Whether it is seen close up.
+  final bool close;
+
+  /// Whether it is in the player's hand.
+  final bool lifted;
+
+  /// Whether its row slides, and it fades under the row's ends.
+  final bool slides;
+
+  double get _opacity {
+    var opacity = mote.opacity;
+    if (slides && !close && !lifted) {
+      final left = (mote.x - 262) / 60;
+      final right = (1580 - mote.rect.right) / 60;
+      opacity *= (1 + [left, right, 0.0].reduce((a, b) => a < b ? a : b)).clamp(
+        0.0,
+        1.0,
+      );
+    }
+    return opacity.clamp(0.0, 1.0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final kind = mote.kind;
+    final size = kind.size;
+    final body = boardBodyInset(kind) * size.width;
+    final jack = boardJackY(kind) - 30;
+    return Positioned(
+      left: 0,
+      top: 0,
+      width: size.width,
+      height: size.height,
+      child: AnimatedBuilder(
+        animation: motion,
+        builder: (context, child) => Transform(
+          transform: Matrix4.identity()
+            ..translateByDouble(mote.x, mote.y, 0, 1)
+            ..scaleByDouble(mote.scale, mote.scale, 1, 1),
+          child: Opacity(opacity: _opacity, child: child),
+        ),
+        child: IgnorePointer(
+          ignoring: mote.leaving,
+          child: Semantics(
+            button: true,
+            toggled: pedal.on,
+            label: fxBlockName(context.l10n, pedal.fx),
+            onTap: onOpen,
+            child: Listener(
+              behavior: HitTestBehavior.opaque,
+              onPointerDown: (_) => onDown(),
+              child: AnimatedScale(
+                scale: pressed ? 0.97 : 1,
+                duration: pressed
+                    ? Duration.zero
+                    : const Duration(milliseconds: 280),
+                curve: Curves.easeOutCubic,
+                child: _Dimmed(
+                  off: !pedal.on,
+                  close: close,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      if (lifted)
+                        Positioned(
+                          left: body,
+                          right: body,
+                          top: 40,
+                          bottom: 10,
+                          child: const DecoratedBox(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.all(
+                                Radius.circular(40),
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Color(0xAA000000),
+                                  blurRadius: 80,
+                                  offset: Offset(0, 80),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      Positioned.fill(child: BoardPedalArt(pedal: pedal)),
+                      Positioned(
+                        left: body - 28,
+                        top: jack,
+                        child: const CustomPaint(
+                          size: Size(30, 60),
+                          painter: BoardSocketPainter(right: false),
+                        ),
+                      ),
+                      Positioned(
+                        left: size.width - body - 2,
+                        top: jack,
+                        child: const CustomPaint(
+                          size: Size(30, 60),
+                          painter: BoardSocketPainter(right: true),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A pedal's own picture, or a plain box with its name.
+class BoardPedalArt extends StatelessWidget {
+  /// Creates a [BoardPedalArt].
+  const new({required this.pedal, super.key});
+
+  /// The pedal.
+  final BoardPedal pedal;
+
+  @override
+  Widget build(BuildContext context) {
+    final art = pedal.art;
+    final face = art == null ? null : fxStompFace(context.l10n, art);
+    if (face != null) return FxStompPedal(face: face);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 8),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: SoundBoardPalette.cabinet,
+          borderRadius: BorderRadius.circular(34),
+          border: Border.all(color: SoundBoardPalette.dashes, width: 3),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(30),
+          child: Center(
+            child: AppText(
+              fxBlockName(context.l10n, pedal.fx),
+              textAlign: TextAlign.center,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: SoundBoardPalette.ink,
+                fontSize: 48,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Darkens a pedal that is off, less so when it is seen close up.
+class _Dimmed extends StatelessWidget {
+  const new({required this.off, required this.close, required this.child});
+
+  final bool off;
+  final bool close;
+  final Widget child;
+
+  static ColorFilter _filter(double brightness, double saturation) {
+    const r = 0.2126;
+    const g = 0.7152;
+    const b = 0.0722;
+    final s = saturation;
+    final k = brightness;
+    return ColorFilter.matrix([
+      ...[k * (r + (1 - r) * s), k * (g - g * s), k * (b - b * s), 0, 0],
+      ...[k * (r - r * s), k * (g + (1 - g) * s), k * (b - b * s), 0, 0],
+      ...[k * (r - r * s), k * (g - g * s), k * (b + (1 - b) * s), 0, 0],
+      ...[0, 0, 0, 1, 0],
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(end: off ? (close ? 0.5 : 1) : 0),
+    duration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 250),
+    child: child,
+    // A pedal that is on needs no layer of its own.
+    builder: (context, t, child) => t == 0
+        ? child!
+        : ColorFiltered(
+            colorFilter: _filter(1 - 0.58 * t, 1 - 0.45 * t),
+            child: child,
+          ),
+  );
+}
+
+/// A small picture of [fx], [height] high.
+class BoardThumb extends StatelessWidget {
+  /// Creates a [BoardThumb].
+  const new({
+    required this.fx,
+    required this.width,
+    required this.height,
+    this.opacity = 1,
+    super.key,
+  });
+
+  /// The effect.
+  final TrackEffect fx;
+
+  /// The most room across.
+  final double width;
+
+  /// The height.
+  final double height;
+
+  /// How much of it shows.
+  final double opacity;
+
+  @override
+  Widget build(BuildContext context) => Opacity(
+    opacity: opacity,
+    child: FxThumb(
+      art: fxEntryArt(fx, live: false),
+      width: width,
+      height: height,
+    ),
+  );
+}

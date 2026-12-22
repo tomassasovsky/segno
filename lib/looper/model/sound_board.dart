@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_names.dart';
 import 'package:segno/looper/model/sound_rig.dart';
@@ -11,7 +12,13 @@ enum SoundPlayer {
   backing,
 
   /// The metronome.
-  click,
+  click;
+
+  /// What it is called.
+  String label(AppLocalizations l10n) => switch (this) {
+    backing => l10n.soundBacking,
+    click => l10n.soundClick,
+  };
 }
 
 /// One board of the Sound page: an input, a track, an output, everything the

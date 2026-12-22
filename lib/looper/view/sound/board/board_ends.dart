@@ -1,0 +1,1094 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/model/sound_board.dart';
+import 'package:segno/looper/model/sound_rig.dart';
+import 'package:segno/looper/view/edit_panel/stage_tap.dart';
+import 'package:segno/looper/view/live_meter.dart';
+import 'package:segno/looper/view/sound/board/board_cables.dart';
+import 'package:segno/looper/view/sound/board/board_glyphs.dart';
+import 'package:segno/looper/view/sound/board/board_layout.dart';
+import 'package:segno/looper/view/sound/board/board_motion.dart';
+import 'package:segno/looper/view/sound/board/board_plan.dart';
+import 'package:segno/looper/view/sound/board/board_reads.dart';
+import 'package:segno/looper/view/sound/sound_kit.dart';
+import 'package:segno/theme/sound_board_palette.dart';
+import 'package:segno/theme/theme.dart';
+
+const List<BoxShadow> _raised = [
+  BoxShadow(color: Color(0x99000000), blurRadius: 30, offset: Offset(0, 14)),
+];
+
+/// What comes into a board: a disc with its picture over its name, centred
+/// at 150 across.
+class BoardSource extends StatelessWidget {
+  /// Creates a [BoardSource].
+  const new({
+    required this.glyphs,
+    required this.label,
+    required this.top,
+    this.small = false,
+    this.onTap,
+    super.key,
+  });
+
+  /// Its picture, or two of them.
+  final List<BoardGlyph> glyphs;
+
+  /// Its name.
+  final String label;
+
+  /// The top of the disc.
+  final double top;
+
+  /// Whether it is one of two.
+  final bool small;
+
+  /// Opens what can be chosen about it, or null.
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final side = small ? 112.0 : 150.0;
+    final disc = Container(
+      width: side,
+      height: side,
+      decoration: const BoxDecoration(
+        shape: BoxShape.circle,
+        color: SoundBoardPalette.disc,
+        boxShadow: _raised,
+      ),
+      foregroundDecoration: const BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment(0, -0.94),
+          colors: [SoundBoardPalette.rim, Color(0x00FFFFFF)],
+        ),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        spacing: 4,
+        children: [
+          for (final glyph in glyphs)
+            BoardGlyphView(
+              glyph: glyph,
+              color: SoundBoardPalette.ink,
+              size: glyphs.length > 1
+                  ? 52
+                  : small
+                  ? 56
+                  : 74,
+            ),
+        ],
+      ),
+    );
+    return Positioned(
+      left: 20,
+      top: top,
+      width: 260,
+      child: Column(
+        children: [
+          if (onTap == null)
+            disc
+          else
+            StageTap(
+              semanticLabel: label,
+              borderRadius: side / 2,
+              onTap: onTap,
+              child: disc,
+            ),
+          SizedBox(height: small ? 10 : 14),
+          SizedBox(
+            width: 230,
+            child: AppText(
+              label,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: SoundBoardPalette.ink,
+                fontSize: 28,
+                height: 1.2,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The speaker at the end of a board: its ring is the level of [spot], and
+/// under it are the outputs it plays through.
+class BoardSpeaker extends StatefulWidget {
+  /// Creates a [BoardSpeaker].
+  const new({
+    required this.spot,
+    required this.top,
+    required this.shown,
+    required this.onLevel,
+    required this.onLevelKept,
+    required this.outputs,
+    required this.onOutputs,
+    super.key,
+  });
+
+  /// Whose level it is.
+  final SoundSpot spot;
+
+  /// The top of the cabinet.
+  final double top;
+
+  /// Counts the encoder's turns, each of which shows the number for a moment.
+  final ValueListenable<int> shown;
+
+  /// Told the level while the ring is turned.
+  final ValueChanged<double> onLevel;
+
+  /// Told what the level was before the turn that ended.
+  final ValueChanged<double> onLevelKept;
+
+  /// Where it plays, in words, or null when that is not to be chosen.
+  final String? outputs;
+
+  /// Opens the outputs, or null.
+  final VoidCallback? onOutputs;
+
+  @override
+  State<BoardSpeaker> createState() => _BoardSpeakerState();
+}
+
+class _BoardSpeakerState extends State<BoardSpeaker> {
+  bool _number = false;
+  Timer? _hide;
+  double? _before;
+  Offset _from = Offset.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.shown.addListener(_turned);
+  }
+
+  @override
+  void didUpdateWidget(BoardSpeaker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.shown != widget.shown) {
+      oldWidget.shown.removeListener(_turned);
+      widget.shown.addListener(_turned);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.shown.removeListener(_turned);
+    _hide?.cancel();
+    super.dispose();
+  }
+
+  void _turned() {
+    setState(() => _number = true);
+    _hideSoon();
+  }
+
+  void _hideSoon() {
+    _hide?.cancel();
+    _hide = Timer(const Duration(milliseconds: 600), () {
+      if (mounted) setState(() => _number = false);
+    });
+  }
+
+  void _start(DragDownDetails details) {
+    _hide?.cancel();
+    _from = details.localPosition;
+    _before = readSpotLevel(context, widget.spot);
+    setState(() => _number = true);
+  }
+
+  void _drag(DragUpdateDetails details) {
+    final before = _before;
+    if (before == null) return;
+    final moved = details.localPosition - _from;
+    final most = spotLevelMost(widget.spot);
+    widget.onLevel(
+      (before + (moved.dx - moved.dy) / 420 * most).clamp(0.0, most),
+    );
+  }
+
+  void _end() {
+    final before = _before;
+    _before = null;
+    _hideSoon();
+    if (before == null) return;
+    final now = readSpotLevel(context, widget.spot);
+    if (now != null && (now - before).abs() > 0.004) widget.onLevelKept(before);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final level = watchSpotLevel(context, widget.spot);
+    final most = spotLevelMost(widget.spot);
+    final spot = widget.spot;
+    final channels = context.select<LooperBloc, int>(
+      (b) => b.state.tracks.length,
+    );
+    final outputs = widget.outputs;
+    return Positioned(
+      left: 1722 - 180,
+      top: widget.top,
+      width: 360,
+      child: Column(
+        children: [
+          Semantics(
+            slider: level != null,
+            label: level == null ? null : context.l10n.editPanelLevel,
+            value: level == null ? null : boardLevelText(level),
+            child: GestureDetector(
+              key: const Key('board_speaker'),
+              behavior: HitTestBehavior.opaque,
+              onPanDown: level == null ? null : _start,
+              onPanUpdate: level == null ? null : _drag,
+              onPanEnd: level == null ? null : (_) => _end(),
+              onPanCancel: level == null ? null : _end,
+              child: SizedBox(
+                width: 280,
+                height: 262,
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: RepaintBoundary(
+                        child: CustomPaint(
+                          painter: _CabinetPainter(
+                            level == null ? null : level / most,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned.fill(
+                      child: RepaintBoundary(
+                        child: LiveMeter<double>(
+                          key: ValueKey(spot),
+                          select: (levels) =>
+                              spotPeak(levels, spot, channels: channels),
+                          builder: (context, peak) => CustomPaint(
+                            size: const Size(280, 262),
+                            painter: _ConePainter(peak),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (level != null)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: 100,
+                        child: AnimatedOpacity(
+                          opacity: _number ? 1 : 0,
+                          duration: _number
+                              ? Duration.zero
+                              : const Duration(milliseconds: 250),
+                          child: AppText(
+                            boardLevelText(level),
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: SoundBoardPalette.ink,
+                              fontSize: 44,
+                              height: 1.25,
+                              fontWeight: FontWeight.w700,
+                              shadows: [Shadow(blurRadius: 10)],
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (outputs != null) ...[
+            const SizedBox(height: 4),
+            StageTap(
+              key: const Key('board_outputs'),
+              semanticLabel: outputs,
+              borderRadius: 32,
+              onTap: widget.onOutputs,
+              child: Container(
+                height: 64,
+                constraints: const BoxConstraints(maxWidth: 360),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                alignment: Alignment.center,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: AppText(
+                    outputs,
+                    maxLines: 1,
+                    style: const TextStyle(
+                      color: SoundBoardPalette.ink,
+                      fontSize: 26,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// A level as the board writes it: 100 is as loud as it was made.
+String boardLevelText(double level) => '${(level * 100).round()}';
+
+Offset _onRing(double t) {
+  final angle = (-135 + 270 * t) * math.pi / 180;
+  return Offset(140 + 88 * math.sin(angle), 128 - 88 * math.cos(angle));
+}
+
+class _CabinetPainter extends CustomPainter {
+  const new(this.level);
+
+  final double? level;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final box = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(20, 8, 240, 246),
+      const Radius.circular(26),
+    );
+    canvas.drawRRect(box, Paint()..color = SoundBoardPalette.cabinet);
+    final line = Paint()
+      ..color = const Color(0x07FFFFFF)
+      ..strokeWidth = 2;
+    for (var i = 0; i < 9; i++) {
+      final y = 26.0 + i * 26;
+      canvas.drawLine(Offset(36, y), Offset(244, y), line);
+    }
+    canvas.drawRRect(
+      box.deflate(0.5),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..color = const Color(0x1CFFFFFF),
+    );
+    const centre = Offset(140, 128);
+    canvas.drawCircle(centre, 72, Paint()..color = SoundBoardPalette.coneRing);
+    final level = this.level;
+    if (level == null) return;
+    final ring = Rect.fromCircle(center: centre, radius: 88);
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 10;
+    const start = (-135 - 90) * math.pi / 180;
+    const whole = 270 * math.pi / 180;
+    final shown = math.max(0.002, level.clamp(0.0, 1.0));
+    canvas
+      ..drawArc(
+        ring,
+        start,
+        whole,
+        false,
+        stroke..color = SoundBoardPalette.track,
+      )
+      ..drawArc(
+        ring,
+        start,
+        whole * shown,
+        false,
+        stroke..color = SoundBoardPalette.ink,
+      )
+      ..drawCircle(_onRing(shown), 13, Paint()..color = SoundBoardPalette.ink);
+  }
+
+  @override
+  bool shouldRepaint(_CabinetPainter oldDelegate) => oldDelegate.level != level;
+}
+
+/// The cone, which moves with the sound.
+class _ConePainter extends CustomPainter {
+  const new(this.peak);
+
+  final double peak;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const centre = Offset(140, 128);
+    final radius = 60 + 3 * peak;
+    canvas
+      ..drawCircle(centre, radius, Paint()..color = SoundBoardPalette.cone)
+      ..drawCircle(
+        centre,
+        radius,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3
+          ..color = SoundBoardPalette.coneEdge,
+      )
+      ..drawCircle(centre, 24, Paint()..color = SoundBoardPalette.coneCap);
+  }
+
+  @override
+  bool shouldRepaint(_ConePainter oldDelegate) => oldDelegate.peak != peak;
+}
+
+/// The numbers of the tracks an input records into.
+class BoardRecordsTo extends StatelessWidget {
+  /// Creates a [BoardRecordsTo] for [input].
+  const new({required this.input, required this.onChanged, super.key});
+
+  /// The input.
+  final int input;
+
+  /// Told a track was tapped, and whether it now records the input.
+  final void Function(int channel, {required bool on}) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final routes = context
+        .select<LooperBloc, List<({int channel, bool on, bool can})>>(
+          (b) => [
+            for (final track in b.state.tracks)
+              if (TrackRoute.of(b.state, track.channel) case final route)
+                (
+                  channel: track.channel,
+                  on: route.inputs.contains(input),
+                  can: route.canSwitch(input),
+                ),
+          ],
+        );
+    return Positioned(
+      left: 1722 - 166,
+      top: 568,
+      width: 332,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
+        decoration: BoxDecoration(
+          color: SoundBoardPalette.pad,
+          borderRadius: BorderRadius.circular(26),
+          border: Border.all(color: SoundBoardPalette.rim, width: 2),
+        ),
+        child: Column(
+          spacing: 12,
+          children: [
+            SizedBox(
+              height: 30,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: AppText(
+                  context.l10n.boardRecordsTo,
+                  style: const TextStyle(
+                    color: SoundBoardPalette.muted,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ),
+            Column(
+              spacing: 8,
+              children: [
+                for (var row = 0; row * 4 < routes.length; row++)
+                  Row(
+                    spacing: 8,
+                    children: [
+                      for (var i = row * 4; i < row * 4 + 4; i++)
+                        Expanded(
+                          child: i >= routes.length
+                              ? const SizedBox.shrink()
+                              : _TrackKey(
+                                  key: Key('board_record_${routes[i].channel}'),
+                                  number: routes[i].channel + 1,
+                                  on: routes[i].on,
+                                  onTap: routes[i].can
+                                      ? () => onChanged(
+                                          routes[i].channel,
+                                          on: !routes[i].on,
+                                        )
+                                      : null,
+                                ),
+                        ),
+                    ],
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TrackKey extends StatelessWidget {
+  const new({
+    required this.number,
+    required this.on,
+    required this.onTap,
+    super.key,
+  });
+
+  final int number;
+  final bool on;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => StageTap(
+    selected: on,
+    semanticLabel: context.l10n.defaultTrackName(number),
+    borderRadius: 14,
+    onTap: onTap,
+    child: AnimatedContainer(
+      duration: const Duration(milliseconds: 250),
+      height: 68,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: on ? SoundBoardPalette.ink : SoundBoardPalette.padKey,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: AppText(
+        '$number',
+        style: TextStyle(
+          color: on ? SoundBoardPalette.onInk : SoundBoardPalette.faint,
+          fontSize: 30,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    ),
+  );
+}
+
+/// The round button that adds a pedal, or the empty spot of an empty board.
+class BoardAddButton extends StatelessWidget {
+  /// Creates a [BoardAddButton] at the end of [section].
+  const new({
+    required this.section,
+    required this.motion,
+    required this.alone,
+    required this.onTap,
+    super.key,
+  });
+
+  /// The section it ends.
+  final BoardSection section;
+
+  /// What slides it.
+  final BoardMotion motion;
+
+  /// Whether it is all there is on the board.
+  final bool alone;
+
+  /// Opens the shelf.
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = context.l10n.boardAddPedal;
+    final x = alone ? (section.left + section.right) / 2 - 150 : section.addX;
+    final y = section.addY - (alone ? 220 : 52);
+    return AnimatedBuilder(
+      animation: motion,
+      builder: (context, child) {
+        final left = x - motion.slide;
+        final under = section.over > 0 && left > 1500;
+        return Positioned(
+          left: left,
+          top: y,
+          child: IgnorePointer(
+            ignoring: under,
+            child: Opacity(opacity: under ? 0 : 1, child: child),
+          ),
+        );
+      },
+      child: StageTap(
+        semanticLabel: label,
+        borderRadius: alone ? 26 : 52,
+        onTap: onTap,
+        child: alone
+            ? DashedOutline(
+                color: SoundBoardPalette.dashes,
+                radius: 26,
+                width: 3,
+                child: Container(
+                  width: 300,
+                  height: 440,
+                  decoration: BoxDecoration(
+                    color: SoundBoardPalette.pad,
+                    borderRadius: BorderRadius.circular(26),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    spacing: 18,
+                    children: [
+                      const BoardGlyphView(
+                        glyph: BoardGlyph.plus,
+                        color: SoundBoardPalette.label,
+                        size: 64,
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: AppText(
+                          label,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: SoundBoardPalette.ink,
+                            fontSize: 30,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            : Container(
+                width: 104,
+                height: 104,
+                alignment: Alignment.center,
+                decoration: const BoxDecoration(
+                  color: SoundBoardPalette.button,
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: SoundBoardPalette.shadow,
+                      blurRadius: 24,
+                      offset: Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: const BoardGlyphView(
+                  glyph: BoardGlyph.plus,
+                  color: SoundBoardPalette.label,
+                  size: 44,
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+/// The stretches of cable between two pedals, each a place to add one.
+class BoardGaps extends StatelessWidget {
+  /// Creates [BoardGaps] over [cables].
+  const new({
+    required this.cables,
+    required this.motion,
+    required this.onTap,
+    super.key,
+  });
+
+  /// The cables.
+  final BoardCables cables;
+
+  /// What moves them.
+  final BoardMotion motion;
+
+  /// Told which stretch was tapped.
+  final ValueChanged<CableGap> onTap;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: motion,
+    builder: (context, _) => Stack(
+      children: [
+        for (final gap in cables.gaps)
+          Positioned.fromRect(
+            key: ValueKey((gap.section, gap.at)),
+            rect: gap.area,
+            child: _GapButton(onTap: () => onTap(gap)),
+          ),
+      ],
+    ),
+  );
+}
+
+class _GapButton extends StatefulWidget {
+  const new({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  State<_GapButton> createState() => _GapButtonState();
+}
+
+class _GapButtonState extends State<_GapButton> {
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: context.l10n.boardAddPedal,
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => setState(() => _down = true),
+      onTapCancel: () => setState(() => _down = false),
+      onTap: () {
+        setState(() => _down = false);
+        widget.onTap();
+      },
+      child: Center(
+        child: AnimatedOpacity(
+          opacity: _down ? 1 : 0,
+          duration: _down ? Duration.zero : const Duration(milliseconds: 200),
+          child: const DecoratedBox(
+            decoration: BoxDecoration(
+              color: Color(0xFF38383F),
+              shape: BoxShape.circle,
+            ),
+            child: Padding(
+              padding: EdgeInsets.all(12),
+              child: BoardGlyphView(
+                glyph: BoardGlyph.plus,
+                color: SoundBoardPalette.ink,
+                size: 38,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// How the box of inputs is laid out: how far apart they stand, how high the
+/// first is, and how far they scroll.
+class InputsBoxPlan {
+  /// Lays out [count] inputs.
+  new(this.count)
+    : spacing = count > 5 ? 122 : 138,
+      over = count > 5 ? math.max(0, (count - 1) * 122.0 - 552) : 0;
+
+  /// How many there are.
+  final int count;
+
+  /// From one to the next.
+  final double spacing;
+
+  /// How far they scroll.
+  final double over;
+
+  /// The middle of the first one's disc.
+  double get top => over > 0 ? 196 : 475 - spacing * (count - 1) / 2 - 16;
+
+  /// The middle of each disc when scrolled by [scroll].
+  List<double> middles(double scroll) => [
+    for (var i = 0; i < count; i++) top + i * spacing - scroll,
+  ];
+
+  /// [scroll] moved so that input [open] is in view, with a part of the next.
+  double keeping(int open, double scroll) {
+    if (over == 0) return 0;
+    final low = open * spacing - (open < count - 1 ? 480 : 552);
+    final high = open > 0 ? open * spacing - 70 : 0.0;
+    return math.max(low, math.min(high, scroll)).clamp(0.0, over);
+  }
+}
+
+/// The box of inputs down the left: the one whose pedals show is lit, and a
+/// tap opens another.
+class BoardInputsBox extends StatelessWidget {
+  /// Creates a [BoardInputsBox].
+  const new({
+    required this.inputs,
+    required this.plan,
+    required this.open,
+    required this.target,
+    required this.motion,
+    required this.onOpen,
+    required this.onScroll,
+    super.key,
+  });
+
+  /// The inputs.
+  final List<BoardInput> inputs;
+
+  /// Where they stand.
+  final InputsBoxPlan plan;
+
+  /// The one that is open.
+  final int open;
+
+  /// The one a pedal is held over, or null.
+  final int? target;
+
+  /// What scrolls them.
+  final BoardMotion motion;
+
+  /// Told which was tapped.
+  final ValueChanged<int> onOpen;
+
+  /// Told how far a drag moved them.
+  final ValueChanged<double> onScroll;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = Stack(
+      children: [
+        for (final (i, each) in inputs.indexed)
+          AnimatedBuilder(
+            animation: motion,
+            builder: (context, child) => Positioned(
+              left: 0,
+              right: 0,
+              top:
+                  plan.top +
+                  i * plan.spacing -
+                  motion.value('inputs') -
+                  122 -
+                  42,
+              child: child!,
+            ),
+            child: _BoxedInput(
+              key: Key('board_input_$i'),
+              glyph: watchInputGlyph(context, each.input),
+              name: watchInputName(context, each.input),
+              on: i == open,
+              target: i == target,
+              onTap: () => onOpen(i),
+            ),
+          ),
+      ],
+    );
+    return Positioned(
+      left: 18,
+      top: 122,
+      width: 186,
+      height: 712,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onVerticalDragUpdate: plan.over == 0
+            ? null
+            : (details) => onScroll(-details.delta.dy),
+        child: Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(30),
+            gradient: const LinearGradient(
+              colors: [Color(0xFF1A1A20), Color(0xFF141418)],
+            ),
+            boxShadow: const [
+              BoxShadow(
+                color: SoundBoardPalette.shadow,
+                blurRadius: 34,
+                offset: Offset(0, 16),
+              ),
+            ],
+          ),
+          foregroundDecoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(30),
+            border: Border.all(color: SoundBoardPalette.rim, width: 2),
+          ),
+          child: plan.over == 0
+              ? rows
+              : ShaderMask(
+                  blendMode: BlendMode.dstIn,
+                  shaderCallback: (rect) => const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color(0x00000000),
+                      Color(0xFF000000),
+                      Color(0xFF000000),
+                      Color(0x00000000),
+                    ],
+                    stops: [0, 0.065, 0.935, 1],
+                  ).createShader(rect),
+                  child: rows,
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BoxedInput extends StatelessWidget {
+  const new({
+    required this.glyph,
+    required this.name,
+    required this.on,
+    required this.target,
+    required this.onTap,
+    super.key,
+  });
+
+  final BoardGlyph glyph;
+  final String name;
+  final bool on;
+  final bool target;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => StageTap(
+    selected: on,
+    semanticLabel: name,
+    borderRadius: 24,
+    onTap: onTap,
+    child: Column(
+      children: [
+        AnimatedScale(
+          scale: target ? 1.15 : 1,
+          duration: const Duration(milliseconds: 250),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 250),
+            width: 84,
+            height: 84,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: target
+                  ? SoundBoardPalette.sky
+                  : on
+                  ? SoundBoardPalette.ink
+                  : SoundBoardPalette.disc,
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x99000000),
+                  blurRadius: 22,
+                  offset: Offset(0, 10),
+                ),
+              ],
+            ),
+            child: BoardGlyphView(
+              glyph: glyph,
+              size: 50,
+              color: target
+                  ? SoundBoardPalette.onSky
+                  : on
+                  ? SoundBoardPalette.onInk
+                  : SoundBoardPalette.muted,
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        SizedBox(
+          width: 170,
+          height: 30,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 230),
+              child: AppText(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: on ? SoundBoardPalette.ink : SoundBoardPalette.muted,
+                  fontSize: 24,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// The words over a section that say whose its pedals are. They fade in when
+/// they change.
+class BoardOwnLabel extends StatelessWidget {
+  /// Creates a [BoardOwnLabel] from [left] to [right].
+  const new({
+    required this.text,
+    required this.left,
+    required this.right,
+    super.key,
+  });
+
+  /// The words.
+  final String text;
+
+  /// The left edge.
+  final double left;
+
+  /// The right edge.
+  final double right;
+
+  @override
+  Widget build(BuildContext context) => Positioned(
+    left: left,
+    top: 112,
+    width: right - left,
+    height: 34,
+    child: IgnorePointer(
+      child: AnimatedSwitcher(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 300),
+        reverseDuration: Duration.zero,
+        child: FittedBox(
+          key: ValueKey(text),
+          fit: BoxFit.scaleDown,
+          child: AppText(
+            text,
+            maxLines: 1,
+            style: const TextStyle(
+              color: SoundBoardPalette.ink,
+              fontSize: 26,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// What the thick cable carries, on the cable.
+class BoardLoomLabel extends StatelessWidget {
+  /// Creates a [BoardLoomLabel].
+  const new({
+    required this.text,
+    required this.motion,
+    required this.junction,
+    super.key,
+  });
+
+  /// The words.
+  final String text;
+
+  /// What moves the cable.
+  final BoardMotion motion;
+
+  /// Where the cable ends, once everything stands still.
+  final double junction;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: motion,
+    builder: (context, child) {
+      final at = loomLabel(motion, motion.value('junction', or: junction));
+      return Positioned(left: at.dx, top: at.dy, child: child!);
+    },
+    child: IgnorePointer(
+      child: FractionalTranslation(
+        translation: const Offset(-0.5, -0.5),
+        child: Container(
+          height: 42,
+          padding: const EdgeInsets.symmetric(horizontal: 22),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: SoundBoardPalette.loom,
+            borderRadius: BorderRadius.circular(21),
+            border: Border.all(color: SoundBoardPalette.shadow),
+          ),
+          child: AppText(
+            text,
+            maxLines: 1,
+            style: const TextStyle(
+              color: Color(0xFFC9CAD3),
+              fontSize: 24,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}

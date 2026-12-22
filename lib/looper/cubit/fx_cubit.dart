@@ -796,6 +796,12 @@ class FxCubit({
         placement: placement,
         onlyEnabled: true,
       ),
+      // One rack under the sound's name, so the chain says which it is.
+      FxSavedChoice(:final preset) => fxNamed(
+        _entriesFor(choice, placement: placement),
+        preset.name,
+        art: preset.art,
+      ),
       _ => const <TrackEffect>[],
     };
     final added = withFreshSlotIds(
@@ -810,6 +816,18 @@ class FxCubit({
           (entries: added, groupId: added.first.rack?.id ?? added.first.slotId),
     );
   }
+
+  /// Calls [address]'s whole chain [name], as one rack with [art]: what it
+  /// was just saved as. Nothing about its sound changes.
+  // ignore: prefer_void_public_cubit_methods
+  Future<FxEditResult> nameSound(
+    FxAddress address,
+    String name, {
+    String? art,
+  }) => _editChain(
+    address,
+    (current) => (entries: fxNamed(current, name, art: art), groupId: null),
+  );
 
   /// Puts back [before], the chain an earlier edit of [address] replaced
   /// ([FxEditResult.before]). What the player has set since on an effect that

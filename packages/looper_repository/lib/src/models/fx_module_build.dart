@@ -862,8 +862,10 @@ BuiltInEffect? fxLoneModule(
   final source = preset == null
       ? const FxPreset(family: '', name: '', id: '', type: 0, params: {})
       : fxWithAdditions(preset);
-  return fxModuleEntry(found, source)
-      .copyWith(enabled: true, placement: placement);
+  return fxModuleEntry(
+    found,
+    source,
+  ).copyWith(enabled: true, placement: placement);
 }
 
 /// The pedals of [preset]'s rack that [chain] does not have, by name, in rack

@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/src/models/fx_module_build.dart';
+import 'package:looper_repository/src/models/fx_slot_ids.dart';
 import 'package:looper_repository/src/models/track_effect.dart';
 import 'package:segno_engine/segno_engine.dart' show FxRackEdge;
 
@@ -326,6 +327,25 @@ List<TrackEffect> fxRemoveRange(List<TrackEffect> chain, int start, int end) {
     );
   }
   return result;
+}
+
+/// Returns [chain] as one rack called [name], with [art]. Its first rack keeps
+/// its identity, so what is assigned to it still is.
+///
+/// A chain on both sides of the loop player stays as it is: a rack sits on
+/// one side.
+List<TrackEffect> fxNamed(List<TrackEffect> chain, String name, {String? art}) {
+  if (chain.isEmpty || chain.any((fx) => fx.placement != chain[0].placement)) {
+    return chain;
+  }
+  final rack = FxRack(
+    id: chain.map((fx) => fx.rack?.id).nonNulls.firstOrNull ?? SlotIds.mint(),
+    name: name,
+    art: art,
+  );
+  return [
+    for (final fx in chain) _withChannels(fx.inRack(rack), chain[0].channels),
+  ];
 }
 
 /// Returns [chain] with [added] (one or more new entries) put before the entry
