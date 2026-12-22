@@ -21,6 +21,7 @@ void main() {
         body: SizedBox(
           height: 500,
           child: EditControlsView(
+            name: 'BOOM',
             hint: '',
             controls: [
               // A setting with no range: a tap or a turn steps it.

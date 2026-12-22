@@ -672,8 +672,7 @@ class BoardOption extends StatelessWidget {
   /// The words' size.
   final double fontSize;
 
-  /// Whether the words stay clear of the tick, which then sits 10 px inside
-  /// the tile's edge (`InstrMidiInput`).
+  /// Whether the words stay clear of the tick (`InstrMidiInput`).
   final bool tickRoom;
 
   /// Whether it takes focus when it appears (the encoder lands on it).
@@ -732,8 +731,8 @@ class BoardOption extends StatelessWidget {
           ),
           if (selected)
             Positioned(
-              top: tickRoom ? 2 : -9 + 10 - 8,
-              right: -12 + 10 - 3,
+              top: 10 - 8,
+              right: 10 - 14,
               child: Container(
                 width: 30,
                 height: 30,
@@ -765,8 +764,12 @@ class BoardChoice<T> extends StatelessWidget {
     required this.labelOf,
     required this.onSelected,
     this.keyOf,
+    this.minHeight = 64,
     super.key,
   });
+
+  /// The tiles' least height.
+  final double minHeight;
 
   /// The choices.
   final List<T> values;
@@ -793,6 +796,7 @@ class BoardChoice<T> extends StatelessWidget {
             key: keyOf?.call(value),
             label: labelOf(value),
             selected: value == selected,
+            minHeight: minHeight,
             onTap: () => onSelected(value),
           ),
         ),

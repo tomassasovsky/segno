@@ -11,7 +11,6 @@ import 'package:segno/audio_setup/view/input_meter.dart';
 import 'package:segno/audio_setup/view/phantom_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
-import 'package:segno/looper/view/audio_routing/routing_facts.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
@@ -102,6 +101,17 @@ Map<int, String> inputNamesOf(BuildContext context) {
           named.device == status.deviceName
       ? named.names
       : const {};
+}
+
+/// Whether any track that records [input] is armed or capturing.
+bool inputBusy(LooperState state, int input) {
+  for (final track in state.tracks) {
+    if (!track.pending && !track.isCapturing) continue;
+    for (final lane in track.lanes) {
+      if (lane.inputChannel == input) return true;
+    }
+  }
+  return false;
 }
 
 /// Whether a track fed by [input] is armed or capturing, or holds it for a

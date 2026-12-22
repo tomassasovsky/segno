@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/segno_navigator.dart';
@@ -7,6 +10,8 @@ import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/view/stage_panel.dart';
+import 'package:segno/looper/view/stage_saving.dart';
+import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/theme/stage_panel_palette.dart';
 import 'package:segno/theme/theme.dart';
@@ -82,6 +87,7 @@ class StageCountInBeats extends StatelessWidget {
                         maxLines: 1,
                         style: const TextStyle(
                           color: StagePalette.muted,
+                          fontFamily: SurfaceTheme.displayFont,
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 1.6,
@@ -133,37 +139,34 @@ enum _RecFace {
 
   /// The grey pill, filling.
   saving,
+
+  /// Nothing: the full pill fades out and gives its room back.
+  leaving,
 }
-
-/// The performance recorder as the band shows it; a record, so a tick that
-/// changes no whole second rebuilds nothing.
-typedef _Rec = ({_RecFace face, int seconds, int percent});
-
-_Rec _recOf(PerformanceRecorderState state) => switch (state) {
-  PerformanceRecorderArmed(:final elapsed) => (
-    face: _RecFace.recording,
-    seconds: elapsed.inSeconds,
-    percent: 0,
-  ),
-  // A take an Open or a New session ended is not drawn over the new
-  // session.
-  PerformanceRecorderFinalizing(:final elapsed, :final endedBySessionChange)
-      when !endedBySessionChange =>
-    (face: _RecFace.stopping, seconds: elapsed.inSeconds, percent: 0),
-  PerformanceRecorderRendering(:final endedBySessionChange, :final percent)
-      when !endedBySessionChange =>
-    (face: _RecFace.saving, seconds: 0, percent: percent),
-  _ => (face: _RecFace.off, seconds: 0, percent: 0),
-};
 
 /// The REC timer (`Performance recording: recording`): red, `REC` and the
 /// time it has run; a tap stops it. Stopped, it reads `SAVING` while the
 /// take is finished, then turns grey and fills as the mixdown and the
 /// tracks are written (`Performance recording: saving`). Each change is one
 /// control changing, with [StageMorph].
-class StageRecTimer extends StatelessWidget {
+///
+/// The saving faces run on their own clock (SEG-242): however short the
+/// save, the pill fills smoothly, reads 100% only once the take is saved,
+/// and stays full for [fullHold]. A new take, a discarded one or a failure
+/// ends them at once. Nothing here delays the save.
+class StageRecTimer extends StatefulWidget {
   /// Creates a [StageRecTimer].
   const new({super.key});
+
+  /// The least time from the first `SAVING` to a full pill.
+  static const Duration leastSaving = Duration(milliseconds: 1200);
+
+  /// The least time `SAVING` shows the take's length before the pill turns
+  /// grey, so one change ends before the next begins.
+  static const Duration leastStopping = Duration(milliseconds: 320);
+
+  /// How long the full pill stays before it fades.
+  static const Duration fullHold = Duration(milliseconds: 250);
 
   /// `03:42`: minutes and seconds, the minutes going past 59.
   static String clock(Duration elapsed) {
@@ -173,36 +176,295 @@ class StageRecTimer extends StatelessWidget {
   }
 
   @override
+  State<StageRecTimer> createState() => _StageRecTimerState();
+}
+
+class _StageRecTimerState extends State<StageRecTimer>
+    with SingleTickerProviderStateMixin {
+  /// The longest frame counted: after a stall the pill goes on from where
+  /// it was instead of jumping.
+  static const Duration _longestFrame = Duration(milliseconds: 100);
+
+  /// The most shown before the take is saved: at the render's own 100% its
+  /// DAW project is still to be written.
+  static const int _mostUnsaved = 99;
+
+  late final SavedNoticeHold _hold = context.read<SavedNoticeHold>();
+  late final Ticker _ticker = createTicker(_onTick);
+  Duration _lastTick = Duration.zero;
+
+  /// How full the pill is drawn; the bar and the number both read it.
+  final ValueNotifier<double> _shown = ValueNotifier(0);
+  SavingFill _fill = SavingFill();
+
+  _RecFace _face = _RecFace.off;
+  int _seconds = 0;
+  int _percent = 0;
+
+  /// The take is being written, or is saved.
+  bool _writing = false;
+  bool _saved = false;
+
+  /// Since the first `SAVING`, and since the pill was full.
+  Duration _sinceSaving = Duration.zero;
+  Duration _sinceFull = Duration.zero;
+
+  bool _onScreen = true;
+  bool _reduced = false;
+
+  bool get _saving => switch (_face) {
+    _RecFace.off || _RecFace.recording => false,
+    _RecFace.stopping || _RecFace.saving || _RecFace.leaving => true,
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    final state = context.read<PerformanceRecorderCubit>().state;
+    _take(state);
+    if (state is PerformanceRecorderRendering && _saving) {
+      // Built part way through a save: it goes on from there.
+      _sinceSaving = StageRecTimer.leastSaving;
+      _fill = SavingFill(_percent / 100);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _onScreen = TickerMode.valuesOf(context).enabled;
+    _reduced = MediaQuery.disableAnimationsOf(context);
+    _advance(Duration.zero);
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    _shown.dispose();
+    _hold.setPill(shown: false);
+    super.dispose();
+  }
+
+  void _onState(PerformanceRecorderState state) {
+    final before = (_face, _seconds, _percent);
+    _take(state);
+    _advance(Duration.zero);
+    if (before != (_face, _seconds, _percent)) setState(() {});
+  }
+
+  void _onTick(Duration elapsed) {
+    final frame = elapsed - _lastTick;
+    _lastTick = elapsed;
+    final before = _face;
+    _advance(frame < _longestFrame ? frame : _longestFrame);
+    if (before != _face) setState(() {});
+  }
+
+  /// What [state] asks for.
+  void _take(PerformanceRecorderState state) {
+    switch (state) {
+      case PerformanceRecorderArmed(:final elapsed):
+        _face = _RecFace.recording;
+        _seconds = elapsed.inSeconds;
+      // A take an Open or a New session ended is not drawn over the new
+      // session.
+      case PerformanceRecorderFinalizing(
+        :final elapsed,
+        endedBySessionChange: false,
+      ):
+        if (!_saving) _start(_RecFace.stopping);
+        _seconds = elapsed.inSeconds;
+      case PerformanceRecorderRendering(
+        :final percent,
+        endedBySessionChange: false,
+      ):
+        if (!_saving) _start(_RecFace.saving);
+        _writing = true;
+        _percent = math.max(_percent, math.min(percent, _mostUnsaved));
+      case PerformanceRecorderCompleted(
+            discarded: false,
+            endedBySessionChange: false,
+          )
+          when _saving:
+        _writing = true;
+        _saved = true;
+        _percent = 100;
+      default:
+        _face = _RecFace.off;
+    }
+  }
+
+  void _start(_RecFace face) {
+    _face = face;
+    _percent = 0;
+    _writing = false;
+    _saved = false;
+    _sinceSaving = Duration.zero;
+    _sinceFull = Duration.zero;
+    _fill = SavingFill();
+  }
+
+  /// Moves the saving faces on by [frame], and keeps the ticker running
+  /// only while there is more to move.
+  void _advance(Duration frame) {
+    if (_saving) {
+      if (_onScreen) {
+        _animate(frame);
+      } else {
+        // Behind another screen nothing moves: it is where it would end.
+        _face = switch ((_saved, _writing)) {
+          (true, _) => _RecFace.off,
+          (_, true) => _RecFace.saving,
+          _ => _face,
+        };
+        _sinceSaving = StageRecTimer.leastSaving;
+        _fill = SavingFill(_percent / 100);
+      }
+    }
+    // Once off, the pill fades out as it last was.
+    if (_saving) _shown.value = _fill.shown;
+    // The message takes the room the pill had, so it waits for that too:
+    // beside the pill it would come up narrow, then jump.
+    _hold.setPill(shown: _saving && _onScreen);
+    final moving =
+        _saving &&
+        _onScreen &&
+        (_saved ||
+            _sinceSaving < StageRecTimer.leastSaving ||
+            (_writing && _fill.shown < _percent / 100));
+    if (moving && !_ticker.isActive) {
+      _lastTick = Duration.zero;
+      _ticker.start();
+    } else if (!moving && _ticker.isActive) {
+      _ticker.stop();
+    }
+  }
+
+  void _animate(Duration frame) {
+    _sinceSaving += frame;
+    if (_face == _RecFace.stopping) {
+      if (!_writing || _sinceSaving < StageRecTimer.leastStopping) return;
+      _face = _RecFace.saving;
+      return;
+    }
+    if (_fill.shown == 1) {
+      _sinceFull += frame;
+      if (_sinceFull >= StageRecTimer.fullHold + StageMorph.duration) {
+        _face = _RecFace.off;
+      } else if (_sinceFull >= StageRecTimer.fullHold) {
+        _face = _RecFace.leaving;
+      }
+      return;
+    }
+    final target = _percent / 100;
+    if (!_reduced) {
+      _fill.advance(
+        frame.inMicroseconds / Duration.microsecondsPerSecond,
+        target: target,
+        finishing: _saved,
+      );
+    } else if (!_saved || _sinceSaving >= StageRecTimer.leastSaving) {
+      _fill = SavingFill(target);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final rec = context.select<PerformanceRecorderCubit, _Rec>(
-      (cubit) => _recOf(cubit.state),
-    );
     // `SAVING` shows the time the take ran, which the recorder keeps.
-    final time = StageRecTimer.clock(Duration(seconds: rec.seconds));
-    return StageMorph(
-      gap: StageBandStatus.gap,
-      child: switch (rec.face) {
-        _RecFace.off => StageMorph.nothing,
-        final face => _TimerPill(
-          key: const ValueKey('timer'),
-          face: face,
-          time: time,
-          percent: rec.percent,
-          semanticLabel: switch (face) {
-            _RecFace.recording => l10n.a11yStageRecording(time),
-            _RecFace.saving => l10n.a11yStageSavingPercent(rec.percent),
-            _ => l10n.a11yStageSaving,
-          },
-          onTap: face == _RecFace.recording
-              ? () => unawaited(
-                  context.read<PerformanceRecorderCubit>().toggleArm(),
-                )
-              : null,
-        ),
-      },
+    final time = StageRecTimer.clock(Duration(seconds: _seconds));
+    return BlocListener<PerformanceRecorderCubit, PerformanceRecorderState>(
+      listener: (_, state) => _onState(state),
+      child: StageMorph(
+        gap: StageBandStatus.gap,
+        child: switch (_face) {
+          _RecFace.off || _RecFace.leaving => StageMorph.nothing,
+          final face => _TimerPill(
+            key: const ValueKey('timer'),
+            face: face,
+            time: time,
+            shown: _shown,
+            semanticLabel: switch (face) {
+              _RecFace.recording => l10n.a11yStageRecording(time),
+              _RecFace.saving => l10n.a11yStageSavingPercent(_percent),
+              _ => l10n.a11yStageSaving,
+            },
+            onTap: face == _RecFace.recording
+                ? () => unawaited(
+                    context.read<PerformanceRecorderCubit>().toggleArm(),
+                  )
+                : null,
+          ),
+        },
+      ),
     );
   }
+}
+
+/// The filling pill's `64%`, at the right of the room `100%` takes, so the
+/// pill keeps its size and the `%` stays still.
+class _SavingPercent extends StatelessWidget {
+  const new({required this.shown, required this.style});
+
+  final ValueListenable<double> shown;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    alignment: Alignment.centerRight,
+    children: [
+      // The figures are tabular: these are as wide as the widest number.
+      Visibility(
+        visible: false,
+        maintainSize: true,
+        maintainAnimation: true,
+        maintainState: true,
+        child: AppText('000%', maxLines: 1, style: style),
+      ),
+      ValueListenableBuilder(
+        valueListenable: shown,
+        builder: (_, shown, _) => AppText(
+          '${(shown * 100).round()}%',
+          key: const Key('stage_saving_percent'),
+          maxLines: 1,
+          style: style,
+        ),
+      ),
+    ],
+  );
+}
+
+/// The timer's `REC` or `SAVING`, on one centre line with its figures.
+class _TimerWord extends StatelessWidget {
+  const new(this.word, {required this.color});
+
+  final String word;
+  final Color color;
+
+  /// The letter spacing, which also follows the last letter.
+  static const double tracking = 1.6;
+
+  @override
+  Widget build(BuildContext context) => AppText(
+    word,
+    maxLines: 1,
+    // Inter's capitals are centred on its ascent and descent. A line of
+    // exactly the font's size keeps them there; its natural line rounds
+    // both to whole pixels, which moves them up to 1 px, more or less by
+    // the text size.
+    textHeightBehavior: const TextHeightBehavior(
+      leadingDistribution: TextLeadingDistribution.even,
+    ),
+    style: TextStyle(
+      color: color,
+      fontFamily: SurfaceTheme.displayFont,
+      fontSize: 18,
+      height: 1,
+      leadingDistribution: TextLeadingDistribution.even,
+      fontWeight: FontWeight.w700,
+      letterSpacing: tracking,
+    ),
+  );
 }
 
 /// The timer: one pill whose edge and ground ease from red to grey, whose
@@ -212,7 +474,7 @@ class _TimerPill extends StatelessWidget {
   const new({
     required this.face,
     required this.time,
-    required this.percent,
+    required this.shown,
     required this.semanticLabel,
     required this.onTap,
     super.key,
@@ -220,14 +482,20 @@ class _TimerPill extends StatelessWidget {
 
   final _RecFace face;
   final String time;
-  final int percent;
+
+  /// How full it is while it saves, `0..1`.
+  final ValueListenable<double> shown;
   final String semanticLabel;
   final VoidCallback? onTap;
 
-  /// The grey pill's width on the board.
-  static const double savingWidth = 230;
+  static const double _edge = 2;
 
-  static const double _pad = 20;
+  /// From the pill's outer edge to its contents. A figure keeps about 1 px
+  /// more clear at its right than a letter does at its left, so 1 less there
+  /// leaves the same room to see at both ends.
+  static const EdgeInsets _pad = EdgeInsets.only(left: 20, right: 19);
+
+  static const double _gap = 12;
 
   @override
   Widget build(BuildContext context) {
@@ -235,36 +503,22 @@ class _TimerPill extends StatelessWidget {
     final saving = face == _RecFace.saving;
     final reduced = MediaQuery.disableAnimationsOf(context);
     final ease = reduced ? Duration.zero : StageMorph.duration;
-    const word = TextStyle(
-      fontSize: 18,
-      fontWeight: FontWeight.w700,
-      letterSpacing: 1.6,
-    );
     const figure = TextStyle(
+      fontFamily: SurfaceTheme.displayFont,
       color: StagePalette.ink,
       fontSize: 30,
       fontWeight: FontWeight.w600,
       fontFeatures: [FontFeature.tabularFigures()],
     );
     final contents = saving
-        ? ConstrainedBox(
+        ? Row(
             key: const ValueKey('saving'),
-            // The board's 230, wider where the words need it (`GUARDANDO`).
-            constraints: const BoxConstraints(
-              minWidth: savingWidth - 2 * _pad - 4,
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 12,
-              children: [
-                AppText(
-                  l10n.stageSavingLabel,
-                  maxLines: 1,
-                  style: word.copyWith(color: StagePalette.muted),
-                ),
-                AppText('$percent%', maxLines: 1, style: figure),
-              ],
-            ),
+            mainAxisSize: MainAxisSize.min,
+            spacing: _gap - _TimerWord.tracking,
+            children: [
+              _TimerWord(l10n.stageSavingLabel, color: StagePalette.muted),
+              _SavingPercent(shown: shown, style: figure),
+            ],
           )
         : Row(
             key: ValueKey(face),
@@ -280,12 +534,11 @@ class _TimerPill extends StatelessWidget {
                   ),
                 ),
               ),
-              AppText(
+              _TimerWord(
                 face == _RecFace.recording
                     ? l10n.stageRecLabel
                     : l10n.stageSavingLabel,
-                maxLines: 1,
-                style: word.copyWith(color: StagePalette.record),
+                color: StagePalette.record,
               ),
               AppText(
                 time,
@@ -310,7 +563,7 @@ class _TimerPill extends StatelessWidget {
           borderRadius: BorderRadius.circular(30),
           border: Border.all(
             color: saving ? StagePanelPalette.pillEdge : StagePalette.record,
-            width: 2,
+            width: _edge,
           ),
         ),
         child: Stack(
@@ -318,18 +571,35 @@ class _TimerPill extends StatelessWidget {
             Positioned.fill(
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: AnimatedFractionallySizedBox(
+                child: AnimatedOpacity(
                   duration: ease,
                   curve: Curves.easeOut,
-                  widthFactor: saving ? percent / 100 : 0,
-                  heightFactor: 1,
-                  child: const ColoredBox(color: StagePanelPalette.savingFill),
+                  opacity: saving ? 1 : 0,
+                  child: ValueListenableBuilder(
+                    valueListenable: shown,
+                    builder: (_, shown, child) => FractionallySizedBox(
+                      widthFactor: shown,
+                      heightFactor: 1,
+                      child: child,
+                    ),
+                    child: const ColoredBox(
+                      color: StagePanelPalette.savingFill,
+                    ),
+                  ),
                 ),
               ),
             ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: _pad),
-              child: Align(widthFactor: 1, child: StageMorph(child: contents)),
+              padding: _pad - const EdgeInsets.symmetric(horizontal: _edge),
+              child: Align(
+                widthFactor: 1,
+                // The figures are on the pill's centre line as they are; the
+                // caps' nudge would put them under it.
+                child: AppTextOptics(
+                  opticalOffset: Offset.zero,
+                  child: StageMorph(child: contents),
+                ),
+              ),
             ),
           ],
         ),
@@ -345,16 +615,16 @@ class _FillPill extends StatelessWidget {
     required this.fraction,
     required this.fill,
     required this.padding,
-    required this.spacing,
-    required this.children,
+    required this.child,
     super.key,
   });
+
+  static const double edge = 2;
 
   final double fraction;
   final Color fill;
   final double padding;
-  final double spacing;
-  final List<Widget> children;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
@@ -364,20 +634,26 @@ class _FillPill extends StatelessWidget {
       padding: EdgeInsets.symmetric(horizontal: padding),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(30),
-        border: Border.all(color: StagePanelPalette.pillEdge, width: 2),
+        border: Border.all(color: StagePanelPalette.pillEdge, width: edge),
         gradient: LinearGradient(
           colors: [fill, fill, Colors.transparent, Colors.transparent],
           stops: [0, at, at, 1],
         ),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: spacing,
-        children: children,
-      ),
+      child: Align(widthFactor: 1, child: child),
     );
   }
 }
+
+/// The room the backing pill takes, its gap included: with its name in full,
+/// with its name cut the shortest, with no name (`timed`), and as its play
+/// mark alone.
+typedef StageBackingRoom = ({
+  double full,
+  double named,
+  double timed,
+  double mark,
+});
 
 /// The loaded backing file as the band shows it.
 typedef _Backing = ({String? name, bool playing, Duration at, Duration length});
@@ -397,6 +673,64 @@ class StageBackingPill extends StatefulWidget {
   /// has no room for, is cut short with an ellipsis.
   static const double nameWidth = 360;
 
+  /// The least its name is cut to, a letter or two and the ellipsis; with
+  /// less room than that it is left out.
+  static const double _leastName = 48;
+
+  static const double _pad = 20;
+  static const double _spacing = 14;
+  static const double _glyph = 20;
+
+  static const TextStyle _nameStyle = TextStyle(
+    color: StagePalette.ink,
+    fontFamily: SurfaceTheme.displayFont,
+    fontSize: 24,
+    fontWeight: FontWeight.w600,
+  );
+
+  static const TextStyle _timeStyle = TextStyle(
+    color: StagePalette.muted,
+    fontFamily: SurfaceTheme.displayFont,
+    fontSize: 22,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+
+  static _Backing _of(BuildContext context) =>
+      context.select<BackingCubit, _Backing>((cubit) {
+        final state = cubit.state.backing;
+        return (
+          name: state.loaded?.name,
+          playing: state.player.playing,
+          at: Duration(seconds: state.player.positionTime.inSeconds),
+          length: Duration(seconds: state.player.length.inSeconds),
+        );
+      });
+
+  static String _timeOf(_Backing backing) =>
+      '${_time(backing.at)} / ${_time(backing.length)}';
+
+  /// The room the pill takes; null with no file loaded.
+  static StageBackingRoom? roomOf(BuildContext context) {
+    final backing = _of(context);
+    final name = backing.name;
+    if (name == null) return null;
+    final nameRoom = math.min(
+      nameWidth,
+      noticeTextWidth(context, name, _nameStyle).ceilToDouble(),
+    );
+    const mark = 2 * (_pad + _FillPill.edge) + _glyph + StageBandStatus.gap;
+    final timed =
+        mark +
+        _spacing +
+        noticeTextWidth(context, _timeOf(backing), _timeStyle).ceilToDouble();
+    return (
+      full: timed + _spacing + nameRoom,
+      named: timed + _spacing + math.min(nameRoom, _leastName),
+      timed: timed,
+      mark: mark,
+    );
+  }
+
   @override
   State<StageBackingPill> createState() => _StageBackingPillState();
 }
@@ -405,15 +739,7 @@ class _StageBackingPillState extends State<StageBackingPill> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final backing = context.select<BackingCubit, _Backing>((cubit) {
-      final state = cubit.state.backing;
-      return (
-        name: state.loaded?.name,
-        playing: state.player.playing,
-        at: Duration(seconds: state.player.positionTime.inSeconds),
-        length: Duration(seconds: state.player.length.inSeconds),
-      );
-    });
+    final backing = StageBackingPill._of(context);
     final name = backing.name;
     final length = backing.length;
     return StageMorph(
@@ -435,48 +761,66 @@ class _StageBackingPillState extends State<StageBackingPill> {
                     ? backing.at.inMilliseconds / length.inMilliseconds
                     : 0,
                 fill: StagePanelPalette.backingFill,
-                padding: 20,
-                spacing: 14,
-                children: [
-                  SizedBox.square(
-                    dimension: 20,
-                    child: CustomPaint(
-                      painter: StageTransportGlyph(playing: backing.playing),
-                    ),
-                  ),
-                  Flexible(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        maxWidth: StageBackingPill.nameWidth,
-                      ),
-                      child: AppText(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: StagePalette.ink,
-                          fontSize: 24,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Flexible(
-                    child: AppText(
-                      '${_time(backing.at)} / ${_time(length)}',
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: StagePalette.muted,
-                        fontSize: 22,
-                        fontFeatures: [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ),
-                ],
+                padding: StageBackingPill._pad,
+                child: _BackingContents(backing: backing, name: name),
               ),
             ),
+    );
+  }
+}
+
+/// The play mark, the name and the time. Short of room the name is cut and
+/// then left out, and the time is drawn whole or not at all.
+class _BackingContents extends StatelessWidget {
+  const new({required this.backing, required this.name});
+
+  final _Backing backing;
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final time = StageBackingPill._timeOf(backing);
+    final timed =
+        StageBackingPill._glyph +
+        StageBackingPill._spacing +
+        noticeTextWidth(context, time, StageBackingPill._timeStyle);
+    return LayoutBuilder(
+      builder: (context, box) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox.square(
+            dimension: StageBackingPill._glyph,
+            child: CustomPaint(
+              painter: StageTransportGlyph(playing: backing.playing),
+            ),
+          ),
+          if (box.maxWidth >= timed) ...[
+            Flexible(
+              child: Padding(
+                padding: const EdgeInsets.only(left: StageBackingPill._spacing),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: StageBackingPill.nameWidth,
+                  ),
+                  child: AppText(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: StageBackingPill._nameStyle,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: StageBackingPill._spacing),
+            AppText(
+              time,
+              maxLines: 1,
+              softWrap: false,
+              style: StageBackingPill._timeStyle,
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

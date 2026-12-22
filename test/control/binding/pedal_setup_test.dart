@@ -53,6 +53,8 @@ void main() {
       final contact = {
         const CommandAction(ControlCommand.recordPlay),
         const CommandAction(ControlCommand.stop),
+        const CommandAction(ControlCommand.tapTempo),
+        const CommandAction(ControlCommand.cutSound),
       };
       for (final pair in PedalSetup.defaultCustom.values) {
         if (contact.contains(pair.press)) expect(pair.hold, isNull);
@@ -60,11 +62,67 @@ void main() {
       }
     });
 
-    test('carries the Tuner on a Hold of pedal 2, bank A', () {
+    test('is the accepted map, Press and Hold (SEG-241)', () {
+      const none = null;
+      (String?, String?) keys(PedalButton button, int bank) {
+        final pair = PedalSetup.fresh.customFor(button, bank: bank);
+        return (pair.press?.key, pair.hold?.key);
+      }
+
+      String mode(InteractionMode mode) => ModeAction(mode).key;
+      String command(ControlCommand command) => CommandAction(command).key;
+      for (final bank in [0, 1]) {
+        expect(keys(PedalButton.recPlay, bank), (
+          command(ControlCommand.recordPlay),
+          none,
+        ));
+        expect(keys(PedalButton.stop, bank), (
+          command(ControlCommand.stop),
+          none,
+        ));
+        expect(keys(PedalButton.undo, bank), (
+          command(ControlCommand.undo),
+          command(ControlCommand.redo),
+        ));
+        expect(keys(PedalButton.clear, bank), (
+          const TrackOperationAction(
+            operation: TrackOperation.clear,
+            scope: SelectedTrackScope(),
+          ).key,
+          command(ControlCommand.clearAll),
+        ));
+      }
       expect(
-        PedalSetup.fresh.customFor(PedalButton.track2, bank: 0).hold,
-        const ModeAction(InteractionMode.tuner),
+        [
+          for (final bank in [0, 1])
+            for (final button in PedalBindingKey.trackButtons)
+              keys(button, bank),
+        ],
+        [
+          (mode(InteractionMode.fx), mode(InteractionMode.tuner)),
+          (
+            mode(InteractionMode.mixer),
+            command(ControlCommand.recordPerformance),
+          ),
+          (mode(InteractionMode.fade), mode(InteractionMode.peel)),
+          (mode(InteractionMode.reverse), mode(InteractionMode.speed)),
+          (mode(InteractionMode.multiply), mode(InteractionMode.divide)),
+          (mode(InteractionMode.sessions), command(ControlCommand.saveSession)),
+          (command(ControlCommand.tapTempo), none),
+          (command(ControlCommand.cutSound), none),
+        ],
       );
+    });
+
+    test('every action of it is in the picker catalogue', () {
+      final catalogue = {
+        for (final entry in controlActionCatalogue()) entry.key,
+      };
+      for (final pair in PedalSetup.defaultCustom.values) {
+        for (final action in [pair.press, ?pair.hold]) {
+          expect(catalogue, contains(action!.key));
+        }
+      }
     });
 
     test('the fresh setup is the accepted Track controls with the default '

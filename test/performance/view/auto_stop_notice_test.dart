@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/view/stage_band_status.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:settings_repository/settings_repository.dart';
@@ -46,13 +47,19 @@ void main() {
       await notices.close();
     });
 
-    Future<void> pump(WidgetTester tester) => tester.pumpApp(
+    Future<void> pump(
+      WidgetTester tester, {
+      Widget stage = const SizedBox.shrink(),
+    }) => tester.pumpApp(
       MultiBlocProvider(
         providers: [
           BlocProvider<PerformanceRecorderCubit>.value(value: recorder),
           BlocProvider.value(value: idle),
         ],
-        child: const PerformanceAutoStopNotice(child: SizedBox.shrink()),
+        child: RepositoryProvider(
+          create: (_) => SavedNoticeHold(),
+          child: PerformanceAutoStopNotice(child: stage),
+        ),
       ),
       notices: notices,
     );
@@ -101,6 +108,26 @@ void main() {
       final en = lookupAppLocalizations(const Locale('en'));
       expect(said.titles, [en.perfStoppedDiskFull]);
       expect(said.shown.single.body, isNull);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('with the band’s SAVING pill up, it is said once the pill '
+        'has gone (SEG-242)', (tester) async {
+      await pump(tester, stage: const StageRecTimer());
+      states.add(const PerformanceRecorderRendering(percent: 40));
+      await tester.pump();
+      states.add(stopped(PerformanceStopReason.diskFull));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(said.shown, isEmpty);
+      expect(find.byKey(const Key('stage_rec_timer')), findsOneWidget);
+
+      for (var frame = 0; frame < 150; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(find.byKey(const Key('stage_rec_timer')), findsNothing);
+      final en = lookupAppLocalizations(const Locale('en'));
+      expect(said.titles, [en.perfStoppedDiskFull]);
       await tester.pump(const Duration(seconds: 10));
     });
 

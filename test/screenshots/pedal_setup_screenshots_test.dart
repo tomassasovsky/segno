@@ -211,8 +211,11 @@ void main() {
   }) async {
     await tester.tap(find.byKey(Key(field)));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(Key('pedal_choice_group_$group')));
-    await tester.pumpAndSettle();
+    final tab = find.byKey(Key('pedal_choice_group_$group'));
+    if (tab.evaluate().isNotEmpty) {
+      await tester.tap(tab);
+      await tester.pumpAndSettle();
+    }
     await tester.tap(find.byKey(Key('pedal_choice_$choice')));
     await tester.pumpAndSettle();
   }
@@ -288,11 +291,12 @@ void main() {
   ) async {
     final store = _HeldStore();
     await pump(tester, heldStore: store);
+    await tapCap(tester, 'mode');
     await choose(
       tester,
       field: 'pedal_setup_press',
-      group: 'transport',
-      choice: 'command:stop',
+      group: 'modes',
+      choice: 'mode_fx',
     );
     final saving = store.saving = Completer<void>();
     await tester.tap(find.byKey(const Key('pedal_setup_save')));
@@ -301,51 +305,6 @@ void main() {
     saving.complete();
     await tester.pumpAndSettle();
   }, skip: !rendersScreenshots);
-
-  group('a While held note with a Hold beside it, which Save refuses', () {
-    setUp(() {
-      final state = looper.state;
-      when(() => looper.state).thenReturn(
-        LooperState(
-          tracks: state.tracks,
-          status: state.status,
-          liveSources: const [
-            LiveSource.instrument(slot: 0, instrument: 'a', name: 'Warm pad'),
-          ],
-        ),
-      );
-    });
-
-    for (final (locale, name) in const [
-      (Locale('en'), 'held_conflict'),
-      (Locale('es'), 'held_conflict_es'),
-    ]) {
-      testWidgets('$locale', (tester) async {
-        final store = FakeKeyValueStore();
-        store.values['pedal.setup'] = const PedalSetup()
-            .withCustom(
-              PedalButton.track1,
-              bank: 0,
-              pair: const ControlGesturePair(
-                press: InstrumentNoteAction(
-                  instrument: 'a',
-                  notes: [60],
-                  hold: InstrumentHold.held,
-                ),
-              ),
-            )
-            .encode();
-        await pump(tester, locale: locale, heldStore: store);
-        await choose(
-          tester,
-          field: 'pedal_setup_hold',
-          group: 'transport',
-          choice: 'command:stop',
-        );
-        await shot(tester, name);
-      }, skip: !rendersScreenshots);
-    }
-  });
 
   testWidgets('a track pedal, Spanish', (tester) async {
     await pump(tester, locale: const Locale('es'));
@@ -356,12 +315,6 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    await choose(
-      tester,
-      field: 'pedal_setup_press',
-      group: 'transport',
-      choice: 'command:stop',
-    );
     await tester.tap(find.byKey(const Key('pedal_setup_clear_custom')));
     await tester.pumpAndSettle();
     await expectLater(
@@ -379,6 +332,20 @@ void main() {
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/pedal_setup_clear_es.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  testWidgets('Back with unsaved changes asks first (SEG-244)', (tester) async {
+    await pump(tester);
+    await tester.tap(find.byKey(const Key('pedal_setup_clear_custom')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('pedal_setup_clear_confirm')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('setup_leading')));
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/pedal_setup_leave.png'),
     );
   }, skip: !rendersScreenshots);
 }

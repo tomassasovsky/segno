@@ -38,17 +38,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
-| SEG-244 | The MIDI mapping page (Setup › MIDI › Learn a control or a mapping) on the ExternalMidiLearn board; Choose a control and Choose a destination move to the shared chooser with the external pedals work | in-review | needs-merge | `feat/midi-mapping-page` |
-| SEG-238 | Redesign part 11, Instruments: the Instruments page, Choose a sound and Played by (#2135); the instrument editor stacked on it (#2142); external pedals and Custom setup stacked on SEG-197 Part 5 (#2146) | build | needs-merge | `feat/redesign-instruments` |
-| SEG-237 | Redesign part 10: the 7" readout's views (Selected track, Tracks, Time, Song, Pedals, Levels) in a PageView, the count-in and section countdown, the tuner, the foot mode take-over, and Setup › Displays › Readout views with Follow the foot mode; the tempo strip and Loop panel removed. Custom "Next readout view" left for SEG-197 | in-review | needs-merge | `feat/redesign-readout` |
-| SEG-236 | Redesign part 9, system screens and audio interface: the power sheet, saving and goodbye faces, the main display's touch calibration, the apply and cable test sheets, and the startup screen as the System and Audio boards draw them (#2133); About, Install from USB and the interface choice on part 7's Setup kit (#2139, stacked on #2131) | in-review | needs-merge | `feat/redesign-system-screens` |
-| SEG-227 | Redesign: one stage you never leave (`docs/plan/2026-12-20-feat-redesign-plan.md`): Part 1 (SEG-228), the top band, the menu over the stage and the touch lock, in review; Parts 2-11 (SEG-229 to SEG-238) to follow | in-review | needs-merge | `feat/redesign-top-band` |
-| SEG-233 | Redesign part 6: the Sound view, the effect flows and the edit panel over the stage (stacked on `feat/redesign-top-band`) | build | needs-merge | `feat/redesign-sound` |
-| SEG-230 | Redesign Part 3: notices in the top band and on the track's column, the backup and plugged-in band messages | in-review | needs-merge | `feat/redesign-notices` |
-| SEG-231 | Redesign part 4: foot modes inside the stage's columns, flat pedal cards, pedal colours | build | needs-merge | `feat/redesign-foot-modes` |
-| SEG-232 | Redesign part 5: the tempo panel, the count-in, backing over the stage, and performance recording in the band | build | needs-merge | `feat/redesign-tempo` |
-| SEG-235 | Redesign part 8 (SEG-227): the Sessions screen, the New session sheet, the Backups page and the session wording, with SEG-183's one More… sheet and SEG-177's save before a backup (#2132) | in-review | needs-merge | `feat/redesign-library` |
-| SEG-239 | Setup problems found on the console with experimental 316: the Pedals captions, ticks clear of their text, Measure through the loopback, and Network's first read; My sounds to follow in its own PR | in-review | needs-merge | `fix/setup-console-round` |
+| SEG-227 | Redesign: one stage you never leave (`docs/plan/2026-12-20-feat-redesign-plan.md`). All parts are merged, the old screens are removed (SEG-244). Left: the console test, and what the redesign left out (SEG-246), to be drawn first | in-review | needs-hardware | `master` |
 | SEG-226 | A free first take stopped a little late or early is trimmed to the loop the player played. Plan approved 2026-12-20 (`docs/plan/2026-12-20-feat-first-take-auto-trim-plan.md`). Building part 1 (engine) in stacked parts: p1, the grid, the snap at the press, the switch and the counter (off in the engine); p2, the Undo entry that returns the take as pressed. Part 2 (app) waits on the owner's Penpot design of the switch row and notice | build | needs-hardware | `feat/first-take-snap-engine-p1` |
 | SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, merged; Part 2, the CTRL jacks on the map and the External pedals page removed, in review; Parts 3-5 to follow | in-review | needs-merge | `feat/one-pedals-screen-p2` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
@@ -78,7 +68,6 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-126 | Our own footswitch folded from 1.5 mm steel in the WTB-006 envelope (segno-hardware#24) | in-review | needs-hardware | `feat/folded-footswitch` (segno-hardware) |
 | SEG-63 | Console WiFi against an ASUS RT-AX89X with 802.11ax on: firmware already matches Pi OS; brcmfmac options aligned with Pi OS and a troubleshooting note; failure not reproduced, issue stays open until it recurs | in-review | agent-merges | `claude/wifi-firmware-1816` |
 | SEG-109 | Ableton Live device presets on the pedal: presets read from the user's own copy, and the Drift, Operator, Meld, Analog, Electric, Tension and Collision devices rebuilt to match Live 12.2.7's, Segno's own implementation with no Ableton code or presets in the repo, the same to the bit on the pedal as on the Mac. Plan approved 2026-11-25 (P1-P6); P1-P4 and P7-P13 merged (#1986). P5 on `feat/ableton-sounds-library-p5`: an instrument plays a Drift preset's values, sessions keep them (schema 21), and the Ableton library lists Internal and the mounted USB drives. P6 on `feat/ableton-section-drift-editor-p6`, stacked on P5: the sound dialog's Ableton section (device, Live folder, preset), Edit sound on a Drift instrument, the Drift editor's seven tabs with named rate modes, synced rates, LFO shapes and voice counts, and a preset scan named on the Storage page; design in segno-design#46. P5 and P6 merged (#2068, #2071). Presets of Operator, Meld, Analog, Electric, Tension and Collision play like Drift's (#2093). The editor takes any device's layout, and Electric has one (#2095). The main settings of Tension, Collision, Analog, Operator and Meld (#2097). A More settings button shows the rest of a tab, in Tension (#2100), Collision and Analog (#2105). Operator's drawn waves, Meld's modulation, and every other setting of both (#2110). Wavetable presets play with the wavetables a drive brings, with an editor and the modulation panel Meld now shares (#2115). Simpler and Sampler presets play their samples, with an editor; design in segno-design#64. Impulse plays its eight slots, with an editor. Next, racks and the effects | build | needs-merge | none |
-| SEG-234 | Redesign part 7: Settings becomes Setup (the SetupHome tiles and the Setup pages) and the on-screen keyboard redrawn from the Keyboard boards | build | needs-merge | `feat/redesign-setup` |
 
 ---
 
@@ -3358,7 +3347,7 @@ a take's chains, where it used to hold each effect as it stood at arm.
 
 ## November 2026 The interface's input switches (#1646)
 
-- Settings → Audio routing → Input setup has an **Interface** row for the
+- Sound → Input setup has an **Interface** row for the
   selected input: Inst or Line, Pad, Air (a switch, or Off / Presence /
   Presence + Drive) and 48 V with the inputs its switch powers. Segno stores
   nothing: `InterfaceInputsCubit` reads the interface at each device open,
@@ -4962,11 +4951,10 @@ travel and diffuser bridge anchoring still require validation; #1074 stays
   in the font manifest (`loadScreenshotFonts`, one call per suite), so they
   render on Linux CI as well as on a Mac. CI's
   `design` job uploads them as the `screenshots` artifact (a suite that fails
-  to render fails the job) and runs `test/control/external_pedal_art_test.dart`
-  against a segno-design clone next to the main checkout; without that clone
-  the study checks skip. CI clones only segno-design's `docs/design/` (sparse,
-  blobless), at the commit in `.github/segno-design.sha`. Compare the PNGs
-  against the Penpot file.
+  to render fails the job). The job also clones segno-design's `docs/design/`
+  (sparse, blobless) next to the checkout, at the commit in
+  `.github/segno-design.sha`; no check reads it at the moment. Compare the
+  PNGs against the Penpot file.
 - **Scaffolding:** prefer the Very Good CLI templates for normal packages.
   The Very Good MCP `create` tool only makes federated method-channel plugins.
 - **The engine is a code asset (#1783).** `segno_engine` is a plain package

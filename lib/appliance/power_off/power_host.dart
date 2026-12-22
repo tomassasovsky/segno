@@ -77,11 +77,6 @@ Future<void> Function() saveOpenSession(BuildContext context) {
   };
 }
 
-/// Opens Power options exactly as a short press of the rear power button
-/// does; [PowerHost] presents it.
-void requestPower(BuildContext context) =>
-    context.read<PowerCubit>().press(currentPowerSnapshot(context));
-
 /// Restarts through the one guarded path (save first, unless the session is
 /// unnamed and empty), for an update's Install and restart, which has asked
 /// already.

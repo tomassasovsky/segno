@@ -12,8 +12,6 @@ import 'package:console_facts_repository/system.dart';
 import 'package:console_services_repository/console_services_repository.dart';
 import 'package:console_services_repository/system.dart';
 import 'package:controller_repository/controller_repository.dart';
-import 'package:cpu_load_repository/cpu_load_repository.dart';
-import 'package:cpu_load_repository/system.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 import 'package:fx_catalogue_repository/fx_catalogue_repository.dart';
@@ -362,7 +360,6 @@ Future<void> runSegno(
           client: createTouchCalibrationClient(run: runProcess),
         ),
         consoleFacts: ConsoleFactsRepository(client: consoleFacts),
-        cpuLoad: systemCpuLoad(),
         guards: registry,
         storage: storage,
         appliance: appliance,
@@ -440,18 +437,6 @@ ConsoleServicesRepository consoleServicesFor(
     powerKey: main ? openKey() : null,
     notify: main ? openNotify() : null,
   );
-}
-
-/// This machine's CPU load: `/proc/stat` and `/proc/uptime` under [proc]
-/// where the kernel has them, [CpuLoadRepository.unsupported] where it does
-/// not.
-///
-/// The core count is the cores online, which are the ones whose idle time
-/// the kernel advances.
-CpuLoadRepository systemCpuLoad({String proc = '/proc'}) {
-  final read = openCpuLoadReader(proc: proc);
-  if (read == null) return const CpuLoadRepository.unsupported();
-  return CpuLoadRepository(read: read, cores: Platform.numberOfProcessors);
 }
 
 /// Flushes the directory [path]'s own entries to disk, so a rename inside it

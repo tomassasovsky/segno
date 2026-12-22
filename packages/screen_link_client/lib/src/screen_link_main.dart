@@ -64,6 +64,15 @@ class ScreenLinkMain implements MainScreenLink {
     sync: true,
   );
 
+  final _calibrationAreas = StreamController<PanelInsets>.broadcast(sync: true);
+  final _calibrationAnswers = StreamController<bool>.broadcast(sync: true);
+
+  @override
+  Stream<PanelInsets> get calibrationAreas => _calibrationAreas.stream;
+
+  @override
+  Stream<bool> get calibrationAnswers => _calibrationAnswers.stream;
+
   @override
   Stream<void> get windowReady => _windowReady.stream;
 
@@ -128,6 +137,12 @@ class ScreenLinkMain implements MainScreenLink {
         if (seq is int) _acks.remove(seq)?.complete();
       case ScreenLinkOp.activity:
         _windowActivity.add(null);
+      case ScreenLinkOp.calibrationArea:
+        final area = unpackInsets(message['area']);
+        if (area != null) _calibrationAreas.add(area);
+      case ScreenLinkOp.calibrationAnswer:
+        final next = message['next'];
+        if (next is bool) _calibrationAnswers.add(next);
       case ScreenLinkOp.calibrationTap:
         final x = message['x'];
         final y = message['y'];
@@ -185,6 +200,18 @@ class ScreenLinkMain implements MainScreenLink {
       'op': ScreenLinkOp.calibrate,
       'target': target == null ? null : [target.x, target.y],
       'label': label,
+    });
+    return true;
+  }
+
+  @override
+  Future<bool> showCalibrationArea(PanelInsets area) async {
+    _listen();
+    final screen = _screen;
+    if (screen == null) return false;
+    screen.send({
+      'op': ScreenLinkOp.calibrationArea,
+      'area': [area.left, area.top, area.right, area.bottom],
     });
     return true;
   }

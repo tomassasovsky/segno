@@ -1,9 +1,9 @@
 import 'package:looper_repository/looper_repository.dart';
-import 'package:segno/control/binding/control_value_target.dart';
-import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/view/audio_routing/audio_routing_widgets.dart'
+import 'package:segno/audio_setup/view/level_labels.dart'
     show routingPlacementLabel;
-import 'package:segno/looper/view/signal_graph/signal_style.dart';
+import 'package:segno/control/binding/control_value_target.dart';
+import 'package:segno/control/view/gain_readout.dart';
+import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/tempo_labels.dart';
 
 /// The unit a saved normalized endpoint represents on its actual control.
@@ -13,7 +13,7 @@ String controlValueReadout(
   ControlValueTarget target,
   double normalized,
 ) => switch (target) {
-  TrackVolumeTarget() || LaneVolumeTarget() => signalGainReadout(
+  TrackVolumeTarget() || LaneVolumeTarget() => gainReadout(
     (target as MixValueTarget).toDomain(normalized),
   ),
   TrackPanTarget() ||
@@ -46,8 +46,8 @@ String controlValueReadout(
   FadeValueTarget() => l10n.fadeDurationReadout(
     (target.toDomain(normalized) / 1000).toStringAsFixed(1),
   ),
-  MasterGainTarget() => signalGainReadout(normalized),
-  BackingLevelTarget() => signalGainReadout(target.toDomain(normalized)),
+  MasterGainTarget() => gainReadout(normalized),
+  BackingLevelTarget() => gainReadout(target.toDomain(normalized)),
   InstrumentParamTarget() => '${target.toDomain(normalized).round()}%',
   OwnedPanTarget() => routingPlacementLabel(l10n, target.toDomain(normalized)),
 };

@@ -56,11 +56,15 @@ void notifyFxEditResult(BuildContext context, FxEditResult result) {
 /// whether to replace that sound or use another name, and only Replace calls
 /// [FxPresetsCubit.replace]; backing out of the question keeps the sound
 /// that was there.
-Future<void> saveFxSound(
+///
+/// [overStage] places the question over the stage rather than over a page.
+/// Answers whether the sound was saved.
+Future<bool> saveFxSound(
   BuildContext context, {
   required List<TrackEffect> entries,
   required String suggested,
   String? art,
+  bool overStage = true,
 }) async {
   final l10n = context.l10n;
   final presets = context.read<FxPresetsCubit>();
@@ -81,7 +85,7 @@ Future<void> saveFxSound(
       current: current,
       fieldLabel: l10n.fxPresetNameField,
     );
-    if (name == null || !context.mounted) return;
+    if (name == null || !context.mounted) return false;
     current = name;
     final existing = fxPresetNamed(presets.state, name);
     if (existing == null) {
@@ -89,14 +93,14 @@ Future<void> saveFxSound(
         await presets.save(name: name, entries: entries, art: art);
       } on Object {
         if (context.mounted) showStorageFailed(context, AppNoticeId.fxPreset);
-        return;
+        return false;
       }
       saved(name.trim());
-      return;
+      return true;
     }
     final replace = await showSystemSheet<bool>(
       context,
-      overStage: true,
+      overStage: overStage,
       builder: (_) => FxReplaceSoundSheet(name: existing.name),
     );
     if (replace ?? false) {
@@ -104,12 +108,12 @@ Future<void> saveFxSound(
         await presets.replace(id: existing.id, entries: entries, art: art);
       } on Object {
         if (context.mounted) showStorageFailed(context, AppNoticeId.fxPreset);
-        return;
+        return false;
       }
       saved(existing.name);
-      return;
+      return true;
     }
-    if (replace == null || !context.mounted) return;
+    if (replace == null || !context.mounted) return false;
   }
 }
 
@@ -145,6 +149,27 @@ class FxReplaceSoundSheet extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Plays [choice] on [destination]'s chain, or at the end of its [rack],
+/// without adding it: until [keepFxChoice] or [FxCubit.stopTrial]. Says why
+/// when it cannot, and answers whether it plays.
+Future<bool> tryFxChoice(
+  BuildContext context, {
+  required FxDestination destination,
+  required FxLibraryChoice choice,
+  String? rack,
+}) async {
+  final address = destination.address;
+  if (address == null) return false;
+  final result = await context.read<FxCubit>().tryChoice(
+    address,
+    choice,
+    placement: destination.defaultPlacement,
+    rackId: rack,
+  );
+  if (context.mounted) notifyFxEditResult(context, result);
+  return result.committed;
 }
 
 /// Keeps [choice], the sound being tried on [destination]'s chain [entries].
@@ -252,17 +277,14 @@ String watchFxDestinationName(BuildContext context, FxDestination destination) {
 
 /// What the panel calls [destination] in its title and its lines: a named
 /// track with its number (`2 BOOM`), anything else by its own name.
-String watchFxPanelName(BuildContext context, FxDestination destination) {
-  final name = watchFxDestinationName(context, destination);
-  if (destination.kind != FxDestinationKind.recordedTrack ||
-      destination.isAllTracks) {
-    return name;
-  }
-  final channel = destination.index;
-  return name == context.l10n.trackName(const [], channel)
-      ? name
-      : '${channel + 1} $name';
-}
+String watchFxPanelName(BuildContext context, FxDestination destination) =>
+    destination.kind == FxDestinationKind.recordedTrack &&
+        !destination.isAllTracks
+    ? context.l10n.numberedTrackName(
+        context.select<TracksCubit, List<String>>((c) => c.state.names),
+        destination.index,
+      )
+    : watchFxDestinationName(context, destination);
 
 /// The selected part's name when [destination] is one part of a track
 /// (`FxParts`), else null. Watched.

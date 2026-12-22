@@ -4,6 +4,9 @@ import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/theme/theme.dart';
 
+/// The Library boards' canvas. A smaller window shows the page scaled down.
+const Size kLibraryCanvas = Size(1920, 1080);
+
 /// How a [LibraryButton] is drawn.
 enum LibraryButtonLook {
   /// White with dark words, 800 weight, 24 in from each end: `Load session`,
@@ -27,6 +30,7 @@ class LibraryButton extends StatelessWidget {
     this.padding,
     this.textColor,
     this.labelKey,
+    this.icon,
     super.key,
   });
 
@@ -53,6 +57,9 @@ class LibraryButton extends StatelessWidget {
   /// session and Return to tracks).
   final Key? labelKey;
 
+  /// A glyph before the word (Listen).
+  final IconData? icon;
+
   @override
   Widget build(BuildContext context) {
     final primary = look == LibraryButtonLook.primary;
@@ -63,6 +70,7 @@ class LibraryButton extends StatelessWidget {
     // the first half and the new one in over the second, never both at once.
     // With reduced motion the words only fade and the width snaps.
     const duration = Duration(milliseconds: 160);
+    final color = textColor ?? (primary ? StagePalette.band : StagePalette.ink);
     final word = AnimatedSwitcher(
       duration: duration,
       switchInCurve: const Interval(0.5, 1, curve: Curves.easeOut),
@@ -83,16 +91,26 @@ class LibraryButton extends StatelessWidget {
           ?current,
         ],
       ),
-      child: AppText(
-        label,
-        key: labelKey ?? ValueKey(label),
-        maxLines: 1,
-        style: TextStyle(
-          color: textColor ?? (primary ? StagePalette.band : StagePalette.ink),
-          fontSize: fontSize,
-          fontWeight: primary ? FontWeight.w800 : FontWeight.w700,
-          height: 1,
-        ),
+      child: Row(
+        key: ValueKey(label),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon case final icon?) ...[
+            Icon(icon, size: 26, color: color),
+            const SizedBox(width: 12),
+          ],
+          AppText(
+            label,
+            key: labelKey,
+            maxLines: 1,
+            style: TextStyle(
+              color: color,
+              fontSize: fontSize,
+              fontWeight: primary ? FontWeight.w800 : FontWeight.w700,
+              height: 1,
+            ),
+          ),
+        ],
       ),
     );
     final body = SizedBox(
@@ -265,7 +283,7 @@ class LibraryTitle extends StatelessWidget {
     text,
     maxLines: 1,
     style: TextStyle(
-      color: muted ? LibraryPalette.label : StagePalette.ink,
+      color: muted ? LibraryPalette.otherTitle : StagePalette.ink,
       fontSize: 36,
       fontWeight: FontWeight.w800,
       height: 1,

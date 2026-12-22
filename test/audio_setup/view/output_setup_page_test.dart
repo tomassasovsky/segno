@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
@@ -115,6 +116,21 @@ void main() {
     expect(second.left - first.right, 12);
     expect(first.top, 126);
     expect(first.height, second.height);
+  });
+
+  testWidgets('a tap on the name renames the output', (tester) async {
+    await pump(tester, _rig());
+    await tester.tap(key('output_rename_1'));
+    await tester.pumpAndSettle();
+    // The sheet starts from the name it has.
+    for (var i = 0; i < 20; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyW, character: 'W');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(key('console_rename_sheet'), findsNothing);
+    expect(find.text('W'), findsWidgets);
   });
 
   testWidgets('each block edits its own output', (tester) async {

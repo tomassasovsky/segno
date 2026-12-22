@@ -71,9 +71,6 @@ abstract final class ReadoutPalette {
   /// The Custom mode's colour.
   static const Color modeCustom = Color(0xFFF472B6);
 
-  /// The Mute mode's colour.
-  static const Color modeMute = Color(0xFF4CDA4A);
-
   /// The tool modes' shared colour (Fade, Reverse, Speed, Peel, Multiply,
   /// Divide, Sessions, Tuner).
   static const Color modeTool = Color(0xFF93C5FD);

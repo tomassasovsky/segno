@@ -398,10 +398,6 @@ void main() {
 
       test('each mode tone has its chip colour, Tracks ink', () {
         expect(readoutModeColour(ReadoutModeTone.tracks), StagePalette.ink);
-        expect(
-          readoutModeColour(ReadoutModeTone.mute),
-          ReadoutPalette.modeMute,
-        );
         expect(readoutModeColour(ReadoutModeTone.fx), ReadoutPalette.modeFx);
         expect(
           readoutModeColour(ReadoutModeTone.custom),
