@@ -20,17 +20,17 @@ thread reads that grid. Then:
 - Any other press, or a take with no clear beat, closes where it was pressed,
   as today.
 
-One Undo returns the take as pressed. A switch on Loop settings > Recording
-turns it off.
+One Undo returns the take as pressed. A setting on Setup › Loop turns it
+off.
 
 It ships as two pull requests:
 
 1. **Engine.** The grid, the press decision, the close, the Undo entry, the
    engine switch (off in the engine until part 2 turns it on), and the
    repository's setter and trim stream. Nothing changes for the player yet.
-2. **App.** The switch row on the Recording page, saved as a device setting
-   and on by default, and the notice on the readout. This part waits for the
-   owner's Penpot design of the row and the notice text.
+2. **App.** The setting's block on Setup › Loop, saved as a device setting
+   and on by default, and the notice on the track's column. Both are drawn
+   ("The boards").
 
 ## Problem Statement / Motivation
 
@@ -47,7 +47,7 @@ lengthens an early press and fails on takes with no clear beat.
 The owner answered only the direction. These are the brainstorm's proposed
 values, and the plan builds them unless the plan review changes them:
 
-- On by default, with a switch on Loop settings > Recording.
+- On by default, with a setting on Setup › Loop.
 - The window: the nearest whole beat, within a third of a beat of the press
   and no more than 300 ms either way.
 - A late press drops the audio past the beat line. The seam is crossfaded as
@@ -166,11 +166,88 @@ The trim is one history entry above the take, built like a length edit
 - `RecordSettings` loads it at start and applies it to the repository, as it
   does Rec/Dub. `RecordOptions.takeSnap`, and
   `RecordOptionsCubit.setTakeSnap`.
-- The row on `loop_recording_page.dart`, as the Penpot design draws it.
-- `TrackNoticeKind.takeSnapped` in `LooperNoticesCubit`, said on the readout
-  with the design's text. The brainstorm's draft is "Loop tightened to the
-  beat. Undo keeps your press."
-- l10n strings for the row and the notice.
+- The setting's block and the notice, as below. l10n strings in English and
+  Spanish.
+
+This section was rewritten on 2026-12-22 for the redesign (SEG-227). The
+Loop settings tabs and `loop_recording_page.dart` are gone.
+
+#### The setting: a block on Setup › Loop
+
+Setup › Loop is one page of blocks (`loop_settings_page.dart`, the SetupLoop
+board). The new block is `LoopTakeSnapBlock` in
+`lib/looper/view/loop_settings/loop_recording_blocks.dart`, beside
+`LoopSecondPressBlock`:
+
+- A `SetupBlock` with a two-option `SetupChoice<bool>` in a `LoopBlockFoot`.
+  Every on/off setting on this page is drawn that way (Second Rec/Play press,
+  When the tempo changes), and none uses `SetupSwitch`.
+- Title "End of the first loop", options "On the beat" and "Where you
+  press". The help is "A press a little early or late still ends on the
+  beat." or "The loop ends exactly where you press."
+- While First loop length is Set, the recording stops by itself, so the
+  choice is dimmed, as Pitch is when loops keep their speed. The help is then
+  "Only with First loop length on Auto."
+- It reads and writes `RecordOptionsCubit`. It is disabled while a take
+  records (`watchLoopRecordingLocked`), as Second Rec/Play press is.
+- It is on the defaults page only. The setting is for the whole device, so a
+  track's own page does not show it.
+
+**Place.** The SetupLoop board's three rows of three are full. The new block
+starts the first row under them, right below First loop length:
+
+| Column 1 | Column 2 | Column 3 |
+| --- | --- | --- |
+| End of the first loop | When the tempo changes | Pitch |
+| Move the tempo | (same block) | Bars and tempo |
+| Or on the next note | Each track | (same block) |
+
+The page stays the same height, with no empty cell. Each track goes from
+three columns to two, and Or on the next note moves to the last row.
+
+#### The notice: on the track's column
+
+The Stage notices boards (SEG-230, #2137) set the rule: a message a track
+caused shows on that track's column, in place of its meter, inside a dashed
+white ring. When the column is not on screen, the band says it after the
+track's name.
+
+- `TrackNoticeKind.takeSnapped` in `LooperNoticesCubit`, from the
+  repository's `takeSnaps`.
+- `_showLooperNotice` in `lib/app/view/app.dart` maps it to a `Notice` with a
+  new `AppNoticeId.takeSnapped` and passes it to `NoticesCubit.showOnTrack`.
+  `TrackNotice`, `TrackNoticeRing` and the band already draw the rest,
+  including the fallback to the band.
+- Tone: neutral, which is the rules' tone for an explanation or an offer to
+  undo. It stays 4 s. It has no action button: Undo is on the pedal.
+- Short cause "First loop", message "Tightened to the beat", second line
+  "Undo keeps your press". It leads with the grey undo mark
+  (`NoticeIcon.undo`).
+- **The second line and the undo mark show only with Second Rec/Play press on Plays.** On
+  Overdubs, the trim has no Undo entry of its own (Undo peels the overdub,
+  then empties the track), so the line would be false. The engine also skips
+  the entry in rare cases (no free slot or memory), and `take_snaps` rises
+  before the entry is filed. The app cannot see either today. The build
+  settles whether that needs a flag from the engine.
+- Nothing is added to the 7-inch readout.
+
+#### The boards
+
+On the "Segno redesign designs" canvas, drawn 2026-12-22 from the SetupLoop,
+NoticePassing and StageFirst boards:
+
+| Board | Shows |
+| --- | --- |
+| [SetupLoopEnd](https://claude.ai/artifact/JkFpFAkcpv1DAbQGh6bZYb#artboard-SetupLoopEnd) | The page scrolled down, On the beat chosen |
+| [SetupLoopEndPress](https://claude.ai/artifact/JkFpFAkcpv1DAbQGh6bZYb#artboard-SetupLoopEndPress) | Where you press chosen |
+| [SetupLoopEndLocked](https://claude.ai/artifact/JkFpFAkcpv1DAbQGh6bZYb#artboard-SetupLoopEndLocked) | Locked while a take records |
+| [SetupLoopEndSet](https://claude.ai/artifact/JkFpFAkcpv1DAbQGh6bZYb#artboard-SetupLoopEndSet) | Dimmed while First loop length is Set |
+| [NoticeTrim](https://claude.ai/artifact/JkFpFAkcpv1DAbQGh6bZYb#artboard-NoticeTrim) | The notice on its track, with the Undo line |
+| [NoticeTrimDub](https://claude.ai/artifact/JkFpFAkcpv1DAbQGh6bZYb#artboard-NoticeTrimDub) | The same when the second press overdubs, without it |
+| [NoticeTrimBand](https://claude.ai/artifact/JkFpFAkcpv1DAbQGh6bZYb#artboard-NoticeTrimBand) | The same in the band, for a track in the other bank |
+
+The notice covers the meter for the first 4 s of the new loop, as every
+track message does.
 
 ## Technical Considerations
 
@@ -215,14 +292,16 @@ Part 1, engine (`feat/first-take-snap-engine`, `Refs SEG-226`):
    (#1805) through the engine offline and prints the press, `G`, and whether
    the trim applied. The captures stay out of the repository.
 
-Part 2, app (`feat/first-take-snap-setting`, `Closes SEG-226`), after the
-Penpot design:
+Part 2, app (`feat/first-take-snap-setting`, `Closes SEG-226`), after part 1:
 
 8. `settings_repository`: the key and its load and save.
 9. `RecordSettings`, `RecordOptions`, `RecordOptionsCubit`: the switch.
-10. `loop_recording_page.dart`: the row. `LooperNoticesCubit` and the
-    readout: the notice. l10n.
-11. Screenshot suites rendered and compared with the Penpot file. A
+10. `loop_recording_blocks.dart` and `loop_settings_page.dart`: the block and
+    its place. `LooperNoticesCubit`, `app_notices.dart` and `app.dart`: the
+    notice on the track's column. l10n.
+11. Screenshot suites rendered and compared with the boards
+    (`loop_settings_screenshots_test.dart`, `tracks_screenshots_test.dart`),
+    with the images on the PR. The boards carried into Penpot, and a
     segno-design PR with the snapshot.
 
 ## Tests
@@ -254,8 +333,10 @@ Dart:
   once per counter step.
 - Part 2: `settings_repository` default and round trip; `RecordSettings`
   applies the saved value at start; `RecordOptionsCubit.setTakeSnap`
-  (`blocTest`); `LooperNoticesCubit` says the notice; a widget test of the
-  row; screenshots.
+  (`blocTest`); `LooperNoticesCubit` says the notice; `app_test.dart` shows it
+  on the track that trimmed, with the second line only when Second Rec/Play
+  press is on Plays; a widget test of the block, including disabled during a
+  take and absent from a track's page; screenshots.
 
 On the console, by the owner, before part 2 merges:
 
@@ -274,11 +355,11 @@ SUCCESS CRITERIA:
 - Synthetic takes closed late or early inside the window close at the whole-beat length within 1 ms and play on in phase, and those outside it keep their press | verify: bash packages/segno_engine/src/test/run_native_tests.sh
 - Takes with no clear beat, odd-length loops pressed on their beat, and every take with the switch off keep the length they were pressed at | verify: bash packages/segno_engine/src/test/run_native_tests.sh
 - Undo after a trim gives the as-pressed length and tempo, a second Undo empties the track, and Redo gives the trim back | verify: bash packages/segno_engine/src/test/run_native_tests.sh
-- The switch is on by default, survives a restart, and switching it off on Loop settings > Recording stops trims | verify: /Users/Tomas/development/flutter/bin/flutter test test/looper packages/settings_repository packages/looper_repository
-- A trim shows the notice on the readout once per trimmed take | verify: /Users/Tomas/development/flutter/bin/flutter test test/looper
+- The switch is on by default, survives a restart, and choosing Where you press on Setup › Loop stops trims | verify: /Users/Tomas/development/flutter/bin/flutter test test/looper packages/settings_repository packages/looper_repository
+- A trim shows the notice once per trimmed take, on the track's column, or in the band when that column is not on screen | verify: /Users/Tomas/development/flutter/bin/flutter test test/looper test/app test/notices
 - Analysis and lint are clean | verify: dart analyze && bloc lint lib test packages && dart run tool/check_no_widget_methods.dart
 - Real takes on the console land as expected, and callback time does not grow | verify: manual 1. Record the take set on the console, each late, early and on time. 2. Run the replay tool on the captures and check each trim. 3. Compare callback time and worker CPU with the #1724 method.
-- The row and the notice match the Penpot design | verify: manual 1. Render the screenshot suites. 2. Compare the Recording page and the readout notice with the Penpot boards.
+- The block and the notice match their boards | verify: manual 1. Render the screenshot suites. 2. Compare Setup › Loop and the column and band notices with the boards.
 
 NON-GOALS:
 - Free and Song tracks, sound-triggered or not.
@@ -298,9 +379,9 @@ VERIFICATION COMMAND: bash packages/segno_engine/src/test/run_native_tests.sh &&
 
 ## Dependencies & Risks
 
-- **The owner's design (blocks part 2).** The switch row (label, help text,
-  place beside Start and Second press) and the notice text need a Penpot
-  board and a segno-design PR. Part 1 can land before them.
+- **The design.** Drawn on the redesign canvas ("The boards"). segno-design
+  does not hold that canvas. Part 2 carries the boards into Penpot, with the
+  snapshot PR.
 - **The owner's take set (blocks part 2's merge).** Only real presses show
   whether a third of a beat is the right window. The Sheeran app snaps up to
   about a beat late; widening the window is a constant.
