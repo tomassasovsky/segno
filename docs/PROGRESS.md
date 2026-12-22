@@ -38,9 +38,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 
 | Issue | Thread | Stage | Gate | Branch |
 |-------|--------|-------|----------|--------|
-| SEG-236 | Redesign part 9, system screens and audio interface: the power sheet, saving and goodbye faces, the main display's touch calibration, the apply and cable test sheets, and the startup screen as the System and Audio boards draw them (#2133); About, Install from USB and the interface choice on part 7's Setup kit (#2139, stacked on #2131) | in-review | needs-merge | `feat/redesign-system-screens` |
-| SEG-227 | Redesign: one stage you never leave (`docs/plan/2026-12-20-feat-redesign-plan.md`): Part 1 (SEG-228), the top band, the menu over the stage and the touch lock, in review; Parts 2-11 (SEG-229 to SEG-238) to follow | in-review | needs-merge | `feat/redesign-top-band` |
-| SEG-235 | Redesign part 8 (SEG-227): the Sessions screen, the New session sheet, the Backups page and the session wording, with SEG-183's one More… sheet and SEG-177's save before a backup (#2132) | in-review | needs-merge | `feat/redesign-library` |
+| SEG-227 | Redesign: one stage you never leave (`docs/plan/2026-12-20-feat-redesign-plan.md`). All parts are merged, the old screens are removed (SEG-244). Left: the console test, and what the redesign left out (SEG-246), to be drawn first | in-review | needs-hardware | `master` |
 | SEG-226 | A free first take stopped a little late or early is trimmed to the loop the player played: brainstorm in review (#2122, `docs/brainstorm/2026-12-20-first-take-auto-trim-brainstorm-doc.md`); the owner chose B, the press snaps to the take's own beat. Plan in review (`docs/plan/2026-12-20-feat-first-take-auto-trim-plan.md`): an engine part, then an app part after the owner's Penpot design of the switch row and notice | plan | needs-plan-approval | `docs/first-take-auto-trim-plan` |
 | SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, merged; Part 2, the CTRL jacks on the map and the External pedals page removed, in review; Parts 3-5 to follow | in-review | needs-merge | `feat/one-pedals-screen-p2` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
@@ -3350,7 +3348,7 @@ a take's chains, where it used to hold each effect as it stood at arm.
 
 ## November 2026 The interface's input switches (#1646)
 
-- Settings → Audio routing → Input setup has an **Interface** row for the
+- Sound → Input setup has an **Interface** row for the
   selected input: Inst or Line, Pad, Air (a switch, or Off / Presence /
   Presence + Drive) and 48 V with the inputs its switch powers. Segno stores
   nothing: `InterfaceInputsCubit` reads the interface at each device open,
@@ -3789,8 +3787,9 @@ a take's chains, where it used to hold each effect as it stood at arm.
   timed on the loopback channels. A failure (timeout, no return, refused,
   guard busy) leaves 0, saves nothing, is logged, and the latency row says
   "Loopback measurement failed. Measure with a cable." The next owed offset
-  of that profile tries again. A saved offset is never measured over, so a
-  cable result always wins. `AudioWarmUpCubit` no longer touches offsets.
+  of that profile tries again. A saved offset is never measured over on its
+  own; since SEG-239 a press of Measure goes through the loopback and
+  replaces it, a cable result included. `AudioWarmUpCubit` no longer touches offsets.
 - Engine: Linux reads the loopback channels from the `scarlett2` routing
   (`PCM NN Capture Enum` = `PCM <n>`, through a `dlopen`'d libasound control
   handle), so the console's capture 5 (`PCM 1`) is a loopback channel and is
@@ -4953,11 +4952,10 @@ travel and diffuser bridge anchoring still require validation; #1074 stays
   in the font manifest (`loadScreenshotFonts`, one call per suite), so they
   render on Linux CI as well as on a Mac. CI's
   `design` job uploads them as the `screenshots` artifact (a suite that fails
-  to render fails the job) and runs `test/control/external_pedal_art_test.dart`
-  against a segno-design clone next to the main checkout; without that clone
-  the study checks skip. CI clones only segno-design's `docs/design/` (sparse,
-  blobless), at the commit in `.github/segno-design.sha`. Compare the PNGs
-  against the Penpot file.
+  to render fails the job). The job also clones segno-design's `docs/design/`
+  (sparse, blobless) next to the checkout, at the commit in
+  `.github/segno-design.sha`; no check reads it at the moment. Compare the
+  PNGs against the Penpot file.
 - **Scaffolding:** prefer the Very Good CLI templates for normal packages.
   The Very Good MCP `create` tool only makes federated method-channel plugins.
 - **The engine is a code asset (#1783).** `segno_engine` is a plain package

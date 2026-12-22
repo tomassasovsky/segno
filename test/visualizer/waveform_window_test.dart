@@ -4,85 +4,92 @@ import 'package:material_ui/material_ui.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/appliance/power_off/power_goodbye.dart';
 import 'package:segno/theme/theme.dart';
-import 'package:segno/visualizer/console_readout_view.dart';
+import 'package:segno/visualizer/readout_face/readout_face.dart';
 import 'package:segno/visualizer/waveform_window.dart';
+
+const _views = ReadoutViews(
+  shown: [ReadoutView.selectedTrack, ReadoutView.time],
+);
 
 void main() {
   group('WaveformWindowApp', () {
-    Future<void> pump(WidgetTester tester) async {
-      final frame = ValueNotifier<WaveformFrame>((
+    late ValueNotifier<WaveformFrame> frame;
+    late ValueNotifier<PerformanceReadout> readout;
+
+    Future<void> pump(
+      WidgetTester tester, {
+      PerformanceReadout initial = const PerformanceReadout(),
+      ValueChanged<ReadoutView>? onView,
+      VoidCallback? onActivity,
+    }) async {
+      frame = ValueNotifier<WaveformFrame>((
         samples: Float32List(0),
         progress: 0,
         selectedTrack: '',
       ));
-      final readout = ValueNotifier<PerformanceReadout>(
-        const PerformanceReadout(tempoBpm: 120),
-      );
+      readout = ValueNotifier<PerformanceReadout>(initial);
       addTearDown(frame.dispose);
       addTearDown(readout.dispose);
       await tester.pumpWidget(
-        WaveformWindowApp(frame: frame, readout: readout),
+        WaveformWindowApp(
+          frame: frame,
+          readout: readout,
+          onView: onView,
+          onActivity: onActivity ?? () {},
+        ),
       );
+      addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
     }
 
-    testWidgets('fills the panel with the pen readout', (tester) async {
+    testWidgets('fills the panel with the readout face', (tester) async {
       await pump(tester);
-      expect(find.byType(ConsoleReadoutView), findsOneWidget);
-      // Full-bleed: the console view spans the panel, no windowed inset.
+      expect(find.byType(ReadoutFace), findsOneWidget);
       final panel = tester.getSize(find.byType(Scaffold));
-      final view = tester.getSize(find.byType(ConsoleReadoutView));
-      expect(view.width, panel.width);
+      expect(tester.getSize(find.byType(ReadoutFace)), panel);
+    });
+
+    testWidgets('draws inside the visible area the readout carries', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = const Size(1024, 600)
+        ..devicePixelRatio = 1.6;
+      addTearDown(tester.view.reset);
+      const covered = PerformanceReadout(
+        visibleArea: (left: 0, top: 30, right: 0, bottom: 30),
+      );
+      await pump(tester, initial: PerformanceReadout.fromMap(covered.toMap()));
+      final face = tester.getRect(find.byType(ReadoutFace));
+      expect(face.top * 1.6, closeTo(30, 1e-6));
+      expect(face.bottom * 1.6, closeTo(570, 1e-6));
+      expect(face.center.dx * 1.6, closeTo(512, 1e-6));
     });
 
     testWidgets('PerformanceReadout.goodbye covers the panel with its face', (
       tester,
     ) async {
-      final frame = ValueNotifier<WaveformFrame>((
-        samples: Float32List(0),
-        progress: 0,
-        selectedTrack: '',
-      ));
-      final readout = ValueNotifier<PerformanceReadout>(
-        const PerformanceReadout(goodbye: ReadoutGoodbye.safeToSwitchOff),
+      await pump(
+        tester,
+        initial: const PerformanceReadout(
+          goodbye: ReadoutGoodbye.safeToSwitchOff,
+        ),
       );
-      addTearDown(frame.dispose);
-      addTearDown(readout.dispose);
-      await tester.pumpWidget(
-        WaveformWindowApp(frame: frame, readout: readout),
-      );
-      addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
-
       expect(
         find.byKey(const Key('readout_goodbye_safe_to_switch_off')),
         findsOneWidget,
       );
-      expect(find.byType(Image), findsNothing);
     });
 
     testWidgets('PerformanceReadout.brightness dims the panel in software', (
       tester,
     ) async {
-      final frame = ValueNotifier<WaveformFrame>((
-        samples: Float32List(0),
-        progress: 0,
-        selectedTrack: '',
-      ));
-      final readout = ValueNotifier<PerformanceReadout>(
-        const PerformanceReadout(),
-      );
-      addTearDown(frame.dispose);
-      addTearDown(readout.dispose);
-      await tester.pumpWidget(
-        WaveformWindowApp(frame: frame, readout: readout),
-      );
-      addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
+      await pump(tester);
       expect(find.byType(ColorFiltered), findsNothing);
-
       readout.value = const PerformanceReadout(brightness: 0.3);
       await tester.pump();
       expect(
         find.ancestor(
-          of: find.byType(ConsoleReadoutView),
+          of: find.byType(ReadoutFace),
           matching: find.byType(ColorFiltered),
         ),
         findsOneWidget,
@@ -91,22 +98,8 @@ void main() {
 
     testWidgets('the power faces stay above the dim, and the readout is '
         'never remounted', (tester) async {
-      final frame = ValueNotifier<WaveformFrame>((
-        samples: Float32List(0),
-        progress: 0,
-        selectedTrack: '',
-      ));
-      final readout = ValueNotifier<PerformanceReadout>(
-        const PerformanceReadout(brightness: 0.3),
-      );
-      addTearDown(frame.dispose);
-      addTearDown(readout.dispose);
-      await tester.pumpWidget(
-        WaveformWindowApp(frame: frame, readout: readout),
-      );
-      addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
-      final view = tester.element(find.byType(ConsoleReadoutView));
-
+      await pump(tester, initial: const PerformanceReadout(brightness: 0.3));
+      final face = tester.element(find.byType(ReadoutFace));
       Finder dimmed(Finder face) =>
           find.ancestor(of: face, matching: find.byType(ColorFiltered));
 
@@ -120,19 +113,18 @@ void main() {
 
       readout.value = const PerformanceReadout(brightness: 0.3);
       await tester.pump();
-      expect(tester.element(find.byType(ConsoleReadoutView)), same(view));
+      expect(tester.element(find.byType(ReadoutFace)), same(face));
     });
 
-    testWidgets('gives the readout a Material ancestor on both faces', (
+    testWidgets('draws in the readout palette, under a Material', (
       tester,
     ) async {
-      // Without a Material ancestor the readout renders in the unthemed
-      // fallback style (yellow double-underlined text), as once seen live on
-      // the 7".
       await pump(tester);
+      final context = tester.element(find.byType(ReadoutFace));
+      expect(Theme.of(context).extension<SurfaceTheme>(), SurfaceTheme.readout);
       expect(
         find.ancestor(
-          of: find.byType(ConsoleReadoutView),
+          of: find.byType(ReadoutFace),
           matching: find.byType(Material),
         ),
         findsWidgets,
@@ -140,22 +132,37 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('draws in the readout palette (#1674)', (tester) async {
-      await pump(tester);
-      final context = tester.element(find.byType(ConsoleReadoutView));
-      expect(Theme.of(context).extension<SurfaceTheme>(), SurfaceTheme.readout);
-      // Muted text and the footer's border take the lifted tiers.
-      final noTrack = tester.widget<AppText>(
-        find.byKey(const Key('console_readout_noTrack')),
+    testWidgets('a swipe left settles on the next view, and each touch is '
+        'activity', (tester) async {
+      final swipes = <ReadoutView>[];
+      var touches = 0;
+      await pump(
+        tester,
+        initial: const PerformanceReadout(views: _views),
+        onView: swipes.add,
+        onActivity: () => touches++,
       );
-      expect(noTrack.style!.color, SurfaceTheme.dark.textTertiary);
-      final strip = tester.widget<Material>(
-        find.byKey(const Key('console_readout_strip')),
+      final center = tester.getCenter(find.byType(ReadoutFace));
+      await tester.flingFrom(center, const Offset(-300, 0), 1500);
+      await tester.pumpAndSettle();
+      expect(swipes, [ReadoutView.time]);
+      expect(touches, 1);
+    });
+
+    testWidgets('a dimmed readout takes no swipe', (tester) async {
+      final swipes = <ReadoutView>[];
+      await pump(
+        tester,
+        initial: const PerformanceReadout(views: _views, dimmed: true),
+        onView: swipes.add,
       );
-      expect(
-        (strip.shape! as RoundedRectangleBorder).side.color,
-        SurfaceTheme.readout.borderSubtle,
+      await tester.flingFrom(
+        tester.getCenter(find.byType(ReadoutFace)),
+        const Offset(-300, 0),
+        1500,
       );
+      await tester.pumpAndSettle();
+      expect(swipes, isEmpty);
     });
   });
 }

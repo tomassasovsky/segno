@@ -13,6 +13,7 @@ import 'package:pedal_repository/testing.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/settings/settings.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
@@ -82,6 +83,16 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> openFirmware(WidgetTester tester, {FakePedalLink? link}) async {
+    await harness.pump(
+      tester,
+      factsClient: const _FactsClient(console),
+      pedalLink: link,
+    );
+    unawaited(openControllerFirmware());
+    await tester.pumpAndSettle();
+  }
+
   group('About', () {
     testWidgets('This console shows every fact the console read', (
       tester,
@@ -99,32 +110,49 @@ void main() {
       );
       final strings = l10n(tester);
 
-      expect(find.text(strings.settingsAboutTitle), findsOneWidget);
+      expect(find.text(strings.aboutTitle), findsOneWidget);
       expect(find.text(strings.aboutThisConsolePanel), findsOneWidget);
       expect(inRow('about_name', strings.aboutDefaultName), findsOneWidget);
       expect(find.byKey(const Key('about_rename')), findsOneWidget);
-      expect(inRow('about_version', '1.0.0'), findsOneWidget);
+      expect(
+        inRow(
+          'about_version',
+          strings.aboutVersionValue('1.0.0', strings.setupStable),
+        ),
+        findsOneWidget,
+      );
       expect(inRow('about_image', '1.2.3'), findsOneWidget);
       expect(inRow('about_serial', '10000000abcd1234'), findsOneWidget);
-      expect(inRow('about_interface', 'Scarlett 4i4 4th Gen'), findsOneWidget);
-      expect(inRow('about_displays', 'LG ULTRAFINE\nSegno 7'), findsOneWidget);
+      expect(
+        inRow(
+          'about_interface',
+          strings.aboutInterfaceValue(
+            'Scarlett 4i4 4th Gen',
+            strings.sampleRateKhzLabel(48000),
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(inRow('about_displays', 'LG ULTRAFINE, Segno 7'), findsOneWidget);
+      expect(find.text(strings.aboutScreenRow(2)), findsOneWidget);
+      expect(inRow('about_licence', strings.aboutLicenceValue), findsOne);
       // The pen's preview line is a mockup's, not the product's.
       expect(find.textContaining('simulated'), findsNothing);
     });
 
-    testWidgets('the two columns split the content box under the title '
-        '(#1590 SET-1, SET-6)', (tester) async {
+    testWidgets('three blocks of one width and one height, 14 apart, as '
+        'SysAbout draws them', (tester) async {
       await openAbout(tester);
       final left = tester.getRect(find.byKey(const Key('about_this_console')));
-      final right = tester.getRect(find.byKey(const Key('about_controller')));
-      expect(
-        left.left,
-        tester.getTopLeft(find.byKey(const Key('loop_settings_title'))).dx,
-      );
-      expect(left.left, 32);
-      expect(right.right, 1920 - 32);
-      expect(right.left - left.right, 24);
-      expect(left.width, right.width);
+      final middle = tester.getRect(find.byKey(const Key('about_connected')));
+      final right = tester.getRect(find.byKey(const Key('about_licenses')));
+      expect(left.left, 24);
+      expect(right.right, 1920 - 24);
+      expect(middle.left - left.right, 14);
+      expect(right.left - middle.right, 14);
+      expect(left.width, closeTo(middle.width, 0.01));
+      expect(left.height, middle.height);
+      expect(left.height, right.height);
     });
 
     testWidgets('a fact the console did not read has no row', (tester) async {
@@ -163,62 +191,48 @@ void main() {
       );
     });
 
-    testWidgets('a silent board shows the flash record, captioned', (
-      tester,
-    ) async {
+    testWidgets('a silent board is Not connected', (tester) async {
       await openAbout(tester);
       final strings = l10n(tester);
       expect(
-        inRow(
-          'about_controller_connection',
-          strings.aboutConnectionDisconnected,
-        ),
+        inRow('about_pedal_board', strings.aboutConnectionDisconnected),
         findsOneWidget,
       );
-      expect(inRow('controller_firmware', '1.4'), findsOneWidget);
-      expect(
-        inRow('controller_firmware', strings.aboutLastFlashedCaption),
-        findsOneWidget,
-      );
-      expect(inRow('controller_protocol', '3'), findsOneWidget);
     });
 
-    testWidgets('a talking board reports itself, with no caption', (
-      tester,
-    ) async {
+    testWidgets('a talking board names its firmware', (tester) async {
       final link = FakePedalLink();
       await openAbout(tester, link: link);
       link.hello(firmwareMinor: 6);
       await tester.pumpAndSettle();
       final strings = l10n(tester);
       expect(
-        inRow('about_controller_connection', strings.aboutConnectionConnected),
-        findsOneWidget,
-      );
-      expect(inRow('controller_firmware', '1.6'), findsOneWidget);
-      expect(find.text(strings.aboutLastFlashedCaption), findsNothing);
-      expect(find.text(strings.aboutNotReportedCaption), findsNothing);
-      expect(
-        inRow('controller_protocol', '${PedalLinkCodec.protocolVersion}'),
+        inRow('about_pedal_board', strings.aboutPedalFirmwareValue('1.6')),
         findsOneWidget,
       );
       // Let the hello watchdog lapse so no timer outlives the test.
       await tester.pump(const Duration(seconds: 10));
     });
 
-    testWidgets('no board and no record is Not reported', (tester) async {
-      await openAbout(tester, facts: ConsoleFacts.unknown);
+    testWidgets("a talking board's firmware is never the flasher's record", (
+      tester,
+    ) async {
+      await openAbout(tester);
+      // A board heard from that named no firmware: ControllerFacts falls
+      // back to the flasher's 1.4, which is what the console put there, not
+      // what the board runs.
+      tester
+          .element(find.byType(AboutSettingsPage))
+          .read<PedalCubit>()
+          .emit(const PedalState(status: PedalLinkStatus.connected));
+      await tester.pumpAndSettle();
       final strings = l10n(tester);
       expect(
-        inRow('controller_firmware', strings.aboutNotReported),
-        findsOneWidget,
+        inRow('about_pedal_board', strings.aboutPedalFirmwareValue('1.4')),
+        findsNothing,
       );
       expect(
-        inRow('controller_firmware', strings.aboutNotReportedCaption),
-        findsOneWidget,
-      );
-      expect(
-        inRow('controller_protocol', strings.aboutNotReported),
+        inRow('about_pedal_board', strings.aboutConnectionConnected),
         findsOneWidget,
       );
     });
@@ -237,44 +251,40 @@ void main() {
       expect(find.byKey(const Key('console_licence_about_pkg')), findsOne);
     });
 
-    testWidgets('the encoder reaches Controller firmware and opens it', (
+    testWidgets('the encoder reaches the notices and opens them', (
       tester,
     ) async {
       await openAbout(tester);
       Focus.of(
         tester.element(
           find.descendant(
-            of: find.byKey(const Key('about_controller_firmware_row')),
-            matching: find.byType(InkWell),
+            of: find.byKey(const Key('about_notices')),
+            matching: find.byType(GestureDetector),
           ),
         ),
       ).requestFocus();
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
-      expect(find.byType(ControllerFirmwarePage), findsOneWidget);
+      expect(find.byKey(const Key('console_licences_sheet')), findsOneWidget);
     });
   });
 
   group('Controller firmware', () {
-    testWidgets('states the installed facts and that updating is not '
-        'supported', (tester) async {
-      await openAbout(tester);
-      await tester.tap(find.byKey(const Key('about_controller_firmware_row')));
-      await tester.pumpAndSettle();
+    testWidgets('states the installed facts and that the board updates '
+        'with Segno', (tester) async {
+      await openFirmware(tester);
       final strings = l10n(tester);
 
-      expect(find.text(strings.controllerFirmwareTitle), findsOneWidget);
-      expect(find.text(strings.controllerFirmwareCrumb), findsOneWidget);
-      expect(find.text(strings.controllerInstalledPanel), findsOneWidget);
+      expect(find.text(strings.setupPedalBoardFirmware), findsOneWidget);
+      expect(find.text(strings.aboutPedalBoardRow), findsOneWidget);
       expect(inRow('controller_firmware', '1.4'), findsOneWidget);
       expect(
         inRow('controller_firmware', strings.aboutLastFlashedCaption),
         findsOneWidget,
       );
       expect(inRow('controller_protocol', '3'), findsOneWidget);
-      expect(find.text(strings.controllerUpdateUnsupported), findsOneWidget);
-      expect(find.byKey(const Key('controller_software_updates')), findsOne);
+      expect(find.text(strings.controllerUpdatesWithSegno), findsOneWidget);
       expect(find.textContaining('simulated'), findsNothing);
     });
 
@@ -282,9 +292,7 @@ void main() {
       tester,
     ) async {
       final link = FakePedalLink();
-      await openAbout(tester, link: link);
-      await tester.tap(find.byKey(const Key('about_controller_firmware_row')));
-      await tester.pumpAndSettle();
+      await openFirmware(tester, link: link);
       final strings = l10n(tester);
       expect(inRow('controller_power', strings.aboutNotReported), findsOne);
 
@@ -345,33 +353,6 @@ void main() {
         findsOne,
       );
       await tester.pump(const Duration(seconds: 10));
-    });
-
-    testWidgets('Software updates goes back down to Updates', (tester) async {
-      await harness.pump(tester, factsClient: const _FactsClient(console));
-      unawaited(openUpdateSettings());
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('updates_about_row')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('about_controller_firmware_row')));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byKey(const Key('controller_software_updates')));
-      await tester.pumpAndSettle();
-      expect(find.byType(UpdatesSettingsPage), findsOneWidget);
-      expect(find.byType(AboutSettingsPage), findsNothing);
-      expect(find.byType(ControllerFirmwarePage), findsNothing);
-    });
-
-    testWidgets('Software updates opens Updates when it is not underneath', (
-      tester,
-    ) async {
-      await harness.pump(tester);
-      unawaited(openControllerFirmware());
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('controller_software_updates')));
-      await tester.pumpAndSettle();
-      expect(find.byType(UpdatesSettingsPage), findsOneWidget);
     });
   });
 }

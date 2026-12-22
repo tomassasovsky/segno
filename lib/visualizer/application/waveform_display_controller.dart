@@ -7,7 +7,7 @@ import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/appliance/power_off/power_step.dart';
 import 'package:segno/logging/log_sink.dart';
 import 'package:segno/looper/model/capture_count.dart';
-import 'package:segno/looper/model/loop_bars_scaling.dart';
+import 'package:segno/visualizer/application/readout_levels.dart';
 
 /// Presentation facts supplied by the main screen, independent of its Cubits.
 class WaveformDisplayContext extends Equatable {
@@ -22,8 +22,15 @@ class WaveformDisplayContext extends Equatable {
     this.savingStep,
     this.savingProgress = 0,
     this.brightness = 1,
-    this.loop = const ReadoutLoopSettings(),
     this.dimmed = false,
+    this.visibleArea = (left: 0, top: 0, right: 0, bottom: 0),
+    this.names = const [],
+    this.defaultNames = const [],
+    this.views = const ReadoutViews(),
+    this.tuner,
+    this.pedals,
+    this.inputNames = const {},
+    this.outputNames = const {},
   });
 
   /// Selected track channel.
@@ -53,12 +60,32 @@ class WaveformDisplayContext extends Equatable {
   /// The software dim over the second screen's window (`1` = none).
   final double brightness;
 
-  /// The length and record timing of the next take, from their settings
-  /// owners.
-  final ReadoutLoopSettings loop;
-
   /// The console is idle-dimmed.
   final bool dimmed;
+
+  /// What the metal covers of the second screen's panel.
+  final ReadoutVisibleArea visibleArea;
+
+  /// Every track's stored name, by channel (SEG-237).
+  final List<String> names;
+
+  /// Whether each of [names] is the track's default identity.
+  final List<bool> defaultNames;
+
+  /// The readout's views and the one it starts on.
+  final ReadoutViews views;
+
+  /// The tuner's reading while the foot mode is Tuner.
+  final ReadoutTuner? tuner;
+
+  /// What each pedal does in the foot mode that is on.
+  final ReadoutPedals? pedals;
+
+  /// Each input's given name, by channel.
+  final Map<int, String> inputNames;
+
+  /// Each output pair's given name, by pair.
+  final Map<int, String> outputNames;
 
   @override
   List<Object?> get props => [
@@ -71,8 +98,15 @@ class WaveformDisplayContext extends Equatable {
     savingStep,
     savingProgress,
     brightness,
-    loop,
     dimmed,
+    visibleArea,
+    names,
+    defaultNames,
+    views,
+    tuner,
+    pedals,
+    inputNames,
+    outputNames,
   ];
 }
 
@@ -116,7 +150,8 @@ class WaveformDisplayController {
 
   /// The selected take's capture the latest frame carried (#1936).
   TakeCapture? _sentCapture;
-  (LooperState, WaveformDisplayContext, CaptureCount)? _lastReadout;
+  PerformanceReadout? _lastReadout;
+  final _levels = ReadoutLevelsMeter();
   int _readoutRevision = 0;
   int _intent = 0;
   int _handledIntent = 0;
@@ -281,18 +316,17 @@ class WaveformDisplayController {
   void _pushReadout() {
     if (!_running || _closed) return;
     final state = _repository.lastState;
-    final count = _captureCount(state);
-    final last = _lastReadout;
-    if (last != null &&
-        last.$2 == _context &&
-        last.$3 == count &&
-        _sameReadoutFacts(state, last.$1, _context.cursor)) {
-      return;
-    }
+    final readout = _readoutOf(state, _captureCount(state));
+    // Built every tick and sent only when it changed. With only Selected
+    // track on that is a few a bar. With Tracks, Time or Levels turned on in
+    // the setup, each track's progress (to the hundredth) and the meters
+    // change nearly every tick, so it is sent nearly every tick, whichever
+    // view the readout shows.
+    if (readout == _lastReadout) return;
     final revision = ++_readoutRevision;
-    _lastReadout = (state, _context, count);
+    _lastReadout = readout;
     unawaited(
-      _window.pushReadout(_readoutOf(state, count)).catchError((Object _) {
+      _window.pushReadout(readout).catchError((Object _) {
         if (!_closed && _readoutRevision == revision) _lastReadout = null;
       }),
     );
@@ -334,29 +368,6 @@ class WaveformDisplayController {
     }
   }
 
-  static bool _sameReadoutFacts(LooperState a, LooperState b, int cursor) {
-    if (identical(a, b)) return true;
-    if (a.tempoFollow != b.tempoFollow) return false;
-    if (loopBarsScaling(a) != loopBarsScaling(b)) return false;
-    final ta = a.transport;
-    final tb = b.transport;
-    if (ta.tempoBpm != tb.tempoBpm ||
-        ta.tempoSource != tb.tempoSource ||
-        ta.tsNum != tb.tsNum ||
-        ta.tsDen != tb.tsDen ||
-        ta.primaryTrack != tb.primaryTrack) {
-      return false;
-    }
-    if (a.tracks.length != b.tracks.length) return false;
-    final x = _trackAt(a, cursor);
-    final y = _trackAt(b, cursor);
-    if (x == null || y == null) return x == y;
-    return x.state == y.state &&
-        x.muted == y.muted &&
-        x.wholeBars(transport: ta, sampleRate: a.status.sampleRate) ==
-            y.wholeBars(transport: tb, sampleRate: b.status.sampleRate);
-  }
-
   static Track? _trackAt(LooperState state, int channel) {
     for (final track in state.tracks) {
       if (track.channel == channel) return track;
@@ -386,8 +397,20 @@ class WaveformDisplayController {
 
   PerformanceReadout _readoutOf(LooperState looper, CaptureCount count) {
     final transport = looper.transport;
-    final scaling = loopBarsScaling(looper);
+    final playhead = _repository.playhead;
+    final primary = transport.primaryTrack;
+    final now = _soundingSection(looper);
+    final next = looper.songWaitingSection;
+    final nowBars = now == null ? 0 : _barsOf(looper, now);
+    final nowAt = now == null ? 0.0 : playhead.track(now.channel);
     final track = _trackAt(looper, _context.cursor);
+    // Where each loop is and the beat move every frame; they ride the wire
+    // only while a view that draws them is on, so the readout of the
+    // selected track alone stays still while a loop plays.
+    final shown = _context.views.shown;
+    final places = shown.contains(ReadoutView.tracks);
+    final time = shown.contains(ReadoutView.time);
+    final levels = shown.contains(ReadoutView.levels);
     return PerformanceReadout(
       selected: track == null
           ? null
@@ -409,12 +432,7 @@ class WaveformDisplayController {
               captureSeconds: count.seconds,
               captureApproxBars: count.approxBars,
             ),
-      tempoBpm: transport.tempoBpm,
-      hasTempo: transport.tempoSource != TempoSource.none,
-      canHalveBars: scaling.halve,
-      canDoubleBars: scaling.double,
       tsNum: transport.tsNum,
-      tsDen: transport.tsDen,
       mode: _context.mode,
       activeBank: _context.bank,
       goodbye: _context.goodbye,
@@ -425,10 +443,73 @@ class WaveformDisplayController {
       },
       savingProgress: _context.savingProgress,
       brightness: _context.brightness,
-      tempoFollow: ReadoutTempoFollow.values.byName(looper.tempoFollow.name),
-      clockOwnsTempo: transport.tempoSource == TempoSource.external,
-      loop: _context.loop,
       dimmed: _context.dimmed,
+      visibleArea: _context.visibleArea,
+      tracks: [
+        for (final track in looper.tracks)
+          ReadoutTrack(
+            channel: track.channel,
+            name: _nameOf(track.channel),
+            defaultName: _defaultNameOf(track.channel),
+            state: track.state.name,
+            muted: track.muted,
+            primary: track.channel == transport.primaryTrack,
+            bars: _barsOf(looper, track),
+            progress: places ? _hundredths(playhead.track(track.channel)) : 0,
+          ),
+      ],
+      beat: time ? transport.currentBeat : 0,
+      loopBar: time ? _barIn(transport.loopBars, playhead.track(primary)) : 0,
+      loopBars: transport.loopBars,
+      countInBeatsLeft: transport.countingIn ? transport.countInBeatsLeft : 0,
+      song: transport.looperMode == LooperMode.song,
+      songNow: now?.channel ?? -1,
+      songNext: next ?? -1,
+      songBarsLeft: nowBars - _barIn(nowBars, nowAt) + (nowBars > 0 ? 1 : 0),
+      songBeatsLeft: next == null || now == null
+          ? 0
+          : ((1 - nowAt) * nowBars * transport.tsNum).ceil(),
+      views: _context.views,
+      tuner: _context.tuner,
+      pedals: _context.pedals,
+      // The meters move every poll: they ride the wire only while Levels
+      // is on.
+      levels: levels
+          ? _levels.read(
+              _repository.meters,
+              inputNames: _context.inputNames,
+              outputNames: _context.outputNames,
+            )
+          : null,
     );
+  }
+
+  String _nameOf(int channel) =>
+      channel < _context.names.length ? _context.names[channel] : '';
+
+  bool _defaultNameOf(int channel) =>
+      channel < _context.defaultNames.length && _context.defaultNames[channel];
+
+  static int _barsOf(LooperState looper, Track track) =>
+      track.wholeBars(
+        transport: looper.transport,
+        sampleRate: looper.status.sampleRate,
+      ) ??
+      0;
+
+  /// The `1`-based bar at [progress] through [bars], or `0` with no bars.
+  static int _barIn(int bars, double progress) =>
+      bars <= 0 ? 0 : (progress.clamp(0.0, 0.999999) * bars).floor() + 1;
+
+  static double _hundredths(double progress) =>
+      (progress.clamp(0.0, 1.0) * 100).round() / 100;
+
+  /// The Song section that sounds: the first running section not muted.
+  static Track? _soundingSection(LooperState looper) {
+    if (looper.transport.looperMode != LooperMode.song) return null;
+    for (final track in looper.tracks) {
+      if (track.isRunning && !track.muted) return track;
+    }
+    return null;
   }
 }

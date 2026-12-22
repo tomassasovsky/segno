@@ -9,26 +9,25 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
-import 'package:pedal_repository/testing.dart';
 import 'package:performance_repository/performance_repository.dart';
 import 'package:segno/app/application/owned_value_port.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
-import 'package:segno/control/binding/external_controls.dart';
+import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/common/pedal_color_display.dart';
+import 'package:segno/common/system_sheet.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/binding/pedal_button_legend.dart';
-import 'package:segno/control/binding/pedal_led_labels.dart';
-import 'package:segno/control/binding/pedal_switch_names.dart';
 import 'package:segno/control/control.dart';
-import 'package:segno/control/view/console_pedal_layout.dart';
-import 'package:segno/control/view/pedal_setup/pedal_built_in_editor.dart';
-import 'package:segno/control/view/pedal_setup/pedal_field.dart';
-import 'package:segno/control/view/pedal_setup/pedal_setup_map.dart';
+import 'package:segno/control/view/custom_setup/custom_setup_page.dart';
+import 'package:segno/control/view/external_pedals/external_pedals_page.dart';
+import 'package:segno/control/view/pedal_colours/pedal_colours_page.dart';
+import 'package:segno/control/view/pedal_lights/pedal_lights_page.dart';
 import 'package:segno/control/view/pedal_setup/pedal_setup_page.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
+import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
@@ -46,6 +45,7 @@ import '../helpers/fake_record_timing_control.dart';
 import '../helpers/test_fade_settings.dart';
 import '../helpers/test_log.dart';
 import '../helpers/test_mix_settings.dart';
+import '../helpers/text_fit.dart';
 
 class _MockLooperRepository extends Mock implements LooperRepository;
 
@@ -85,6 +85,9 @@ class _ControlledStore extends FakeKeyValueStore {
 
 /// The Pedals screen keeps changes local until storage confirms Save.
 void main() {
+  // The sheets are measured in the faces the console draws.
+  setUpAll(loadBundledFonts);
+
   late _MockLooperRepository looper;
   late StreamController<LooperState> looperStates;
   late SettingsRepository settings;
@@ -133,7 +136,6 @@ void main() {
   Future<void> pump(
     WidgetTester tester, {
     bool preload = true,
-    VoidCallback? onStage,
     InteractionMode mode = InteractionMode.record,
     PedalLink? link,
   }) async {
@@ -194,27 +196,32 @@ void main() {
     if (preload) await control.load();
     control.setMode(mode);
 
+    resetSegnoNavigatorForTest();
+    // Above the navigator, as the app has them, so a page Pedals opens
+    // reads them too.
     await tester.pumpWidget(
-      MaterialApp(
-        localizationsDelegates: appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        theme: ThemeData(
-          extensions: [
-            SurfaceTheme.dark,
-            routingGraphThemeFromSurface(SurfaceTheme.dark),
-            SpacingTheme.standard,
-            NoticeTheme.standard,
+      RepositoryProvider<LooperRepository>.value(
+        value: looper,
+        child: MultiBlocProvider(
+          providers: [
+            BlocProvider.value(value: control),
+            BlocProvider.value(value: pedalCubit),
+            BlocProvider.value(value: tracks),
           ],
-        ),
-        home: RepositoryProvider<LooperRepository>.value(
-          value: looper,
-          child: MultiBlocProvider(
-            providers: [
-              BlocProvider.value(value: control),
-              BlocProvider.value(value: pedalCubit),
-              BlocProvider.value(value: tracks),
-            ],
-            child: PedalSetupPage(onStage: onStage),
+          child: MaterialApp(
+            navigatorKey: segnoNavigatorKey,
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: ThemeData(
+              fontFamily: SurfaceTheme.displayFont,
+              extensions: [
+                SurfaceTheme.dark,
+                routingGraphThemeFromSurface(SurfaceTheme.dark),
+                SpacingTheme.standard,
+                NoticeTheme.standard,
+              ],
+            ),
+            home: const PedalSetupPage(),
           ),
         ),
       ),
@@ -226,6 +233,19 @@ void main() {
     }
   }
 
+  const press = Key('pedal_setup_press');
+  const hold = Key('pedal_setup_hold');
+
+  /// Opens the chooser of the gesture [field] names, on Custom setup.
+  Future<void> openDetail(WidgetTester tester, Key field) async {
+    await tester.tap(
+      find.byKey(Key('custom_detail_${field == hold ? 'hold' : 'press'}')),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  /// Opens [field] and picks [choice] from [group]. A Custom row opens Custom
+  /// setup, where the same gesture is picked and saved.
   Future<void> choose(
     WidgetTester tester, {
     required Key field,
@@ -234,6 +254,8 @@ void main() {
   }) async {
     await tester.tap(find.byKey(field));
     await tester.pumpAndSettle();
+    final custom = find.byKey(const Key('custom_save')).evaluate().isNotEmpty;
+    if (custom) await openDetail(tester, field);
     final tab = find.byKey(Key('pedal_choice_group_$group'));
     if (tab.evaluate().isNotEmpty) {
       await tester.tap(tab);
@@ -241,20 +263,36 @@ void main() {
     }
     await tester.tap(find.byKey(Key('pedal_choice_$choice')));
     await tester.pumpAndSettle();
+    if (!custom) return;
+    await tester.tap(find.byKey(const Key('custom_save')));
+    await tester.pumpAndSettle();
   }
 
-  const press = Key('pedal_setup_press');
-  const hold = Key('pedal_setup_hold');
   const save = Key('pedal_setup_save');
   const cancel = Key('pedal_setup_cancel');
 
   String? selectedName(WidgetTester tester) => tester
-      .widget<AppText>(find.byKey(const Key('pedal_setup_selected')))
+      .widget<Text>(
+        find
+            .descendant(
+              of: find.byKey(const Key('pedal_setup_selected')),
+              matching: find.byType(Text),
+            )
+            .first,
+      )
       .data;
 
-  String? selectedSub(WidgetTester tester) => tester
-      .widget<AppText>(find.byKey(const Key('pedal_setup_selected_sub')))
-      .data;
+  bool capSelected(WidgetTester tester, PedalButton button) => tester
+      .widget<Semantics>(
+        find
+            .ancestor(
+              of: find.byKey(Key('pedal_setup_cap_${button.name}')),
+              matching: find.byType(Semantics),
+            )
+            .first,
+      )
+      .properties
+      .selected!;
 
   Future<void> tapCap(WidgetTester tester, PedalButton button) async {
     await tester.tap(find.byKey(Key('pedal_setup_cap_${button.name}')));
@@ -265,137 +303,113 @@ void main() {
       tapCap(tester, PedalButton.mode);
 
   const recordMute = Key('pedal_setup_record_mute');
-  const recordMuteFixed = Key('pedal_setup_record_mute_fixed');
-  const colorLit = Key('pedal_setup_color_lit');
-  const colorPressed = Key('pedal_setup_color_pressed');
-  const modeNote = Key('pedal_setup_mode_note');
-  const bankNote = Key('pedal_setup_bank_note');
+  const bankRow = Key('pedal_setup_bank_row');
 
-  group('the content box (#1590 SET-1, SET-6)', () {
-    testWidgets('the fields start beside the pedal name and end at the '
-        'content edge', (tester) async {
-      await pump(tester);
-      expect(
-        tester.getTopLeft(find.byKey(const Key('loop_settings_title'))).dx,
-        32,
-      );
-      expect(tester.getRect(find.byKey(press)).left, 32 + 332);
-      expect(tester.getRect(find.byKey(colorPressed)).right, 1920 - 32);
-      expect(
-        tester.getSize(find.byKey(press)).width,
-        tester.getSize(find.byKey(hold)).width,
-      );
-      await selectMode(tester);
-      expect(tester.getRect(find.byKey(press)).left, 32 + 332);
-      expect(tester.getRect(find.byKey(hold)).right, 1920 - 32);
-      expect(
-        tester.getSize(find.byKey(press)).width,
-        tester.getSize(find.byKey(hold)).width,
-      );
-    });
-
-    testWidgets('a field is 72 px high (O3)', (tester) async {
-      await pump(tester);
-      for (final key in [press, hold, colorLit, colorPressed, recordMute]) {
-        // The key is on the field with its label; the box is inside it.
-        final box = find.descendant(
-          of: find.byKey(key),
-          matching: find.byType(PedalFieldSurface),
-          matchRoot: true,
-        );
-        expect(tester.getSize(box).height, 72, reason: '$key');
-      }
-    });
-
-    testWidgets('the LED colour wells fill the row to the content edge', (
+  group('the SetupPedals board', () {
+    testWidgets('Pedal colours names the chosen colours and opens them', (
       tester,
     ) async {
-      await pump(tester);
-      await tester.tap(find.byKey(const Key('pedal_setup_context_leds')));
-      await tester.pumpAndSettle();
-      final wells = find.byWidgetPredicate(
-        (widget) =>
-            widget.key is ValueKey<String> &&
-            (widget.key! as ValueKey<String>).value.startsWith(
-              'pedal_led_state_',
-            ),
-      );
-      expect(wells, findsWidgets);
-      final right = [
-        for (final element in wells.evaluate())
-          tester.getRect(find.byWidget(element.widget)).right,
-      ].reduce((a, b) => a > b ? a : b);
-      expect(right, 1920 - 32);
-    });
-  });
-
-  group('the Pedals tab', () {
-    testWidgets('there is one tab for the pedals, and LED colors', (
-      tester,
-    ) async {
-      await pump(tester);
-      expect(find.byKey(const Key('pedal_setup_context_pedals')), findsOne);
-      expect(find.byKey(const Key('pedal_setup_context_leds')), findsOne);
-      expect(find.byKey(const Key('pedal_setup_context_tracks')), findsNothing);
-      expect(find.byKey(const Key('pedal_setup_context_custom')), findsNothing);
-      expect(find.byKey(const Key('pedal_setup_jack_ctrl1')), findsOne);
-      expect(find.byKey(const Key('pedal_setup_jack_ctrl2')), findsOne);
-    });
-
-    testWidgets('opens on Track 1: its Custom pair, its colours and the '
-        'hold all track pedals share', (tester) async {
       await pump(tester);
       final l10n = AppLocalizations.of(
         tester.element(find.byType(PedalSetupPage)),
       );
-      expect(selectedName(tester), 'Track 1');
-      expect(selectedSub(tester), l10n.pedalSetupSubCustomBank('A'));
+      final row = find.byKey(const Key('pedal_setup_colours'));
+      expect(
+        tester.widget<SetupLinkRow>(row).value,
+        l10n.appearancePedalColoursOnePerPedal,
+      );
+      await tester.ensureVisible(row);
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(find.byType(PedalColoursPage), findsOneWidget);
+    });
+
+    testWidgets('Pedal lights shows the chosen lights and opens them', (
+      tester,
+    ) async {
+      await pump(tester);
+      Color? bar() {
+        final decoration = tester
+            .widget<Container>(
+              find.descendant(
+                of: find.byKey(const Key('pedal_setup_light_playing')),
+                matching: find.byType(Container),
+              ),
+            )
+            .decoration;
+        return (decoration! as BoxDecoration).color;
+      }
+
+      expect(bar(), pedalColorDisplay(0, 255, 0));
+      // An unsaved draft does not hide a light chosen since.
+      await selectMode(tester);
+      await choose(tester, field: press, group: 'modes', choice: 'mode_fx');
+      await tester.tap(find.byKey(const Key('pedal_setup_lights')));
+      await tester.pumpAndSettle();
+      expect(find.byType(PedalLightsPage), findsOneWidget);
+      await tester.tap(find.byKey(const Key('pedal_lights_playing')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('pedal_lights_swatch_1')));
+      await tester.pumpAndSettle();
+      expect(control.state.pedalSetup.leds.of(PedalLight.playing), ledRed);
+      await tester.tap(find.byKey(const Key('pedal_page_back')));
+      await tester.pumpAndSettle();
+      expect(bar(), pedalColorDisplay(255, 0, 0));
+      await tester.tap(find.byKey(save));
+      await tester.pumpAndSettle();
+      expect(control.state.pedalSetup.modePress, InteractionMode.fx);
+      expect(control.state.pedalSetup.leds.of(PedalLight.playing), ledRed);
+    });
+
+    testWidgets('the pedal board, the selected pedal, Pedal lights and '
+        'External pedals', (tester) async {
+      await pump(tester);
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(PedalSetupPage)),
+      );
+      expect(find.text(l10n.setupPedalsBoardTitle), findsOne);
+      expect(find.text(l10n.setupPedalsLightsTitle), findsOne);
+      expect(find.text(l10n.setupPedalsExternalTitle), findsOne);
+      expect(find.byKey(const Key('pedal_setup_lights')), findsOne);
+      expect(find.byKey(const Key('pedal_setup_jack_ctrl1')), findsOne);
+      expect(find.byKey(const Key('pedal_setup_jack_ctrl2')), findsOne);
+      // No pedal board is talking in this harness.
+      expect(find.text(l10n.setupPedalsNotConnected), findsOne);
+      // The drawing's pedals sit where the board draws them.
+      final recPlay = tester.getTopLeft(
+        find.byKey(const Key('pedal_setup_cap_recPlay')),
+      );
+      expect(recPlay.dx, 78 - 8);
+      expect(recPlay.dy, closeTo(552.8 - 26, 0.5));
+    });
+
+    testWidgets('opens on Track 1: its hold in Tracks and its Custom '
+        'pair', (tester) async {
+      await pump(tester);
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(PedalSetupPage)),
+      );
+      expect(selectedName(tester), l10n.setupPedalsTitleTrack(1));
+      expect(find.text(l10n.setupPedalsTrackHelp('A')), findsOne);
       expect(find.byKey(press), findsOne);
       expect(find.byKey(hold), findsOne);
-      expect(find.byKey(colorLit), findsOne);
-      expect(find.byKey(colorPressed), findsOne);
-      expect(
-        tester
-            .widget<AppText>(
-              find.byKey(const Key('pedal_setup_record_mute_caption')),
-            )
-            .data,
-        l10n.pedalSetupRecordMuteTracks,
-      );
       expect(
         find.descendant(
           of: find.byKey(recordMute),
-          matching: find.text(l10n.pedalSetupHoldValue(l10n.actionArmOverdub)),
+          matching: find.text(l10n.actionArmOverdub),
         ),
         findsOne,
       );
+      expect(find.text(l10n.setupPedalsTrackHoldSub), findsOne);
     });
 
-    testWidgets('every pedal is selected by its cap and shows its own '
-        'editor', (tester) async {
+    testWidgets('every pedal is selected on the board and shows its own '
+        'block', (tester) async {
       await pump(tester);
-      final l10n = AppLocalizations.of(
-        tester.element(find.byType(PedalSetupPage)),
-      );
       for (final button in PedalButton.values) {
         await tapCap(tester, button);
         final reason = button.name;
-        expect(
-          selectedName(tester),
-          pedalSwitchLabel(l10n, button, 0),
-          reason: reason,
-        );
-        expect(
-          tester
-              .widget<PedalSetupCap>(
-                find.byKey(Key('pedal_setup_cap_${button.name}')),
-              )
-              .selected,
-          isTrue,
-          reason: reason,
-        );
-        final assignable =
-            button != PedalButton.mode && button != PedalButton.bank;
+        expect(capSelected(tester, button), isTrue, reason: reason);
         final ownHold =
             kTrackSwitches.contains(button) || button == PedalButton.recPlay;
         expect(
@@ -404,27 +418,12 @@ void main() {
           reason: reason,
         );
         expect(
-          find.byKey(colorLit),
-          assignable ? findsOne : findsNothing,
-          reason: reason,
-        );
-        expect(
           find.byKey(recordMute),
           ownHold ? findsOne : findsNothing,
           reason: reason,
         );
         expect(
-          find.byKey(recordMuteFixed),
-          assignable && !ownHold ? findsOne : findsNothing,
-          reason: reason,
-        );
-        expect(
-          find.byKey(modeNote),
-          button == PedalButton.mode ? findsOne : findsNothing,
-          reason: reason,
-        );
-        expect(
-          find.byKey(bankNote),
+          find.byKey(bankRow),
           button == PedalButton.bank ? findsOne : findsNothing,
           reason: reason,
         );
@@ -432,21 +431,21 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('MODE shows the modes its press and its hold enter, and '
-        'says what cannot be changed', (tester) async {
+    testWidgets('MODE shows the modes its press and its hold enter in '
+        'Tracks, and says where the others exit to', (tester) async {
       await pump(tester);
       await selectMode(tester);
       final l10n = AppLocalizations.of(
         tester.element(find.byType(PedalSetupPage)),
       );
-      expect(selectedSub(tester), l10n.pedalSetupSubRecordMute);
+      expect(selectedName(tester), l10n.setupPedalsTitleMode);
       // The accepted default keeps short Mute and held Custom separate.
       expect(find.text(l10n.actionModeMute), findsOneWidget);
       expect(find.text(l10n.actionModeCustom), findsOneWidget);
-      expect(find.text(l10n.pedalSetupModeNote), findsOneWidget);
+      expect(find.text(l10n.setupPedalsModeHelp), findsOneWidget);
     });
 
-    testWidgets('STOP, UNDO and CLEAR are fixed in Record and Mute', (
+    testWidgets('STOP, UNDO and CLEAR keep their job in Tracks', (
       tester,
     ) async {
       await pump(tester);
@@ -459,39 +458,37 @@ void main() {
         PedalButton.clear,
       ]) {
         await tapCap(tester, button);
-        expect(selectedSub(tester), l10n.pedalSetupSubCustom);
         expect(
-          tester.widget<AppText>(find.byKey(recordMuteFixed)).data,
-          l10n.pedalSetupFixedNote,
+          find.text(l10n.setupPedalsCustomHelp),
+          findsOne,
           reason: button.name,
         );
+        expect(find.byKey(recordMute), findsNothing, reason: button.name);
       }
     });
 
-    testWidgets('BANK tapped a second time shows bank B', (tester) async {
+    testWidgets('BANK tapped a second time shows bank B, and so does its '
+        'row', (tester) async {
       await pump(tester);
       final l10n = AppLocalizations.of(
         tester.element(find.byType(PedalSetupPage)),
       );
       await tapCap(tester, PedalButton.bank);
-      expect(selectedSub(tester), l10n.pedalSetupSubBankShowing('A'));
       expect(find.text(l10n.pedalSetupBankNote), findsOneWidget);
-      expect(find.text(l10n.pedalSetupBankNoteAgain), findsOneWidget);
+      expect(find.text(l10n.setupPedalsBankValue('A')), findsOne);
 
       await tapCap(tester, PedalButton.bank);
-      expect(selectedSub(tester), l10n.pedalSetupSubBankShowing('B'));
+      expect(find.text(l10n.setupPedalsBankValue('B')), findsOne);
       await tapCap(tester, PedalButton.track1);
-      expect(
-        selectedName(tester),
-        pedalSwitchLabel(l10n, PedalButton.track1, 1),
-      );
-      expect(selectedSub(tester), l10n.pedalSetupSubCustomBank('B'));
+      expect(selectedName(tester), l10n.setupPedalsTitleTrack(5));
+      expect(find.text(l10n.setupPedalsTrackHelp('B')), findsOne);
 
       // Selecting BANK from another pedal does not change the bank.
       await tapCap(tester, PedalButton.bank);
-      expect(selectedSub(tester), l10n.pedalSetupSubBankShowing('B'));
-      await tapCap(tester, PedalButton.bank);
-      expect(selectedSub(tester), l10n.pedalSetupSubBankShowing('A'));
+      expect(find.text(l10n.setupPedalsBankValue('B')), findsOne);
+      await tester.tap(find.byKey(bankRow));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.setupPedalsBankValue('A')), findsOne);
     });
 
     testWidgets('only the tapped track pedal is selected', (tester) async {
@@ -499,81 +496,207 @@ void main() {
       await tapCap(tester, PedalButton.track2);
       for (final button in kTrackSwitches) {
         expect(
-          tester
-              .widget<PedalSetupCap>(
-                find.byKey(Key('pedal_setup_cap_${button.name}')),
-              )
-              .selected,
+          capSelected(tester, button),
           button == PedalButton.track2,
           reason: button.name,
         );
       }
     });
 
-    testWidgets('Press and Hold sit a spacing token apart (#1590 PED-3)', (
+    testWidgets('a CTRL jack opens External pedals on it, and Back returns', (
       tester,
     ) async {
       await pump(tester);
-      expect(
-        tester.getTopLeft(find.byKey(hold)).dx -
-            tester.getTopRight(find.byKey(press)).dx,
-        SpacingTheme.standard.lg,
-      );
-    });
-
-    testWidgets('each cap is centred where the foot views draw its pedal, '
-        'at three quarters (#1590 FT-4)', (tester) async {
-      await pump(tester);
-      for (final button in [
-        ...ConsolePedalLayout.rearRow,
-        ...ConsolePedalLayout.frontRow,
-      ]) {
-        expect(
-          tester
-              .getCenter(find.byKey(Key('pedal_setup_cap_${button.name}')))
-              .dx,
-          closeTo(960 + ConsolePedalLayout.centreOffset(button) * 0.75, 0.75),
-          reason: button.name,
-        );
-      }
-      await tester.tap(find.byKey(const Key('pedal_setup_context_leds')));
+      await tester.tap(find.byKey(const Key('pedal_setup_jack_ctrl2')));
       await tester.pumpAndSettle();
-      for (final button in [
-        ...ConsolePedalLayout.rearRow,
-        ...ConsolePedalLayout.frontRow,
-      ]) {
-        expect(
-          tester
-              .getCenter(find.byKey(Key('pedal_setup_cap_${button.name}')))
-              .dx,
-          closeTo(960 + ConsolePedalLayout.centreOffset(button), 0.5),
-          reason: button.name,
-        );
-      }
-    });
-
-    testWidgets('the map and the editor do not overlap, and the editor '
-        'stays on the screen', (tester) async {
-      await pump(tester);
-      final editor = tester.getRect(find.byType(PedalBuiltInEditor));
-      expect(editor.bottom, lessThanOrEqualTo(1080));
-      for (final button in PedalButton.values) {
-        final cap = tester.getRect(
-          find.byKey(Key('pedal_setup_cap_${button.name}')),
-        );
-        expect(cap.bottom, lessThanOrEqualTo(editor.top), reason: button.name);
-      }
-    });
-
-    testWidgets('the bank letter sits beside the BANK pedal, clear of its '
-        'art (#1590 PED-1)', (tester) async {
-      await pump(tester);
-      final cap = find.byKey(const Key('pedal_setup_cap_bank'));
-      final letter = tester.getRect(
-        find.descendant(of: cap, matching: find.text('A')),
+      expect(
+        tester
+            .widget<ExternalPedalsPage>(find.byType(ExternalPedalsPage))
+            .focus,
+        PedalCtrlJack.ctrl2,
       );
-      final slot = tester.getRect(cap);
-      expect(letter.left, slot.right + SpacingTheme.standard.sm);
+      await tester.tap(find.byKey(const Key('ext_cancel')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pedal_setup_page')), findsOne);
+    });
+
+    testWidgets("MODE's Custom setup row opens Custom setup, and so does a "
+        "pedal's Custom row, on that pedal and bank", (tester) async {
+      await pump(tester);
+      await selectMode(tester);
+      await tester.tap(find.byKey(const Key('pedal_setup_custom')));
+      await tester.pumpAndSettle();
+      expect(find.byType(CustomSetupPage), findsOne);
+      await tester.tap(find.byKey(const Key('custom_cancel')));
+      await tester.pumpAndSettle();
+
+      await tapCap(tester, PedalButton.bank);
+      await tapCap(tester, PedalButton.bank);
+      await tapCap(tester, PedalButton.track3);
+      await tester.tap(find.byKey(press));
+      await tester.pumpAndSettle();
+      expect(find.text('Track 3 · Bank B'), findsOne);
+    });
+
+    group('leaving with unsaved changes asks first (SEG-244)', () {
+      const sheet = Key('leave_sheet');
+
+      Future<void> tap(WidgetTester tester, String key) async {
+        await tester.tap(find.byKey(Key(key)));
+        await tester.pumpAndSettle();
+      }
+
+      /// Opens Pedals over another page, as Setup does.
+      Future<void> open(WidgetTester tester) async {
+        await pump(tester);
+        segnoNavigatorKey.currentState!.push(
+          MaterialPageRoute<void>(
+            builder: (_) => const PedalSetupPage(key: Key('opened')),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await selectMode(tester);
+      }
+
+      final opened = find.byKey(const Key('opened'));
+
+      testWidgets('nothing changed leaves at once', (tester) async {
+        await open(tester);
+        await tap(tester, 'setup_leading');
+        expect(find.byKey(sheet), findsNothing);
+        expect(opened, findsNothing);
+      });
+
+      testWidgets("Pedals: Cancel stays, Don't save drops it", (tester) async {
+        await open(tester);
+        await choose(tester, field: press, group: 'modes', choice: 'mode_fx');
+        await tap(tester, 'setup_leading');
+        expect(find.byKey(sheet), findsOneWidget);
+        await tap(tester, 'leave_cancel');
+        expect(opened, findsOneWidget);
+        await tap(tester, 'setup_leading');
+        await tap(tester, 'leave_discard');
+        expect(opened, findsNothing);
+        expect(control.state.pedalSetup.modePress, InteractionMode.mute);
+      });
+
+      testWidgets('Pedals: Save saves and leaves', (tester) async {
+        await open(tester);
+        await choose(tester, field: press, group: 'modes', choice: 'mode_fx');
+        await tap(tester, 'setup_leading');
+        await tap(tester, 'leave_save');
+        expect(opened, findsNothing);
+        expect(control.state.pedalSetup.modePress, InteractionMode.fx);
+      });
+
+      testWidgets('External pedals: Save saves and leaves', (tester) async {
+        await open(tester);
+        await tap(tester, 'pedal_setup_jack_ctrl1');
+        await tap(tester, 'ext_type_ctrl1_dualSwitch');
+        await tap(tester, 'board_header_leading');
+        expect(find.byKey(sheet), findsOneWidget);
+        await tap(tester, 'leave_save');
+        expect(find.byType(ExternalPedalsPage), findsNothing);
+        expect(
+          control.state.pedalSetup.external.forJack(PedalCtrlJack.ctrl1).type,
+          ExternalJackType.dualSwitch,
+        );
+      });
+
+      testWidgets("Custom: Don't save drops it, and a Clear waiting on Pedals "
+          'is not asked about', (tester) async {
+        await open(tester);
+        await tap(tester, 'pedal_setup_clear_custom');
+        await tap(tester, 'pedal_setup_clear_confirm');
+        await tap(tester, 'pedal_setup_custom');
+        await tap(tester, 'board_header_leading');
+        expect(find.byKey(sheet), findsNothing);
+        expect(find.byType(CustomSetupPage), findsNothing);
+
+        await tapCap(tester, PedalButton.track1);
+        await tap(tester, 'pedal_setup_press');
+        await openDetail(tester, press);
+        await tap(tester, 'pedal_choice_group_transport');
+        await tap(tester, 'pedal_choice_command:stop');
+        final before = control.state.pedalSetup;
+        await tap(tester, 'board_header_leading');
+        await tap(tester, 'leave_discard');
+        expect(find.byType(CustomSetupPage), findsNothing);
+        expect(control.state.pedalSetup, before);
+      });
+    });
+
+    testWidgets('an unsaved draft and the External pedals Save leave each '
+        'other alone', (tester) async {
+      await pump(tester);
+      await selectMode(tester);
+      await choose(tester, field: press, group: 'modes', choice: 'mode_fx');
+      await tester.tap(find.byKey(const Key('pedal_setup_jack_ctrl1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ext_type_ctrl1_dualSwitch')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ext_save')));
+      await tester.pumpAndSettle();
+      ExternalJackType type() =>
+          control.state.pedalSetup.external.forJack(PedalCtrlJack.ctrl1).type;
+      // The jack is saved; the draft is not, and is still there.
+      expect(type(), ExternalJackType.dualSwitch);
+      expect(control.state.pedalSetup.modePress, InteractionMode.mute);
+
+      await tester.tap(find.byKey(save));
+      await tester.pumpAndSettle();
+      expect(control.state.pedalSetup.modePress, InteractionMode.fx);
+      expect(type(), ExternalJackType.dualSwitch);
+    });
+
+    testWidgets('an unsaved draft and the Custom setup Save leave each other '
+        'alone', (tester) async {
+      await pump(tester);
+      await selectMode(tester);
+      await choose(tester, field: press, group: 'modes', choice: 'mode_fx');
+      await tapCap(tester, PedalButton.track1);
+      await choose(
+        tester,
+        field: press,
+        group: 'transport',
+        choice: 'command:stop',
+      );
+      ControlAction? custom() =>
+          control.state.pedalSetup.customFor(PedalButton.track1, bank: 0).press;
+      expect(custom(), const CommandAction(ControlCommand.stop));
+      expect(control.state.pedalSetup.modePress, InteractionMode.mute);
+
+      await tester.tap(find.byKey(save));
+      await tester.pumpAndSettle();
+      expect(control.state.pedalSetup.modePress, InteractionMode.fx);
+      expect(custom(), const CommandAction(ControlCommand.stop));
+    });
+
+    testWidgets('Custom setup starts from a Clear not saved yet, and what it '
+        'saves is not cleared again', (tester) async {
+      await pump(tester);
+      await tester.tap(find.byKey(const Key('pedal_setup_clear_custom')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('pedal_setup_clear_confirm')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<SetupMorphButton>(find.byKey(save)).onTap,
+        isNotNull,
+      );
+      await choose(
+        tester,
+        field: press,
+        group: 'transport',
+        choice: 'command:stop',
+      );
+      expect(control.state.pedalSetup.custom, hasLength(1));
+      expect(
+        control.state.pedalSetup.customFor(PedalButton.track1, bank: 0).press,
+        const CommandAction(ControlCommand.stop),
+      );
+      // Nothing is left to save or to restore.
+      expect(tester.widget<SetupMorphButton>(find.byKey(save)).onTap, isNull);
+      expect(find.byKey(const Key('pedal_setup_restore_custom')), findsNothing);
     });
 
     testWidgets("MODE's press: Save applies the draft through the cubit "
@@ -630,7 +753,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(recordMute),
-          matching: find.text(l10n.pedalSetupHoldValue(l10n.actionClearTrack)),
+          matching: find.text(l10n.actionClearTrack),
         ),
         findsOne,
       );
@@ -695,11 +818,8 @@ void main() {
       tester,
     ) async {
       await pump(tester);
-      expect(tester.widget<LoopOutlinedButton>(find.byKey(save)).onTap, isNull);
-      expect(
-        tester.widget<LoopOutlinedButton>(find.byKey(cancel)).onTap,
-        isNull,
-      );
+      expect(tester.widget<SetupMorphButton>(find.byKey(save)).onTap, isNull);
+      expect(tester.widget<SetupButton>(find.byKey(cancel)).onTap, isNull);
     });
   });
 
@@ -709,23 +829,8 @@ void main() {
       await pump(tester);
       await tester.tap(find.byKey(press));
       await tester.pumpAndSettle();
-      // The tab strip scrolls sideways, and Sessions is past its edge.
-      final tab = find.byKey(const Key('pedal_choice_group_sessions'));
-      await tester.scrollUntilVisible(
-        tab,
-        300,
-        scrollable: find
-            .descendant(
-              of: find.byKey(const Key('pedal_choice_picker')),
-              matching: find.byWidgetPredicate(
-                (widget) =>
-                    widget is Scrollable &&
-                    widget.axisDirection == AxisDirection.right,
-              ),
-            )
-            .first,
-      );
-      await tester.tap(tab);
+      await openDetail(tester, press);
+      await tester.tap(find.byKey(const Key('pedal_choice_group_sessions')));
       await tester.pumpAndSettle();
       expect(
         find.byKey(const Key('pedal_choice_command:new-loop')),
@@ -740,7 +845,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('pedal_choice_session:save')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(save));
+      await tester.tap(find.byKey(const Key('custom_save')));
       await tester.pumpAndSettle();
       expect(
         control.state.pedalSetup.customFor(PedalButton.track1, bank: 0).press,
@@ -795,97 +900,6 @@ void main() {
           matching: find.textContaining(l10n.bindingRemovedInstrument),
         ),
         findsOneWidget,
-      );
-    });
-
-    testWidgets('a While held note refuses a Hold beside it, and says why', (
-      tester,
-    ) async {
-      await pump(tester);
-      await control.setPedalSetup(
-        const PedalSetup().withCustom(
-          PedalButton.track1,
-          bank: 0,
-          pair: const ControlGesturePair(
-            press: InstrumentNoteAction(
-              instrument: 'a',
-              notes: [60],
-              hold: InstrumentHold.held,
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await choose(
-        tester,
-        field: hold,
-        group: 'transport',
-        choice: 'command:stop',
-      );
-      expect(
-        find.text('Track 1: While held needs Hold set to None.'),
-        findsOneWidget,
-      );
-      expect(tester.widget<LoopOutlinedButton>(find.byKey(save)).onTap, isNull);
-      expect(
-        tester.getSemantics(find.byKey(const Key('pedal_setup_held_conflict'))),
-        isSemantics(isLiveRegion: true),
-      );
-      // It names the pedal wherever the page is.
-      await tester.tap(find.byKey(const Key('pedal_setup_context_leds')));
-      await tester.pumpAndSettle();
-      expect(
-        find.text('Track 1: While held needs Hold set to None.'),
-        findsOneWidget,
-      );
-      await tester.tap(find.byKey(const Key('pedal_setup_context_pedals')));
-      await tester.pumpAndSettle();
-      await choose(tester, field: hold, group: 'functions', choice: 'none');
-      expect(find.textContaining('While held needs'), findsNothing);
-    });
-
-    testWidgets('the While held message outranks the ones that ask for a '
-        'Save, which is off until it is settled', (tester) async {
-      const conflict = Key('pedal_setup_held_conflict');
-      const uncertain = Key('pedal_setup_save_uncertain');
-      store.values['pedal.setup'] = const PedalSetup()
-          .withCustom(
-            PedalButton.track1,
-            bank: 0,
-            pair: const ControlGesturePair(
-              press: InstrumentNoteAction(
-                instrument: 'a',
-                notes: [60],
-                hold: InstrumentHold.held,
-              ),
-            ),
-          )
-          .encode();
-      await pump(tester);
-      await selectMode(tester);
-      await choose(tester, field: press, group: 'modes', choice: 'mode_fx');
-      store.failRestore = true;
-      await tester.tap(find.byKey(save));
-      await tester.pumpAndSettle();
-      expect(find.byKey(uncertain), findsOneWidget);
-
-      await tapCap(tester, PedalButton.track1);
-      await choose(
-        tester,
-        field: hold,
-        group: 'transport',
-        choice: 'command:stop',
-      );
-      expect(find.byKey(conflict), findsOneWidget);
-      expect(find.byKey(uncertain), findsNothing);
-      expect(tester.widget<LoopOutlinedButton>(find.byKey(save)).onTap, isNull);
-
-      await choose(tester, field: hold, group: 'functions', choice: 'none');
-      expect(find.byKey(conflict), findsNothing);
-      expect(find.byKey(uncertain), findsOneWidget);
-      expect(
-        tester.widget<LoopOutlinedButton>(find.byKey(save)).onTap,
-        isNotNull,
       );
     });
 
@@ -992,7 +1006,7 @@ void main() {
       await tester.tap(find.byKey(clear));
       await tester.pumpAndSettle();
       expect(
-        tester.widget<LoopOutlinedButton>(find.byKey(confirm)).onTap,
+        tester.widget<SystemButton>(find.byKey(confirm)).onPressed,
         isNull,
       );
       await tester.tap(find.byKey(const Key('pedal_setup_clear_cancel')));
@@ -1070,12 +1084,7 @@ void main() {
           .copyWith(
             modePress: InteractionMode.fx,
             trackHold: TrackHold.clearTrack,
-            leds: const PedalLedMap().withColor(
-              InteractionMode.record,
-              PedalLedGroup.mode,
-              PedalLedState.current,
-              ledBlue,
-            ),
+            leds: const PedalLedMap().withColour(PedalLight.playing, ledRed),
           )
           .withCustom(
             PedalButton.stop,
@@ -1154,15 +1163,15 @@ void main() {
         await tester.tap(find.byKey(open));
         await tester.pumpAndSettle();
         expect(
-          tester.widget<LoopOutlinedButton>(find.byKey(useDefault)).onTap,
+          tester.widget<SystemButton>(find.byKey(useDefault)).onPressed,
           isNull,
         );
         expect(
           tester
-              .widget<LoopOutlinedButton>(
+              .widget<SystemButton>(
                 find.byKey(const Key('pedal_setup_clear_confirm')),
               )
-              .onTap,
+              .onPressed,
           isNotNull,
         );
       });
@@ -1226,9 +1235,10 @@ void main() {
       );
       await tester.tap(find.byKey(press));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('pedal_choice_close')));
+      await openDetail(tester, press);
+      await tester.tapAt(const Offset(4, 4));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(save));
+      await tester.tap(find.byKey(const Key('custom_save')));
       await tester.pumpAndSettle();
       expect(
         control.state.pedalSetup.customFor(PedalButton.track1, bank: 0).press,
@@ -1249,17 +1259,23 @@ void main() {
       await tester.pumpAndSettle();
       expect(control.state.pedalSetup.hasCustomAssignments, isTrue);
       await choose(tester, field: press, group: 'functions', choice: 'none');
-      expect(control.state.pedalSetup.hasCustomAssignments, isTrue);
-      await tester.tap(find.byKey(save));
-      await tester.pumpAndSettle();
       expect(control.state.pedalSetup.hasCustomAssignments, isFalse);
     });
   });
 
-  testWidgets('map follows published LEDs independently of edit selection', (
-    tester,
-  ) async {
+  testWidgets('the board follows published LEDs independently of edit '
+      'selection', (tester) async {
     await pump(tester);
+    const off = SetupPalette.switchOff;
+    Color led(PedalButton button) =>
+        (tester
+                    .widget<DecoratedBox>(
+                      find.byKey(Key('pedal_setup_led_${button.name}')),
+                    )
+                    .decoration
+                as BoxDecoration)
+            .color!;
+    const lit = Color(0xFF28A0DC);
     final colors = List<PedalColor>.filled(10, const PedalColor(40, 160, 220));
     for (final button in PedalButton.values) {
       pedal.pushState(
@@ -1270,144 +1286,42 @@ void main() {
       );
       await tester.pumpAndSettle();
       for (final other in PedalButton.values) {
-        final cap = tester.widget<PedalSetupCap>(
-          find.byKey(Key('pedal_setup_cap_${other.name}')),
-        );
         expect(
-          cap.ledActive,
-          other == button,
+          led(other),
+          other == button ? lit : off,
           reason: '${button.name} -> ${other.name}',
         );
-        expect(cap.ledColor, colors[other.index]);
       }
     }
     // Editing another pedal does not publish a command or light its LED.
-    await tester.tap(find.byKey(const Key('pedal_setup_cap_track2')));
-    await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<PedalSetupCap>(
-            find.byKey(const Key('pedal_setup_cap_track2')),
-          )
-          .ledActive,
-      isFalse,
-    );
-    expect(
-      tester
-          .widget<PedalSetupCap>(
-            find.byKey(const Key('pedal_setup_cap_track2')),
-          )
-          .selected,
-      isTrue,
-    );
+    await tapCap(tester, PedalButton.track2);
+    expect(led(PedalButton.track2), off);
+    expect(capSelected(tester, PedalButton.track2), isTrue);
 
     pedal.pushState(PedalStateFrame.blank().copyWith(activeButtonMask: 0x3ff));
     await tester.pumpAndSettle();
     // The first tap selects BANK, the second shows bank B.
     await tapCap(tester, PedalButton.bank);
     await tapCap(tester, PedalButton.bank);
-    for (var i = 1; i <= 4; i++) {
-      expect(
-        tester
-            .widget<PedalSetupCap>(find.byKey(Key('pedal_setup_cap_track$i')))
-            .ledActive,
-        isFalse,
-        reason: 'Draft bank B is not live bank A',
-      );
+    for (final button in kTrackSwitches) {
+      expect(led(button), off, reason: 'Draft bank B is not live bank A');
     }
-    expect(
-      tester
-          .widget<PedalSetupCap>(find.byKey(const Key('pedal_setup_cap_stop')))
-          .ledActive,
-      isTrue,
-    );
+    expect(led(PedalButton.stop), isNot(off));
     pedal.goodbye();
     await tester.pumpAndSettle();
     for (final button in PedalButton.values) {
-      expect(
-        tester
-            .widget<PedalSetupCap>(
-              find.byKey(Key('pedal_setup_cap_${button.name}')),
-            )
-            .ledActive,
-        isFalse,
-      );
+      expect(led(button), off);
     }
-  });
-
-  testWidgets('on LED colors one track selects all four hardware pedals', (
-    tester,
-  ) async {
-    await pump(tester);
-    await tester.tap(find.byKey(const Key('pedal_setup_context_leds')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('pedal_setup_cap_track2')));
-    await tester.pumpAndSettle();
-    for (var i = 1; i <= 4; i++) {
-      expect(
-        tester
-            .widget<PedalSetupCap>(find.byKey(Key('pedal_setup_cap_track$i')))
-            .selected,
-        isTrue,
-      );
-    }
-  });
-
-  testWidgets('the raised Bank cap accepts taps near its upper edge', (
-    tester,
-  ) async {
-    var taps = 0;
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: ThemeData(
-          extensions: [
-            SurfaceTheme.dark,
-            routingGraphThemeFromSurface(SurfaceTheme.dark),
-            SpacingTheme.standard,
-            NoticeTheme.standard,
-          ],
-        ),
-        home: Scaffold(
-          body: FittedBox(
-            child: PedalSetupMap(
-              frame: null,
-              selected: const {},
-              editable: const {PedalButton.bank},
-              onSelect: (_) => taps++,
-              bank: 0,
-            ),
-          ),
-        ),
-      ),
-    );
-    final cap = find.byKey(const Key('pedal_setup_cap_bank'));
-    final rect = tester.getRect(cap);
-    await tester.tapAt(Offset(rect.center.dx, rect.top + 8));
-    await tester.pump();
-    expect(taps, 1);
   });
 
   testWidgets('desktop picker attaches its visible scrollbar', (tester) async {
     await pump(tester);
     await tester.tap(find.byKey(hold));
     await tester.pumpAndSettle();
+    await openDetail(tester, hold);
     expect(tester.takeException(), isNull);
     expect(find.byKey(const Key('pedal_choice_picker')), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
-
-  testWidgets('Stage closes the calling tray without saving the draft', (
-    tester,
-  ) async {
-    var trayOpen = true;
-    await pump(tester, onStage: () => trayOpen = false);
-    await selectMode(tester);
-    await choose(tester, field: press, group: 'modes', choice: 'mode_fx');
-    await tester.tap(find.byKey(const Key('loop_settings_stage')));
-    await tester.pumpAndSettle();
-    expect(trayOpen, isFalse);
-    expect(control.state.pedalSetup.modePress, InteractionMode.mute);
-    expect(await settings.loadPedalSetup(), PedalSetup.fresh.encode());
-  });
 
   testWidgets('startup waits for the saved setup before the first edit', (
     tester,
@@ -1444,19 +1358,14 @@ void main() {
     await tester.pump();
     expect(control.state.pedalSetup.modePress, InteractionMode.mute);
     expect(find.byKey(const Key('pedal_setup_saved')), findsNothing);
-    expect(tester.widget<LoopOutlinedButton>(find.byKey(save)).onTap, isNull);
-    expect(tester.widget<LoopOutlinedButton>(find.byKey(cancel)).onTap, isNull);
+    expect(tester.widget<SetupMorphButton>(find.byKey(save)).onTap, isNull);
+    expect(tester.widget<SetupButton>(find.byKey(cancel)).onTap, isNull);
     await tester.tap(
       find.byKey(const Key('pedal_setup_cap_track1')),
       warnIfMissed: false,
     );
     await tester.pump();
-    expect(
-      tester
-          .widget<AppText>(find.byKey(const Key('pedal_setup_selected')))
-          .data,
-      'MODE',
-    );
+    expect(selectedName(tester), 'Mode pedal');
     store.pending!.complete();
     await tester.pumpAndSettle();
     expect(control.state.pedalSetup.modePress, InteractionMode.fx);
@@ -1478,10 +1387,7 @@ void main() {
     await tester.tap(find.byKey(cancel));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('pedal_setup_save_uncertain')), findsOneWidget);
-    expect(
-      tester.widget<LoopOutlinedButton>(find.byKey(save)).onTap,
-      isNotNull,
-    );
+    expect(tester.widget<SetupMorphButton>(find.byKey(save)).onTap, isNotNull);
     store.failRestore = false;
     await tester.tap(find.byKey(save));
     await tester.pumpAndSettle();
@@ -1506,10 +1412,7 @@ void main() {
     expect(control.state.pedalSetupRuntimeUnsaved, isTrue);
     expect(find.byKey(const Key('pedal_setup_save_failed')), findsOneWidget);
     expect(find.byKey(const Key('pedal_setup_saved')), findsNothing);
-    expect(
-      tester.widget<LoopOutlinedButton>(find.byKey(save)).onTap,
-      isNotNull,
-    );
+    expect(tester.widget<SetupMorphButton>(find.byKey(save)).onTap, isNotNull);
     await tester.tap(find.byKey(save));
     await tester.pumpAndSettle();
     expect(control.state.pedalSetupRuntimeUnsaved, isFalse);
@@ -1534,7 +1437,7 @@ void main() {
       expect(find.byKey(const Key('pedal_setup_unavailable')), findsOneWidget);
       expect(await settings.loadPedalSetup(), damaged);
       expect(
-        tester.widget<LoopOutlinedButton>(find.byKey(save)).onTap,
+        tester.widget<SetupMorphButton>(find.byKey(save)).onTap,
         isNotNull,
       );
 
@@ -1628,461 +1531,12 @@ void main() {
     expect(await settings.loadPedalSetup(), PedalSetup.fresh.encode());
     expect(find.byKey(const Key('pedal_setup_saved')), findsNothing);
     expect(find.byKey(const Key('pedal_setup_save_failed')), findsOneWidget);
-    expect(
-      tester.widget<LoopOutlinedButton>(find.byKey(save)).onTap,
-      isNotNull,
-    );
+    expect(tester.widget<SetupMorphButton>(find.byKey(save)).onTap, isNotNull);
     store.refuse = false;
     await tester.tap(find.byKey(save));
     await tester.pumpAndSettle();
     expect(control.state.pedalSetup.modePress, InteractionMode.fx);
     expect(find.byKey(const Key('pedal_setup_save_failed')), findsNothing);
     expect(find.byKey(const Key('pedal_setup_saved')), findsOneWidget);
-  });
-  Future<void> openLeds(WidgetTester tester) async {
-    await tester.tap(find.byKey(const Key('pedal_setup_context_leds')));
-    await tester.pumpAndSettle();
-  }
-
-  Future<void> ledMode(WidgetTester tester, InteractionMode mode) async {
-    await tester.tap(find.byKey(Key('pedal_led_mode_${mode.name}')));
-    await tester.pumpAndSettle();
-  }
-
-  bool modeTabSelected(WidgetTester tester, InteractionMode mode) => tester
-      .widget<LoopChoiceButton>(find.byKey(Key('pedal_led_mode_${mode.name}')))
-      .selected;
-
-  /// Opens the colour editor from [field] and commits it at zero brightness.
-  Future<void> paintBlack(WidgetTester tester, Key field) async {
-    await tester.tap(find.byKey(field));
-    await tester.pumpAndSettle();
-    tester
-        .widget<LoopSlider>(
-          find.byKey(const Key('pedal_color_slider_brightness')),
-        )
-        .onChanged(0);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('pedal_color_done')));
-    await tester.pumpAndSettle();
-  }
-
-  const black = PedalColor(0, 0, 0);
-  PedalSetupCap capOf(WidgetTester tester, PedalButton button) => tester
-      .widget<PedalSetupCap>(find.byKey(Key('pedal_setup_cap_${button.name}')));
-
-  group('LED colors', () {
-    testWidgets(
-      'Record opens with every group editable; the track pedals edit as one',
-      (tester) async {
-        await pump(tester);
-        await openLeds(tester);
-        final l10n = AppLocalizations.of(
-          tester.element(find.byType(PedalSetupPage)),
-        );
-        for (final button in PedalButton.values) {
-          expect(capOf(tester, button).enabled, isTrue, reason: button.name);
-          // The map previews the mode's colours, lit.
-          expect(capOf(tester, button).ledActive, isTrue, reason: button.name);
-        }
-        expect(capOf(tester, PedalButton.mode).ledColor, ledRed);
-        expect(capOf(tester, PedalButton.bank).ledColor, ledBankB);
-        await tester.tap(find.byKey(const Key('pedal_setup_cap_track3')));
-        await tester.pumpAndSettle();
-        for (final button in kTrackSwitches) {
-          expect(capOf(tester, button).selected, isTrue, reason: button.name);
-        }
-        expect(find.text(l10n.pedalSetupTrackGroup), findsOneWidget);
-        for (final state in [
-          PedalLedState.recording,
-          PedalLedState.overdubbing,
-          PedalLedState.playing,
-          PedalLedState.selected,
-          PedalLedState.pressed,
-        ]) {
-          expect(
-            find.byKey(Key('pedal_led_state_${state.name}')),
-            findsOneWidget,
-            reason: state.name,
-          );
-        }
-        // The colour wells sit a spacing token apart (#1590 PED-3).
-        expect(
-          tester
-                  .getTopLeft(
-                    find.byKey(const Key('pedal_led_state_overdubbing')),
-                  )
-                  .dx -
-              tester
-                  .getTopRight(
-                    find.byKey(const Key('pedal_led_state_recording')),
-                  )
-                  .dx,
-          SpacingTheme.standard.xl,
-        );
-        for (final key in [
-          for (final mode in InteractionMode.values)
-            'pedal_led_mode_${mode.name}',
-          'pedal_setup_context_pedals',
-          'pedal_setup_context_leds',
-        ]) {
-          final rect = tester.getRect(find.byKey(Key(key)));
-          for (final button in PedalButton.values) {
-            final cap = tester.getRect(
-              find.byKey(Key('pedal_setup_cap_${button.name}')),
-            );
-            expect(rect.overlaps(cap), isFalse, reason: '$key $button');
-          }
-        }
-        expect(tester.takeException(), isNull);
-      },
-    );
-
-    testWidgets('the mode tabs switch the shown colour map, and only LED '
-        'colors shows them', (tester) async {
-      await pump(tester);
-      final record = find.byKey(const Key('pedal_led_mode_record'));
-      expect(record, findsNothing);
-      await openLeds(tester);
-      expect(record, findsOneWidget);
-      await ledMode(tester, InteractionMode.mute);
-      expect(capOf(tester, PedalButton.mode).ledColor, ledGreen);
-      expect(capOf(tester, PedalButton.track1).ledColor, ledGreen);
-      expect(find.byKey(const Key('pedal_led_state_armed')), findsOneWidget);
-      // Custom colours only MODE and Bank; its pedals carry their own colour
-      // beside their assignment.
-      await ledMode(tester, InteractionMode.custom);
-      for (final button in PedalButton.values) {
-        final own = PedalBindingKey.unbindable.contains(button);
-        expect(capOf(tester, button).enabled, own, reason: button.name);
-        expect(capOf(tester, button).ledActive, own, reason: button.name);
-      }
-      expect(capOf(tester, PedalButton.mode).selected, isTrue);
-      expect(capOf(tester, PedalButton.mode).ledColor, ledYellow);
-      expect(find.byKey(const Key('pedal_led_state_current')), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets(
-      'Record and Mute are separate modes, each named and with its own map',
-      (tester) async {
-        await pump(tester);
-        await openLeds(tester);
-        final l10n = AppLocalizations.of(
-          tester.element(find.byType(PedalSetupPage)),
-        );
-        // One tab per mode, each by its own name, never the Exit action,
-        // across the content box under the title row.
-        final content = tester.getRect(
-          find.byKey(const Key('pedal_setup_page')),
-        );
-        Rect? previous;
-        for (final mode in InteractionMode.values) {
-          final tab = find.byKey(Key('pedal_led_mode_${mode.name}'));
-          expect(
-            tester.widget<LoopChoiceButton>(tab).label,
-            pedalLedModeLabel(l10n, mode),
-          );
-          final rect = tester.getRect(tab);
-          expect(rect.height, 64, reason: mode.name);
-          if (previous != null) {
-            expect(rect.top, previous.top, reason: mode.name);
-            expect(
-              rect.left - previous.right,
-              moreOrLessEquals(SpacingTheme.standard.sm),
-              reason: mode.name,
-            );
-          }
-          previous = rect;
-        }
-        expect(
-          tester.getRect(find.byKey(const Key('pedal_led_mode_record'))).left,
-          content.left + SpacingTheme.standard.xxl,
-        );
-        expect(
-          previous!.right,
-          moreOrLessEquals(content.right - SpacingTheme.standard.xxl),
-        );
-        expect(find.text(l10n.actionModeExit), findsNothing);
-        expect(modeTabSelected(tester, InteractionMode.record), isTrue);
-        await ledMode(tester, InteractionMode.mute);
-        expect(modeTabSelected(tester, InteractionMode.mute), isTrue);
-        expect(modeTabSelected(tester, InteractionMode.record), isFalse);
-
-        await paintBlack(tester, const Key('pedal_led_state_armed'));
-        await tester.tap(find.byKey(save));
-        await tester.pumpAndSettle();
-        final leds = control.state.pedalSetup.leds;
-        expect(
-          leds.colorFor(
-            InteractionMode.mute,
-            PedalLedGroup.tracks,
-            PedalLedState.armed,
-          ),
-          black,
-        );
-        expect(leds.isEdited(InteractionMode.record), isFalse);
-        // The console lights from the active mode's map: a dark track pedal
-        // carries its group's first colour, Mute's armed or Record's
-        // recording.
-        control.setMode(InteractionMode.mute);
-        await tester.pumpAndSettle();
-        expect(pedal.lastFrame!.colorFor(PedalButton.track2), black);
-        control.setMode(InteractionMode.record);
-        await tester.pumpAndSettle();
-        expect(pedal.lastFrame!.colorFor(PedalButton.track2), ledRed);
-      },
-    );
-
-    testWidgets("opens on the console's mode", (tester) async {
-      await pump(tester, mode: InteractionMode.mute);
-      await openLeds(tester);
-      expect(modeTabSelected(tester, InteractionMode.mute), isTrue);
-      expect(find.byKey(const Key('pedal_led_state_armed')), findsOneWidget);
-    });
-
-    testWidgets(
-      'a state colour previews in the draft, then saves, persists and lights',
-      (tester) async {
-        await pump(tester);
-        await openLeds(tester);
-        await tester.tap(find.byKey(const Key('pedal_setup_cap_mode')));
-        await tester.pumpAndSettle();
-        await paintBlack(tester, const Key('pedal_led_state_current'));
-        expect(capOf(tester, PedalButton.mode).ledColor, black);
-        // Nothing reaches the rig before Save.
-        expect(pedal.lastFrame!.colorFor(PedalButton.mode), ledRed);
-        expect(control.state.pedalSetup.leds.isEmpty, isTrue);
-        await tester.tap(find.byKey(cancel));
-        await tester.pumpAndSettle();
-        expect(capOf(tester, PedalButton.mode).ledColor, ledRed);
-
-        await paintBlack(tester, const Key('pedal_led_state_current'));
-        await tester.tap(find.byKey(save));
-        await tester.pumpAndSettle();
-        expect(
-          control.state.pedalSetup.leds.colorFor(
-            InteractionMode.record,
-            PedalLedGroup.mode,
-            PedalLedState.current,
-          ),
-          black,
-        );
-        expect(pedal.lastFrame!.colorFor(PedalButton.mode), black);
-        final loaded = PedalSetup.decode((await settings.loadPedalSetup())!);
-        expect(loaded, control.state.pedalSetup);
-        // Another mode is untouched.
-        control.setMode(InteractionMode.mute);
-        await tester.pumpAndSettle();
-        expect(pedal.lastFrame!.colorFor(PedalButton.mode), ledGreen);
-      },
-    );
-
-    testWidgets('reset to defaults puts the shown mode back', (tester) async {
-      await pump(tester);
-      await openLeds(tester);
-      final reset = find.byKey(const Key('pedal_led_reset'));
-      expect(tester.widget<LoopOutlinedButton>(reset).onTap, isNull);
-      await paintBlack(tester, const Key('pedal_led_state_playing'));
-      await ledMode(tester, InteractionMode.fx);
-      await paintBlack(tester, const Key('pedal_led_state_engaged'));
-      expect(tester.widget<LoopOutlinedButton>(reset).onTap, isNotNull);
-      await tester.tap(reset);
-      await tester.pumpAndSettle();
-      expect(tester.widget<LoopOutlinedButton>(reset).onTap, isNull);
-      await tester.tap(find.byKey(save));
-      await tester.pumpAndSettle();
-      final leds = control.state.pedalSetup.leds;
-      expect(leds.isEdited(InteractionMode.fx), isFalse);
-      expect(
-        leds.colorFor(
-          InteractionMode.record,
-          PedalLedGroup.tracks,
-          PedalLedState.playing,
-        ),
-        black,
-      );
-    });
-
-    testWidgets(
-      'cancel color and changed live setup cannot resurrect a stale dialog',
-      (tester) async {
-        await pump(tester);
-        await openLeds(tester);
-        await tester.tap(find.byKey(const Key('pedal_led_state_recording')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('pedal_color_cancel')));
-        await tester.pumpAndSettle();
-        expect(
-          tester.widget<LoopOutlinedButton>(find.byKey(save)).onTap,
-          isNull,
-        );
-        await tester.tap(find.byKey(const Key('pedal_led_state_recording')));
-        await tester.pumpAndSettle();
-        final replacement = control.state.pedalSetup.copyWith(
-          modePress: InteractionMode.fx,
-        );
-        await control.setPedalSetup(replacement);
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('pedal_color_done')));
-        await tester.pumpAndSettle();
-        expect(control.state.pedalSetup, replacement);
-        expect(
-          tester.widget<LoopOutlinedButton>(find.byKey(save)).onTap,
-          isNull,
-        );
-      },
-    );
-
-    testWidgets('a jack replaced while the dialog is open drops the colour', (
-      tester,
-    ) async {
-      await pump(tester);
-      await openLeds(tester);
-      await tester.tap(find.byKey(const Key('pedal_led_state_recording')));
-      await tester.pumpAndSettle();
-      final replacement = control.state.pedalSetup.copyWith(
-        external: ExternalPedalSetup().withJack(
-          PedalCtrlJack.ctrl1,
-          const ExternalJackSetup(type: ExternalJackType.dualSwitch),
-        ),
-      );
-      await control.setPedalSetup(replacement);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('pedal_color_done')));
-      await tester.pumpAndSettle();
-      expect(control.state.pedalSetup, replacement);
-      expect(tester.widget<LoopOutlinedButton>(find.byKey(save)).onTap, isNull);
-    });
-
-    testWidgets(
-      'a CTRL switch pressed while the dialog is open keeps the chosen colour',
-      (tester) async {
-        const input = PedalCtrlInput(PedalCtrlJack.ctrl1, PedalCtrlContact.tip);
-        final link = FakePedalLink();
-        await pump(tester, link: link);
-        link.hello();
-        await control.setPedalSetup(
-          control.state.pedalSetup.copyWith(
-            external: ExternalPedalSetup().withJack(
-              PedalCtrlJack.ctrl1,
-              ExternalJackSetup(
-                single: ExternalSwitchSetup(
-                  controls: ExternalControls(
-                    parameters: [
-                      ExternalParameter(
-                        target: const MasterGainTarget(),
-                        active: 1,
-                        inactive: 0,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-        await openLeds(tester);
-        await tester.tap(find.byKey(const Key('pedal_led_state_recording')));
-        await tester.pumpAndSettle();
-        tester
-            .widget<LoopSlider>(
-              find.byKey(const Key('pedal_color_slider_brightness')),
-            )
-            .onChanged(0);
-        await tester.pumpAndSettle();
-
-        for (final value in [0, 255, 0]) {
-          link.emit(
-            CtrlMessage(
-              jack: PedalCtrlJack.ctrl1,
-              kind: PedalCtrlKind.switchPedal,
-              value: value,
-            ),
-          );
-          await tester.pumpAndSettle();
-        }
-        expect(control.state.pedalSetup.external.logicalOn[input], isTrue);
-
-        await tester.tap(find.byKey(const Key('pedal_color_done')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(save));
-        await tester.pumpAndSettle();
-        expect(
-          control.state.pedalSetup.leds.colorFor(
-            InteractionMode.record,
-            PedalLedGroup.tracks,
-            PedalLedState.recording,
-          ),
-          black,
-        );
-        // Save keeps the state the press left the switch in.
-        expect(control.state.pedalSetup.external.logicalOn[input], isTrue);
-        // Ends the wait for the board's next hello.
-        unawaited(pedal.dispose());
-      },
-    );
-
-    testWidgets('failed colour Save keeps the wire colour and retries', (
-      tester,
-    ) async {
-      await pump(tester);
-      await openLeds(tester);
-      await tester.tap(find.byKey(const Key('pedal_setup_cap_mode')));
-      await tester.pumpAndSettle();
-      await paintBlack(tester, const Key('pedal_led_state_current'));
-      store.refuse = true;
-      await tester.tap(find.byKey(save));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('pedal_setup_save_failed')), findsOneWidget);
-      expect(control.state.pedalSetup.leds.isEmpty, isTrue);
-      expect(pedal.lastFrame!.colorFor(PedalButton.mode), ledRed);
-      expect(capOf(tester, PedalButton.mode).ledColor, black);
-      store.refuse = false;
-      await tester.tap(find.byKey(save));
-      await tester.pumpAndSettle();
-      expect(pedal.lastFrame!.colorFor(PedalButton.mode), black);
-    });
-
-    testWidgets(
-      'the Pedals tab colours each assignment beside its mapping, per bank',
-      (tester) async {
-        await pump(tester);
-        // Track 1, bank A.
-        await paintBlack(tester, const Key('pedal_setup_color_lit'));
-        await tester.tap(find.byKey(const Key('pedal_setup_cap_stop')));
-        await tester.pumpAndSettle();
-        await paintBlack(tester, const Key('pedal_setup_color_pressed'));
-        await tester.tap(find.byKey(save));
-        await tester.pumpAndSettle();
-        final leds = control.state.pedalSetup.leds;
-        expect(
-          leds.customColorFor(
-            const PedalBindingKey(button: PedalButton.track1, bank: 0),
-            PedalLedState.lit,
-          ),
-          black,
-        );
-        expect(
-          leds.customColorFor(
-            const PedalBindingKey(button: PedalButton.track1, bank: 1),
-            PedalLedState.lit,
-          ),
-          ledWhite,
-        );
-        expect(
-          leds.customColorFor(
-            const PedalBindingKey(button: PedalButton.stop),
-            PedalLedState.pressed,
-          ),
-          black,
-        );
-        // Custom mode carries Track 1's own colour onto the wire.
-        control.setMode(InteractionMode.custom);
-        await tester.pumpAndSettle();
-        expect(pedal.lastFrame!.colorFor(PedalButton.track1), black);
-        expect(tester.takeException(), isNull);
-      },
-    );
   });
 }

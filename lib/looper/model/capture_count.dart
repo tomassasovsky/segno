@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:looper_repository/looper_repository.dart';
 
 /// What a recording take's count shows (#1936), quantised to what changes on
@@ -16,9 +18,9 @@ const CaptureCount kNoCaptureCount = (
 
 /// [capture]'s count. With a bar length ([framesPerBar]) it counts bars: the
 /// bar being recorded, from 1, and the bars of the target when the take has
-/// one. Without, it counts the seconds captured at [sampleRate], and the
-/// whole bars captured at the beat analysis's estimate
-/// ([estimateFramesPerBar], null with none).
+/// one (a part of a bar at its end counts as a bar). Without, it counts the
+/// seconds captured at [sampleRate], and the whole bars captured at the beat
+/// analysis's estimate ([estimateFramesPerBar], null with none).
 CaptureCount captureCountOf(
   TakeCapture capture, {
   required double? framesPerBar,
@@ -26,9 +28,7 @@ CaptureCount captureCountOf(
   double? estimateFramesPerBar,
 }) {
   if (framesPerBar != null && framesPerBar > 0) {
-    final ofBars = capture.targetFrames > 0
-        ? (capture.targetFrames / framesPerBar).round()
-        : 0;
+    final ofBars = targetBarsOf(capture, framesPerBar).ceil();
     final bar = capture.frames ~/ framesPerBar + 1;
     // The seam's crossfade captures a few frames past the target.
     return (
@@ -47,6 +47,53 @@ CaptureCount captureCountOf(
         ? capture.frames ~/ estimate
         : 0,
   );
+}
+
+/// [capture]'s target in bars of [framesPerBar] frames, `0` without a target.
+/// A length within a hundredth of a bar of a whole count is that count: the
+/// tempo's rounding is not a part of a bar.
+double targetBarsOf(TakeCapture capture, double framesPerBar) {
+  final bars = capture.targetFrames / framesPerBar;
+  final whole = bars.roundToDouble();
+  return whole > 0 && (bars - whole).abs() < 0.01 ? whole : bars;
+}
+
+/// A take as blocks: how many bars it draws, and how many of them are full
+/// (`2.5` is two full blocks and half the third).
+typedef TakeBlocks = ({int bars, double filled});
+
+/// [capture]'s blocks, one for each bar [captureCountOf] counts with the same
+/// arguments: the bars so far with the last one filling, the target's bars
+/// filling to its end, or the estimated bars, all full. A take whose bars
+/// nothing counts is one block: full, or filling toward its target.
+TakeBlocks takeBlocksOf(
+  TakeCapture capture, {
+  required double? framesPerBar,
+  required int sampleRate,
+  double? estimateFramesPerBar,
+}) {
+  final count = captureCountOf(
+    capture,
+    framesPerBar: framesPerBar,
+    sampleRate: sampleRate,
+    estimateFramesPerBar: estimateFramesPerBar,
+  );
+  if (count.bar > 0) {
+    final soFar = capture.frames / framesPerBar!;
+    if (count.ofBars == 0) return (bars: count.bar, filled: soFar);
+    // The last block fills to the target's end, also when the target ends
+    // inside a bar.
+    final target = targetBarsOf(capture, framesPerBar);
+    final before = count.ofBars - 1;
+    final filled = soFar <= before
+        ? soFar
+        : before + math.min<double>(1, (soFar - before) / (target - before));
+    return (bars: count.ofBars, filled: filled);
+  }
+  if (count.approxBars > 0) {
+    return (bars: count.approxBars, filled: count.approxBars.toDouble());
+  }
+  return (bars: 1, filled: capture.targetFrames > 0 ? capture.progress : 1);
 }
 
 /// One bar in frames at the beat analysis's estimate [bpm] (#1936), in

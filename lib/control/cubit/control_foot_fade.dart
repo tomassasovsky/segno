@@ -22,9 +22,8 @@ extension _FootFadeControl on ControlCubit {
     // A pending track hold follows a bank change until it fires: the slot
     // resolves against the bank current at activation, never at contact.
     // _armGesture already retires the gesture on a Session change.
-    void dispatch(FootFadeAction action) {
-      if (_fadeEditable) _dispatchFadeAction(action, role.slot);
-    }
+    bool dispatch(FootFadeAction action) =>
+        _fadeEditable && _dispatchFadeAction(action, role.slot);
 
     _armGesture(
       _systemGesture(button) ??

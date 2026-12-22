@@ -290,6 +290,7 @@ extension MidiControlEditing on ControlCubit {
   /// Pauses only the edited device, owned by one route/draft identity.
   void beginMidiEdit({required String device, required Object owner}) {
     _midiLearnTimer?.cancel();
+    _midiIncoming = const [];
     _retireMidi(device: device);
     _publishMidi(
       state.copyWith(
@@ -309,11 +310,13 @@ extension MidiControlEditing on ControlCubit {
   }
 
   /// Starts Learn on the edited device in an explicit format and wire
-  /// channel; the mapping it learns names that device.
+  /// channel, hearing only [kind] when one is given; the mapping it learns
+  /// names that device.
   void startMidiLearn(
     MidiProtocol protocol, {
     required Object owner,
     int? channel,
+    ControllerSourceKind? kind,
   }) {
     final edit = state.midiEdit;
     if (edit == null ||
@@ -328,7 +331,12 @@ extension MidiControlEditing on ControlCubit {
     _publishMidi(
       state.copyWith(
         midiEdit: edit.withLearn(
-          MidiLearn(protocol: protocol, token: token, channel: channel),
+          MidiLearn(
+            protocol: protocol,
+            token: token,
+            channel: channel,
+            kind: kind,
+          ),
         ),
       ),
     );
@@ -378,8 +386,15 @@ extension MidiControlEditing on ControlCubit {
           };
     _midiLevelTimer?.cancel();
     _midiLevelTimer = null;
-    _publishMidi(state.copyWith(midiLevels: Map.unmodifiable(_midiLevels)));
+    _publishMidiReadings();
   }
+
+  void _publishMidiReadings() => _publishMidi(
+    state.copyWith(
+      midiLevels: Map.unmodifiable(_midiLevels),
+      midiEdit: state.midiEdit?.withIncoming(_midiIncoming),
+    ),
+  );
 
   /// A device whose capture opened, closed or reopened releases what its
   /// mappings hold; the other devices keep theirs.
@@ -417,7 +432,8 @@ extension MidiControlEditing on ControlCubit {
     if (edit?.device == device &&
         learn != null &&
         learn.isListening &&
-        (learn.channel == null || learn.channel == input.midiChannel)) {
+        (learn.channel == null || learn.channel == input.midiChannel) &&
+        (learn.kind == null || learn.kind == input.kind)) {
       final reading = _midiLearnDecoder.feed(device, input, learn.protocol);
       if (reading != null &&
           reading.delta != 0 &&
@@ -431,10 +447,23 @@ extension MidiControlEditing on ControlCubit {
                 protocol: learn.protocol,
                 token: learn.token,
                 channel: learn.channel,
+                kind: learn.kind,
                 reading: reading,
               ),
             ),
           ),
+        );
+      }
+    }
+    if (edit?.device == device) {
+      final received = _midiLearnDecoder.feed(
+        device,
+        input,
+        MidiProtocol.standard,
+      );
+      if (received != null) {
+        _midiIncoming = List.unmodifiable(
+          [received, ..._midiIncoming].take(MidiEdit.incomingLimit),
         );
       }
     }
@@ -453,7 +482,7 @@ extension MidiControlEditing on ControlCubit {
     }
     _midiLevelTimer ??= Timer(const Duration(milliseconds: 33), () {
       _midiLevelTimer = null;
-      _publishMidi(state.copyWith(midiLevels: Map.unmodifiable(_midiLevels)));
+      _publishMidiReadings();
     });
     if (!_midiCanDispatch(device)) return;
     final readings = [

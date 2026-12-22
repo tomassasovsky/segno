@@ -32,7 +32,7 @@ class _Window with LinkStreams implements MainScreenLink {
   Future<bool> ping() async => false;
 
   @override
-  void showRefusal(String refusal) {}
+  Future<bool> showCalibrationArea(PanelInsets area) async => false;
 
   @override
   Future<bool> showCalibrationTarget(
@@ -102,12 +102,13 @@ void main() {
     await playheads.close();
   });
 
-  WaveformDisplayController build() => WaveformDisplayController(
-    log: silentLog,
-    repository: repository,
-    window: ReadoutRepository(link: window),
-    context: _context(0),
-  );
+  WaveformDisplayController build({WaveformDisplayContext? context}) =>
+      WaveformDisplayController(
+        log: silentLog,
+        repository: repository,
+        window: ReadoutRepository(link: window),
+        context: context ?? _context(0),
+      );
 
   for (final dispose in [false, true]) {
     test('${dispose ? 'close' : 'disable'} during opening sends no frames', () {
@@ -383,49 +384,6 @@ void main() {
     });
   });
 
-  test('a change in what a tempo change does reaches the readout (#1654)', () {
-    fakeAsync((clock) {
-      final display = build()..start(enabled: true);
-      clock
-        ..flushMicrotasks()
-        ..elapse(const Duration(milliseconds: 40));
-      expect(window.readouts.last.tempoFollow, ReadoutTempoFollow.free);
-      final pushes = window.readouts.length;
-
-      // Only the follow state moves: the tracks, tempo and grid stand still.
-      when(() => repository.lastState).thenReturn(
-        const LooperState(
-          tracks: [Track(), Track(channel: 1)],
-          tempoFollow: TempoFollowState.retimes,
-        ),
-      );
-      clock.elapse(const Duration(milliseconds: 40));
-      expect(window.readouts, hasLength(pushes + 1));
-      expect(window.readouts.last.tempoFollow, ReadoutTempoFollow.retimes);
-      unawaited(display.close());
-      clock.flushMicrotasks();
-    });
-  });
-
-  test('every tempo follow state reaches the readout by its own name', () {
-    fakeAsync((clock) {
-      final display = build()..start(enabled: true);
-      clock.flushMicrotasks();
-      for (final follow in TempoFollowState.values) {
-        when(() => repository.lastState).thenReturn(
-          LooperState(
-            tracks: const [Track(), Track(channel: 1)],
-            tempoFollow: follow,
-          ),
-        );
-        clock.elapse(const Duration(milliseconds: 40));
-        expect(window.readouts.last.tempoFollow.name, follow.name);
-      }
-      unawaited(display.close());
-      clock.flushMicrotasks();
-    });
-  });
-
   test('every save step reaches the readout by its own name', () {
     fakeAsync((clock) {
       final display = build()..start(enabled: true);
@@ -485,28 +443,7 @@ void main() {
     });
   });
 
-  test('an external clock owning the tempo reaches the readout', () {
-    when(() => repository.lastState).thenReturn(
-      const LooperState(
-        tracks: [Track()],
-        transport: TransportState(
-          tempoBpm: 120,
-          tempoSource: TempoSource.external,
-        ),
-      ),
-    );
-    fakeAsync((clock) {
-      final display = build()..start(enabled: true);
-      clock
-        ..flushMicrotasks()
-        ..elapse(const Duration(milliseconds: 40));
-      expect(window.readouts.last.clockOwnsTempo, isTrue);
-      unawaited(display.close());
-      clock.flushMicrotasks();
-    });
-  });
-
-  test('the loop settings and the dim reach the readout through the '
+  test('the dim, the views and the tuner reach the readout through the '
       'context', () {
     fakeAsync((clock) {
       final display = build()..start(enabled: true);
@@ -515,26 +452,128 @@ void main() {
         ..elapse(const Duration(milliseconds: 40));
       final pushes = window.readouts.length;
 
-      const loop = ReadoutLoopSettings(
-        lengthBars: 4,
-        timing: RecordTiming.bar,
-        ready: true,
+      const views = ReadoutViews(
+        shown: [ReadoutView.selectedTrack, ReadoutView.tracks],
+        startsOn: ReadoutView.tracks,
       );
+      const tuner = ReadoutTuner(note: 'A', octave: 4, cents: 2);
       display.updateContext(
         const WaveformDisplayContext(
           cursor: 0,
           name: 'Track 1',
           defaultName: true,
-          mode: 'record',
+          mode: 'tuner',
           bank: 0,
           goodbye: ReadoutGoodbye.none,
-          loop: loop,
+          dimmed: true,
+          views: views,
+          tuner: tuner,
         ),
       );
       clock.elapse(const Duration(milliseconds: 40));
       expect(window.readouts, hasLength(pushes + 1));
-      expect(window.readouts.last.loop, loop);
+      final readout = window.readouts.last;
+      expect(readout.dimmed, isTrue);
+      expect(readout.views, views);
+      expect(readout.tuner, tuner);
+      unawaited(display.close());
+      clock.flushMicrotasks();
+    });
+  });
 
+  test('every track, the beat and the loop bar reach the readout, each '
+      "track's place to the hundredth", () {
+    when(() => repository.lastState).thenReturn(
+      const LooperState(
+        tracks: [
+          Track(state: TrackState.playing),
+          Track(channel: 1, muted: true),
+        ],
+        transport: TransportState(currentBeat: 3, loopBars: 4, primaryTrack: 0),
+      ),
+    );
+    when(() => repository.playhead)
+        .thenReturn(const Playhead(tracks: [0.6012, 0]));
+    fakeAsync((clock) {
+      final display = build(
+        context: const WaveformDisplayContext(
+          cursor: 0,
+          name: 'Track 1',
+          defaultName: true,
+          mode: 'record',
+          bank: 0,
+          goodbye: ReadoutGoodbye.none,
+          names: ['Gtr', 'Bass'],
+          defaultNames: [false, false],
+          views: ReadoutViews(
+            shown: [
+              ReadoutView.selectedTrack,
+              ReadoutView.tracks,
+              ReadoutView.time,
+            ],
+          ),
+        ),
+      )..start(enabled: true);
+      clock
+        ..flushMicrotasks()
+        ..elapse(const Duration(milliseconds: 40));
+      final readout = window.readouts.last;
+      expect(readout.tracks.map((track) => track.name), ['Gtr', 'Bass']);
+      expect(readout.tracks.first.state, 'playing');
+      expect(readout.tracks.first.progress, 0.6);
+      expect(readout.tracks.last.muted, isTrue);
+      expect(readout.beat, 3);
+      expect(readout.loopBar, 3);
+      expect(readout.loopBars, 4);
+      expect(readout.song, isFalse);
+      expect(readout.songNow, -1);
+      expect(readout.songNext, -1);
+
+      // A place that moves less than a hundredth sends nothing new.
+      final pushes = window.readouts.length;
+      when(() => repository.playhead)
+          .thenReturn(const Playhead(tracks: [0.6031, 0]));
+      clock.elapse(const Duration(milliseconds: 40));
+      expect(window.readouts, hasLength(pushes));
+      unawaited(display.close());
+      clock.flushMicrotasks();
+    });
+  });
+
+  test('with the selected track alone, the places and the beat stay off '
+      'the wire, so a playing loop sends nothing new', () {
+    when(() => repository.lastState).thenReturn(
+      const LooperState(
+        tracks: [Track(state: TrackState.playing)],
+        transport: TransportState(currentBeat: 3, loopBars: 4, primaryTrack: 0),
+      ),
+    );
+    when(() => repository.playhead).thenReturn(const Playhead(tracks: [0.6]));
+    fakeAsync((clock) {
+      final display = build()..start(enabled: true);
+      clock
+        ..flushMicrotasks()
+        ..elapse(const Duration(milliseconds: 40));
+      final readout = window.readouts.last;
+      expect(readout.tracks.single.progress, 0);
+      expect((readout.beat, readout.loopBar), (0, 0));
+      unawaited(display.close());
+      clock.flushMicrotasks();
+    });
+  });
+
+  test('the meters ride the wire only while Levels is on, named as '
+      'given', () {
+    when(() => repository.lastState)
+        .thenReturn(const LooperState(tracks: [Track()]));
+    when(() => repository.meters)
+        .thenReturn(const MeterLevels(inputPeaks: [0.1, 1]));
+    fakeAsync((clock) {
+      final display = build()..start(enabled: true);
+      clock
+        ..flushMicrotasks()
+        ..elapse(const Duration(milliseconds: 40));
+      expect(window.readouts.last.levels, isNull);
       display.updateContext(
         const WaveformDisplayContext(
           cursor: 0,
@@ -543,13 +582,81 @@ void main() {
           mode: 'record',
           bank: 0,
           goodbye: ReadoutGoodbye.none,
-          loop: loop,
-          dimmed: true,
+          views: ReadoutViews(
+            shown: [ReadoutView.selectedTrack, ReadoutView.levels],
+          ),
+          inputNames: {0: 'Guitar'},
         ),
       );
       clock.elapse(const Duration(milliseconds: 40));
-      expect(window.readouts, hasLength(pushes + 2));
-      expect(window.readouts.last.dimmed, isTrue);
+      final levels = window.readouts.last.levels!;
+      expect([for (final m in levels.inputs) m.name], ['Guitar', '']);
+      expect(levels.inputs[1].clip, isTrue);
+      expect(levels.clipped, 'in:1');
+      unawaited(display.close());
+      clock.flushMicrotasks();
+    });
+  });
+
+  test('a count-in reaches the readout only while it counts', () {
+    when(() => repository.lastState).thenReturn(
+      const LooperState(
+        tracks: [Track()],
+        transport: TransportState(countInBeatsLeft: 2),
+      ),
+    );
+    fakeAsync((clock) {
+      final display = build()..start(enabled: true);
+      clock
+        ..flushMicrotasks()
+        ..elapse(const Duration(milliseconds: 40));
+      expect(window.readouts.last.countInBeatsLeft, 0);
+      when(() => repository.lastState).thenReturn(
+        const LooperState(
+          tracks: [Track()],
+          transport: TransportState(countingIn: true, countInBeatsLeft: 2),
+        ),
+      );
+      clock.elapse(const Duration(milliseconds: 40));
+      expect(window.readouts.last.countInBeatsLeft, 2);
+      unawaited(display.close());
+      clock.flushMicrotasks();
+    });
+  });
+
+  test('Song mode sends the section that sounds, the one queued, and the '
+      'bars and beats left', () {
+    when(() => repository.lastState).thenReturn(
+      const LooperState(
+        status: EngineStatus(sampleRate: 1000),
+        tracks: [
+          Track(state: TrackState.playing, lengthFrames: 8000),
+          Track(channel: 1, state: TrackState.stopped, lengthFrames: 4000),
+        ],
+        transport: TransportState(
+          masterLengthFrames: 8000,
+          loopBars: 4,
+          looperMode: LooperMode.song,
+          songQueuedTrack: 1,
+        ),
+      ),
+    );
+    when(() => repository.playhead)
+        .thenReturn(const Playhead(tracks: [0.8, 0]));
+    fakeAsync((clock) {
+      final display = build()..start(enabled: true);
+      clock
+        ..flushMicrotasks()
+        ..elapse(const Duration(milliseconds: 40));
+      final readout = window.readouts.last;
+      expect(readout.song, isTrue);
+      expect(readout.songNow, 0);
+      expect(readout.songNext, 1);
+      // Four bars of 4/4: bar 4 of 4 plays, a bar left, and 0.2 of sixteen
+      // beats is 3.2, so 4 to count.
+      expect(readout.tracks.first.bars, 4);
+      expect(readout.songBarsLeft, 1);
+      expect(readout.songBeatsLeft, 4);
       unawaited(display.close());
       clock.flushMicrotasks();
     });

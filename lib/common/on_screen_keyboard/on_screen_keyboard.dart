@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/svg_path.dart';
 import 'package:segno/theme/theme.dart';
 
 /// Which key layout the on-screen keyboard offers.
@@ -47,12 +48,17 @@ OnScreenKeyboardLayout layoutForInputType(TextInputType? type) {
   return OnScreenKeyboardLayout.text;
 }
 
-/// The console's on-screen keyboard: a pure key surface that reports presses
-/// and holds no text state of its own.
+/// The console's on-screen keyboard, as the Keyboard boards draw it: a pure
+/// key surface that reports presses and holds no text state of its own.
 ///
 /// Deliberately dumb — every edit is applied by the host against the focused
 /// field's controller, so this widget never has to know what is being typed
 /// into, and a field's own formatters and validators still run.
+///
+/// Keys are 88 high with 10 between them. The letters share ten units across
+/// the width; shift, delete and 123 take one and a half, space five and a
+/// half, the action two. The action key is the only white key and says what
+/// it does.
 class OnScreenKeyboard extends StatefulWidget {
   /// Creates an [OnScreenKeyboard].
   const new({
@@ -62,8 +68,7 @@ class OnScreenKeyboard extends StatefulWidget {
     required this.onDone,
     this.doneLabel,
     this.showNumberRow = false,
-    this.keyHeight = standardKeyHeight,
-    this.labelSize = standardLabelSize,
+    this.capsLock = false,
     super.key,
   });
 
@@ -81,39 +86,25 @@ class OnScreenKeyboard extends StatefulWidget {
 
   /// Caption for the action key. Defaults to a generic "done".
   ///
-  /// A key that says what it *does* — "Join" over a WiFi passphrase — is worth
-  /// more than a generic one on a surface with no other affordance to read.
+  /// A key that says what it *does* — "Connect" over a Wi-Fi password — is
+  /// worth more than a generic one on a surface with no other affordance to
+  /// read.
   final String? doneLabel;
 
-  /// Whether to draw a digit row above the letters.
-  ///
-  /// Off by default; on for fields that are full of digits. A passphrase is,
-  /// and a layer switch per digit is unusable standing over a console.
+  /// Whether to draw a digit row above the letters: a password's.
   final bool showNumberRow;
 
-  /// The keys' height, sized for a foot-console: pressed while standing,
-  /// often with one hand. Public so the host sizes its panel from the keys
-  /// rather than from a guess that can drift out of step with them.
-  static const double standardKeyHeight = 54;
+  /// Whether the keys open with caps locked, as a track name does.
+  final bool capsLock;
 
-  /// The keys' label size at [standardKeyHeight].
-  static const double standardLabelSize = 17;
-
-  /// This keyboard's key height: [standardKeyHeight] in the console's sheets
-  /// and panels, taller on a full-size page (#1672). The text layout's
-  /// special keys keep their fixed widths, so a taller keyboard is the
-  /// numeric pad's.
-  final double keyHeight;
-
-  /// This keyboard's label size; glyph keys scale with it.
-  final double labelSize;
+  /// The keys' height: big enough to hit standing, with one hand.
+  static const double standardKeyHeight = 88;
 
   /// The gap between two keys, across and down. The keyboard's outer keys
-  /// sit on its own edges, so a sheet lines them up with the field above
-  /// (#1672).
-  static const double keyGap = 6;
+  /// sit on its own edges, so a panel lines them up with the field above.
+  static const double keyGap = 10;
 
-  /// The keyboard's height for [rows] rows of [standardKeyHeight] keys.
+  /// The keyboard's height for [rows] rows of keys.
   static double heightOf(int rows) =>
       rows * standardKeyHeight + (rows - 1) * keyGap;
 
@@ -122,7 +113,9 @@ class OnScreenKeyboard extends StatefulWidget {
 }
 
 class _OnScreenKeyboardState extends State<OnScreenKeyboard> {
-  _ShiftState _shift = _ShiftState.off;
+  late _ShiftState _shift = widget.capsLock
+      ? _ShiftState.locked
+      : _ShiftState.off;
   bool _symbols = false;
 
   /// Whether the next character should come out uppercase — true for both the
@@ -182,23 +175,27 @@ class _OnScreenKeyboardState extends State<OnScreenKeyboard> {
     }
   }
 
+  void _switchLayer() => setState(() {
+    _symbols = !_symbols;
+    // A one-shot shift is spent by the layer change; a caps-lock persists,
+    // so returning to the letters keeps the latch the performer set.
+    if (_shift == _ShiftState.oneShot) _shift = _ShiftState.off;
+  });
+
   @override
   Widget build(BuildContext context) {
-    final height = widget.keyHeight;
-    final labelSize = widget.labelSize;
+    final done = widget.doneLabel ?? 'done';
     if (widget.layout == OnScreenKeyboardLayout.numeric) {
       return _NumericPad(
-        doneLabel: widget.doneLabel ?? 'done',
-        height: height,
-        labelSize: labelSize,
+        doneLabel: done,
         onKey: _tap,
         onBackspace: widget.onBackspace,
         onDone: widget.onDone,
       );
     }
     // With the digit row drawn above the letters, the symbols layer no longer
-    // has to spend its first row on digits, and gains the punctuation row the
-    // mockups draw instead.
+    // has to spend its first row on digits, and gains a punctuation row
+    // instead.
     final upper = _symbols
         ? (widget.showNumberRow
               ? [_symRow2, _symRow3Wide]
@@ -207,126 +204,122 @@ class _OnScreenKeyboardState extends State<OnScreenKeyboard> {
     final third = _symbols
         ? (widget.showNumberRow ? _symRow4 : _symRow3)
         : _row3;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      spacing: OnScreenKeyboard.keyGap,
-      children: [
-        if (widget.showNumberRow)
-          _KeyRow(
-            keys: _symRow1.split(''),
-            uppercase: _uppercase,
-            height: height,
-            labelSize: labelSize,
-            onTap: _tap,
-          ),
-        for (final row in upper)
-          _KeyRow(
-            keys: row.split(''),
-            uppercase: _uppercase,
-            height: height,
-            labelSize: labelSize,
-            onTap: _tap,
-          ),
-        Row(
-          spacing: OnScreenKeyboard.keyGap,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const gap = OnScreenKeyboard.keyGap;
+        // Ten letter keys and their nine gaps fill the width.
+        final unit = (constraints.maxWidth - 9 * gap) / 10;
+        double span(double units) => unit * units + gap * (units - 1);
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: gap,
           children: [
-            if (!_symbols)
-              _SpecialKey(
-                // Each state reads at a glance: an outline arrow off, a filled
-                // arrow on a blue tint armed, and — emphatically apart from
-                // armed — the caps-lock glyph (arrow over a bar) on a SOLID
-                // bright-accent cap when latched.
-                icon: switch (_shift) {
-                  _ShiftState.off => Icons.arrow_upward_outlined,
-                  _ShiftState.oneShot => Icons.arrow_upward,
-                  _ShiftState.locked => Icons.keyboard_capslock,
-                },
-                selected: _shift == _ShiftState.oneShot,
-                locked: _shift == _ShiftState.locked,
-                height: height,
-                labelSize: labelSize,
-                onPressed: _onShiftTap,
-                semanticLabel: switch (_shift) {
-                  _ShiftState.off => 'Shift',
-                  _ShiftState.oneShot => 'Shift',
-                  _ShiftState.locked => 'Caps lock',
-                },
-              ),
-            for (final k in third.split(''))
-              Expanded(
-                child: _CharKey(
-                  value: k,
-                  display: _uppercase ? k.toUpperCase() : k,
-                  height: height,
-                  labelSize: labelSize,
-                  onTap: _tap,
-                ),
-              ),
-            _SpecialKey(
-              icon: Icons.backspace_outlined,
-              height: height,
-              labelSize: labelSize,
-              onPressed: widget.onBackspace,
-              semanticLabel: 'Delete',
-            ),
-          ],
-        ),
-        Row(
-          spacing: OnScreenKeyboard.keyGap,
-          children: [
-            _SpecialKey(
-              label: _symbols ? 'abc' : '?123',
-              height: height,
-              labelSize: labelSize,
-              onPressed: () => setState(() {
-                _symbols = !_symbols;
-                // A one-shot shift is spent by the layer change; a caps-lock
-                // persists, so returning to the letters keeps the latch the
-                // performer set rather than silently dropping it.
-                if (_shift == _ShiftState.oneShot) _shift = _ShiftState.off;
-              }),
-            ),
-            Expanded(
-              flex: 4,
-              child: _CharKey(
-                value: ' ',
-                display: 'space',
-                height: height,
-                labelSize: labelSize,
+            if (widget.showNumberRow)
+              _KeyRow(keys: _symRow1, uppercase: false, indent: 0, onTap: _tap),
+            for (final row in upper)
+              _KeyRow(
+                keys: row,
+                uppercase: _uppercase,
+                // A nine-key row sits half a key in, as the board's second
+                // row does.
+                indent: row.length == 9 ? (unit + gap) / 2 : 0,
                 onTap: _tap,
               ),
+            Row(
+              spacing: gap,
+              children: [
+                SizedBox(
+                  width: span(1.5),
+                  child: _symbols
+                      ? const SizedBox(
+                          height: OnScreenKeyboard.standardKeyHeight,
+                        )
+                      : _KeyCap(
+                          key: const Key('keyboard_shift'),
+                          kind: _shift == _ShiftState.off
+                              ? _KeyKind.modifier
+                              : _KeyKind.on,
+                          semanticLabel: _shift == _ShiftState.locked
+                              ? 'Caps lock'
+                              : 'Shift',
+                          onPressed: _onShiftTap,
+                          child: _ShiftGlyph(shift: _shift),
+                        ),
+                ),
+                for (final k in third.split(''))
+                  Expanded(
+                    child: _CharKey(
+                      value: k,
+                      display: _uppercase ? k.toUpperCase() : k,
+                      onTap: _tap,
+                    ),
+                  ),
+                SizedBox(
+                  width: span(1.5),
+                  child: _KeyCap(
+                    key: const Key('keyboard_backspace'),
+                    kind: _KeyKind.modifier,
+                    semanticLabel: 'Delete',
+                    onPressed: widget.onBackspace,
+                    child: const _Glyph(_backspacePath),
+                  ),
+                ),
+              ],
             ),
-            _SpecialKey(
-              label: widget.doneLabel ?? 'done',
-              height: height,
-              labelSize: labelSize,
-              onPressed: widget.onDone,
-              primary: true,
+            Row(
+              spacing: gap,
+              children: [
+                SizedBox(
+                  width: span(1.5),
+                  child: _KeyCap(
+                    key: const Key('keyboard_layer'),
+                    kind: _KeyKind.modifier,
+                    onPressed: _switchLayer,
+                    child: _Label(_symbols ? 'ABC' : '123', size: 26),
+                  ),
+                ),
+                SizedBox(
+                  width: span(5.5),
+                  child: _KeyCap(
+                    key: const Key('keyboard_space'),
+                    kind: _KeyKind.char,
+                    semanticLabel: 'Space',
+                    onPressed: () => _tap(' '),
+                    child: const SizedBox.shrink(),
+                  ),
+                ),
+                Expanded(
+                  child: _CharKey(value: '.', display: '.', onTap: _tap),
+                ),
+                SizedBox(
+                  width: span(2),
+                  child: _KeyCap(
+                    key: const Key('keyboard_action'),
+                    kind: _KeyKind.action,
+                    onPressed: widget.onDone,
+                    child: _Label(done, size: 28),
+                  ),
+                ),
+              ],
             ),
           ],
-        ),
-      ],
+        );
+      },
     );
   }
 }
 
-/// The numeric pad: three columns of digits, the point and delete, with
-/// the action key under them.
+/// The number pad: three columns of digits, the point and delete under
+/// them, and the action key across the bottom.
 class _NumericPad extends StatelessWidget {
   const new({
     required this.doneLabel,
-    required this.height,
-    required this.labelSize,
     required this.onKey,
     required this.onBackspace,
     required this.onDone,
   });
 
-  static const _keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0'];
-
   final String doneLabel;
-  final double height;
-  final double labelSize;
   final ValueChanged<String> onKey;
   final VoidCallback onBackspace;
   final VoidCallback onDone;
@@ -336,81 +329,81 @@ class _NumericPad extends StatelessWidget {
     mainAxisSize: MainAxisSize.min,
     spacing: OnScreenKeyboard.keyGap,
     children: [
-      for (var row = 0; row < 4; row++)
+      for (final row in const ['123', '456', '789'])
         Row(
           spacing: OnScreenKeyboard.keyGap,
           children: [
-            for (var col = 0; col < 3; col++)
-              if (row * 3 + col < _keys.length)
-                Expanded(
-                  child: _CharKey(
-                    value: _keys[row * 3 + col],
-                    display: _keys[row * 3 + col],
-                    height: height,
-                    labelSize: labelSize,
-                    onTap: onKey,
-                  ),
-                )
-              else
-                Expanded(
-                  child: _SpecialKey(
-                    icon: Icons.backspace_outlined,
-                    height: height,
-                    labelSize: labelSize,
-                    onPressed: onBackspace,
-                    semanticLabel: 'Delete',
-                  ),
-                ),
+            for (final k in row.split(''))
+              Expanded(
+                child: _CharKey(value: k, display: k, size: 38, onTap: onKey),
+              ),
           ],
         ),
       Row(
+        spacing: OnScreenKeyboard.keyGap,
         children: [
           Expanded(
-            child: _SpecialKey(
-              label: doneLabel,
-              height: height,
-              labelSize: labelSize,
-              onPressed: onDone,
-              primary: true,
+            child: _KeyCap(
+              key: const Key('keyboard_point'),
+              kind: _KeyKind.modifier,
+              onPressed: () => onKey('.'),
+              child: const _Label('.', size: 30),
+            ),
+          ),
+          Expanded(
+            child: _CharKey(value: '0', display: '0', size: 38, onTap: onKey),
+          ),
+          Expanded(
+            child: _KeyCap(
+              key: const Key('keyboard_backspace'),
+              kind: _KeyKind.modifier,
+              semanticLabel: 'Delete',
+              onPressed: onBackspace,
+              child: const _Glyph(_backspacePath),
             ),
           ),
         ],
+      ),
+      _KeyCap(
+        key: const Key('keyboard_action'),
+        kind: _KeyKind.action,
+        onPressed: onDone,
+        child: _Label(doneLabel, size: 28),
       ),
     ],
   );
 }
 
-/// A row of character keys sharing the width.
+/// A row of character keys sharing the width, [indent] in from each side.
 class _KeyRow extends StatelessWidget {
   const new({
     required this.keys,
     required this.uppercase,
-    required this.height,
-    required this.labelSize,
+    required this.indent,
     required this.onTap,
   });
 
-  final List<String> keys;
+  final String keys;
   final bool uppercase;
-  final double height;
-  final double labelSize;
+  final double indent;
   final ValueChanged<String> onTap;
 
   @override
-  Widget build(BuildContext context) => Row(
-    spacing: OnScreenKeyboard.keyGap,
-    children: [
-      for (final k in keys)
-        Expanded(
-          child: _CharKey(
-            value: k,
-            display: uppercase ? k.toUpperCase() : k,
-            height: height,
-            labelSize: labelSize,
-            onTap: onTap,
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.symmetric(horizontal: indent),
+    child: Row(
+      spacing: OnScreenKeyboard.keyGap,
+      children: [
+        for (final k in keys.split(''))
+          Expanded(
+            child: _CharKey(
+              value: k,
+              display: uppercase ? k.toUpperCase() : k,
+              onTap: onTap,
+            ),
           ),
-        ),
-    ],
+      ],
+    ),
   );
 }
 
@@ -419,159 +412,230 @@ class _CharKey extends StatelessWidget {
   const new({
     required this.value,
     required this.display,
-    required this.height,
-    required this.labelSize,
     required this.onTap,
+    this.size = 34,
   });
 
   final String value;
   final String display;
-  final double height;
-  final double labelSize;
   final ValueChanged<String> onTap;
+  final double size;
 
   @override
   Widget build(BuildContext context) => _KeyCap(
-    label: display,
-    height: height,
-    labelSize: labelSize,
+    kind: _KeyKind.char,
     onPressed: () => onTap(value),
+    child: _Label(display, size: size),
   );
 }
 
-/// A key that does something other than type: shift, delete, the layer
-/// switch or the action. Its width is fixed by kind unless a row stretches
-/// it.
-class _SpecialKey extends StatelessWidget {
+/// What a key is, which sets its ground and its ink.
+enum _KeyKind {
+  /// Types a character.
+  char,
+
+  /// Changes how typing works: shift off, delete, 123, the pad's point.
+  modifier,
+
+  /// Shift while it is on.
+  on,
+
+  /// The action key, the only white one.
+  action,
+}
+
+/// One key: 88 high, radius 12, its ground by [kind]. A touch shows at once,
+/// the content dimmed to 40 %, and eases back over 150 ms when the finger
+/// lifts; there is no ripple.
+class _KeyCap extends StatefulWidget {
   const new({
+    required this.kind,
     required this.onPressed,
-    required this.height,
-    required this.labelSize,
-    this.label,
-    this.icon,
-    this.primary = false,
-    this.selected = false,
-    this.locked = false,
+    required this.child,
     this.semanticLabel,
+    super.key,
   });
 
+  final _KeyKind kind;
   final VoidCallback onPressed;
-  final double height;
-  final double labelSize;
-  final String? label;
-  final IconData? icon;
-  final bool primary;
-  final bool selected;
-  final bool locked;
+  final Widget child;
   final String? semanticLabel;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: label != null && !primary
-        ? 92
-        : primary
-        ? 108
-        : 72,
-    child: _KeyCap(
-      label: label,
-      icon: icon,
-      height: height,
-      labelSize: labelSize,
-      primary: primary,
-      selected: selected,
-      locked: locked,
-      semanticLabel: semanticLabel,
-      onPressed: onPressed,
-    ),
-  );
+  State<_KeyCap> createState() => _KeyCapState();
 }
 
-/// One key.
-///
-/// Drawn from the surface tokens rather than from `FilledButton.tonal`, which
-/// was the reason this keyboard never looked like the console it lives on: the
-/// Material button brings its own container colour, elevation overlay and 40px
-/// minimum geometry, none of which the mockups have and all of which fight the
-/// hand-drawn surfaces beside it.
-class _KeyCap extends StatelessWidget {
-  const new({
-    required this.onPressed,
-    required this.height,
-    required this.labelSize,
-    this.label,
-    this.icon,
-    this.primary = false,
-    this.selected = false,
-    this.locked = false,
-    this.semanticLabel,
-  });
+class _KeyCapState extends State<_KeyCap> {
+  bool _pressed = false;
 
-  final VoidCallback onPressed;
-  final double height;
-  final double labelSize;
-  final String? label;
-  final IconData? icon;
-  final bool primary;
-  final bool selected;
-
-  /// The caps-lock latch: rendered on a SOLID bright-accent cap, a tier above
-  /// [selected]'s flat tint, so a locked Shift can never be mistaken for a
-  /// merely-armed one.
-  final bool locked;
-  final String? semanticLabel;
+  void _press(bool pressed) {
+    if (_pressed != pressed) setState(() => _pressed = pressed);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final surface = context.surface;
-    final fill = primary || locked
-        ? surface.accent
-        : selected
-        ? surface.accentSurface
-        : surface.cardHigh;
-    final tint = primary || locked
-        ? surface.onAccent
-        : selected
-        ? surface.accent
-        // A modifier is a lower tier than a character: what you type should
-        // read louder than how you type it.
-        : icon != null || (label != null && label!.length > 1)
-        ? surface.textSecondary
-        : surface.textPrimary;
-    return SizedBox(
-      height: height,
-      child: Material(
-        color: fill,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          onTap: onPressed,
-          borderRadius: BorderRadius.circular(8),
-          child: Container(
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: primary || locked ? surface.accent : surface.line,
+    final (ground, ink, weight) = switch (widget.kind) {
+      _KeyKind.char => (
+        SetupPalette.keyChar,
+        SetupPalette.ink,
+        FontWeight.w500,
+      ),
+      _KeyKind.modifier => (
+        SetupPalette.keyMod,
+        SetupPalette.muted,
+        FontWeight.w600,
+      ),
+      _KeyKind.on => (
+        SetupPalette.trackFill,
+        SetupPalette.ink,
+        FontWeight.w600,
+      ),
+      _KeyKind.action => (
+        SetupPalette.ink,
+        SetupPalette.ground,
+        FontWeight.w700,
+      ),
+    };
+    return Semantics(
+      button: true,
+      label: widget.semanticLabel,
+      excludeSemantics: widget.semanticLabel != null,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => _press(true),
+        onTapUp: (_) => _press(false),
+        onTapCancel: () => _press(false),
+        onTap: widget.onPressed,
+        child: Container(
+          height: OnScreenKeyboard.standardKeyHeight,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: ground,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: AnimatedOpacity(
+            opacity: _pressed ? 0.4 : 1,
+            duration: _pressed
+                ? Duration.zero
+                : const Duration(milliseconds: 150),
+            curve: Curves.easeOut,
+            child: IconTheme.merge(
+              data: IconThemeData(color: ink),
+              child: DefaultTextStyle.merge(
+                style: TextStyle(
+                  fontFamily: SurfaceTheme.displayFont,
+                  color: ink,
+                  fontWeight: weight,
+                ),
+                child: widget.child,
               ),
             ),
-            child: icon != null
-                ? Icon(
-                    icon,
-                    // 20 beside the standard 17 px labels.
-                    size: labelSize * 20 / 17,
-                    color: tint,
-                    semanticLabel: semanticLabel,
-                  )
-                : AppText(
-                    label ?? '',
-                    style: TextStyle(
-                      color: tint,
-                      fontSize: labelSize,
-                      fontWeight: primary ? FontWeight.w600 : FontWeight.w400,
-                    ),
-                  ),
           ),
         ),
       ),
     );
   }
+}
+
+/// A key's label at [size].
+class _Label extends StatelessWidget {
+  const new(this.text, {required this.size});
+
+  final String text;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 8),
+    child: FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(
+        text,
+        maxLines: 1,
+        style: TextStyle(fontSize: size, height: 1.2),
+      ),
+    ),
+  );
+}
+
+/// The board's delete glyph, in 24 units.
+const _backspacePath = 'M10 5h11v14H10l-7-7zM18 9l-6 6M12 9l6 6';
+
+/// The board's shift arrow, in 24 units.
+const _shiftPath = 'M12 3L3 12h5v8h8v-8h5z';
+
+/// A 34 px line glyph in the key's ink.
+class _Glyph extends StatelessWidget {
+  const new(this.d, {this.filled = false});
+
+  final String d;
+  final bool filled;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: const Size.square(34),
+    painter: _GlyphPainter(
+      d: d,
+      filled: filled,
+      color: IconTheme.of(context).color ?? SetupPalette.ink,
+    ),
+  );
+}
+
+/// Shift: an outline arrow off, filled on, and a bar under the filled arrow
+/// while caps are locked.
+class _ShiftGlyph extends StatelessWidget {
+  const new({required this.shift});
+
+  final _ShiftState shift;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      _Glyph(_shiftPath, filled: shift != _ShiftState.off),
+      if (shift == _ShiftState.locked) ...[
+        const SizedBox(height: 4),
+        Container(
+          key: const Key('keyboard_caps_bar'),
+          width: 22,
+          height: 3,
+          decoration: BoxDecoration(
+            color: IconTheme.of(context).color,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+      ],
+    ],
+  );
+}
+
+class _GlyphPainter extends CustomPainter {
+  const new({required this.d, required this.filled, required this.color});
+
+  final String d;
+  final bool filled;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 24, size.height / 24);
+    final path = svgPath(d);
+    final line = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    if (filled) {
+      canvas.drawPath(path, Paint()..color = color);
+    }
+    canvas.drawPath(path, line);
+  }
+
+  @override
+  bool shouldRepaint(_GlyphPainter oldDelegate) =>
+      oldDelegate.d != d ||
+      oldDelegate.filled != filled ||
+      oldDelegate.color != color;
 }

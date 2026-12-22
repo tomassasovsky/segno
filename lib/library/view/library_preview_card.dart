@@ -6,7 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:segno/common/console_surface.dart';
+import 'package:segno/common/question_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_cubit.dart';
 import 'package:segno/library/view/library_backup_view.dart';
@@ -15,7 +15,6 @@ import 'package:segno/library/view/library_sessions_tab.dart';
 import 'package:segno/library/view/library_widgets.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/looper/view/looper_mode_change.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/theme/theme.dart';
@@ -319,39 +318,38 @@ class LibraryPreviewRefusals extends StatelessWidget {
     };
     // Nothing to play it with, or nothing to play, is red; a press that
     // waits on something else is a warning (#1562).
-    final listenRefusalTone = switch (listenRefusalKind) {
-      LibraryListenRefusal.unplayable ||
-      LibraryListenRefusal.noDevice => ConsoleBannerTone.failure,
+    final listenFailed = switch (listenRefusalKind) {
+      LibraryListenRefusal.unplayable || LibraryListenRefusal.noDevice => true,
       LibraryListenRefusal.performanceArmed ||
       LibraryListenRefusal.busy ||
-      null => ConsoleBannerTone.warning,
+      null => false,
     };
     // A session this rig cannot take as it is (another rate, a newer
     // Segno) or not yet (something else in flight) is a warning; one that
     // did not load is red (#1562).
-    final refusalTone = switch (session.error) {
+    final openFailed = switch (session.error) {
       SessionError.sampleRateMismatch ||
       SessionError.unsupportedVersion ||
-      SessionError.busy => ConsoleBannerTone.warning,
-      _ => ConsoleBannerTone.failure,
+      SessionError.busy => false,
+      _ => true,
     };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (refusal != null) ...[
           const SizedBox(height: 12),
-          ConsoleBanner(
+          LibraryRefusalLine(
             key: const Key('library_open_refused'),
             message: refusal,
-            tone: refusalTone,
+            failed: openFailed,
           ),
         ],
         if (listenRefusal != null) ...[
           const SizedBox(height: 12),
-          ConsoleBanner(
+          LibraryRefusalLine(
             key: const Key('library_listen_refused'),
             message: listenRefusal,
-            tone: listenRefusalTone,
+            failed: listenFailed,
           ),
         ],
         if (truncated) ...[
@@ -369,6 +367,32 @@ class LibraryPreviewRefusals extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Why the last press did nothing, in the Library's 22 px line: red when it
+/// [failed], amber when it waits on something else or does not fit the rig.
+class LibraryRefusalLine extends StatelessWidget {
+  /// Creates the line.
+  const new({required this.message, required this.failed, super.key});
+
+  /// The reason.
+  final String message;
+
+  /// Whether something went wrong, rather than being refused for now.
+  final bool failed;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: AppText(
+      message,
+      style: TextStyle(
+        color: failed ? LibraryPalette.failure : StagePalette.amber,
+        fontSize: 22,
+        height: 1.4,
+      ),
+    ),
+  );
 }
 
 /// The session's tracks as 220-high cards, four to a row, 12 apart: the
@@ -696,7 +720,7 @@ Future<void> openWithConfirm(
         t.pendingLaunch != null,
   );
   if (interrupts) {
-    final confirmed = await showConsoleConfirmDialog(
+    final confirmed = await showConfirmSheet(
       context,
       title: l10n.libraryOpenInterruptTitle(summary.name),
       body: l10n.libraryOpenInterruptBody,
@@ -744,10 +768,12 @@ class LibraryListenControl extends StatelessWidget {
           ),
           const SizedBox(width: 20),
         ],
-        LoopOutlinedButton(
+        LibraryButton(
           key: const Key('library_listen'),
-          width: 160,
-          leadingIcon: playing ? LucideIcons.square : LucideIcons.play,
+          fontSize: 23,
+          padding: 24,
+          textColor: LibraryPalette.figure,
+          icon: playing ? LucideIcons.square : LucideIcons.play,
           label: playing ? l10n.libraryListenStop : l10n.libraryListen,
           onTap: () => unawaited(context.read<LibraryCubit>().listen()),
         ),

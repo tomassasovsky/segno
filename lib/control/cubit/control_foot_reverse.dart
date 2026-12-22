@@ -1,12 +1,16 @@
 part of 'control_cubit.dart';
 
 extension _FootReverseControl on ControlCubit {
-  bool get _reverseEditable =>
+  /// Whether a track may be turned around now, from any surface.
+  bool get _reverseAllowed =>
       !isClosed &&
       !_inputRetired &&
       !_takeLocked() &&
-      state.mode == InteractionMode.reverse &&
       !_fxPersistence.sessionTransitionActive;
+
+  /// Whether the Reverse pedal face may turn a track around.
+  bool get _reverseEditable =>
+      _reverseAllowed && state.mode == InteractionMode.reverse;
 
   /// Every Reverse role fires on contact; there are no holds to arm.
   void _onReversePress(PedalButton button) {
@@ -39,11 +43,16 @@ extension _FootReverseControl on ControlCubit {
     return true;
   }
 
-  /// Reports a refusal once, unless the visit it belonged to ended.
-  void _reportReverseFailure(Object visit, int session) {
+  /// Reports a refusal once, unless the visit it belonged to ended. A
+  /// Reverse from the Mix tab ([anyMode]) reports in every mode.
+  void _reportReverseFailure(
+    Object visit,
+    int session, {
+    bool anyMode = false,
+  }) {
     if (isClosed ||
         !identical(visit, _surfaceVisit) ||
-        state.mode != InteractionMode.reverse ||
+        !anyMode && state.mode != InteractionMode.reverse ||
         _looper.sessionRevision != session) {
       return;
     }

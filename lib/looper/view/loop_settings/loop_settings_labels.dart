@@ -13,29 +13,9 @@ Map<RecordTiming, String> recordTimingLabels(AppLocalizations l10n) => {
   RecordTiming.sixteenth: l10n.loopTimingSixteenth,
 };
 
-/// The one-sentence note under the record timing choices.
-String recordTimingNote(AppLocalizations l10n, RecordTiming timing) =>
-    switch (timing) {
-      RecordTiming.immediately => l10n.loopTimingNoteImmediately,
-      RecordTiming.loopStart => l10n.loopTimingNoteLoopStart,
-      _ => l10n.loopTimingNoteGrid(recordTimingLabels(l10n)[timing]!),
-    };
-
 /// A length preset as the editor names it: Auto, or the bars.
 String lengthPresetLabel(AppLocalizations l10n, int bars) =>
     bars <= 0 ? l10n.loopLengthAuto : l10n.lengthPresetBars(bars);
-
-/// The note under the length choices.
-String lengthPresetNote(AppLocalizations l10n, int bars) =>
-    bars <= 0 ? l10n.loopLengthNoteAuto : l10n.loopLengthNoteBars(bars);
-
-/// The note under the decay slider.
-String overdubDecayNote(AppLocalizations l10n, int percent) =>
-    switch (percent) {
-      0 => l10n.loopDecayNoteOff,
-      100 => l10n.loopDecayNoteReplace,
-      _ => l10n.loopDecayNote(100 - percent),
-    };
 
 /// The decay readout: Off, or the percent.
 String overdubDecayReadout(AppLocalizations l10n, int percent) =>

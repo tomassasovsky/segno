@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:controller_repository/controller_repository.dart';
-import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
@@ -17,6 +16,8 @@ import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/app/mix_settings_coordinator.dart';
 import 'package:segno/app/settings_mix_persistence.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
+import 'package:segno/backing/cubit/backing_cubit.dart';
+import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/application/playback_settings.dart';
@@ -24,11 +25,13 @@ import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/settings_owners.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
+import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/pedal/pedal.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/application/session_settings_coordinator.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
@@ -140,9 +143,6 @@ void main() {
             ),
 
             RepositoryProvider.value(value: repository),
-            RepositoryProvider<CpuLoadRepository>.value(
-              value: const CpuLoadRepository.unsupported(),
-            ),
             RepositoryProvider.value(value: timing),
             RepositoryProvider.value(value: recordOptions),
             RepositoryProvider.value(value: tempo),
@@ -159,6 +159,7 @@ void main() {
           ],
           child: MultiBlocProvider(
             providers: [
+              BlocProvider(create: (_) => StageEditCubit()),
               BlocProvider<LooperBloc>(
                 create: (_) => LooperBloc(
                   repository: repository,
@@ -178,6 +179,9 @@ void main() {
               ),
               BlocProvider<RecordTimingCubit>(
                 create: (_) => RecordTimingCubit(settings: timing),
+              ),
+              BlocProvider<AppearanceCubit>(
+                create: (_) => AppearanceCubit(settings: settings),
               ),
               BlocProvider<TracksCubit>(
                 create: (_) => TracksCubit(settings: settings),
@@ -267,8 +271,13 @@ void main() {
                 ),
               ),
               BlocProvider<AudioSetupCubit>.value(value: audioSetup),
+              BlocProvider<BackingCubit>.value(value: stageBacking()),
+              BlocProvider<BackingMixCubit>.value(value: stageBackingMix()),
             ],
-            child: const LooperPage(),
+            child: RepositoryProvider(
+              create: (_) => SavedNoticeHold(),
+              child: const LooperPage(),
+            ),
           ),
         ),
       );

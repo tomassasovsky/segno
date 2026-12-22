@@ -181,9 +181,9 @@ void main() {
   }
 
   /// Arms, disarms, and waits for a full [PerformanceRecorderCompleted] with
-  /// a [PerformanceRecordDone] result — the shared "already-finished
-  /// capture" starting point for the [renameCompletedCapture] tests, which
-  /// act on a state past the render pipeline.
+  /// a [PerformanceRecordDone] result: the shared "already-finished
+  /// capture" starting point for tests that act on a state past the render
+  /// pipeline.
   Future<PerformanceRecorderCubit> completedCubit() async {
     engine.renderStatuses = const [
       PerformanceRenderTrackStatus(channel: 0, succeeded: true),
@@ -1009,6 +1009,9 @@ void main() {
       await waitForCompleted(cubit);
       await sub.cancel();
 
+      final finalizing = states.whereType<PerformanceRecorderFinalizing>();
+      expect(finalizing, isNotEmpty);
+      expect(finalizing.every((s) => s.endedBySessionChange), isTrue);
       final rendering = states.whereType<PerformanceRecorderRendering>();
       expect(rendering, isNotEmpty);
       expect(rendering.every((s) => s.endedBySessionChange), isTrue);
@@ -1016,6 +1019,35 @@ void main() {
       expect(completed.result, isA<PerformanceRecordDone>());
       expect(completed.endedBySessionChange, isTrue);
     });
+  });
+
+  test("Finalizing keeps the time the take ran, for the band's SAVING "
+      '(SEG-232)', () async {
+    engine.renderStatuses = const [
+      PerformanceRenderTrackStatus(channel: 0, succeeded: true),
+    ];
+    final cubit = build(armedTickInterval: const Duration(milliseconds: 1));
+    addTearDown(cubit.close);
+    await armWithLog(performance);
+    engine.nextSnapshot = engine.nextSnapshot.copyWith(
+      sampleRate: 48000,
+      perfFrames: 48000 * 75,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    final ran = (cubit.state as PerformanceRecorderArmed).elapsed;
+    expect(ran, const Duration(seconds: 75));
+    clock = clock.add(const Duration(seconds: 5));
+
+    final states = <PerformanceRecorderState>[];
+    final sub = cubit.stream.listen(states.add);
+    await performance.disarmAndFinalize();
+    await waitForCompleted(cubit);
+    await sub.cancel();
+
+    final finalizing = states.whereType<PerformanceRecorderFinalizing>();
+    expect(finalizing, isNotEmpty);
+    expect(finalizing.first.elapsed, ran);
+    expect(finalizing.first.endedBySessionChange, isFalse);
   });
 
   group('glitch flag (#710)', () {
@@ -1428,79 +1460,6 @@ void main() {
       final completed = await waitForCompleted(cubit);
       expect(completed.discarded, isFalse);
       expect(completed.result, isNotNull);
-    });
-  });
-
-  group('revealTake', () {
-    test("opens the take's folder through the repository", () async {
-      final revealed = <String>[];
-      final repository = PerformanceRepository(
-        bootId: () => '',
-        storageIo: fakeStorageIo,
-        guards: GuardRegistry(),
-        engine: engine,
-        exportsRoot: () async => '${tempDir.path}/exports',
-        revealFolder: (path) async => revealed.add(path),
-      );
-      addTearDown(repository.dispose);
-      final cubit = PerformanceRecorderCubit(performance: repository);
-      addTearDown(cubit.close);
-
-      cubit.revealTake('/exports/set-1');
-      await pumpEventQueue();
-
-      expect(revealed, ['/exports/set-1']);
-    });
-  });
-
-  group('renameCompletedCapture', () {
-    test('renames via the repository and updates the result path', () async {
-      final cubit = await completedCubit();
-      final before = cubit.state as PerformanceRecorderCompleted;
-      final oldPath = (before.result! as PerformanceRecordDone).path;
-
-      await cubit.renameCompletedCapture('My Take');
-
-      final after = cubit.state as PerformanceRecorderCompleted;
-      final newPath = (after.result! as PerformanceRecordDone).path;
-      expect(newPath, isNot(oldPath));
-      expect(newPath, endsWith('My Take'));
-      expect(Directory(newPath).existsSync(), isTrue);
-    });
-
-    test(
-      'a PerformanceNameCollision from the repository propagates (rethrows)',
-      () async {
-        final cubit = await completedCubit();
-        Directory('${tempDir.path}/exports/Taken').createSync(recursive: true);
-
-        await expectLater(
-          cubit.renameCompletedCapture('Taken'),
-          throwsA(isA<PerformanceNameCollision>()),
-        );
-      },
-    );
-
-    test('preserves the export summary tracks across a rename', () async {
-      engine
-        ..nextSnapshot = _settledLaneSnapshot
-        ..laneExports[(0, 0)] = Float32List.fromList([0.1, 0.2, 0.3])
-        ..renderStatuses = const [
-          PerformanceRenderTrackStatus(channel: 0, succeeded: true),
-        ];
-      final cubit = build();
-      addTearDown(cubit.close);
-      await armWithLog(performance);
-      await pumpEventQueue();
-      clock = clock.add(const Duration(seconds: 5));
-      await cubit.toggleArm();
-      final before = await waitForCompleted(cubit);
-      expect(before.tracks, hasLength(1));
-
-      await cubit.renameCompletedCapture('Renamed Take');
-
-      final after = cubit.state as PerformanceRecorderCompleted;
-      expect(after.tracks, before.tracks);
     });
   });
 

@@ -1,11 +1,11 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
@@ -14,149 +14,68 @@ import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/model/tempo_lock.dart';
 import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
-import 'package:segno/looper/view/stage_top_bar.dart';
+import 'package:segno/looper/view/loop_settings/tempo_entry_sheet.dart';
+import 'package:segno/looper/view/stage_panel.dart';
 import 'package:segno/looper/view/tempo_labels.dart';
+import 'package:segno/theme/stage_panel_palette.dart';
 import 'package:segno/theme/theme.dart';
 
-/// What each Hear click choice is called: the Tempo & click tab's names.
+/// What each Hear click choice is called on the tempo panel (`Tempo: the
+/// tempo panel`).
 String hearClickLabel(AppLocalizations l10n, ClickMode mode) => switch (mode) {
   ClickMode.off => l10n.loopClickOff,
-  ClickMode.recFirst => l10n.loopClickFirst,
   ClickMode.rec => l10n.loopClickRecording,
-  ClickMode.playRec => l10n.loopClickAlways,
+  ClickMode.recFirst => l10n.stageClickFirstTake,
+  ClickMode.playRec => l10n.stageClickAlways,
 };
 
-/// The Hear click choices in the order the Tempo & click tab shows them.
+/// The Hear click choices in the board's order: Off, Recording (only while
+/// a take records), First take (until the first loop sets the tempo),
+/// Always.
 const List<ClickMode> kHearClickChoices = [
   ClickMode.off,
-  ClickMode.recFirst,
   ClickMode.rec,
+  ClickMode.recFirst,
   ClickMode.playRec,
 ];
 
-/// The stage with the tempo panel open (SEG-194): a scrim over the stage,
-/// which stays visible behind it, and the panel above the footer's tempo.
-/// A tap on the scrim or Escape closes it. Drawn in the stage's overlay by
-/// the footer's tempo block, so nothing is pushed and the panel goes away
-/// with the footer.
-class StageTempoPanelLayer extends StatefulWidget {
+/// A gain as the panels' sliders say it: whole decibels, `0 dB`, `−6 dB`,
+/// `+3 dB`, and `−∞` for silence.
+String stagePanelGain(double gain) {
+  if (gain <= 0.001) return '−∞';
+  final db = (20 * math.log(gain) / math.ln10).round();
+  if (db == 0) return '0 dB';
+  return '${db > 0 ? '+' : '−'}${db.abs()} dB';
+}
+
+/// The tempo panel over the stage (SEG-232, `Tempo: the tempo panel`),
+/// opened from the band's tempo and hanging under it.
+class StageTempoPanelLayer extends StatelessWidget {
   /// Creates a [StageTempoPanelLayer].
   const new({required this.onClose, required this.onAllSettings, super.key});
 
-  /// Closes the panel.
+  /// Hides the panel, after its closing motion.
   final VoidCallback onClose;
 
-  /// Closes the panel and opens Loop settings on Tempo & click.
+  /// Hides the panel and opens Loop settings on Tempo & click.
   final VoidCallback onAllSettings;
 
-  /// The least room the panel leaves under it.
-  static const double bottomInset = 24;
-
   @override
-  State<StageTempoPanelLayer> createState() => _StageTempoPanelLayerState();
+  Widget build(BuildContext context) => StagePanelLayer(
+    onClose: onClose,
+    width: StageTempoPanel.width,
+    semanticLabel: context.l10n.stageTempoPanelLabel,
+    panelKey: const Key('stage_tempo_panel'),
+    scrimKey: const Key('stage_tempo_panel_scrim'),
+    builder: (context, close) =>
+        StageTempoPanel(onDone: close, onAllSettings: onAllSettings),
+  );
 }
 
-class _StageTempoPanelLayerState extends State<StageTempoPanelLayer> {
-  /// The panel's own focus scope: the keyboard and the encoder move inside
-  /// the panel while it is open. The stage already holds the focus, so the
-  /// scope asks for it; when the panel goes, the focus returns to the stage.
-  final FocusScopeNode _scope = FocusScopeNode(debugLabel: 'stage tempo panel');
-
-  @override
-  void initState() {
-    super.initState();
-    // After the first frame: a scope that is not in the focus tree yet
-    // cannot take the focus.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _scope.requestFocus();
-    });
-  }
-
-  @override
-  void dispose() {
-    _scope.dispose();
-    super.dispose();
-  }
-
-  /// Keeps a key the panel does not use from the stage under it, whose
-  /// shortcuts would run behind the scrim (C clears every track, Space
-  /// plays). A Command or Control chord goes to the system.
-  KeyEventResult _keepKey(FocusNode _, KeyEvent event) {
-    final keyboard = HardwareKeyboard.instance;
-    return keyboard.isMetaPressed || keyboard.isControlPressed
-        ? KeyEventResult.skipRemainingHandlers
-        : KeyEventResult.handled;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final surface = context.surface;
-    return Focus(
-      canRequestFocus: false,
-      skipTraversal: true,
-      onKeyEvent: _keepKey,
-      // The app's own shortcuts, which sit above the stage and so above
-      // [_keepKey]: Tab and the arrows move the focus, Enter and Space
-      // press the focused control, and Escape closes the panel.
-      child: Shortcuts(
-        shortcuts: WidgetsApp.defaultShortcuts,
-        child: Actions(
-          actions: <Type, Action<Intent>>{
-            DismissIntent: CallbackAction<DismissIntent>(
-              onInvoke: (_) => widget.onClose(),
-            ),
-          },
-          child: FocusScope(
-            node: _scope,
-            child: Stack(
-              children: [
-                // The whole screen, also outside the safe area.
-                Positioned.fill(
-                  child: GestureDetector(
-                    key: const Key('stage_tempo_panel_scrim'),
-                    behavior: HitTestBehavior.opaque,
-                    onTap: widget.onClose,
-                    child: ColoredBox(
-                      color: surface.scrim.withValues(alpha: 0.35),
-                    ),
-                  ),
-                ),
-                // Under the band, at its trailing edge where the tempo is.
-                // Scaled down as one piece in a window too small for it.
-                Positioned.fill(
-                  child: SafeArea(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        StageTopBar.sideInset,
-                        StageTopBar.height + 8,
-                        StageTopBar.sideInset,
-                        StageTempoPanelLayer.bottomInset,
-                      ),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: AlignmentDirectional.topEnd,
-                        child: StageTempoPanel(
-                          onDone: widget.onClose,
-                          onAllSettings: widget.onAllSettings,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The tempo panel (SEG-194): the tempo with minus, plus and Tap tempo, the
-/// Count-in and Hear click choices, All loop settings and Done. Each control
-/// makes the call the Tempo & click tab makes on [TempoCubit], under the same
-/// locks.
+/// The tempo panel's contents: the tempo with minus and plus, Tap tempo,
+/// half and double, Clear, Count-in, Hear click, the click's volume, then the
+/// signature with All loop settings, and Done. Each control makes the call
+/// the Tempo & click tab makes on [TempoCubit], under the same locks.
 class StageTempoPanel extends StatelessWidget {
   /// Creates a [StageTempoPanel].
   const new({required this.onDone, required this.onAllSettings, super.key});
@@ -167,110 +86,48 @@ class StageTempoPanel extends StatelessWidget {
   /// Closes the panel and opens Loop settings on Tempo & click.
   final VoidCallback onAllSettings;
 
-  /// The panel's width.
-  static const double width = 820;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final surface = context.surface;
-    final spacing = context.spacing;
-    return Semantics(
-      container: true,
-      explicitChildNodes: true,
-      label: l10n.stageTempoPanelLabel,
-      child: Material(
-        key: const Key('stage_tempo_panel'),
-        color: surface.card,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: surface.borderStrong),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: SizedBox(
-          width: width,
-          child: Padding(
-            padding: EdgeInsets.all(spacing.xxl),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: spacing.xl,
-              children: [
-                const _TempoSection(),
-                const _CountInSection(),
-                const _HearClickSection(),
-                Row(
-                  children: [
-                    LoopOutlinedButton(
-                      key: const Key('stage_tempo_all_settings'),
-                      width: 260,
-                      fitLabel: true,
-                      label: l10n.stageTempoAllSettings,
-                      trailingIcon: LucideIcons.chevronRight,
-                      onTap: onAllSettings,
-                    ),
-                    const Spacer(),
-                    LoopOutlinedButton(
-                      key: const Key('stage_tempo_done'),
-                      width: 125,
-                      fitLabel: true,
-                      tone: LoopButtonTone.accent,
-                      label: l10n.done,
-                      onTap: onDone,
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A row's heading with its controls under it.
-class _Section extends StatelessWidget {
-  const new({required this.heading, required this.children});
-
-  final String heading;
-  final List<Widget> children;
+  /// The board's width.
+  static const double width = 780;
 
   @override
   Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    spacing: context.spacing.md,
-    children: [LoopSectionLabel(heading, fontSize: 22), ...children],
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 24,
+    children: [
+      const _TempoControls(),
+      const _CountInSection(),
+      const _HearClickSection(),
+      const _ClickVolume(),
+      _Foot(onDone: onDone, onAllSettings: onAllSettings),
+    ],
   );
 }
 
 /// The tempo facts the panel draws.
 typedef _TempoFacts = ({
   double bpm,
-  int tsNum,
-  int tsDen,
   bool locked,
   bool clockOwns,
   TempoFollowState follow,
 });
 
-/// Minus, the tempo, plus, its unit and signature, and Tap tempo, then the
-/// line that says a change retimes the loops or why the tempo is locked.
+/// Minus, the tempo with the line under it, plus; then Tap tempo, ÷2, ×2 and
+/// Clear.
 ///
 /// A step adds or takes 1 BPM from the live tempo, held between 30 and 300.
 /// The live tempo lags a set by one engine snapshot, so while it still reads
 /// what the last step replaced, the next step adds to that step's result: a
 /// held button counts every repeat.
-class _TempoSection extends StatefulWidget {
+class _TempoControls extends StatefulWidget {
   const new();
 
   @override
-  State<_TempoSection> createState() => _TempoSectionState();
+  State<_TempoControls> createState() => _TempoControlsState();
 }
 
-class _TempoSectionState extends State<_TempoSection> {
-  /// Where a step starts when no tempo is set, as on the Tempo & click tab
-  /// and the readout.
+class _TempoControlsState extends State<_TempoControls> {
+  /// Where a step starts when no tempo is set, as on the Tempo & click tab.
   static const double _startingTempo = 120;
 
   /// How long a step's result stands in for a live tempo that has not
@@ -281,7 +138,39 @@ class _TempoSectionState extends State<_TempoSection> {
   /// stopwatch running since.
   ({double target, double from, Stopwatch age})? _pending;
 
+  /// Why the last Clear was refused, on the line under the number until the
+  /// next change of the tempo or [_refusedFor].
+  EngineResult? _refused;
+  Timer? _refusedTimer;
+
+  /// How long a refusal stays, as a warning in the band does.
+  static const Duration _refusedFor = Duration(seconds: 6);
+
+  void _setRefused(EngineResult? result) {
+    _refusedTimer?.cancel();
+    _refusedTimer = result == null
+        ? null
+        : Timer(_refusedFor, () => _setRefused(null));
+    if (_refused != result) setState(() => _refused = result);
+  }
+
+  @override
+  void dispose() {
+    _refusedTimer?.cancel();
+    super.dispose();
+  }
+
+  /// Back to no tempo, or the line saying why the engine keeps it.
+  Future<void> _clear() async {
+    _pending = null;
+    _setRefused(null);
+    final result = await context.read<TempoCubit>().clearTempo();
+    if (!mounted || result.isOk) return;
+    _setRefused(result);
+  }
+
   void _step(double delta) {
+    _setRefused(null);
     final looper = context.read<LooperBloc>().state;
     if (tempoLocked(looper)) return;
     final live = _liveTempo(looper);
@@ -300,10 +189,27 @@ class _TempoSectionState extends State<_TempoSection> {
     unawaited(context.read<TempoCubit>().setTempo(target));
   }
 
+  void _set(double bpm) {
+    _pending = null;
+    _setRefused(null);
+    unawaited(context.read<TempoCubit>().setTempo(bpm));
+  }
+
   void _tap() {
     if (tempoLocked(context.read<LooperBloc>().state)) return;
     _pending = null;
+    _setRefused(null);
     context.read<TempoCubit>().tapTempo();
+  }
+
+  /// The number pad's exact tempo, applied as typed.
+  Future<void> _type(double current) async {
+    final tempo = context.read<TempoCubit>();
+    final bpm = await showTempoEntrySheet(context, current: current);
+    if (bpm == null || !mounted) return;
+    _pending = null;
+    _setRefused(null);
+    await tempo.setTempo(bpm);
   }
 
   static double _liveTempo(LooperState state) =>
@@ -311,25 +217,34 @@ class _TempoSectionState extends State<_TempoSection> {
       ? 0
       : state.transport.tempoBpm;
 
+  static String _figure(double bpm) => bpm <= 0
+      ? '—'
+      : bpm == bpm.roundToDouble()
+      ? bpm.toStringAsFixed(0)
+      : bpm.toStringAsFixed(1);
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final surface = context.surface;
-    final spacing = context.spacing;
     final tempo = context.select<LooperBloc, _TempoFacts>((bloc) {
       final state = bloc.state;
       return (
         bpm: _liveTempo(state),
-        tsNum: state.transport.tsNum,
-        tsDen: state.transport.tsDen,
         locked: tempoLocked(state),
         clockOwns: state.transport.tempoSource == TempoSource.external,
         follow: state.tempoFollow,
       );
     });
     final live = !tempo.locked;
+    final bpm = tempo.bpm;
     final (min, max) = kTempoRange;
-    final note = tempo.clockOwns
+    // Why the tempo can't move, or what moving it does, in place of the
+    // line that says how to type one.
+    final refused = _refused;
+    final note = refused != null
+        ? tempoClearRefusalReason(refused)?.call(l10n) ??
+              l10n.loopTempoClearRefused
+        : tempo.clockOwns
         ? l10n.readoutPanelClock
         : switch (tempo.follow) {
             TempoFollowState.free => null,
@@ -338,103 +253,167 @@ class _TempoSectionState extends State<_TempoSection> {
             TempoFollowState.noFollower => l10n.readoutPanelNoFollower,
             TempoFollowState.busy => l10n.readoutPanelBusy,
           };
-    return _Section(
-      heading: l10n.stageTempoHeading,
+    final warns =
+        refused != null ||
+        (!tempo.clockOwns && tempo.follow == TempoFollowState.retimes);
+    return Column(
+      key: const Key('stage_tempo_controls'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 24,
       children: [
-        Opacity(
-          key: const Key('stage_tempo_controls'),
-          opacity: live ? 1 : surface.disabledOpacity,
-          child: Row(
-            spacing: spacing.lg,
-            children: [
-              _StepButton(
-                key: const Key('stage_tempo_minus'),
-                icon: LucideIcons.minus,
-                semanticLabel: l10n.stageTempoSlower,
-                onStep: live && (tempo.bpm <= 0 || tempo.bpm > min)
-                    ? () => _step(-1)
+        Row(
+          spacing: 16,
+          children: [
+            _StepButton(
+              key: const Key('stage_tempo_minus'),
+              label: '−',
+              semanticLabel: l10n.stageTempoSlower,
+              onStep: live && (bpm <= 0 || bpm > min) ? () => _step(-1) : null,
+            ),
+            Expanded(
+              child: StagePanelTap(
+                key: const Key('stage_tempo_type'),
+                radius: 14,
+                semanticLabel: l10n.a11yStageTempoType(_figure(bpm)),
+                onTap: live
+                    ? () => unawaited(_type(bpm > 0 ? bpm : _startingTempo))
                     : null,
-              ),
-              SizedBox(
-                width: 196,
-                child: AppText(
-                  tempo.bpm > 0 ? tempo.bpm.toStringAsFixed(1) : '—',
-                  key: const Key('stage_tempo_figure'),
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  style: TextStyle(
-                    color: surface.textPrimary,
-                    fontSize: 64,
-                    fontFamily: SurfaceTheme.monoFont,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                    height: 1,
-                  ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      spacing: 10,
+                      children: [
+                        AppText(
+                          _figure(bpm),
+                          key: const Key('stage_tempo_figure'),
+                          maxLines: 1,
+                          style: const TextStyle(
+                            color: StagePalette.ink,
+                            fontSize: 88,
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                            height: 1,
+                          ),
+                        ),
+                        AppText(
+                          l10n.stageBpmUnit,
+                          maxLines: 1,
+                          style: const TextStyle(
+                            color: StagePalette.muted,
+                            fontSize: 26,
+                            height: 1,
+                          ),
+                        ),
+                      ],
+                    ),
+                    // One line of one height whatever it says, also when a
+                    // long note is scaled to fit, so the panel keeps its
+                    // size.
+                    SizedBox(
+                      height: MediaQuery.textScalerOf(context).scale(18) * 1.2,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: AppText(
+                          note ??
+                              l10n.stageTempoTypeHint(min.round(), max.round()),
+                          maxLines: 1,
+                          key: Key(
+                            note == null
+                                ? 'stage_tempo_hint'
+                                : 'stage_tempo_note',
+                          ),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            // Amber for what a change is about to do and for a
+                            // refused Clear; a lock is a plain statement.
+                            color: warns
+                                ? context.surface.warning
+                                : StagePanelPalette.faint,
+                            fontSize: 18,
+                            height: 1.2,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              _StepButton(
-                key: const Key('stage_tempo_plus'),
-                icon: LucideIcons.plus,
-                semanticLabel: l10n.stageTempoFaster,
-                onStep: live && tempo.bpm < max ? () => _step(1) : null,
-              ),
-              Expanded(
-                child: AppText(
-                  '${l10n.stageBpmUnit} · '
-                  '${timeSignatureLabel(tempo.tsNum, tempo.tsDen)}',
-                  key: const Key('stage_tempo_unit'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: surface.textSecondary,
-                    fontSize: 22,
-                    height: 1,
-                  ),
-                ),
-              ),
-              LoopOutlinedButton(
+            ),
+            _StepButton(
+              key: const Key('stage_tempo_plus'),
+              label: '+',
+              semanticLabel: l10n.stageTempoFaster,
+              onStep: live && bpm < max ? () => _step(1) : null,
+            ),
+          ],
+        ),
+        Row(
+          spacing: 12,
+          children: [
+            // The board's 300, less the 4 its row runs over the sheet's
+            // 720: it gives way, as the board's flex row does.
+            Expanded(
+              child: StagePanelButton(
                 key: const Key('stage_tempo_tap'),
-                width: 190,
-                height: _StepButton.size,
-                fitLabel: true,
                 label: l10n.loopTempoTap,
+                height: 96,
+                fontSize: 30,
+                strong: true,
                 onTap: live ? _tap : null,
               ),
-            ],
-          ),
-        ),
-        if (note != null)
-          AppText(
-            note,
-            key: const Key('stage_tempo_note'),
-            style: TextStyle(
-              // Amber for what a change is about to do; a lock is a plain
-              // statement.
-              color:
-                  !tempo.clockOwns && tempo.follow == TempoFollowState.retimes
-                  ? surface.warning
-                  : surface.textSecondary,
-              fontSize: 20,
-              height: 1.2,
             ),
-          ),
+            StagePanelButton(
+              key: const Key('stage_tempo_half'),
+              label: '÷2',
+              semanticLabel: l10n.stageTempoHalf,
+              width: 116,
+              height: 96,
+              onTap: live && bpm > 0 && bpm / 2 >= min
+                  ? () => _set(bpm / 2)
+                  : null,
+            ),
+            StagePanelButton(
+              key: const Key('stage_tempo_double'),
+              label: '×2',
+              semanticLabel: l10n.stageTempoDouble,
+              width: 116,
+              height: 96,
+              onTap: live && bpm > 0 && bpm * 2 <= max
+                  ? () => _set(bpm * 2)
+                  : null,
+            ),
+            // Live under a tempo lock: the engine says why it keeps the
+            // tempo.
+            StagePanelButton(
+              key: const Key('stage_tempo_clear'),
+              label: l10n.stageTempoClear,
+              semanticLabel: l10n.loopTempoClear,
+              width: 156,
+              height: 96,
+              onTap: bpm > 0 && !tempo.clockOwns
+                  ? () => unawaited(_clear())
+                  : null,
+            ),
+          ],
+        ),
       ],
     );
   }
 }
 
-/// A tempo step: one step on a tap, and while held one more every
-/// [repeatEvery] after [repeatDelay], the readout's timing. The encoder's
-/// press steps once.
+/// A tempo step, 84 × 96: one step on a tap, and while held one more every
+/// [repeatEvery] after [repeatDelay]. The encoder's press steps once.
 class _StepButton extends StatefulWidget {
   const new({
-    required this.icon,
+    required this.label,
     required this.semanticLabel,
     required this.onStep,
     super.key,
   });
-
-  /// The button's side.
-  static const double size = 76;
 
   /// How long a hold waits before it repeats.
   static const Duration repeatDelay = Duration(milliseconds: 400);
@@ -442,7 +421,7 @@ class _StepButton extends StatefulWidget {
   /// How often a hold repeats.
   static const Duration repeatEvery = Duration(milliseconds: 100);
 
-  final IconData icon;
+  final String label;
   final String semanticLabel;
 
   /// One step; null while the tempo cannot move that way.
@@ -531,15 +510,21 @@ class _StepButtonState extends State<_StepButton> {
     onPointerMove: _move,
     onPointerUp: _up,
     onPointerCancel: _cancel,
-    child: LoopOutlinedButton(
-      width: _StepButton.size,
-      height: _StepButton.size,
-      icon: widget.icon,
+    child: StagePanelButton(
+      label: widget.label,
       semanticLabel: widget.semanticLabel,
+      width: 84,
+      height: 96,
+      fontSize: 44,
       onTap: widget.onStep == null ? null : _tap,
     ),
   );
 }
+
+typedef _RecordStartFacts = ({
+  RecordStartSettings? confirmed,
+  RecordStartSnapshot? snapshot,
+});
 
 /// The Count-in choices, with why they cannot be taken while they cannot,
 /// and the note that a count-in switches Start recording from Sound to
@@ -557,43 +542,34 @@ class _CountInSection extends StatelessWidget {
       ),
     );
     final canEdit = start.snapshot?.canEdit ?? false;
-    return _Section(
+    return StagePanelSection(
       heading: l10n.loopTempoCountIn,
-      children: [
-        LoopChoiceRow<int>(
-          values: kCountInBarOptions,
-          labelOf: (bars) => countInLabels(l10n)[bars]!,
-          keyOf: (bars) => Key('stage_count_in_$bars'),
-          selected: start.confirmed?.countInBars,
-          enabled: canEdit,
-          onSelected: (bars) =>
-              unawaited(context.read<TempoCubit>().setCountInBars(bars)),
-          width: _choiceRowWidth(context),
-          height: _choiceHeight,
-          gap: context.spacing.sm,
-          fontSize: _choiceFontSize,
-        ),
-        if (!canEdit)
-          _RowNote(
-            start.snapshot == null
+      note: !canEdit
+          ? start.snapshot == null
                 ? l10n.recordStartUnavailable
-                : l10n.recordStartCaptureLocked,
-            key: const Key('stage_count_in_disabled_reason'),
-          )
-        else if (start.confirmed?.soundStart ?? false)
-          _RowNote(
-            l10n.loopTempoCountInSoundNote,
-            key: const Key('stage_count_in_sound_note'),
-          ),
-      ],
+                : l10n.recordStartCaptureLocked
+          : (start.confirmed?.soundStart ?? false)
+          ? l10n.loopTempoCountInSoundNote
+          : null,
+      noteKey: Key(
+        canEdit
+            ? 'stage_count_in_sound_note'
+            : 'stage_count_in_disabled_reason',
+      ),
+      child: StagePanelChoices<int>(
+        values: kCountInBarOptions,
+        labelOf: (bars) => countInLabels(l10n)[bars]!,
+        keyOf: (bars) => Key('stage_count_in_$bars'),
+        selected: start.confirmed?.countInBars,
+        enabled: canEdit,
+        onSelected: (bars) =>
+            unawaited(context.read<TempoCubit>().setCountInBars(bars)),
+      ),
     );
   }
 }
 
-typedef _RecordStartFacts = ({
-  RecordStartSettings? confirmed,
-  RecordStartSnapshot? snapshot,
-});
+typedef _ClickFacts = ({ClickMode? confirmed, ClickModeSnapshot? snapshot});
 
 /// The Hear click choices, with why they cannot be taken while they cannot.
 class _HearClickSection extends StatelessWidget {
@@ -609,57 +585,91 @@ class _HearClickSection extends StatelessWidget {
       ),
     );
     final canEdit = click.snapshot?.canEdit ?? false;
-    return _Section(
+    return StagePanelSection(
       heading: l10n.loopTempoHearClick,
-      children: [
-        LoopChoiceRow<ClickMode>(
-          values: kHearClickChoices,
-          labelOf: (mode) => hearClickLabel(l10n, mode),
-          keyOf: (mode) => Key('stage_click_${mode.name}'),
-          selected: click.confirmed,
-          enabled: canEdit,
-          onSelected: (mode) =>
-              unawaited(context.read<TempoCubit>().setClickMode(mode)),
-          width: _choiceRowWidth(context),
-          height: _choiceHeight,
-          gap: context.spacing.sm,
-          fontSize: _choiceFontSize,
-        ),
-        if (!canEdit)
-          _RowNote(
-            click.snapshot == null
-                ? l10n.clickModeUnavailable
-                : l10n.clickModeCaptureLocked,
-            key: const Key('stage_click_disabled_reason'),
-          ),
-      ],
+      note: canEdit
+          ? null
+          : click.snapshot == null
+          ? l10n.clickModeUnavailable
+          : l10n.clickModeCaptureLocked,
+      noteKey: const Key('stage_click_disabled_reason'),
+      child: StagePanelChoices<ClickMode>(
+        values: kHearClickChoices,
+        labelOf: (mode) => hearClickLabel(l10n, mode),
+        keyOf: (mode) => Key('stage_click_${mode.name}'),
+        selected: click.confirmed,
+        enabled: canEdit,
+        onSelected: (mode) =>
+            unawaited(context.read<TempoCubit>().setClickMode(mode)),
+      ),
     );
   }
 }
 
-typedef _ClickFacts = ({ClickMode? confirmed, ClickModeSnapshot? snapshot});
-
-/// The choice rows' button height and label size.
-const double _choiceHeight = 64;
-const double _choiceFontSize = 22;
-
-/// The panel's width inside its padding, which a choice row fills.
-double _choiceRowWidth(BuildContext context) =>
-    StageTempoPanel.width - 2 * context.spacing.xxl;
-
-/// The sentence under a choice row.
-class _RowNote extends StatelessWidget {
-  const new(this.text, {super.key});
-
-  final String text;
+/// The click's volume on the Mixer's gain axis; a double tap puts back
+/// 0 dB.
+class _ClickVolume extends StatelessWidget {
+  const new();
 
   @override
-  Widget build(BuildContext context) => AppText(
-    text,
-    style: TextStyle(
-      color: context.surface.textSecondary,
-      fontSize: 20,
-      height: 1.2,
-    ),
-  );
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final click = context.select<TempoCubit, ({double gain, bool ready})>(
+      (cubit) => (gain: cubit.state.clickVolume, ready: cubit.state.clickReady),
+    );
+    final tempo = context.read<TempoCubit>();
+    return StagePanelSlider(
+      key: const Key('stage_click_volume'),
+      label: l10n.clickVolumeLabel,
+      value: mixerTravelFor(click.gain),
+      readoutOf: (travel) => stagePanelGain(mixerGainAt(travel)),
+      enabled: click.ready,
+      onChanged: (travel) =>
+          unawaited(tempo.setClickVolume(mixerGainAt(travel))),
+      onReset: () => unawaited(tempo.setClickVolume(1)),
+    );
+  }
+}
+
+/// Under a rule: the signature and All loop settings, and Done.
+class _Foot extends StatelessWidget {
+  const new({required this.onDone, required this.onAllSettings});
+
+  final VoidCallback onDone;
+  final VoidCallback onAllSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final signature = context.select<LooperBloc, String>((bloc) {
+      final transport = bloc.state.transport;
+      return timeSignatureLabel(transport.tsNum, transport.tsDen);
+    });
+    return Container(
+      padding: const EdgeInsets.only(top: 22),
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: StagePanelPalette.rule)),
+      ),
+      child: Row(
+        children: [
+          StagePanelTap(
+            key: const Key('stage_tempo_all_settings'),
+            radius: 8,
+            onTap: onAllSettings,
+            child: AppText(
+              l10n.stageTempoFoot(signature, l10n.stageTempoAllSettings),
+              maxLines: 1,
+              style: const TextStyle(color: StagePalette.muted, fontSize: 22),
+            ),
+          ),
+          const Spacer(),
+          StagePanelButton(
+            key: const Key('stage_tempo_done'),
+            label: l10n.done,
+            onTap: onDone,
+          ),
+        ],
+      ),
+    );
+  }
 }

@@ -1,5 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
+import 'package:segno/common/press_dim.dart';
 import 'package:segno/theme/theme.dart';
 
 /// How long a system sheet takes to open (SEG-236; the redesign's default
@@ -23,6 +26,9 @@ const double kSystemSheetBand = 112;
 /// Setup page's, from the top of the screen. It opens in 160 ms and closes
 /// in 120 ms, ease-out, rising from 96%; with reduced motion it only fades.
 /// A tap outside the sheet pops it with null when [barrierDismissible].
+///
+/// With [underBand] the sheet is centred in the screen under the band, and
+/// [scrim] dims that screen (the instrument popups' boards).
 Future<T?> showSystemSheet<T>(
   BuildContext context, {
   required WidgetBuilder builder,
@@ -30,6 +36,8 @@ Future<T?> showSystemSheet<T>(
   bool barrierDismissible = true,
   bool useRootNavigator = true,
   bool overStage = false,
+  bool underBand = false,
+  Color scrim = SystemPalette.scrim,
 }) {
   return Navigator.of(context, rootNavigator: useRootNavigator).push(
     SystemSheetRoute<T>(
@@ -37,6 +45,8 @@ Future<T?> showSystemSheet<T>(
       dismissible: barrierDismissible,
       label: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       overStage: overStage,
+      underBand: underBand,
+      scrim: scrim,
       settings: routeSettings,
     ),
   );
@@ -50,6 +60,8 @@ class SystemSheetRoute<T> extends PopupRoute<T> {
     required this.dismissible,
     required this.label,
     this.overStage = false,
+    this.underBand = false,
+    this.scrim = SystemPalette.scrim,
     super.settings,
   });
 
@@ -64,6 +76,12 @@ class SystemSheetRoute<T> extends PopupRoute<T> {
 
   /// Placed on the stage under the band rather than on a Setup page.
   final bool overStage;
+
+  /// Centred in the screen under the band.
+  final bool underBand;
+
+  /// What dims the screen under the band.
+  final Color scrim;
 
   @override
   Color? get barrierColor => null;
@@ -96,6 +114,8 @@ class SystemSheetRoute<T> extends PopupRoute<T> {
   ) => SystemSheetLayer(
     animation: animation,
     overStage: overStage,
+    underBand: underBand,
+    scrim: scrim,
     child: child,
   );
 }
@@ -108,6 +128,8 @@ class SystemSheetLayer extends StatefulWidget {
     required this.animation,
     required this.child,
     this.overStage = false,
+    this.underBand = false,
+    this.scrim = SystemPalette.scrim,
     super.key,
   });
 
@@ -115,6 +137,12 @@ class SystemSheetLayer extends StatefulWidget {
   /// the SysPower and SysSaveFailed renders place it (y 542); otherwise at
   /// 56% of the whole page (AudioApply, AudioCable, y 605).
   final bool overStage;
+
+  /// Centred in the screen under the band; takes the place of [overStage].
+  final bool underBand;
+
+  /// What dims the screen under the band.
+  final Color scrim;
 
   /// 0 closed, 1 open.
   final Animation<double> animation;
@@ -157,43 +185,62 @@ class _SystemSheetLayerState extends State<SystemSheetLayer> {
     final reduced = MediaQuery.disableAnimationsOf(context);
     final eased = _eased;
     final overStage = widget.overStage;
-    final child = widget.child;
     return LayoutBuilder(
-      builder: (context, constraints) => Stack(
-        children: [
-          Positioned.fill(
-            top: kSystemSheetBand,
-            child: FadeTransition(
-              opacity: eased,
-              child: const ColoredBox(color: SystemPalette.scrim),
+      builder: (context, constraints) {
+        final height = constraints.maxHeight;
+        final middle = widget.underBand
+            ? (height + kSystemSheetBand) / 2
+            : overStage
+            ? (height - kSystemSheetBand) * 0.56
+            : height * 0.56;
+        // Laid out at the board's size, and scaled down where a window has
+        // less room than the console's screen.
+        final child = ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: math.max(
+              0,
+              2 * math.min(middle - kSystemSheetBand, height - middle),
             ),
           ),
-          Positioned(
-            left: 0,
-            right: 0,
-            top: overStage
-                ? (constraints.maxHeight - kSystemSheetBand) * 0.56
-                : constraints.maxHeight * 0.56,
-            child: FractionalTranslation(
-              translation: const Offset(0, -0.5),
-              child: Center(
+          child: FittedBox(fit: BoxFit.scaleDown, child: widget.child),
+        );
+        return Stack(
+          children: [
+            Positioned.fill(
+              top: kSystemSheetBand,
+              // The barrier under it takes the tap outside the sheet.
+              child: IgnorePointer(
                 child: FadeTransition(
                   opacity: eased,
-                  child: reduced
-                      ? child
-                      : ScaleTransition(
-                          scale: Tween<double>(
-                            begin: 0.96,
-                            end: 1,
-                          ).animate(eased),
-                          child: child,
-                        ),
+                  child: ColoredBox(color: widget.scrim),
                 ),
               ),
             ),
-          ),
-        ],
-      ),
+            Positioned(
+              left: 0,
+              right: 0,
+              top: middle,
+              child: FractionalTranslation(
+                translation: const Offset(0, -0.5),
+                child: Center(
+                  child: FadeTransition(
+                    opacity: eased,
+                    child: reduced
+                        ? child
+                        : ScaleTransition(
+                            scale: Tween<double>(
+                              begin: 0.96,
+                              end: 1,
+                            ).animate(eased),
+                            child: child,
+                          ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -224,41 +271,47 @@ class SystemSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      type: MaterialType.transparency,
-      child: Container(
-        width: width,
-        padding: const EdgeInsets.symmetric(horizontal: 52, vertical: 44),
-        decoration: BoxDecoration(
-          color: SystemPalette.sheet,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: SystemPalette.line, width: 2),
-          boxShadow: const [
-            BoxShadow(
-              color: SystemPalette.shadow,
-              offset: Offset(0, 30),
-              blurRadius: 80,
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            AppText(
-              title,
-              style: const TextStyle(
-                color: StagePalette.ink,
-                fontSize: 44,
-                height: 1.1,
-                fontWeight: FontWeight.w700,
+    return Semantics(
+      scopesRoute: true,
+      namesRoute: true,
+      explicitChildNodes: true,
+      label: title,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Container(
+          width: width,
+          padding: const EdgeInsets.symmetric(horizontal: 52, vertical: 44),
+          decoration: BoxDecoration(
+            color: SystemPalette.sheet,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: SystemPalette.line, width: 2),
+            boxShadow: const [
+              BoxShadow(
+                color: SystemPalette.shadow,
+                offset: Offset(0, 30),
+                blurRadius: 80,
               ),
-            ),
-            const SizedBox(height: 36),
-            child,
-            const SizedBox(height: 28),
-            Row(spacing: 14, children: actions),
-          ],
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              AppText(
+                title,
+                style: const TextStyle(
+                  color: StagePalette.ink,
+                  fontSize: 44,
+                  height: 1.1,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 36),
+              child,
+              const SizedBox(height: 28),
+              Row(spacing: 14, children: actions),
+            ],
+          ),
         ),
       ),
     );
@@ -266,17 +319,20 @@ class SystemSheet extends StatelessWidget {
 }
 
 /// A button on a sheet or a system screen: 64 px high (or [height]), the
-/// [primary] one filled in ink, the others outlined.
+/// [primary] one filled in ink, the [destructive] one in red, the others
+/// outlined.
 class SystemButton extends StatelessWidget {
   /// Creates a [SystemButton].
   const new({
     required this.label,
     required this.onPressed,
     this.primary = false,
+    this.destructive = false,
     this.height = 64,
+    this.padding = 28,
     this.autofocus = false,
     super.key,
-  });
+  }) : assert(!(primary && destructive), 'A button has one fill.');
 
   /// The caption, and the announced label.
   final String label;
@@ -287,8 +343,14 @@ class SystemButton extends StatelessWidget {
   /// Filled in ink: the action the screen is for.
   final bool primary;
 
+  /// Filled in red: the answer that deletes something.
+  final bool destructive;
+
   /// The button's height.
   final double height;
+
+  /// The space on each side of the caption.
+  final double padding;
 
   /// Whether the encoder starts here.
   final bool autofocus;
@@ -296,36 +358,45 @@ class SystemButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = onPressed != null;
+    final filled = primary || destructive;
+    final fill = primary
+        ? StagePalette.ink
+        : destructive
+        ? SystemPalette.destructive
+        : null;
+    final ink = primary
+        ? SystemPalette.ground
+        : destructive
+        ? SystemPalette.onDestructive
+        : SystemPalette.buttonInk;
+    final button = Container(
+      height: height,
+      padding: EdgeInsets.symmetric(horizontal: padding),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(14),
+        border: filled ? null : Border.all(color: SystemPalette.line, width: 2),
+      ),
+      child: AppText(
+        label,
+        maxLines: 1,
+        style: TextStyle(
+          color: ink,
+          fontSize: 24,
+          height: 1.2,
+          fontWeight: filled ? FontWeight.w800 : FontWeight.w700,
+        ),
+      ),
+    );
     return FocusableTapTarget(
       onTap: onPressed,
       semanticLabel: label,
       borderRadius: 14,
       autofocus: autofocus,
-      child: Opacity(
-        opacity: enabled ? 1 : 0.45,
-        child: Container(
-          height: height,
-          padding: const EdgeInsets.symmetric(horizontal: 28),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: primary ? StagePalette.ink : null,
-            borderRadius: BorderRadius.circular(14),
-            border: primary
-                ? null
-                : Border.all(color: SystemPalette.line, width: 2),
-          ),
-          child: AppText(
-            label,
-            maxLines: 1,
-            style: TextStyle(
-              color: primary ? SystemPalette.ground : SystemPalette.buttonInk,
-              fontSize: 24,
-              height: 1.2,
-              fontWeight: primary ? FontWeight.w800 : FontWeight.w700,
-            ),
-          ),
-        ),
-      ),
+      child: enabled
+          ? PressDim(child: button)
+          : Opacity(opacity: 0.45, child: button),
     );
   }
 }

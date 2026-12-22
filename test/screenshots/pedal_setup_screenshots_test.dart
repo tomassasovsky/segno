@@ -18,6 +18,7 @@ import 'package:segno/control/view/pedal_setup/pedal_setup_page.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
+import 'package:segno/settings/view/setup_sheet.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
@@ -104,6 +105,7 @@ void main() {
     bool unreadable = false,
     Locale? locale,
     FakeKeyValueStore? heldStore,
+    bool sheet = false,
   }) async {
     final store = heldStore ?? FakeKeyValueStore();
     if (unreadable) {
@@ -181,7 +183,9 @@ void main() {
               BlocProvider.value(value: pedalCubit),
               BlocProvider.value(value: tracks),
             ],
-            child: const PedalSetupPage(),
+            child: sheet
+                ? const SetupSheetPage(child: PedalSetupPage())
+                : const PedalSetupPage(),
           ),
         ),
       ),
@@ -207,8 +211,11 @@ void main() {
   }) async {
     await tester.tap(find.byKey(Key(field)));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(Key('pedal_choice_group_$group')));
-    await tester.pumpAndSettle();
+    final tab = find.byKey(Key('pedal_choice_group_$group'));
+    if (tab.evaluate().isNotEmpty) {
+      await tester.tap(tab);
+      await tester.pumpAndSettle();
+    }
     await tester.tap(find.byKey(Key('pedal_choice_$choice')));
     await tester.pumpAndSettle();
   }
@@ -216,6 +223,16 @@ void main() {
   testWidgets('a track pedal, as the Pedals tab opens', (tester) async {
     await pump(tester);
     await shot(tester, 'track');
+  }, skip: !rendersScreenshots);
+
+  // Appearance › Setup opens as › Sheet: the page at full size in the
+  // sheet, its body scrolling.
+  testWidgets('in the Setup sheet', (tester) async {
+    await pump(tester, sheet: true);
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/settings_sheet_pedals.png'),
+    );
   }, skip: !rendersScreenshots);
 
   testWidgets('a track pedal in bank B', (tester) async {
@@ -274,11 +291,12 @@ void main() {
   ) async {
     final store = _HeldStore();
     await pump(tester, heldStore: store);
+    await tapCap(tester, 'mode');
     await choose(
       tester,
       field: 'pedal_setup_press',
-      group: 'transport',
-      choice: 'command:stop',
+      group: 'modes',
+      choice: 'mode_fx',
     );
     final saving = store.saving = Completer<void>();
     await tester.tap(find.byKey(const Key('pedal_setup_save')));
@@ -287,51 +305,6 @@ void main() {
     saving.complete();
     await tester.pumpAndSettle();
   }, skip: !rendersScreenshots);
-
-  group('a While held note with a Hold beside it, which Save refuses', () {
-    setUp(() {
-      final state = looper.state;
-      when(() => looper.state).thenReturn(
-        LooperState(
-          tracks: state.tracks,
-          status: state.status,
-          liveSources: const [
-            LiveSource.instrument(slot: 0, instrument: 'a', name: 'Warm pad'),
-          ],
-        ),
-      );
-    });
-
-    for (final (locale, name) in const [
-      (Locale('en'), 'held_conflict'),
-      (Locale('es'), 'held_conflict_es'),
-    ]) {
-      testWidgets('$locale', (tester) async {
-        final store = FakeKeyValueStore();
-        store.values['pedal.setup'] = const PedalSetup()
-            .withCustom(
-              PedalButton.track1,
-              bank: 0,
-              pair: const ControlGesturePair(
-                press: InstrumentNoteAction(
-                  instrument: 'a',
-                  notes: [60],
-                  hold: InstrumentHold.held,
-                ),
-              ),
-            )
-            .encode();
-        await pump(tester, locale: locale, heldStore: store);
-        await choose(
-          tester,
-          field: 'pedal_setup_hold',
-          group: 'transport',
-          choice: 'command:stop',
-        );
-        await shot(tester, name);
-      }, skip: !rendersScreenshots);
-    }
-  });
 
   testWidgets('a track pedal, Spanish', (tester) async {
     await pump(tester, locale: const Locale('es'));
@@ -342,12 +315,6 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    await choose(
-      tester,
-      field: 'pedal_setup_press',
-      group: 'transport',
-      choice: 'command:stop',
-    );
     await tester.tap(find.byKey(const Key('pedal_setup_clear_custom')));
     await tester.pumpAndSettle();
     await expectLater(
@@ -368,42 +335,17 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
-  testWidgets('LED colors: one mode, per group and state', (tester) async {
+  testWidgets('Back with unsaved changes asks first (SEG-244)', (tester) async {
     await pump(tester);
-    await tester.tap(find.byKey(const Key('pedal_setup_context_leds')));
+    await tester.tap(find.byKey(const Key('pedal_setup_clear_custom')));
     await tester.pumpAndSettle();
-    await shot(tester, 'leds');
-  }, skip: !rendersScreenshots);
-
-  testWidgets('LED colors: Mute mode', (tester) async {
-    await pump(tester);
-    await tester.tap(find.byKey(const Key('pedal_setup_context_leds')));
+    await tester.tap(find.byKey(const Key('pedal_setup_clear_confirm')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('pedal_led_mode_mute')));
-    await tester.pumpAndSettle();
-    await shot(tester, 'leds_mute');
-  }, skip: !rendersScreenshots);
-
-  testWidgets('LED color editor', (tester) async {
-    await pump(tester);
-    await tester.tap(find.byKey(const Key('pedal_setup_context_leds')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('pedal_led_state_recording')));
+    await tester.tap(find.byKey(const Key('setup_leading')));
     await tester.pumpAndSettle();
     await expectLater(
       find.byType(MaterialApp),
-      matchesGoldenFile('goldens/pedal_setup_color_editor.png'),
-    );
-  }, skip: !rendersScreenshots);
-
-  // A Custom assignment's own colours, mixed from the Pedals tab.
-  testWidgets('The colour editor on a Custom assignment', (tester) async {
-    await pump(tester);
-    await tester.tap(find.byKey(const Key('pedal_setup_color_lit')));
-    await tester.pumpAndSettle();
-    await expectLater(
-      find.byType(MaterialApp),
-      matchesGoldenFile('goldens/pedal_setup_leds_custom.png'),
+      matchesGoldenFile('goldens/pedal_setup_leave.png'),
     );
   }, skip: !rendersScreenshots);
 }

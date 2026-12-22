@@ -2,38 +2,26 @@ import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:instrument_repository/instrument_repository.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:segno/app/app_notices.dart';
-import 'package:segno/appliance/appliance_host.dart';
+import 'package:segno/common/board_parts.dart';
 import 'package:segno/instruments/application/instrument_settings.dart';
 import 'package:segno/instruments/cubit/instruments_cubit.dart';
+import 'package:segno/instruments/view/choose_sound_page.dart';
 import 'package:segno/instruments/view/instrument_card.dart';
-import 'package:segno/instruments/view/instrument_labels.dart';
-import 'package:segno/instruments/view/instrument_panel_widgets.dart';
 import 'package:segno/instruments/view/instrument_side_panels.dart';
-import 'package:segno/instruments/view/sound_dialog.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
 
-/// The Instruments page (pen `gGTXF`), shown in the Audio routing frame:
-/// the instrument strip and Add instrument in the title row, the selected
-/// instrument's card, and its `Played by` and `Live sound` panels.
+/// The Instruments page (SEG-238, board `Instruments`): a full page under
+/// its own header, with the instruments as chips beside the title, then the
+/// selected instrument's Sound, Played by, Records into track and Live sound
+/// blocks over its Keyboard.
 class InstrumentsPage extends StatelessWidget {
   /// Creates an [InstrumentsPage].
-  const new({
-    required this.onOutputs,
-    required this.onRecordingInputs,
-    super.key,
-  });
-
-  /// Opens Output routing.
-  final VoidCallback onOutputs;
-
-  /// Opens Recording inputs.
-  final VoidCallback onRecordingInputs;
+  const new({super.key});
 
   @override
   Widget build(BuildContext context) => BlocProvider(
@@ -43,9 +31,8 @@ class InstrumentsPage extends StatelessWidget {
       ableton: context.read<AbletonLibraryRepository?>(),
     ),
     child: _ReleaseOnPause(
-      child: InstrumentsView(
-        onOutputs: onOutputs,
-        onRecordingInputs: onRecordingInputs,
+      child: Scaffold(
+        body: InstrumentsView(onClose: () => Navigator.maybePop(context)),
       ),
     ),
   );
@@ -87,30 +74,17 @@ class _ReleaseOnPauseState extends State<_ReleaseOnPause> {
   Widget build(BuildContext context) => widget.child;
 }
 
-/// The page's content, positioned in the frame's content box (pen x less
-/// 32, pen y less 96).
+/// The page: the header with the instruments, then the blocks.
 class InstrumentsView extends StatelessWidget {
   /// Creates an [InstrumentsView].
-  const new({
-    required this.onOutputs,
-    required this.onRecordingInputs,
-    super.key,
-  });
+  const new({required this.onClose, super.key});
 
-  /// Opens Output routing.
-  final VoidCallback onOutputs;
-
-  /// Opens Recording inputs.
-  final VoidCallback onRecordingInputs;
-
-  /// The card's left edge in the content box.
-  static const double cardLeft = 4;
-
-  /// The panels' top in the content box.
-  static const double panelsTop = 147;
+  /// Closes the page.
+  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     final state = context.watch<InstrumentsCubit>().state;
     final selected = state.selected;
     return BlocListener<InstrumentsCubit, InstrumentsPageState>(
@@ -143,60 +117,78 @@ class InstrumentsView extends StatelessWidget {
           ),
         );
       },
-      child: Stack(
-        children: [
-          Positioned(
-            left: 263,
-            top: 33,
-            width: 1317,
-            height: 76,
-            child: _InstrumentStrip(
-              instruments: state.instruments,
-              selectedId: selected?.id,
-              sounds: state.library,
-            ),
-          ),
-          const Positioned(right: 3, top: 44, child: _AddButton()),
-          if (selected == null)
-            const Positioned(
-              left: cardLeft,
-              top: panelsTop,
-              child: _EmptyInstruments(),
-            )
-          else ...[
-            Positioned(
-              left: cardLeft,
-              top: panelsTop,
-              child: InstrumentCard(
-                key: ValueKey(selected.id),
-                instrument: selected,
+      child: ColoredBox(
+        color: StagePalette.band,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            BoardHeader(
+              title: l10n.instrumentsTitle,
+              leading: BoardGlyph.close,
+              leadingLabel: l10n.instrumentsClose,
+              onLeading: onClose,
+              middle: _InstrumentStrip(
+                instruments: state.instruments,
+                selectedId: selected?.id,
+                sounds: state.library,
               ),
             ),
-            Positioned(
-              left: 1312,
-              top: panelsTop,
-              child: PlayedByPanel(
-                instrument: selected,
-                computerKeys: !context.read<ApplianceHost>().isConsole,
-              ),
-            ),
-            Positioned(
-              left: 1312,
-              top: 498,
-              child: LiveSoundPanel(
-                instrument: selected,
-                onOutputs: onOutputs,
-                onRecordingInputs: onRecordingInputs,
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 14, 24, 18),
+                child: selected == null
+                    ? const _EmptyInstruments()
+                    : _Blocks(key: ValueKey(selected.id), instrument: selected),
               ),
             ),
           ],
-        ],
+        ),
       ),
     );
   }
 }
 
-/// The instruments as chips, the selected one filled.
+/// The selected instrument's blocks: Sound (the widest), Played by over
+/// Records into track, and Live sound, over the Keyboard.
+class _Blocks extends StatelessWidget {
+  const new({required this.instrument, super.key});
+
+  final Instrument instrument;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 12,
+    children: [
+      Expanded(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            // The board's columns, 1.25 : 1 : 1.
+            Expanded(flex: 5, child: SoundBlock(instrument: instrument)),
+            Expanded(
+              flex: 4,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 12,
+                children: [
+                  PlayedByBlock(instrument: instrument),
+                  RecordsIntoBlock(instrument: instrument),
+                ],
+              ),
+            ),
+            Expanded(flex: 4, child: LiveSoundBlock(instrument: instrument)),
+          ],
+        ),
+      ),
+      KeyboardBlock(instrument: instrument),
+    ],
+  );
+}
+
+/// The instruments as chips, the selected one outlined white, then Add
+/// instrument with a dashed outline.
 class _InstrumentStrip extends StatelessWidget {
   const new({
     required this.instruments,
@@ -221,49 +213,97 @@ class _InstrumentStrip extends StatelessWidget {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
+        spacing: 10,
         children: [
-          for (final (i, instrument) in instruments.indexed)
-            Padding(
-              padding: EdgeInsets.only(left: i == 0 ? 0 : 14),
-              child: PanelButton(
-                key: Key('instruments_chip_${instrument.id}'),
-                height: 76,
-                padding: 23,
-                radius: 8,
-                fontSize: 25,
-                selected: instrument.id == selectedId,
-                tone: instrument.id == selectedId
-                    ? PanelButtonTone.selected
-                    : PanelButtonTone.chip,
-                leadingIcon: familyIcon(familyOf(instrument.soundId)),
-                label: instrument.name,
-                onTap: () => cubit.select(instrument.id),
-              ),
+          for (final instrument in instruments)
+            _InstrumentChip(
+              key: Key('instruments_chip_${instrument.id}'),
+              name: instrument.name,
+              glyph: familyOf(instrument.soundId) == SoundFamily.drums
+                  ? BoardGlyph.grid
+                  : BoardGlyph.wave,
+              selected: instrument.id == selectedId,
+              onTap: () => cubit.select(instrument.id),
             ),
+          const _AddButton(),
         ],
       ),
     );
   }
 }
 
-/// Add instrument: opens the sound dialog to add one.
+/// One instrument's chip: its family's glyph and its name.
+class _InstrumentChip extends StatelessWidget {
+  const new({
+    required this.name,
+    required this.glyph,
+    required this.selected,
+    required this.onTap,
+    super.key,
+  });
+
+  final String name;
+  final BoardGlyph glyph;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => BoardTappable(
+    semanticLabel: name,
+    selected: selected,
+    onTap: onTap,
+    builder: (context, pressed) => AnimatedContainer(
+      duration: pressed || MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 160),
+      curve: Curves.easeOut,
+      height: 64,
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      decoration: BoxDecoration(
+        color: selected
+            ? StagePalette.toast
+            : pressed
+            ? StagePalette.buttonPressed
+            : StagePalette.sheet,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: selected ? StagePalette.ink : StagePalette.edge,
+          width: selected ? 3 : 2,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 12,
+        children: [
+          BoardGlyphView(
+            glyph: glyph,
+            color: StagePalette.ink,
+            size: 26,
+            stroke: 2.2,
+          ),
+          BoardText(name, size: 22, weight: FontWeight.w700),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Add instrument: opens Choose a sound to add one.
 class _AddButton extends StatelessWidget {
   const new();
 
   @override
-  Widget build(BuildContext context) => PanelButton(
+  Widget build(BuildContext context) => BoardButton(
     key: const Key('instruments_add'),
-    width: 252,
-    radius: 7,
-    tone: PanelButtonTone.selected,
-    leadingIcon: LucideIcons.plus,
+    dashed: true,
+    glyph: BoardGlyph.plus,
     label: context.l10n.instrumentsAdd,
     // One add at a time: the button waits while the last one is saved.
     onTap: context.select<InstrumentsCubit, bool>((c) => c.state.saving)
         ? null
         : () {
             context.read<InstrumentsCubit>().openAdd();
-            unawaited(showSoundDialog(context));
+            unawaited(showChooseSound(context));
           },
   );
 }
@@ -275,30 +315,10 @@ class _EmptyInstruments extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final surface = context.surface;
-    return PanelBox(
-      width: 1852,
-      height: 813,
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(LucideIcons.piano, size: 56, color: surface.panelQuiet),
-            const SizedBox(height: 24),
-            PanelText(
-              l10n.instrumentsEmptyTitle,
-              key: const Key('instruments_empty'),
-              size: 30,
-            ),
-            const SizedBox(height: 12),
-            PanelText(
-              l10n.instrumentsEmptyBody,
-              size: 22,
-              color: surface.panelQuiet,
-            ),
-          ],
-        ),
-      ),
+    return BoardBlock(
+      title: l10n.instrumentsEmptyTitle,
+      help: l10n.instrumentsEmptyBody,
+      child: const SizedBox(key: Key('instruments_empty'), height: 0),
     );
   }
 }

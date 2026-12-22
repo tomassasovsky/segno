@@ -867,6 +867,12 @@ class LooperRepository {
   /// Refused edits and publication failures. Cancellation is quiet.
   Stream<EngineResult> get mixSettingsFailures => _mixSettingsFailures.stream;
 
+  final _mixChanges = StreamController<void>.broadcast();
+
+  /// Announces every accepted mix edit, so a listener re-reads what it
+  /// shows ([trackPans], [inputSetup]) from the getters.
+  Stream<void> get mixChanges => _mixChanges.stream;
+
   /// Whether the last accepted edit has a published result.
   bool get mixSettingsSettled => _mix.settled;
 
@@ -949,6 +955,7 @@ class LooperRepository {
       ..clear()
       ..addAll(value.counts);
     changedMonitors.forEach(_monitorChanged);
+    if (!_mixChanges.isClosed) _mixChanges.add(null);
   }
 
   EngineMixSettings _mixPayload(_MixIntent next, {bool replay = false}) {
@@ -2674,6 +2681,9 @@ class LooperRepository {
     _forgetEmptyWaveforms(next);
     _reconcileAutoMonitors();
     _controller.add(next);
+    // As a poll does: a take this projection starts or ends is never drawn
+    // with the playhead of the one before it.
+    _publishPlayhead(snapshot);
   }
 
   /// Watches the pinned device's presence each poll. When a pinned device goes
@@ -11141,6 +11151,7 @@ class LooperRepository {
     await _fxTakePrinted.close();
     await _lengthHistoryRefusals.close();
     await _mixSettingsFailures.close();
+    await _mixChanges.close();
     await _mix.dispose();
     await _controller.close();
   }

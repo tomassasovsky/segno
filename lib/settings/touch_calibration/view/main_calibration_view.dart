@@ -1,21 +1,71 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/appliance/visible_area.dart';
+import 'package:segno/appliance/visible_area_fit.dart';
 import 'package:segno/common/system_glyphs.dart';
 import 'package:segno/common/system_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/settings/touch_calibration/cubit/touch_calibration_cubit.dart';
+import 'package:segno/settings/touch_calibration/view/visible_area_step.dart';
 import 'package:segno/theme/theme.dart';
-import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
-/// The main display's touch calibration, full screen: the corner targets
-/// with the instruction in the middle (SysCalibrate), then drawing anywhere
-/// to try it (SysCalibrateTest).
-class MainCalibrationView extends StatefulWidget {
+/// The main display's calibration, on the whole panel: the part of it the
+/// metal leaves visible (SysVisibleArea), then its touch.
+class MainCalibrationView extends StatelessWidget {
   /// Creates a [MainCalibrationView].
-  const new({required this.targets, required this.onCancel, super.key});
+  const new({required this.onCancel, super.key});
 
-  /// The capture targets, in the screen's normalized coordinates.
-  final List<TouchPoint> targets;
+  /// Leaves, putting the previous calibration back.
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.read<TouchCalibrationCubit>();
+    final (:finding, :ready, :area) = context
+        .select<
+          TouchCalibrationCubit,
+          ({bool finding, bool ready, VisibleArea area})
+        >(
+          (cubit) => (
+            finding:
+                cubit.state.phase == .loading || cubit.state.phase == .area,
+            ready: cubit.state.phase == .area,
+            area: cubit.state.area,
+          ),
+        );
+    return Scaffold(
+      backgroundColor: SystemPalette.ground,
+      // One step fades into the next (the Setup motion board's 120 ms page
+      // cross-fade).
+      body: AnimatedSwitcher(
+        duration: kSystemPageFade,
+        switchInCurve: Curves.easeOut,
+        switchOutCurve: Curves.easeOut,
+        layoutBuilder: (current, previous) =>
+            Stack(fit: StackFit.expand, children: [...previous, ?current]),
+        child: finding
+            ? VisibleAreaStep(
+                key: const Key('visible_area_step'),
+                area: area,
+                metrics: VisibleAreaMetrics.stage,
+                onChanged: ready ? cubit.setArea : null,
+                onCancel: onCancel,
+                onNext: ready ? cubit.areaSeen : null,
+              )
+            : MainTouchCalibration(onCancel: onCancel),
+      ),
+    );
+  }
+}
+
+/// The main display's touch calibration: the corner targets with the
+/// instruction in the middle (SysCalibrate), then drawing anywhere to try it
+/// (SysCalibrateTest). The middle is drawn as the app will be, inside the
+/// visible area being tried; the targets, the dots and the taps are in the
+/// panel's own coordinates.
+class MainTouchCalibration extends StatefulWidget {
+  /// Creates a [MainTouchCalibration].
+  const new({required this.onCancel, super.key});
 
   /// Leaves, putting the previous calibration back.
   final VoidCallback onCancel;
@@ -27,10 +77,10 @@ class MainCalibrationView extends StatefulWidget {
   static const int dotTrail = 40;
 
   @override
-  State<MainCalibrationView> createState() => _MainCalibrationViewState();
+  State<MainTouchCalibration> createState() => _MainTouchCalibrationState();
 }
 
-class _MainCalibrationViewState extends State<MainCalibrationView> {
+class _MainTouchCalibrationState extends State<MainTouchCalibration> {
   /// The dots drawn while testing, in screen pixels.
   final List<Offset> _dots = [];
 
@@ -38,6 +88,7 @@ class _MainCalibrationViewState extends State<MainCalibrationView> {
     final cubit = context.read<TouchCalibrationCubit>();
     switch (cubit.state.phase) {
       case .capture:
+        // Global, so through no transform: the matrix maps onto the panel.
         cubit.tap((
           x: event.position.dx / screen.width,
           y: event.position.dy / screen.height,
@@ -45,6 +96,7 @@ class _MainCalibrationViewState extends State<MainCalibrationView> {
       case .test:
         setState(() => _dot(event.localPosition, force: true));
       case .loading ||
+          .area ||
           .applying ||
           .saving ||
           .reverting ||
@@ -65,11 +117,11 @@ class _MainCalibrationViewState extends State<MainCalibrationView> {
   void _dot(Offset at, {bool force = false}) {
     if (!force &&
         _dots.isNotEmpty &&
-        (_dots.last - at).distance < MainCalibrationView.dotSpacing) {
+        (_dots.last - at).distance < MainTouchCalibration.dotSpacing) {
       return;
     }
     _dots.add(at);
-    if (_dots.length > MainCalibrationView.dotTrail) _dots.removeAt(0);
+    if (_dots.length > MainTouchCalibration.dotTrail) _dots.removeAt(0);
   }
 
   void _startAgain() {
@@ -90,13 +142,13 @@ class _MainCalibrationViewState extends State<MainCalibrationView> {
     };
     // A failure or a refusal says so over a clear screen, with no targets.
     final targeting = switch (state.phase) {
-      .loading || .capture || .applying => true,
+      .capture || .applying => true,
       _ => false,
     };
-    final targets = widget.targets;
-    return Scaffold(
-      backgroundColor: SystemPalette.ground,
-      body: LayoutBuilder(
+    final targets = state.targets;
+    return ColoredBox(
+      color: SystemPalette.ground,
+      child: LayoutBuilder(
         builder: (context, constraints) {
           final screen = constraints.biggest;
           return Stack(
@@ -148,33 +200,36 @@ class _MainCalibrationViewState extends State<MainCalibrationView> {
               // the switcher would be rebuilt in a target's place.
               Positioned.fill(
                 key: const Key('touch_calibration_middle'),
-                child: AnimatedSwitcher(
-                  duration: kSystemPageFade,
-                  switchInCurve: Curves.easeOut,
-                  switchOutCurve: Curves.easeOut,
-                  layoutBuilder: (current, previous) =>
-                      Stack(children: [...previous, ?current]),
-                  child: Padding(
-                    key: ValueKey(testing),
-                    padding: EdgeInsets.only(
-                      top: (testing ? 560 : 400) * screen.height / 1080,
-                    ),
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      child: testing
-                          ? _TestMiddle(
-                              // Shown while it counts; after Keep or a
-                              // revert there is no time left to tell.
-                              secondsLeft: state.phase == .test
-                                  ? state.secondsLeft
-                                  : null,
-                              onStartAgain: _startAgain,
-                              onKeep: cubit.keep,
-                            )
-                          : _CaptureMiddle(
-                              state: state,
-                              onCancel: widget.onCancel,
-                            ),
+                child: VisibleAreaFit(
+                  area: state.area,
+                  child: AnimatedSwitcher(
+                    duration: kSystemPageFade,
+                    switchInCurve: Curves.easeOut,
+                    switchOutCurve: Curves.easeOut,
+                    layoutBuilder: (current, previous) =>
+                        Stack(children: [...previous, ?current]),
+                    child: Padding(
+                      key: ValueKey(testing),
+                      padding: EdgeInsets.only(
+                        top: (testing ? 560 : 400) * screen.height / 1080,
+                      ),
+                      child: Align(
+                        alignment: Alignment.topCenter,
+                        child: testing
+                            ? _TestMiddle(
+                                // Shown while it counts; after Keep or a
+                                // revert there is no time left to tell.
+                                secondsLeft: state.phase == .test
+                                    ? state.secondsLeft
+                                    : null,
+                                onStartAgain: _startAgain,
+                                onKeep: cubit.keep,
+                              )
+                            : _CaptureMiddle(
+                                state: state,
+                                onCancel: widget.onCancel,
+                              ),
+                      ),
                     ),
                   ),
                 ),

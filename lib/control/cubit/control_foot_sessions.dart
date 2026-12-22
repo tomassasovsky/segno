@@ -76,7 +76,9 @@ extension _FootSessionsControl on ControlCubit {
         // No confirming flash: the session layer has not accepted the New
         // session yet, and says so itself if it refuses.
         onHold: () {
-          if (stillAnswers()) _newLoopFromFace();
+          if (!stillAnswers()) return false;
+          _newLoopFromFace();
+          return true;
         },
       );
       return;
@@ -117,7 +119,9 @@ extension _FootSessionsControl on ControlCubit {
         cue: button,
         onSettled: () => _endOpenFill(button),
         onHold: () {
-          if (stillThere()?.opens ?? false) _openSessionFromFace(session.id);
+          if (!(stillThere()?.opens ?? false)) return false;
+          _openSessionFromFace(session.id);
+          return true;
         },
       );
       if (gesture._active) {

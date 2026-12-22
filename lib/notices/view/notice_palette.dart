@@ -77,8 +77,10 @@ IconData noticeIconData(NoticeIcon icon) => switch (icon) {
   NoticeIcon.hourglass => LucideIcons.hourglass,
   NoticeIcon.info => LucideIcons.info,
   NoticeIcon.layers => LucideIcons.layers2,
+  NoticeIcon.pedal => LucideIcons.footprints,
   NoticeIcon.plugZap => LucideIcons.plugZap,
   NoticeIcon.undo => LucideIcons.undo2,
+  NoticeIcon.usb => LucideIcons.usb,
 };
 
 /// The icon [notice] shows: its own, else its tone's.

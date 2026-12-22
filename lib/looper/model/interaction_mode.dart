@@ -87,7 +87,8 @@ enum InteractionMode {
   /// Whether this is one of the two length surfaces, Multiply or Divide.
   bool get isLength => this == multiply || this == divide;
 
-  /// Whether this mode replaces the stage, band and all, with its own foot
-  /// view; Record and Mute play on the stage itself.
-  bool get hasFootView => this != record && this != mute;
+  /// Whether this is one of the plate's two basic states, Record or Mute.
+  /// Both play on the stage's track columns and share one bank; every other
+  /// value is a foot mode with a view of its own.
+  bool get isPlateState => this == record || this == mute;
 }

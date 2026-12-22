@@ -314,10 +314,11 @@ Sources:
    controls and LED colors, and offers Restore within the draft. Unrelated
    saves cannot apply unfinished assignments.
    A console that has never saved a pedal setup starts with the default Custom
-   map (bank A: Record / Play; Stop; Undo, Hold Redo; Clear as Mute, Hold Clear
-   all; 1 Reverse; 2 FX, Hold Tuner; 3 Fade, Hold Peel; 4 Mixer, Hold Record
-   performance; bank B: 1 Tap tempo; 2 FX, Hold Fade; 3 Multiply, Hold Divide;
-   4 Peel, Hold Undo) and saves it on that first boot, so a later build with
+   map (Record / Play; Stop; Undo, Hold Redo; Clear as Clear selected track,
+   Hold Clear all; bank A: 1 FX, Hold Tuner; 2 Foot Mixer, Hold Record
+   performance; 3 Fade, Hold Peel; 4 Reverse, Hold Speed; bank B: 1 Multiply,
+   Hold Divide; 2 Sessions, Hold Save session; 3 Tap tempo; 4 Cut all sound)
+   and saves it on that first boot, so a later build with
    another default does not change it. A saved setup is kept as it is. The
    Clear custom assignments dialog also offers Use default assignments, which
    puts that map in the draft; Restore covers it as it covers a Clear.

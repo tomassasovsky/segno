@@ -48,17 +48,6 @@ int? pedalTrackChannel(PedalButton button, int bank) {
   return bank * kTrackSwitches.length + index;
 }
 
-/// The four transport switches, in plate order.
-///
-/// MODE and Bank are absent by rule, not by oversight: neither can ever hold a
-/// binding (B12), so neither gets a card offering one.
-const List<PedalButton> kTransportSwitches = [
-  PedalButton.recPlay,
-  PedalButton.stop,
-  PedalButton.undo,
-  PedalButton.clear,
-];
-
 /// The four track switches, in plate order. Each holds a binding **per bank**
 /// (A3), so these four caps carry eight assignable slots — and drive eight
 /// different channels; see [pedalTrackChannel].

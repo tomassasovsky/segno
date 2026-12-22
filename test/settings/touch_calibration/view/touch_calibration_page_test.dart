@@ -7,7 +7,10 @@ import 'package:screen_link_client/screen_link_client.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/settings/touch_calibration/view/touch_calibration_page.dart';
+import 'package:segno/settings/touch_calibration/view/visible_area_step.dart';
+import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
+import 'package:settings_repository/settings_repository.dart';
 import 'package:touch_calibration_client/touch_calibration_client.dart';
 
 import '../../../helpers/link_streams.dart';
@@ -25,6 +28,14 @@ class _RecordingLink extends NoopMainScreenLink with LinkStreams {
     String label = '',
   }) async {
     shown.add((target: target, label: label));
+    return linked;
+  }
+
+  final shownAreas = <PanelInsets>[];
+
+  @override
+  Future<bool> showCalibrationArea(PanelInsets area) async {
+    shownAreas.add(area);
     return linked;
   }
 }
@@ -52,28 +63,42 @@ void main() {
     await harness.pump(tester);
     unawaited(openDisplaySettings());
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(Key('displays_calibrate_$card')));
     await tester.tap(find.byKey(Key('displays_calibrate_$card')));
+    await tester.pumpAndSettle();
+  }
+
+  /// Answers that the whole line is in view.
+  Future<void> seeArea(WidgetTester tester) async {
+    await tester.tap(find.byKey(const Key('visible_area_next')));
     await tester.pumpAndSettle();
   }
 
   String text(WidgetTester tester, String key) =>
       tester.widget<AppText>(find.byKey(Key(key))).data!;
 
-  testWidgets('Calibrate touch is offered only when the console supports it', (
+  testWidgets('Calibrate touch opens only when the console supports it', (
     tester,
   ) async {
     harness.touch = const UnsupportedTouchCalibrationClient();
     await harness.pump(tester);
     unawaited(openDisplaySettings());
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('displays_calibrate_main')), findsNothing);
-    expect(find.byKey(const Key('displays_calibrate_track')), findsNothing);
+    // The rows stay, faded and without a way in.
+    for (final key in ['displays_calibrate_main', 'displays_calibrate_track']) {
+      expect(
+        tester.widget<SetupLinkRow>(find.byKey(Key(key))).onTap,
+        isNull,
+        reason: key,
+      );
+    }
   });
 
   group('main display', () {
     testWidgets('four taps on the corner targets, a line drawn, then Keep, '
         'store the calibration', (tester) async {
       await openCalibration(tester, 'main');
+      await seeArea(tester);
       final strings = l10n(tester);
       expect(
         text(tester, 'touch_calibration_heading'),
@@ -131,6 +156,7 @@ void main() {
       tester,
     ) async {
       await openCalibration(tester, 'main');
+      await seeArea(tester);
       for (final corner in const [
         Offset(120, 120),
         Offset(1800, 120),
@@ -150,6 +176,7 @@ void main() {
     testWidgets('Start again in the test goes back to the targets; Cancel '
         'there reverts and leaves', (tester) async {
       await openCalibration(tester, 'main');
+      await seeArea(tester);
       for (var i = 0; i < 4; i++) {
         await tester.tapAt(tester.getCenter(target));
         await tester.pumpAndSettle();
@@ -165,6 +192,7 @@ void main() {
 
     testWidgets('the test running out reverts and leaves', (tester) async {
       await openCalibration(tester, 'main');
+      await seeArea(tester);
       for (var i = 0; i < 4; i++) {
         await tester.tapAt(tester.getCenter(target));
         await tester.pumpAndSettle();
@@ -187,6 +215,7 @@ void main() {
       tester,
     ) async {
       await openCalibration(tester, 'main');
+      await seeArea(tester);
       expect(harness.guards.active.map((op) => op.kind), [
         GuardKind.touchCalibration,
       ]);
@@ -218,11 +247,95 @@ void main() {
     });
   });
 
+  group('visible area', () {
+    final line = find.byKey(const Key('visible_area_line'));
+    VisibleArea lineAt(WidgetTester tester) =>
+        (tester.widget<CustomPaint>(line).painter! as VisibleAreaLinePainter)
+            .area;
+
+    testWidgets('an arrow moves its side the way it points: once for a tap, '
+        'on and on while held', (tester) async {
+      await openCalibration(tester, 'main');
+      Finder arrow(String name) => find.byKey(Key('visible_area_$name'));
+      await tester.tap(arrow('left_right'));
+      await tester.pump();
+      await tester.tap(arrow('right_left'));
+      await tester.pump();
+      await tester.tap(arrow('bottom_up'));
+      await tester.pump();
+      expect(lineAt(tester), (left: 1, top: 0, right: 1, bottom: 1));
+      // Already at the panel's edge.
+      await tester.tap(arrow('top_up'));
+      await tester.pump();
+      expect(lineAt(tester).top, 0);
+
+      final hold = await tester.startGesture(
+        tester.getCenter(arrow('top_down')),
+      );
+      await tester.pump(const Duration(milliseconds: 390));
+      expect(lineAt(tester).top, 0);
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      final first = lineAt(tester).top;
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      final second = lineAt(tester).top - first;
+      expect(first, greaterThan(2));
+      expect(second, greaterThan(first));
+      await hold.up();
+      await tester.pump(const Duration(seconds: 1));
+      expect(lineAt(tester).top, first + second);
+      await tester.tap(find.byKey(const Key('visible_area_cancel')));
+      await tester.pumpAndSettle();
+      expect(find.byType(TouchCalibrationPage), findsNothing);
+      expect(harness.areas.state.areaOf(DisplayRole.main), kWholePanel);
+    });
+
+    testWidgets('the main display is given the whole panel until its page has '
+        'gone, then draws in the kept area', (tester) async {
+      const old = (left: 20, top: 20, right: 20, bottom: 20);
+      await harness.settings.saveVisibleArea(DisplayRole.main, old);
+      await openCalibration(tester, 'main');
+      expect(lineAt(tester), old);
+      expect(harness.areas.state.main, kWholePanel);
+      await tester.tap(find.byKey(const Key('visible_area_left_left')));
+      await tester.pump();
+      await seeArea(tester);
+      for (var i = 0; i < 4; i++) {
+        await tester.tapAt(tester.getCenter(target));
+        await tester.pumpAndSettle();
+      }
+      expect(harness.areas.state.areaOf(DisplayRole.main), old);
+      await tester.tap(find.byKey(const Key('touch_calibration_keep')));
+      await tester.pumpAndSettle();
+      const kept = (left: 19, top: 20, right: 20, bottom: 20);
+      expect(harness.areas.state.main, kept);
+      expect(await harness.settings.loadVisibleArea(DisplayRole.main), kept);
+      // The taps were true, so the panel's calibration is the identity.
+      expect(client.stored!.a, closeTo(1, 1e-6));
+      expect(client.stored!.c, closeTo(0, 1e-6));
+      expect(client.stored!.f, closeTo(0, 1e-6));
+    });
+  });
+
   group('Track display', () {
     testWidgets('draws its targets on the Track display and measures the taps '
         'there', (tester) async {
       await openCalibration(tester, 'track');
       final strings = l10n(tester);
+      expect(
+        text(tester, 'touch_calibration_heading'),
+        strings.visibleAreaTrackQuestion,
+      );
+      expect(link.shownAreas, [kWholePanel]);
+      link.areas.add((left: 0, top: 8, right: 0, bottom: 8));
+      await tester.pumpAndSettle();
+      expect(link.shownAreas.last.top, 8);
+      link.areas.add(kWholePanel);
+      link.answers.add(true);
+      await tester.pumpAndSettle();
       expect(
         text(tester, 'touch_calibration_heading'),
         strings.touchCalibrationTrackInstruction,

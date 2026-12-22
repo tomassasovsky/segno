@@ -248,7 +248,7 @@ void main() {
   group('projectFrame', () {
     test('carries the overlay cursor / bank / mode onto the wire', () {
       final looper = _stateWith(_tracksWith(const []), masterLengthFrames: 0);
-      const overlay = ControlState(cursor: 5, activeBank: 1);
+      const overlay = ControlState(cursor: 5, activeBank: 1, trackBank: 1);
       final frame = projectFrame(looper, overlay);
       expect(frame.selectedTrack, 5);
       expect(frame.activeBank, 1);
@@ -274,6 +274,32 @@ void main() {
         );
       }
       expect(modes.values.toSet(), hasLength(4)); // no two modes collide
+    });
+
+    test('overdub in red (Setup › Appearance) lights the ring and the '
+        'Rec/Play pedal red (SEG-229)', () {
+      final frame = projectFrame(
+        _stateWith(
+          _tracksWith(const [
+            Track(state: TrackState.overdubbing, lengthFrames: 48000),
+          ]),
+        ),
+        const ControlState(),
+        overdubRed: true,
+      );
+      expect(frame.globalColor, GlobalColor.red);
+      final amber = projectFrame(
+        _stateWith(
+          _tracksWith(const [
+            Track(state: TrackState.overdubbing, lengthFrames: 48000),
+          ]),
+        ),
+        const ControlState(),
+      );
+      expect(
+        frame.pedalColors[PedalButton.recPlay.index],
+        isNot(amber.pedalColors[PedalButton.recPlay.index]),
+      );
     });
 
     test('global color: recording red, overdub amber, playing green', () {
@@ -310,7 +336,7 @@ void main() {
         ).globalColor,
         GlobalColor.green,
       );
-      // Recording while another loop plays: amber (the blend).
+      // Recording while another loop plays: red, the take's own colour.
       expect(
         projectFrame(
           _stateWith(
@@ -321,7 +347,7 @@ void main() {
           ),
           overlay,
         ).globalColor,
-        GlobalColor.amber,
+        GlobalColor.red,
       );
     });
 
@@ -579,7 +605,7 @@ void main() {
       expect(a.queuedProgress, 0);
       final b = projectFrame(
         song(queued: 5),
-        const ControlState(activeBank: 1),
+        const ControlState(activeBank: 1, trackBank: 1),
       );
       expect(b.queuedButton, PedalButton.track2);
     });

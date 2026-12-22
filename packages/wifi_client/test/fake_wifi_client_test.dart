@@ -18,6 +18,11 @@ void main() {
       expect(status.ip, isNotEmpty);
     });
 
+    test('an unreadable status throws, as the helper client does', () {
+      final client = FakeWifiClient()..statusUnreadable = true;
+      expect(client.status(), throwsA(isA<WifiHelperException>()));
+    });
+
     test('offers the four row states the mockups draw', () async {
       final networks = await FakeWifiClient().scan();
 

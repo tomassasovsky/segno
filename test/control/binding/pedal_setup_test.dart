@@ -53,6 +53,8 @@ void main() {
       final contact = {
         const CommandAction(ControlCommand.recordPlay),
         const CommandAction(ControlCommand.stop),
+        const CommandAction(ControlCommand.tapTempo),
+        const CommandAction(ControlCommand.cutSound),
       };
       for (final pair in PedalSetup.defaultCustom.values) {
         if (contact.contains(pair.press)) expect(pair.hold, isNull);
@@ -60,11 +62,67 @@ void main() {
       }
     });
 
-    test('carries the Tuner on a Hold of pedal 2, bank A', () {
+    test('is the accepted map, Press and Hold (SEG-241)', () {
+      const none = null;
+      (String?, String?) keys(PedalButton button, int bank) {
+        final pair = PedalSetup.fresh.customFor(button, bank: bank);
+        return (pair.press?.key, pair.hold?.key);
+      }
+
+      String mode(InteractionMode mode) => ModeAction(mode).key;
+      String command(ControlCommand command) => CommandAction(command).key;
+      for (final bank in [0, 1]) {
+        expect(keys(PedalButton.recPlay, bank), (
+          command(ControlCommand.recordPlay),
+          none,
+        ));
+        expect(keys(PedalButton.stop, bank), (
+          command(ControlCommand.stop),
+          none,
+        ));
+        expect(keys(PedalButton.undo, bank), (
+          command(ControlCommand.undo),
+          command(ControlCommand.redo),
+        ));
+        expect(keys(PedalButton.clear, bank), (
+          const TrackOperationAction(
+            operation: TrackOperation.clear,
+            scope: SelectedTrackScope(),
+          ).key,
+          command(ControlCommand.clearAll),
+        ));
+      }
       expect(
-        PedalSetup.fresh.customFor(PedalButton.track2, bank: 0).hold,
-        const ModeAction(InteractionMode.tuner),
+        [
+          for (final bank in [0, 1])
+            for (final button in PedalBindingKey.trackButtons)
+              keys(button, bank),
+        ],
+        [
+          (mode(InteractionMode.fx), mode(InteractionMode.tuner)),
+          (
+            mode(InteractionMode.mixer),
+            command(ControlCommand.recordPerformance),
+          ),
+          (mode(InteractionMode.fade), mode(InteractionMode.peel)),
+          (mode(InteractionMode.reverse), mode(InteractionMode.speed)),
+          (mode(InteractionMode.multiply), mode(InteractionMode.divide)),
+          (mode(InteractionMode.sessions), command(ControlCommand.saveSession)),
+          (command(ControlCommand.tapTempo), none),
+          (command(ControlCommand.cutSound), none),
+        ],
       );
+    });
+
+    test('every action of it is in the picker catalogue', () {
+      final catalogue = {
+        for (final entry in controlActionCatalogue()) entry.key,
+      };
+      for (final pair in PedalSetup.defaultCustom.values) {
+        for (final action in [pair.press, ?pair.hold]) {
+          expect(catalogue, contains(action!.key));
+        }
+      }
     });
 
     test('the fresh setup is the accepted Track controls with the default '
@@ -191,32 +249,14 @@ void main() {
   group('encoding', () {
     test('LED colours save with gestures, round-trip, keep equal bytes', () {
       final leds = const PedalLedMap()
-          .withColor(
-            InteractionMode.mute,
-            PedalLedGroup.tracks,
-            PedalLedState.armed,
-            const PedalColor(0, 0, 0),
-          )
-          .withCustomColor(
-            const PedalBindingKey(button: PedalButton.track2, bank: 1),
-            PedalLedState.pressed,
-            const PedalColor(1, 2, 3),
-          );
+          .withColour(PedalLight.recording, const PedalColor(0, 0, 0))
+          .withColour(PedalLight.pressed, const PedalColor(1, 2, 3));
       final setup = const PedalSetup(trackHold: TrackHold.clearTrack)
           .copyWith(leds: leds);
       final decoded = PedalSetup.decode(setup.encode());
       expect(decoded, setup);
       expect(decoded.encode(), setup.encode());
-      expect(
-        decoded.leds
-            .colorFor(
-              InteractionMode.mute,
-              PedalLedGroup.tracks,
-              PedalLedState.armed,
-            )
-            .rgb,
-        0,
-      );
+      expect(decoded.leds.of(PedalLight.recording).rgb, 0);
       expect(
         PedalSetup.decode(const PedalSetup().encode()).leds.isEmpty,
         isTrue,
@@ -231,23 +271,22 @@ void main() {
       expect(decoded.leds, const PedalLedMap());
     });
 
-    test('an explicit invalid LED map rejects the entire setup', () {
-      const duplicate =
-          '{"leds":{"custom":[{"button":"undo","lit":0},'
-          '{"button":"undo","lit":1}]}}';
+    test('LED colours stored per group and per assignment are ignored, and '
+        'the rest of the setup is kept', () {
+      final decoded = PedalSetup.decode(
+        '{"modePress":"fx","leds":{"modes":{"record":{"tracks":'
+        '{"playing":0}}},"custom":[{"button":"stop","lit":0}]}}',
+      );
+      expect(decoded.modePress, InteractionMode.fx);
+      expect(decoded.leds, const PedalLedMap());
+    });
+
+    test('an explicit invalid light rejects the entire setup', () {
       for (final blob in [
         '{"leds":null}',
         '{"leds":42}',
-        '{"leds":{"future":{}}}',
-        '{"leds":{"modes":{"record":{"tracks":{"armed":0}}}}}',
-        '{"leds":{"modes":{"record":{"tracks":{"playing":"red"}}}}}',
-        '{"leds":{"modes":{"record":{"tracks":{"playing":16777216}}}}}',
-        '{"leds":{"modes":{"future":{}}}}',
-        '{"leds":{"modes":{"custom":{"tracks":{"pressed":0}}}}}',
-        '{"leds":{"custom":[{"button":"mode","lit":0}]}}',
-        '{"leds":{"custom":[{"button":"track1","lit":0}]}}',
-        '{"leds":{"custom":[{"button":"stop","glow":0}]}}',
-        duplicate,
+        '{"leds":{"playing":"red"}}',
+        '{"leds":{"playing":16777216}}',
       ]) {
         expect(
           () => PedalSetup.decode(blob),

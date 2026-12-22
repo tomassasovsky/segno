@@ -92,14 +92,18 @@ class FxPresetsCubit({required final SettingsRepository _settings})
     ],
   );
 
-  /// Renames the preset [id].
-  Future<void> rename(String id, String name) {
+  /// Renames the preset [id]. The preset [replacing], which has that name,
+  /// leaves the list in the same write.
+  Future<void> rename(String id, String name, {String? replacing}) {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return Future<void>.value();
     return _write(
       (current) => [
         for (final preset in current)
-          if (preset.id == id) preset.copyWith(name: trimmed) else preset,
+          if (preset.id == id)
+            preset.copyWith(name: trimmed)
+          else if (preset.id != replacing)
+            preset,
       ],
     );
   }
@@ -111,6 +115,37 @@ class FxPresetsCubit({required final SettingsRepository _settings})
         if (preset.id != id) preset,
     ],
   );
+
+  /// Adds [sounds], read from a drive, to the saved list (`Add N from USB`).
+  ///
+  /// A sound whose name is new is appended with a fresh id. One whose name
+  /// is already saved ([fxPresetNamed]) replaces that preset's entries,
+  /// keeping its id and name, when [replaceSameNames]; otherwise it is left
+  /// out. The view asks which before it calls this.
+  Future<void> addFromDrive(
+    List<FxUserPreset> sounds, {
+    required bool replaceSameNames,
+  }) => _write((current) {
+    final next = [...current];
+    for (final sound in sounds) {
+      final name = sound.name.trim();
+      if (name.isEmpty) continue;
+      final same = fxPresetNamed(next, name);
+      final copy = FxUserPreset(
+        id: same?.id ?? SlotIds.mint(),
+        name: same?.name ?? name,
+        entries: _definition(sound.entries),
+        isRack: _isRack(sound.entries),
+        art: sound.art,
+      );
+      if (same == null) {
+        next.add(copy);
+      } else if (replaceSameNames) {
+        next[next.indexOf(same)] = copy;
+      }
+    }
+    return next;
+  });
 
   /// An instance's entries as a DEFINITION: no rack, no slot ids, no
   /// placement. See [save].

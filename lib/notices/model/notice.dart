@@ -16,8 +16,10 @@ enum NoticeIcon {
   hourglass,
   info,
   layers,
+  pedal,
   plugZap,
   undo,
+  usb,
 }
 
 /// A notice's words, resolved where it is drawn so it follows the locale.
@@ -32,7 +34,13 @@ typedef NoticeTextOf<L> = String Function(L l10n);
 @immutable
 class NoticeActionOf<L> {
   /// Creates a [NoticeActionOf].
-  const new({required this.label, required this.onPressed, this.icon, this.id});
+  const new({
+    required this.label,
+    required this.onPressed,
+    this.icon,
+    this.id,
+    this.filled = false,
+  });
 
   /// The button's label.
   final NoticeTextOf<L> label;
@@ -45,19 +53,37 @@ class NoticeActionOf<L> {
 
   /// The button's widget key, for tests and the encoder.
   final String? id;
+
+  /// Whether the button is the white one, for a task the message invites
+  /// (`ExternalPlugged`'s Set up).
+  final bool filled;
 }
 
-/// One label and resulting value in a brief notice's detail card.
+/// One target a brief confirmation changed, and its value (SEG-230).
+///
+/// A target on a track ([channel]) shows its value on that track's column,
+/// under [short]; the band says every other one, [label] then [value].
 @immutable
 class NoticeDetailRowOf<L> {
   /// Creates a [NoticeDetailRowOf].
-  const new({required this.label, required this.value});
+  const new({
+    required this.label,
+    required this.value,
+    this.channel,
+    this.short,
+  });
 
-  /// The changed target.
+  /// The changed target, with the place it belongs to.
   final NoticeTextOf<L> label;
 
   /// The result for that target.
   final NoticeTextOf<L> value;
+
+  /// The track the target belongs to, when it is a track's.
+  final int? channel;
+
+  /// The target without its track's name, as its column says it: `Level`.
+  final NoticeTextOf<L>? short;
 }
 
 /// One message: what the top bar, a track's card or the readout says.
@@ -81,6 +107,7 @@ class NoticeOf<L> {
     this.detailed = false,
     this.brief = false,
     this.detailRows,
+    this.progress,
   });
 
   /// The cause.
@@ -120,11 +147,13 @@ class NoticeOf<L> {
   /// glance, mid-song, and said again with each move.
   final bool brief;
 
-  /// Per-target results for a brief bottom card instead of the main top bar.
-  ///
-  /// The top bar and secondary readout still use [title] and [body] as a
-  /// concise summary.
+  /// A brief confirmation's targets and their values: each track's on its
+  /// column, the rest in the band after [title].
   final List<NoticeDetailRowOf<L>>? detailRows;
+
+  /// How far the work it says has gone, from 0 to 1: the band's line fills
+  /// to it instead of counting time (SEG-230, a backup to USB).
+  final double? progress;
 
   /// How long a brief confirmation waits, after its last change, before its
   /// countdown starts. Every other message starts at once.

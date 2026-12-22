@@ -63,9 +63,15 @@ class ScreenLinkMain implements MainScreenLink {
   final _calibrationTaps = StreamController<({double x, double y})>.broadcast(
     sync: true,
   );
-  final _readoutCommands = StreamController<Map<Object?, Object?>>.broadcast(
-    sync: true,
-  );
+
+  final _calibrationAreas = StreamController<PanelInsets>.broadcast(sync: true);
+  final _calibrationAnswers = StreamController<bool>.broadcast(sync: true);
+
+  @override
+  Stream<PanelInsets> get calibrationAreas => _calibrationAreas.stream;
+
+  @override
+  Stream<bool> get calibrationAnswers => _calibrationAnswers.stream;
 
   @override
   Stream<void> get windowReady => _windowReady.stream;
@@ -75,9 +81,6 @@ class ScreenLinkMain implements MainScreenLink {
 
   @override
   Stream<({double x, double y})> get calibrationTaps => _calibrationTaps.stream;
-
-  @override
-  Stream<Map<Object?, Object?>> get readoutCommands => _readoutCommands.stream;
 
   /// Whether the readout is currently shown.
   @visibleForTesting
@@ -134,9 +137,12 @@ class ScreenLinkMain implements MainScreenLink {
         if (seq is int) _acks.remove(seq)?.complete();
       case ScreenLinkOp.activity:
         _windowActivity.add(null);
-      case ScreenLinkOp.command:
-        final command = message['command'];
-        if (command is Map<Object?, Object?>) _readoutCommands.add(command);
+      case ScreenLinkOp.calibrationArea:
+        final area = unpackInsets(message['area']);
+        if (area != null) _calibrationAreas.add(area);
+      case ScreenLinkOp.calibrationAnswer:
+        final next = message['next'];
+        if (next is bool) _calibrationAnswers.add(next);
       case ScreenLinkOp.calibrationTap:
         final x = message['x'];
         final y = message['y'];
@@ -199,6 +205,18 @@ class ScreenLinkMain implements MainScreenLink {
   }
 
   @override
+  Future<bool> showCalibrationArea(PanelInsets area) async {
+    _listen();
+    final screen = _screen;
+    if (screen == null) return false;
+    screen.send({
+      'op': ScreenLinkOp.calibrationArea,
+      'area': [area.left, area.top, area.right, area.bottom],
+    });
+    return true;
+  }
+
+  @override
   Future<void> close() async {
     // Listening even to close: a readout that announces itself later is then
     // told to stay blank (see [_onMessage]).
@@ -246,12 +264,6 @@ class ScreenLinkMain implements MainScreenLink {
       'readout': sendableCopy(readout),
     });
     if (revision == _readoutRevision) _lastReadout = readout;
-  }
-
-  @override
-  void showRefusal(String refusal) {
-    if (!_open) return;
-    _screen?.send({'op': ScreenLinkOp.refused, 'refusal': refusal});
   }
 
   /// Asks the readout whether it draws: `true` when it answered within

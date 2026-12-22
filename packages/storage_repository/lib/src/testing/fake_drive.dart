@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:segno_engine/segno_engine.dart' as engine show StorageIo;
 import 'package:storage_repository/src/copy_names.dart';
 import 'package:storage_repository/src/drive_export.dart';
+import 'package:storage_repository/src/drive_texts.dart';
 import 'package:storage_repository/storage_repository.dart';
 
 /// One `copyFile` call a [FakeDrive] received.
@@ -31,6 +32,7 @@ class FakeDrive implements StorageRepository {
     this.mount, {
     required this._storageIo,
     this.generation = 3,
+    this.label = 'USB',
     this.status = RemovableVolumeStatus.mounted,
     this.fsType = 'exfat',
   });
@@ -42,6 +44,9 @@ class FakeDrive implements StorageRepository {
 
   /// The attach counter it was given.
   final int generation;
+
+  /// The drive's name.
+  final String label;
 
   /// Its state.
   RemovableVolumeStatus status;
@@ -71,6 +76,9 @@ class FakeDrive implements StorageRepository {
   /// When set, every copy waits for it first: an export held mid-way.
   Completer<void>? hold;
 
+  /// The bytes a held copy reports written before it waits.
+  int? heldAt;
+
   /// Every copy asked for, in order.
   final List<DriveCopy> copies = [];
 
@@ -84,7 +92,7 @@ class FakeDrive implements StorageRepository {
   RemovableVolume get volume => RemovableVolume(
     generation: generation,
     fingerprint: 'fake-$generation',
-    label: 'USB',
+    label: label,
     fsType: fsType,
     sizeBytes: 1 << 30,
     status: status,
@@ -137,6 +145,8 @@ class FakeDrive implements StorageRepository {
     StorageDestination destination,
     String relativePath, {
     required ConflictPolicy onConflict,
+    void Function(int bytes)? onWritten,
+    bool Function()? cancelled,
   }) async {
     copies.add((
       source: sourcePath,
@@ -144,7 +154,11 @@ class FakeDrive implements StorageRepository {
       policy: onConflict,
     ));
     beforeCopy?.call(copies.length);
-    if (hold case final hold?) await hold.future;
+    if (hold case final hold?) {
+      if (heldAt case final bytes?) onWritten?.call(bytes);
+      await hold.future;
+    }
+    if (cancelled?.call() ?? false) throw const DriveExportCancelled();
     if (failOnCopy == copies.length) throw failure;
     segmentsInsideRoot(relativePath);
     var target = '$mount/$relativePath';
@@ -221,6 +235,27 @@ class FakeDrive implements StorageRepository {
     onSwapStep: onSwapStep,
   );
 
+  /// No titled export is reported.
+  @override
+  Stream<DriveExportProgress> get exports => const Stream.empty();
+
+  /// The repository's own reading of the drive's text files.
+  @override
+  Map<String, String> readDriveTexts(
+    int generation,
+    String folder, {
+    required String extension,
+  }) => DriveTexts(this).read(generation, folder, extension: extension);
+
+  /// The repository's own writing of text files, through [exportToDrive].
+  @override
+  Future<void> writeDriveTexts(
+    int generation,
+    String folder,
+    Map<String, String> texts, {
+    required String extension,
+  }) => DriveTexts(this).write(generation, folder, texts, extension: extension);
+
   /// Closes the change stream.
   Future<void> close() => _changes.close();
 
@@ -232,6 +267,9 @@ class FakeDrive implements StorageRepository {
 
 /// The storage of a console with no drive plugged in.
 class NoDrive implements StorageRepository {
+  @override
+  Stream<DriveExportProgress> get exports => const Stream.empty();
+
   @override
   List<RemovableVolume> get current => const [];
 

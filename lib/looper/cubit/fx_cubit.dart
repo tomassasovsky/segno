@@ -306,6 +306,8 @@ class FxCubit({
     final trial = addition.trial;
     final before = _trial;
     _trial = (address: address, trial: trial, groupId: addition.groupId);
+    // Before the write: the chain never shows the trial as its own.
+    emit(state.copyWith(trialSlots: {...state.trialSlots, ...trial.added}));
     final failed = await _writeChain(
       address,
       live,
@@ -317,10 +319,15 @@ class FxCubit({
       // What played before plays on when the engine never took this one.
       if (newest && !_persistence.trialsAt(address).contains(trial)) {
         _trial = before;
+        if (!isClosed) {
+          emit(state.copyWith(trialSlots: before?.trial.added ?? const {}));
+        }
       }
       return FxEditResult(failed);
     }
-    if (newest && !isClosed) emit(state.withTrying(choice));
+    if (newest && !isClosed) {
+      emit(state.withTrying(choice, trialSlots: trial.added));
+    }
     return FxEditResult(FxEditStatus.applied, groupId: addition.groupId);
   }
 
@@ -975,30 +982,25 @@ class FxCubit({
     );
   }
 
-  /// Moves to [kind], landing on the source that kind was left on.
-  void showKind(FxDestinationKind kind) {
-    if (state.kind == kind) return;
-    emit(state.copyWith(kind: kind));
-  }
-
-  /// Selects [index] within the current kind.
-  ///
-  /// Switching tracks resets the part to Whole track: a part index means a
-  /// lane of the track it was chosen on, and carrying it to another track
-  /// would open a stranger's second part — or nothing at all.
-  void selectSource(int index) {
-    if (state.index == index) return;
+  /// Weighs what appending [added] to each of [chains] would cost there
+  /// against the processing left, into [FxState.fitsAt].
+  void weighPlaces(
+    Map<FxAddress, List<TrackEffect>> chains,
+    List<TrackEffect> added,
+  ) {
+    final room = _repository.fxRoomNs;
     emit(
-      state.kind == FxDestinationKind.recordedTrack
-          ? state.copyWith(index: index, part: FxTrackPart.whole)
-          : state.copyWith(index: index),
+      state.copyWith(
+        fitsAt: {
+          for (final MapEntry(key: address, value: chain) in chains.entries)
+            address:
+                _repository.fxGrowthNs({
+                  address: [...chain, ...added],
+                }) <=
+                room,
+        },
+      ),
     );
-  }
-
-  /// Selects which part of the current recorded track is being edited.
-  void selectPart(FxTrackPart part) {
-    if (state.kind != FxDestinationKind.recordedTrack) return;
-    emit(state.copyWith(part: part));
   }
 
   /// Points the page at [destination] outright — for an entry from somewhere

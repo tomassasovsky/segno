@@ -50,14 +50,6 @@ class UsbUpdateCubit({
     _volumes = _storage.volumes.listen((volumes) => unawaited(_list(volumes)));
   }
 
-  /// Closes the list. Not during a copy or an install.
-  void closePanel() {
-    if (_working) return;
-    unawaited(_volumes?.cancel());
-    _volumes = null;
-    emit(const UsbUpdateState());
-  }
-
   /// Back to the list from a failure.
   void back() {
     if (state.phase != UsbUpdatePhase.failed) return;
@@ -200,7 +192,7 @@ class UsbUpdateCubit({
     if (isClosed) return;
     unawaited(_volumes?.cancel());
     _volumes = null;
-    emit(const UsbUpdateState());
+    emit(state.copyWith(phase: UsbUpdatePhase.staged, progress: 1));
   }
 
   /// Back to the list, read again once the run has ended: the drives may

@@ -266,6 +266,7 @@ class AbletonLibraryRepository {
     }
     int byPlace(AbletonPresetEntry a, AbletonPresetEntry b) {
       int rank(PresetPlace place) => switch (place) {
+        SavedPresets() => -2,
         InternalPresets() => -1,
         DrivePresets(:final generation) => generation,
       };

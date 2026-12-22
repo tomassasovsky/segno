@@ -2,41 +2,36 @@ import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart'
-    show EngineStatus, LatencyState;
+    show LatencyState, kMaxClickGain;
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/audio_setup/cubit/audio_setup_cubit.dart';
 import 'package:segno/audio_setup/view/apply_audio_sheet.dart';
 import 'package:segno/audio_setup/view/audio_device_scan_scope.dart';
+import 'package:segno/audio_setup/view/audio_interface_page.dart';
 import 'package:segno/audio_setup/view/audio_interfaces.dart';
-import 'package:segno/audio_setup/view/console/audio_routing_card.dart';
 import 'package:segno/audio_setup/view/console/cable_test_dialog.dart';
-import 'package:segno/audio_setup/view/console/max_loop_length_card.dart';
-import 'package:segno/audio_setup/view/device_dialog.dart';
-import 'package:segno/common/console_surface.dart';
+import 'package:segno/common/leave_guard.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
+import 'package:segno/looper/cubit/stage_edit_cubit.dart';
+import 'package:segno/looper/cubit/tempo_cubit.dart';
+import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 
-/// Settings > Device (#1270 Part 4, pen 28/01): the interface, its rate and
-/// buffer, and what the round trip measures.
+/// Setup > Inputs and outputs, the SetupIO board: the audio interface, its
+/// sample rate and buffer, the measured delay through the console, the
+/// click's level, the longest loop, and the ways into Input setup, Routing
+/// and Output setup.
 ///
-/// Every setting is drafted (`AudioDraft`): editing changes only the page,
-/// and Apply opens the device once with all of it, through the guarded apply
-/// (#1270 Part 3a). Leaving the page drops the draft and cancels a cable test
-/// in flight.
+/// Every audio setting is drafted (`AudioDraft`): a choice changes only the
+/// page, and Apply in the band opens the device once with all of it, through
+/// the guarded apply. Leaving the page drops the draft and cancels a cable
+/// test in flight. What an apply turned out to be is said beside the setting
+/// it is about (the AudioRefused board), not in a banner.
 class DevicePage extends StatefulWidget {
   /// Creates a [DevicePage].
   const new({super.key});
-
-  /// The workspace's inset in the frame's content box: its full width,
-  /// under the title (pen 28/01 drew the content 52 in from the title;
-  /// #1590 lines them up).
-  static const EdgeInsets inset = EdgeInsets.fromLTRB(0, 148, 0, 0);
-
-  /// The Apply row's top in the main area.
-  static const double applyRowTop = 852;
 
   @override
   State<DevicePage> createState() => _DevicePageState();
@@ -44,6 +39,14 @@ class DevicePage extends StatefulWidget {
 
 class _DevicePageState extends State<DevicePage> {
   late final AudioSetupCubit _cubit;
+
+  /// The Buffer size choice, which takes the encoder when the interface
+  /// opens at another buffer, so its block shows the focus with the line
+  /// that says so.
+  final FocusNode _buffer = FocusNode(
+    debugLabel: 'DeviceBuffer',
+    skipTraversal: true,
+  );
 
   @override
   void initState() {
@@ -58,13 +61,16 @@ class _DevicePageState extends State<DevicePage> {
     _cubit
       ..cancelMeasure()
       ..discardDraft();
+    _buffer.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final state = context.watch<AudioSetupCubit>().state;
+    final draft = context.select<AudioSetupCubit, bool>(
+      (cubit) => cubit.state.draft != null,
+    );
     return MultiBlocListener(
       listeners: [
         BlocListener<AudioSetupCubit, AudioSetupState>(
@@ -79,39 +85,74 @@ class _DevicePageState extends State<DevicePage> {
               current.measurePhase == MeasurePhase.cable,
           listener: (context, _) => unawaited(showCableTestDialog(context)),
         ),
+        BlocListener<AudioSetupCubit, AudioSetupState>(
+          listenWhen: (previous, current) =>
+              _bufferRefused(current) && !_bufferRefused(previous),
+          listener: (_, _) => _buffer.requestFocus(),
+        ),
       ],
-      child: AudioDeviceScanScope(
-        child: Scaffold(
-          body: LoopSettingsFrame(
+      child: LeaveGuard(
+        changed: draft,
+        applies: true,
+        // The page stays: it shows what became of the change.
+        onSave: _cubit.applyDraft,
+        child: AudioDeviceScanScope(
+          child: SetupFrame(
             key: const Key('device_page'),
-            crumb: l10n.settingsCrumb(l10n.settingsDeviceTitle),
-            title: l10n.devicePageTitle,
-            onBack: () => Navigator.maybePop(context),
-            onStage: () => Navigator.popUntil(context, (r) => r.isFirst),
-            children: [
-              Positioned(
-                left: DevicePage.inset.left,
-                top: DevicePage.inset.top,
-                right: DevicePage.inset.right,
-                bottom: state.draft == null
-                    ? 40
-                    : 1080 - kLoopTopBarHeight - DevicePage.applyRowTop,
-                child: const SingleChildScrollView(child: _Workspace()),
-              ),
-              if (state.draft != null)
-                Positioned(
-                  left: DevicePage.inset.left,
-                  right: DevicePage.inset.right,
-                  top: DevicePage.applyRowTop,
-                  height: 72,
-                  child: const _ApplyRow(),
-                ),
-            ],
+            title: l10n.setupIoTitle,
+            trailing: AnimatedSwitcher(
+              duration: SetupMorphButton.duration,
+              reverseDuration: const Duration(milliseconds: 120),
+              switchInCurve: Curves.easeOut,
+              switchOutCurve: Curves.easeOut,
+              transitionBuilder: (child, animation) =>
+                  MediaQuery.disableAnimationsOf(context)
+                  ? FadeTransition(opacity: animation, child: child)
+                  : FadeTransition(
+                      opacity: animation,
+                      child: SlideTransition(
+                        position: Tween(
+                          begin: const Offset(0.04, 0),
+                          end: Offset.zero,
+                        ).animate(animation),
+                        child: child,
+                      ),
+                    ),
+              child: draft
+                  ? const _ApplyBar(key: Key('device_apply_row'))
+                  : const SizedBox.shrink(),
+            ),
+            // Scrolls only on a screen shorter than the console's. A window
+            // narrower than the console's draws the console's grid scaled
+            // down.
+            body: LayoutBuilder(
+              builder: (context, constraints) =>
+                  constraints.maxWidth >= _bodyWidth
+                  ? SingleChildScrollView(child: _Workspace(buffer: _buffer))
+                  : SingleChildScrollView(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.topCenter,
+                        child: SizedBox(
+                          width: _bodyWidth,
+                          child: _Workspace(buffer: _buffer),
+                        ),
+                      ),
+                    ),
+            ),
           ),
         ),
       ),
     );
   }
+
+  /// The body's width on the console: 1920 less the inset.
+  static const double _bodyWidth = 1920 - 2 * 24;
+
+  /// Whether the device opened at a buffer other than the one asked for.
+  static bool _bufferRefused(AudioSetupState state) =>
+      state.phase != ConfigPhase.settled &&
+      state.requestedBuffer != state.actualBuffer;
 
   /// "Apply audio settings?" (AudioApply), asked when the apply would stop
   /// the music. Focus starts on the dismissive answer.
@@ -128,153 +169,60 @@ class _DevicePageState extends State<DevicePage> {
   }
 }
 
-/// Everything above the Apply row.
+/// The board's grid: the interface across the top, then two columns whose
+/// neighbouring blocks share their top and bottom edges.
 class _Workspace extends StatelessWidget {
-  const new();
+  const new({required this.buffer});
+
+  final FocusNode buffer;
 
   @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final state = context.watch<AudioSetupCubit>().state;
-    // Read from the looper's own gate over the outputs the rig HAS: the raw
-    // mask is default-on across all 32 bits.
-    final silent = context.select<LooperBloc, bool>((bloc) {
-      final looper = bloc.state;
-      final outputs = looper.status.outputChannels;
-      return outputs > 0 &&
-          List.generate(outputs, looper.isOutputEnabled).every((on) => !on);
-    });
-    return Column(
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const _InterfaceBlock(),
+      const SizedBox(height: 12),
+      const _Pair(left: _RateBlock(), right: _DelayBlock()),
+      const SizedBox(height: 12),
+      _Pair(
+        left: _BufferBlock(focus: buffer),
+        right: const _ClickBlock(),
+      ),
+      const SizedBox(height: 12),
+      const _Pair(left: _LongestLoopBlock(), right: _SignalBlock()),
+    ],
+  );
+}
+
+/// Two blocks side by side, as tall as the taller.
+class _Pair extends StatelessWidget {
+  const new({required this.left, required this.right});
+
+  final Widget left;
+  final Widget right;
+
+  @override
+  Widget build(BuildContext context) => IntrinsicHeight(
+    child: Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _OutcomeBanner(state: state),
-        if (silent) ...[
-          ConsoleBanner(
-            key: const Key('audio_no_outputs_banner'),
-            message: l10n.audioNoOutputsBanner,
-            tone: ConsoleBannerTone.failure,
-          ),
-          const SizedBox(height: 16),
-        ],
-        const _Header(),
-        const SizedBox(height: 40),
-        // As tall as the taller column, so the rule between them runs the
-        // whole way (pen 28/01: 441).
-        const IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _EngineColumn(),
-              SizedBox(width: 64),
-              Expanded(child: _LatencyColumn()),
-            ],
-          ),
-        ),
-        const SizedBox(height: 40),
-        // Not in pen 28/01; written back (§5): how long a loop may grow is
-        // memory reserved when the device opens, and Audio routing is the
-        // rig's jacks.
-        const Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(width: 831, child: MaxLoopLengthCard()),
-            SizedBox(width: 121),
-            Expanded(child: AudioRoutingCard()),
-          ],
-        ),
-        const SizedBox(height: 40),
+        Expanded(child: left),
+        const SizedBox(width: 12),
+        Expanded(child: right),
       ],
-    );
-  }
+    ),
+  );
 }
 
-/// What the last request turned out to be, with the gap below it, or
-/// nothing when the page simply shows what runs.
-class _OutcomeBanner extends StatelessWidget {
-  const new({required this.state});
-
-  final AudioSetupState state;
-
-  @override
-  Widget build(BuildContext context) {
-    final outcome = _outcome(context.l10n);
-    if (outcome == null) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: ConsoleBanner(
-        key: outcome.key,
-        message: outcome.message,
-        tone: outcome.tone,
-      ),
-    );
-  }
-
-  ({Key key, String message, ConsoleBannerTone tone})? _outcome(
-    AppLocalizations l10n,
-  ) {
-    final refusal = state.refusal;
-    if (refusal != null) {
-      return (
-        key: const Key('audio_apply_refused_banner'),
-        message: _refusalMessage(l10n, refusal),
-        // The device stays as it was: a press that did nothing (#1562).
-        tone: ConsoleBannerTone.warning,
-      );
-    }
-    final error = state.error;
-    if (error != null) {
-      return (
-        key: const Key('audio_open_failed_banner'),
-        message: switch (error) {
-          AudioSetupError.openDeviceFailed => l10n.failedToOpenDevice(
-            state.errorDetail ?? '',
-          ),
-        },
-        tone: ConsoleBannerTone.failure,
-      );
-    }
-    if (state.phase == ConfigPhase.settled) return null;
-    return (
-      key: const Key('audio_refused_banner'),
-      message: l10n.audioRefusedConfig(
-        l10n.audioRateBufferValue(
-          l10n.sampleRateKhzLabel(state.requestedRate),
-          state.requestedBuffer,
-        ),
-        l10n.audioRateBufferValue(
-          l10n.sampleRateKhzLabel(state.actualRate),
-          state.actualBuffer,
-        ),
-      ),
-      // The device runs, at other settings: a warning, not a failure
-      // (#1562). Red is for silence and loss.
-      tone: ConsoleBannerTone.warning,
-    );
-  }
-
-  static String _refusalMessage(AppLocalizations l10n, ApplyRefusal refusal) {
-    final rate = refusal.overBudgetRate;
-    if (rate != null) {
-      return l10n.audioEffectsOverBudgetRate(l10n.sampleRateKhzLabel(rate));
-    }
-    final frames = refusal.overBudgetBuffer;
-    if (frames != null) return l10n.audioEffectsOverBudgetBuffer(frames);
-    final device = refusal.refusedDevice;
-    if (device != null) return l10n.audioDeviceRefused(device);
-    if (refusal.settingsRefused) return l10n.audioSettingsRefused;
-    return l10n.operationBusy(refusal.busyKind ?? 'other');
-  }
-}
-
-/// The interface: its name and channel counts, whether it is there, and
-/// Change interface.
-class _Header extends StatelessWidget {
+/// The interface: its picture, name and channel counts, whether it is there,
+/// and Change interface. A device that could not be opened, or an apply the
+/// interface turned down, is said under the title.
+class _InterfaceBlock extends StatelessWidget {
   const new();
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final surface = context.surface;
     final state = context.watch<AudioSetupCubit>().state;
     final shown = state.shown;
     final devices = audioInterfacesOf(
@@ -288,7 +236,7 @@ class _Header extends StatelessWidget {
       captureId: shown.captureDeviceId,
     );
     final status = state.engineStatus;
-    // The pill speaks for the interface the header names: the running one,
+    // The status speaks for the interface the block names: the running one,
     // or a drafted one, which is there when the host lists it.
     final drafted =
         shown.playbackDeviceId != state.playbackDeviceId ||
@@ -308,72 +256,119 @@ class _Header extends StatelessWidget {
             : l10n.systemDefault);
     final inputs = current?.inputChannels ?? status.inputChannels;
     final outputs = current?.outputChannels ?? status.outputChannels;
-    return Container(
-      height: 104,
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: surface.borderStrong)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                AppText(
-                  name,
-                  key: const Key('device_name'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: surface.textPrimary,
-                    fontSize: 34,
-                    height: 1.15,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                if (inputs > 0 && outputs > 0)
-                  AppText(
-                    l10n.deviceInputsOutputs(inputs, outputs),
-                    style: TextStyle(
-                      color: surface.textSecondary,
-                      fontSize: 22,
-                      height: 1.1,
+    final outcome = _outcome(l10n, state);
+    return SetupBlock(
+      title: l10n.setupIoInterface,
+      help: outcome?.text,
+      helpColor: outcome?.color ?? SetupPalette.muted,
+      children: [
+        Row(
+          children: [
+            CustomPaint(
+              size: const Size(150, 64),
+              painter: _InterfaceArt(lit: present),
+            ),
+            const SizedBox(width: 22),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    key: const Key('device_name'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 30,
+                      fontWeight: FontWeight.w700,
+                      color: SetupPalette.ink,
+                      height: 1.2,
                     ),
                   ),
-              ],
+                  if (inputs > 0 && outputs > 0) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      l10n.setupIoChannels(inputs, outputs),
+                      style: const TextStyle(
+                        fontSize: 20,
+                        color: SetupPalette.muted,
+                        height: 1.2,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(top: 25),
-            child: _StatusPill(present: present),
-          ),
-          const SizedBox(width: 31),
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: LoopOutlinedButton(
+            const SizedBox(width: 22),
+            SetupStatus(
+              key: const Key('device_status'),
+              label: present ? l10n.deviceConnected : l10n.deviceDisconnected,
+              ok: present,
+            ),
+            const SizedBox(width: 22),
+            SetupButton(
               key: const Key('device_change_interface'),
-              width: 233,
               label: l10n.deviceChangeInterface,
               onTap: () => unawaited(_chooseInterface(context)),
             ),
-          ),
-        ],
-      ),
+          ],
+        ),
+      ],
     );
   }
 
-  /// The interface list as a dialog: a choice is drafted, not applied.
-  /// The interface list as a dialog that follows the host's list while it is
-  /// open: a choice is drafted, not applied.
+  /// What the last request did to the interface as a whole: an interface
+  /// that would not open, settings it turned down, or an apply that waited
+  /// on something else. A rate or buffer of its own is said in its block.
+  static ({String text, Color color})? _outcome(
+    AppLocalizations l10n,
+    AudioSetupState state,
+  ) {
+    final refusal = state.refusal;
+    if (refusal != null &&
+        refusal.overBudgetRate == null &&
+        refusal.overBudgetBuffer == null) {
+      final device = refusal.refusedDevice;
+      return (
+        // The device stays as it was: a press that did nothing.
+        text: device != null
+            ? l10n.audioDeviceRefused(device)
+            : refusal.settingsRefused
+            ? l10n.audioSettingsRefused
+            : l10n.operationBusy(refusal.busyKind ?? 'other'),
+        color: SetupPalette.amber,
+      );
+    }
+    if (state.error case AudioSetupError.openDeviceFailed) {
+      return (
+        text: l10n.failedToOpenDevice(state.errorDetail ?? ''),
+        color: SetupPalette.red,
+      );
+    }
+    if (state.phase != ConfigPhase.settled &&
+        state.requestedRate == state.actualRate &&
+        state.requestedBuffer == state.actualBuffer) {
+      return (
+        text: l10n.audioRefusedConfig(
+          l10n.audioRateBufferValue(
+            l10n.sampleRateKhzLabel(state.requestedRate),
+            state.requestedBuffer,
+          ),
+          l10n.audioRateBufferValue(
+            l10n.sampleRateKhzLabel(state.actualRate),
+            state.actualBuffer,
+          ),
+        ),
+        color: SetupPalette.amber,
+      );
+    }
+    return null;
+  }
+
+  /// The Audio interface page: a choice is drafted, not applied.
   Future<void> _chooseInterface(BuildContext context) async {
     final cubit = context.read<AudioSetupCubit>();
-    final chosen = await showDialog<AudioInterface>(
-      context: context,
-      barrierColor: context.surface.scrim,
-      builder: (_) =>
-          BlocProvider.value(value: cubit, child: const _InterfaceDialog()),
-    );
+    final chosen = await chooseAudioInterface(context);
     if (chosen == null) return;
     cubit.editDevice(
       playbackDeviceId: chosen.playbackId,
@@ -382,224 +377,114 @@ class _Header extends StatelessWidget {
   }
 }
 
-class _InterfaceDialog extends StatelessWidget {
+/// The board's interface picture: a box with two jacks and a level of four
+/// bars, three of them green while the interface is there.
+class _InterfaceArt extends CustomPainter {
+  const new({required this.lit});
+
+  final bool lit;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final edge = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..color = SetupPalette.trackFill;
+    final box = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(2, 2, 146, 60),
+      const Radius.circular(8),
+    );
+    canvas
+      ..drawRRect(box, Paint()..color = SetupPalette.track)
+      ..drawRRect(box, edge);
+    final jack = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..color = SetupPalette.knobOff;
+    canvas
+      ..drawCircle(const Offset(28, 32), 13, jack)
+      ..drawCircle(const Offset(62, 32), 13, jack);
+    const bars = [(22.0, 14.0), (14.0, 22.0), (8.0, 28.0), (2.0, 34.0)];
+    for (final (i, (top, height)) in bars.indexed) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(88 + 10.0 * i, 14 + top, 6, height),
+          const Radius.circular(2),
+        ),
+        Paint()
+          ..color = lit && i < 3 ? SetupPalette.green : SetupPalette.trackFill,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_InterfaceArt oldDelegate) => oldDelegate.lit != lit;
+}
+
+/// Sample rate: three choices, locked while a track holds material.
+class _RateBlock extends StatelessWidget {
   const new();
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final state = context.watch<AudioSetupCubit>().state;
-    final shown = state.shown;
-    final devices = audioInterfacesOf(
-      state,
-      playbackId: shown.playbackDeviceId,
-      captureId: shown.captureDeviceId,
-    );
-    final current = pinnedAudioInterface(
-      devices,
-      playbackId: shown.playbackDeviceId,
-      captureId: shown.captureDeviceId,
-    );
-    return DeviceDialog(
-      key: const Key('device_interface_dialog'),
-      title: l10n.deviceChangeInterface,
-      content: [
-        const SizedBox(height: 24),
-        for (final (index, device) in devices.indexed)
-          ConsolePickRow(
-            key: Key('audio_device_option_$index'),
-            title: device.name,
-            state: device.absent
-                ? l10n.audioDeviceUnplugged
-                : audioChannelCounts(l10n, device),
-            dimmed: device.absent,
-            selected: device == current,
-            showDivider: index < devices.length - 1,
-            onTap: () => Navigator.of(context).pop(device),
-          ),
-      ],
-      actions: [
-        LoopOutlinedButton(
-          key: const Key('device_interface_cancel'),
-          width: 125,
-          label: l10n.cancel,
-          autofocus: true,
-          onTap: () => Navigator.of(context).pop(),
-        ),
-      ],
-    );
-  }
-}
-
-class _StatusPill extends StatelessWidget {
-  const new({required this.present});
-
-  final bool present;
-
-  @override
-  Widget build(BuildContext context) {
-    final surface = context.surface;
-    final l10n = context.l10n;
-    final color = present ? surface.textSecondary : surface.rec;
-    return Row(
-      key: const Key('device_status'),
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 12,
-          height: 12,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 12),
-        AppText(
-          present ? l10n.deviceConnected : l10n.deviceDisconnected,
-          style: TextStyle(
-            color: present ? surface.textPrimary : surface.rec,
-            fontSize: 22,
-            height: 1,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Sample rate, buffer and the period they make.
-class _EngineColumn extends StatelessWidget {
-  const new();
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final surface = context.surface;
     final cubit = context.read<AudioSetupCubit>();
     final state = context.watch<AudioSetupCubit>().state;
-    final shown = state.shown;
     final locked = state.hasContent;
-    final period = shown.sampleRate <= 0
-        ? 0.0
-        : shown.bufferFrames * 1000 / shown.sampleRate;
-    final secondary = TextStyle(
-      color: surface.textSecondary,
-      fontSize: 22,
-      height: 1,
-    );
-    return Container(
-      width: 888,
-      // 888 with its 1 px rule: the pen's 831 of content.
-      padding: const EdgeInsets.only(right: 56),
-      decoration: BoxDecoration(
-        border: Border(right: BorderSide(color: surface.borderStrong)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          LoopSectionLabel(l10n.deviceSampleRate),
-          const SizedBox(height: 28),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              for (final rate in AudioSetupState.sampleRates)
-                LoopChoiceButton(
-                  key: Key('device_rate_$rate'),
-                  label: l10n.sampleRateKhzLabel(rate),
-                  selected: shown.sampleRate == rate,
-                  enabled: !locked,
-                  hint: l10n.audioRateLocked,
-                  width: 268,
-                  height: 84,
-                  fontSize: 28,
-                  onTap: () => cubit.editRate(rate),
-                ),
-            ],
+    final overBudget = state.refusal?.overBudgetRate;
+    final refused =
+        state.phase != ConfigPhase.settled &&
+        state.requestedRate != state.actualRate;
+    final (help, color) = overBudget != null
+        ? (
+            l10n.audioEffectsOverBudgetRate(
+              l10n.sampleRateKhzLabel(overBudget),
+            ),
+            SetupPalette.amber,
+          )
+        : refused
+        ? (
+            l10n.setupIoRefusedRate(
+              state.engineStatus.deviceName,
+              l10n.sampleRateKhzLabel(state.requestedRate),
+              l10n.sampleRateKhzLabel(state.actualRate),
+            ),
+            SetupPalette.amber,
+          )
+        : locked
+        ? (l10n.audioRateLocked, SetupPalette.muted)
+        : (l10n.setupIoRateHelp, SetupPalette.muted);
+    return SetupBlock(
+      title: l10n.deviceSampleRate,
+      help: help,
+      helpColor: color,
+      children: [
+        Expanded(
+          // The block's gap, which an Expanded child does not get.
+          child: Padding(
+            padding: const EdgeInsets.only(top: 14),
+            child: SetupChoice<int>(
+              values: AudioSetupState.sampleRates,
+              selected: state.shown.sampleRate,
+              label: l10n.sampleRateKhzLabel,
+              keyOf: (rate) => Key('device_rate_$rate'),
+              onChanged: locked ? null : cubit.editRate,
+            ),
           ),
-          SizedBox(
-            height: 40,
-            child: locked
-                ? Align(
-                    alignment: Alignment.centerLeft,
-                    child: AppText(
-                      l10n.audioRateLocked,
-                      key: const Key('device_rate_locked'),
-                      style: secondary,
-                    ),
-                  )
-                : null,
-          ),
-          Row(
-            children: [
-              LoopSectionLabel(l10n.deviceBufferSize),
-              const Spacer(),
-              AppText(l10n.deviceSamples, style: secondary),
-            ],
-          ),
-          const SizedBox(height: 24),
-          // The pen's 831 of content, split equally with its 13 px gaps
-          // (28/01; five buffers since #1529).
-          LoopChoiceRow<int>(
-            values: AudioSetupState.bufferSizes,
-            labelOf: (frames) => '$frames',
-            keyOf: (frames) => Key('device_buffer_$frames'),
-            selected: shown.bufferFrames,
-            onSelected: cubit.editBuffer,
-            width: 831,
-            height: 84,
-            gap: 13,
-            fontSize: 28,
-          ),
-          const SizedBox(height: 18),
-          Row(
-            children: [
-              AppText(
-                l10n.deviceLowerLatency,
-                style: secondary.copyWith(fontSize: 20),
-              ),
-              const Spacer(),
-              AppText(
-                l10n.deviceMoreHeadroom,
-                style: secondary.copyWith(fontSize: 20),
-              ),
-            ],
-          ),
-          const SizedBox(height: 32),
-          Row(
-            key: const Key('device_period'),
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              AppText(
-                period.toStringAsFixed(2),
-                style: TextStyle(
-                  color: surface.textPrimary,
-                  fontSize: 42,
-                  height: 1,
-                ),
-              ),
-              const SizedBox(width: 11),
-              AppText(
-                l10n.deviceMs,
-                style: TextStyle(color: surface.textPrimary, fontSize: 24),
-              ),
-              const SizedBox(width: 18),
-              AppText(l10n.devicePerBuffer, style: secondary),
-            ],
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
 
-/// The round trip: what it measures, Measure, and the engine's health. The
-/// automatic loopback measurement (#1541) reads as measuring while it runs,
-/// and a failed one says so under the figure.
-class _LatencyColumn extends StatelessWidget {
+/// The round trip: the measured figure, Measure, and what it does to new
+/// recordings, with the dropouts since the engine started.
+class _DelayBlock extends StatelessWidget {
   const new();
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final surface = context.surface;
     final cubit = context.read<AudioSetupCubit>();
     final state = context.watch<AudioSetupCubit>().state;
     final status = state.engineStatus;
@@ -610,161 +495,334 @@ class _LatencyColumn extends StatelessWidget {
     final measured =
         status.latencyState == LatencyState.done &&
         status.recordOffsetFrames > 0;
-    final canMeasure = present && state.draft == null && !measuring;
+    final canMeasure =
+        present && !status.starting && state.draft == null && !measuring;
+    final stops = canMeasure && state.hasLoopback && state.playbackRunning;
     final note = !present
         ? l10n.audioMeasureUnavailable
+        : status.starting
+        ? l10n.audioStartingBanner
         : state.draft != null
         ? l10n.deviceApplyBeforeMeasuring
+        : stops
+        ? l10n.deviceMeasureStops
         : measured
-        ? l10n.audioRecordOffsetSub(status.recordOffsetFrames)
+        ? l10n.setupIoDelayNote
         : state.loopbackMeasure == LoopbackMeasure.failed
         ? l10n.deviceLoopbackFailed
         : l10n.deviceMeasureNote;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return SetupBlock(
+      title: l10n.setupIoDelay,
       children: [
         Row(
           children: [
-            LoopSectionLabel(l10n.roundTripLatencyLabel),
-            const Spacer(),
-            if (running)
-              LoopOutlinedButton(
-                key: const Key('audio_measure_cancel'),
-                width: 144,
-                label: l10n.cancel,
-                onTap: cubit.cancelMeasure,
-              )
-            else
-              Opacity(
-                opacity: canMeasure ? 1 : surface.disabledOpacity,
-                child: LoopOutlinedButton(
-                  key: const Key('audio_measure'),
-                  width: 144,
-                  label: l10n.audioMeasure,
-                  onTap: canMeasure ? cubit.openCableTest : null,
+            Expanded(
+              child: SizedBox(
+                height: 64,
+                child: Align(
+                  alignment: Alignment.bottomLeft,
+                  child: _DelayFigure(
+                    key: const Key('device_latency_value'),
+                    measuring: measuring,
+                    milliseconds: measured ? status.measuredLatencyMs : null,
+                  ),
                 ),
               ),
-          ],
-        ),
-        const SizedBox(height: 26),
-        AppText(
-          measuring
-              ? l10n.measuringEllipsis
-              : measured
-              ? l10n.latencyMs(status.measuredLatencyMs.toStringAsFixed(2))
-              : l10n.notMeasured,
-          key: const Key('device_latency_value'),
-          style: TextStyle(color: surface.textPrimary, fontSize: 42, height: 1),
-        ),
-        const SizedBox(height: 46),
-        AppText(
-          note,
-          key: const Key('device_latency_note'),
-          style: TextStyle(
-            color: surface.textSecondary,
-            fontSize: 22,
-            height: 1.2,
-          ),
-        ),
-        const SizedBox(height: 32),
-        Container(
-          decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: surface.borderStrong)),
-          ),
-          padding: const EdgeInsets.only(top: 25),
-          child: Column(
-            children: [
-              _HealthRow(
-                key: const Key('device_dropouts'),
-                label: l10n.deviceDropouts,
-                value: '${status.xrunCount}',
-              ),
-              const SizedBox(height: 24),
-              _HealthRow(
-                key: const Key('device_engine'),
-                label: l10n.deviceEngine,
-                value: _engine(l10n, state, status),
+            ),
+            if (state.hasLoopback) ...[
+              const SizedBox(width: 20),
+              SetupButton(
+                key: const Key('audio_measure_cable'),
+                label: l10n.deviceMeasureCable,
+                onTap: canMeasure ? cubit.openCableTest : null,
               ),
             ],
-          ),
+            const SizedBox(width: 20),
+            SetupMorphButton(
+              key: const Key('audio_measure'),
+              anchor: SetupMorphAnchor.end,
+              label: running
+                  ? l10n.cancel
+                  : measuring
+                  ? l10n.measuringEllipsis
+                  : measured
+                  ? l10n.setupIoMeasureAgain
+                  : l10n.audioMeasure,
+              onTap: running
+                  ? cubit.cancelMeasure
+                  : canMeasure
+                  ? cubit.measure
+                  : null,
+            ),
+          ],
+        ),
+        Text(
+          '$note ${l10n.setupIoDropouts(status.xrunCount)}',
+          key: const Key('device_latency_note'),
+          style: SetupText.help,
         ),
       ],
     );
   }
-
-  /// Running, Stopped, or Offline: running for an interface that is gone.
-  static String _engine(
-    AppLocalizations l10n,
-    AudioSetupState state,
-    EngineStatus status,
-  ) {
-    if (status.isConnected && status.devicePresent) {
-      return l10n.deviceEngineRunning;
-    }
-    if (status.isConnected ||
-        state.deviceConnectivity == DeviceConnectivity.lost ||
-        state.deviceConnectivity == DeviceConnectivity.waiting) {
-      return l10n.deviceEngineOffline;
-    }
-    return l10n.deviceEngineStopped;
-  }
 }
 
-class _HealthRow extends StatelessWidget {
-  const new({required this.label, required this.value, super.key});
+/// The measured round trip, 64 px over its unit, or what stands in for it.
+class _DelayFigure extends StatelessWidget {
+  const new({required this.measuring, required this.milliseconds, super.key});
 
-  final String label;
-  final String value;
+  final bool measuring;
+  final double? milliseconds;
 
   @override
   Widget build(BuildContext context) {
-    final surface = context.surface;
-    return Row(
-      children: [
-        AppText(
-          label,
-          style: TextStyle(color: surface.textSecondary, fontSize: 24),
+    final l10n = context.l10n;
+    final milliseconds = this.milliseconds;
+    if (measuring || milliseconds == null) {
+      return Text(
+        measuring ? l10n.measuringEllipsis : l10n.notMeasured,
+        style: const TextStyle(
+          fontSize: 30,
+          fontWeight: FontWeight.w700,
+          color: SetupPalette.ink,
+          height: 1.2,
         ),
-        const Spacer(),
-        AppText(
-          value,
-          style: TextStyle(color: surface.textPrimary, fontSize: 24),
+      );
+    }
+    // One paragraph, so the unit sits on the figure's baseline; a
+    // baseline row cannot tell the pair around it its height.
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: milliseconds.toStringAsFixed(1),
+            style: const TextStyle(
+              fontSize: 64,
+              fontWeight: FontWeight.w700,
+              color: SetupPalette.ink,
+              height: 1,
+            ),
+          ),
+          const WidgetSpan(child: SizedBox(width: 8)),
+          TextSpan(
+            text: l10n.setupIoDelayUnit,
+            style: const TextStyle(
+              fontSize: 22,
+              color: SetupPalette.muted,
+              height: 1.2,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Buffer size: five choices, each with the block length it makes at the
+/// shown rate. An interface that opened at another buffer says so here.
+class _BufferBlock extends StatelessWidget {
+  const new({required this.focus});
+
+  /// Takes the encoder when the interface opens at another buffer.
+  final FocusNode focus;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final cubit = context.read<AudioSetupCubit>();
+    final state = context.watch<AudioSetupCubit>().state;
+    final shown = state.shown;
+    final overBudget = state.refusal?.overBudgetBuffer;
+    final refused =
+        state.phase != ConfigPhase.settled &&
+        state.requestedBuffer != state.actualBuffer;
+    final (help, color) = overBudget != null
+        ? (l10n.audioEffectsOverBudgetBuffer(overBudget), SetupPalette.amber)
+        : refused
+        ? (
+            l10n.setupIoRefusedBuffer(
+              state.engineStatus.deviceName,
+              state.requestedBuffer,
+              state.actualBuffer,
+            ),
+            SetupPalette.amber,
+          )
+        : (l10n.setupIoBufferHelp, SetupPalette.muted);
+    return SetupBlock(
+      title: l10n.deviceBufferSize,
+      help: help,
+      helpColor: color,
+      children: [
+        Expanded(
+          // The block's gap, which an Expanded child does not get.
+          child: Padding(
+            padding: const EdgeInsets.only(top: 14),
+            child: Focus(
+              focusNode: focus,
+              child: SetupChoice<int>(
+                values: AudioSetupState.bufferSizes,
+                selected: shown.bufferFrames,
+                label: (frames) => '$frames',
+                sub: (frames) => shown.sampleRate <= 0
+                    ? null
+                    : l10n.setupIoBufferMs(
+                        (frames * 1000 / shown.sampleRate).toStringAsFixed(1),
+                      ),
+                keyOf: (frames) => Key('device_buffer_$frames'),
+                onChanged: cubit.editBuffer,
+              ),
+            ),
+          ),
         ),
       ],
     );
   }
 }
 
-/// Shown only while a draft differs from what runs (pen 28/01).
-class _ApplyRow extends StatelessWidget {
+/// How loud the click is. The bar's travel maps onto the engine's whole
+/// range, up to [kMaxClickGain]; the readout is percent of unity.
+class _ClickBlock extends StatelessWidget {
   const new();
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final surface = context.surface;
-    final cubit = context.read<AudioSetupCubit>();
-    return Row(
-      key: const Key('device_apply_row'),
+    final cubit = context.watch<TempoCubit>();
+    final volume = cubit.state.clickVolume.clamp(0.0, kMaxClickGain);
+    return SetupBlock(
+      title: l10n.setupIoClickLevel,
       children: [
-        Expanded(
-          child: AppText(
-            l10n.deviceApplyNote,
-            style: TextStyle(color: surface.warning, fontSize: 22, height: 1),
+        // As tall as its track: the pair around it asks for its height,
+        // which a slider's own layout cannot answer.
+        SizedBox(
+          height: 56,
+          child: SetupSlider(
+            key: const Key('audio_click_volume'),
+            value: volume / kMaxClickGain,
+            label: l10n.loopClickVolumeReadout((volume * 100).round()),
+            semanticLabel: l10n.clickVolumeLabel,
+            onChanged: (value) =>
+                unawaited(cubit.setClickVolume(value * kMaxClickGain)),
           ),
         ),
-        LoopOutlinedButton(
+      ],
+    );
+  }
+}
+
+/// How long one track's loop may grow: memory the engine reserves per track
+/// when the device opens, so it is drafted and applied with the rest. Locked
+/// while a track holds material.
+class _LongestLoopBlock extends StatelessWidget {
+  const new();
+
+  /// The caps offered. The stored default (0) is the engine's one minute.
+  static const List<int> _caps = [1, 2, 5, 10];
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final cubit = context.read<AudioSetupCubit>();
+    final state = context.watch<AudioSetupCubit>().state;
+    final cap = state.shown.maxLoopMinutes;
+    final locked = state.hasContent;
+    return SetupBlock(
+      title: l10n.setupIoLongestLoop,
+      help: locked ? l10n.audioMaxLoopLocked : l10n.setupIoLongestLoopHelp,
+      children: [
+        SetupChoice<int>(
+          values: _caps,
+          selected: cap <= 0 ? 1 : cap,
+          label: l10n.maxLoopMinutes,
+          keyOf: (minutes) => Key('audio_max_loop_$minutes'),
+          // One minute is the default the running device may already hold
+          // as 0: choosing it then is no change.
+          onChanged: locked
+              ? null
+              : (minutes) => cubit.editMaxLoop(
+                  minutes == 1 && state.maxLoopMinutes <= 0 ? 0 : minutes,
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The ways into Input setup, Routing and Output setup. With every output
+/// turned off it says so here, in red: nothing will be heard.
+class _SignalBlock extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    // Read from the looper's own gate over the outputs the rig HAS: the raw
+    // mask is default-on across all 32 bits.
+    final silent = context.select<LooperBloc, bool>((bloc) {
+      final looper = bloc.state;
+      final outputs = looper.status.outputChannels;
+      return outputs > 0 &&
+          List.generate(outputs, looper.isOutputEnabled).every((on) => !on);
+    });
+    return SetupBlock(
+      title: l10n.setupIoSignal,
+      help: silent ? l10n.audioNoOutputsBanner : null,
+      helpColor: SetupPalette.red,
+      gap: 0,
+      children: [
+        SetupLinkRow(
+          key: const Key('io_input_setup'),
+          label: l10n.routingTabInputSetup,
+          sub: l10n.setupIoInputSetupSub,
+          onTap: () => unawaited(openInputSetup()),
+        ),
+        SetupLinkRow(
+          key: const Key('audio_routing_row'),
+          label: l10n.setupIoRouting,
+          sub: l10n.setupIoRoutingSub,
+          onTap: () => unawaited(openSound(tab: StageEditTab.mix)),
+        ),
+        SetupLinkRow(
+          key: const Key('io_output_setup'),
+          label: l10n.routingTabOutputSetup,
+          sub: l10n.setupIoOutputSetupSub,
+          last: true,
+          onTap: () => unawaited(openOutputSetup()),
+        ),
+      ],
+    );
+  }
+}
+
+/// In the band while a draft differs from what runs: the changes apply
+/// together, or are dropped.
+class _ApplyBar extends StatelessWidget {
+  const new({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final cubit = context.read<AudioSetupCubit>();
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: Text(
+            l10n.setupIoApplyNote,
+            maxLines: 2,
+            style: SetupText.help.copyWith(color: SetupPalette.amber),
+          ),
+        ),
+        const SizedBox(width: 20),
+        SetupButton(
           key: const Key('device_apply_cancel'),
-          width: 125,
           label: l10n.cancel,
           onTap: cubit.discardDraft,
         ),
-        const SizedBox(width: 18),
-        LoopOutlinedButton(
+        const SizedBox(width: 14),
+        SetupButton(
           key: const Key('device_apply'),
-          width: 117,
           label: l10n.deviceApply,
-          tone: LoopButtonTone.accent,
+          primary: true,
           onTap: cubit.applyDraft,
         ),
       ],

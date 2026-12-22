@@ -3,9 +3,12 @@ import 'dart:convert';
 import 'package:local_storage_client/local_storage_client.dart';
 import 'package:meta/meta.dart';
 import 'package:pub_semver/pub_semver.dart';
+import 'package:settings_repository/src/appearance_settings.dart';
 import 'package:settings_repository/src/console_led_settings.dart';
 import 'package:settings_repository/src/display_role.dart';
 import 'package:settings_repository/src/fade_durations.dart';
+import 'package:settings_repository/src/readout_view_setup.dart';
+import 'package:settings_repository/src/visible_area.dart';
 
 /// Exact recording timing scalars. Missing tracks inherit; zero does not.
 typedef RecordTimingCheckpoint = ({
@@ -255,6 +258,21 @@ class SettingsRepository {
           throw StateError('Instruments persistence was not confirmed');
         }
       });
+
+  static const _savedSoundsKey = 'instruments.saved_sounds';
+
+  /// The sounds saved from the instrument editor: the record's exact
+  /// bytes, or null. The record's shape is the instrument repository's.
+  Future<String?> loadSavedSounds() =>
+      _serialize(() => _store.getString(_savedSoundsKey));
+
+  /// Stores the saved sounds' [record] and verifies the write.
+  Future<void> saveSavedSounds(String record) => _serialize(() async {
+    await _store.setString(_savedSoundsKey, record);
+    if (await _store.getString(_savedSoundsKey) != record) {
+      throw StateError('Saved sounds persistence was not confirmed');
+    }
+  });
 
   Future<T> _serialize<T>(Future<T> Function() write) {
     final operation = _serializedWrite.then((_) => write());
@@ -678,6 +696,25 @@ class SettingsRepository {
   Future<void> saveShowWaveformWindow({required bool value}) =>
       _store.setBool(_showWaveformWindowKey, value: value);
 
+  static const String _readoutViewsKey = 'ui.readout_views';
+
+  /// Which readout views are on, their order and the one the readout starts
+  /// on (SEG-237). A missing or unreadable record reads as the defaults:
+  /// the selected track alone.
+  Future<ReadoutViewSetup> loadReadoutViews() async {
+    final raw = await _store.getString(_readoutViewsKey);
+    if (raw == null) return ReadoutViewSetup.defaults;
+    try {
+      return ReadoutViewSetup.fromJson(jsonDecode(raw));
+    } on FormatException {
+      return ReadoutViewSetup.defaults;
+    }
+  }
+
+  /// Saves the readout views.
+  Future<void> saveReadoutViews(ReadoutViewSetup setup) =>
+      _store.setString(_readoutViewsKey, jsonEncode(setup.toJson()));
+
   static const String _fxStopNoticeKey = 'fx.stop_change_notice_shown';
 
   /// Whether the one-time notice that FX mode's Stop no longer switches every
@@ -688,6 +725,71 @@ class SettingsRepository {
   /// Records that the FX Stop change notice has been shown.
   Future<void> saveFxStopChangeNoticeShown() =>
       _store.setBool(_fxStopNoticeKey, value: true);
+
+  static const String _appearanceKey = 'ui.appearance';
+
+  /// The Setup › Appearance choices (SEG-229). A choice never saved, or one
+  /// this build does not know, reads as its default.
+  Future<AppearanceSettings> loadAppearance() async {
+    Future<T> read<T extends Enum>(
+      List<T> values,
+      String name,
+      T fallback,
+    ) async {
+      final saved = await _store.getString('$_appearanceKey.$name');
+      for (final value in values) {
+        if (value.name == saved) return value;
+      }
+      return fallback;
+    }
+
+    const d = AppearanceSettings();
+    return AppearanceSettings(
+      trackView: await read(TrackView.values, 'trackView', d.trackView),
+      overdubColour: await read(
+        OverdubColour.values,
+        'overdubColour',
+        d.overdubColour,
+      ),
+      textSize: await read(StageTextSize.values, 'textSize', d.textSize),
+      mixerMode: await read(MixerModeShows.values, 'mixerMode', d.mixerMode),
+      motion: await read(StageMotion.values, 'motion', d.motion),
+      setupOpensAs: await read(
+        SetupOpensAs.values,
+        'setupOpensAs',
+        d.setupOpensAs,
+      ),
+      footModeColours: await read(
+        FootModeColours.values,
+        'footModeColours',
+        d.footModeColours,
+      ),
+    );
+  }
+
+  /// Saves the Setup › Appearance choices. Given [previous], writes only the
+  /// choices that differ from it, so a choice made before the saved ones
+  /// were read never writes defaults over the others.
+  Future<void> saveAppearance(
+    AppearanceSettings value, {
+    AppearanceSettings? previous,
+  }) async {
+    final before = previous == null ? null : _appearanceNames(previous);
+    for (final MapEntry(:key, :value) in _appearanceNames(value).entries) {
+      if (before?[key] == value) continue;
+      await _store.setString('$_appearanceKey.$key', value);
+    }
+  }
+
+  static Map<String, String> _appearanceNames(AppearanceSettings value) => {
+    'trackView': value.trackView.name,
+    'overdubColour': value.overdubColour.name,
+    'textSize': value.textSize.name,
+    'mixerMode': value.mixerMode.name,
+    'motion': value.motion.name,
+    'setupOpensAs': value.setupOpensAs.name,
+    'footModeColours': value.footModeColours.name,
+  };
 
   static const String _highContrastKey = 'ui.high_contrast';
 
@@ -736,6 +838,22 @@ class SettingsRepository {
       _store.setDouble(
         _displayBrightnessKey(role),
         value.clamp(minDisplayBrightness, 1.0),
+      );
+
+  static String _visibleAreaKey(DisplayRole role) =>
+      'ui.visible_area.${role.name}';
+
+  /// How much of [role]'s panel the metal covers; [kWholePanel] when it was
+  /// never set, or when what is stored is not a valid area.
+  Future<VisibleArea> loadVisibleArea(DisplayRole role) async =>
+      decodeVisibleArea(await _store.getString(_visibleAreaKey(role)));
+
+  /// Saves how much of [role]'s panel the metal covers, each side clamped
+  /// into range.
+  Future<void> saveVisibleArea(DisplayRole role, VisibleArea area) =>
+      _store.setString(
+        _visibleAreaKey(role),
+        encodeVisibleArea(clampVisibleArea(area)),
       );
 
   static const String _idleDimKey = 'ui.idle_dim_seconds';

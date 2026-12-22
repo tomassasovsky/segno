@@ -9,6 +9,7 @@ import 'package:segno_engine/segno_engine.dart'
     show RenameOutcome, StorageIo;
 import 'package:storage_repository/src/copy_names.dart';
 import 'package:storage_repository/src/drive_export.dart';
+import 'package:storage_repository/src/drive_texts.dart';
 import 'package:storage_repository/src/models/conflict_policy.dart';
 import 'package:storage_repository/src/models/eject_outcome.dart';
 import 'package:storage_repository/src/models/removable_volume.dart';
@@ -135,6 +136,7 @@ class StorageRepository implements ActiveOperationSource {
   final _volumeListeners = <StreamController<List<RemovableVolume>>>{};
   final _phaseListeners = <StreamController<EjectPhase>>{};
   final _readerListeners = <StreamController<Map<int, Set<ReadPurpose>>>>{};
+  final _exports = StreamController<DriveExportProgress>.broadcast(sync: true);
   final _leases = <HeldLease>[];
   final _readers = <YieldingRead>[];
 
@@ -821,11 +823,18 @@ class StorageRepository implements ActiveOperationSource {
   ///
   /// [relativePath] must stay inside the root: not empty, not absolute, and
   /// with no empty, `.` or `..` segment.
+  ///
+  /// [onWritten] is told how many of the source's bytes are in the part so
+  /// far, before every write after the first. When [cancelled] turns true the
+  /// copy stops at its next write, deletes its part and throws
+  /// [DriveExportCancelled].
   Future<String> copyFile(
     String sourcePath,
     StorageDestination destination,
     String relativePath, {
     required ConflictPolicy onConflict,
+    void Function(int bytes)? onWritten,
+    bool Function()? cancelled,
   }) async {
     final segments = segmentsInsideRoot(relativePath);
     final held = acquire(destination, WritePurpose.copy);
@@ -844,7 +853,17 @@ class StorageRepository implements ActiveOperationSource {
       try {
         directory.createSync(recursive: true);
         _sweepStaleParts(directory);
-        await _copyBytes(File(sourcePath), part, () => held.isLost);
+        // Polled before every write, when the part holds what was written.
+        bool stop() {
+          if (held.isLost || (cancelled?.call() ?? false)) return true;
+          if (onWritten != null) {
+            final written = _lengthOf(part.path);
+            if (written > 0) onWritten(written);
+          }
+          return false;
+        }
+
+        await _copyBytes(File(sourcePath), part, stop);
         if (held.isLost) throw const FileSystemException('volume lost');
         final target = _publish(part, wanted, onConflict);
         try {
@@ -867,6 +886,9 @@ class StorageRepository implements ActiveOperationSource {
         rethrow;
       } on FileSystemException catch (e) {
         _discard(part);
+        if (!held.isLost && (cancelled?.call() ?? false)) {
+          throw const DriveExportCancelled();
+        }
         throw await _classify(e, destination, held);
       } finally {
         _liveParts.remove(part.path);
@@ -909,8 +931,9 @@ class StorageRepository implements ActiveOperationSource {
   /// Exports [plan] to the drive [generation] under [policy], all or nothing
   /// ([DriveExport]), under a lease whose [purpose] the Storage page names
   /// beside a disabled Eject. [onProgress] gets the share of bytes copied
-  /// after every file; [cancelled] is asked before every file and before the
-  /// swap. Returns the export's path on the drive, relative to its root: the
+  /// after every file, and inside a file each time it has grown by a whole
+  /// percent; [cancelled] is asked before every write and before the swap.
+  /// Returns the export's path on the drive, relative to its root: the
   /// package directory, or the first file.
   ///
   /// Throws [NameConflict] (only under [ConflictPolicy.ask]), a
@@ -929,15 +952,63 @@ class StorageRepository implements ActiveOperationSource {
     void Function(double fraction)? onProgress,
     bool Function()? cancelled,
     @visibleForTesting void Function(String step)? onSwapStep,
-  }) => DriveExport(this, _storageIo).run(
-    plan,
-    generation: generation,
-    policy: policy,
-    purpose: purpose,
-    onProgress: onProgress,
-    cancelled: cancelled,
-    onSwapStep: onSwapStep,
-  );
+  }) async {
+    final title = plan.title;
+    void report(double fraction, {bool ended = false}) {
+      if (title == null || _exports.isClosed) return;
+      _exports.add(
+        DriveExportProgress(
+          title: title,
+          purpose: purpose,
+          fraction: fraction,
+          ended: ended,
+        ),
+      );
+    }
+
+    var last = 0.0;
+    report(0);
+    try {
+      return await DriveExport(this, _storageIo).run(
+        plan,
+        generation: generation,
+        policy: policy,
+        purpose: purpose,
+        onProgress: (fraction) {
+          last = fraction;
+          report(fraction);
+          onProgress?.call(fraction);
+        },
+        cancelled: cancelled,
+        onSwapStep: onSwapStep,
+      );
+    } finally {
+      report(last, ended: true);
+    }
+  }
+
+  /// Every titled export to a drive ([DriveExportPlan.title]) as it goes,
+  /// whoever started it: the stage's band says a backup that outlives the
+  /// page that started it (SEG-230).
+  Stream<DriveExportProgress> get exports => _exports.stream;
+
+  /// The text files in [folder] on the readable drive [generation] whose
+  /// names end in [extension], by their name without it ([DriveTexts.read]).
+  Map<String, String> readDriveTexts(
+    int generation,
+    String folder, {
+    required String extension,
+  }) => DriveTexts(this).read(generation, folder, extension: extension);
+
+  /// Writes [texts] into [folder] on drive [generation], each under its name
+  /// with [extension], replacing files of the same names, through
+  /// [exportToDrive] ([DriveTexts.write]).
+  Future<void> writeDriveTexts(
+    int generation,
+    String folder,
+    Map<String, String> texts, {
+    required String extension,
+  }) => DriveTexts(this).write(generation, folder, texts, extension: extension);
 
   /// The paths [plan] takes on a drive under [name], relative to its root:
   /// the package directory, or each file.
@@ -1256,6 +1327,7 @@ class StorageRepository implements ActiveOperationSource {
   /// left to their holders.
   Future<void> dispose() async {
     await _subscription.cancel();
+    await _exports.close();
     for (final listener in [
       ..._volumeListeners,
       ..._phaseListeners,

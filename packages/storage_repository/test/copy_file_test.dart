@@ -285,6 +285,38 @@ void main() {
       expect(h.filesUnder(h.mountPoint(1)), isEmpty);
     });
 
+    test('the real copy tells how much is written, and a cancel stops it '
+        'and deletes the part', () async {
+      final source = h.source('take.wav', 3 * 1024 * 1024);
+      repo = h.build(initial: [h.record(1)]);
+      await pumpEventQueue();
+      final written = <int>[];
+
+      await repo.copyFile(
+        source.path,
+        usb1,
+        'take.wav',
+        onConflict: ConflictPolicy.ask,
+        onWritten: written.add,
+      );
+      expect(written, [1 << 20, 2 << 20]);
+
+      written.clear();
+      await expectLater(
+        repo.copyFile(
+          source.path,
+          usb1,
+          'other.wav',
+          onConflict: ConflictPolicy.ask,
+          onWritten: written.add,
+          cancelled: () => written.isNotEmpty,
+        ),
+        throwsA(isA<DriveExportCancelled>()),
+      );
+      expect(written, [1 << 20]);
+      expect(h.filesUnder(h.mountPoint(1)), ['take.wav']);
+    });
+
     test('the real copy also stops when the volume goes', () async {
       final source = h.source('take.wav', 8 * 1024 * 1024);
       repo = h.build(initial: [h.record(1)]);

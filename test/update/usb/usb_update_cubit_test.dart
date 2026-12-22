@@ -218,7 +218,8 @@ void main() {
       expect(cubit.state.progress, 0.5);
       await install.close();
       await pumpEventQueue();
-      expect(cubit.state.phase, UsbUpdatePhase.closed);
+      expect(cubit.state.phase, UsbUpdatePhase.staged);
+      expect(cubit.state.packages, [package]);
       expect(staged, 1);
     });
 

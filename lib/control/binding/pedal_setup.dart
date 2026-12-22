@@ -5,6 +5,7 @@ import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/binding/pedal_binding.dart';
+import 'package:segno/control/binding/pedal_colours.dart';
 import 'package:segno/control/binding/pedal_led_map.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 
@@ -154,6 +155,7 @@ class PedalSetup extends Equatable {
     this.trackHold = TrackHold.armOverdub,
     this.leds = const PedalLedMap(),
     this.external = ExternalPedalSetup.empty,
+    this.colours = const PedalColours(),
   }) : custom = const <PedalBindingKey, ControlGesturePair>{};
 
   const new _({
@@ -164,6 +166,7 @@ class PedalSetup extends Equatable {
     required this.custom,
     required this.leds,
     required this.external,
+    required this.colours,
   });
 
   /// Rebuilds a setup from its [encode] string. Only an absent blob means a
@@ -196,6 +199,13 @@ class PedalSetup extends Equatable {
     final external = rawExternal is Map<String, dynamic>
         ? ExternalPedalSetup.fromJson(rawExternal)
         : ExternalPedalSetup.empty;
+    final rawColours = raw['colours'];
+    if (raw.containsKey('colours') && rawColours is! Map<String, dynamic>) {
+      throw const FormatException('Invalid pedal colours');
+    }
+    final colours = rawColours is Map<String, dynamic>
+        ? PedalColours.fromJson(rawColours)
+        : const PedalColours();
     final custom = <PedalBindingKey, ControlGesturePair>{};
     final entries = raw['custom'];
     if (raw.containsKey('custom') && entries is! List) {
@@ -246,15 +256,17 @@ class PedalSetup extends Equatable {
       custom: Map.unmodifiable(custom),
       leds: leds,
       external: external,
+      colours: colours,
     );
   }
 
   /// The Custom map of a console that has never saved a pedal setup (#1908).
   ///
-  /// The map the design draws on `02 / Performance / Custom`, with the
-  /// actions this build does not have (Transpose, Speed) replaced. Record /
-  /// Play and Stop carry no Hold: a Custom switch with a Hold moves its Press
-  /// to the release, and those two have to act on contact.
+  /// The functions players reach for on stage: the transport and Clear on
+  /// the shared pedals, the foot modes on bank A and the first two of bank B,
+  /// then Tap tempo and Cut all sound. Record / Play, Stop, Tap tempo and Cut
+  /// all sound carry no Hold: a Custom switch with a Hold moves its Press to
+  /// the release, and those have to act on contact.
   ///
   /// Not `const`: [PedalBindingKey] is `Equatable`, and a const map key needs
   /// primitive equality.
@@ -273,17 +285,25 @@ class PedalSetup extends Equatable {
       hold: CommandAction(ControlCommand.redo),
     ),
     const PedalBindingKey(button: PedalButton.clear): const ControlGesturePair(
-      press: ModeAction(InteractionMode.mute),
+      press: TrackOperationAction(
+        operation: TrackOperation.clear,
+        scope: SelectedTrackScope(),
+      ),
       hold: CommandAction(ControlCommand.clearAll),
     ),
-    const PedalBindingKey(button: PedalButton.track1, bank: 0):
-        const ControlGesturePair(press: ModeAction(InteractionMode.reverse)),
     const PedalBindingKey(
-      button: PedalButton.track2,
+      button: PedalButton.track1,
       bank: 0,
     ): const ControlGesturePair(
       press: ModeAction(InteractionMode.fx),
       hold: ModeAction(InteractionMode.tuner),
+    ),
+    const PedalBindingKey(
+      button: PedalButton.track2,
+      bank: 0,
+    ): const ControlGesturePair(
+      press: ModeAction(InteractionMode.mixer),
+      hold: CommandAction(ControlCommand.recordPerformance),
     ),
     const PedalBindingKey(
       button: PedalButton.track3,
@@ -296,32 +316,27 @@ class PedalSetup extends Equatable {
       button: PedalButton.track4,
       bank: 0,
     ): const ControlGesturePair(
-      press: ModeAction(InteractionMode.mixer),
-      hold: CommandAction(ControlCommand.recordPerformance),
-    ),
-    const PedalBindingKey(button: PedalButton.track1, bank: 1):
-        const ControlGesturePair(press: CommandAction(ControlCommand.tapTempo)),
-    const PedalBindingKey(
-      button: PedalButton.track2,
-      bank: 1,
-    ): const ControlGesturePair(
-      press: ModeAction(InteractionMode.fx),
-      hold: ModeAction(InteractionMode.fade),
+      press: ModeAction(InteractionMode.reverse),
+      hold: ModeAction(InteractionMode.speed),
     ),
     const PedalBindingKey(
-      button: PedalButton.track3,
+      button: PedalButton.track1,
       bank: 1,
     ): const ControlGesturePair(
       press: ModeAction(InteractionMode.multiply),
       hold: ModeAction(InteractionMode.divide),
     ),
     const PedalBindingKey(
-      button: PedalButton.track4,
+      button: PedalButton.track2,
       bank: 1,
     ): const ControlGesturePair(
-      press: ModeAction(InteractionMode.peel),
-      hold: CommandAction(ControlCommand.undo),
+      press: ModeAction(InteractionMode.sessions),
+      hold: CommandAction(ControlCommand.saveSession),
     ),
+    const PedalBindingKey(button: PedalButton.track3, bank: 1):
+        const ControlGesturePair(press: CommandAction(ControlCommand.tapTempo)),
+    const PedalBindingKey(button: PedalButton.track4, bank: 1):
+        const ControlGesturePair(press: CommandAction(ControlCommand.cutSound)),
   });
 
   /// The setup a console with none stored starts with, and stores on that
@@ -355,12 +370,15 @@ class PedalSetup extends Equatable {
   /// The Custom-controls map, keyed exactly like the FX remap.
   final Map<PedalBindingKey, ControlGesturePair> custom;
 
-  /// The LED colour map: per mode, per group, per state, and per Custom
-  /// assignment.
+  /// The pedal lights: one colour per meaning.
   final PedalLedMap leds;
 
   /// Both external CTRL jacks, retained with their inactive type settings.
   final ExternalPedalSetup external;
+
+  /// Each pedal's own colour, on its LED in a foot mode and its card on the
+  /// stage.
+  final PedalColours colours;
 
   /// The pair on [button] within [bank], or [ControlGesturePair.empty].
   ///
@@ -430,6 +448,7 @@ class PedalSetup extends Equatable {
     Map<PedalBindingKey, ControlGesturePair>? custom,
     PedalLedMap? leds,
     ExternalPedalSetup? external,
+    PedalColours? colours,
     bool clearModeHold = false,
   }) => PedalSetup._(
     modePress: modePress ?? this.modePress,
@@ -439,6 +458,7 @@ class PedalSetup extends Equatable {
     custom: Map.unmodifiable(custom ?? this.custom),
     leds: leds ?? this.leds,
     external: external ?? this.external,
+    colours: colours ?? this.colours,
   );
 
   /// The canonical encoding. Byte-stable for equal setups — the Custom
@@ -456,6 +476,7 @@ class PedalSetup extends Equatable {
       ],
     if (!leds.isEmpty) 'leds': leds.toJson(),
     if (!external.isEmpty) 'external': external.toJson(),
+    if (colours != const PedalColours()) 'colours': colours.toJson(),
   });
 
   List<PedalBindingKey> _orderedCustomKeys() {
@@ -482,6 +503,7 @@ class PedalSetup extends Equatable {
     trackHold,
     leds,
     external,
+    colours,
     // An ORDERED flattening of the map, not the map itself: two setups built
     // in different insertion orders must compare equal, which a Map does not
     // promise through Equatable. Not the encoding either — this is compared

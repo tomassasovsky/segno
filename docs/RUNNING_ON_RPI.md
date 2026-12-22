@@ -272,10 +272,17 @@ current Raspberry Pi OS (Bookworm and Trixie): `cyfmac43455-sdio-standard.bin`
 `brcmfmac` options, `roamoff=1 feature_disable=0x282000`
 (`/etc/modprobe.d/brcmfmac.conf`).
 
-## Touchscreen calibration
+## Screen calibration
 
-The app measures it: Settings → Displays → Calibrate touch, once per screen.
-Tap each target; the app then applies the new calibration without storing it
+The app measures it: Setup → Displays → Calibrate the readout or the stage.
+The first step finds how much of the panel the enclosure's metal covers: move
+each side of the white line until all of it is in view. The app then draws that
+screen scaled down into the visible part. The insets are kept in the app's
+settings (`ui.visible_area.main` and `ui.visible_area.track`, as
+`left,top,right,bottom` in panel pixels, 60 at most), only once the whole
+calibration is kept.
+
+The second step calibrates the touch. Tap each target; the app then applies the new calibration without storing it
 (`segno-touch-ctl try`) and starts a test with a countdown. Keep stores it
 (`set`); anything else puts the stored one back (`restore`). A calibration that
 was never kept is also gone after a power cycle, since only stored matrices
@@ -315,8 +322,11 @@ and owns it while the app runs; its audio thread runs at real-time priority
   interface's own loopback at start and after an apply in Settings → Audio,
   silently, and saves it. That loopback is digital, so it leaves the
   converters out (about 0.6 ms on a Scarlett 4i4). Measure with a physical
-  out→in cable to include them; a cable result replaces the loopback one and
-  is never measured over.
+  out→in cable to include them (Measure with a cable); a cable result
+  replaces the loopback one, and the automatic measurement never replaces a
+  saved offset. Pressing Measure measures through the loopback again and
+  replaces what was saved, a cable result included. An interface with no
+  loopback has only the cable.
 - **Channel count can depend on the sample rate.** USB interfaces switch
   their USB alternate setting by rate: a Clarett+ 8Pre has 18 in / 20 out at 44.1/48 kHz, 14/16 at
   88.2/96 kHz and 10/10 at 176.4/192 kHz.
@@ -363,13 +373,13 @@ amixer -c USB get 'Analogue Output 01'
 - **Not controllable:** on the 4i4 (3rd gen) the headphone jack plays line
   outputs 3-4, and no routing separates them.
 - **Monitor level and input gain** are hardware knobs on most models. The
-  input meter on Settings → Audio routing → Input setup reads the input
+  input meter on Sound → Input setup reads the input
   before Segno's trim and marks a band from -18 to -6 dBFS: turn the gain knob
   until the loudest playing peaks there.
 
 ### The interface's input switches (#1646)
 
-Settings → Audio routing → Input setup has an **Interface** row for the
+Sound → Input setup has an **Interface** row for the
 selected input: Inst or Line, Pad, Air and 48 V, as far as the interface lets
 software set them. Segno stores none of them. It reads what the interface
 holds twice a second while the tab is open (so a front-panel press shows),
