@@ -1152,6 +1152,26 @@ void main() {
       await settle(tester);
     });
 
+    testWidgets('a recorded input keeps the name it was recorded from, and one '
+        'switched off before recording is left out', (tester) async {
+      final edits = await openOn(
+        tester,
+        rig(
+          lanes: const [
+            Lane(inputChannel: 0),
+            Lane(inputChannel: 2, recordedInput: 1, lengthFrames: 96000),
+            Lane(),
+          ],
+        ),
+      );
+      expect(find.text('Input 1'), findsOneWidget);
+      expect(find.text('Input 2'), findsOneWidget);
+      expect(find.text('Input 3'), findsNothing);
+      expect(find.text('Input 0'), findsNothing);
+      edits.dismiss();
+      await settle(tester);
+    });
+
     testWidgets('one input, no picker', (tester) async {
       final edits = await openOn(tester, rig());
       expect(find.text('Effects on'), findsNothing);

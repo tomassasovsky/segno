@@ -24,3 +24,18 @@ String fxBlockName(AppLocalizations l10n, TrackEffect effect) =>
 /// What a group is called: the rack's own name, or the single effect's.
 String fxGroupName(AppLocalizations l10n, FxChainGroup group) =>
     group.rack?.name ?? fxBlockName(l10n, group.entries.first);
+
+/// The inputs [track] is made of, one per lane that records or holds one, each
+/// with the input it is named by (`FxParts`): the one its recording was
+/// captured from, else the one its next take records.
+///
+/// A lane whose input was switched off before it recorded is left out.
+List<({int lane, int input})> fxTrackInputs(Track? track) => [
+  for (final (index, lane) in (track?.lanes ?? const <Lane>[]).indexed)
+    if (lane.hasContent && lane.recordedInput >= 0)
+      (lane: index, input: lane.recordedInput)
+    else if (lane.inputChannel >= 0)
+      (lane: index, input: lane.inputChannel)
+    else if (lane.hasContent)
+      (lane: index, input: index),
+];

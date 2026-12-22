@@ -20,6 +20,7 @@ import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_labels.dart';
 import 'package:segno/looper/model/fx_library_choice.dart';
+import 'package:segno/looper/model/fx_names.dart';
 import 'package:segno/notices/notices.dart';
 
 /// What the edit panel says after a change to a chain: nothing when it
@@ -298,11 +299,10 @@ String? watchFxPartName(BuildContext context, FxDestination destination) {
   final input = context.select<LooperBloc, int?>(
     (b) => lane == null
         ? null
-        : b.state.tracks
-              .elementAtOrNull(destination.index)
-              ?.lanes
-              .elementAtOrNull(lane)
-              ?.inputChannel,
+        : fxTrackInputs(b.state.tracks.elementAtOrNull(destination.index))
+              .where((each) => each.lane == lane)
+              .firstOrNull
+              ?.input,
   );
   final names = context.select<InputsCubit, Map<int, String>>(
     (c) => c.state.names,
