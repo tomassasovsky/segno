@@ -3377,7 +3377,7 @@
     },
     "fxWholeTrack": "Whole track",
     "@fxWholeTrack": {
-        "description": "The parts picker choice for the whole track’s own chain."
+        "description": "The choice for the whole track’s own effects, beside its inputs."
     },
     "fxEffectsOn": "Effects on",
     "@fxEffectsOn": {
@@ -11784,27 +11784,9 @@
     "@fxPedalsWholeSound": {
         "description": "An FX pedal bound to a whole rack."
     },
-    "fxPartNumber": "Part {number}",
-    "@fxPartNumber": {
-        "description": "The parts picker choice for a part whose input has no name.",
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "fxPartsNote": "Each part has its own chain",
-    "@fxPartsNote": {
-        "description": "The line after the parts picker."
-    },
-    "fxPartEncoder": "{name} part",
-    "@fxPartEncoder": {
-        "description": "The encoder strip’s first words while a part’s chain is edited: Guitar part · Drive · Gain.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
+    "fxInputsNote": "Each input has its own effects",
+    "@fxInputsNote": {
+        "description": "The line after the choice of a track’s inputs, over its effects."
     },
     "fxChainSwitch": "Chain on",
     "@fxChainSwitch": {

@@ -25,19 +25,17 @@ String fxBlockName(AppLocalizations l10n, TrackEffect effect) =>
 String fxGroupName(AppLocalizations l10n, FxChainGroup group) =>
     group.rack?.name ?? fxBlockName(l10n, group.entries.first);
 
-/// What the parts picker calls lane [lane], recorded from [input]
-/// (`FxParts`): the input's name, an instrument's own, or `Part N` for an
-/// input with no name.
-String fxPartName(
-  AppLocalizations l10n, {
-  required int lane,
-  required int input,
-  required Map<int, String> names,
-  List<LiveSource> sources = const [],
-}) {
-  if (input >= kInstrumentSourceBase) {
-    return l10n.inputName(names, input, sources: sources);
-  }
-  final given = names[input] ?? '';
-  return given.isNotEmpty ? given : l10n.fxPartNumber(lane + 1);
-}
+/// The inputs [track] is made of, one per lane that records or holds one, each
+/// with the input it is named by (`FxParts`): the one its recording was
+/// captured from, else the one its next take records.
+///
+/// A lane whose input was switched off before it recorded is left out.
+List<({int lane, int input})> fxTrackInputs(Track? track) => [
+  for (final (index, lane) in (track?.lanes ?? const <Lane>[]).indexed)
+    if (lane.hasContent && lane.recordedInput >= 0)
+      (lane: index, input: lane.recordedInput)
+    else if (lane.inputChannel >= 0)
+      (lane: index, input: lane.inputChannel)
+    else if (lane.hasContent)
+      (lane: index, input: index),
+];
