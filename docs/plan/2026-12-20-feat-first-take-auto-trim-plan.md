@@ -29,9 +29,8 @@ It ships as two pull requests:
    engine switch (off in the engine until part 2 turns it on), and the
    repository's setter and trim stream. Nothing changes for the player yet.
 2. **App.** The setting's block on Setup › Loop, saved as a device setting
-   and on by default, and the notice on the track's column. No board draws
-   either yet, so this part waits for the owner's design ("What still needs
-   drawing").
+   and on by default, and the notice on the track's column. Both are drawn
+   ("The boards").
 
 ## Problem Statement / Motivation
 
@@ -183,25 +182,28 @@ board). The new block is `LoopTakeSnapBlock` in
 - A `SetupBlock` with a two-option `SetupChoice<bool>` in a `LoopBlockFoot`.
   Every on/off setting on this page is drawn that way (Second Rec/Play press,
   When the tempo changes), and none uses `SetupSwitch`.
-- Draft copy: title "End of the first loop", options "On the beat" and
-  "Where you press". The help says it applies while First loop length is
-  Auto, because a set length stops by itself.
+- Title "End of the first loop", options "On the beat" and "Where you
+  press". The help is "A press a little early or late still ends on the
+  beat." or "The loop ends exactly where you press."
+- While First loop length is Set, the recording stops by itself, so the
+  choice is dimmed, as Pitch is when loops keep their speed. The help is then
+  "Only with First loop length on Auto."
 - It reads and writes `RecordOptionsCubit`. It is disabled while a take
   records (`watchLoopRecordingLocked`), as Second Rec/Play press is.
 - It is on the defaults page only. The setting is for the whole device, so a
   track's own page does not show it.
 
-**Place (proposed).** The board's three rows of three are full, and First loop
-length starts the last one. The settings the board does not draw sit in rows
-under it. The new block goes first in those rows, right under First loop
-length, with Or on the next note (four options) two columns wide beside it:
+**Place.** The SetupLoop board's three rows of three are full. The new block
+starts the first row under them, right below First loop length:
 
 | Column 1 | Column 2 | Column 3 |
 | --- | --- | --- |
-| End of the first loop | Or on the next note | (same block) |
-| Move the tempo | (same block) | Tempo tools |
-| When the tempo changes | Pitch | empty |
-| Tracks | (same block) | (same block) |
+| End of the first loop | When the tempo changes | Pitch |
+| Move the tempo | (same block) | Bars and tempo |
+| Or on the next note | Each track | (same block) |
+
+The page stays the same height, with no empty cell. Each track goes from
+three columns to two, and Or on the next note moves to the last row.
 
 #### The notice: on the track's column
 
@@ -218,9 +220,10 @@ track's name.
   including the fallback to the band.
 - Tone: neutral, which is the rules' tone for an explanation or an offer to
   undo. It stays 4 s. It has no action button: Undo is on the pedal.
-- Draft copy: short cause "On the beat", message "Loop tightened to the
-  beat", second line "Undo keeps your press".
-- **The second line shows only with Second Rec/Play press on Plays.** On
+- Short cause "First loop", message "Tightened to the beat", second line
+  "Undo keeps your press". It leads with the grey undo mark
+  (`NoticeIcon.undo`).
+- **The second line and the undo mark show only with Second Rec/Play press on Plays.** On
   Overdubs, the trim has no Undo entry of its own (Undo peels the overdub,
   then empties the track), so the line would be false. The engine also skips
   the entry in rare cases (no free slot or memory), and `take_snaps` rises
@@ -228,27 +231,23 @@ track's name.
   settles whether that needs a flag from the engine.
 - Nothing is added to the 7-inch readout.
 
-#### What still needs drawing
+#### The boards
 
-Checked on 2026-12-22:
+On the "Segno redesign designs" canvas, drawn 2026-12-22 from the SetupLoop,
+NoticePassing and StageFirst boards:
 
-- **Canvas** ("Segno redesign designs"): SetupLoop has no such block, and
-  NoticeRules, NoticePassing and NoticeBrief do not draw this message.
-  TrackTakeBars and StageFirst, the first-recording boards, do not either.
-- **Penpot** (`segno-ui`): there are no redesign pages yet. The older page
-  05 Loop setup has no such setting.
-- **SEG-246** lists effects, Sound and external pedal items only.
+| Board | Shows |
+| --- | --- |
+| [SetupLoopEnd](https://claude.ai/artifact/JkFpFAkcpv1DAbQGh6bZYb#artboard-SetupLoopEnd) | The page scrolled down, On the beat chosen |
+| [SetupLoopEndPress](https://claude.ai/artifact/JkFpFAkcpv1DAbQGh6bZYb#artboard-SetupLoopEndPress) | Where you press chosen |
+| [SetupLoopEndLocked](https://claude.ai/artifact/JkFpFAkcpv1DAbQGh6bZYb#artboard-SetupLoopEndLocked) | Locked while a take records |
+| [SetupLoopEndSet](https://claude.ai/artifact/JkFpFAkcpv1DAbQGh6bZYb#artboard-SetupLoopEndSet) | Dimmed while First loop length is Set |
+| [NoticeTrim](https://claude.ai/artifact/JkFpFAkcpv1DAbQGh6bZYb#artboard-NoticeTrim) | The notice on its track, with the Undo line |
+| [NoticeTrimDub](https://claude.ai/artifact/JkFpFAkcpv1DAbQGh6bZYb#artboard-NoticeTrimDub) | The same when the second press overdubs, without it |
+| [NoticeTrimBand](https://claude.ai/artifact/JkFpFAkcpv1DAbQGh6bZYb#artboard-NoticeTrimBand) | The same in the band, for a track in the other bank |
 
-The owner needs to draw, or approve from the drafts above:
-
-1. The End of the first loop block: title, help, the two options and its
-   place on Setup › Loop, with On the beat chosen and with Where you press
-   chosen, and the block disabled while a take records.
-2. The help, or a dimmed state, while First loop length is Set.
-3. The trim notice on a track's column, with the second line and without it.
-   It covers the meter for the first 4 s of the new loop, so the board should
-   confirm that is wanted there.
-4. The same notice in the top band, for a track that is not on screen.
+The notice covers the meter for the first 4 s of the new loop, as every
+track message does.
 
 ## Technical Considerations
 
@@ -293,8 +292,7 @@ Part 1, engine (`feat/first-take-snap-engine`, `Refs SEG-226`):
    (#1805) through the engine offline and prints the press, `G`, and whether
    the trim applied. The captures stay out of the repository.
 
-Part 2, app (`feat/first-take-snap-setting`, `Closes SEG-226`), after the
-design:
+Part 2, app (`feat/first-take-snap-setting`, `Closes SEG-226`), after part 1:
 
 8. `settings_repository`: the key and its load and save.
 9. `RecordSettings`, `RecordOptions`, `RecordOptionsCubit`: the switch.
@@ -381,9 +379,9 @@ VERIFICATION COMMAND: bash packages/segno_engine/src/test/run_native_tests.sh &&
 
 ## Dependencies & Risks
 
-- **The owner's design (blocks part 2).** The block and the notice are not
-  drawn on the canvas or in Penpot ("What still needs drawing"). Part 1 can
-  land before them.
+- **The design.** Drawn on the redesign canvas ("The boards"). segno-design
+  does not hold that canvas. Part 2 carries the boards into Penpot, with the
+  snapshot PR.
 - **The owner's take set (blocks part 2's merge).** Only real presses show
   whether a third of a beat is the right window. The Sheeran app snaps up to
   about a beat late; widening the window is a constant.
