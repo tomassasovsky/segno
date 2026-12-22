@@ -849,6 +849,46 @@ List<BuiltInEffect> fxFactoryRack(
   ];
 }
 
+/// The catalogue pedal called [module] on its own, switched on: at
+/// [preset]'s settings, or as the pedal comes when there is none. `null` when
+/// the catalogue has no such pedal.
+BuiltInEffect? fxLoneModule(
+  String module, {
+  required FxPlacement placement,
+  FxPreset? preset,
+}) {
+  final found = fxModuleNamed(module);
+  if (found == null) return null;
+  final source = preset == null
+      ? const FxPreset(family: '', name: '', id: '', type: 0, params: {})
+      : fxWithAdditions(preset);
+  return fxModuleEntry(found, source)
+      .copyWith(enabled: true, placement: placement);
+}
+
+/// The pedals of [preset]'s rack that [chain] does not have, by name, in rack
+/// order.
+List<String> fxSpareModules(FxPreset preset, List<TrackEffect> chain) {
+  final there = {for (final fx in chain) ?fx.module};
+  return [
+    for (final module in fxPresetModules(fxWithAdditions(preset)))
+      if (!there.contains(module.name)) module.name,
+  ];
+}
+
+/// Where in [chain] the pedal [module] of [preset]'s rack belongs: before the
+/// first pedal that comes after it in the rack.
+int fxSparePlace(FxPreset preset, List<TrackEffect> chain, String module) {
+  final order = [
+    for (final each in fxPresetModules(fxWithAdditions(preset))) each.name,
+  ];
+  final own = order.indexOf(module);
+  final after = chain.indexWhere(
+    (fx) => fx.module != null && order.indexOf(fx.module!) > own,
+  );
+  return after < 0 ? chain.length : after;
+}
+
 /// What this engine builds for [module]: [family]'s variant, or the module's
 /// default variant without a family.
 FxModuleBuild fxModuleBuild(FxModule module, {String? family}) =>

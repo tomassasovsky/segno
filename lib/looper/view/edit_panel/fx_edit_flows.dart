@@ -335,5 +335,6 @@ String fxChoiceName(AppLocalizations l10n, FxLibraryChoice choice) =>
     switch (choice) {
       FxRackChoice(:final preset) => preset.name,
       FxSingleChoice(:final type) => l10n.effectTypeLabel(type),
+      FxModuleChoice(:final module) => l10n.fxModuleLabel(module) ?? module,
       FxSavedChoice(:final preset) => preset.name,
     };

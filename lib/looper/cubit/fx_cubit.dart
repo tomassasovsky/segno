@@ -753,20 +753,61 @@ class FxCubit({
         );
       });
 
-  /// Makes [choice] the whole chain of [destination].
+  /// Moves the entry [slotId] of [from]'s chain into [to]'s chain at [at],
+  /// with its settings. It gets a new slot id there. `into` is the edit of
+  /// [to]'s chain and `out` the edit of [from]'s, which is null when the entry
+  /// never arrived.
+  // ignore: prefer_void_public_cubit_methods
+  Future<({FxEditResult into, FxEditResult? out})> carryEntry(
+    FxDestination from,
+    String slotId,
+    FxDestination to, {
+    required int at,
+  }) async {
+    final source = from.address;
+    final entry = source == null
+        ? null
+        : _currentChain(source)
+              ?.where((entry) => entry.slotId == slotId)
+              .firstOrNull;
+    if (source == null || entry == null) {
+      return (into: const FxEditResult(FxEditStatus.refused), out: null);
+    }
+    final into = await _insert(to, [entry.inRack(null)], at: at);
+    if (!into.committed || into.status == FxEditStatus.stale) {
+      return (into: into, out: null);
+    }
+    return (into: into, out: await removeEntry(source, slotId));
+  }
+
+  /// Makes [choice] the whole chain of [destination]. A factory rack comes
+  /// with the pedals its preset has switched on; the others are its spares
+  /// ([fxSpareModules]).
   // ignore: prefer_void_public_cubit_methods
   Future<FxEditResult> replaceSound(
     FxDestination destination,
     FxLibraryChoice choice,
   ) {
     final address = destination.address;
-    final added = _atEnd(const [], choice, destination.defaultPlacement);
-    if (address == null || added == null) {
+    final placement = destination.defaultPlacement;
+    final on = switch (choice) {
+      FxRackChoice(:final preset) => fxFactoryRack(
+        preset,
+        placement: placement,
+        onlyEnabled: true,
+      ),
+      _ => const <TrackEffect>[],
+    };
+    final added = withFreshSlotIds(
+      on.isEmpty ? _entriesFor(choice, placement: placement) : on,
+    );
+    if (address == null || added.isEmpty) {
       return Future.syncValue(const FxEditResult(FxEditStatus.refused));
     }
     return _editChain(
       address,
-      (_) => (entries: added.entries, groupId: added.groupId),
+      (_) =>
+          (entries: added, groupId: added.first.rack?.id ?? added.first.slotId),
     );
   }
 
@@ -1075,6 +1116,13 @@ class FxCubit({
     switch (choice) {
       case FxSingleChoice(:final type):
         return [BuiltInEffect(type: type, placement: placement, rack: into)];
+      case FxModuleChoice(:final module, :final preset):
+        final entry = fxLoneModule(
+          module,
+          preset: preset,
+          placement: placement,
+        );
+        return [if (entry != null) entry.copyWith(rack: into)];
       case FxSavedChoice(:final preset):
         final rack =
             into ??

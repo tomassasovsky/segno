@@ -70,14 +70,6 @@ class BoardMote {
     _y + boardJackY(kind) * _scale,
   );
 
-  /// Puts it at its target at once, as under a finger.
-  void settle() {
-    _x = target.x;
-    _y = target.y;
-    _scale = target.scale;
-    _opacity = target.opacity;
-  }
-
   /// Puts it at [x], [y] at once.
   void place(double x, double y) {
     target = (x: x, y: y, scale: target.scale, opacity: target.opacity);
@@ -129,8 +121,23 @@ class BoardMotion extends ChangeNotifier {
 
   final Map<String, _Slack> _slack = {};
 
-  /// How far the row is slid, and where it is going.
+  /// How far the row is slid.
   double slide = 0;
+
+  final Map<String, ({double now, double to})> _eased = {};
+
+  /// Sends the value [key] to [to], or puts it there when it is new or
+  /// [jump]s.
+  void send(String key, double to, {bool jump = false}) {
+    final at = _eased[key]?.now;
+    _eased[key] = (now: jump || at == null ? to : at, to: to);
+  }
+
+  /// Forgets the value [key].
+  void drop(String key) => _eased.remove(key);
+
+  /// The value [key] now, or [or] before it is sent anywhere.
+  double value(String key, {double or = 0}) => _eased[key]?.now ?? or;
 
   /// How much of the board shows: 0 while one pedal is seen close up.
   double board = 1;
@@ -161,6 +168,16 @@ class BoardMotion extends ChangeNotifier {
       moving = true;
     } else {
       board = boardTarget;
+    }
+    for (final MapEntry(:key, :value) in _eased.entries.toList()) {
+      final left = value.to - value.now;
+      if (left == 0) continue;
+      final there = left.abs() <= 0.3 || reduced;
+      _eased[key] = (
+        now: there ? value.to : value.now + left * share,
+        to: value.to,
+      );
+      if (!there) moving = true;
     }
     _swinging = false;
     for (final slack in _slack.values) {

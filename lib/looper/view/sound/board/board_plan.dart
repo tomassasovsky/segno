@@ -1,0 +1,253 @@
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+import 'package:segno/looper/view/sound/board/board_cables.dart';
+import 'package:segno/looper/view/sound/board/board_layout.dart';
+import 'package:segno/looper/view/sound/board/board_motion.dart';
+
+/// How a board stands.
+enum BoardShape {
+  /// One line of pedals.
+  line,
+
+  /// Two inputs with a few pedals each, one above the other, into the pedals
+  /// they share.
+  pair,
+
+  /// A box of inputs down the left, the pedals of the open one, and the
+  /// pedals they all share.
+  box,
+}
+
+/// How the pedals of a board stand: its shape and its sections.
+class BoardPlan {
+  /// Lays out [runs]: one, or one for each input and then the shared one.
+  /// [open] is the input whose pedals show in a [BoardShape.box].
+  factory(List<List<BoardPedalSize>> runs, {int open = 0}) {
+    if (runs.length < 2) {
+      final line = runs.firstOrNull ?? const [];
+      return BoardPlan._(
+        BoardShape.line,
+        [
+          BoardSection.lay(
+            line,
+            left: line.length > 5 ? 325 : 310,
+            right: 1540,
+            centre: middle,
+            largest: 0.68,
+            smallest: 0.28,
+            wrapAfter: 5,
+          ),
+        ],
+        const [0],
+        0,
+      );
+    }
+    final own = runs.sublist(0, runs.length - 1);
+    if (own.length == 2 && own.every((run) => run.length <= 3)) {
+      return BoardPlan._(
+        BoardShape.pair,
+        [
+          for (final (i, run) in own.indexed)
+            BoardSection.lay(
+              run,
+              left: 300,
+              right: 960,
+              centre: 300 + i * 350,
+              largest: 0.5,
+              smallest: 0.3,
+            ),
+          BoardSection.lay(
+            runs.last,
+            left: 1050,
+            right: 1530,
+            centre: middle,
+            largest: 0.6,
+            smallest: 0.3,
+          ),
+        ],
+        const [0, 1, 2],
+        0,
+      );
+    }
+    final most = own.map((run) => run.length).reduce(math.max);
+    final junction = runs.last.length > 1
+        ? const [690.0, 820.0, 900.0][math.min(2, most)]
+        : 1012.0;
+    final at = open.clamp(0, own.length - 1);
+    BoardSection section(List<BoardPedalSize> run, double a, double b) =>
+        BoardSection.lay(
+          run,
+          left: a,
+          right: b,
+          centre: middle,
+          largest: 0.6,
+          smallest: 0.2,
+          wrapAfter: 2,
+          gap: 64,
+        );
+    return BoardPlan._(
+      BoardShape.box,
+      [
+        section(own[at], 340, junction - 67),
+        section(runs.last, junction + 78, 1530),
+      ],
+      [at, own.length],
+      junction,
+    );
+  }
+
+  const new _(this.shape, this.sections, this.runs, this.junction);
+
+  /// The line every single row stands on.
+  static const double middle = 475;
+
+  /// How it stands.
+  final BoardShape shape;
+
+  /// The sections on show.
+  final List<BoardSection> sections;
+
+  /// Which run each section is.
+  final List<int> runs;
+
+  /// Where the open input meets the others, in a [BoardShape.box].
+  final double junction;
+
+  /// How far the board slides.
+  double get over => shape == BoardShape.line ? sections.first.over : 0;
+}
+
+/// What stands at the two ends of a board.
+typedef BoardEnds = ({
+  /// Whether a pad of tracks is under the speaker.
+  bool pad,
+
+  /// Whether any track on it is on.
+  bool recording,
+});
+
+/// Lays every cable of [plan] for this frame. [key] names the board, so each
+/// keeps its own swing.
+void layBoard(
+  BoardCables cables,
+  BoardMotion motion,
+  BoardPlan plan, {
+  required String key,
+  required BoardEnds ends,
+  required String? lifted,
+  required List<double> inputs,
+  required int open,
+}) {
+  cables.clear();
+  const middle = BoardPlan.middle;
+  void swung(String name, CableEnd a, CableEnd b) =>
+      cables.run(a, b, motion.swing('$key$name', a.at, b.at));
+  Offset through(int index, Offset source) => laySection(
+    cables,
+    motion,
+    key: key,
+    index: index,
+    section: plan.sections[index],
+    source: source,
+    lifted: lifted,
+    firstAlone:
+        plan.shape == BoardShape.line && plan.sections[index].places.isEmpty,
+  );
+  void level(String name, Offset from, Offset to) {
+    final reach = ((to.dx - from.dx) * 0.5).clamp(14.0, 150.0);
+    final sag = math.min(30, reach * 0.25).toDouble();
+    swung(
+      name,
+      (at: from, toward: from.translate(reach, sag)),
+      (at: to, toward: to.translate(-reach, sag)),
+    );
+  }
+
+  Offset out;
+  switch (plan.shape) {
+    case BoardShape.line:
+      cables.collar(225, middle);
+      out = through(0, const Offset(243, middle));
+    case BoardShape.pair:
+      for (var i = 0; i < 2; i++) {
+        final y = 286.0 + i * 350;
+        cables.collar(206, y);
+        final from = through(i, Offset(224, y));
+        final to = Offset(1010, i == 0 ? 447 : 503);
+        swung(
+          'j$i',
+          (
+            at: from,
+            toward: from.translate(math.min(90, (1010 - from.dx) * 0.6), 0),
+          ),
+          (at: to, toward: to.translate(0, i == 0 ? -90 : 90)),
+        );
+      }
+      cables.junction(const Offset(1010, middle), const Size(46, 56));
+      out = through(2, const Offset(1033, middle));
+    case BoardShape.box:
+      final x = motion.value('junction', or: plan.junction);
+      final y = inputs[open.clamp(0, inputs.length - 1)];
+      const from = Offset(206, 790);
+      final hang = motion.swing('${key}loom', from, Offset(x, 503));
+      cables.loom
+        ..moveTo(from.dx, from.dy)
+        ..cubicTo(
+          from.dx + (x - from.dx) * 0.36 + hang.dx,
+          850 + hang.dy * 0.3,
+          x,
+          890 + hang.dy * 0.3,
+          x,
+          516,
+        );
+      cables
+        ..loomEnds(from, Offset(x, 516))
+        ..collar(203, y);
+      final own = through(0, Offset(221, y));
+      level('j', own, Offset(x - 22, middle));
+      cables.junction(Offset(x, middle), const Size(52, 56));
+      out = through(1, Offset(x + 26, middle));
+  }
+  if (!ends.pad) {
+    final at = cables.plug(const Offset(1591, 404), right: false, socket: true);
+    swung(
+      'x',
+      (
+        at: out,
+        toward: out.translate(((at.dx - out.dx) * 0.8).clamp(10.0, 130.0), 16),
+      ),
+      (at: at, toward: at.translate(0, 50)),
+    );
+    return;
+  }
+  final at = cables.plug(const Offset(1591, 292), right: false, socket: true);
+  level('x', out, const Offset(1555, middle));
+  swung(
+    'u',
+    (at: const Offset(1577, 449), toward: const Offset(1577, 410)),
+    (at: at, toward: at.translate(0, 40)),
+  );
+  cables.junction(const Offset(1577, middle), const Size(46, 56));
+  if (!ends.recording) return;
+  swung(
+    'v',
+    (at: const Offset(1577, 501), toward: const Offset(1577, 520)),
+    (at: const Offset(1577, 532), toward: const Offset(1577, 512)),
+  );
+  cables.padPlug(const Offset(1577, 532));
+}
+
+/// Where the label on the thick cable goes, a little past its middle.
+Offset loomLabel(BoardMotion motion, double junction) {
+  const t = 0.6;
+  const m = 1 - t;
+  const from = Offset(206, 790);
+  final to = Offset(junction, 516);
+  final a = Offset(from.dx + (junction - from.dx) * 0.36, 850);
+  final b = Offset(junction, 890);
+  return from * (m * m * m) +
+      a * (3 * m * m * t) +
+      b * (3 * m * t * t) +
+      to * (t * t * t);
+}
