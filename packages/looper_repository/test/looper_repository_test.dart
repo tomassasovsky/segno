@@ -2647,6 +2647,15 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       expect(repo.playhead.track(0), 0.75);
+      expect(
+        repo.playhead.capture(0),
+        const TakeCapture(
+          frames: 24000,
+          targetFrames: 96000,
+          loopFrames: 96000,
+          placeFrames: 72000,
+        ),
+      );
 
       // Toward a target the take wraps at it.
       engine.nextSnapshot = _playingAt(

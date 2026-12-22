@@ -72,6 +72,11 @@ class _ReadoutFaceState extends State<ReadoutFace> {
 
   late final PageController _pages = PageController(initialPage: _anchor);
 
+  /// Whether a finger is moving the views, until they come to rest. The
+  /// main screen pushes a readout many times a second, and none of them may
+  /// turn the views back under the finger (SEG-247).
+  bool _swiping = false;
+
   int _indexAt(int page) =>
       (_shown.indexOf(_anchorView) + page - _anchor) % _shown.length;
 
@@ -101,14 +106,14 @@ class _ReadoutFaceState extends State<ReadoutFace> {
       _anchor = page;
       _anchorView = shown.contains(showing) ? showing : widget.view;
     }
-    if (_viewAt(_page) != widget.view) {
+    if (!_swiping && _viewAt(_page) != widget.view) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _turnTo());
     }
   }
 
   /// Turns to [ReadoutFace.view] the short way round.
   void _turnTo() {
-    if (!mounted || !_pages.hasClients) return;
+    if (!mounted || _swiping || !_pages.hasClients) return;
     final view = widget.view;
     if (!_shown.contains(view)) return;
     final page = _page;
@@ -127,10 +132,19 @@ class _ReadoutFaceState extends State<ReadoutFace> {
     }
   }
 
-  /// A finger let go and the views came to rest.
-  bool _onScrollEnd(ScrollEndNotification _) {
-    final view = _viewAt(_page);
-    if (view != widget.view) widget.onView?.call(view);
+  /// Reports the view a swipe came to rest on. One that is not taken (a
+  /// take-over began meanwhile) turns back.
+  bool _onScroll(ScrollNotification notification) {
+    if (notification is ScrollStartNotification) {
+      _swiping = notification.dragDetails != null;
+    } else if (notification is ScrollEndNotification) {
+      _swiping = false;
+      final view = _viewAt(_page);
+      if (view != widget.view) {
+        widget.onView?.call(view);
+        WidgetsBinding.instance.addPostFrameCallback((_) => _turnTo());
+      }
+    }
     return false;
   }
 
@@ -160,8 +174,8 @@ class _ReadoutFaceState extends State<ReadoutFace> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                NotificationListener<ScrollEndNotification>(
-                  onNotification: _onScrollEnd,
+                NotificationListener<ScrollNotification>(
+                  onNotification: _onScroll,
                   child: PageView.builder(
                     key: const Key('readout_views'),
                     controller: _pages,

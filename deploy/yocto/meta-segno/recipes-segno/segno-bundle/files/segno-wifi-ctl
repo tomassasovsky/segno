@@ -487,7 +487,10 @@ do_status_nm() {
 
     signal=0
     if [ "$connected" = true ] && [ -n "$ssid" ]; then
-        signal=$(nmcli -t -f IN-USE,SIGNAL device wifi list ifname "$IFACE" 2>/dev/null \
+        # --rescan no: the signal NetworkManager already has. By default nmcli
+        # first scans when the last scan is over 30 s old, which took 14 s on
+        # the console, past the app's 10 s limit for a status (SEG-247).
+        signal=$(nmcli -t -f IN-USE,SIGNAL device wifi list ifname "$IFACE" --rescan no 2>/dev/null \
             | awk -F: '$1=="*" {print $2; exit}')
         [ -n "$signal" ] || signal=0
     fi

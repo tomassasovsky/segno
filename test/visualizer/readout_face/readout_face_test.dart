@@ -257,6 +257,57 @@ void main() {
         expect(settled, [ReadoutView.tracks, ReadoutView.time]);
       });
 
+      testWidgets('readouts that arrive during a drag do not turn the views '
+          'back', (tester) async {
+        final arriving = ValueNotifier(0.1);
+        addTearDown(arriving.dispose);
+        view = ValueNotifier(ReadoutView.selectedTrack);
+        addTearDown(view.dispose);
+        settled = [];
+        tester.view
+          ..physicalSize = const Size(1024, 600)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpApp(
+          ListenableBuilder(
+            listenable: Listenable.merge([view, arriving]),
+            builder: (context, _) => ReadoutFace(
+              readout: PerformanceReadout(
+                selected: ReadoutTrack(
+                  channel: 0,
+                  name: 'Intro',
+                  state: 'playing',
+                  progress: arriving.value,
+                ),
+                tracks: _tracks,
+                views: _all,
+              ),
+              frame: frame,
+              view: view.value,
+              onView: (next) {
+                settled.add(next);
+                view.value = next;
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final gesture = await tester.startGesture(const Offset(900, 300));
+        for (var i = 0; i < 7; i++) {
+          await gesture.moveBy(const Offset(-100, 0));
+          arriving.value += 0.01;
+          await tester.pump(const Duration(milliseconds: 33));
+        }
+        await gesture.up();
+        arriving.value += 0.01;
+        await tester.pump(const Duration(milliseconds: 33));
+        arriving.value += 0.01;
+        await tester.pumpAndSettle();
+        expect(settled, [ReadoutView.tracks]);
+        expect(showing('Intro'), isTrue);
+        expect(find.byKey(const Key('readout_track_tile_0')), findsOneWidget);
+      });
+
       testWidgets('the views wrap round the ends, and Song is skipped '
           'outside Song mode', (tester) async {
         await host(

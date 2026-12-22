@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:pedal_repository/pedal_repository.dart' show PedalLinkStatus;
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/common/press_dim.dart';
@@ -25,7 +24,6 @@ import 'package:segno/looper/view/stage_menu.dart';
 import 'package:segno/looper/view/stage_panel.dart';
 import 'package:segno/looper/view/stage_tempo_panel.dart';
 import 'package:segno/notices/notices.dart';
-import 'package:segno/pedal/pedal.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -270,12 +268,9 @@ class _NarrowScale extends StatelessWidget {
 }
 
 /// Under the session name in a foot mode: the mode, outlined in its colour,
-/// `CUSTOM MODE`. A tap goes back to Tracks, so a console with no pedal board
-/// plugged in can always leave a foot mode.
-///
-/// Record and Mute are the plate's own states and show none, except Mute while
-/// no pedal board is connected: with no Mode pedal, the tap is the way back to
-/// Record.
+/// `CUSTOM MODE`, and in Mute, `MUTE MODE`, whose columns look like Record's. A
+/// tap goes back to Tracks, so a console with no pedal board plugged in can
+/// always leave.
 class _FootModeChip extends StatelessWidget {
   const new();
 
@@ -284,14 +279,7 @@ class _FootModeChip extends StatelessWidget {
     final mode = context.select<ControlCubit, InteractionMode>(
       (cubit) => cubit.state.mode,
     );
-    final shown = switch (mode) {
-      InteractionMode.record => false,
-      InteractionMode.mute => context.select<PedalCubit, bool>(
-        (cubit) => cubit.state.status != PedalLinkStatus.connected,
-      ),
-      _ => true,
-    };
-    if (!shown) return const SizedBox.shrink();
+    if (mode == InteractionMode.record) return const SizedBox.shrink();
     final l10n = context.l10n;
     final color = StagePalette.footMode(mode);
     final label = l10n.stageFootModeChip(footModeName(l10n, mode));

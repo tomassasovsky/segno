@@ -215,14 +215,16 @@ class SwitchActionRow extends StatelessWidget {
       ),
       child: Row(
         children: [
+          // The dot stands under the tiles' words, inside the row's wash.
+          if (pressed != null) const SizedBox(width: 16),
           if (pressed case final pressed?)
             Padding(
               padding: const EdgeInsets.only(right: 18),
               child: AnimatedContainer(
                 key: Key('${id}_dot'),
                 duration: boardPressEase(pressed),
-                width: 12,
-                height: 12,
+                width: 14,
+                height: 14,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: pressed ? StagePalette.ink : PedalBoardPalette.dotOff,
@@ -401,6 +403,7 @@ class ExpressionValueRow extends StatelessWidget {
         ),
         child: Row(
           children: [
+            const SizedBox(width: 16),
             Container(
               width: 14,
               height: 14,

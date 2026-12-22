@@ -110,10 +110,13 @@ class TrackRingBody extends StatelessWidget {
   }
 }
 
-/// How far round the ring [take] is: to its target's end, once round for each
-/// bar of an open take, or the whole ring while nothing counts its bars.
+/// How far round the ring [take] is: to its target's end, its place in the
+/// loops it has reached over a running loop, once round for each bar of an
+/// open first take, or the whole ring while nothing counts its bars.
 double takeRingProgress(TakeReading take) {
   if (take.capture.targetFrames > 0) return take.capture.progress;
+  final span = take.capture.spanFrames;
+  if (span > 0) return take.capture.placeFrames / span;
   final blocks = take.blocks;
   return blocks.filled - (blocks.bars - 1);
 }
