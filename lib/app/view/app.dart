@@ -1554,13 +1554,20 @@ class _AppViewState extends State<_AppView> {
               child: AppTextDefaults(
                 // Setup › Appearance › Motion › Reduced: every animation
                 // that honours the platform's reduce-motion flag stills.
-                // Always one MediaQuery, so a change of Motion keeps the
-                // Navigator's focus scope below it.
+                // Text size › Large grows the small text only.
+                // Always one MediaQuery, so a change of Motion or Text size
+                // keeps the Navigator's focus scope below it.
                 child: MediaQuery(
                   data: MediaQuery.of(context).copyWith(
                     disableAnimations:
                         MediaQuery.disableAnimationsOf(context) ||
                         appearance.motion == StageMotion.reduced,
+                    textScaler: switch (appearance.textSize) {
+                      StageTextSize.normal => MediaQuery.textScalerOf(context),
+                      StageTextSize.large => SmallTextScaler(
+                        base: MediaQuery.textScalerOf(context),
+                      ),
+                    },
                   ),
                   child: child ?? const SizedBox.shrink(),
                 ),
