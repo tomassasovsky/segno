@@ -613,6 +613,8 @@ class _AppState extends State<App> {
         // Library's exports and backups enter transfer guards on what
         // they read, and touch calibration holds its own guard.
         RepositoryProvider<GuardRegistry>.value(value: widget.guards),
+        // Shared by the stage and the auto-stop notice above it.
+        RepositoryProvider(create: (_) => SavedNoticeHold()),
       ],
       child: MultiBlocProvider(
         providers: [
