@@ -35,6 +35,8 @@ import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/audio_setup/view/device_page.dart';
+import 'package:segno/control/binding/external_expression.dart';
+import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/control/view/external_pedals/external_pedals_page.dart';
@@ -323,6 +325,17 @@ class _TrackFxStore extends FakeKeyValueStore {
       }
     }
     await super.setString(key, value);
+  }
+}
+
+/// Reads the pedal setup only once [read] completes.
+class _SlowPedalSetupStore extends FakeKeyValueStore {
+  final read = Completer<void>();
+
+  @override
+  Future<String?> getString(String key) async {
+    if (key == 'pedal.setup') await read.future;
+    return await super.getString(key);
   }
 }
 
@@ -3891,6 +3904,8 @@ void main() {
           await tester.pump(const Duration(milliseconds: 300));
         }
 
+        // Pedals are judged once the stored setup has been read.
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
         await tester.pumpAndSettle();
         expect(noticeSaid(AppNoticeId.pedalPlugged), isFalse);
         await expression(value: 20);
@@ -3912,6 +3927,102 @@ void main() {
         expect(noticeUp(tester, AppNoticeId.pedalPlugged), isFalse);
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(pedal.helloTimeout);
+      });
+
+      group('a pedal on a CTRL jack at start-up (SEG-238)', () {
+        late _SlowPedalSetupStore store;
+
+        Future<(PedalRepository, void Function(PedalCtrlKind))> start(
+          WidgetTester tester, {
+          PedalSetup? stored,
+        }) async {
+          _console(tester);
+          store = _SlowPedalSetupStore();
+          settings = SettingsRepository(store: store);
+          if (stored != null) store.values['pedal.setup'] = stored.encode();
+          final (link, pedal) = await pumpWithPedal(tester);
+          return (
+            pedal,
+            (PedalCtrlKind kind) => link.emit(
+              CtrlMessage(jack: PedalCtrlJack.ctrl2, kind: kind, value: 20),
+            ),
+          );
+        }
+
+        Future<void> settle(WidgetTester tester) async {
+          for (var i = 0; i < 5; i++) {
+            await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+            await tester.pump(const Duration(milliseconds: 50));
+          }
+        }
+
+        Future<void> end(WidgetTester tester, PedalRepository pedal) async {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(pedal.helloTimeout);
+        }
+
+        testWidgets('is not said when the stored setup, read later, knows it', (
+          tester,
+        ) async {
+          final (pedal, plug) = await start(
+            tester,
+            stored: const PedalSetup().copyWith(
+              external: ExternalPedalSetup().withJack(
+                PedalCtrlJack.ctrl2,
+                ExternalJackSetup(
+                  type: ExternalJackType.expression,
+                  expression: ExternalExpressionSetup(
+                    calibration: ExpressionCalibration(heel: 0, toe: 255),
+                  ),
+                ),
+              ),
+            ),
+          );
+          plug(PedalCtrlKind.expression);
+          await settle(tester);
+          expect(noticeSaid(AppNoticeId.pedalPlugged), isFalse);
+          store.read.complete();
+          await settle(tester);
+          expect(noticeSaid(AppNoticeId.pedalPlugged), isFalse);
+          // Another kind of pedal there is new: the setup has been read.
+          plug(PedalCtrlKind.switchPedal);
+          await settle(tester);
+          expect(noticeSaid(AppNoticeId.pedalPlugged), isTrue);
+          await end(tester, pedal);
+        });
+
+        testWidgets('is said once, after the read, when it is new', (
+          tester,
+        ) async {
+          final (pedal, plug) = await start(tester);
+          plug(PedalCtrlKind.expression);
+          await settle(tester);
+          expect(noticeSaid(AppNoticeId.pedalPlugged), isFalse);
+          store.read.complete();
+          await settle(tester);
+          expect(noticeUp(tester, AppNoticeId.pedalPlugged), isTrue);
+          plug(PedalCtrlKind.expression);
+          await settle(tester);
+          expect(
+            _noticeLog!.shown.where(
+              (notice) => notice.id == AppNoticeId.pedalPlugged,
+            ),
+            hasLength(1),
+          );
+          await end(tester, pedal);
+        });
+
+        testWidgets('is not said when the read fails', (tester) async {
+          final (pedal, plug) = await start(tester);
+          plug(PedalCtrlKind.expression);
+          await settle(tester);
+          store.read.completeError(StateError('storage unavailable'));
+          await settle(tester);
+          plug(PedalCtrlKind.switchPedal);
+          await settle(tester);
+          expect(noticeSaid(AppNoticeId.pedalPlugged), isFalse);
+          await end(tester, pedal);
+        });
       });
 
       testWidgets('a stale contract raises the power-cycle banner until a '

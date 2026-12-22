@@ -22,7 +22,8 @@ import 'package:segno/theme/theme.dart';
 /// The two CTRL jacks side by side (`EXTERNAL / Jacks`): what is plugged in
 /// each, and what it does. Edits are a draft until Save, which writes the
 /// jacks alone: whatever else of the pedal setup another page holds or has
-/// saved is left as it is.
+/// saved is left as it is. Learn and Rock end in "is set", so their Done
+/// saves that one jack at once.
 class ExternalPedalsPage extends StatefulWidget {
   /// Creates an [ExternalPedalsPage].
   const new({this.focus, this.teach = false, super.key});
@@ -82,6 +83,15 @@ class _ExternalPedalsPageState extends State<ExternalPedalsPage> {
       Navigator.of(context).pop();
       return;
     }
+    final stored = await _store((_) => draft);
+    if (stored && mounted) Navigator.of(context).pop();
+  }
+
+  /// Saves what [change] makes of the stored jacks; false, with the reason
+  /// on the page, when that was refused or failed.
+  Future<bool> _store(
+    ExternalPedalSetup Function(ExternalPedalSetup current) change,
+  ) async {
     final control = context.read<ControlCubit>();
     setState(() {
       _saving = true;
@@ -89,9 +99,9 @@ class _ExternalPedalsPageState extends State<ExternalPedalsPage> {
     });
     try {
       await control.changePedalSetup(
-        (current) => current.copyWith(external: draft),
+        (current) => current.copyWith(external: change(current.external)),
       );
-      if (mounted) Navigator.of(context).pop();
+      return true;
     } on FxReachOverBudget {
       // Refused, not failed: the draft stays, to take something off.
       if (mounted) setState(() => _error = context.l10n.fxBindOverBudget);
@@ -99,6 +109,28 @@ class _ExternalPedalsPageState extends State<ExternalPedalsPage> {
       if (mounted) setState(() => _error = context.l10n.pedalSetupSaveFailed);
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+    return false;
+  }
+
+  /// Takes [next], just taught on [jack], and saves that jack alone; the
+  /// other one's draft stays a draft. What cannot be saved stays in the
+  /// draft, with the page saying why.
+  Future<void> _keepTaught(PedalCtrlJack jack, ExternalJackSetup next) async {
+    _edit(jack, next);
+    final conflict = ExternalPedalSetup()
+        .withJack(jack, next)
+        .heldPressConflict;
+    // A stored setup that could not be read is replaced only by Save.
+    final unavailable = context
+        .read<ControlCubit>()
+        .state
+        .pedalSetupUnavailable;
+    if (conflict != null || unavailable) return;
+    final stored = await _store((current) => current.withJack(jack, next));
+    if (!stored || !mounted) return;
+    if (_draft?.sameConfigurationAs(_saved) ?? false) {
+      setState(() => _draft = null);
     }
   }
 
@@ -170,7 +202,7 @@ class _ExternalPedalsPageState extends State<ExternalPedalsPage> {
 
   Future<void> _learn(PedalCtrlJack jack) async {
     final next = await showSwitchLearn(context, jack: jack, setup: _jack(jack));
-    if (next != null && mounted) _edit(jack, next);
+    if (next != null && mounted) await _keepTaught(jack, next);
   }
 
   Future<void> _teach(PedalCtrlJack jack) async {
@@ -179,7 +211,7 @@ class _ExternalPedalsPageState extends State<ExternalPedalsPage> {
       jack: jack,
       setup: _jack(jack).copyWith(type: ExternalJackType.expression),
     );
-    if (next != null && mounted) _edit(jack, next);
+    if (next != null && mounted) await _keepTaught(jack, next);
   }
 
   @override

@@ -641,6 +641,12 @@ class _SwitchSetView extends StatelessWidget {
 enum _TravelStep { rock, done }
 
 /// Rock, then the "is set" summary of the pedal's values, in one sheet.
+///
+/// The travel is read with the usual wiring: the lowest reading is the heel
+/// and the highest the toe, wherever the pedal was parked. It is taken once
+/// the pedal rests at the highest, so putting the heel down first never
+/// finishes it. A pedal wired the other way round is taught the same travel;
+/// its values are turned round with their own heel and toe ends.
 class TravelFlow extends StatefulWidget {
   /// Creates a [TravelFlow].
   const new({required this.jack, required this.setup, super.key});
@@ -655,7 +661,7 @@ class TravelFlow extends StatefulWidget {
   /// adds another. More values scroll.
   static const double height = 716;
 
-  /// How long the pedal rests at the far end before the travel is taken.
+  /// How long the pedal rests at the toe before the travel is taken.
   static const Duration rest = Duration(milliseconds: 700);
 
   @override
@@ -667,7 +673,6 @@ class _TravelFlowState extends State<TravelFlow> {
   final Object _token = Object();
   _TravelStep _step = _TravelStep.rock;
   late ExternalJackSetup _setup = widget.setup;
-  int? _start;
   int? _min;
   int? _max;
   int? _raw;
@@ -704,7 +709,6 @@ class _TravelFlowState extends State<TravelFlow> {
     final raw = expressionReading(state, widget.jack);
     _raw = raw;
     if (raw == null) return;
-    _start ??= raw;
     _min = _min == null || raw < _min! ? raw : _min;
     _max = _max == null || raw > _max! ? raw : _max;
     final from = _restFrom;
@@ -722,7 +726,6 @@ class _TravelFlowState extends State<TravelFlow> {
       _step = _TravelStep.rock;
       _setup = widget.setup;
       _got = false;
-      _start = null;
       _min = null;
       _max = null;
       _restFrom = null;
@@ -730,16 +733,14 @@ class _TravelFlowState extends State<TravelFlow> {
     _read(context.read<PedalCubit>().state);
   }
 
-  /// The pedal has rested: the travel is taken once it has gone the whole
-  /// way from where it started, and stopped at the other end.
+  /// The pedal has rested: the travel is taken if it stopped at the toe,
+  /// within a tenth of the highest reading.
   void _rested() {
-    final (start, min, max, raw) = (_start, _min, _max, _raw);
-    if (!mounted || start == null || min == null || max == null) return;
-    if (raw == null || max - min < ExpressionCalibration.minimumSpan) return;
-    final fromHeel = (start - min).abs() <= (max - start).abs();
-    final (heel, toe) = fromHeel ? (min, max) : (max, min);
-    if ((raw - toe).abs() > (max - min) * 0.1) return;
-    final travel = ExpressionCalibration(heel: heel, toe: toe);
+    final (min, max, raw) = (_min, _max, _raw);
+    if (!mounted || min == null || max == null || raw == null) return;
+    if (max - min < ExpressionCalibration.minimumSpan) return;
+    if (max - raw > (max - min) * 0.1) return;
+    final travel = ExpressionCalibration(heel: min, toe: max);
     setState(() {
       _got = true;
       _setup = _setup.copyWith(
@@ -776,9 +777,7 @@ class _TravelFlowState extends State<TravelFlow> {
             jackName: jackName,
             raw: _raw,
             min: _min,
-            max: _max,
-            start: _start,
-            got: _got,
+            travel: _got ? _setup.expression.calibration : null,
           ),
           _TravelStep.done => _ExpressionSetView(
             jack: widget.jack,
@@ -808,35 +807,30 @@ class _RockStepView extends StatelessWidget {
     required this.jackName,
     required this.raw,
     required this.min,
-    required this.max,
-    required this.start,
-    required this.got,
+    required this.travel,
   });
 
   final String jackName;
   final int? raw;
+
+  /// The lowest reading so far: the heel.
   final int? min;
-  final int? max;
-  final int? start;
-  final bool got;
+
+  /// The travel once it is taken.
+  final ExpressionCalibration? travel;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final (raw, min, max, start) = (this.raw, this.min, this.max, this.start);
-    final span = min == null || max == null ? 0 : max - min;
-    // Where the pedal is, heel to toe: within what it has swept once that
-    // reads as a travel, within the jack's whole range before.
-    double? position;
-    if (raw != null) {
-      if (span >= ExpressionCalibration.minimumSpan && start != null) {
-        final fromHeel = (start - min!).abs() <= (max! - start).abs();
-        position = fromHeel ? (raw - min) / span : (max - raw) / span;
-      } else {
-        position = raw / 255;
-      }
-    }
-    final status = switch ((raw, span)) {
+    final (raw, min, travel) = (this.raw, this.min, this.travel);
+    final got = travel != null;
+    // Where the pedal is, heel to toe: within the jack's whole range until
+    // its own travel is known.
+    final position = raw == null ? null : travel?.positionOf(raw) ?? raw / 255;
+    // How far it has come up from the heel. On its way down there it is at
+    // its lowest, and still has the heel to reach.
+    final risen = raw == null || min == null ? 0 : raw - min;
+    final status = switch ((raw, risen)) {
       _ when got => l10n.extRockDone,
       (null, _) => l10n.extRockNoPedal(jackName),
       (_, < ExpressionCalibration.minimumSpan) => l10n.extRockStart,

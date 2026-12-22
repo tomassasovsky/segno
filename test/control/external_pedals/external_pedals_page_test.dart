@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:pedal_repository/pedal_repository.dart';
@@ -10,6 +11,7 @@ import 'package:segno/control/binding/external_expression.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/binding/pedal_setup.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
+import 'package:segno/control/view/external_pedals/external_pedal_drawings.dart';
 import 'package:segno/control/view/external_pedals/external_pedals_page.dart';
 import 'package:segno/control/view/external_pedals/external_setup_flows.dart';
 
@@ -164,8 +166,6 @@ void main() {
       expect(find.text('Two momentary switches on CTRL 2'), findsOneWidget);
       await tester.tap(find.byKey(const Key('ext_set_done')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('ext_save')));
-      await tester.pumpAndSettle();
 
       final jack = saved(PedalCtrlJack.ctrl2);
       // LEFT is the ring: index 1.
@@ -212,8 +212,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('CTRL 1 is set'), findsOneWidget);
       await tester.tap(find.byKey(const Key('ext_set_done')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('ext_save')));
       await tester.pumpAndSettle();
       expect(
         saved(PedalCtrlJack.ctrl1).expression.calibration,
@@ -302,6 +300,143 @@ void main() {
       verifyNever(() => h.looper.setMasterGain(any()));
       await tester.tap(find.byKey(const Key('ext_set_done')));
       await tester.pumpAndSettle();
+      h.end();
+    });
+
+    // The usual wiring is read however the pedal was parked.
+    for (final (parked, start) in [
+      ('at the toe', 255),
+      ('in the middle', 100),
+      ('at the heel', 4),
+    ]) {
+      testWidgets('Rock on a pedal parked $parked waits for the toe after a '
+          'pause at the heel', (tester) async {
+        await openPedals(tester, ctrl1: expressionJack());
+        void read(int value) => h.reading(
+          PedalCtrlJack.ctrl1,
+          kind: PedalCtrlKind.expression,
+          value: value,
+        );
+        double? position() => tester
+            .widget<ExpressionPedalDrawing>(
+              find.descendant(
+                of: find.byType(TravelFlow),
+                matching: find.byType(ExpressionPedalDrawing),
+              ),
+            )
+            .position;
+
+        read(start);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('ext_teach_ctrl1')));
+        await tester.pumpAndSettle();
+        await tester.pump(TravelFlow.rest * 2);
+        const heelFirst = 'Heel down, then rock it to the toe';
+        expect(find.text(heelFirst), findsOneWidget);
+        expect(position(), start / 255);
+
+        for (final value in [start ~/ 2, 0]) {
+          read(value);
+          await tester.pumpAndSettle();
+          expect(find.text(heelFirst), findsOneWidget);
+          expect(position(), value / 255);
+        }
+        await tester.pump(TravelFlow.rest * 2);
+        expect(find.text('Got it'), findsNothing);
+        expect(find.text(heelFirst), findsOneWidget);
+
+        read(120);
+        await tester.pumpAndSettle();
+        expect(find.text('Keep going, all the way to the toe'), findsOneWidget);
+        read(255);
+        await tester.pump();
+        await tester.pump(TravelFlow.rest);
+        expect(find.text('Got it'), findsOneWidget);
+        expect(position(), 1);
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('ext_set_done')));
+        await tester.pumpAndSettle();
+        expect(
+          saved(PedalCtrlJack.ctrl1).expression.calibration,
+          ExpressionCalibration(heel: 0, toe: 255),
+        );
+        h.end();
+      });
+    }
+
+    testWidgets("Done then Back keeps the pedal, and not the other jack's "
+        'draft', (tester) async {
+      await openPedals(tester, ctrl1: expressionJack());
+      await tester.tap(find.byKey(const Key('ext_type_ctrl2_dualSwitch')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ext_teach_ctrl1')));
+      await tester.pumpAndSettle();
+      await rockToToe(tester);
+      expect(saved(PedalCtrlJack.ctrl1).expression.calibration, isNull);
+      await tester.tap(find.byKey(const Key('ext_set_done')));
+      await tester.pumpAndSettle();
+      final travel = ExpressionCalibration(heel: 12, toe: 230);
+      expect(saved(PedalCtrlJack.ctrl1).expression.calibration, travel);
+      // The other jack is still a draft on the page.
+      expect(find.byKey(const Key('ext_learn_ctrl2')), findsOneWidget);
+      expect(
+        find.byKey(const Key('ext_hardware_ctrl2_latching')),
+        findsOneWidget,
+      );
+      expect(
+        saved(PedalCtrlJack.ctrl2).type,
+        isNot(ExternalJackType.dualSwitch),
+      );
+      await tester.tap(find.byKey(const Key('board_header_leading')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ExternalPedalsPage), findsNothing);
+      expect(saved(PedalCtrlJack.ctrl1).expression.calibration, travel);
+      expect(
+        saved(PedalCtrlJack.ctrl2).type,
+        isNot(ExternalJackType.dualSwitch),
+      );
+      h.end();
+    });
+
+    testWidgets('a Done that is refused stays a draft and says why', (
+      tester,
+    ) async {
+      // Its value reaches an effect once the jack is an expression one.
+      await openPedals(
+        tester,
+        ctrl1: ExternalJackSetup(
+          expression: ExternalExpressionSetup(
+            mappings: [
+              ExpressionMapping(
+                target: const FxParamTarget(
+                  address: FxAddress(stage: FxStage.track),
+                  slotId: 'drive-1',
+                  param: 0,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const Key('ext_type_ctrl1_expression')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ext_teach_ctrl1')));
+      await tester.pumpAndSettle();
+      await rockToToe(tester);
+      when(() => h.looper.fxReachFits(any())).thenReturn(false);
+      await tester.tap(find.byKey(const Key('ext_set_done')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('ext_save_error')), findsOneWidget);
+      expect(saved(PedalCtrlJack.ctrl1).expression.calibration, isNull);
+      // The page kept it: Save takes it once it fits.
+      when(() => h.looper.fxReachFits(any())).thenReturn(true);
+      await tester.tap(find.byKey(const Key('ext_save')));
+      await tester.pumpAndSettle();
+      expect(
+        saved(PedalCtrlJack.ctrl1).expression.calibration,
+        ExpressionCalibration(heel: 12, toe: 230),
+      );
       h.end();
     });
 
@@ -441,8 +576,6 @@ void main() {
       expect(find.byType(TravelFlow), findsOneWidget);
       await rockToToe(tester);
       await tester.tap(find.byKey(const Key('ext_set_done')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('ext_save')));
       await tester.pumpAndSettle();
       expect(saved(PedalCtrlJack.ctrl1).type, ExternalJackType.expression);
       h.end();

@@ -48,7 +48,6 @@ import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/common/on_screen_keyboard/on_screen_keyboard_host.dart';
 import 'package:segno/console_leds/cubit/console_leds_cubit.dart';
-import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/binding/pedal_switch_names.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_sessions.dart';
@@ -1049,7 +1048,7 @@ class _AppViewState extends State<_AppView> {
   void initState() {
     super.initState();
     _devicesSeen = context.read<AudioSetupCubit>().state.devices;
-    _pedalSeen = context.read<PedalCubit>().state;
+    unawaited(_judgePedalsOnceRead());
     _reconcileRestoreNotices();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -1217,8 +1216,29 @@ class _AppViewState extends State<_AppView> {
     );
   }
 
-  /// The pedals' last state, so a new one can say what was plugged in.
-  late PedalState _pedalSeen;
+  /// The pedals' last state judged, so a new one can say what was plugged
+  /// in.
+  PedalState _pedalSeen = const PedalState();
+
+  /// Whether the stored pedal setup has been read. Before that every pedal
+  /// would look new.
+  bool _pedalSetupRead = false;
+
+  /// Judges the pedals on the CTRL jacks as they are once the stored setup
+  /// has been read. If the read fails, none is announced: which are new is
+  /// not known.
+  Future<void> _judgePedalsOnceRead() async {
+    final control = context.read<ControlCubit>();
+    try {
+      await control.load();
+    } on Object {
+      // The app's start reports it.
+      return;
+    }
+    if (!mounted) return;
+    _pedalSetupRead = true;
+    _showPluggedPedal(control.state, context.read<PedalCubit>().state);
+  }
 
   /// The jack the new pedal message is about, while it may be up.
   PedalCtrlJack? _pluggedJack;
@@ -1227,14 +1247,20 @@ class _AppViewState extends State<_AppView> {
   /// SEG-238): its jack and "Set up", which opens External pedals there and
   /// starts teaching it. The message goes if the pedal is unplugged, and is
   /// not said over External pedals, which shows the jack already.
-  void _showPluggedPedal(ExternalPedalSetup setup, PedalState state) {
-    final jack = pluggedPedal(_pedalSeen, state, setup);
+  void _showPluggedPedal(ControlState control, PedalState state) {
+    if (!_pedalSetupRead) return;
+    final jack = pluggedPedal(_pedalSeen, state, control.pedalSetup.external);
     _pedalSeen = state;
     if (_pluggedJack case final said? when pluggedKind(state, said) == null) {
       _pluggedJack = null;
       _notices.clear(AppNoticeId.pedalPlugged);
     }
-    if (jack == null || isSegnoExternalPedalsOpen) return;
+    // A stored setup that could not be decoded says nothing about the pedal.
+    if (jack == null ||
+        control.pedalSetupUnavailable ||
+        isSegnoExternalPedalsOpen) {
+      return;
+    }
     _pluggedJack = jack;
     _notices.show(
       Notice(
@@ -1789,10 +1815,8 @@ class _AppViewState extends State<_AppView> {
           listenWhen: (previous, current) =>
               previous.ctrl != current.ctrl ||
               previous.status != current.status,
-          listener: (context, state) => _showPluggedPedal(
-            context.read<ControlCubit>().state.pedalSetup.external,
-            state,
-          ),
+          listener: (context, state) =>
+              _showPluggedPedal(context.read<ControlCubit>().state, state),
         ),
         BlocListener<MidiSetupCubit, MidiSetupState>(
           listenWhen: (previous, current) =>
