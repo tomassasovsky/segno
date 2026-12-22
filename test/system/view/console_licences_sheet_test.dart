@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:segno/common/console_surface.dart';
+import 'package:segno/common/system_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/system/view/console_licences_sheet.dart';
 import 'package:segno/theme/theme.dart';
@@ -93,10 +93,7 @@ void main() {
     testWidgets('a registry too tall for the panel SCROLLS rather than '
         'overflowing it', (tester) async {
       // 150 packages is roughly what a real build registers, and comfortably
-      // past the panel's own height. A `shrinkWrap` list handed unbounded
-      // height sizes to all of it, paints past the card, and has no viewport
-      // left to scroll — which is an overflow the framework reports as a test
-      // failure, and a list that silently cannot be reached past its fold.
+      // past the sheet's own height.
       LicenseRegistry.addLicense(
         () => Stream.fromIterable([
           for (var i = 0; i < 150; i++)
@@ -107,11 +104,6 @@ void main() {
       );
       await open(tester);
 
-      final list = tester.widget<ListView>(
-        find.byKey(const Key('console_licences_list')),
-      );
-      expect(list.shrinkWrap, isTrue);
-
       final position = tester
           .state<ScrollableState>(
             find.descendant(
@@ -120,8 +112,6 @@ void main() {
             ),
           )
           .position;
-      // There is somewhere to scroll TO, which is the claim the shrinkWrap
-      // comment makes and the thing an unbounded list cannot do.
       expect(position.maxScrollExtent, greaterThan(0));
 
       // And the panel is still inside the screen it was drawn for.
@@ -139,8 +129,9 @@ void main() {
       expect(find.byKey(const Key('console_licence_pkg_149')), findsOneWidget);
     });
 
-    testWidgets('a registry that fits shrinks the card to it, rather than '
-        'filling the panel with nothing', (tester) async {
+    testWidgets('the sheet keeps its size when a package opens', (
+      tester,
+    ) async {
       LicenseRegistry.addLicense(
         () => Stream.fromIterable([
           const LicenseEntryWithLineBreaks(['solo_pkg'], 'SOLO TERMS'),
@@ -148,12 +139,12 @@ void main() {
       );
       await open(tester);
 
-      final panel = tester.getRect(
-        find.byKey(const Key('console_licences_sheet')),
-      );
-      // Title + count + one 70px row + Close, nowhere near the 960 a filled
-      // panel would take.
-      expect(panel.height, lessThan(400));
+      Size size() =>
+          tester.getSize(find.byKey(const Key('console_licences_sheet')));
+      final shut = size();
+      await tester.tap(find.byKey(const Key('console_licence_solo_pkg')));
+      await tester.pumpAndSettle();
+      expect(size(), shut);
     });
 
     testWidgets('the panel opens mid-animation, not between two frames', (
@@ -168,7 +159,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('console_licence_gamma_pkg')));
       await tester.pump();
-      await tester.pump(kConsoleMotion ~/ 2);
+      await tester.pump(kSystemSheetOpen ~/ 2);
 
       // The DRAWER's box, not the text's: the text is laid out at full size
       // from the first frame and the drawer clips it, so measuring the text

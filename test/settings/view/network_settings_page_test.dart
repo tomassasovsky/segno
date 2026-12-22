@@ -6,8 +6,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:local_storage_client/testing.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/system_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/settings/view/network_settings_page.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
@@ -616,7 +616,7 @@ void main() {
       expect(find.byKey(const Key('network_forget_dialog')), findsOneWidget);
       expect(find.text('Forget “HomeNet”?'), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('network_forget_cancel')));
+      await tester.tap(find.byKey(const Key('console_confirm_cancel')));
       await tester.pumpAndSettle();
       expect(client.forgotten, isEmpty);
 
@@ -624,7 +624,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('network_forget')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('network_forget_confirm')));
+      await tester.tap(find.byKey(const Key('console_confirm_confirm')));
       await tester.pumpAndSettle();
       expect(client.forgotten, ['HomeNet']);
     });
@@ -665,10 +665,8 @@ void main() {
       expect(find.text('Saved network'), findsOneWidget);
       expect(
         tester
-            .widget<LoopOutlinedButton>(
-              find.byKey(const Key('network_connect')),
-            )
-            .onTap,
+            .widget<SystemButton>(find.byKey(const Key('network_connect')))
+            .onPressed,
         isNull,
       );
     });
