@@ -299,7 +299,7 @@ design:
 8. `settings_repository`: the key and its load and save.
 9. `RecordSettings`, `RecordOptions`, `RecordOptionsCubit`: the switch.
 10. `loop_recording_blocks.dart` and `loop_settings_page.dart`: the block and
-    its place. `LooperNoticesCubit`, `notice_types.dart` and `app.dart`: the
+    its place. `LooperNoticesCubit`, `app_notices.dart` and `app.dart`: the
     notice on the track's column. l10n.
 11. Screenshot suites rendered and compared with the boards
     (`loop_settings_screenshots_test.dart`, `tracks_screenshots_test.dart`),
