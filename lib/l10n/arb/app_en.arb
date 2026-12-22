@@ -5954,6 +5954,22 @@
     "@pedalSetupClearConfirm": {
         "description": "Confirms the clear."
     },
+    "leaveSaveTitle": "Save your changes?",
+    "@leaveSaveTitle": {
+        "description": "Asked when a page is left with changes that were not saved."
+    },
+    "leaveApplyTitle": "Apply your changes?",
+    "@leaveApplyTitle": {
+        "description": "Asked when Inputs and outputs is left with changes that were not applied."
+    },
+    "leaveDontSave": "Don't save",
+    "@leaveDontSave": {
+        "description": "Leaves the page without saving its changes."
+    },
+    "leaveDontApply": "Don't apply",
+    "@leaveDontApply": {
+        "description": "Leaves the page without applying its changes."
+    },
     "pedalSetupChooser": "{control} · {gesture}",
     "@pedalSetupChooser": {
         "description": "Title of the action picker: which control, and which gesture on it.",
@@ -12057,22 +12073,6 @@
                 "type": "String"
             }
         }
-    },
-    "setupMidiLeaveTitle": "Leave this mapping?",
-    "@setupMidiLeaveTitle": {
-        "description": "Sheet asked before leaving a MIDI mapping with unsaved changes."
-    },
-    "setupMidiLeaveBody": "Your changes to it are not saved yet.",
-    "@setupMidiLeaveBody": {
-        "description": "Body of the sheet asked before leaving a MIDI mapping with unsaved changes."
-    },
-    "setupMidiKeepEditing": "Keep editing",
-    "@setupMidiKeepEditing": {
-        "description": "Closes the leave sheet and stays on the MIDI mapping."
-    },
-    "setupMidiLeave": "Leave without saving",
-    "@setupMidiLeave": {
-        "description": "Drops the MIDI mapping's unsaved changes and leaves it."
     },
     "setupPedalsBoardTitle": "Pedal board",
     "@setupPedalsBoardTitle": {

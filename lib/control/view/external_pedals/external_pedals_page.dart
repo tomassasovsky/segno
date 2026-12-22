@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/common/board_parts.dart';
+import 'package:segno/common/leave_guard.dart';
 import 'package:segno/control/binding/external_expression.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/binding/pedal_switch_names.dart';
@@ -237,98 +238,104 @@ class _ExternalPedalsPageState extends State<ExternalPedalsPage> {
                   PedalCtrlContact.values.indexOf(conflict.contact),
                 ),
               ));
-    return ColoredBox(
-      color: StagePalette.band,
-      child: Material(
-        type: MaterialType.transparency,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            BoardHeader(
-              title: l10n.extPedalsTitle,
-              leadingLabel: l10n.extBack,
-              onLeading: () => Navigator.of(context).pop(),
-              trailing: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 12,
-                  children: [
-                    BoardButton(
-                      key: const Key('ext_cancel'),
-                      label: l10n.extCancel,
-                      anchor: AlignmentDirectional.centerEnd,
-                      onTap: () => Navigator.of(context).pop(),
-                    ),
-                    BoardButton(
-                      key: const Key('ext_save'),
-                      label: l10n.extSave,
-                      primary: true,
-                      anchor: AlignmentDirectional.centerEnd,
-                      onTap: _saving || conflict != null ? null : _save,
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(24, 14, 24, 18),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 12,
-                  children: [
-                    for (final jack in PedalCtrlJack.values)
-                      Expanded(
-                        child: _JackBlock(
-                          key: Key('ext_jack_${jack.name}'),
-                          jack: jack,
-                          setup: _jack(jack),
-                          focus: widget.focus == jack,
-                          picked: _picked[jack] ?? 0,
-                          onType: (type) =>
-                              _edit(jack, _jack(jack).copyWith(type: type)),
-                          onHardware: (hardware) =>
-                              _setHardware(jack, hardware),
-                          onLearn: () => _learn(jack),
-                          onTeach: () => _teach(jack),
-                          onPick: (index, side, gesture) =>
-                              _pickSwitch(jack, index, side, gesture),
-                          onControl: (index, control) =>
-                              unawaited(_openControl(jack, index, control)),
-                          onEdit: (mapping) => editExpressionValue(
-                            context,
-                            current: () => _jack(jack),
-                            mapping: mapping,
-                            onChanged: (next) => _edit(jack, next),
-                          ),
-                          onAdd: () => addExpressionValue(
-                            context,
-                            current: () => _jack(jack),
-                            onChanged: (next) => _edit(jack, next),
+    return LeaveGuard(
+      changed: !setup.sameConfigurationAs(live.pedalSetup.external),
+      busy: _saving,
+      canSave: conflict == null,
+      onSave: () => unawaited(_save()),
+      child: ColoredBox(
+        color: StagePalette.band,
+        child: Material(
+          type: MaterialType.transparency,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              BoardHeader(
+                title: l10n.extPedalsTitle,
+                leadingLabel: l10n.extBack,
+                onLeading: () => Navigator.of(context).maybePop(),
+                trailing: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 12,
+                    children: [
+                      BoardButton(
+                        key: const Key('ext_cancel'),
+                        label: l10n.extCancel,
+                        anchor: AlignmentDirectional.centerEnd,
+                        onTap: () => Navigator.of(context).pop(),
+                      ),
+                      BoardButton(
+                        key: const Key('ext_save'),
+                        label: l10n.extSave,
+                        primary: true,
+                        anchor: AlignmentDirectional.centerEnd,
+                        onTap: _saving || conflict != null ? null : _save,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 14, 24, 18),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 12,
+                    children: [
+                      for (final jack in PedalCtrlJack.values)
+                        Expanded(
+                          child: _JackBlock(
+                            key: Key('ext_jack_${jack.name}'),
+                            jack: jack,
+                            setup: _jack(jack),
+                            focus: widget.focus == jack,
+                            picked: _picked[jack] ?? 0,
+                            onType: (type) =>
+                                _edit(jack, _jack(jack).copyWith(type: type)),
+                            onHardware: (hardware) =>
+                                _setHardware(jack, hardware),
+                            onLearn: () => _learn(jack),
+                            onTeach: () => _teach(jack),
+                            onPick: (index, side, gesture) =>
+                                _pickSwitch(jack, index, side, gesture),
+                            onControl: (index, control) =>
+                                unawaited(_openControl(jack, index, control)),
+                            onEdit: (mapping) => editExpressionValue(
+                              context,
+                              current: () => _jack(jack),
+                              mapping: mapping,
+                              onChanged: (next) => _edit(jack, next),
+                            ),
+                            onAdd: () => addExpressionValue(
+                              context,
+                              current: () => _jack(jack),
+                              onChanged: (next) => _edit(jack, next),
+                            ),
                           ),
                         ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            if (warning != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(28, 0, 28, 18),
-                child: BoardText(
-                  warning,
-                  key: Key(
-                    _error != null
-                        ? 'ext_save_error'
-                        : conflict != null
-                        ? 'ext_held_conflict'
-                        : 'ext_unavailable',
+                    ],
                   ),
-                  size: 21,
-                  color: StagePalette.record,
                 ),
               ),
-          ],
+              if (warning != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(28, 0, 28, 18),
+                  child: BoardText(
+                    warning,
+                    key: Key(
+                      _error != null
+                          ? 'ext_save_error'
+                          : conflict != null
+                          ? 'ext_held_conflict'
+                          : 'ext_unavailable',
+                    ),
+                    size: 21,
+                    color: StagePalette.record,
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );

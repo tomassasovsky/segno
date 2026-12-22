@@ -11,6 +11,7 @@ import 'package:segno/audio_setup/view/audio_device_scan_scope.dart';
 import 'package:segno/audio_setup/view/audio_interface_page.dart';
 import 'package:segno/audio_setup/view/audio_interfaces.dart';
 import 'package:segno/audio_setup/view/console/cable_test_dialog.dart';
+import 'package:segno/common/leave_guard.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/stage_edit_cubit.dart';
@@ -90,49 +91,55 @@ class _DevicePageState extends State<DevicePage> {
           listener: (_, _) => _buffer.requestFocus(),
         ),
       ],
-      child: AudioDeviceScanScope(
-        child: SetupFrame(
-          key: const Key('device_page'),
-          title: l10n.setupIoTitle,
-          trailing: AnimatedSwitcher(
-            duration: SetupMorphButton.duration,
-            reverseDuration: const Duration(milliseconds: 120),
-            switchInCurve: Curves.easeOut,
-            switchOutCurve: Curves.easeOut,
-            transitionBuilder: (child, animation) =>
-                MediaQuery.disableAnimationsOf(context)
-                ? FadeTransition(opacity: animation, child: child)
-                : FadeTransition(
-                    opacity: animation,
-                    child: SlideTransition(
-                      position: Tween(
-                        begin: const Offset(0.04, 0),
-                        end: Offset.zero,
-                      ).animate(animation),
-                      child: child,
-                    ),
-                  ),
-            child: draft
-                ? const _ApplyBar(key: Key('device_apply_row'))
-                : const SizedBox.shrink(),
-          ),
-          // Scrolls only on a screen shorter than the console's. A window
-          // narrower than the console's draws the console's grid scaled
-          // down.
-          body: LayoutBuilder(
-            builder: (context, constraints) =>
-                constraints.maxWidth >= _bodyWidth
-                ? SingleChildScrollView(child: _Workspace(buffer: _buffer))
-                : SingleChildScrollView(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.topCenter,
-                      child: SizedBox(
-                        width: _bodyWidth,
-                        child: _Workspace(buffer: _buffer),
+      child: LeaveGuard(
+        changed: draft,
+        applies: true,
+        // The page stays: it shows what became of the change.
+        onSave: _cubit.applyDraft,
+        child: AudioDeviceScanScope(
+          child: SetupFrame(
+            key: const Key('device_page'),
+            title: l10n.setupIoTitle,
+            trailing: AnimatedSwitcher(
+              duration: SetupMorphButton.duration,
+              reverseDuration: const Duration(milliseconds: 120),
+              switchInCurve: Curves.easeOut,
+              switchOutCurve: Curves.easeOut,
+              transitionBuilder: (child, animation) =>
+                  MediaQuery.disableAnimationsOf(context)
+                  ? FadeTransition(opacity: animation, child: child)
+                  : FadeTransition(
+                      opacity: animation,
+                      child: SlideTransition(
+                        position: Tween(
+                          begin: const Offset(0.04, 0),
+                          end: Offset.zero,
+                        ).animate(animation),
+                        child: child,
                       ),
                     ),
-                  ),
+              child: draft
+                  ? const _ApplyBar(key: Key('device_apply_row'))
+                  : const SizedBox.shrink(),
+            ),
+            // Scrolls only on a screen shorter than the console's. A window
+            // narrower than the console's draws the console's grid scaled
+            // down.
+            body: LayoutBuilder(
+              builder: (context, constraints) =>
+                  constraints.maxWidth >= _bodyWidth
+                  ? SingleChildScrollView(child: _Workspace(buffer: _buffer))
+                  : SingleChildScrollView(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.topCenter,
+                        child: SizedBox(
+                          width: _bodyWidth,
+                          child: _Workspace(buffer: _buffer),
+                        ),
+                      ),
+                    ),
+            ),
           ),
         ),
       ),

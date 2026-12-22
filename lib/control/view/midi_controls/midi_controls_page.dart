@@ -6,6 +6,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:segno/audio_setup/cubit/midi_setup_cubit.dart';
+import 'package:segno/common/leave_guard.dart';
 import 'package:segno/control/binding/binding_labels.dart';
 import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/control_action_labels.dart';
@@ -951,7 +952,7 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
       case _MidiView.list:
         await Navigator.of(context).maybePop();
       case _MidiView.editor:
-        if (control != null && await _mayDrop()) _leaveEditor(control);
+        if (control != null) await _askToLeave(control);
       case _MidiView.destination:
         setState(() => _view = _MidiView.editor);
       case _MidiView.destinations:
@@ -967,23 +968,29 @@ class _MidiControlsPageState extends State<MidiControlsPage> {
     }
   }
 
-  /// Whether the open draft may be dropped: at once when nothing changed,
-  /// else when the Leave sheet is answered Leave without saving while the
-  /// same editor is still open.
-  Future<bool> _mayDrop() async {
+  /// Leaves the editor: at once when nothing changed, else as the leave sheet
+  /// is answered while the same editor is still open.
+  Future<void> _askToLeave(ControlCubit control) async {
     final draft = _draft;
-    if (draft == null || draft == _baseline) return true;
+    if (draft == null || draft == _baseline) return _leaveEditor(control);
     final owner = _editOwner;
     final view = _view;
-    final leave = await showSetupSheet<bool>(
+    final listening = control.state.midiEdit?.learn?.isListening ?? false;
+    final choice = await showLeaveSheet(
       context,
-      builder: (_) => const _LeaveSheet(),
+      canSave: !listening && draft.canSaveIn(control.state.midiMappings),
     );
-    return (leave ?? false) &&
-        mounted &&
-        !_saving &&
-        identical(owner, _editOwner) &&
-        view == _view;
+    if (!mounted || _saving || !identical(owner, _editOwner) || view != _view) {
+      return;
+    }
+    switch (choice) {
+      case LeaveChoice.save:
+        // Learn may have heard a control while the question was open.
+        await _save(control, _draft!);
+      case LeaveChoice.discard:
+        _leaveEditor(control);
+      case null:
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1394,44 +1401,4 @@ class _Notice extends StatelessWidget {
       style: SetupText.help.copyWith(color: SetupPalette.amber),
     ),
   );
-}
-
-/// "Leave this mapping?": asked before Back drops a draft with changes.
-/// Pops true for Leave without saving, false for Keep editing, where the
-/// encoder starts.
-class _LeaveSheet extends StatelessWidget {
-  const new();
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return SetupSheet(
-      key: const Key('midi_leave_sheet'),
-      title: l10n.setupMidiLeaveTitle,
-      actions: [
-        SetupButton(
-          key: const Key('midi_keep_editing'),
-          label: l10n.setupMidiKeepEditing,
-          autofocus: true,
-          onTap: () => Navigator.of(context).pop(false),
-        ),
-        SetupButton(
-          key: const Key('midi_leave'),
-          label: l10n.setupMidiLeave,
-          primary: true,
-          onTap: () => Navigator.of(context).pop(true),
-        ),
-      ],
-      children: [
-        Text(
-          l10n.setupMidiLeaveBody,
-          style: const TextStyle(
-            fontSize: 28,
-            color: SetupPalette.ink,
-            height: 1.4,
-          ),
-        ),
-      ],
-    );
-  }
 }

@@ -392,6 +392,9 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('board_header_leading')));
       await tester.pumpAndSettle();
+      // Back asks about it, and Don't save drops that draft alone.
+      await tester.tap(find.byKey(const Key('leave_discard')));
+      await tester.pumpAndSettle();
       expect(find.byType(ExternalPedalsPage), findsNothing);
       expect(saved(PedalCtrlJack.ctrl1).expression.calibration, travel);
       expect(
