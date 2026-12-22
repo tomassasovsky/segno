@@ -66,7 +66,6 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
     required this.chromeBar,
     required this.meterTrack,
     required this.pageGlow,
-    required this.menuArtGround,
     required this.menuArtLine,
     required this.menuPowerLine,
     required this.encoderFocus,
@@ -321,11 +320,6 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
   final Color meterTrack;
   final Color pageGlow;
 
-  /// The ground the Segno menu artwork is painted on. The Settings tiles fill
-  /// with it so each picture sits on its tile without a visible square: the
-  /// art is opaque on this exact colour, in every flavour.
-  final Color menuArtGround;
-
   /// The 1 px line inside each Settings tile, the pen's `#556881`.
   final Color menuArtLine;
 
@@ -484,7 +478,6 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
     Color? chromeBar,
     Color? meterTrack,
     Color? pageGlow,
-    Color? menuArtGround,
     Color? menuArtLine,
     Color? menuPowerLine,
     Color? encoderFocus,
@@ -564,7 +557,6 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
     chromeBar: chromeBar ?? this.chromeBar,
     meterTrack: meterTrack ?? this.meterTrack,
     pageGlow: pageGlow ?? this.pageGlow,
-    menuArtGround: menuArtGround ?? this.menuArtGround,
     menuArtLine: menuArtLine ?? this.menuArtLine,
     menuPowerLine: menuPowerLine ?? this.menuPowerLine,
     encoderFocus: encoderFocus ?? this.encoderFocus,
@@ -649,7 +641,6 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
       chromeBar: c(chromeBar, other.chromeBar),
       meterTrack: c(meterTrack, other.meterTrack),
       pageGlow: c(pageGlow, other.pageGlow),
-      menuArtGround: c(menuArtGround, other.menuArtGround),
       menuArtLine: c(menuArtLine, other.menuArtLine),
       menuPowerLine: c(menuPowerLine, other.menuPowerLine),
       encoderFocus: c(encoderFocus, other.encoderFocus),
@@ -767,7 +758,6 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
     chromeBar: Color(0xFF0B0B0C),
     meterTrack: Color(0xFF0E0E0F),
     pageGlow: Color(0xFF121214),
-    menuArtGround: Color(0xFF202735),
     menuArtLine: Color(0xFF556881),
     menuPowerLine: Color(0xFF5F5F5F),
     encoderFocus: Color(0xFF38BDF8),
@@ -892,7 +882,6 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
     chromeBar: Color(0xFF060607),
     meterTrack: Color(0xFF040405),
     pageGlow: Color(0xFF0B0B0C),
-    menuArtGround: Color(0xFF202735),
     menuArtLine: Color(0xFF556881),
     menuPowerLine: Color(0xFF5F5F5F),
     encoderFocus: Color(0xFF38BDF8),

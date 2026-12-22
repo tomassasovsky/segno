@@ -3,35 +3,31 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
-import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/audio_setup/cubit/audio_setup_cubit.dart';
 import 'package:segno/common/console_rename_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/settings/view/settings_fact_panel.dart';
+import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/system/controller_facts.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
 import 'package:segno/system/view/console_licences_sheet.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
 
-/// About Segno: what this console is, its controller, and the open-source
-/// notices — three panels of facts the console actually read.
+/// About (the SysAbout board): three blocks of facts the console read.
+/// This console (its name, version, system image and serial), Connected
+/// (the pedal board, the audio interface, the screens) and Licences.
 ///
 /// **A fact this build did not read is left out, not drawn as a dash.** A
 /// desktop is not a console, and a serial number that is not there is not a
-/// serial number that is blank. The controller is the exception that proves
-/// it: its rows always show, because a board that says nothing is the case
-/// someone opens this page to see, and "Not reported" is then the fact.
+/// serial number that is blank. The pedal board is the exception: its row
+/// always shows, because a board that says nothing is the case someone
+/// opens this page to see, and "Not connected" is then the fact.
 ///
-/// Opened from the Updates page; leads to the Controller firmware page.
+/// Opened from the Updates page.
 class AboutSettingsPage extends StatefulWidget {
   /// Creates an [AboutSettingsPage].
   const new({super.key});
-
-  /// The columns' top in the frame's main area, under the title row.
-  static const double top = 120;
 
   @override
   State<AboutSettingsPage> createState() => _AboutSettingsPageState();
@@ -80,7 +76,8 @@ class _AboutSettingsPageState extends State<AboutSettingsPage> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final facts = context.watch<ConsoleFactsCubit>().state;
-    final version = context.watch<UpdateCubit>().state.currentVersion;
+    final update = context.watch<UpdateCubit>().state;
+    final version = update.currentVersion;
     final pedal = context.watch<PedalCubit>().state;
     final engine = context.watch<AudioSetupCubit>().state.engineStatus;
     final controller = ControllerFacts.read(
@@ -88,111 +85,144 @@ class _AboutSettingsPageState extends State<AboutSettingsPage> {
       lastFlashed: facts.facts.lastFlashed,
     );
     final packages = _packages;
+    // Only the board's own HELLO: the flasher's record is what the console
+    // put there, not what the board says it runs.
+    final firmware = controller.source == ControllerFactsSource.reported
+        ? controller.firmware
+        : null;
+    final panels = facts.facts.panels;
 
-    final width = LoopSettingsFrame.halfWidthOf(context);
-    final thisConsole = SettingsFactPanel(
-      key: const Key('about_this_console'),
-      title: l10n.aboutThisConsolePanel,
-      width: width,
-      rows: [
-        // A name hangs off the serial, so a build that read none has nothing
-        // to rename and no name of its own to show.
-        if (facts.facts.serial.isNotEmpty)
-          SettingsFactRow(
-            key: const Key('about_name'),
-            label: l10n.aboutNameRow,
-            value: facts.consoleName.isEmpty
-                ? l10n.aboutDefaultName
-                : facts.consoleName,
-            trailing: LoopOutlinedButton(
-              key: const Key('about_rename'),
-              width: 160,
-              height: 56,
-              label: l10n.aboutRename,
-              onTap: () => unawaited(_rename(facts.consoleName)),
-            ),
+    final thisConsole = <_Fact>[
+      // A name hangs off the serial, so a build that read none has nothing
+      // to rename and no name of its own to show.
+      if (facts.facts.serial.isNotEmpty)
+        (
+          key: const Key('about_name'),
+          label: l10n.aboutNameRow,
+          value: facts.consoleName.isEmpty
+              ? l10n.aboutDefaultName
+              : facts.consoleName,
+          trailing: SetupButton(
+            key: const Key('about_rename'),
+            label: l10n.aboutRename,
+            onTap: () => unawaited(_rename(facts.consoleName)),
           ),
-        if (version != null)
-          SettingsFactRow(
-            key: const Key('about_version'),
-            label: l10n.aboutSegnoVersionRow,
-            value: '$version',
+        ),
+      if (version != null)
+        (
+          key: const Key('about_version'),
+          label: l10n.aboutSegnoVersionRow,
+          value: l10n.aboutVersionValue(
+            '$version',
+            update.channel == 'experimental'
+                ? l10n.setupExperimental
+                : l10n.setupStable,
           ),
-        if (facts.facts.systemImage.isNotEmpty)
-          SettingsFactRow(
-            key: const Key('about_image'),
-            label: l10n.aboutSystemImageRow,
-            value: facts.facts.systemImage,
-          ),
-        if (facts.facts.serial.isNotEmpty)
-          SettingsFactRow(
-            key: const Key('about_serial'),
-            label: l10n.aboutSerialRow,
-            value: facts.facts.serial,
-          ),
-        // Off the engine's own report: what the interface is running at, not
-        // what was asked for.
-        if (engine.isConnected && engine.deviceName.isNotEmpty)
-          SettingsFactRow(
-            key: const Key('about_interface'),
-            label: l10n.aboutAudioInterfaceRow,
-            value: engine.deviceName,
-            caption: engine.sampleRate > 0
-                ? l10n.aboutAudioInterfaceSubtitle(
-                    engine.sampleRate / 1000,
-                    engine.bufferFrames,
-                  )
-                : null,
-          ),
-        if (facts.facts.panels.isNotEmpty)
-          SettingsFactRow(
-            key: const Key('about_displays'),
-            label: l10n.aboutDisplaysRow,
-            value: facts.facts.panels.join('\n'),
-          ),
-      ],
-    );
+          trailing: null,
+        ),
+      if (facts.facts.systemImage.isNotEmpty)
+        (
+          key: const Key('about_image'),
+          label: l10n.aboutSystemImageRow,
+          value: facts.facts.systemImage,
+          trailing: null,
+        ),
+      if (facts.facts.serial.isNotEmpty)
+        (
+          key: const Key('about_serial'),
+          label: l10n.aboutSerialRow,
+          value: facts.facts.serial,
+          trailing: null,
+        ),
+    ];
+    final connected = <_Fact>[
+      (
+        key: const Key('about_pedal_board'),
+        label: l10n.aboutPedalBoardRow,
+        value: pedal.status == PedalLinkStatus.connected && firmware != null
+            ? l10n.aboutPedalFirmwareValue(firmware)
+            : controllerConnection(l10n, pedal.status),
+        trailing: null,
+      ),
+      // Off the engine's own report: what the interface is running at, not
+      // what was asked for.
+      if (engine.isConnected && engine.deviceName.isNotEmpty)
+        (
+          key: const Key('about_interface'),
+          label: l10n.aboutAudioInterfaceRow,
+          value: engine.sampleRate > 0
+              ? l10n.aboutInterfaceValue(
+                  engine.deviceName,
+                  l10n.sampleRateKhzLabel(engine.sampleRate),
+                )
+              : engine.deviceName,
+          trailing: null,
+        ),
+      if (panels.isNotEmpty)
+        (
+          key: const Key('about_displays'),
+          label: l10n.aboutScreenRow(panels.length),
+          value: panels.join(', '),
+          trailing: null,
+        ),
+    ];
 
-    return Scaffold(
-      body: LoopSettingsFrame(
-        crumb: l10n.settingsCrumb(l10n.settingsAboutTitle),
-        title: l10n.settingsAboutTitle,
-        onBack: () => Navigator.maybePop(context),
-        onStage: () => Navigator.popUntil(context, (route) => route.isFirst),
-        children: [
-          Positioned(left: 0, top: AboutSettingsPage.top, child: thisConsole),
-          Positioned(
-            right: 0,
-            top: AboutSettingsPage.top,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SettingsFactPanel(
-                  key: const Key('about_controller'),
-                  title: l10n.aboutControllerPanel,
-                  width: width,
-                  rows: [
-                    SettingsFactRow(
-                      key: const Key('about_controller_connection'),
-                      label: l10n.aboutConnectionRow,
-                      value: controllerConnection(l10n, pedal.status),
-                    ),
-                    ControllerFirmwareRow(facts: controller),
-                    ControllerProtocolRow(facts: controller),
-                    SettingsFactRow(
-                      key: const Key('about_controller_firmware_row'),
-                      label: l10n.aboutControllerFirmwareRow,
-                      onTap: () => unawaited(openControllerFirmware()),
-                    ),
+    return SetupFrame(
+      title: l10n.aboutTitle,
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: SetupBlock(
+                  key: const Key('about_this_console'),
+                  title: l10n.aboutThisConsolePanel,
+                  gap: 0,
+                  children: [
+                    for (final (index, fact) in thisConsole.indexed)
+                      SetupFactRow(
+                        key: fact.key,
+                        label: fact.label,
+                        value: fact.value,
+                        trailing: fact.trailing,
+                        last: index == thisConsole.length - 1,
+                      ),
                   ],
                 ),
-                const SizedBox(height: 24),
-                SettingsFactPanel(
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: SetupBlock(
+                  key: const Key('about_connected'),
+                  title: l10n.aboutConnectedBlock,
+                  gap: 0,
+                  children: [
+                    for (final (index, fact) in connected.indexed)
+                      SetupFactRow(
+                        key: fact.key,
+                        label: fact.label,
+                        value: fact.value,
+                        trailing: fact.trailing,
+                        last: index == connected.length - 1,
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: SetupBlock(
                   key: const Key('about_licenses'),
                   title: l10n.aboutLicensesPanel,
-                  width: width,
-                  rows: [
-                    SettingsFactRow(
+                  gap: 0,
+                  children: [
+                    SetupFactRow(
+                      key: const Key('about_licence'),
+                      label: l10n.aboutSegnoLicenceRow,
+                      value: l10n.aboutLicenceValue,
+                    ),
+                    SetupFactRow(
                       key: const Key('about_notices'),
                       label: l10n.aboutNoticesRow,
                       // Null until the walk finishes, and null if it found
@@ -200,20 +230,24 @@ class _AboutSettingsPageState extends State<AboutSettingsPage> {
                       value: (packages ?? 0) == 0
                           ? null
                           : l10n.aboutNoticesCount(packages!),
+                      last: true,
                       onTap: () => unawaited(
                         showConsoleLicences(context, packages: _licences),
                       ),
                     ),
                   ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
 }
+
+/// One fact row's content, so the block can mark its last row.
+typedef _Fact = ({Key key, String label, String? value, Widget? trailing});
 
 /// The Connection row's value for the console board's link [status].
 String controllerConnection(AppLocalizations l10n, PedalLinkStatus status) =>

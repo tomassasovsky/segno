@@ -14,7 +14,6 @@ import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/session/session.dart';
-import 'package:segno/storage/view/storage_volume_card.dart';
 import 'package:segno/theme/page_transitions.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:session_repository/session_repository.dart';
@@ -352,7 +351,7 @@ class LibraryBackupList extends StatelessWidget {
             ),
             if (free != null)
               AppText(
-                l10n.storageFreeGigabytes(decimalGigabytes(free)),
+                l10n.storageFreeGigabytes(free / 1000000000),
                 key: const Key('library_backups_free'),
                 style: const TextStyle(
                   color: StagePalette.muted,

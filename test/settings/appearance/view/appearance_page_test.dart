@@ -8,6 +8,7 @@ import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/high_contrast_cubit.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/settings/appearance/view/appearance_page.dart';
+import 'package:segno/settings/view/setup_sheet.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
 
@@ -85,7 +86,7 @@ void main() {
     ),
   );
 
-  testWidgets('draws the ten settings with the defaults chosen', (
+  testWidgets('draws the nine settings with the defaults chosen', (
     tester,
   ) async {
     await pump(tester);
@@ -97,7 +98,6 @@ void main() {
       'appearance_pedal_strip',
       'appearance_mixer_mode',
       'appearance_motion',
-      'appearance_setup_opens',
       'appearance_pedal_colours',
       'appearance_foot_mode_colours',
     ]) {
@@ -111,12 +111,26 @@ void main() {
       'appearance_strip_off',
       'appearance_mixer_levelAndPan',
       'appearance_motion_full',
-      'appearance_setup_sheet',
       'appearance_pedal_colours_onePerPedal',
       'appearance_foot_pedalColours',
     ]) {
       expect(check(chosen), findsOneWidget, reason: chosen);
     }
+    // Setup opens as is hidden while the sheet is off (owner, 2026-12-21).
+    expect(find.byKey(const Key('appearance_setup_opens')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('with the sheet on, Setup opens as offers it, full page '
+      'chosen', (tester) async {
+    setupSheetEnabled = true;
+    addTearDown(() => setupSheetEnabled = false);
+    await pump(tester);
+    expect(find.byKey(const Key('appearance_setup_opens')), findsOneWidget);
+    expect(check('appearance_setup_fullScreen'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('appearance_setup_sheet')));
+    await tester.pumpAndSettle();
+    expect(appearance.state.setupOpensAs, SetupOpensAs.sheet);
     expect(tester.takeException(), isNull);
   });
 

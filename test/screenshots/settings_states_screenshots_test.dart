@@ -35,6 +35,8 @@ import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/fx/fx_pedal_assignments_page.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
+import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
+import 'package:segno/performance/cubit/recording_destination_cubit.dart';
 import 'package:segno/settings/settings.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
@@ -66,6 +68,9 @@ class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
 class _MockMidiDevices extends Mock implements MidiDeviceRepository;
 
 class _MockUpdateCubit extends MockCubit<UpdateState> implements UpdateCubit;
+
+class _MockRecorder extends MockCubit<PerformanceRecorderState>
+    implements PerformanceRecorderCubit;
 
 /// What the appliance reports about its own build. A real [UpdateCubit] over
 /// the unsupported backend knows neither its version nor its channel, and the
@@ -556,6 +561,8 @@ void main() {
     RefreshRateCubit refresh,
     ConsoleFactsCubit facts,
     StorageCubit storage,
+    RecordingDestinationCubit destination,
+    PerformanceRecorderCubit recorder,
     PedalCubit pedal,
     UpdateCubit update,
     DisplayBrightnessCubit brightness,
@@ -626,6 +633,17 @@ void main() {
     addTearDown(() => unawaited(refresh.close()));
     addTearDown(() => unawaited(facts.close()));
     addTearDown(() => unawaited(storage.close()));
+    final destination = RecordingDestinationCubit(
+      repository: storageRepository,
+      looper: looper,
+    );
+    addTearDown(() => unawaited(destination.close()));
+    final recorder = _MockRecorder();
+    whenListen(
+      recorder,
+      const Stream<PerformanceRecorderState>.empty(),
+      initialState: const PerformanceRecorderIdle(),
+    );
     addTearDown(() => unawaited(storageRepository.dispose()));
     addTearDown(() => unawaited(pedal.close()));
     final brightness = DisplayBrightnessCubit(
@@ -644,6 +662,8 @@ void main() {
       refresh: refresh,
       facts: facts,
       storage: storage,
+      destination: destination,
+      recorder: recorder,
       pedal: pedal,
       update: update,
     );
@@ -659,6 +679,8 @@ void main() {
       RefreshRateCubit refresh,
       ConsoleFactsCubit facts,
       StorageCubit storage,
+      RecordingDestinationCubit destination,
+      PerformanceRecorderCubit recorder,
       PedalCubit pedal,
       UpdateCubit update,
       DisplayBrightnessCubit brightness,
@@ -737,6 +759,8 @@ void main() {
                 BlocProvider.value(value: s.refresh),
                 BlocProvider.value(value: s.facts),
                 BlocProvider.value(value: s.storage),
+                BlocProvider.value(value: s.destination),
+                BlocProvider<PerformanceRecorderCubit>.value(value: s.recorder),
                 BlocProvider.value(value: s.pedal),
                 BlocProvider.value(value: s.update),
                 BlocProvider.value(value: s.brightness),
@@ -750,24 +774,42 @@ void main() {
     );
   }
 
+  /// Mounts the Network page over [client] (pen 29), with the console's
+  /// facts read for its This console block.
+  Future<void> mountNetwork(
+    WidgetTester tester,
+    _PreviewWifiClient client,
+  ) async {
+    await size(tester);
+    final rig = controlProviders(tester);
+    final system = systemProviders(
+      tester,
+      looper: rig.looper,
+      settings: SettingsRepository(store: FakeKeyValueStore()),
+    );
+    await system.facts.load();
+    await pumpPage(
+      tester,
+      page: const NetworkSettingsPage(),
+      wifi: WifiRepository(client: client),
+      control: rig,
+      system: system,
+    );
+  }
+
   /// Opens the Network page over [client] (pen 29), settled.
   Future<void> pumpNetwork(
     WidgetTester tester,
     _PreviewWifiClient client,
   ) async {
-    await size(tester);
-    await pumpPage(
-      tester,
-      page: const NetworkSettingsPage(),
-      wifi: WifiRepository(client: client),
-    );
+    await mountNetwork(tester, client);
     await tester.pumpAndSettle();
   }
 
   /// Types [text] on the password sheet's keyboard.
   Future<void> typePassword(WidgetTester tester, String text) async {
     for (final key in text.split('')) {
-      await tester.tap(find.widgetWithText(InkWell, key).first);
+      await tester.tap(find.widgetWithText(GestureDetector, key).first);
       await tester.pump();
     }
   }
@@ -798,7 +840,7 @@ void main() {
     await tester.tap(find.byKey(const Key('network_row_Rehearsal Room')));
     await tester.pumpAndSettle();
     await typePassword(tester, 'rehearse');
-    await tester.tap(find.widgetWithText(InkWell, 'Connect').last);
+    await tester.tap(find.byKey(const Key('keyboard_action')));
     // The progress bar sweeps for as long as the join runs: no settling.
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(milliseconds: 100));
@@ -818,7 +860,7 @@ void main() {
     await tester.tap(find.byKey(const Key('network_row_Rehearsal Room')));
     await tester.pumpAndSettle();
     await typePassword(tester, 'wrongkey');
-    await tester.tap(find.widgetWithText(InkWell, 'Connect').last);
+    await tester.tap(find.byKey(const Key('keyboard_action')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('network_password_message')), findsOneWidget);
     await expectLater(
@@ -835,7 +877,7 @@ void main() {
     await tester.tap(find.byKey(const Key('network_row_Rehearsal Room')));
     await tester.pumpAndSettle();
     await typePassword(tester, 'rehearse');
-    await tester.tap(find.widgetWithText(InkWell, 'Connect').last);
+    await tester.tap(find.byKey(const Key('keyboard_action')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('network_retry')), findsOneWidget);
     await expectLater(
@@ -845,13 +887,9 @@ void main() {
   }, skip: !rendersScreenshots);
 
   testWidgets('Network page, rejoining by itself', (tester) async {
-    await size(tester);
-    await pumpPage(
+    await mountNetwork(
       tester,
-      page: const NetworkSettingsPage(),
-      wifi: WifiRepository(
-        client: _PreviewWifiClient(connected: false, joining: true),
-      ),
+      _PreviewWifiClient(connected: false, joining: true),
     );
     // The progress bar sweeps for as long as the join runs: no settling.
     for (var i = 0; i < 4; i++) {
@@ -866,7 +904,7 @@ void main() {
 
   testWidgets('Network page, 29/05 saved network controls', (tester) async {
     await pumpNetwork(tester, _PreviewWifiClient());
-    await tester.tap(find.byKey(const Key('network_manage')));
+    await tester.tap(find.byKey(const Key('network_card_action')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('network_details_dialog')), findsOneWidget);
     await expectLater(
@@ -877,7 +915,7 @@ void main() {
 
   testWidgets('Network page, 29/06 connection lost', (tester) async {
     await pumpNetwork(tester, _PreviewWifiClient(connected: false));
-    expect(find.byKey(const Key('network_reconnect')), findsOneWidget);
+    expect(find.byKey(const Key('network_card_action')), findsOneWidget);
     await expectLater(
       find.byType(Scaffold),
       matchesGoldenFile('goldens/settings_network_wifi_lost.png'),
@@ -902,7 +940,7 @@ void main() {
 
   testWidgets('Network page, forget confirm', (tester) async {
     await pumpNetwork(tester, _PreviewWifiClient());
-    await tester.tap(find.byKey(const Key('network_manage')));
+    await tester.tap(find.byKey(const Key('network_card_action')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('network_forget')));
     await tester.pumpAndSettle();
@@ -971,7 +1009,7 @@ void main() {
     return providers;
   }
 
-  testWidgets('Device page (pen 28/01)', (tester) async {
+  testWidgets('Device page (SetupIO)', (tester) async {
     await pumpAudio(tester);
     await expectLater(
       find.byType(Scaffold),
@@ -1066,6 +1104,20 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  testWidgets('Device page, a buffer the interface refused (AudioRefused)', (
+    tester,
+  ) async {
+    await pumpAudio(tester);
+    await tester.tap(find.byKey(const Key('device_buffer_64')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('device_apply')));
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(Scaffold),
+      matchesGoldenFile('goldens/settings_device_buffer_refused.png'),
+    );
+  }, skip: !rendersScreenshots);
+
   /// Mounts [page], one of the pages that show the System bodies.
   Future<ConsoleFactsCubit> pumpSystem(
     WidgetTester tester,
@@ -1091,19 +1143,25 @@ void main() {
     return system.facts;
   }
 
-  testWidgets('Displays page, the second window did not open', (tester) async {
-    await pumpSystem(tester, const DisplaysSettingsPage());
-    // The failure the app shell reports, beside the setting it is about —
-    // never a toast once this page is open.
-    tester
-        .element(find.byType(DisplaysSettingsPage))
-        .read<WaveformWindowCubit>()
-        .reportOpenFailed();
+  testWidgets('Storage page, a drive plugged in', (tester) async {
+    await pumpSystem(tester, const StorageSettingsPage());
+    await expectLater(
+      find.byType(Scaffold).first,
+      matchesGoldenFile('goldens/settings_storage_drive.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  testWidgets('Storage page, ejecting', (tester) async {
+    await pumpSystem(tester, const StorageSettingsPage());
+    await tester.tap(find.byKey(const Key('storage_drive_action')));
     await tester.pumpAndSettle();
     await expectLater(
-      find.byType(Scaffold),
-      matchesGoldenFile('goldens/settings_displays_waveform_failed.png'),
+      find.byType(Scaffold).first,
+      matchesGoldenFile('goldens/settings_storage_ejecting.png'),
     );
+    // Withdrawn, so the eject's timeout does not outlive the test.
+    await tester.tap(find.byKey(const Key('storage_drive_action')));
+    await tester.pumpAndSettle();
   }, skip: !rendersScreenshots);
 
   testWidgets('Updates page, software updates', (tester) async {

@@ -426,8 +426,8 @@ void main() {
     await tester.pump();
     await tap(tester, 'external_pick_${externalControlKey(drive)}');
     // Refused, so the picker is still open and the switch drives nothing.
-    await tap(tester, 'loop_settings_back');
-    await tap(tester, 'loop_settings_back');
+    await tap(tester, 'setup_leading');
+    await tap(tester, 'setup_leading');
     expect(find.byKey(const Key('external_controls_empty')), findsOneWidget);
   });
 
@@ -877,8 +877,8 @@ void main() {
       'external_pick_${externalControlKey(const ClickVolumeTarget())}',
     );
     // Refused, so the picker is still open and the switch drives nothing.
-    await tap(tester, 'loop_settings_back');
-    await tap(tester, 'loop_settings_back');
+    await tap(tester, 'setup_leading');
+    await tap(tester, 'setup_leading');
     expect(find.byKey(const Key('external_controls_empty')), findsOneWidget);
     verifyNever(() => looper.setClickVolume(any()));
   });
@@ -1195,13 +1195,13 @@ void main() {
     await pump(tester);
     await openPicker(tester);
     // From one destination's controls, Back returns to the destinations...
-    await tap(tester, 'loop_settings_back');
+    await tap(tester, 'setup_leading');
     expect(find.byKey(const Key('expression_kind_recordedTrack')), findsOne);
     // ...then out of the picker, still on the page and its draft.
-    await tap(tester, 'loop_settings_back');
+    await tap(tester, 'setup_leading');
     expect(find.byKey(const Key('external_add_control')), findsOne);
     expect(find.byKey(const Key('external_controls_empty')), findsOne);
-    expect(find.byKey(const Key('pedal_setup_page')), findsOne);
+    expect(find.byKey(const Key('pedal_setup_jack')), findsOne);
   });
 
   group('the nine places', () {
@@ -1323,6 +1323,7 @@ void main() {
     await pump(tester);
     await openPicker(tester);
     await tap(tester, 'external_pick_${externalControlKey(drive)}');
+    await tap(tester, 'setup_leading');
     await tap(tester, 'pedal_setup_cap_mode');
     await tap(tester, 'pedal_setup_press');
     await tap(tester, 'pedal_choice_mode_fx');
@@ -1341,6 +1342,7 @@ void main() {
     await pump(tester);
     await openPicker(tester);
     await tap(tester, 'external_pick_${externalControlKey(drive)}');
+    await tap(tester, 'setup_leading');
     await tap(tester, 'pedal_setup_cap_mode');
     await tap(tester, 'pedal_setup_press');
     await tap(tester, 'pedal_choice_mode_fx');

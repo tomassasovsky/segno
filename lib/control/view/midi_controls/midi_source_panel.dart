@@ -123,7 +123,7 @@ class _MidiSourcePanelState extends State<MidiSourcePanel> {
               AppText(
                 source == null
                     ? l10n.midiNoControlSelected
-                    : midiSourceName(l10n, source),
+                    : midiSourceLabel(l10n, source),
                 key: const Key('midi_source_name'),
                 style: TextStyle(
                   color: surface.textPrimary,

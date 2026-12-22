@@ -86,6 +86,19 @@ void main() {
       enabled: enabled,
     );
 
+    /// The shift key's ground.
+    Color? shiftGround(WidgetTester tester) {
+      final box = tester.widget<Container>(
+        find
+            .descendant(
+              of: find.byKey(const Key('keyboard_shift')),
+              matching: find.byType(Container),
+            )
+            .first,
+      );
+      return (box.decoration! as BoxDecoration).color;
+    }
+
     Future<void> tapKey(WidgetTester tester, String label) async {
       await tester.tap(find.text(label).first);
       await tester.pump();
@@ -173,9 +186,9 @@ void main() {
       await tester.tap(find.bySemanticsLabel('Shift'));
       await tester.pump();
 
-      // Back to off — an outline arrow, no lock, and lowercase output.
-      expect(find.byIcon(Icons.arrow_upward_outlined), findsOneWidget);
-      expect(find.byIcon(Icons.keyboard_capslock), findsNothing);
+      // Back to off — the modifier ground, no lock bar, and lowercase.
+      expect(shiftGround(tester), SetupPalette.keyMod);
+      expect(find.byKey(const Key('keyboard_caps_bar')), findsNothing);
       await tapKey(tester, 'a');
       expect(controller.text, 'a');
     });
@@ -205,52 +218,22 @@ void main() {
       await tester.tap(find.byType(TextField));
       await tester.pump();
 
-      // The Material behind the shift glyph, whichever icon it currently shows.
-      Color shiftCapColor() {
-        final icon = tester.widget<Icon>(
-          find.byWidgetPredicate(
-            (w) =>
-                w is Icon &&
-                (w.semanticLabel == 'Shift' || w.semanticLabel == 'Caps lock'),
-          ),
-        );
-        return tester
-            .widget<Material>(
-              find
-                  .ancestor(
-                    of: find.byWidget(icon),
-                    matching: find.byType(Material),
-                  )
-                  .first,
-            )
-            .color!;
-      }
+      // off: an outline arrow on the modifier ground.
+      expect(shiftGround(tester), SetupPalette.keyMod);
+      expect(find.byKey(const Key('keyboard_caps_bar')), findsNothing);
 
-      final surface = AppTheme.neon.extension<SurfaceTheme>()!;
-
-      // off: an outline arrow on the plain key fill.
-      expect(find.byIcon(Icons.arrow_upward_outlined), findsOneWidget);
-      expect(find.byIcon(Icons.arrow_upward), findsNothing);
-      expect(find.byIcon(Icons.keyboard_capslock), findsNothing);
-      expect(shiftCapColor(), surface.cardHigh);
-
-      // one-shot: a filled arrow on the flat accent tint.
+      // one-shot: a filled arrow on the lit ground.
       await tester.tap(find.bySemanticsLabel('Shift'));
       await tester.pump();
-      expect(find.byIcon(Icons.arrow_upward_outlined), findsNothing);
-      expect(find.byIcon(Icons.arrow_upward), findsOneWidget);
-      expect(find.byIcon(Icons.keyboard_capslock), findsNothing);
-      expect(shiftCapColor(), surface.accentSurface);
+      expect(shiftGround(tester), SetupPalette.trackFill);
+      expect(find.byKey(const Key('keyboard_caps_bar')), findsNothing);
 
-      // locked (quick second tap): the caps-lock glyph on a SOLID bright
-      // accent cap — a stronger fill than armed's tint, so the two never blur.
+      // locked (quick second tap): the bar under the arrow.
       await tester.tap(find.bySemanticsLabel('Shift'));
       await tester.pump();
-      expect(find.byIcon(Icons.arrow_upward_outlined), findsNothing);
-      expect(find.byIcon(Icons.arrow_upward), findsNothing);
-      expect(find.byIcon(Icons.keyboard_capslock), findsOneWidget);
-      expect(shiftCapColor(), surface.accent);
-      expect(surface.accent, isNot(surface.accentSurface));
+      expect(shiftGround(tester), SetupPalette.trackFill);
+      expect(find.byKey(const Key('keyboard_caps_bar')), findsOneWidget);
+      expect(find.bySemanticsLabel('Caps lock'), findsOneWidget);
     });
 
     testWidgets('switching layers spends a one-shot shift', (tester) async {
@@ -262,11 +245,10 @@ void main() {
       await tester.pump();
       // The symbols layer hides the shift key, so go back to letters to read
       // the state off the arrow.
-      await tapKey(tester, '?123');
-      await tapKey(tester, 'abc');
+      await tapKey(tester, '123');
+      await tapKey(tester, 'ABC');
 
-      expect(find.byIcon(Icons.arrow_upward_outlined), findsOneWidget);
-      expect(find.byIcon(Icons.arrow_upward), findsNothing);
+      expect(shiftGround(tester), SetupPalette.keyMod);
 
       await tapKey(tester, 'a');
       expect(controller.text, 'a');
@@ -282,12 +264,12 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
       await tester.tap(find.bySemanticsLabel('Shift'));
       await tester.pump();
-      await tapKey(tester, '?123');
-      await tapKey(tester, 'abc');
+      await tapKey(tester, '123');
+      await tapKey(tester, 'ABC');
 
       // The latch is still shown and still forces uppercase — the letter caps
       // now read uppercase, so the key is labelled 'A'.
-      expect(find.byIcon(Icons.keyboard_capslock), findsOneWidget);
+      expect(find.byKey(const Key('keyboard_caps_bar')), findsOneWidget);
       await tapKey(tester, 'A');
       expect(controller.text, 'A');
     });

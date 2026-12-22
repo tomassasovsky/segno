@@ -57,6 +57,7 @@ import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/settings/settings.dart';
+import 'package:segno/settings/view/setup_sheet.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
@@ -365,6 +366,7 @@ void main() {
           // The root key, so Settings and its destinations push over the stage.
           navigatorKey: segnoNavigatorKey,
           navigatorObservers: navigatorObservers,
+          builder: setupHomeBuilder,
           theme: AppTheme.neon,
           locale: locale,
           localizationsDelegates: appLocalizationsDelegates,
@@ -1230,7 +1232,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       await tester.tap(find.byKey(const Key('stage_menu_setup')));
       await tester.pumpAndSettle();
-      expect(find.byType(SettingsHomePage), findsOneWidget);
+      expect(find.byType(SetupHomePage), findsOneWidget);
     });
   });
 
@@ -1859,11 +1861,14 @@ void main() {
       expect(pushed, hasLength(1));
       final route = pushed.single as PageRouteBuilder<void>;
       expect(route.settings.name, segnoLoopSettingsRouteName);
-      final page = route.pageBuilder(
+      final built = route.pageBuilder(
         tester.element(find.byType(TracksView)),
         kAlwaysCompleteAnimation,
         kAlwaysCompleteAnimation,
-      ) as LoopSettingsPage;
+      );
+      // Setup opens as a sheet by default; the page is the sheet's child.
+      final page =
+          (built is SetupSheetPage ? built.child : built) as LoopSettingsPage;
       // The pages are covered by their own tests; take the route down
       // before it builds against this test's providers.
       segnoNavigatorKey.currentState!.removeRoute(route);
