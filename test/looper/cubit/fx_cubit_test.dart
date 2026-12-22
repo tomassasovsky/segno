@@ -525,6 +525,93 @@ void main() {
     ).called(1);
   });
 
+  group('one line of pedals', () {
+    const track = FxDestination.recordedTrack(0);
+    const address = FxAddress(stage: FxStage.track);
+    const delay = FxSingleChoice(TrackEffectType.delay);
+    List<String?> slots() => [for (final fx in chain) fx.slotId];
+
+    test('an insert lands at its place under a new identity', () async {
+      final result = await cubit.insertChoice(track, delay, at: 1);
+
+      expect(result.status, FxEditStatus.applied);
+      expect(slots(), ['first', result.groupId, 'second']);
+      expect((chain[1] as BuiltInEffect).type, TrackEffectType.delay);
+    });
+
+    test('an insert past the end of the chain is refused', () async {
+      final result = await cubit.insertChoice(track, delay, at: 3);
+      expect(result.status, FxEditStatus.refused);
+      expect(slots(), ['first', 'second']);
+    });
+
+    test('a move names the effect, not its index', () async {
+      final result = await cubit.moveEntry(address, 'first', 1);
+      expect(result.status, FxEditStatus.applied);
+      expect(slots(), ['second', 'first']);
+      expect(
+        (await cubit.moveEntry(address, 'first', 1)).status,
+        FxEditStatus.unchanged,
+      );
+      expect(
+        (await cubit.moveEntry(address, 'gone', 0)).status,
+        FxEditStatus.refused,
+      );
+    });
+
+    test('a swap takes the place of the effect under a new identity', () async {
+      final result = await cubit.swapEntry(address, 'first', delay);
+      expect(slots(), [result.groupId, 'second']);
+      expect(result.groupId, isNot('first'));
+    });
+
+    test('a copy keeps the settings and not the identity', () async {
+      final result = await cubit.copyEntry(
+        track,
+        _effect('elsewhere', enabled: false),
+      );
+      expect(slots(), ['first', 'second', result.groupId]);
+      expect(result.groupId, isNot('elsewhere'));
+      expect(chain.last.enabled, isFalse);
+    });
+
+    test('a removal takes a module of a rack or a single effect', () async {
+      expect(
+        (await cubit.removeEntry(address, 'first')).status,
+        FxEditStatus.applied,
+      );
+      expect(slots(), ['second']);
+    });
+
+    test('a whole sound takes the place of the chain', () async {
+      final result = await cubit.replaceSound(track, delay);
+      expect(slots(), [result.groupId]);
+    });
+
+    test('each edit can be undone from the chain it replaced', () async {
+      for (final edit in [
+        () => cubit.insertChoice(track, delay, at: 0),
+        () => cubit.moveEntry(address, 'first', 1),
+        () => cubit.swapEntry(address, 'second', delay),
+        () => cubit.removeEntry(address, 'first'),
+        () => cubit.replaceSound(track, delay),
+      ]) {
+        final result = await edit();
+        expect(slots(), isNot(['first', 'second']));
+        final undone = await cubit.restoreChain(address, result.before!);
+        expect(undone.status, FxEditStatus.applied);
+        expect(slots(), ['first', 'second']);
+      }
+    });
+
+    test('an edit that is refused has nothing to undo', () async {
+      room = 0;
+      final result = await cubit.insertChoice(track, delay, at: 0);
+      expect(result.status, FxEditStatus.overBudget);
+      expect(result.before, isNull);
+    });
+  });
+
   group('the effects budget', () {
     const track = FxDestination.recordedTrack(0);
     const address = FxAddress(stage: FxStage.track);

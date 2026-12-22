@@ -769,4 +769,161 @@ void main() {
       expect(fxRackFromPreset(chain, 'other'), isNull);
     });
   });
+
+  group('one line of pedals', () {
+    List<String?> racks(List<TrackEffect> chain) => [
+      for (final fx in chain) fx.rack?.id,
+    ];
+    // a [B: b1 b2 b3] c
+    final chain = [
+      _fx('a'),
+      _fx('b1', rackId: 'B'),
+      _fx('b2', rackId: 'B'),
+      _fx('b3', rackId: 'B'),
+      _fx('c'),
+    ];
+
+    for (final (label, at, slots, rackIds) in [
+      (
+        'inside a rack joins it',
+        2,
+        'a b1 n b2 b3 c',
+        [null, 'B', 'B', 'B', 'B', null],
+      ),
+      (
+        'at a rack edge stays single',
+        1,
+        'a n b1 b2 b3 c',
+        [null, null, 'B', 'B', 'B', null],
+      ),
+      (
+        'at the end stays single',
+        5,
+        'a b1 b2 b3 c n',
+        [null, 'B', 'B', 'B', null, null],
+      ),
+    ]) {
+      test('an insert $label', () {
+        final next = fxInsertAt(chain, at, [_fx('n')]);
+        expect(_slots(next).join(' '), slots);
+        expect(racks(next), rackIds);
+      });
+    }
+
+    test('an insert at either end of a chain that is one rack joins it', () {
+      final rack = chain.sublist(1, 4);
+      expect(racks(fxInsertAt(rack, 0, [_fx('n')])), ['B', 'B', 'B', 'B']);
+      expect(racks(fxInsertAt(rack, 3, [_fx('n')])), ['B', 'B', 'B', 'B']);
+    });
+
+    test('an insert takes the placement of the entry before it', () {
+      final split = [_fx('p', placement: FxPlacement.pre), _fx('q')];
+      expect(fxInsertAt(split, 1, [_fx('n')])[1].placement, FxPlacement.pre);
+      expect(fxInsertAt(split, 0, [_fx('n')])[0].placement, FxPlacement.pre);
+      expect(fxInsertAt(split, 2, [_fx('n')])[2].placement, FxPlacement.post);
+    });
+
+    for (final (label, slot, to, slots, rackIds) in [
+      (
+        'into a rack joins it',
+        'a',
+        2,
+        'b1 b2 a b3 c',
+        ['B', 'B', 'B', 'B', null],
+      ),
+      (
+        'to the edge of its rack stays in it',
+        'b1',
+        3,
+        'a b2 b3 b1 c',
+        [null, 'B', 'B', 'B', null],
+      ),
+      (
+        'away from its rack leaves it',
+        'b1',
+        4,
+        'a b2 b3 c b1',
+        [null, 'B', 'B', null, null],
+      ),
+      (
+        'beside a rack stays single',
+        'c',
+        1,
+        'a c b1 b2 b3',
+        [null, null, 'B', 'B', 'B'],
+      ),
+    ]) {
+      test('a move $label', () {
+        final next = fxMoveEntry(chain, slot, to);
+        expect(_slots(next).join(' '), slots);
+        expect(racks(next), rackIds);
+      });
+    }
+
+    test('the only module of a rack takes the rack along', () {
+      final one = [_fx('a'), _fx('b', rackId: 'B'), _fx('c')];
+      expect(racks(fxMoveEntry(one, 'b', 2)), [null, null, 'B']);
+    });
+
+    test('a move nowhere, or of an entry that is gone, is the same chain', () {
+      expect(fxMoveEntry(chain, 'b2', 2), same(chain));
+      expect(fxMoveEntry(chain, 'gone', 0), same(chain));
+      expect(fxMoveEntry(chain, 'a', 5), same(chain));
+    });
+
+    test('a move across the loop player takes the side it lands on', () {
+      final split = [_fx('p', placement: FxPlacement.pre), _fx('q'), _fx('r')];
+      expect(fxMoveEntry(split, 'p', 2)[2].placement, FxPlacement.post);
+      expect(fxMoveEntry(split, 'r', 0)[0].placement, FxPlacement.pre);
+      // On the boundary it keeps its own.
+      expect(fxMoveEntry(split, 'r', 1)[1].placement, FxPlacement.post);
+    });
+
+    test('a rack keeps its channel handling as modules come and go', () {
+      const channels = FxChannels(
+        input: FxChannelInput.monoSum,
+        output: FxChannelOutput.mono,
+        placement: 0.5,
+        level: 0.25,
+      );
+      final set = fxSetGroupChannels(chain, 1, 4, channels);
+      FxChannels ofRack(List<TrackEffect> chain) =>
+          fxChainGroups(chain).firstWhere((g) => g.isRack).channels;
+
+      final left = fxMoveEntry(set, 'b3', 4);
+      expect(ofRack(left), channels);
+      expect(left.last.channels, FxChannels.defaults);
+      expect(ofRack(fxMoveEntry(set, 'a', 2)), channels);
+      expect(ofRack(fxInsertAt(set, 2, [_fx('n')])), channels);
+    });
+
+    test('a swap takes the place, rack, side and channels', () {
+      const channels = FxChannels(level: 0.5);
+      final from = [
+        _fx('a'),
+        _fx('b', rackId: 'B', placement: FxPlacement.pre, channels: channels),
+      ];
+      final next = fxSwapEntry(from, 'b', _fx('n'));
+      expect(_slots(next), ['a', 'n']);
+      expect(next.last.rack?.id, 'B');
+      expect(next.last.placement, FxPlacement.pre);
+      expect(next.last.channels, channels);
+      expect(fxSwapEntry(from, 'gone', _fx('n')), same(from));
+    });
+
+    test('an undo puts the order back and keeps what was set since', () {
+      final moved = fxMoveEntry(chain, 'b1', 4);
+      final since = [
+        for (final fx in moved)
+          if (fx.slotId == 'b1' && fx is BuiltInEffect)
+            fx.copyWith(enabled: false)
+          else if (fx.slotId != 'c')
+            fx,
+      ];
+      final back = fxRestored(chain, since);
+      expect(_slots(back), _slots(chain));
+      expect(racks(back), racks(chain));
+      expect(back[1].enabled, isFalse);
+    });
+  });
 }
