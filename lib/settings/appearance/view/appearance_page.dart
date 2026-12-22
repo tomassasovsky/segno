@@ -51,274 +51,289 @@ class AppearancePage extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const _AppearanceHeader(),
+            // The board fills the screen. Text size › Large's notes can
+            // need a few pixels more than it has, so the body scrolls
+            // rather than squeezing a card's content past its edge.
             Expanded(
               child: SetupBodyFloor(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 14, 24, 18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: _gap,
-                    children: [
-                      AppearanceSection(
-                        key: const Key('appearance_track_view'),
-                        title: l10n.appearanceTrackView,
-                        fill: false,
-                        options: [
-                          for (final view in TrackView.values)
-                            AppearanceOption(
-                              key: Key('appearance_track_view_${view.name}'),
-                              label: switch (view) {
-                                TrackView.meters =>
-                                  l10n.appearanceTrackViewMeters,
-                                TrackView.rings =>
-                                  l10n.appearanceTrackViewRings,
-                                TrackView.waves =>
-                                  l10n.appearanceTrackViewWaves,
-                              },
-                              chosen: appearance.trackView == view,
-                              onTap: () => choose(
-                                (current) => current.copyWith(trackView: view),
+                child: _ScrollWhenTall(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 14, 24, 18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: _gap,
+                      children: [
+                        AppearanceSection(
+                          key: const Key('appearance_track_view'),
+                          title: l10n.appearanceTrackView,
+                          fill: false,
+                          options: [
+                            for (final view in TrackView.values)
+                              AppearanceOption(
+                                key: Key('appearance_track_view_${view.name}'),
+                                label: switch (view) {
+                                  TrackView.meters =>
+                                    l10n.appearanceTrackViewMeters,
+                                  TrackView.rings =>
+                                    l10n.appearanceTrackViewRings,
+                                  TrackView.waves =>
+                                    l10n.appearanceTrackViewWaves,
+                                },
+                                chosen: appearance.trackView == view,
+                                onTap: () => choose(
+                                  (current) =>
+                                      current.copyWith(trackView: view),
+                                ),
+                                preview: TrackViewPreviewPair(view: view),
                               ),
-                              preview: TrackViewPreviewPair(view: view),
-                            ),
-                        ],
-                      ),
-                      // The board's grid rows are `1fr`, which never shrink
-                      // below their content: the first and last rows take
-                      // what their options need, the middle one, which needs
-                      // least, takes the rest.
-                      IntrinsicHeight(
-                        child: _SectionRow(
-                          children: [
-                            AppearanceSection(
-                              key: const Key('appearance_overdub'),
-                              title: l10n.appearanceOverdubColour,
-                              options: [
-                                for (final colour in OverdubColour.values)
-                                  AppearanceOption(
-                                    key: Key(
-                                      'appearance_overdub_${colour.name}',
-                                    ),
-                                    label: switch (colour) {
-                                      OverdubColour.amber =>
-                                        l10n.appearanceOverdubAmber,
-                                      OverdubColour.red =>
-                                        l10n.appearanceOverdubRed,
-                                    },
-                                    chosen: appearance.overdubColour == colour,
-                                    onTap: () => choose(
-                                      (current) => current.copyWith(
-                                        overdubColour: colour,
-                                      ),
-                                    ),
-                                    preview: _Swatch(
-                                      colour: switch (colour) {
-                                        OverdubColour.amber =>
-                                          StagePalette.overdub,
-                                        OverdubColour.red =>
-                                          StagePalette.recording,
-                                      },
-                                    ),
-                                  ),
-                              ],
-                            ),
-                            AppearanceSection(
-                              key: const Key('appearance_text_size'),
-                              title: l10n.appearanceTextSize,
-                              options: [
-                                for (final size in StageTextSize.values)
-                                  AppearanceOption(
-                                    key: Key('appearance_text_${size.name}'),
-                                    label: switch (size) {
-                                      StageTextSize.normal =>
-                                        l10n.appearanceTextNormal,
-                                      StageTextSize.large =>
-                                        l10n.appearanceTextLarge,
-                                    },
-                                    chosen: appearance.textSize == size,
-                                    onTap: () => choose(
-                                      (current) =>
-                                          current.copyWith(textSize: size),
-                                    ),
-                                    preview: _TextSample(
-                                      large: size == StageTextSize.large,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                            AppearanceSection(
-                              key: const Key('appearance_contrast'),
-                              title: l10n.appearanceContrast,
-                              options: [
-                                for (final high in const [false, true])
-                                  AppearanceOption(
-                                    key: Key(
-                                      'appearance_contrast_'
-                                      '${high ? 'high' : 'standard'}',
-                                    ),
-                                    label: high
-                                        ? l10n.appearanceContrastHigh
-                                        : l10n.appearanceContrastStandard,
-                                    chosen: highContrast == high,
-                                    onTap: () => unawaited(
-                                      context
-                                          .read<HighContrastCubit>()
-                                          .setEnabled(value: high),
-                                    ),
-                                    preview: _OutlineSwatch(high: high),
-                                  ),
-                              ],
-                            ),
                           ],
                         ),
-                      ),
-                      Expanded(
-                        child: _SectionRow(
-                          children: [
-                            AppearanceSection(
-                              key: const Key('appearance_pedal_strip'),
-                              title: l10n.appearancePedalStrip,
-                              note: l10n.appearancePedalStripNote,
-                              options: [
-                                for (final strip in PedalStripSetting.values)
-                                  AppearanceOption(
-                                    key: Key('appearance_strip_${strip.name}'),
-                                    label: switch (strip) {
-                                      PedalStripSetting.off =>
-                                        l10n.appearanceOff,
-                                      PedalStripSetting.on => l10n.appearanceOn,
-                                    },
-                                    chosen: appearance.pedalStrip == strip,
-                                    onTap: () => choose(
-                                      (current) =>
-                                          current.copyWith(pedalStrip: strip),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                            AppearanceSection(
-                              key: const Key('appearance_mixer_mode'),
-                              title: l10n.appearanceMixerMode,
-                              note: l10n.appearanceMixerModeNote,
-                              options: [
-                                for (final shows in MixerModeShows.values)
-                                  AppearanceOption(
-                                    key: Key('appearance_mixer_${shows.name}'),
-                                    label: switch (shows) {
-                                      MixerModeShows.level =>
-                                        l10n.appearanceMixerLevel,
-                                      MixerModeShows.levelAndPan =>
-                                        l10n.appearanceMixerLevelAndPan,
-                                    },
-                                    chosen: appearance.mixerMode == shows,
-                                    onTap: () => choose(
-                                      (current) =>
-                                          current.copyWith(mixerMode: shows),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                            AppearanceSection(
-                              key: const Key('appearance_motion'),
-                              title: l10n.appearanceMotion,
-                              compact: true,
-                              options: [
-                                for (final motion in StageMotion.values)
-                                  AppearanceOption(
-                                    key: Key(
-                                      'appearance_motion_${motion.name}',
-                                    ),
-                                    label: switch (motion) {
-                                      StageMotion.full =>
-                                        l10n.appearanceMotionFull,
-                                      StageMotion.reduced =>
-                                        l10n.appearanceMotionReduced,
-                                    },
-                                    chosen: appearance.motion == motion,
-                                    onTap: () => choose(
-                                      (current) =>
-                                          current.copyWith(motion: motion),
-                                    ),
-                                    preview: _MotionBars(
-                                      full: motion == StageMotion.full,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                      IntrinsicHeight(
-                        child: _SectionRow(
-                          children: [
-                            // Hidden while the sheet is off.
-                            if (setupSheetEnabled)
+                        // The board's grid rows are `1fr`, which never shrink
+                        // below their content: the first and last rows take
+                        // what their options need, the middle one, which needs
+                        // least, takes the rest.
+                        IntrinsicHeight(
+                          child: _SectionRow(
+                            children: [
                               AppearanceSection(
-                                key: const Key('appearance_setup_opens'),
-                                title: l10n.appearanceSetupOpensAs,
-                                note: l10n.appearanceSetupOpensAsNote,
-                                compact: true,
+                                key: const Key('appearance_overdub'),
+                                title: l10n.appearanceOverdubColour,
                                 options: [
-                                  for (final opens in SetupOpensAs.values)
+                                  for (final colour in OverdubColour.values)
                                     AppearanceOption(
                                       key: Key(
-                                        'appearance_setup_${opens.name}',
+                                        'appearance_overdub_${colour.name}',
                                       ),
-                                      label: switch (opens) {
-                                        SetupOpensAs.sheet =>
-                                          l10n.appearanceSetupSheet,
-                                        SetupOpensAs.fullScreen =>
-                                          l10n.appearanceSetupFullScreen,
+                                      label: switch (colour) {
+                                        OverdubColour.amber =>
+                                          l10n.appearanceOverdubAmber,
+                                        OverdubColour.red =>
+                                          l10n.appearanceOverdubRed,
                                       },
-                                      chosen: appearance.setupOpensAs == opens,
+                                      chosen:
+                                          appearance.overdubColour == colour,
                                       onTap: () => choose(
                                         (current) => current.copyWith(
-                                          setupOpensAs: opens,
+                                          overdubColour: colour,
                                         ),
                                       ),
-                                      preview: _SetupGlyph(
-                                        sheet: opens == SetupOpensAs.sheet,
+                                      preview: _Swatch(
+                                        colour: switch (colour) {
+                                          OverdubColour.amber =>
+                                            StagePalette.overdub,
+                                          OverdubColour.red =>
+                                            StagePalette.recording,
+                                        },
                                       ),
                                     ),
                                 ],
                               ),
-                            const _PedalColoursSection(),
-                            AppearanceSection(
-                              key: const Key('appearance_foot_mode_colours'),
-                              title: l10n.appearanceFootModeColours,
-                              note: l10n.appearanceFootModeColoursNote,
-                              compact: true,
-                              options: [
-                                for (final colours in FootModeColours.values)
-                                  AppearanceOption(
-                                    key: Key('appearance_foot_${colours.name}'),
-                                    label: switch (colours) {
-                                      FootModeColours.pedalColours =>
-                                        l10n.appearanceFootModePedalColours,
-                                      FootModeColours.loopColours =>
-                                        l10n.appearanceFootModeLoopColours,
-                                    },
-                                    chosen:
-                                        appearance.footModeColours == colours,
-                                    onTap: () => choose(
-                                      (current) => current.copyWith(
-                                        footModeColours: colours,
+                              AppearanceSection(
+                                key: const Key('appearance_text_size'),
+                                title: l10n.appearanceTextSize,
+                                options: [
+                                  for (final size in StageTextSize.values)
+                                    AppearanceOption(
+                                      key: Key('appearance_text_${size.name}'),
+                                      label: switch (size) {
+                                        StageTextSize.normal =>
+                                          l10n.appearanceTextNormal,
+                                        StageTextSize.large =>
+                                          l10n.appearanceTextLarge,
+                                      },
+                                      chosen: appearance.textSize == size,
+                                      onTap: () => choose(
+                                        (current) =>
+                                            current.copyWith(textSize: size),
+                                      ),
+                                      preview: _TextSample(
+                                        large: size == StageTextSize.large,
                                       ),
                                     ),
-                                    roomy: true,
-                                    minHeight: 0,
-                                    preview: _FootModePreview(
-                                      pedalColours:
-                                          colours ==
-                                          FootModeColours.pedalColours,
+                                ],
+                              ),
+                              AppearanceSection(
+                                key: const Key('appearance_contrast'),
+                                title: l10n.appearanceContrast,
+                                options: [
+                                  for (final high in const [false, true])
+                                    AppearanceOption(
+                                      key: Key(
+                                        'appearance_contrast_'
+                                        '${high ? 'high' : 'standard'}',
+                                      ),
+                                      label: high
+                                          ? l10n.appearanceContrastHigh
+                                          : l10n.appearanceContrastStandard,
+                                      chosen: highContrast == high,
+                                      onTap: () => unawaited(
+                                        context
+                                            .read<HighContrastCubit>()
+                                            .setEnabled(value: high),
+                                      ),
+                                      preview: _OutlineSwatch(high: high),
                                     ),
-                                  ),
-                              ],
-                            ),
-                          ],
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
+                        Expanded(
+                          child: _SectionRow(
+                            children: [
+                              AppearanceSection(
+                                key: const Key('appearance_pedal_strip'),
+                                title: l10n.appearancePedalStrip,
+                                note: l10n.appearancePedalStripNote,
+                                options: [
+                                  for (final strip in PedalStripSetting.values)
+                                    AppearanceOption(
+                                      key: Key(
+                                        'appearance_strip_${strip.name}',
+                                      ),
+                                      label: switch (strip) {
+                                        PedalStripSetting.off =>
+                                          l10n.appearanceOff,
+                                        PedalStripSetting.on =>
+                                          l10n.appearanceOn,
+                                      },
+                                      chosen: appearance.pedalStrip == strip,
+                                      onTap: () => choose(
+                                        (current) =>
+                                            current.copyWith(pedalStrip: strip),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              AppearanceSection(
+                                key: const Key('appearance_mixer_mode'),
+                                title: l10n.appearanceMixerMode,
+                                note: l10n.appearanceMixerModeNote,
+                                options: [
+                                  for (final shows in MixerModeShows.values)
+                                    AppearanceOption(
+                                      key: Key(
+                                        'appearance_mixer_${shows.name}',
+                                      ),
+                                      label: switch (shows) {
+                                        MixerModeShows.level =>
+                                          l10n.appearanceMixerLevel,
+                                        MixerModeShows.levelAndPan =>
+                                          l10n.appearanceMixerLevelAndPan,
+                                      },
+                                      chosen: appearance.mixerMode == shows,
+                                      onTap: () => choose(
+                                        (current) =>
+                                            current.copyWith(mixerMode: shows),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              AppearanceSection(
+                                key: const Key('appearance_motion'),
+                                title: l10n.appearanceMotion,
+                                compact: true,
+                                options: [
+                                  for (final motion in StageMotion.values)
+                                    AppearanceOption(
+                                      key: Key(
+                                        'appearance_motion_${motion.name}',
+                                      ),
+                                      label: switch (motion) {
+                                        StageMotion.full =>
+                                          l10n.appearanceMotionFull,
+                                        StageMotion.reduced =>
+                                          l10n.appearanceMotionReduced,
+                                      },
+                                      chosen: appearance.motion == motion,
+                                      onTap: () => choose(
+                                        (current) =>
+                                            current.copyWith(motion: motion),
+                                      ),
+                                      preview: _MotionBars(
+                                        full: motion == StageMotion.full,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        IntrinsicHeight(
+                          child: _SectionRow(
+                            children: [
+                              // Hidden while the sheet is off.
+                              if (setupSheetEnabled)
+                                AppearanceSection(
+                                  key: const Key('appearance_setup_opens'),
+                                  title: l10n.appearanceSetupOpensAs,
+                                  note: l10n.appearanceSetupOpensAsNote,
+                                  compact: true,
+                                  options: [
+                                    for (final opens in SetupOpensAs.values)
+                                      AppearanceOption(
+                                        key: Key(
+                                          'appearance_setup_${opens.name}',
+                                        ),
+                                        label: switch (opens) {
+                                          SetupOpensAs.sheet =>
+                                            l10n.appearanceSetupSheet,
+                                          SetupOpensAs.fullScreen =>
+                                            l10n.appearanceSetupFullScreen,
+                                        },
+                                        chosen:
+                                            appearance.setupOpensAs == opens,
+                                        onTap: () => choose(
+                                          (current) => current.copyWith(
+                                            setupOpensAs: opens,
+                                          ),
+                                        ),
+                                        preview: _SetupGlyph(
+                                          sheet: opens == SetupOpensAs.sheet,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              const _PedalColoursSection(),
+                              AppearanceSection(
+                                key: const Key('appearance_foot_mode_colours'),
+                                title: l10n.appearanceFootModeColours,
+                                note: l10n.appearanceFootModeColoursNote,
+                                compact: true,
+                                options: [
+                                  for (final colours in FootModeColours.values)
+                                    AppearanceOption(
+                                      key: Key(
+                                        'appearance_foot_${colours.name}',
+                                      ),
+                                      label: switch (colours) {
+                                        FootModeColours.pedalColours =>
+                                          l10n.appearanceFootModePedalColours,
+                                        FootModeColours.loopColours =>
+                                          l10n.appearanceFootModeLoopColours,
+                                      },
+                                      chosen:
+                                          appearance.footModeColours == colours,
+                                      onTap: () => choose(
+                                        (current) => current.copyWith(
+                                          footModeColours: colours,
+                                        ),
+                                      ),
+                                      roomy: true,
+                                      minHeight: 0,
+                                      preview: _FootModePreview(
+                                        pedalColours:
+                                            colours ==
+                                            FootModeColours.pedalColours,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -330,6 +345,23 @@ class AppearancePage extends StatelessWidget {
   }
 
   static const double _gap = 12;
+}
+
+/// [child] at least the height it is given, scrolling when it needs more.
+class _ScrollWhenTall extends StatelessWidget {
+  const new({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, viewport) => SingleChildScrollView(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: viewport.maxHeight),
+        child: IntrinsicHeight(child: child),
+      ),
+    ),
+  );
 }
 
 /// The page's band: back, the title, and Reset to defaults.
@@ -981,13 +1013,14 @@ class _Hint extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 28,
+  Widget build(BuildContext context) => ConstrainedBox(
+    // Text size › Large can wrap it to a second line.
+    constraints: const BoxConstraints(minHeight: 28),
     child: Align(
       alignment: AlignmentDirectional.centerStart,
       child: AppText(
         text,
-        maxLines: 1,
+        maxLines: 2,
         style: const TextStyle(
           fontFamily: SurfaceTheme.displayFont,
           color: StagePalette.inkDim,

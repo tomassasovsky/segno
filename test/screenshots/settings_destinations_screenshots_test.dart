@@ -21,6 +21,7 @@ import 'package:update_repository/update_repository.dart';
 import 'package:wifi_client/wifi_client.dart';
 
 import '../helpers/screenshot_fonts.dart';
+import '../helpers/text_fit.dart';
 import '../settings/touch_calibration/fake_touch_calibration_client.dart';
 import '../settings/view/destination_harness.dart';
 
@@ -48,16 +49,25 @@ void main() {
     'updates': openUpdateSettings,
   };
 
+  // Each page at Setup › Appearance › Text size › Large too (SEG-229), where
+  // every text shows in full on the console's 1920 x 1080.
   for (final MapEntry(key: name, value: open) in pages.entries) {
-    testWidgets(name, (tester) async {
-      await DestinationHarness().pump(tester);
-      unawaited(open());
-      await tester.pumpAndSettle();
-      await expectLater(
-        find.byType(MaterialApp),
-        matchesGoldenFile('goldens/settings_$name.png'),
-      );
-    }, skip: !rendersScreenshots);
+    for (final large in const [false, true]) {
+      final shotName = large ? '${name}_large' : name;
+      testWidgets(shotName, (tester) async {
+        await DestinationHarness().pump(tester, largeText: large);
+        unawaited(open());
+        await tester.pumpAndSettle();
+        if (large) {
+          expect(tester.takeException(), isNull);
+          expect(await clippedTextsAtScrollEnds(tester), isEmpty);
+        }
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/settings_$shotName.png'),
+        );
+      }, skip: !rendersScreenshots);
+    }
   }
 
   // The Setup home with the SetupHome board's values on its tiles.

@@ -63,18 +63,13 @@ class ExternalFeedbackNotices {
     final names = _trackNames();
     final multiTarget = feedback.targetCount > 1;
     final hasBody = feedback.actions.isEmpty && !multiTarget;
-    ({String title, String? body, List<({String label, String value})> rows})
-    text(AppLocalizations l10n) =>
-        externalFeedbackText(l10n, names, _rig(), feedback);
-    final detailRows = multiTarget
-        ? [
-            for (var index = 0; index < feedback.targetCount; index++)
-              NoticeDetailRow(
-                label: (l10n) => text(l10n).rows[index].label,
-                value: (l10n) => text(l10n).rows[index].value,
-              ),
-          ]
-        : null;
+    ({String title, String? body, List<ExternalFeedbackRow> rows}) text(
+      AppLocalizations l10n,
+    ) => externalFeedbackText(l10n, names, _rig(), feedback);
+    // A press says its action alone; every changed target is a row.
+    final tracks = feedback.actions.isNotEmpty && !multiTarget
+        ? const <int?>[]
+        : externalFeedbackTracks(feedback);
     _notices.show(
       Notice(
         id: AppNoticeId.externalControl,
@@ -82,8 +77,17 @@ class ExternalFeedbackNotices {
         brief: true,
         title: (l10n) => text(l10n).title,
         body: hasBody ? (l10n) => text(l10n).body! : null,
-        icon: multiTarget ? NoticeIcon.layers : null,
-        detailRows: detailRows,
+        detailRows: tracks.isEmpty
+            ? null
+            : [
+                for (final (index, channel) in tracks.indexed)
+                  NoticeDetailRow(
+                    label: (l10n) => text(l10n).rows[index].label,
+                    value: (l10n) => text(l10n).rows[index].value,
+                    channel: channel,
+                    short: (l10n) => text(l10n).rows[index].short!,
+                  ),
+              ],
       ),
     );
     _timer?.cancel();

@@ -21,6 +21,7 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/application/app_runtime.dart';
+import 'package:segno/app/backup_notices.dart';
 import 'package:segno/app/cubit/bluetooth_retired_cubit.dart';
 import 'package:segno/app/cubit/settings_recovery_cubit.dart';
 import 'package:segno/app/external_feedback_notices.dart';
@@ -235,6 +236,7 @@ class _AppState extends State<App> {
   late final TempoCubit _tempoView;
   StreamSubscription<LooperNotice?>? _looperNoticeSubscription;
   late final ExternalFeedbackNotices _externalFeedback;
+  late final BackupNotices _backupNotices;
   late final PlaybackOptionsCubit _playbackView;
   late final RecordTimingCubit _timingView;
   late final FadeDurationsCubit _fadeView;
@@ -283,6 +285,11 @@ class _AppState extends State<App> {
       trackNames: () => _runtime.tracks.state.names,
       rig: () => _runtime.control.state.rig,
     );
+    // A backup to USB, in the band for as long as it copies (SEG-230).
+    _backupNotices = BackupNotices(
+      exports: _storage.exports,
+      notices: _notices,
+    );
     _playbackView = PlaybackOptionsCubit(settings: _runtime.playback);
     _recordView = RecordOptionsCubit(settings: _runtime.record);
     _timingView = RecordTimingCubit(settings: _runtime.timing);
@@ -302,6 +309,7 @@ class _AppState extends State<App> {
     unawaited(_settingsRecoverySubscription?.cancel());
     unawaited(_looperNoticeSubscription?.cancel());
     unawaited(_externalFeedback.close());
+    unawaited(_backupNotices.close());
     unawaited(_notices.close());
     unawaited(
       _closeControlOwners().catchError((Object error, StackTrace stack) {
@@ -1028,6 +1036,7 @@ class _AppViewState extends State<_AppView> {
   @override
   void initState() {
     super.initState();
+    _devicesSeen = context.read<AudioSetupCubit>().state.devices;
     _reconcileRestoreNotices();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -1145,6 +1154,55 @@ class _AppViewState extends State<_AppView> {
   void _syncWindow() => context.read<ReadoutDisplayCubit>().setEnabled(
     enabled: context.read<WaveformWindowCubit>().state.enabled,
   );
+
+  /// The devices the audio setup listed last, so a new listing can say
+  /// what appeared. Seeded in [initState] with the first listing.
+  late List<AudioDevice> _devicesSeen;
+
+  /// The interface "plugged in" offers, while its message may be up.
+  PluggedInterface? _plugged;
+
+  /// Another audio interface plugged in (`Audio / another interface plugged
+  /// in`, SEG-230): its name and "Use it", which drafts it on the Device
+  /// page, where Apply takes it through the guarded apply. The message goes
+  /// if that interface is unplugged before it does.
+  void _showPlugged(AudioSetupCubit audio, List<AudioDevice> devices) {
+    final plugged = pluggedInterface(
+      _devicesSeen,
+      devices,
+      playbackDeviceId: audio.state.playbackDeviceId,
+    );
+    _devicesSeen = devices;
+    final offered = _plugged;
+    if (offered != null &&
+        !devices.any((device) => device.id == offered.playbackDeviceId)) {
+      _plugged = null;
+      _notices.clear(AppNoticeId.audioPlugged);
+    }
+    if (plugged == null) return;
+    _plugged = plugged;
+    _notices.show(
+      Notice(
+        id: AppNoticeId.audioPlugged,
+        icon: NoticeIcon.plugZap,
+        title: (l10n) => l10n.audioPluggedTitle(plugged.name),
+        action: NoticeAction(
+          id: AppNoticeId.audioPluggedUse,
+          label: (l10n) => l10n.audioPluggedUse,
+          onPressed: () {
+            audio.editDevice(
+              playbackDeviceId: plugged.playbackDeviceId,
+              // A box with no input of its own keeps the input in use.
+              captureDeviceId: plugged.captureDeviceId.isEmpty
+                  ? audio.state.captureDeviceId
+                  : plugged.captureDeviceId,
+            );
+            unawaited(openDeviceSettings());
+          },
+        ),
+      ),
+    );
+  }
 
   /// The pinned audio interface came back: a confirmation.
   ///
@@ -1300,30 +1358,22 @@ class _AppViewState extends State<_AppView> {
 
   /// The USB-C contract predates the console profile, so the console runs on
   /// less than the charger offers until it is unplugged and plugged back in
-  /// (#1352). A must-act message in the warning tone with Power off…, which
-  /// opens the Power options, whose Safe to switch off face says to unplug;
-  /// "Not now" puts it off until the next boot, and it clears itself once
-  /// the new contract is in.
+  /// (#1352). A must-act message in the band in the warning tone; the player
+  /// powers off with the console's own button (the owner's power decision,
+  /// SEG-230). "Not now" puts it off until the next boot, and it clears
+  /// itself once the new contract is in.
   void _showPowerCycle(PedalPowerSupply? supply) {
     if (supply == null || !supply.needsPowerCycle || _powerCycleDismissed) {
       _notices.clear(AppNoticeId.powerCycle);
       return;
     }
-    final offered = wattsText(supply.offeredWatts);
     _notices.raise(
       Notice(
         id: AppNoticeId.powerCycle,
         tone: NoticeTone.warning,
         icon: NoticeIcon.plugZap,
-        title: (l10n) => l10n.powerCycleBannerTitle(offered),
+        title: (l10n) => l10n.powerCycleBannerTitle,
         action: NoticeAction(
-          id: AppNoticeId.powerCyclePowerOff,
-          label: (l10n) => l10n.powerCycleBannerPowerOff,
-          onPressed: () {
-            if (mounted) requestPower(context);
-          },
-        ),
-        secondary: NoticeAction(
           id: AppNoticeId.powerCycleDismiss,
           label: (l10n) => l10n.powerCycleBannerDismiss,
           onPressed: () {
@@ -1504,13 +1554,20 @@ class _AppViewState extends State<_AppView> {
               child: AppTextDefaults(
                 // Setup › Appearance › Motion › Reduced: every animation
                 // that honours the platform's reduce-motion flag stills.
-                // Always one MediaQuery, so a change of Motion keeps the
-                // Navigator's focus scope below it.
+                // Text size › Large grows the small text only.
+                // Always one MediaQuery, so a change of Motion or Text size
+                // keeps the Navigator's focus scope below it.
                 child: MediaQuery(
                   data: MediaQuery.of(context).copyWith(
                     disableAnimations:
                         MediaQuery.disableAnimationsOf(context) ||
                         appearance.motion == StageMotion.reduced,
+                    textScaler: switch (appearance.textSize) {
+                      StageTextSize.normal => MediaQuery.textScalerOf(context),
+                      StageTextSize.large => SmallTextScaler(
+                        base: MediaQuery.textScalerOf(context),
+                      ),
+                    },
                   ),
                   child: child ?? const SizedBox.shrink(),
                 ),
@@ -1671,6 +1728,12 @@ class _AppViewState extends State<_AppView> {
             _updateDisplayContext();
             _showDeviceRestored(state);
           },
+        ),
+        BlocListener<AudioSetupCubit, AudioSetupState>(
+          listenWhen: (previous, current) =>
+              previous.devices != current.devices,
+          listener: (context, state) =>
+              _showPlugged(context.read<AudioSetupCubit>(), state.devices),
         ),
         BlocListener<MidiSetupCubit, MidiSetupState>(
           listenWhen: (previous, current) =>

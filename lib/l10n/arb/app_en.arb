@@ -34,7 +34,7 @@
         "description": "Puts the update offer off for this version: it is not said again until a newer one."
     },
     "audioDeviceFallbackName": "Audio interface",
-    "deviceLostNamedBanner": "{device} disconnected. Nothing is heard.",
+    "deviceLostNamedBanner": "{device} unplugged",
     "@deviceLostNamedBanner": {
         "description": "Standing red banner on the stage, and its echo on the 7\" readout, while the pinned audio interface is absent and its name is known; audio restarts on its own when it returns (#1270 Part 5).",
         "placeholders": {
@@ -43,9 +43,9 @@
             }
         }
     },
-    "deviceLostBannerAction": "Open setup",
+    "deviceLostBannerAction": "Setup",
     "@deviceLostBannerAction": {
-        "description": "Inline action on the device-lost banner — opens the tray's Audio domain on the Device tab."
+        "description": "Inline action on the device-lost message — opens the tray's Audio domain on the Device tab."
     },
     "deviceRestoredClearedBanner": "The device came back at {sampleRate} Hz, not {previousRate} Hz",
     "@deviceRestoredClearedBanner": {
@@ -6783,15 +6783,6 @@
             }
         }
     },
-    "externalFeedbackMoreTargets": "+{count} more",
-    "@externalFeedbackMoreTargets": {
-        "description": "Compact overflow row in the multi-target external feedback card (SEG-116).",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
     "externalConditionHeld": "Held",
     "@externalConditionHeld": {
         "description": "Condition: while a foot is on the button."
@@ -7309,9 +7300,9 @@
     "@recordRefusedTitle": {
         "description": "A fresh-capture Record press was refused by the engine twice in a row (the track was still being emptied); the press was dropped."
     },
-    "recordRefusedBody": "Press Record again",
+    "recordRefusedBody": "The track was still clearing. Press Record again.",
     "@recordRefusedBody": {
-        "description": "Under a refused Record on the track card (#1562)."
+        "description": "Under a refused Record on the track card: why it was refused (the track was still being emptied after a clear) and what to do (#1562, SEG-230)."
     },
     "noticeRecRefused": "Rec refused",
     "@noticeRecRefused": {
@@ -9043,22 +9034,13 @@
     "@controllerPowerWeak": {
         "description": "Caption under Power supply when the charger offers less than the console wants."
     },
-    "powerCycleBannerTitle": "Unplug for 5 seconds to get the full {offered} W",
+    "powerCycleBannerTitle": "Unplug for 5 s",
     "@powerCycleBannerTitle": {
-        "description": "Must-act message when a power cycle would raise the USB-C contract (#1352, #1562).",
-        "placeholders": {
-            "offered": {
-                "type": "String"
-            }
-        }
+        "description": "Must-act message when a power cycle would raise the USB-C contract (#1352, #1562). Short: the plug mark beside it says what to unplug (SEG-230)."
     },
     "powerCycleBannerDismiss": "Not now",
     "@powerCycleBannerDismiss": {
         "description": "Power-cycle banner: hide it until the next boot."
-    },
-    "powerCycleBannerPowerOff": "Power off…",
-    "@powerCycleBannerPowerOff": {
-        "description": "Power-cycle banner: open Power options."
     },
     "powerUnplugToApply": "Unplug the power cable for 5 seconds, then plug it back in",
     "@powerUnplugToApply": {
@@ -12930,6 +12912,37 @@
     "footTunerNoInput": "No input in this slot",
     "@footTunerNoInput": {
         "description": "Tuner foot mode: a column past the last input."
+    },
+    "backupBandTitle": "Backing up {name}",
+    "@backupBandTitle": {
+        "description": "The stage band while a session is copied to a USB drive (SEG-230); name is the session.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "audioPluggedTitle": "{name}",
+    "@audioPluggedTitle": {
+        "description": "The stage band when another audio interface is plugged in (SEG-230): just its name; the plug mark beside it says it was plugged in.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "audioPluggedUse": "Use it",
+    "@audioPluggedUse": {
+        "description": "Button on the plugged-in message: drafts that interface on the Device page."
+    },
+    "backupBandShare": "{percent}%",
+    "@backupBandShare": {
+        "description": "After the backup title in the stage band: how much is copied (SEG-230).",
+        "placeholders": {
+            "percent": {
+                "type": "int"
+            }
+        }
     },
     "footMuteClearTrack": "Clear {name}",
     "@footMuteClearTrack": {

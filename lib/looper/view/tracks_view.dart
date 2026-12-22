@@ -432,7 +432,6 @@ class _TracksBody extends StatelessWidget {
                                 ],
                               ),
                       ),
-                      const NoticeDetailCard(),
                       // Over everything, so a locked stage takes no touch in
                       // any foot mode either (SEG-228).
                       const StageLockLayer(),

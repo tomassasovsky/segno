@@ -10,6 +10,7 @@ import 'package:controller_repository/controller_repository.dart';
 import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -918,6 +919,39 @@ void main() {
       );
       watchNotices(tester);
       await tester.pumpAndSettle();
+    }
+
+    // Setup › Appearance › Text size (SEG-229): Large grows the band's
+    // caption and keeps its tempo readout at the board's size.
+    for (final size in StageTextSize.values) {
+      testWidgets('Text size ${size.name} sizes the small text only', (
+        tester,
+      ) async {
+        await tester.runAsync(
+          () => settings.saveAppearance(AppearanceSettings(textSize: size)),
+        );
+        await pumpApp(tester, NoopMainScreenLink());
+        // The saved choices are read off the fake clock.
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+        double drawn(String key) {
+          final paragraph = tester.renderObject<RenderParagraph>(
+            find.descendant(
+              of: find.byKey(Key(key)),
+              matching: find.byType(RichText),
+            ),
+          );
+          return paragraph.textScaler.scale(paragraph.text.style!.fontSize!);
+        }
+
+        expect(
+          drawn('stage_band_signature'),
+          size == StageTextSize.large ? 24 : 20,
+        );
+        expect(drawn('stage_band_bpm'), 44);
+      });
     }
 
     testWidgets('disposal logs a window close failure and retires delivery', (
@@ -3862,11 +3896,7 @@ void main() {
       ) async {
         final (link, pedal) = await pumpWithPedal(tester);
         await report(tester, link, stale);
-        await pressNoticeAction(
-          tester,
-          AppNoticeId.powerCycle,
-          secondary: true,
-        );
+        await pressNoticeAction(tester, AppNoticeId.powerCycle);
         await tester.pumpAndSettle();
         expect(noticeUp(tester, AppNoticeId.powerCycle), isFalse);
         // A changed but still stale contract does not bring it back.
@@ -3885,17 +3915,15 @@ void main() {
         await tester.pump(pedal.helloTimeout);
       });
 
-      testWidgets('Power off… opens Power options', (tester) async {
-        // The power sheet is drawn for the console's 1920 x 1080.
-        _console(tester);
+      testWidgets('the banner has its words and Not now only: the console '
+          'powers off with its own button', (tester) async {
         final (link, pedal) = await pumpWithPedal(tester);
         await report(tester, link, stale);
-        await pressNoticeAction(tester, AppNoticeId.powerCycle);
-        await tester.pumpAndSettle();
-        expect(noticeUp(tester, AppNoticeId.powerCycle), isFalse);
-        expect(find.byKey(const Key('power_restart')), findsOneWidget);
-        await tester.tap(find.byKey(const Key('power_cancel')));
-        await tester.pumpAndSettle();
+        final notice = noticesOf(tester).state.banners
+            .firstWhere((shown) => shown.notice.id == AppNoticeId.powerCycle)
+            .notice;
+        expect(notice.action?.id, AppNoticeId.powerCycleDismiss);
+        expect(notice.secondary, isNull);
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(pedal.helloTimeout);
       });
@@ -4676,6 +4704,8 @@ void main() {
         ticker.add(null);
         await tester.pump();
         await tester.pump();
+        // The band's last message fades out before this one fades in.
+        await tester.pump(const Duration(milliseconds: 200));
         expect(find.byKey(deviceBanner), findsOneWidget);
         engine.nextSnapshot = snapshot(devicePresent: true);
         ticker.add(null);
@@ -5917,6 +5947,8 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 10));
         await tester.pump();
+        // The band's last message fades out before this one fades in.
+        await tester.pump(const Duration(milliseconds: 200));
 
         // One message for one cause: the must-act line, with no
         // engine-stopped message beside it.
