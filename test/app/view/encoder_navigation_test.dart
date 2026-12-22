@@ -261,6 +261,46 @@ void main() {
       await finish(tester);
     });
 
+    testWidgets('a focused layer takes the encoder before the focus moves', (
+      tester,
+    ) async {
+      final activated = <String>[];
+      final turns = <int>[];
+      var presses = 0;
+      final focus = FocusNode();
+      addTearDown(focus.dispose);
+      await pump(tester);
+      await openPage(
+        tester,
+        Column(
+          children: [
+            Actions(
+              actions: <Type, Action<Intent>>{
+                StageEncoderPressIntent:
+                    CallbackAction<StageEncoderPressIntent>(
+                      onInvoke: (_) => presses++,
+                    ),
+                StageEncoderTurnIntent: CallbackAction<StageEncoderTurnIntent>(
+                  onInvoke: (intent) => turns.add(intent.delta),
+                ),
+              },
+              child: Focus(focusNode: focus, child: const SizedBox()),
+            ),
+            stops(activated),
+          ],
+        ),
+      );
+      focus.requestFocus();
+      await tester.pump();
+      await turn(tester, 2);
+      await press(tester);
+      expect(turns, [2]);
+      expect(presses, 1);
+      expect(focus.hasPrimaryFocus, isTrue);
+      expect(activated, isEmpty);
+      await finish(tester);
+    });
+
     testWidgets('a slider: press drafts, turn adjusts, press commits', (
       tester,
     ) async {

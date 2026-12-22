@@ -16,7 +16,7 @@ import 'package:segno/looper/view/sound/sound_kit.dart';
 import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/theme/theme.dart';
 
-/// A block's options (SEG-233, `FxOptions`), in a popover under the block:
+/// A block's options (SEG-233, `FxOptions`), in a popover beside the block:
 /// on or off, its pedal in FX mode, Pre or Post, save the chain as a sound,
 /// and remove it.
 ///
@@ -29,6 +29,8 @@ class FxBlockOptions extends StatelessWidget {
     required this.entry,
     required this.chain,
     required this.onClose,
+    required this.arrowTop,
+    required this.after,
     super.key,
   });
 
@@ -44,11 +46,19 @@ class FxBlockOptions extends StatelessWidget {
   /// Closes the popover.
   final VoidCallback onClose;
 
+  /// How far down its arrow points at the block.
+  final double arrowTop;
+
+  /// Whether it is after the block, with its arrow at the left, or before.
+  final bool after;
+
   /// The popover's width.
   static const double width = 620;
 
-  /// Where the arrow sits from the popover's left.
-  static const double arrowLeft = 70;
+  static const BorderSide _edge = BorderSide(
+    color: StagePalette.popoverEdge,
+    width: 2,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -208,21 +218,21 @@ class FxBlockOptions extends StatelessWidget {
             ],
           ),
         ),
-        // The arrow up to the block.
+        // The arrow to the block.
         Positioned(
-          left: arrowLeft,
-          top: -15,
+          left: after ? -15 : null,
+          right: after ? null : -15,
+          top: arrowTop - 15,
           child: Transform.rotate(
             angle: 0.7853981633974483,
             child: Container(
               width: 30,
               height: 30,
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 color: StagePalette.popover,
-                border: Border(
-                  left: BorderSide(color: StagePalette.popoverEdge, width: 2),
-                  top: BorderSide(color: StagePalette.popoverEdge, width: 2),
-                ),
+                border: after
+                    ? const Border(left: _edge, bottom: _edge)
+                    : const Border(right: _edge, top: _edge),
               ),
             ),
           ),

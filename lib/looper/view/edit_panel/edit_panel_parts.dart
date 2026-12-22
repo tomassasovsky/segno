@@ -27,15 +27,50 @@ class EditTileData {
   /// The value as it reads.
   final String value;
 
-  /// Where the value sits in its range, `0..1`, for the bar.
-  final double fraction;
+  /// Where the value sits in its range, `0..1`, for the bar; null for an
+  /// on or off setting, whose tile has no bar.
+  final double? fraction;
 
   /// Whether the value means off: it reads grey.
   final bool off;
 }
 
-/// The tiles, three across and two down per screenful, the focused one
-/// outlined in sky. A tap focuses a tile; a drag across it changes it.
+/// A line of text that shrinks to fit its room, down to [least] of its size,
+/// and is cut only past that.
+class FitText extends StatelessWidget {
+  /// Creates a [FitText].
+  const new(this.text, {required this.style, this.least = 0.7, super.key});
+
+  /// The words.
+  final String text;
+
+  /// How they are drawn when there is room.
+  final TextStyle style;
+
+  /// The least part of the size it shrinks to.
+  final double least;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: constraints.maxWidth / least),
+        child: AppText(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        ),
+      ),
+    ),
+  );
+}
+
+/// The tiles, the focused one outlined in sky: three across, and more only
+/// when that keeps them all in view. A tap focuses a tile; a drag across it
+/// changes it.
 class EditTileGrid extends StatelessWidget {
   /// Creates an [EditTileGrid].
   const new({
@@ -44,6 +79,7 @@ class EditTileGrid extends StatelessWidget {
     required this.onFocus,
     required this.onDrag,
     this.onTap,
+    this.columns,
     super.key,
   });
 
@@ -63,39 +99,56 @@ class EditTileGrid extends StatelessWidget {
   /// A drag across tile `index` moved it by `delta` of its range.
   final void Function(int index, double delta) onDrag;
 
+  /// How many tiles go across, or null to fit them.
+  final int? columns;
+
   /// The gap between tiles.
   static const double gap = 12;
+
+  /// The least height a tile's name, value and bar take.
+  static const double _leastHeight = 104;
+
+  /// The most tiles across when they are fitted.
+  static const int _mostColumns = 6;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final width = (constraints.maxWidth - 2 * gap) / 3;
-      // One row of tiles fills the area (Delay's three); more take two rows
-      // in view and scroll.
-      final rows = math.max((tiles.length / 3).ceil(), 1);
-      final shown = math.min(rows, 2);
-      final height = (constraints.maxHeight - (shown - 1) * gap) / shown;
-      return SingleChildScrollView(
-        child: SizedBox(
-          height: rows * (height + gap) - gap,
-          child: Stack(
-            children: [
-              for (var i = 0; i < tiles.length; i++)
-                Positioned(
-                  left: (i % 3) * (width + gap),
-                  top: (i ~/ 3) * (height + gap),
-                  width: width,
-                  height: height,
-                  child: _EditTile(
-                    key: ValueKey(('edit_tile', i)),
-                    tile: tiles[i],
-                    focused: i == focused,
-                    onTap: () => (onTap ?? onFocus)(i),
-                    onDragStart: () => onFocus(i),
-                    onDrag: (dx) => onDrag(i, dx / width),
+      final room = constraints.maxHeight;
+      final fits = room >= 2 * _leastHeight + gap ? 2 : 1;
+      final across =
+          columns ?? (tiles.length / fits).ceil().clamp(3, _mostColumns);
+      final width = (constraints.maxWidth - (across - 1) * gap) / across;
+      final rows = math.max((tiles.length / across).ceil(), 1);
+      final shown = math.min(rows, fits);
+      final height = (room - (shown - 1) * gap) / shown;
+      return ScrollEdgeFade(
+        axis: Axis.vertical,
+        child: SingleChildScrollView(
+          // The focused tile's glow reaches past the row's sides.
+          clipBehavior: rows > shown ? Clip.hardEdge : Clip.none,
+          child: SizedBox(
+            height: rows * (height + gap) - gap,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                for (var i = 0; i < tiles.length; i++)
+                  Positioned(
+                    left: (i % across) * (width + gap),
+                    top: (i ~/ across) * (height + gap),
+                    width: width,
+                    height: height,
+                    child: _EditTile(
+                      key: ValueKey(('edit_tile', i)),
+                      tile: tiles[i],
+                      focused: i == focused,
+                      onTap: () => (onTap ?? onFocus)(i),
+                      onDragStart: () => onFocus(i),
+                      onDrag: (dx) => onDrag(i, dx / width),
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       );
@@ -149,20 +202,16 @@ class _EditTile extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            AppText(
+            FitText(
               tile.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: StagePalette.muted,
                 fontSize: 22,
                 fontWeight: FontWeight.w600,
               ),
             ),
-            AppText(
+            FitText(
               tile.value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: tile.off ? StagePalette.bar : StagePalette.ink,
                 fontSize: 36,
@@ -171,10 +220,13 @@ class _EditTile extends StatelessWidget {
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
-            _ValueBar(
-              fraction: tile.fraction,
-              color: focused ? StagePalette.sky : StagePalette.bar,
-            ),
+            if (tile.fraction case final fraction?)
+              _ValueBar(
+                fraction: fraction,
+                color: focused ? StagePalette.sky : StagePalette.bar,
+              )
+            else
+              const SizedBox(height: 8),
           ],
         ),
       ),
@@ -232,7 +284,7 @@ class EncoderStrip extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     key: const Key('edit_panel_encoder'),
     height: 76,
-    padding: const EdgeInsets.symmetric(horizontal: 16),
+    padding: const EdgeInsets.symmetric(horizontal: 18),
     decoration: BoxDecoration(
       color: StagePalette.skyGround,
       borderRadius: BorderRadius.circular(14),
@@ -250,14 +302,12 @@ class EncoderStrip extends StatelessWidget {
           style: const TextStyle(color: StagePalette.muted, fontSize: 24),
         ),
         Expanded(
-          child: AppText(
+          child: FitText(
             label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               color: StagePalette.ink,
               fontSize: 28,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
             ),
           ),
         ),
@@ -512,36 +562,42 @@ class EditToggle extends StatelessWidget {
   }
 }
 
-/// Fades a horizontal scroll view's cards out at an edge that has more
-/// beyond it: the right edge while cards follow, the left once the row has
-/// scrolled past its start. Each fade follows the scroll position and eases
-/// in and out (160 ms, or at once with reduced motion).
+/// Fades a scroll view's content out at an edge that has more beyond it: the
+/// far edge while more follows, the near one once it has scrolled past its
+/// start. Each fade follows the scroll position and eases in and out
+/// (160 ms, or at once with reduced motion).
 class ScrollEdgeFade extends StatefulWidget {
-  /// Creates a [ScrollEdgeFade] around [child], a horizontal scroll view.
-  const new({required this.child, super.key});
+  /// Creates a [ScrollEdgeFade] around [child], a scroll view along [axis].
+  const new({required this.child, this.axis = Axis.horizontal, super.key});
 
-  /// The width a fade takes at an edge.
+  /// How far a fade reaches in from a side edge.
   static const double width = 64;
+
+  /// How far a fade reaches in from the top or the bottom.
+  static const double height = 40;
 
   /// The scroll view.
   final Widget child;
+
+  /// The way it scrolls.
+  final Axis axis;
 
   @override
   State<ScrollEdgeFade> createState() => _ScrollEdgeFadeState();
 }
 
 class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
-  bool _left = false;
-  bool _right = false;
+  bool _start = false;
+  bool _end = false;
 
   bool _read(ScrollMetrics metrics) {
-    if (metrics.axis != Axis.horizontal) return false;
-    final left = metrics.extentBefore > 0.5;
-    final right = metrics.extentAfter > 0.5;
-    if (left != _left || right != _right) {
+    if (metrics.axis != widget.axis) return false;
+    final start = metrics.extentBefore > 0.5;
+    final end = metrics.extentAfter > 0.5;
+    if (start != _start || end != _end) {
       setState(() {
-        _left = left;
-        _right = right;
+        _start = start;
+        _end = end;
       });
     }
     return false;
@@ -559,15 +615,19 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
         onNotification: (notification) =>
             notification.depth == 0 && _read(notification.metrics),
         child: TweenAnimationBuilder<double>(
-          tween: Tween(end: _left ? 1 : 0),
+          tween: Tween(end: _start ? 1 : 0),
           duration: duration,
           curve: Curves.easeOut,
-          builder: (context, left, child) => TweenAnimationBuilder<double>(
-            tween: Tween(end: _right ? 1 : 0),
+          builder: (context, start, child) => TweenAnimationBuilder<double>(
+            tween: Tween(end: _end ? 1 : 0),
             duration: duration,
             curve: Curves.easeOut,
-            builder: (context, right, child) =>
-                EdgeFadeMask(left: left, right: right, child: child!),
+            builder: (context, end, child) => EdgeFadeMask(
+              start: start,
+              end: end,
+              axis: widget.axis,
+              child: child!,
+            ),
             child: child,
           ),
           child: widget.child,
@@ -577,23 +637,29 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
   }
 }
 
-/// Masks [child] to transparent over [ScrollEdgeFade.width] at its sides:
-/// [left] and [right] are each fade's strength, 0 (none) to 1 (gone at the
-/// edge).
+/// Masks [child] to transparent at the two ends of [axis]: [start] and [end]
+/// are each fade's strength, 0 (none) to 1 (gone at the edge).
+///
+/// Only what is inside its box is masked: a lifted block or a focused tile's
+/// glow still shows past it.
 class EdgeFadeMask extends StatelessWidget {
   /// Creates an [EdgeFadeMask].
   const new({
-    required this.left,
-    required this.right,
+    required this.start,
+    required this.end,
     required this.child,
+    this.axis = Axis.horizontal,
     super.key,
   });
 
-  /// The left fade's strength.
-  final double left;
+  /// The left or top fade's strength.
+  final double start;
 
-  /// The right fade's strength.
-  final double right;
+  /// The right or bottom fade's strength.
+  final double end;
+
+  /// The way the fades run.
+  final Axis axis;
 
   /// What fades.
   final Widget child;
@@ -602,16 +668,19 @@ class EdgeFadeMask extends StatelessWidget {
   Widget build(BuildContext context) => ShaderMask(
     blendMode: BlendMode.dstIn,
     shaderCallback: (bounds) {
-      final edge = bounds.width <= 0
-          ? 0.0
-          : math.min(ScrollEdgeFade.width / bounds.width, 0.5);
+      final across = axis == Axis.horizontal;
+      final length = across ? bounds.width : bounds.height;
+      final reach = across ? ScrollEdgeFade.width : ScrollEdgeFade.height;
+      final edge = length <= 0 ? 0.0 : math.min(reach / length, 0.5);
       // Only the alpha masks; the colour never shows.
       return LinearGradient(
+        begin: across ? Alignment.centerLeft : Alignment.topCenter,
+        end: across ? Alignment.centerRight : Alignment.bottomCenter,
         colors: [
-          StagePalette.ink.withValues(alpha: 1 - left),
+          StagePalette.ink.withValues(alpha: 1 - start),
           StagePalette.ink,
           StagePalette.ink,
-          StagePalette.ink.withValues(alpha: 1 - right),
+          StagePalette.ink.withValues(alpha: 1 - end),
         ],
         stops: [0, edge, 1 - edge, 1],
       ).createShader(bounds);

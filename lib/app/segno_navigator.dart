@@ -8,11 +8,12 @@ import 'package:segno/audio_setup/view/output_setup_page.dart';
 import 'package:segno/control/view/midi_controls/midi_controls_page.dart';
 import 'package:segno/control/view/pedal_colours/pedal_colours_page.dart';
 import 'package:segno/control/view/pedal_setup/pedal_setup_page.dart';
+import 'package:segno/instruments/view/instruments_page.dart';
 import 'package:segno/library/view/library_page.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
-import 'package:segno/looper/view/audio_routing/audio_routing_page.dart';
+import 'package:segno/looper/view/edit_panel/edit_mix_tabs.dart';
 import 'package:segno/looper/view/fx/fx_pedal_assignments_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
@@ -34,8 +35,8 @@ const String segnoSettingsRouteName = 'segno/settings';
 /// Route name for the Loop settings pages.
 const String segnoLoopSettingsRouteName = 'segno/loop-settings';
 
-/// Route name for the Audio routing pages.
-const String segnoAudioRoutingRouteName = 'segno/audio-routing';
+/// Route name for Instruments.
+const String segnoInstrumentsRouteName = 'segno/instruments';
 
 /// Route name for Sound.
 const String segnoSoundRouteName = 'segno/sound';
@@ -116,11 +117,19 @@ Future<bool> _catalogueRead() async {
   return read.status == FxCatalogueStatus.loaded;
 }
 
-/// Pushes Sound (SEG-233): every source, its effects and its outputs on one
-/// page. Guarded against stacking duplicates like the routes below.
-Future<void> openSound() => _pushOnce(
+/// Pushes Sound (SEG-240): every input, track and output on one page, with
+/// the edit panel under them open on [item] or [player], at [tab]; on the
+/// selected track when neither is given. Guarded against stacking duplicates
+/// like the routes below.
+Future<void> openSound({
+  FxDestination? item,
+  SoundPlayer? player,
+  StageEditTab tab = StageEditTab.effects,
+}) => _pushOnce(
   segnoSoundRouteName,
-  () async => await _catalogueRead() ? (_) => const SoundPage() : null,
+  () async => await _catalogueRead()
+      ? (_) => SoundPage(initial: item, player: player, tab: tab)
+      : null,
 );
 
 /// Opens the edit panel over the stage on [destination]'s chain (SEG-233),
@@ -139,7 +148,7 @@ Future<void> openFx({
 }
 
 /// Opens the backing panel over the stage (SEG-232): the band's backing
-/// pill, the stage menu's Backing track and the Sound view's row all come
+/// pill and the stage menu's Backing track both come
 /// here, so there is one panel. The pages above the stage close first.
 Future<void> openBackingPanel() async {
   segnoNavigatorKey.currentState?.popUntil((route) => route.isFirst);
@@ -222,17 +231,12 @@ Future<void> openFxPedalAssignments() => _pushOnce(
       (_) => const FxPedalAssignmentsPage(),
 );
 
-/// Pushes the Audio routing route (the accepted input and output setup
-/// tasks) onto the root navigator, opened on [initial], or on Instruments
-/// when [instruments] is set (the stage menu's Instruments, SEG-228);
-/// guarded against stacking duplicates like [openLoopSettings].
-Future<void> openAudioRouting({
-  AudioRoutingTab initial = AudioRoutingTab.record,
-  bool instruments = false,
-}) => _pushOnce(
-  segnoAudioRoutingRouteName,
+/// Pushes Instruments onto the root navigator; guarded against stacking
+/// duplicates like [openLoopSettings].
+Future<void> openInstruments() => _pushOnce(
+  segnoInstrumentsRouteName,
   () =>
-      (_) => AudioRoutingPage(initial: initial, instruments: instruments),
+      (_) => const InstrumentsPage(),
 );
 
 /// Pushes the Pedals setup route (the accepted Layout A) onto the root

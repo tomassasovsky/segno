@@ -60,6 +60,8 @@ void main() {
               destination: _destination,
               entry: entry,
               chain: chain,
+              after: true,
+              arrowTop: 40,
               onClose: () => closed++,
             ),
           ),

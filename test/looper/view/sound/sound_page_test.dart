@@ -1,188 +1,243 @@
-import 'dart:async';
-
-import 'package:bloc_test/bloc_test.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:segno/app/fx_chain_persistence.dart';
-import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
-import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
-import 'package:segno/audio_setup/cubit/outputs_cubit.dart';
-import 'package:segno/backing/cubit/backing_mix_cubit.dart';
-import 'package:segno/control/control.dart';
-import 'package:segno/l10n/l10n.dart';
+import 'package:segno/common/encoder_intents.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
-import 'package:segno/looper/cubit/tempo_cubit.dart';
-import 'package:segno/looper/cubit/tracks_cubit.dart';
-import 'package:segno/looper/model/tempo_state.dart';
+import 'package:segno/looper/cubit/stage_edit_cubit.dart';
+import 'package:segno/looper/model/fx_destination.dart';
+import 'package:segno/looper/view/edit_panel/edit_mix_tabs.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
-import 'package:segno/theme/theme.dart';
-import 'package:settings_repository/settings_repository.dart';
 
-import '../../../helpers/helpers.dart';
-
-class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
-    implements LooperBloc;
-
-class _MockLooperRepository extends Mock implements LooperRepository;
-
-class _MockControlCubit extends MockCubit<ControlState> implements ControlCubit;
-
-class _MockTempoCubit extends MockCubit<TempoState> implements TempoCubit;
-
-class _MockBackingMixCubit extends MockCubit<BackingMixState>
-    implements BackingMixCubit;
-
-final _rig = LooperState(
-  tracks: const [
-    Track(
-      state: TrackState.playing,
-      lengthFrames: 48000,
-      lanes: [Lane(inputChannel: 0, lengthFrames: 48000)],
-    ),
-    Track(channel: 1, lanes: [Lane(inputChannel: 0)]),
-  ],
-  allTracksChain: FxChainEnvelope(
-    entries: [BuiltInEffect(type: TrackEffectType.reverb, slotId: 'a1')],
-  ),
-  status: const EngineStatus(
-    isConnected: true,
-    devicePresent: true,
-    // No input rows: the test font is too wide for their Hear live
-    // switch, which this test does not look at.
-    outputChannels: 2,
-  ),
-  outputBusCount: 1,
-);
+import '../../../helpers/sound_harness.dart';
+import '../../../helpers/text_fit.dart';
 
 void main() {
-  setUpAll(() {
-    registerFallbackValue(const FxAddress(stage: FxStage.track));
-    registerFallbackValue(<FxAddress, List<TrackEffect>>{});
+  late SoundHarness sound;
+
+  setUpAll(loadBundledFonts);
+
+  // Made inside the test, whose clock its cubits' futures run on.
+  void testSound(String name, Future<void> Function(WidgetTester) body) =>
+      testWidgets(name, (tester) {
+        sound = SoundHarness();
+        return body(tester);
+      });
+
+  Finder key(String name) => find.byKey(Key(name));
+  Finder choice(String section, Object id) => find.descendant(
+    of: key(section),
+    matching: find.byKey(ValueKey(('edit_choice', id))),
+  );
+  Finder inCard(String card, String words) =>
+      find.descendant(of: key(card), matching: find.text(words));
+  const mixTab = ValueKey(('edit_panel_tab', StageEditTab.mix));
+
+  testSound('shows every input, all eight tracks, the outputs, the backing '
+      'and the click at once', (tester) async {
+    await sound.pump(tester, rig: soundBoardRig());
+    for (final name in [
+      for (final input in [0, 1, 2]) 'sound_input_$input',
+      'sound_input_setup',
+      for (var track = 0; track < 8; track++) 'sound_track_$track',
+      'sound_all_tracks',
+      'sound_output_0',
+      'sound_output_1',
+      'sound_backing',
+      'sound_click',
+    ]) {
+      expect(key(name).hitTestable(), findsOneWidget, reason: name);
+    }
+    expect(inCard('sound_track_1', 'from Synth'), findsOneWidget);
+    expect(inCard('sound_track_7', 'TRACK 8'), findsOneWidget);
   });
 
-  late _MockLooperBloc bloc;
-  late _MockLooperRepository repository;
-  late SettingsRepository settings;
-
-  setUp(() {
-    bloc = _MockLooperBloc();
-    repository = _MockLooperRepository();
-    settings = SettingsRepository(store: FakeKeyValueStore());
-    when(() => repository.looperState)
-        .thenAnswer((_) => const Stream<LooperState>.empty());
-    when(() => repository.mixSettingsFailures)
-        .thenAnswer((_) => const Stream.empty());
-    when(() => repository.fxReplayConfirmed).thenAnswer(
-      (_) => const Stream<({int mixGeneration, int sessionRevision})>.empty(),
-    );
-    when(() => repository.state).thenReturn(_rig);
-    when(() => repository.meters).thenReturn(const MeterLevels());
-    when(() => repository.meterLevels)
-        .thenAnswer((_) => const Stream<MeterLevels>.empty());
-    when(() => repository.mixGeneration).thenReturn(0);
-    when(() => repository.sessionRevision).thenReturn(0);
-    when(repository.readInterfaceInputs)
-        .thenAnswer((_) async => InterfaceInputs.none);
-    when(() => repository.laneCount(any())).thenReturn(1);
-    when(() => repository.inputSetup).thenReturn(const InputSetup.empty());
-    when(() => repository.monitorChanges)
-        .thenAnswer((_) => const Stream<int>.empty());
-    when(() => repository.monitorParamChanges)
-        .thenAnswer((_) => const Stream<int>.empty());
-    when(() => repository.monitorEffects(any())).thenReturn(const []);
-    when(() => repository.monitorChainEnabled(any())).thenReturn(true);
-    when(() => repository.allMonitors()).thenReturn(const {});
+  testSound('a badge says whether the chain is on; no effects, no badge', (
+    tester,
+  ) async {
+    await sound.pump(tester, rig: soundBoardRig());
+    expect(inCard('sound_track_1', 'FX'), findsOneWidget);
+    expect(inCard('sound_track_3', 'FX off'), findsOneWidget);
+    expect(inCard('sound_track_2', 'FX'), findsNothing);
+    expect(inCard('sound_track_2', 'FX off'), findsNothing);
   });
 
-  Future<void> pump(WidgetTester tester) async {
-    tester.view
-      ..physicalSize = const Size(1920, 1080)
-      ..devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    when(() => bloc.state).thenReturn(_rig);
-    whenListen(bloc, const Stream<LooperState>.empty(), initialState: _rig);
-    final control = _MockControlCubit();
-    when(() => control.state).thenReturn(const ControlState());
-    final tempo = _MockTempoCubit();
-    when(() => tempo.state).thenReturn(const TempoState(bpm: 84));
-    final backing = _MockBackingMixCubit();
-    when(() => backing.state).thenReturn(const BackingMixState());
-    // The console's theme and font, as the Sound board is drawn in.
-    await tester.pumpWidget(
-      MaterialApp(
-        localizationsDelegates: appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        theme: ThemeData(
-          fontFamily: SurfaceTheme.displayFont,
-          extensions: [
-            SurfaceTheme.dark,
-            routingGraphThemeFromSurface(SurfaceTheme.dark),
-            SpacingTheme.standard,
-            NoticeTheme.standard,
-          ],
-        ),
-        home: RepositoryProvider<LooperRepository>.value(
-          value: repository,
-          child: MultiBlocProvider(
-            providers: [
-              BlocProvider<LooperBloc>.value(value: bloc),
-              BlocProvider(
-                create: (_) =>
-                    InputsCubit(repository: repository, settings: settings),
-              ),
-              BlocProvider(
-                create: (_) =>
-                    OutputsCubit(repository: repository, settings: settings),
-              ),
-              BlocProvider(
-                create: (_) => MonitorCubit(
-                  fxPersistence: FxChainPersistence(looper: repository),
-                  repository: repository,
-                  settings: settings,
-                  mixSettings: testMixSettings(repository, settings: settings),
-                ),
-              ),
-              BlocProvider(create: (_) => TracksCubit(settings: settings)),
-              BlocProvider<ControlCubit>.value(value: control),
-              BlocProvider<TempoCubit>.value(value: tempo),
-              BlocProvider<BackingMixCubit>.value(value: backing),
-            ],
-            child: const Scaffold(body: SoundPage()),
-          ),
-        ),
-      ),
-    );
+  testSound('starts on the selected track, and the panel moves to what is '
+      'tapped and stays open', (tester) async {
+    await sound.pump(tester, rig: soundBoardRig());
+    expect(find.byKey(const ValueKey('fx_block_d1')), findsOneWidget);
+    expect(key('edit_panel_close'), findsNothing);
+
+    await tester.tap(key('sound_track_0'));
     await tester.pumpAndSettle();
-  }
-
-  testWidgets('All tracks is the last row in Tracks, with its effects and no '
-      'outputs (FxAllTracks)', (tester) async {
-    await pump(tester);
-    final row = find.byKey(const Key('sound_all_tracks'));
-    expect(row, findsOneWidget);
-    double top(Finder finder) => tester.getTopLeft(finder).dy;
-    expect(top(row), greaterThan(top(find.byKey(const Key('sound_track_1')))));
-    expect(top(row), lessThan(top(find.byKey(const Key('sound_backing')))));
-    Finder inRow(Finder finder) => find.descendant(of: row, matching: finder);
-    expect(inRow(find.text('All tracks')), findsOneWidget);
-    expect(inRow(find.text('Reverb')), findsOneWidget);
-    expect(inRow(find.bySemanticsLabel('Add effects')), findsOneWidget);
-    expect(
-      inRow(find.byWidgetPredicate((w) => '${w.key}'.contains('sound_send_'))),
-      findsNothing,
-    );
-    // The track rows have their outputs.
-    expect(
-      find.descendant(
-        of: find.byKey(const Key('sound_track_0')),
-        matching: find.byWidgetPredicate(
-          (w) => '${w.key}'.contains('sound_send_'),
-        ),
-      ),
-      findsWidgets,
-    );
+    expect(find.byKey(const ValueKey('fx_block_g1')), findsOneWidget);
+    await tester.pump(const Duration(minutes: 1));
+    expect(find.byKey(const ValueKey('fx_block_g1')), findsOneWidget);
   });
+
+  testSound('an input records into the tracks tapped, is heard when '
+      'chosen and plays through the outputs tapped', (tester) async {
+    await sound.pump(
+      tester,
+      rig: soundBoardRig(),
+      page: const SoundPage(
+        initial: FxDestination.liveInput(0),
+        tab: StageEditTab.mix,
+      ),
+    );
+    await tester.tap(choice('edit_records_into', 1));
+    await tester.tap(choice('edit_records_into', 0));
+    verify(
+      () => sound.bloc.add(
+        const LooperRecordingInputChanged(1, 0, selected: true),
+      ),
+    ).called(1);
+    verify(
+      () => sound.bloc.add(
+        const LooperRecordingInputChanged(0, 0, selected: false),
+      ),
+    ).called(1);
+    expect(choice('edit_hear_live', MonitorMode.auto), findsOneWidget);
+    expect(choice('edit_plays_through', 1), findsOneWidget);
+  });
+
+  testSound('only the track that records is locked', (tester) async {
+    await sound.pump(
+      tester,
+      rig: soundBoardRig(seventh: TrackState.recording),
+      page: const SoundPage(
+        initial: FxDestination.liveInput(1),
+        tab: StageEditTab.mix,
+      ),
+    );
+    await tester.tap(choice('edit_records_into', 6), warnIfMissed: false);
+    await tester.tap(choice('edit_records_into', 7));
+    verifyNever(
+      () => sound.bloc.add(
+        const LooperRecordingInputChanged(6, 1, selected: true),
+      ),
+    );
+    verify(
+      () => sound.bloc.add(
+        const LooperRecordingInputChanged(7, 1, selected: true),
+      ),
+    ).called(1);
+  });
+
+  testSound('a track chooses its inputs and outputs, and Mute switches on '
+      'a tap', (tester) async {
+    await sound.pump(tester, rig: soundBoardRig());
+    await tester.tap(find.byKey(mixTab));
+    await tester.pumpAndSettle();
+    await tester.tap(choice('edit_records_from', 0));
+    verify(
+      () => sound.bloc.add(
+        const LooperRecordingInputChanged(1, 0, selected: true),
+      ),
+    ).called(1);
+    await tester.tap(choice('edit_plays_through', 1));
+    verify(() => sound.bloc.add(const LooperTrackOutputChanged(1, 0x3)))
+        .called(1);
+    await tester.tap(find.byKey(const ValueKey(('edit_tile', 3))));
+    verify(() => sound.bloc.add(const LooperMuteToggled(1))).called(1);
+  });
+
+  testSound('an output takes any player in or out, and switches to mono', (
+    tester,
+  ) async {
+    when(() => sound.tempo.setClickOutput(any())).thenAnswer((_) async {});
+    await sound.pump(
+      tester,
+      rig: soundBoardRig(),
+      page: const SoundPage(initial: FxDestination.output(0)),
+    );
+    await tester.tap(find.byKey(mixTab));
+    await tester.pumpAndSettle();
+    await tester.tap(choice('edit_plays_here', const ('track', 0)));
+    verify(() => sound.bloc.add(const LooperTrackOutputChanged(0, 0)))
+        .called(1);
+    await tester.tap(choice('edit_plays_here', SoundPlayer.backing));
+    verify(() => sound.backing.setOutput(0)).called(1);
+    await tester.tap(choice('edit_plays_here', SoundPlayer.click));
+    verify(() => sound.tempo.setClickOutput(0xF)).called(1);
+    await tester.tap(find.byKey(const ValueKey(('edit_tile', 2))));
+    verify(() => sound.bloc.add(const LooperOutputMuteChanged(0, muted: true)))
+        .called(1);
+    await tester.tap(find.byKey(const ValueKey(('edit_tile', 3))));
+    verify(() => sound.bloc.add(const LooperOutputMonoChanged(0, mono: true)))
+        .called(1);
+  });
+
+  testSound('the encoder turns the panel, not the page', (tester) async {
+    await sound.pump(
+      tester,
+      rig: soundBoardRig(),
+      page: const SoundPage(tab: StageEditTab.mix),
+    );
+    Actions.invoke(
+      FocusManager.instance.primaryFocus!.context!,
+      const StageEncoderTurnIntent(2),
+    );
+    verify(() => sound.bloc.add(const LooperVolumeStepped(1, 2))).called(1);
+  });
+
+  testSound('Escape closes the add sheet before the page', (tester) async {
+    await sound.pump(tester, rig: soundBoardRig());
+    await tester.tap(key('fx_chain_add'));
+    await tester.pumpAndSettle();
+    expect(key('fx_add_cancel'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(key('fx_add_cancel'), findsNothing);
+    expect(find.byType(SoundPage), findsOneWidget);
+  });
+
+  testSound('falls back to a track when the output shown goes away', (
+    tester,
+  ) async {
+    await sound.pump(
+      tester,
+      rig: soundBoardRig(),
+      page: const SoundPage(
+        initial: FxDestination.output(1),
+        tab: StageEditTab.mix,
+      ),
+    );
+    expect(key('edit_panel_output'), findsOneWidget);
+    final next = soundBoardRig(outputChannels: 2);
+    when(() => sound.bloc.state).thenReturn(next);
+    sound.changes.add(next);
+    await tester.pumpAndSettle();
+    expect(key('edit_panel_output'), findsNothing);
+    expect(key('edit_panel_mix'), findsOneWidget);
+  });
+
+  for (final locale in const [Locale('en'), Locale('es')]) {
+    for (final large in [false, true]) {
+      testSound('no words are cut (${locale.languageCode}'
+          '${large ? ', Large' : ''})', (tester) async {
+        await sound.pump(
+          tester,
+          rig: soundBoardRig(),
+          locale: locale,
+          largeText: large,
+        );
+        expect(clippedTexts(tester), isEmpty);
+        await tester.tap(find.byKey(mixTab));
+        await tester.pumpAndSettle();
+        expect(clippedTexts(tester), isEmpty);
+        for (final card in [
+          'sound_input_0',
+          'sound_output_0',
+          'sound_backing',
+          'sound_click',
+        ]) {
+          await tester.tap(key(card));
+          await tester.pumpAndSettle();
+          expect(clippedTexts(tester), isEmpty, reason: card);
+        }
+      });
+    }
+  }
 }

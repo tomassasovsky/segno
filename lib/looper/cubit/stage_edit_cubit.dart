@@ -2,20 +2,17 @@ import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 
-/// The edit panel's tabs (SEG-233, `PanelFx`, `PanelMix`, `FxInput`): a
-/// chain's effects, a track's mix, an input's routing.
+/// The edit panel's tabs (SEG-240, `SoundMap`, `SoundMapTrack`): a chain's
+/// effects, and where the thing goes and how loud.
 enum StageEditTab {
   /// The chain and the selected effect's settings.
   effects,
 
-  /// A track's level, pan, sends, source, direction and fade time.
+  /// Mix and routing: what records it, what it plays through, and its level.
   mix,
-
-  /// A live input's monitoring, recording and sends.
-  input,
 }
 
-/// What the edit panel over the stage shows: a chain, which tab, and whether
+/// What the edit panel shows: a chain, which tab, and whether
 /// the add sheet is open over it.
 final class StageEditState extends Equatable {
   /// Creates a [StageEditState]; closed unless [destination] is given.
@@ -45,11 +42,11 @@ final class StageEditState extends Equatable {
   List<Object?> get props => [destination, tab, adding, rack];
 }
 
-/// Opens and closes the edit panel that slides up over the stage, and says
-/// what it edits.
+/// Opens and closes an edit panel, and says what it edits.
 ///
-/// It lives for the process: the stage, Sound and the keyboard all open the
-/// panel, and Sound does so from a route above the stage.
+/// The stage's lives for the process: the stage, the keyboard and the pages
+/// that lead to a chain open the panel over the loops. Sound has one of its
+/// own, whose panel stays open.
 class StageEditCubit() extends Cubit<StageEditState> {
   /// Creates a [StageEditCubit], closed.
   this : super(const StageEditState());
