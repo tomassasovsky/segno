@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
+import 'package:segno/library/view/library_widgets.dart';
 import 'package:segno/theme/theme.dart';
 
 /// The route a Library sheet opens in (LibNewSong, LibAudioCopy): a scrim
@@ -98,7 +98,7 @@ class LibrarySheetTransition extends StatelessWidget {
       child: FittedBox(
         fit: BoxFit.scaleDown,
         child: SizedBox.fromSize(
-          size: kLoopPenSize,
+          size: kLibraryCanvas,
           child: Stack(
             children: [
               Positioned.fill(

@@ -12,7 +12,7 @@ import 'package:segno/looper/model/interaction_mode.dart';
 /// file's token set is authoritative and this class mirrors it.
 ///
 /// Read it ergonomically with the [SurfaceThemeX.surface] extension:
-/// `context.surface.card`, `context.surface.wetRoute`, etc.
+/// `context.surface.card`, `context.surface.accent`, etc.
 @immutable
 class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
   /// Creates a [SurfaceTheme].
@@ -32,7 +32,6 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
     required this.accent,
     required this.onAccent,
     required this.accentSurface,
-    required this.accentAlt,
     required this.holdTrack,
     required this.holdProgress,
     required this.holdPendingText,
@@ -47,44 +46,23 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
     required this.recSurface,
     required this.recTint,
     required this.recLine,
-    required this.recDeep,
     required this.textPrimary,
     required this.textSecondary,
     required this.textTertiary,
     required this.textMuted,
-    required this.wetRoute,
-    required this.dryRoute,
     required this.lanePalette,
-    required this.ledOff,
     required this.ledGreen,
     required this.ledRed,
     required this.ledAmber,
-    required this.ledBlue,
-    required this.ringGlow,
-    required this.chromeGradientTop,
-    required this.chromeGradientBottom,
-    required this.chromeBar,
     required this.meterTrack,
-    required this.pageGlow,
     required this.menuArtLine,
-    required this.menuPowerLine,
     required this.encoderFocus,
-    required this.frameBackground,
-    required this.frameRule,
-    required this.frameControlLine,
-    required this.frameControlFill,
-    required this.frameText,
-    required this.frameCrumb,
-    required this.frameIcon,
     required this.panelSliderGround,
     required this.panelSliderFill,
     required this.panelSliderEdge,
     required this.touchTarget,
     required this.touchTargetLine,
-    required this.knobFaceTop,
-    required this.knobFaceBottom,
     required this.disabledOpacity,
-    required this.traceDimOpacity,
   });
 
   /// The neutral surface palette (DS `bg-base`, `bg-surface`, `bg-raised`,
@@ -159,7 +137,6 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
   /// `test/theme/app_theme_test.dart` pins the floor — brightening this token
   /// without brightening [accent] with it will fail there.
   final Color accentSurface;
-  final Color accentAlt;
 
   /// The Pending Hold cue (#1229, pen 10 `PRSrG`): [holdProgress] fills the
   /// 3 px bar under a pedal whose hold is pending, over [holdTrack];
@@ -212,14 +189,13 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
   final Color successSurface;
 
   /// The UI-chrome record red family (DS `rec`, `rec-surface`, `rec-tint`,
-  /// `rec-line`, `rec-deep`): REC pills, armed banners, and armed-row tints.
+  /// `rec-line`): REC pills, armed banners, and armed-row tints.
   /// Distinct from the stage record hue (`LooperTheme.recordColor`,
   /// DS `signal-rec`) by design — chrome red is softer than stage red.
   final Color rec;
   final Color recSurface;
   final Color recTint;
   final Color recLine;
-  final Color recDeep;
 
   final Color textPrimary;
   final Color textSecondary;
@@ -229,10 +205,6 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
   /// and non-essential ornament only — never body copy (WCAG 1.4.3 applies
   /// to the three tiers above).
   final Color textMuted;
-
-  /// Routing-graph send-role colours: wet (effected) and dry (clean).
-  final Color wetRoute;
-  final Color dryRoute;
 
   /// Eight distinct hues, one per lane (cycled), so a lane's node, cards, and
   /// wires share one traceable colour.
@@ -280,63 +252,23 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
 
   /// Pedal LED palette — the on-screen pedal faceplate renders the firmware's
   /// LED colors from these so they honor the high-contrast variant instead of
-  /// hardcoding hues. [ledGreen]/[ledRed]/[ledAmber]/[ledBlue] map the pedal's
-  /// `PedalTrackLed` / `GlobalColor` semantics and are not restylable;
-  /// [ledOff] (an unlit dot) and [ringGlow] (the encoder ring's ambient rim
-  /// when idle) are panel neutrals that follow the ramp's hue.
-  final Color ledOff;
+  /// hardcoding hues. [ledGreen]/[ledRed]/[ledAmber] map the pedal's
+  /// `PedalTrackLed` / `GlobalColor` semantics and are not restylable.
   final Color ledGreen;
   final Color ledRed;
   final Color ledAmber;
-  final Color ledBlue;
-  final Color ringGlow;
 
-  /// Signal-surface recessed/gradient fills — the deep "instrument panel"
-  /// backdrops that sit below the cards. Sourced from tokens (rather than raw
-  /// literals) so the whole Signal surface deepens under the high-contrast
-  /// variant instead of staying fixed while the rest of the palette shifts.
-  ///
-  /// [chromeGradientTop]/[chromeGradientBottom] paint the top chrome bar's
-  /// vertical gradient; [chromeBar] is the flat hint-strip / legend fill;
-  /// [meterTrack] is the recessed input level-meter groove; [pageGlow] is the
-  /// inner stop of the page's radial backdrop; [knobFaceTop]/[knobFaceBottom]
-  /// are the rotary knob's radial-gradient cap.
-  final Color chromeGradientTop;
-  final Color chromeGradientBottom;
-  final Color chromeBar;
+  /// The recessed level-meter groove.
   final Color meterTrack;
-  final Color pageGlow;
 
   /// The 1 px line inside each Settings tile, the pen's `#556881`.
   final Color menuArtLine;
-
-  /// The line around the Settings title bar's Power button, the pen's
-  /// `#5f5f5f`.
-  final Color menuPowerLine;
 
   /// The encoder's focus: the 3 px sky the redesign draws inside a focused
   /// control (`#38bdf8`, SEG-229), since amber now reads as overdub.
   final Color encoderFocus;
 
-  /// The settings frame every Loop settings and Settings page is drawn in,
-  /// as the pen draws it on all of them (`05 Loop setup / 01 Settings` and
-  /// the section 05 to 08 screens).
-  ///
-  /// [frameBackground] is the page, `#111215`; [frameRule] the line under the
-  /// top bar, `#3d3d3d`; [frameControlLine] the line around Back and Stage,
-  /// `#515d6e`; [frameControlFill] Stage's fill, `#202735`; [frameText] the
-  /// title and Stage's label, `#e7edf6`; [frameCrumb] the breadcrumb,
-  /// `#b5b5b5`; [frameIcon] Back's chevron, `#f5f1e9`. Those are the dark
-  /// flavour's; high contrast strengthens them (WCAG 1.4.11).
-  final Color frameBackground;
-  final Color frameRule;
-  final Color frameControlLine;
-  final Color frameControlFill;
-  final Color frameText;
-  final Color frameCrumb;
-  final Color frameIcon;
-
-  /// A slider drawn on the settings frame: its ground, `#14161b`, fill,
+  /// The panel slider: its ground, `#14161b`, fill,
   /// `#7187a5`, and edge, `#d1e0f4`. Those are the dark flavour's; high
   /// contrast strengthens them.
   final Color panelSliderGround;
@@ -351,22 +283,12 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
   /// Touch calibration target's crosshair; see [touchTarget].
   final Color touchTargetLine;
 
-  final Color knobFaceTop;
-  final Color knobFaceBottom;
-
   /// The opacity a **disabled** control renders at (R26): a bypassed FX card's
   /// body, a disabled effect's summary chip, a chain-disabled summary row. The
   /// single source for disabled dimming, so no widget hardcodes an opacity —
   /// and so the high-contrast variant can dim less aggressively and keep the
   /// dimmed text legible (WCAG 1.4.3).
   final double disabledOpacity;
-
-  /// The opacity a row renders at when a tap-to-trace is active and the row is
-  /// not lit. Separate from [disabledOpacity] and deliberately deeper: this
-  /// wraps whole rows whose contents may ALREADY carry the disabled dim, and
-  /// the two multiply — so the pair is chosen to keep a dimmed control inside
-  /// an untraced row legible rather than to be reused for disabled state.
-  final double traceDimOpacity;
 
   /// The UI typeface (DS `font-ui`, bundled under `assets/fonts/`).
   static const String displayFont = 'Inter';
@@ -404,7 +326,6 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
     Color? accent,
     Color? onAccent,
     Color? accentSurface,
-    Color? accentAlt,
     Color? holdTrack,
     Color? holdProgress,
     Color? holdPendingText,
@@ -419,44 +340,23 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
     Color? recSurface,
     Color? recTint,
     Color? recLine,
-    Color? recDeep,
     Color? textPrimary,
     Color? textSecondary,
     Color? textTertiary,
     Color? textMuted,
-    Color? wetRoute,
-    Color? dryRoute,
     List<Color>? lanePalette,
-    Color? ledOff,
     Color? ledGreen,
     Color? ledRed,
     Color? ledAmber,
-    Color? ledBlue,
-    Color? ringGlow,
-    Color? chromeGradientTop,
-    Color? chromeGradientBottom,
-    Color? chromeBar,
     Color? meterTrack,
-    Color? pageGlow,
     Color? menuArtLine,
-    Color? menuPowerLine,
     Color? encoderFocus,
-    Color? frameBackground,
-    Color? frameRule,
-    Color? frameControlLine,
-    Color? frameControlFill,
-    Color? frameText,
-    Color? frameCrumb,
-    Color? frameIcon,
     Color? panelSliderGround,
     Color? panelSliderFill,
     Color? panelSliderEdge,
     Color? touchTarget,
     Color? touchTargetLine,
-    Color? knobFaceTop,
-    Color? knobFaceBottom,
     double? disabledOpacity,
-    double? traceDimOpacity,
   }) => SurfaceTheme(
     background: background ?? this.background,
     surface: surface ?? this.surface,
@@ -473,7 +373,6 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
     accent: accent ?? this.accent,
     onAccent: onAccent ?? this.onAccent,
     accentSurface: accentSurface ?? this.accentSurface,
-    accentAlt: accentAlt ?? this.accentAlt,
     holdTrack: holdTrack ?? this.holdTrack,
     holdProgress: holdProgress ?? this.holdProgress,
     holdPendingText: holdPendingText ?? this.holdPendingText,
@@ -488,44 +387,23 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
     recSurface: recSurface ?? this.recSurface,
     recTint: recTint ?? this.recTint,
     recLine: recLine ?? this.recLine,
-    recDeep: recDeep ?? this.recDeep,
     textPrimary: textPrimary ?? this.textPrimary,
     textSecondary: textSecondary ?? this.textSecondary,
     textTertiary: textTertiary ?? this.textTertiary,
     textMuted: textMuted ?? this.textMuted,
-    wetRoute: wetRoute ?? this.wetRoute,
-    dryRoute: dryRoute ?? this.dryRoute,
     lanePalette: lanePalette ?? this.lanePalette,
-    ledOff: ledOff ?? this.ledOff,
     ledGreen: ledGreen ?? this.ledGreen,
     ledRed: ledRed ?? this.ledRed,
     ledAmber: ledAmber ?? this.ledAmber,
-    ledBlue: ledBlue ?? this.ledBlue,
-    ringGlow: ringGlow ?? this.ringGlow,
-    chromeGradientTop: chromeGradientTop ?? this.chromeGradientTop,
-    chromeGradientBottom: chromeGradientBottom ?? this.chromeGradientBottom,
-    chromeBar: chromeBar ?? this.chromeBar,
     meterTrack: meterTrack ?? this.meterTrack,
-    pageGlow: pageGlow ?? this.pageGlow,
     menuArtLine: menuArtLine ?? this.menuArtLine,
-    menuPowerLine: menuPowerLine ?? this.menuPowerLine,
     encoderFocus: encoderFocus ?? this.encoderFocus,
-    frameBackground: frameBackground ?? this.frameBackground,
-    frameRule: frameRule ?? this.frameRule,
-    frameControlLine: frameControlLine ?? this.frameControlLine,
-    frameControlFill: frameControlFill ?? this.frameControlFill,
-    frameText: frameText ?? this.frameText,
-    frameCrumb: frameCrumb ?? this.frameCrumb,
-    frameIcon: frameIcon ?? this.frameIcon,
     panelSliderGround: panelSliderGround ?? this.panelSliderGround,
     panelSliderFill: panelSliderFill ?? this.panelSliderFill,
     panelSliderEdge: panelSliderEdge ?? this.panelSliderEdge,
     touchTarget: touchTarget ?? this.touchTarget,
     touchTargetLine: touchTargetLine ?? this.touchTargetLine,
-    knobFaceTop: knobFaceTop ?? this.knobFaceTop,
-    knobFaceBottom: knobFaceBottom ?? this.knobFaceBottom,
     disabledOpacity: disabledOpacity ?? this.disabledOpacity,
-    traceDimOpacity: traceDimOpacity ?? this.traceDimOpacity,
   );
 
   @override
@@ -548,7 +426,6 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
       accent: c(accent, other.accent),
       onAccent: c(onAccent, other.onAccent),
       accentSurface: c(accentSurface, other.accentSurface),
-      accentAlt: c(accentAlt, other.accentAlt),
       holdTrack: c(holdTrack, other.holdTrack),
       holdProgress: c(holdProgress, other.holdProgress),
       holdPendingText: c(holdPendingText, other.holdPendingText),
@@ -563,47 +440,24 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
       recSurface: c(recSurface, other.recSurface),
       recTint: c(recTint, other.recTint),
       recLine: c(recLine, other.recLine),
-      recDeep: c(recDeep, other.recDeep),
       textPrimary: c(textPrimary, other.textPrimary),
       textSecondary: c(textSecondary, other.textSecondary),
       textTertiary: c(textTertiary, other.textTertiary),
       textMuted: c(textMuted, other.textMuted),
-      wetRoute: c(wetRoute, other.wetRoute),
-      dryRoute: c(dryRoute, other.dryRoute),
-      ledOff: c(ledOff, other.ledOff),
       ledGreen: c(ledGreen, other.ledGreen),
       ledRed: c(ledRed, other.ledRed),
       ledAmber: c(ledAmber, other.ledAmber),
-      ledBlue: c(ledBlue, other.ledBlue),
-      ringGlow: c(ringGlow, other.ringGlow),
-      chromeGradientTop: c(chromeGradientTop, other.chromeGradientTop),
-      chromeGradientBottom: c(chromeGradientBottom, other.chromeGradientBottom),
-      chromeBar: c(chromeBar, other.chromeBar),
       meterTrack: c(meterTrack, other.meterTrack),
-      pageGlow: c(pageGlow, other.pageGlow),
       menuArtLine: c(menuArtLine, other.menuArtLine),
-      menuPowerLine: c(menuPowerLine, other.menuPowerLine),
       encoderFocus: c(encoderFocus, other.encoderFocus),
-      frameBackground: c(frameBackground, other.frameBackground),
-      frameRule: c(frameRule, other.frameRule),
-      frameControlLine: c(frameControlLine, other.frameControlLine),
-      frameControlFill: c(frameControlFill, other.frameControlFill),
-      frameText: c(frameText, other.frameText),
-      frameCrumb: c(frameCrumb, other.frameCrumb),
-      frameIcon: c(frameIcon, other.frameIcon),
       panelSliderGround: c(panelSliderGround, other.panelSliderGround),
       panelSliderFill: c(panelSliderFill, other.panelSliderFill),
       panelSliderEdge: c(panelSliderEdge, other.panelSliderEdge),
       touchTarget: c(touchTarget, other.touchTarget),
       touchTargetLine: c(touchTargetLine, other.touchTargetLine),
-      knobFaceTop: c(knobFaceTop, other.knobFaceTop),
-      knobFaceBottom: c(knobFaceBottom, other.knobFaceBottom),
       disabledOpacity:
           lerpDouble(disabledOpacity, other.disabledOpacity, t) ??
           disabledOpacity,
-      traceDimOpacity:
-          lerpDouble(traceDimOpacity, other.traceDimOpacity, t) ??
-          traceDimOpacity,
       lanePalette: [
         for (var i = 0; i < lanePalette.length; i++)
           c(
@@ -642,7 +496,6 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
     // Darkened from the pen's #16233D (4.25:1 under `accent`) to clear AA on
     // the FX chip's label — see the token's doc (#768).
     accentSurface: Color(0xFF121C31),
-    accentAlt: Color(0xFF738CF2),
     holdTrack: Color(0xFF303B4B),
     holdProgress: Color(0xFFA8C7FA),
     holdPendingText: Color(0xFFD2E3FF),
@@ -660,13 +513,10 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
     recSurface: Color(0x24E5484D),
     recTint: Color(0x21E5484D),
     recLine: Color(0x66E5484D),
-    recDeep: Color(0xFF2A1214),
     textPrimary: Color(0xFFF3F4F7),
     textSecondary: Color(0xFF9A9AA2),
     textTertiary: Color(0xFF8A8A92),
     textMuted: Color(0xFF6B6B73),
-    wetRoute: Color(0xFF3B82F6),
-    dryRoute: Color(0xFFF59E0B),
     lanePalette: [
       Color(0xFF3B82F6), // blue
       Color(0xFFF59E0B), // amber
@@ -677,36 +527,18 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
       Color(0xFFFB923C), // orange
       Color(0xFF38BDF8), // sky
     ],
-    ledOff: Color(0xFF232325),
     ledGreen: Color(0xFF34D399),
     ledRed: Color(0xFFEF4444),
     ledAmber: Color(0xFFF59E0B),
-    ledBlue: Color(0xFF3B82F6),
-    ringGlow: Color(0xFF3A3A3D),
-    chromeGradientTop: Color(0xFF111113),
-    chromeGradientBottom: Color(0xFF0C0C0D),
-    chromeBar: Color(0xFF0B0B0C),
     meterTrack: Color(0xFF0E0E0F),
-    pageGlow: Color(0xFF121214),
     menuArtLine: Color(0xFF556881),
-    menuPowerLine: Color(0xFF5F5F5F),
     encoderFocus: Color(0xFF38BDF8),
-    frameBackground: Color(0xFF111215),
-    frameRule: Color(0xFF3D3D3D),
-    frameControlLine: Color(0xFF515D6E),
-    frameControlFill: Color(0xFF202735),
-    frameText: Color(0xFFE7EDF6),
-    frameCrumb: Color(0xFFB5B5B5),
-    frameIcon: Color(0xFFF5F1E9),
     panelSliderGround: Color(0xFF14161B),
     panelSliderFill: Color(0xFF7187A5),
     panelSliderEdge: Color(0xFFD1E0F4),
     touchTarget: Color(0xFFD8E8FA),
     touchTargetLine: Color(0xFFAFC8E8),
-    knobFaceTop: Color(0xFF232325),
-    knobFaceBottom: Color(0xFF121214),
     disabledOpacity: 0.4,
-    traceDimOpacity: 0.28,
   );
 
   /// The 7" readout's variant of [dark], read from two metres on a panel
@@ -756,7 +588,6 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
     // Darkened from #234069 (4.32:1 under `accent` — below AA, in the flavor
     // that exists for contrast) so the FX chip's label clears 4.5:1 (#768).
     accentSurface: Color(0xFF203A5E),
-    accentAlt: Color(0xFF9AB4FF),
     holdTrack: Color(0xFF4A586C),
     holdProgress: Color(0xFFC6DAFF),
     holdPendingText: Color(0xFFFFFFFF),
@@ -774,13 +605,10 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
     recSurface: Color(0x33FF6B6B),
     recTint: Color(0x2EFF6B6B),
     recLine: Color(0x99FF6B6B),
-    recDeep: Color(0xFF361619),
     textPrimary: Color(0xFFFFFFFF),
     textSecondary: Color(0xFFD8D8D8),
     textTertiary: Color(0xFFB4B4B4),
     textMuted: Color(0xFF9A9A9A),
-    wetRoute: Color(0xFF6BA8FF),
-    dryRoute: Color(0xFFFFC04D),
     lanePalette: [
       Color(0xFF6BA8FF), // blue
       Color(0xFFFFC04D), // amber
@@ -791,44 +619,26 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
       Color(0xFFFDBA74), // orange
       Color(0xFF7DD3FC), // sky
     ],
-    ledOff: Color(0xFF3A3A3C),
     ledGreen: Color(0xFF6EE7B7),
     ledRed: Color(0xFFFF6B6B),
     ledAmber: Color(0xFFFFC04D),
-    ledBlue: Color(0xFF6BA8FF),
-    ringGlow: Color(0xFF6E6E6E),
-    chromeGradientTop: Color(0xFF0B0B0C),
-    chromeGradientBottom: Color(0xFF050506),
-    chromeBar: Color(0xFF060607),
     meterTrack: Color(0xFF040405),
-    pageGlow: Color(0xFF0B0B0C),
     menuArtLine: Color(0xFF556881),
-    menuPowerLine: Color(0xFF5F5F5F),
     encoderFocus: Color(0xFF38BDF8),
     // The pen's frame at high contrast: the page goes to this flavour's
     // black, the rule and the control lines to its `line` and `borderStrong`
     // (Back has no fill, so its line is its only edge and must clear 3:1),
     // and the text to its white and `textSecondary`.
-    frameBackground: Color(0xFF000000),
-    frameRule: Color(0xFF6E6E6E),
-    frameControlLine: Color(0xFF8A8A8A),
-    frameControlFill: Color(0xFF202735),
-    frameText: Color(0xFFFFFFFF),
-    frameCrumb: Color(0xFFD8D8D8),
-    frameIcon: Color(0xFFFFFFFF),
     panelSliderGround: Color(0xFF000000),
     panelSliderFill: Color(0xFF9AB4D8),
     panelSliderEdge: Color(0xFFFFFFFF),
     touchTarget: Color(0xFFFFFFFF),
     touchTargetLine: Color(0xFFFFFFFF),
-    knobFaceTop: Color(0xFF2E2E30),
-    knobFaceBottom: Color(0xFF171719),
     // Dim less than [dark]: a disabled control must still clear the contrast
     // floor under the high-contrast preference.
     disabledOpacity: 0.62,
     // Lifted alongside [disabledOpacity]: an untraced row holding a disabled
     // control multiplies the two, and high contrast must stay readable.
-    traceDimOpacity: 0.5,
   );
 }
 

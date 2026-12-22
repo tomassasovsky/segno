@@ -442,7 +442,6 @@
             }
         }
     },
-    "deviceLabel": "Device",
     "systemDefault": "System default",
     "effectNone": "None",
     "effectDrive": "Drive",
@@ -2483,10 +2482,6 @@
     "recoveryModeRedoBody": "Choose Free in Loop settings, then Redo again",
     "recoveryWaitTitle": "Recovery is not ready yet",
     "recoveryWaitBody": "Let the current change finish, then try again",
-    "loopSettingsStage": "Stage",
-    "@loopSettingsStage": {
-        "description": "Top-bar button that returns to the stage."
-    },
     "loopSettingsBack": "Back",
     "@loopSettingsBack": {
         "description": "Accessible name of the top-bar Back button."
@@ -5780,15 +5775,6 @@
     "@footReverseOverdubRefused": {
         "description": "Foot Reverse: Record / Play refused an overdub on a reversed track."
     },
-    "settingsCrumb": "SETTINGS / {page}",
-    "@settingsCrumb": {
-        "description": "Breadcrumb over a Settings destination page, for example SETTINGS / Device.",
-        "placeholders": {
-            "page": {
-                "type": "String"
-            }
-        }
-    },
     "settingsNetworkTitle": "Network",
     "@settingsNetworkTitle": {
         "description": "Title of the Network settings page."
@@ -5800,10 +5786,6 @@
     "displaysTrackDisplay": "Track display",
     "@displaysTrackDisplay": {
         "description": "Heading of the Displays page card for the small panel that shows the selected track (the 7-inch panel)."
-    },
-    "displaysMainDisplay": "Main display",
-    "@displaysMainDisplay": {
-        "description": "Heading of the Displays page card for the large panel that shows the stage and pages."
     },
     "displaysNotConnected": "Not connected",
     "@displaysNotConnected": {
@@ -6016,29 +5998,13 @@
     "@aboutLastFlashedCaption": {
         "description": "Caption under the controller firmware when it comes from this console's flash record, not from the board."
     },
-    "aboutNotReportedCaption": "No device version was read",
-    "@aboutNotReportedCaption": {
-        "description": "Caption under the controller firmware when neither the board nor a flash record named a version."
+    "controllerUpdatesWithSegno": "It updates together with Segno.",
+    "@controllerUpdatesWithSegno": {
+        "description": "Under the Pedal board title on the Pedal board firmware page: there is nothing to press, the board's firmware comes with Segno's updates."
     },
-    "controllerFirmwareTitle": "Controller firmware",
-    "@controllerFirmwareTitle": {
-        "description": "Title of the Controller firmware page."
-    },
-    "controllerFirmwareCrumb": "SETTINGS / About Segno / Controller firmware",
-    "@controllerFirmwareCrumb": {
-        "description": "Breadcrumb over the Controller firmware page."
-    },
-    "controllerInstalledPanel": "Installed",
-    "@controllerInstalledPanel": {
-        "description": "Heading of the Controller firmware page's panel of what the board runs."
-    },
-    "controllerUpdateUnsupported": "Controller update support has not been established for this hardware.",
-    "@controllerUpdateUnsupported": {
-        "description": "Controller firmware page: the console cannot update the board's firmware itself."
-    },
-    "controllerSoftwareUpdates": "Software updates",
-    "@controllerSoftwareUpdates": {
-        "description": "Controller firmware page button that opens the Updates page."
+    "controllerPowerUsbRow": "USB-C",
+    "@controllerPowerUsbRow": {
+        "description": "The Pedal board firmware page's Power supply row: what the USB-C charger supplies."
     },
     "updatesPanelAvailable": "Update available",
     "@updatesPanelAvailable": {

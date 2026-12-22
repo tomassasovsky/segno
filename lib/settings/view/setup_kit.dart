@@ -1236,6 +1236,7 @@ class SetupFactRow extends StatelessWidget {
   const new({
     required this.label,
     this.value,
+    this.sub,
     this.trailing,
     this.onTap,
     this.last = false,
@@ -1244,6 +1245,9 @@ class SetupFactRow extends StatelessWidget {
 
   /// The fact's name.
   final String label;
+
+  /// The line under the name (where the fact came from).
+  final String? sub;
 
   /// The fact, muted at the far end.
   final String? value;
@@ -1260,6 +1264,7 @@ class SetupFactRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final value = this.value;
+    final sub = this.sub;
     final row = Container(
       constraints: const BoxConstraints(minHeight: 78),
       decoration: last
@@ -1271,7 +1276,18 @@ class SetupFactRow extends StatelessWidget {
             ),
       child: Row(
         children: [
-          Text(label, style: SetupText.rowLabel),
+          if (sub == null)
+            Text(label, style: SetupText.rowLabel)
+          else
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: SetupText.rowLabel),
+                const SizedBox(height: 3),
+                Text(sub, style: SetupText.rowSub),
+              ],
+            ),
           const SizedBox(width: 18),
           Expanded(
             child: value == null
@@ -1294,14 +1310,14 @@ class SetupFactRow extends StatelessWidget {
     final onTap = this.onTap;
     if (onTap == null) {
       return Semantics(
-        label: [label, ?value].join(', '),
+        label: [label, ?value, ?sub].join(', '),
         container: true,
         child: row,
       );
     }
     return Semantics(
       button: true,
-      label: [label, ?value].join(', '),
+      label: [label, ?value, ?sub].join(', '),
       excludeSemantics: true,
       child: SetupFocusable(onActivate: onTap, child: row),
     );

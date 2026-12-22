@@ -7,7 +7,6 @@ import 'package:segno/audio_setup/cubit/audio_setup_cubit.dart';
 import 'package:segno/common/console_rename_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
-import 'package:segno/settings/view/settings_fact_panel.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/system/controller_facts.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
@@ -256,49 +255,3 @@ String controllerConnection(AppLocalizations l10n, PedalLinkStatus status) =>
       PedalLinkStatus.disconnected => l10n.aboutConnectionDisconnected,
       PedalLinkStatus.incompatible => l10n.aboutConnectionIncompatible,
     };
-
-/// The Firmware row for [facts], shared by About and the Controller firmware
-/// page: the version, and under it where it came from when that was not the
-/// board itself.
-class ControllerFirmwareRow extends StatelessWidget {
-  /// Creates the Firmware row for [facts].
-  const new({required this.facts, super.key});
-
-  /// What the console knows about the board.
-  final ControllerFacts facts;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return SettingsFactRow(
-      key: const Key('controller_firmware'),
-      label: l10n.aboutFirmwareRow,
-      value: facts.firmware ?? l10n.aboutNotReported,
-      caption: switch (facts.source) {
-        ControllerFactsSource.reported => null,
-        ControllerFactsSource.lastFlashed => l10n.aboutLastFlashedCaption,
-        ControllerFactsSource.notReported => l10n.aboutNotReportedCaption,
-      },
-    );
-  }
-}
-
-/// The Wire protocol row for [facts], shared by About and the Controller
-/// firmware page.
-class ControllerProtocolRow extends StatelessWidget {
-  /// Creates the Wire protocol row for [facts].
-  const new({required this.facts, super.key});
-
-  /// What the console knows about the board.
-  final ControllerFacts facts;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return SettingsFactRow(
-      key: const Key('controller_protocol'),
-      label: l10n.aboutWireProtocolRow,
-      value: facts.protocol?.toString() ?? l10n.aboutNotReported,
-    );
-  }
-}
