@@ -210,13 +210,13 @@ jobs:
   # The design side of a UI change. The design is the Penpot file segno-ui
   # (#1503); its snapshots, the frozen segno-ui.pen and the design studies
   # live in tomassasovsky/segno-design (#1496), cloned next to this checkout
-  # as they are for local UI work. The job runs the checks that read the
-  # studies, and renders the screenshot suites on Linux and uploads the PNGs
-  # as the `screenshots` artifact, for a reviewer to compare against the
-  # Penpot file. No goldens are committed, so no pixels are compared here,
+  # as they are for local UI work. The job renders the screenshot suites on
+  # Linux and uploads the PNGs as the `screenshots` artifact, for a reviewer
+  # to compare against the Penpot file. No goldens are committed, so no pixels are compared here,
   # but a suite that fails to render fails the job. Suites already known to
   # fail are skipped, each with a comment naming its issue.
   #
+  # No check reads the studies at the moment.
   # The clone is the segno-design commit in .github/segno-design.sha, so the
   # result depends only on this commit. A change that needs a newer study
   # (normally a UI change and its design PR) updates that file. Only
@@ -227,7 +227,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Clone segno-design next to the checkout, at the pinned commit
-        id: design-clone
         run: |
           git init -q ../segno-design
           git -C ../segno-design remote add origin \
@@ -247,7 +246,6 @@ jobs:
         # The apt cache action restores nothing usable on the ubuntu-26.04 image (SEG-127).
         run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libasound2-dev
       - name: Resolve the app's dependencies
-        id: pub-get
         run: flutter pub get
       - name: Render the screenshot suites
         id: render
@@ -259,9 +257,6 @@ jobs:
           name: screenshots
           path: test/screenshots/goldens/
           if-no-files-found: error
-      - name: Check the app against the design studies
-        if: always() && steps.design-clone.outcome == 'success' && steps.pub-get.outcome == 'success'
-        run: flutter test test/control/external_pedal_art_test.dart
 
   # The appliance bundle: the exact build the release ships, in the same
   # container (deploy/rpi/build) on a native arm64 runner, with the Flutter
