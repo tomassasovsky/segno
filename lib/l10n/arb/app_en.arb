@@ -8532,7 +8532,7 @@
     "@instrumentsUseComputerKeys": {
         "description": "The computer keys row's toggle, accessible name."
     },
-    "instrumentsButtonNotes": "Notes played by buttons",
+    "instrumentsButtonNotes": "Notes the pedals play",
     "@instrumentsButtonNotes": {
         "description": "Row and title: the notes pedals and MIDI buttons are offered for this instrument."
     },
@@ -8540,9 +8540,9 @@
     "@instrumentsNoAssignments": {
         "description": "The Pedals & controls list before any control names the instrument."
     },
-    "instrumentsUseNotes": "Use notes",
+    "instrumentsUseNotes": "Use these notes",
     "@instrumentsUseNotes": {
-        "description": "Saves the notes played by buttons."
+        "description": "Keeps the notes chosen in the notes editor."
     },
     "instrumentsLiveSound": "Live sound",
     "@instrumentsLiveSound": {
@@ -8559,22 +8559,6 @@
     "instrumentsEffects": "Effects",
     "@instrumentsEffects": {
         "description": "Opens the instrument's input effects."
-    },
-    "instrumentsPlayKeyboard": "Play the keyboard",
-    "@instrumentsPlayKeyboard": {
-        "description": "The touch keyboard's legend."
-    },
-    "instrumentsPlayPads": "Play the pads",
-    "@instrumentsPlayPads": {
-        "description": "The touch pads' legend."
-    },
-    "instrumentsLowerOctave": "Lower octave",
-    "@instrumentsLowerOctave": {
-        "description": "Moves the mapping editor's keyboard down an octave."
-    },
-    "instrumentsHigherOctave": "Higher octave",
-    "@instrumentsHigherOctave": {
-        "description": "Moves the mapping editor's keyboard up an octave."
     },
     "instrumentsFamily": "{family, select, keys{Keys} organs{Organs} synths{Synths} bass{Bass} strings{Strings} drums{Drums} percussion{Percussion} other{Sounds}}",
     "@instrumentsFamily": {
@@ -8639,26 +8623,9 @@
             }
         }
     },
-    "instrumentsMidiInputTitle": "MIDI input",
-    "@instrumentsMidiInputTitle": {
-        "description": "The MIDI input sheet's title."
-    },
-    "instrumentsPortDisconnected": "{name} · Disconnected",
-    "@instrumentsPortDisconnected": {
-        "description": "A MIDI device in the MIDI input sheet that is not plugged in.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "instrumentsReceiveChannel": "Receive channel",
-    "@instrumentsReceiveChannel": {
-        "description": "The MIDI input sheet's channel field."
-    },
-    "instrumentsAllChannels": "All channels",
+    "instrumentsAllChannels": "All",
     "@instrumentsAllChannels": {
-        "description": "The channel field's value when the instrument listens on every channel."
+        "description": "The MIDI input popup's Channel when the instrument listens on every channel."
     },
     "instrumentsLowestNote": "Lowest note",
     "@instrumentsLowestNote": {
@@ -8677,59 +8644,13 @@
             }
         }
     },
-    "instrumentsFullRange": "Incoming pitch and velocity pass through the full selected range.",
-    "@instrumentsFullRange": {
-        "description": "The MIDI input sheet's hint when no other instrument overlaps."
-    },
-    "instrumentsMidiExtras": "Sustain · pitch bend ±2 semitones · modulation · pressure",
-    "@instrumentsMidiExtras": {
-        "description": "What else the MIDI input passes to the instrument."
-    },
-    "instrumentsRemapping": "Note & pad remapping",
-    "@instrumentsRemapping": {
-        "description": "Opens the MIDI note mappings from the MIDI input sheet."
-    },
-    "instrumentsKeyMappingsTitle": "Computer key mappings",
-    "@instrumentsKeyMappingsTitle": {
-        "description": "The computer key mappings sheet's title."
-    },
-    "instrumentsMidiMappingsTitle": "MIDI note mappings",
-    "@instrumentsMidiMappingsTitle": {
-        "description": "The MIDI note and pad remaps list's title."
-    },
-    "instrumentsAddMapping": "Add mapping",
-    "@instrumentsAddMapping": {
-        "description": "Adds a row to a mappings list."
-    },
     "instrumentsNoMappings": "No custom mappings.",
     "@instrumentsNoMappings": {
         "description": "A mappings list with no rows."
     },
-    "instrumentsRemoveMapping": "Remove mapping {number}",
-    "@instrumentsRemoveMapping": {
-        "description": "The accessible name of a mapping row's remove button.",
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "instrumentsComputerKeyboard": "Computer keyboard",
-    "@instrumentsComputerKeyboard": {
-        "description": "The detail line of a computer key mapping's source."
-    },
-    "instrumentsMidiNoteSource": "MIDI {note}",
-    "@instrumentsMidiNoteSource": {
-        "description": "A MIDI note mapping's source, by note name.",
-        "placeholders": {
-            "note": {
-                "type": "String"
-            }
-        }
-    },
-    "instrumentsMidiCcSource": "MIDI CC {number}",
+    "instrumentsMidiCcSource": "CC {number}",
     "@instrumentsMidiCcSource": {
-        "description": "A MIDI controller mapping's source.",
+        "description": "A MIDI controller mapping's source, on its keycap.",
         "placeholders": {
             "number": {
                 "type": "int"
@@ -8757,33 +8678,9 @@
             }
         }
     },
-    "instrumentsAddKeyMapping": "Add computer key mapping",
-    "@instrumentsAddKeyMapping": {
-        "description": "The mapping editor's title for a new computer key mapping."
-    },
-    "instrumentsEditKeyMapping": "Edit computer key mapping",
-    "@instrumentsEditKeyMapping": {
-        "description": "The mapping editor's title for a computer key mapping."
-    },
-    "instrumentsAddMidiMapping": "Add MIDI mapping",
-    "@instrumentsAddMidiMapping": {
-        "description": "The mapping editor's title for a new MIDI mapping."
-    },
-    "instrumentsEditMidiMapping": "Edit MIDI mapping",
-    "@instrumentsEditMidiMapping": {
-        "description": "The mapping editor's title for a MIDI mapping."
-    },
-    "instrumentsMappingControl": "Control",
-    "@instrumentsMappingControl": {
-        "description": "The mapping editor's control field."
-    },
     "instrumentsComputerKey": "Computer key",
     "@instrumentsComputerKey": {
         "description": "The kind of control a computer key mapping learns."
-    },
-    "instrumentsMidiNoteOrButton": "MIDI note or button",
-    "@instrumentsMidiNoteOrButton": {
-        "description": "The kind of control a MIDI mapping learns."
     },
     "instrumentsPressAKey": "Press a key",
     "@instrumentsPressAKey": {
@@ -8797,13 +8694,13 @@
     "@instrumentsLearnControl": {
         "description": "The Learn button before a control is learned."
     },
-    "instrumentsLearnKeyHint": "Press Learn, then a key on your keyboard.",
+    "instrumentsLearnKeyHint": "Press a key on your keyboard. Escape cancels.",
     "@instrumentsLearnKeyHint": {
-        "description": "The control field's hint before a computer key is learned."
+        "description": "Beside the keycap while the editor waits for a computer key."
     },
-    "instrumentsLearnMidiHint": "Press Learn, then play a MIDI note or button.",
+    "instrumentsLearnMidiHint": "Play the pad or note.",
     "@instrumentsLearnMidiHint": {
-        "description": "The control field's hint before a MIDI control is learned."
+        "description": "Beside the keycap while the editor waits for a MIDI pad, note or controller."
     },
     "instrumentsKeyRefused": "Choose a letter, number or punctuation key.",
     "@instrumentsKeyRefused": {
@@ -8812,10 +8709,6 @@
     "instrumentsMappingNotes": "Notes",
     "@instrumentsMappingNotes": {
         "description": "The mapping editor's notes field."
-    },
-    "instrumentsChooseBelow": "Choose on the keyboard below",
-    "@instrumentsChooseBelow": {
-        "description": "The notes field before any note is chosen."
     },
     "instrumentsRemoveNote": "Remove {note}",
     "@instrumentsRemoveNote": {
@@ -8826,17 +8719,13 @@
             }
         }
     },
-    "instrumentsLearnNotes": "Learn notes",
+    "instrumentsLearnNotes": "Learn by playing",
     "@instrumentsLearnNotes": {
-        "description": "Starts learning the mapping's notes from MIDI."
+        "description": "Starts learning the notes from MIDI in the notes editor."
     },
     "instrumentsPlayNotesNow": "Play notes now",
     "@instrumentsPlayNotesNow": {
         "description": "The Learn notes button while it waits for MIDI notes."
-    },
-    "instrumentsNoteNumber": "MIDI note number",
-    "@instrumentsNoteNumber": {
-        "description": "The accessible name of the note number entry."
     },
     "instrumentsStepDown": "Decrease",
     "@instrumentsStepDown": {
@@ -8846,33 +8735,78 @@
     "@instrumentsStepUp": {
         "description": "Screen reader name of a controller editor number field's plus button, after the field's name."
     },
-    "instrumentsAddNote": "Add note",
-    "@instrumentsAddNote": {
-        "description": "Adds the note number entry's note."
-    },
-    "instrumentsNotesToPlay": "Notes to play · choose one or more",
+    "instrumentsNotesToPlay": "Tap the notes to play together.",
     "@instrumentsNotesToPlay": {
-        "description": "The mapping editor's keyboard heading."
+        "description": "Over the notes editor's keyboard."
     },
-    "instrumentsViewRange": "View {low}–{high}",
-    "@instrumentsViewRange": {
-        "description": "The notes the mapping editor's keyboard shows.",
+    "instrumentsMappingConflict": "Already in the list. Change its notes there.",
+    "@instrumentsMappingConflict": {
+        "description": "Beside the keycap when another row has the learned key or pad."
+    },
+    "instrumentsChannel": "Channel",
+    "@instrumentsChannel": {
+        "description": "The MIDI input popup's channel stepper."
+    },
+    "instrumentsRemappingHelp": "Make a pad or key play other notes",
+    "@instrumentsRemappingHelp": {
+        "description": "Under Note and pad remapping in the MIDI input popup."
+    },
+    "instrumentsKeysHelp": "Tap a key to change the notes it plays.",
+    "@instrumentsKeysHelp": {
+        "description": "Under the Computer keys popup's title."
+    },
+    "instrumentsPadsHelp": "Tap a pad to change the notes it plays.",
+    "@instrumentsPadsHelp": {
+        "description": "Under the Note and pad remapping title."
+    },
+    "instrumentsAddKey": "+ Add a key",
+    "@instrumentsAddKey": {
+        "description": "Adds a computer key to the list."
+    },
+    "instrumentsAddPad": "+ Add a pad",
+    "@instrumentsAddPad": {
+        "description": "Adds a MIDI pad or note to the list."
+    },
+    "instrumentsPadOrNote": "Pad or note",
+    "@instrumentsPadOrNote": {
+        "description": "The title of a MIDI remap's editor."
+    },
+    "instrumentsKeyLabel": "Key",
+    "@instrumentsKeyLabel": {
+        "description": "The label of the editor row that shows the computer key."
+    },
+    "instrumentsPadLabel": "Pad",
+    "@instrumentsPadLabel": {
+        "description": "The label of the editor row that shows the MIDI pad, note or controller."
+    },
+    "instrumentsChooseKey": "Choose a key",
+    "@instrumentsChooseKey": {
+        "description": "Learns the computer key of a new mapping."
+    },
+    "instrumentsChoosePad": "Choose a pad",
+    "@instrumentsChoosePad": {
+        "description": "Learns the MIDI pad or note of a new mapping."
+    },
+    "instrumentsUseAnotherKey": "Use another key",
+    "@instrumentsUseAnotherKey": {
+        "description": "Learns another computer key for a mapping."
+    },
+    "instrumentsUseAnotherPad": "Use another pad",
+    "@instrumentsUseAnotherPad": {
+        "description": "Learns another MIDI pad or note for a mapping."
+    },
+    "instrumentsRemoveKey": "Remove",
+    "@instrumentsRemoveKey": {
+        "description": "Takes the key or pad being edited out of the list."
+    },
+    "instrumentsNotesFull": "Up to {count} notes. Take one out to add another.",
+    "@instrumentsNotesFull": {
+        "description": "Over the notes editor's keyboard when no more notes fit.",
         "placeholders": {
-            "low": {
-                "type": "String"
-            },
-            "high": {
-                "type": "String"
+            "count": {
+                "type": "int"
             }
         }
-    },
-    "instrumentsMappingConflict": "This source already has a mapping. Edit its existing notes.",
-    "@instrumentsMappingConflict": {
-        "description": "The mapping editor's message when another row has the learned control."
-    },
-    "instrumentsUseMapping": "Use mapping",
-    "@instrumentsUseMapping": {
-        "description": "Keeps the mapping and returns to the list."
     },
     "instrumentsEditorClosed": "This instrument changed elsewhere, so its editor closed without saving.",
     "@instrumentsEditorClosed": {
