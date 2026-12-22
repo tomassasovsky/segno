@@ -433,13 +433,17 @@ class _FxChainEditorState extends State<FxChainEditor> {
       (b) =>
           destination.kind == FxDestinationKind.recordedTrack &&
               !destination.isAllTracks
-          ? b.state.tracks.elementAtOrNull(destination.index)?.lanes.length ?? 0
+          ? fxTrackInputs(b.state.tracks.elementAtOrNull(destination.index))
+                .length
           : 0,
     );
     final rackGroup = _rack == null
         ? null
         : groups.where((g) => g.rack?.id == _rack).firstOrNull;
-    final chainTop = parts > 1 ? _partsHeight : 0.0;
+    // Kept while one input's effects are open, so the way back to the whole
+    // track stays even when that input is switched off meanwhile.
+    final picksInput = parts > 1 || destination.part is FxRecordedPart;
+    final chainTop = picksInput ? _partsHeight : 0.0;
     final params = _params(entry);
     final focused = params.isEmpty ? 0 : _focused.clamp(0, params.length - 1);
     // An off chain's tiles are dim, and no tile has the encoder while the
@@ -479,7 +483,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
     final prefix = destination.isAllTracks
         ? '${l10n.fxAllTracks} · '
         : partName != null
-        ? '${l10n.fxPartEncoder(partName)} · '
+        ? '$partName · '
         : '';
     String moveHint() {
       if (move == null || lifted == null || order == null) return '';
@@ -555,7 +559,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       spacing: 14,
                       children: [
-                        if (parts > 1) _PartsRow(destination: destination),
+                        if (picksInput) _PartsRow(destination: destination),
                         SizedBox(
                           height: rowHeight,
                           child: Row(
@@ -1074,8 +1078,8 @@ class _ChainOffNote extends StatelessWidget {
   );
 }
 
-/// `Effects on` and the parts picker over a track with more than one part
-/// (`FxParts`): the whole track, then each part by its input's name.
+/// `Effects on` over a track that records more than one input (`FxParts`): the
+/// whole track, then each input by its name.
 class _PartsRow extends StatelessWidget {
   const new({required this.destination});
 
@@ -1084,12 +1088,13 @@ class _PartsRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    // As text, so the row rebuilds when an input changes, not on every poll.
     final inputs = context.select<LooperBloc, String>(
       (b) => [
-        for (final lane
-            in b.state.tracks.elementAtOrNull(destination.index)?.lanes ??
-                const <Lane>[])
-          lane.inputChannel,
+        for (final (:lane, :input) in fxTrackInputs(
+          b.state.tracks.elementAtOrNull(destination.index),
+        ))
+          '$lane:$input',
       ].join(','),
     );
     final names = context.select<InputsCubit, Map<int, String>>(
@@ -1100,16 +1105,14 @@ class _PartsRow extends StatelessWidget {
     );
     final options = <(FxTrackPart, String)>[
       (FxTrackPart.whole, l10n.fxWholeTrack),
-      for (final (lane, input) in inputs.split(',').indexed)
+      for (final [lane, input]
+          in inputs
+              .split(',')
+              .where((each) => each.isNotEmpty)
+              .map((each) => each.split(':').map(int.parse).toList()))
         (
           FxTrackPart.part(lane),
-          fxPartName(
-            l10n,
-            lane: lane,
-            input: int.parse(input),
-            names: names,
-            sources: sources,
-          ),
+          l10n.inputName(names, input, sources: sources),
         ),
     ];
     return SizedBox(
@@ -1173,7 +1176,7 @@ class _PartsRow extends StatelessWidget {
           ),
           Flexible(
             child: AppText(
-              l10n.fxPartsNote,
+              l10n.fxInputsNote,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(

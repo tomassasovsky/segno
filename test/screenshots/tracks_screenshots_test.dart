@@ -3642,6 +3642,7 @@ void main() {
     LooperState rig({
       List<TrackEffect> effects = const [],
       bool chainOn = true,
+      List<Lane> lanes = const [],
     }) => LooperState(
       status: status,
       outputBusCount: 2,
@@ -3659,6 +3660,7 @@ void main() {
           outputMask: 0xF,
           effects: effects,
           chainEnabled: chainOn,
+          lanes: lanes,
         ),
         const Track(channel: 2),
         const Track(channel: 3, state: TrackState.playing, muted: true),
@@ -3885,6 +3887,24 @@ void main() {
           locale: locale,
         );
         await shoot(tester, 'edit_panel_fx$tag');
+        stageEdits.dismiss();
+        await tester.pump(const Duration(milliseconds: 400));
+      }, skip: !rendersScreenshots);
+
+      testWidgets('a track that records two inputs$tag', (tester) async {
+        stubWrites();
+        seed(
+          rig(
+            effects: chain,
+            lanes: const [Lane(inputChannel: 0), Lane(inputChannel: 1)],
+          ),
+        );
+        await openPanel(
+          tester,
+          const FxDestination.recordedTrack(1),
+          locale: locale,
+        );
+        await shoot(tester, 'edit_panel_fx_inputs$tag');
         stageEdits.dismiss();
         await tester.pump(const Duration(milliseconds: 400));
       }, skip: !rendersScreenshots);

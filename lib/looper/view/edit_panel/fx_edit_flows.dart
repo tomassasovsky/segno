@@ -286,8 +286,8 @@ String watchFxPanelName(BuildContext context, FxDestination destination) =>
       )
     : watchFxDestinationName(context, destination);
 
-/// The selected part's name when [destination] is one part of a track
-/// (`FxParts`), else null. Watched.
+/// The input [destination] was recorded from when it is one of a track's
+/// inputs (`FxParts`), by its name, else null. Watched.
 String? watchFxPartName(BuildContext context, FxDestination destination) {
   final lane = switch (destination.part) {
     FxRecordedPart(:final lane)
@@ -299,11 +299,10 @@ String? watchFxPartName(BuildContext context, FxDestination destination) {
   final input = context.select<LooperBloc, int?>(
     (b) => lane == null
         ? null
-        : b.state.tracks
-              .elementAtOrNull(destination.index)
-              ?.lanes
-              .elementAtOrNull(lane)
-              ?.inputChannel,
+        : fxTrackInputs(b.state.tracks.elementAtOrNull(destination.index))
+              .where((each) => each.lane == lane)
+              .firstOrNull
+              ?.input,
   );
   final names = context.select<InputsCubit, Map<int, String>>(
     (c) => c.state.names,
@@ -312,13 +311,7 @@ String? watchFxPartName(BuildContext context, FxDestination destination) {
     (b) => b.state.liveSources,
   );
   if (lane == null || input == null) return null;
-  return fxPartName(
-    context.l10n,
-    lane: lane,
-    input: input,
-    names: names,
-    sources: sources,
-  );
+  return context.l10n.inputName(names, input, sources: sources);
 }
 
 /// Whether a sound tried at [address] can be heard: an input always, a
