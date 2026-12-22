@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:console_services_repository/console_services_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
@@ -65,7 +63,6 @@ class ReadoutScreenView extends StatefulWidget {
 class _ReadoutScreenViewState extends State<ReadoutScreenView> {
   late final ValueNotifier<WaveformFrame> _frame;
   late final ValueNotifier<PerformanceReadout> _readout;
-  final _refusals = StreamController<ReadoutRefusal>.broadcast();
 
   @override
   void initState() {
@@ -79,7 +76,6 @@ class _ReadoutScreenViewState extends State<ReadoutScreenView> {
   void dispose() {
     _frame.dispose();
     _readout.dispose();
-    unawaited(_refusals.close());
     super.dispose();
   }
 
@@ -91,21 +87,14 @@ class _ReadoutScreenViewState extends State<ReadoutScreenView> {
   @override
   Widget build(BuildContext context) {
     final cubit = context.read<ReadoutScreenCubit>();
-    return MultiBlocListener(
-      listeners: [
-        BlocListener<ReadoutScreenCubit, ReadoutScreenState>(
-          listener: _onState,
-        ),
-        BlocListener<ReadoutScreenCubit, ReadoutScreenState>(
-          listenWhen: (previous, current) =>
-              previous.refusals != current.refusals,
-          listener: (context, state) => _refusals.add(state.refusal!),
-        ),
-      ],
+    return BlocListener<ReadoutScreenCubit, ReadoutScreenState>(
+      listener: _onState,
       child: BlocBuilder<ReadoutScreenCubit, ReadoutScreenState>(
         buildWhen: (previous, current) =>
             previous.calibration != current.calibration ||
-            previous.visible != current.visible,
+            previous.visible != current.visible ||
+            previous.view != current.view ||
+            previous.footModeChanged != current.footModeChanged,
         builder: (context, state) {
           final calibration = state.calibration;
           if (calibration != null) {
@@ -118,9 +107,10 @@ class _ReadoutScreenViewState extends State<ReadoutScreenView> {
               ? WaveformWindowApp(
                   frame: _frame,
                   readout: _readout,
+                  view: state.view,
                   onActivity: cubit.activity,
-                  onCommand: cubit.command,
-                  refusals: _refusals.stream,
+                  onView: cubit.showView,
+                  footModeChanged: state.footModeChanged,
                 )
               : ColoredBox(color: AppTheme.readout.scaffoldBackgroundColor);
         },

@@ -42,6 +42,11 @@ void main() {
     expect(drive.current, isEmpty);
   });
 
+  test('the fakes report no titled export (SEG-230)', () async {
+    expect(await drive.exports.isEmpty, isTrue);
+    expect(await NoDrive().exports.isEmpty, isTrue);
+  });
+
   test('a taken name is refused under ask', () async {
     await copy('a.wav', ConflictPolicy.ask);
     await expectLater(

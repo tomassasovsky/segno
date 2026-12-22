@@ -617,6 +617,28 @@ void main() {
     });
   });
 
+  group('readout views', () {
+    test('default to the selected track alone', () async {
+      expect(await repository.loadReadoutViews(), ReadoutViewSetup.defaults);
+    });
+
+    test('round-trip a saved setup', () async {
+      final setup = ReadoutViewSetup.defaults
+          .withView(ReadoutViewChoice.time, on: true)
+          .moved(2, 0)
+          .startingOn(ReadoutViewChoice.time);
+      await repository.saveReadoutViews(setup);
+      expect(await repository.loadReadoutViews(), setup);
+    });
+
+    test('a garbled record reads as the defaults', () async {
+      store.values['ui.readout_views'] = '{not json';
+      expect(await repository.loadReadoutViews(), ReadoutViewSetup.defaults);
+      store.values['ui.readout_views'] = '[1, 2]';
+      expect(await repository.loadReadoutViews(), ReadoutViewSetup.defaults);
+    });
+  });
+
   group('input names', () {
     test('round-trips a saved name', () async {
       await repository.saveInputName(device: 'Scarlett', input: 1, name: 'mic');
@@ -1501,6 +1523,62 @@ void main() {
     test('stays shown once saved', () async {
       await repository.saveFxStopChangeNoticeShown();
       expect(await repository.loadFxStopChangeNoticeShown(), isTrue);
+    });
+  });
+
+  group('appearance (SEG-229)', () {
+    test('reads the board defaults when nothing was saved', () async {
+      expect(await repository.loadAppearance(), const AppearanceSettings());
+    });
+
+    test('round-trips every choice', () async {
+      const chosen = AppearanceSettings(
+        trackView: TrackView.rings,
+        overdubColour: OverdubColour.red,
+        textSize: StageTextSize.large,
+        pedalStrip: PedalStripSetting.on,
+        mixerMode: MixerModeShows.level,
+        motion: StageMotion.reduced,
+        setupOpensAs: SetupOpensAs.sheet,
+        footModeColours: FootModeColours.loopColours,
+      );
+      await repository.saveAppearance(chosen);
+      expect(await repository.loadAppearance(), chosen);
+    });
+
+    test('copyWith changes only the choices it names', () {
+      const defaults = AppearanceSettings();
+      expect(defaults.copyWith(), defaults);
+      expect(defaults.copyWith().hashCode, defaults.hashCode);
+      const chosen = AppearanceSettings(
+        trackView: TrackView.rings,
+        overdubColour: OverdubColour.red,
+        textSize: StageTextSize.large,
+        pedalStrip: PedalStripSetting.on,
+        mixerMode: MixerModeShows.level,
+        motion: StageMotion.reduced,
+        setupOpensAs: SetupOpensAs.sheet,
+        footModeColours: FootModeColours.loopColours,
+      );
+      expect(
+        defaults.copyWith(
+          trackView: TrackView.rings,
+          overdubColour: OverdubColour.red,
+          textSize: StageTextSize.large,
+          pedalStrip: PedalStripSetting.on,
+          mixerMode: MixerModeShows.level,
+          motion: StageMotion.reduced,
+          setupOpensAs: SetupOpensAs.sheet,
+          footModeColours: FootModeColours.loopColours,
+        ),
+        chosen,
+      );
+      expect(defaults.copyWith(motion: StageMotion.reduced), isNot(defaults));
+    });
+
+    test('an unknown stored name reads as the default', () async {
+      await store.setString('ui.appearance.trackView', 'mixer');
+      expect((await repository.loadAppearance()).trackView, TrackView.meters);
     });
   });
 

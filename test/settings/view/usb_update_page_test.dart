@@ -1,0 +1,274 @@
+import 'dart:async';
+
+import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart' show LooperState;
+import 'package:material_ui/material_ui.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
+import 'package:segno/appliance/power_off/power_gate.dart';
+import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/performance/cubit/performance_recorder_cubit.dart';
+import 'package:segno/session/cubit/session_cubit.dart';
+import 'package:segno/settings/view/usb_update_page.dart';
+import 'package:segno/theme/theme.dart';
+import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:segno/update/usb/cubit/usb_update_cubit.dart';
+import 'package:segno/update/usb/usb_update_package.dart';
+import 'package:update_repository/update_repository.dart';
+
+class _MockUsb extends MockCubit<UsbUpdateState> implements UsbUpdateCubit;
+
+class _MockUpdateCubit extends MockCubit<UpdateState> implements UpdateCubit;
+
+class _MockPowerCubit extends MockCubit<PowerState> implements PowerCubit;
+
+class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
+    implements LooperBloc;
+
+class _MockRecorder extends MockCubit<PerformanceRecorderState>
+    implements PerformanceRecorderCubit;
+
+class _MockSessionCubit extends MockCubit<SessionState> implements SessionCubit;
+
+final _newer = UsbUpdatePackage(
+  generation: 1,
+  path: '/media/1/segno-1.1.0.raucb',
+  sizeBytes: 3 * 1024 * 1024 + 1,
+  version: Version(1, 1, 0),
+);
+
+final _older = UsbUpdatePackage(
+  generation: 1,
+  path: '/media/1/segno-0.9.0.raucb',
+  sizeBytes: 1024,
+  version: Version(0, 9, 0),
+);
+
+final _newest = UsbUpdatePackage(
+  generation: 1,
+  path: '/media/1/segno-1.2.0.raucb',
+  sizeBytes: 1024,
+  version: Version(1, 2, 0),
+);
+
+const _unversioned = UsbUpdatePackage(
+  generation: 1,
+  path: '/media/1/update.raucb',
+  sizeBytes: 1024,
+);
+
+/// Install from USB (SysUsbUpdate): the drive's packages, one picked, and
+/// Install and restart.
+void main() {
+  late _MockUsb usb;
+  late _MockPowerCubit power;
+
+  setUpAll(() => registerFallbackValue(const PowerSnapshot()));
+
+  setUp(() {
+    usb = _MockUsb();
+    power = _MockPowerCubit();
+    whenListen(
+      power,
+      const Stream<PowerState>.empty(),
+      initialState: const PowerState(),
+    );
+  });
+
+  Future<AppLocalizations> pump(
+    WidgetTester tester,
+    UsbUpdateState state, {
+    Stream<UsbUpdateState> states = const Stream.empty(),
+  }) async {
+    tester.view
+      ..physicalSize = const Size(1920, 1080)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    whenListen(usb, states, initialState: state);
+    final update = _MockUpdateCubit();
+    whenListen(
+      update,
+      const Stream<UpdateState>.empty(),
+      initialState: UpdateState(currentVersion: Version(1, 0, 0)),
+    );
+    final looper = _MockLooperBloc();
+    whenListen(
+      looper,
+      const Stream<LooperState>.empty(),
+      initialState: const LooperState(),
+    );
+    final recorder = _MockRecorder();
+    whenListen(
+      recorder,
+      const Stream<PerformanceRecorderState>.empty(),
+      initialState: const PerformanceRecorderIdle(),
+    );
+    final session = _MockSessionCubit();
+    whenListen(
+      session,
+      const Stream<SessionState>.empty(),
+      initialState: const SessionState(currentSessionName: 'set'),
+    );
+    await tester.pumpWidget(
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<UsbUpdateCubit>.value(value: usb),
+          BlocProvider<UpdateCubit>.value(value: update),
+          BlocProvider<PowerCubit>.value(value: power),
+          BlocProvider<LooperBloc>.value(value: looper),
+          BlocProvider<PerformanceRecorderCubit>.value(value: recorder),
+          BlocProvider<SessionCubit>.value(value: session),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.neon,
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const UsbUpdateView(),
+        ),
+      ),
+    );
+    // Not settled: the copy's bar runs until the copy ends.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    return AppLocalizations.of(tester.element(find.byType(UsbUpdateView)));
+  }
+
+  testWidgets('no drive, reading and an empty drive each say so', (
+    tester,
+  ) async {
+    var l10n = await pump(
+      tester,
+      const UsbUpdateState(phase: UsbUpdatePhase.noDrive),
+    );
+    expect(find.text(l10n.updatesUsbNoDrive), findsOneWidget);
+    expect(find.text(l10n.updatesUsbChoose), findsOneWidget);
+    l10n = await pump(
+      tester,
+      const UsbUpdateState(phase: UsbUpdatePhase.reading),
+    );
+    expect(find.text(l10n.updatesUsbReading), findsOneWidget);
+    l10n = await pump(
+      tester,
+      const UsbUpdateState(phase: UsbUpdatePhase.empty, driveLabel: 'STICK'),
+    );
+    expect(find.text(l10n.updatesUsbEmpty('STICK')), findsOneWidget);
+    expect(find.text(l10n.usbUpdateOnDrive('STICK')), findsOneWidget);
+  });
+
+  testWidgets('the newer package is picked and installs; an older one is '
+      'dimmed and says why', (tester) async {
+    final l10n = await pump(
+      tester,
+      UsbUpdateState(
+        phase: UsbUpdatePhase.list,
+        driveLabel: 'SEGNO USB',
+        packages: [_newer, _older],
+      ),
+    );
+    expect(find.text(l10n.usbUpdateOnDrive('SEGNO USB')), findsOneWidget);
+    expect(find.text('Segno 1.1.0'), findsOneWidget);
+    expect(find.text(l10n.updatesUsbMegabytes(4)), findsOneWidget);
+    expect(find.text(l10n.usbUpdateOlder('1.0.0')), findsOneWidget);
+    expect(find.text(l10n.usbUpdateFoot('1.0.0')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('usb_update_package_1')));
+    await tester.tap(find.byKey(const Key('usb_update_action')));
+    verify(() => usb.choose(_newer)).called(1);
+    verifyNever(() => usb.choose(_older));
+  });
+
+  testWidgets('the highest version is picked first, then one with none', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      UsbUpdateState(
+        phase: UsbUpdatePhase.list,
+        // File-name order: the oldest that installs comes first.
+        packages: [_unversioned, _newer, _newest],
+      ),
+    );
+    await tester.tap(find.byKey(const Key('usb_update_action')));
+    verify(() => usb.choose(_newest)).called(1);
+    expect(newestUsbPackage([_unversioned, _newer]), _newer);
+    expect(newestUsbPackage([_unversioned]), _unversioned);
+    expect(newestUsbPackage(const []), isNull);
+  });
+
+  testWidgets('the copy shows progress, and the button turns into Cancel', (
+    tester,
+  ) async {
+    final l10n = await pump(
+      tester,
+      UsbUpdateState(phase: UsbUpdatePhase.copying, packages: [_newer]),
+    );
+    expect(find.text(l10n.updatesUsbCopying), findsOneWidget);
+    expect(find.byKey(const Key('usb_update_progress')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('usb_update_action')));
+    verify(() => usb.cancel()).called(1);
+  });
+
+  testWidgets('a failure says what happened in amber, and Back lists again', (
+    tester,
+  ) async {
+    final l10n = await pump(
+      tester,
+      UsbUpdateState(
+        phase: UsbUpdatePhase.failed,
+        error: UsbUpdateError.notNewer,
+        refusedVersion: Version(0, 9, 0),
+        installedVersion: Version(1, 0, 0),
+        packages: [_newer],
+      ),
+    );
+    expect(
+      find.text(l10n.updatesUsbNotNewer('0.9.0', '1.0.0')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('usb_update_action')));
+    verify(() => usb.back()).called(1);
+  });
+
+  testWidgets("a staged package restarts through the power flow's restart", (
+    tester,
+  ) async {
+    final states = StreamController<UsbUpdateState>();
+    addTearDown(states.close);
+    await pump(
+      tester,
+      UsbUpdateState(phase: UsbUpdatePhase.installing, packages: [_newer]),
+      states: states.stream,
+    );
+    verifyNever(() => power.restart(any(), save: any(named: 'save')));
+    states.add(
+      UsbUpdateState(phase: UsbUpdatePhase.staged, packages: [_newer]),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    verify(
+      () => power.restart(
+        const PowerSnapshot(currentSessionName: 'set'),
+        save: any(named: 'save'),
+      ),
+    ).called(1);
+  });
+
+  testWidgets('a restart that did not happen leaves Ready to install, and '
+      'Install and restart asks again', (tester) async {
+    final l10n = await pump(
+      tester,
+      UsbUpdateState(phase: UsbUpdatePhase.staged, packages: [_newer]),
+    );
+    expect(find.text(l10n.updatesPanelReady), findsOneWidget);
+    expect(find.text(l10n.updatesPageInstallRestart), findsOneWidget);
+    expect(find.text(l10n.updatesUsbReading), findsNothing);
+    expect(find.byKey(const Key('usb_update_progress')), findsNothing);
+    await tester.tap(find.byKey(const Key('usb_update_action')));
+    await tester.pump();
+    verify(() => power.restart(any(), save: any(named: 'save'))).called(1);
+  });
+}

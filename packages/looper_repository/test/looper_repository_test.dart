@@ -2546,6 +2546,35 @@ void main() {
       expect(order, ['state', 'playhead']);
     });
 
+    test(
+      'a state published between polls brings its playhead with it',
+      () async {
+        engine.nextSnapshot = _playingAt(24000);
+        final repo = buildRepo();
+        addTearDown(repo.dispose);
+        final sub = repo.looperState.listen((_) {});
+        addTearDown(sub.cancel);
+        await Future<void>.delayed(Duration.zero);
+
+        // A take toward a target has begun when an edit republishes the state.
+        engine.nextSnapshot = _playingAt(
+          2000,
+          state: le.TrackState.recording,
+          lengthFrames: 2000,
+          captureFrames: 2000,
+          captureTargetFrames: 8000,
+          masterLengthFrames: 0,
+        );
+        repo.setTimeSignature(3, 4);
+
+        expect(repo.lastState.tracks.first.state, TrackState.recording);
+        expect(
+          repo.playhead.capture(0),
+          const TakeCapture(frames: 2000, targetFrames: 8000),
+        );
+      },
+    );
+
     test('the playhead reads 0 for a first take with no target and an '
         'empty track', () async {
       // While the first take records, the engine reports the growing write

@@ -1,3 +1,4 @@
+import 'package:controller_repository/controller_repository.dart';
 import 'package:equatable/equatable.dart';
 import 'package:segno/control/binding/midi_learn.dart';
 
@@ -9,6 +10,7 @@ class MidiEdit extends Equatable {
     required this.owner,
     this.learn,
     this.learnTimedOut = false,
+    this.incoming = const [],
   });
 
   /// Stable device identity.
@@ -23,16 +25,33 @@ class MidiEdit extends Equatable {
   /// Whether the last capture expired without receiving a complete input.
   final bool learnTimedOut;
 
+  /// The last messages the device sent since the editor opened, newest first,
+  /// at most [incomingLimit].
+  final List<MidiControlEvent> incoming;
+
+  /// How many messages [incoming] keeps.
+  static const int incomingLimit = 4;
+
   /// Replaces or clears Learn within the same editor lifetime.
   MidiEdit withLearn(MidiLearn? learn, {bool timedOut = false}) => MidiEdit(
     device: device,
     owner: owner,
     learn: learn,
     learnTimedOut: timedOut,
+    incoming: incoming,
+  );
+
+  /// Replaces what came in within the same editor lifetime.
+  MidiEdit withIncoming(List<MidiControlEvent> incoming) => MidiEdit(
+    device: device,
+    owner: owner,
+    learn: learn,
+    learnTimedOut: learnTimedOut,
+    incoming: incoming,
   );
 
   @override
-  List<Object?> get props => [device, owner, learn, learnTimedOut];
+  List<Object?> get props => [device, owner, learn, learnTimedOut, incoming];
 }
 
 /// Explicit confirmed Save outcome; equality of live values is not a receipt.

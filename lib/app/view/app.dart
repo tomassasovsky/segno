@@ -21,6 +21,7 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/application/app_runtime.dart';
+import 'package:segno/app/backup_notices.dart';
 import 'package:segno/app/cubit/bluetooth_retired_cubit.dart';
 import 'package:segno/app/cubit/settings_recovery_cubit.dart';
 import 'package:segno/app/external_feedback_notices.dart';
@@ -40,6 +41,7 @@ import 'package:segno/appliance/power_off/cubit/power_inputs_cubit.dart';
 import 'package:segno/appliance/power_off/power_goodbye.dart';
 import 'package:segno/appliance/power_off/power_host.dart';
 import 'package:segno/appliance/software_brightness.dart';
+import 'package:segno/appliance/startup/startup_cover.dart';
 import 'package:segno/appliance/wifi_reconnect_hold_host.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
@@ -47,33 +49,34 @@ import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/common/on_screen_keyboard/on_screen_keyboard_host.dart';
 import 'package:segno/console_leds/cubit/console_leds_cubit.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/instruments/view/computer_keys_host.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/logging/app_log.dart';
-import 'package:segno/looper/application/record_settings.dart';
-import 'package:segno/looper/application/record_timing_settings.dart';
-import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/looper_notices_cubit.dart';
+import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/owned_setting.dart';
-import 'package:segno/looper/model/record_options_view_state.dart';
-import 'package:segno/looper/model/record_timing.dart';
 import 'package:segno/looper/model/stored_track_name.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/pedal/cubit/encoder_cubit.dart';
 import 'package:segno/pedal/pedal.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/system/cubit/console_facts_cubit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno/tuner/cubit/tuner_cubit.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:segno/visualizer/application/readout_pedal_facts.dart';
+import 'package:segno/visualizer/application/readout_view_facts.dart';
 import 'package:segno/visualizer/application/waveform_display_controller.dart';
 import 'package:segno/visualizer/cubit/readout_display_cubit.dart';
+import 'package:segno/visualizer/cubit/readout_views_cubit.dart';
 import 'package:segno/visualizer/visualizer.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
@@ -235,9 +238,13 @@ class _AppState extends State<App> {
   late final TempoCubit _tempoView;
   StreamSubscription<LooperNotice?>? _looperNoticeSubscription;
   late final ExternalFeedbackNotices _externalFeedback;
+  late final BackupNotices _backupNotices;
   late final PlaybackOptionsCubit _playbackView;
   late final RecordTimingCubit _timingView;
   late final FadeDurationsCubit _fadeView;
+
+  /// The edit panel over the stage (SEG-233), for the process.
+  late final StageEditCubit _stageEdit;
 
   @override
   void initState() {
@@ -283,10 +290,16 @@ class _AppState extends State<App> {
       trackNames: () => _runtime.tracks.state.names,
       rig: () => _runtime.control.state.rig,
     );
+    // A backup to USB, in the band for as long as it copies (SEG-230).
+    _backupNotices = BackupNotices(
+      exports: _storage.exports,
+      notices: _notices,
+    );
     _playbackView = PlaybackOptionsCubit(settings: _runtime.playback);
     _recordView = RecordOptionsCubit(settings: _runtime.record);
     _timingView = RecordTimingCubit(settings: _runtime.timing);
     _fadeView = FadeDurationsCubit(settings: _runtime.fade);
+    _stageEdit = StageEditCubit();
     unawaited(
       _runtime.start().catchError((Object error, StackTrace stack) {
         AppLog.error('settings startup failed', error: error, stack: stack);
@@ -302,6 +315,7 @@ class _AppState extends State<App> {
     unawaited(_settingsRecoverySubscription?.cancel());
     unawaited(_looperNoticeSubscription?.cancel());
     unawaited(_externalFeedback.close());
+    unawaited(_backupNotices.close());
     unawaited(_notices.close());
     unawaited(
       _closeControlOwners().catchError((Object error, StackTrace stack) {
@@ -317,6 +331,7 @@ class _AppState extends State<App> {
     await Future.wait([
       _timingView.close(),
       _fadeView.close(),
+      _stageEdit.close(),
       _recordView.close(),
       _playbackView.close(),
       _tempoView.close(),
@@ -587,6 +602,9 @@ class _AppState extends State<App> {
         // build without instruments.
         if (_runtime.instruments case final instruments?)
           RepositoryProvider.value(value: instruments),
+        // What plays from MIDI, for the stage menu's Instruments tile.
+        if (widget.instrumentRepository case final repository?)
+          RepositoryProvider.value(value: repository),
         if (widget.abletonLibrary case final library?)
           RepositoryProvider.value(value: library),
         // The one guard table (#1198), for the owners the views build: the
@@ -649,6 +667,9 @@ class _AppState extends State<App> {
           BlocProvider<BackingCubit>.value(value: _runtime.backingView),
           BlocProvider<BackingMixCubit>.value(value: _runtime.backingMixView),
           BlocProvider<TracksCubit>.value(value: _runtime.tracks),
+          // The edit panel over the stage (SEG-233): opened from the stage,
+          // from Sound above it and from the keyboard, so it is held here.
+          BlocProvider<StageEditCubit>.value(value: _stageEdit),
           // The player's saved sounds. Three FX surfaces touch the same list —
           // the two editors save into it, the library recalls from it, and My
           // presets renames and deletes in it — so it is owned once, here,
@@ -669,24 +690,6 @@ class _AppState extends State<App> {
               unawaited(cubit.load());
               return cubit;
             },
-          ),
-          // The stage status bar's wall-clock transport timer (#678). Eager:
-          // its epoch is the transport's FIRST run, not the strip's first
-          // build — created lazily it would start counting only when the
-          // console face first reads it, missing a run a footswitch started
-          // before then. Passive (subscribes, arms nothing), so eager costs
-          // one stream listener.
-          BlocProvider(
-            lazy: false,
-            create: (context) => TransportClockCubit(
-              repository: context.read<LooperRepository>(),
-            ),
-          ),
-          // The stage footer's `OUT` readout, refreshed four times a second
-          // rather than on every 16 ms engine poll (#1301).
-          BlocProvider(
-            create: (context) =>
-                OutputLevelCubit(repository: context.read<LooperRepository>()),
           ),
           // Beside the track names and for the same reason: an input is called
           // what the player calls it on every surface that shows one — the
@@ -723,6 +726,17 @@ class _AppState extends State<App> {
               return cubit;
             },
           ),
+          // Setup › Appearance (SEG-229): the stage's track view, the overdub
+          // colour and motion, read by the theme below and by the stage.
+          BlocProvider(
+            create: (context) {
+              final cubit = AppearanceCubit(
+                settings: context.read<SettingsRepository>(),
+              );
+              unawaited(cubit.load());
+              return cubit;
+            },
+          ),
           // App-wide, not the face's: the facts are about the BOX, and the
           // About tab must not be the only thing that can ask. Loads on
           // create; the Storage face re-reads on open, because a USB stick may
@@ -748,6 +762,15 @@ class _AppState extends State<App> {
           BlocProvider(
             create: (context) {
               final cubit = WaveformWindowCubit(
+                settings: context.read<SettingsRepository>(),
+              );
+              unawaited(cubit.load());
+              return cubit;
+            },
+          ),
+          BlocProvider(
+            create: (context) {
+              final cubit = ReadoutViewsCubit(
                 settings: context.read<SettingsRepository>(),
               );
               unawaited(cubit.load());
@@ -915,11 +938,10 @@ class _AppState extends State<App> {
             create: (context) => ReadoutDisplayCubit(
               log: AppLog.sink,
               repository: context.read<LooperRepository>(),
-              tempo: context.read<TempoSettings>(),
-              record: context.read<RecordSettings>(),
-              timing: context.read<RecordTimingSettings>(),
               readout: context.read<ReadoutRepository>(),
-              displayContext: _readoutDisplayContext(context),
+              // Below [MaterialApp] nothing is localized yet; the shell
+              // pushes the context again once it is.
+              displayContext: _readoutDisplayContext(context, _platformL10n()),
             ),
           ),
           BlocProvider(
@@ -988,12 +1010,43 @@ class _AppViewState extends State<_AppView> {
     if (localizedContext != null) {
       return localizedContext.l10n;
     }
-    return lookupAppLocalizations(PlatformDispatcher.instance.locale);
+    return _platformL10n();
+  }
+
+  /// The tuner's readings while the foot mode is Tuner, which the readout
+  /// shows (SEG-237). The tuner cubit is lazy, so it is read only then.
+  StreamSubscription<TunerState>? _tunerReadings;
+  ReadoutTuner? _readoutTuner;
+
+  void _followTuner(ControlState control) {
+    final on = control.mode == InteractionMode.tuner;
+    if (on == (_tunerReadings != null)) return;
+    if (!on) {
+      unawaited(_tunerReadings?.cancel());
+      _tunerReadings = null;
+      _readoutTuner = null;
+      return;
+    }
+    final tuner = context.read<TunerCubit>();
+    _readoutTuner = readoutTunerOf(tuner.state);
+    _tunerReadings = tuner.stream.listen((state) {
+      final next = readoutTunerOf(state);
+      if (next == _readoutTuner) return;
+      _readoutTuner = next;
+      _updateDisplayContext();
+    });
+  }
+
+  @override
+  void dispose() {
+    unawaited(_tunerReadings?.cancel());
+    super.dispose();
   }
 
   @override
   void initState() {
     super.initState();
+    _devicesSeen = context.read<AudioSetupCubit>().state.devices;
     _reconcileRestoreNotices();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -1095,9 +1148,10 @@ class _AppViewState extends State<_AppView> {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  void _updateDisplayContext() => context
-      .read<ReadoutDisplayCubit>()
-      .updateContext(_readoutDisplayContext(context));
+  void _updateDisplayContext() =>
+      context.read<ReadoutDisplayCubit>().updateContext(
+        _readoutDisplayContext(context, _l10n, tuner: _readoutTuner),
+      );
 
   Future<void> _bootstrapWindow() async {
     await context.read<WaveformWindowCubit>().load();
@@ -1110,6 +1164,55 @@ class _AppViewState extends State<_AppView> {
   void _syncWindow() => context.read<ReadoutDisplayCubit>().setEnabled(
     enabled: context.read<WaveformWindowCubit>().state.enabled,
   );
+
+  /// The devices the audio setup listed last, so a new listing can say
+  /// what appeared. Seeded in [initState] with the first listing.
+  late List<AudioDevice> _devicesSeen;
+
+  /// The interface "plugged in" offers, while its message may be up.
+  PluggedInterface? _plugged;
+
+  /// Another audio interface plugged in (`Audio / another interface plugged
+  /// in`, SEG-230): its name and "Use it", which drafts it on the Device
+  /// page, where Apply takes it through the guarded apply. The message goes
+  /// if that interface is unplugged before it does.
+  void _showPlugged(AudioSetupCubit audio, List<AudioDevice> devices) {
+    final plugged = pluggedInterface(
+      _devicesSeen,
+      devices,
+      playbackDeviceId: audio.state.playbackDeviceId,
+    );
+    _devicesSeen = devices;
+    final offered = _plugged;
+    if (offered != null &&
+        !devices.any((device) => device.id == offered.playbackDeviceId)) {
+      _plugged = null;
+      _notices.clear(AppNoticeId.audioPlugged);
+    }
+    if (plugged == null) return;
+    _plugged = plugged;
+    _notices.show(
+      Notice(
+        id: AppNoticeId.audioPlugged,
+        icon: NoticeIcon.plugZap,
+        title: (l10n) => l10n.audioPluggedTitle(plugged.name),
+        action: NoticeAction(
+          id: AppNoticeId.audioPluggedUse,
+          label: (l10n) => l10n.audioPluggedUse,
+          onPressed: () {
+            audio.editDevice(
+              playbackDeviceId: plugged.playbackDeviceId,
+              // A box with no input of its own keeps the input in use.
+              captureDeviceId: plugged.captureDeviceId.isEmpty
+                  ? audio.state.captureDeviceId
+                  : plugged.captureDeviceId,
+            );
+            unawaited(openDeviceSettings());
+          },
+        ),
+      ),
+    );
+  }
 
   /// The pinned audio interface came back: a confirmation.
   ///
@@ -1265,30 +1368,22 @@ class _AppViewState extends State<_AppView> {
 
   /// The USB-C contract predates the console profile, so the console runs on
   /// less than the charger offers until it is unplugged and plugged back in
-  /// (#1352). A must-act message in the warning tone with Power off…, which
-  /// opens the Power options, whose Safe to switch off face says to unplug;
-  /// "Not now" puts it off until the next boot, and it clears itself once
-  /// the new contract is in.
+  /// (#1352). A must-act message in the band in the warning tone; the player
+  /// powers off with the console's own button (the owner's power decision,
+  /// SEG-230). "Not now" puts it off until the next boot, and it clears
+  /// itself once the new contract is in.
   void _showPowerCycle(PedalPowerSupply? supply) {
     if (supply == null || !supply.needsPowerCycle || _powerCycleDismissed) {
       _notices.clear(AppNoticeId.powerCycle);
       return;
     }
-    final offered = wattsText(supply.offeredWatts);
     _notices.raise(
       Notice(
         id: AppNoticeId.powerCycle,
         tone: NoticeTone.warning,
         icon: NoticeIcon.plugZap,
-        title: (l10n) => l10n.powerCycleBannerTitle(offered),
+        title: (l10n) => l10n.powerCycleBannerTitle,
         action: NoticeAction(
-          id: AppNoticeId.powerCyclePowerOff,
-          label: (l10n) => l10n.powerCycleBannerPowerOff,
-          onPressed: () {
-            if (mounted) requestPower(context);
-          },
-        ),
-        secondary: NoticeAction(
           id: AppNoticeId.powerCycleDismiss,
           label: (l10n) => l10n.powerCycleBannerDismiss,
           onPressed: () {
@@ -1435,14 +1530,22 @@ class _AppViewState extends State<_AppView> {
 
   @override
   Widget build(BuildContext context) {
+    final appearance = context.watch<AppearanceCubit>().state;
+    // Setup › Appearance › Overdub colour › Red draws overdub as a take.
+    ThemeData painted(ThemeData theme) =>
+        appearance.overdubColour == OverdubColour.red
+        ? AppTheme.overdubAsRecording(theme)
+        : theme;
     final materialApp = MaterialApp(
       navigatorKey: segnoNavigatorKey,
       // Manual toggle forces high-contrast on every platform;
       // highContrastTheme also honors the OS flag (iOS).
-      theme: context.watch<HighContrastCubit>().state
-          ? AppTheme.highContrast
-          : AppTheme.neon,
-      highContrastTheme: AppTheme.highContrast,
+      theme: painted(
+        context.watch<HighContrastCubit>().state
+            ? AppTheme.highContrast
+            : AppTheme.neon,
+      ),
+      highContrastTheme: painted(AppTheme.highContrast),
       localizationsDelegates: appLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: const LooperPage(),
@@ -1458,7 +1561,27 @@ class _AppViewState extends State<_AppView> {
         final typed = EncoderNavigation(
           child: ComputerKeysHost(
             child: OnScreenKeyboardHost(
-              child: AppTextDefaults(child: child ?? const SizedBox.shrink()),
+              child: AppTextDefaults(
+                // Setup › Appearance › Motion › Reduced: every animation
+                // that honours the platform's reduce-motion flag stills.
+                // Text size › Large grows the small text only.
+                // Always one MediaQuery, so a change of Motion or Text size
+                // keeps the Navigator's focus scope below it.
+                child: MediaQuery(
+                  data: MediaQuery.of(context).copyWith(
+                    disableAnimations:
+                        MediaQuery.disableAnimationsOf(context) ||
+                        appearance.motion == StageMotion.reduced,
+                    textScaler: switch (appearance.textSize) {
+                      StageTextSize.normal => MediaQuery.textScalerOf(context),
+                      StageTextSize.large => SmallTextScaler(
+                        base: MediaQuery.textScalerOf(context),
+                      ),
+                    },
+                  ),
+                  child: child ?? const SizedBox.shrink(),
+                ),
+              ),
             ),
           ),
         );
@@ -1467,7 +1590,7 @@ class _AppViewState extends State<_AppView> {
               previous.softwareOf(DisplayRole.main) !=
               current.softwareOf(DisplayRole.main),
           builder: (context, brightness) {
-            final dimmed = SoftwareBrightness(
+            final stage = SoftwareBrightness(
               brightness: brightness.softwareOf(DisplayRole.main),
               child: IdleDimHost(
                 child: PerformanceAutoStopNotice(
@@ -1483,7 +1606,12 @@ class _AppViewState extends State<_AppView> {
                 return Stack(
                   fit: StackFit.expand,
                   children: [
-                    dimmed,
+                    // The console's startup screen, over the stage until it
+                    // is ready; a desktop build starts straight on it.
+                    if (context.read<ApplianceHost>().isConsole)
+                      StartupCover(child: stage)
+                    else
+                      stage,
                     const OffscreenPassWarmup(),
                     PowerGoodbye(
                       state: power,
@@ -1532,6 +1660,19 @@ class _AppViewState extends State<_AppView> {
           listener: (_, _) => _reconcileRestoreNotices(),
         ),
         BlocListener<ControlCubit, ControlState>(
+          listener: (_, control) {
+            _followTuner(control);
+            _updateDisplayContext();
+          },
+        ),
+        // In FX mode the readout words each track pedal by its chain.
+        BlocListener<LooperBloc, LooperState>(
+          listenWhen: (previous, current) =>
+              context.read<ControlCubit>().state.mode == InteractionMode.fx &&
+              !sameTrackChains(previous, current),
+          listener: (_, _) => _updateDisplayContext(),
+        ),
+        BlocListener<ReadoutViewsCubit, ReadoutViewSetup>(
           listener: (_, _) => _updateDisplayContext(),
         ),
         BlocListener<NoticesCubit, NoticesState>(
@@ -1551,14 +1692,21 @@ class _AppViewState extends State<_AppView> {
         BlocListener<TracksCubit, TracksState>(
           listener: (_, _) => _updateDisplayContext(),
         ),
-        // The length and record timing the readout's Loop panel shows
-        // (#1654).
-        BlocListener<RecordOptionsCubit, RecordOptionsViewState>(
+        // The pedals and the ring light overdub in the Appearance colour; a
+        // cubit never reads a cubit, so the app hands the choice over.
+        BlocListener<AppearanceCubit, AppearanceSettings>(
           listenWhen: (previous, current) =>
-              previous.options != current.options,
+              previous.overdubColour != current.overdubColour,
+          listener: (context, state) => context
+              .read<ControlCubit>()
+              .showOverdubInRed(red: state.overdubColour == OverdubColour.red),
+        ),
+        BlocListener<InputsCubit, InputsState>(
+          listenWhen: (previous, current) => previous.names != current.names,
           listener: (_, _) => _updateDisplayContext(),
         ),
-        BlocListener<RecordTimingCubit, RecordTimingState>(
+        BlocListener<OutputsCubit, OutputsState>(
+          listenWhen: (previous, current) => previous.names != current.names,
           listener: (_, _) => _updateDisplayContext(),
         ),
         BlocListener<PowerCubit, PowerState>(
@@ -1597,6 +1745,12 @@ class _AppViewState extends State<_AppView> {
             _updateDisplayContext();
             _showDeviceRestored(state);
           },
+        ),
+        BlocListener<AudioSetupCubit, AudioSetupState>(
+          listenWhen: (previous, current) =>
+              previous.devices != current.devices,
+          listener: (context, state) =>
+              _showPlugged(context.read<AudioSetupCubit>(), state.devices),
         ),
         BlocListener<MidiSetupCubit, MidiSetupState>(
           listenWhen: (previous, current) =>
@@ -1638,16 +1792,13 @@ class _AppViewState extends State<_AppView> {
             _showWaveformWindowFailed();
           },
         ),
-        // A touch on the Track display wakes an idle-dimmed console, and the
-        // touch that wakes it presses nothing on the readout.
+        // A touch on the Track display wakes an idle-dimmed console; the
+        // readout takes no swipe while dimmed, so the waking touch turns
+        // nothing.
         BlocListener<ReadoutDisplayCubit, ReadoutDisplayState>(
           listenWhen: (previous, current) =>
               previous.touches != current.touches,
-          listener: (context, _) {
-            final idle = context.read<IdleDimCubit>();
-            if (idle.state.dimmed) context.read<ReadoutDisplayCubit>().woke();
-            idle.activity();
-          },
+          listener: (context, _) => context.read<IdleDimCubit>().activity(),
         ),
         BlocListener<BluetoothRetiredCubit, BluetoothRetiredState>(
           listenWhen: (previous, current) =>
@@ -1674,10 +1825,15 @@ class _AppViewState extends State<_AppView> {
 }
 
 /// The facts the Track display draws, read from the shell's cubits.
-WaveformDisplayContext _readoutDisplayContext(BuildContext context) {
+WaveformDisplayContext _readoutDisplayContext(
+  BuildContext context,
+  AppLocalizations l10n, {
+  ReadoutTuner? tuner,
+}) {
   final control = context.read<ControlCubit>().state;
   final power = context.read<PowerCubit>().state;
-  final name = context.read<TracksCubit>().state.nameOf(control.cursor);
+  final tracks = context.read<TracksCubit>().state;
+  final name = tracks.nameOf(control.cursor);
   return WaveformDisplayContext(
     cursor: control.cursor,
     name: name,
@@ -1700,25 +1856,39 @@ WaveformDisplayContext _readoutDisplayContext(BuildContext context) {
     brightness: context.read<DisplayBrightnessCubit>().state.softwareOf(
       DisplayRole.track,
     ),
-    loop: _readoutLoop(context, control.cursor),
     dimmed: context.read<IdleDimCubit>().state.dimmed,
+    names: tracks.names,
+    defaultNames: [
+      for (var channel = 0; channel < tracks.names.length; channel++)
+        tracks.names[channel] == storedDefaultTrackName(channel),
+    ],
+    views: readoutViewsOf(context.read<ReadoutViewsCubit>().state),
+    tuner: tuner,
+    pedals: readoutPedalsOf(
+      l10n,
+      fx: control.mode == InteractionMode.fx
+          ? projectFootFx(
+              control,
+              context.read<LooperBloc>().state,
+              chainAt: control.rig.chainEntriesAt,
+            )
+          : null,
+      mode: control.mode,
+      bank: control.activeBank,
+      trackNames: tracks.names,
+      pedalSetup: control.pedalSetup,
+    ),
+    inputNames: context.read<InputsCubit>().state.names,
+    outputNames: context.read<OutputsCubit>().state.names,
   );
 }
 
-/// The length and record timing the readout's Loop panel shows: the
-/// defaults it edits, and the selected track's own values, which it names.
-ReadoutLoopSettings _readoutLoop(BuildContext context, int cursor) {
-  final record = context.read<RecordOptionsCubit>().state.options;
-  final timing = context.read<RecordTimingCubit>().state;
-  return ReadoutLoopSettings(
-    lengthBars: record.defaultLengthBars,
-    // Multi shares the default: a track's own length does not apply there.
-    trackLengthBars: record.recordLengthMode == LooperMode.multi
-        ? null
-        : record.trackLengthPresetOverrides[cursor],
-    timing: timing.defaultTiming,
-    trackTiming: timing.trackOverrides[cursor],
-    captureLocked: record.recordLengthCaptureLocked || timing.captureLocked,
-    ready: record.recordLengthReady && timing.recordTimingReady,
-  );
-}
+/// The strings for the platform's locales, resolved the way [MaterialApp]
+/// resolves them, so a locale the app has no strings for falls back rather
+/// than throwing.
+AppLocalizations _platformL10n() => lookupAppLocalizations(
+  basicLocaleListResolution(
+    PlatformDispatcher.instance.locales,
+    AppLocalizations.supportedLocales,
+  ),
+);

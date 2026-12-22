@@ -28,14 +28,12 @@ extension _FootMixerControl on ControlCubit {
     final session = _looper.sessionRevision;
     final generation = _looper.mixGeneration;
     final domain = state.footMixer.domain;
-    void dispatch(FootMixerAction action) {
-      if (_mixerEditable &&
-          _looper.sessionRevision == session &&
-          _looper.mixGeneration == generation &&
-          state.footMixer.domain == domain) {
+    bool dispatch(FootMixerAction action) =>
+        _mixerEditable &&
+        _looper.sessionRevision == session &&
+        _looper.mixGeneration == generation &&
+        state.footMixer.domain == domain &&
         _dispatchMixerAction(action, role.slot);
-      }
-    }
 
     _armGesture(
       _systemGesture(button) ??

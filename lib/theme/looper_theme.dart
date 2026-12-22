@@ -21,6 +21,35 @@ double peakMeterFill(double peak) {
   return ((db - kMeterFloorDb) / -kMeterFloorDb).clamp(0.0, 1.0);
 }
 
+/// The dB marks the track column's meter draws, with the height each sits
+/// at (`LOOK AND FEEL / TrackMeter`): 0 dB at 90%, -12 at 65%, -24 at 40%
+/// and -48 at 15%.
+const List<({double db, double height})> kStageMeterMarks = [
+  (db: 0, height: 0.9),
+  (db: -12, height: 0.65),
+  (db: -24, height: 0.4),
+  (db: -48, height: 0.15),
+];
+
+/// Maps engine peak amplitude (`0..1`) to the track column meter's fill,
+/// through the board's marks ([kStageMeterMarks]) and down to nothing at
+/// [kMeterFloorDb], so a level sits at the mark that names it.
+double stageMeterFill(double peak) {
+  if (peak <= 0) return 0;
+  final db = 20 * log(peak.clamp(0.0, 1.0)) / ln10;
+  final points = [...kStageMeterMarks, (db: kMeterFloorDb, height: 0.0)];
+  if (db >= points.first.db) return points.first.height;
+  for (var i = 1; i < points.length; i++) {
+    final upper = points[i - 1];
+    final lower = points[i];
+    if (db >= lower.db) {
+      final t = (db - lower.db) / (upper.db - lower.db);
+      return lower.height + t * (upper.height - lower.height);
+    }
+  }
+  return 0;
+}
+
 /// The distinct appearances a track meter (peak bar) can take. A `muted`
 /// case overlays the track's transport state, so the per-mode meter tables
 /// key off a single concept.

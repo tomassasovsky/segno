@@ -191,32 +191,14 @@ void main() {
   group('encoding', () {
     test('LED colours save with gestures, round-trip, keep equal bytes', () {
       final leds = const PedalLedMap()
-          .withColor(
-            InteractionMode.mute,
-            PedalLedGroup.tracks,
-            PedalLedState.armed,
-            const PedalColor(0, 0, 0),
-          )
-          .withCustomColor(
-            const PedalBindingKey(button: PedalButton.track2, bank: 1),
-            PedalLedState.pressed,
-            const PedalColor(1, 2, 3),
-          );
+          .withColour(PedalLight.recording, const PedalColor(0, 0, 0))
+          .withColour(PedalLight.pressed, const PedalColor(1, 2, 3));
       final setup = const PedalSetup(trackHold: TrackHold.clearTrack)
           .copyWith(leds: leds);
       final decoded = PedalSetup.decode(setup.encode());
       expect(decoded, setup);
       expect(decoded.encode(), setup.encode());
-      expect(
-        decoded.leds
-            .colorFor(
-              InteractionMode.mute,
-              PedalLedGroup.tracks,
-              PedalLedState.armed,
-            )
-            .rgb,
-        0,
-      );
+      expect(decoded.leds.of(PedalLight.recording).rgb, 0);
       expect(
         PedalSetup.decode(const PedalSetup().encode()).leds.isEmpty,
         isTrue,
@@ -231,23 +213,22 @@ void main() {
       expect(decoded.leds, const PedalLedMap());
     });
 
-    test('an explicit invalid LED map rejects the entire setup', () {
-      const duplicate =
-          '{"leds":{"custom":[{"button":"undo","lit":0},'
-          '{"button":"undo","lit":1}]}}';
+    test('LED colours stored per group and per assignment are ignored, and '
+        'the rest of the setup is kept', () {
+      final decoded = PedalSetup.decode(
+        '{"modePress":"fx","leds":{"modes":{"record":{"tracks":'
+        '{"playing":0}}},"custom":[{"button":"stop","lit":0}]}}',
+      );
+      expect(decoded.modePress, InteractionMode.fx);
+      expect(decoded.leds, const PedalLedMap());
+    });
+
+    test('an explicit invalid light rejects the entire setup', () {
       for (final blob in [
         '{"leds":null}',
         '{"leds":42}',
-        '{"leds":{"future":{}}}',
-        '{"leds":{"modes":{"record":{"tracks":{"armed":0}}}}}',
-        '{"leds":{"modes":{"record":{"tracks":{"playing":"red"}}}}}',
-        '{"leds":{"modes":{"record":{"tracks":{"playing":16777216}}}}}',
-        '{"leds":{"modes":{"future":{}}}}',
-        '{"leds":{"modes":{"custom":{"tracks":{"pressed":0}}}}}',
-        '{"leds":{"custom":[{"button":"mode","lit":0}]}}',
-        '{"leds":{"custom":[{"button":"track1","lit":0}]}}',
-        '{"leds":{"custom":[{"button":"stop","glow":0}]}}',
-        duplicate,
+        '{"leds":{"playing":"red"}}',
+        '{"leds":{"playing":16777216}}',
       ]) {
         expect(
           () => PedalSetup.decode(blob),

@@ -355,6 +355,22 @@ void main() {
         addTearDown(cubit.close);
       });
 
+      test('raising a standing id again keeps its place (SEG-230)', () {
+        // A backup's progress raised again must not hide a message that
+        // came up after the backup started.
+        final progress = Notice(id: 'backup', title: (_) => '62%');
+        final cubit = NoticesCubit()
+          ..raise(_notice('backup'))
+          ..raise(_notice('update'))
+          ..raise(progress);
+        expect(cubit.state.banner?.notice.id, 'update');
+        expect(
+          cubit.state.banners.map((banner) => banner.notice),
+          contains(progress),
+        );
+        addTearDown(cubit.close);
+      });
+
       test('raising ends the passing message with its id', () {
         final cubit = NoticesCubit()
           ..show(_notice('mix', tone: NoticeTone.warning))

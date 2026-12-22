@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bloc_test/bloc_test.dart';
 import 'package:controller_repository/controller_repository.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -23,7 +24,6 @@ import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/control/view/midi_controls/midi_controls_page.dart';
-import 'package:segno/control/view/midi_controls/midi_segmented.dart';
 import 'package:segno/control/view/pedal_setup/external_control_target_list.dart';
 import 'package:segno/control/view/pedal_setup/pedal_choice_picker.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -31,6 +31,7 @@ import 'package:segno/looper/application/fade_settings.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/cubit/fade_durations_cubit.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/playback_options_cubit.dart';
 import 'package:segno/looper/cubit/record_options_cubit.dart';
 import 'package:segno/looper/cubit/record_timing_cubit.dart';
@@ -41,6 +42,7 @@ import 'package:segno/looper/model/one_shot.dart';
 import 'package:segno/looper/model/overdub_decay.dart';
 import 'package:segno/looper/model/record_start.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
+import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
@@ -55,6 +57,9 @@ import '../helpers/test_log.dart';
 import '../helpers/test_mix_settings.dart';
 
 class _MockLooper extends Mock implements LooperRepository;
+
+class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
+    implements LooperBloc;
 
 class _MockMidiDevices extends Mock implements MidiDeviceRepository;
 
@@ -249,6 +254,10 @@ void main() {
     tester.view
       ..physicalSize = const Size(1920, 1080)
       ..devicePixelRatio = 1;
+    // The Learn row's dot moves for as long as it listens.
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final settings = SettingsRepository(store: store);
@@ -346,6 +355,13 @@ void main() {
       ),
       tunerSettings: TunerSettings(settings: settings),
     );
+    // The page reads the clock's tempo from here.
+    final looperBloc = _MockLooperBloc();
+    whenListen(
+      looperBloc,
+      const Stream<LooperState>.empty(),
+      initialState: const LooperState(),
+    );
     final tracks = TracksCubit(settings: settings);
     final midi = MidiSetupCubit(repository: devices);
     addTearDown(() => unawaited(control.close()));
@@ -363,6 +379,7 @@ void main() {
             BlocProvider.value(value: control),
             BlocProvider.value(value: tracks),
             BlocProvider.value(value: midi),
+            BlocProvider<LooperBloc>.value(value: looperBloc),
             BlocProvider<FadeDurationsCubit>(
               create: (_) => FadeDurationsCubit(settings: fade),
             ),
@@ -452,8 +469,10 @@ void main() {
       'external_pick_${externalControlKey(const ClickVolumeTarget())}',
     );
     final clickKey = const ClickVolumeTarget().canonicalString();
+    await tap(tester, 'midi_control_$clickKey');
     expect(find.byKey(Key('midi_range_low_$clickKey')), findsOneWidget);
     expect(find.byKey(Key('midi_range_high_$clickKey')), findsOneWidget);
+    await tap(tester, 'setup_leading');
     await tap(tester, 'midi_save');
     final click = control.state.midiMappings
         .byId('m1')!
@@ -484,7 +503,9 @@ void main() {
       'external_pick_${externalControlKey(const DefaultDecayTarget())}',
     );
     final key = const DefaultDecayTarget().canonicalString();
+    await tap(tester, 'midi_control_$key');
     expect(find.byKey(Key('midi_range_low_$key')), findsOneWidget);
+    await tap(tester, 'setup_leading');
     await tap(tester, 'midi_save');
     final saved = control.state.midiMappings
         .byId('m1')!
@@ -515,6 +536,7 @@ void main() {
       'external_pick_${externalControlKey(const ClickModeValueTarget())}',
     );
     final key = const ClickModeValueTarget().canonicalString();
+    await tap(tester, 'midi_control_$key');
     final low = find.byKey(Key('midi_range_low_$key'));
     final high = find.byKey(Key('midi_range_high_$key'));
     expect(
@@ -525,6 +547,7 @@ void main() {
       find.descendant(of: high, matching: find.text('Play & record')),
       findsOneWidget,
     );
+    await tap(tester, 'setup_leading');
     await tap(tester, 'midi_save');
     final saved = control.state.midiMappings
         .byId('m1')!
@@ -555,6 +578,7 @@ void main() {
       ),
     );
     await tap(tester, 'midi_row_edit_m1');
+    await tap(tester, 'midi_control_$oldKey');
     await tap(tester, 'midi_control_change_$oldKey');
     await tap(tester, 'expression_kind_loopControls');
     await tap(tester, 'expression_destination_loop:defaults');
@@ -563,9 +587,11 @@ void main() {
       'external_pick_${externalControlKey(const ClickModeValueTarget())}',
     );
     final key = const ClickModeValueTarget().canonicalString();
-    await tap(tester, 'midi_click_mode_low_${key}_playRec');
+    await tap(tester, 'midi_control_$key');
+    await tap(tester, 'midi_low_${key}_playRec');
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
+    await tap(tester, 'setup_leading');
     await tap(tester, 'midi_save');
     final repaired =
         control.state.midiMappings.byId('m1')!.controls.single
@@ -594,6 +620,7 @@ void main() {
       'external_pick_${externalControlKey(const CountInValueTarget())}',
     );
     final key = const CountInValueTarget().canonicalString();
+    await tap(tester, 'midi_control_$key');
     final low = find.byKey(Key('midi_range_low_$key'));
     final high = find.byKey(Key('midi_range_high_$key'));
     expect(
@@ -604,6 +631,7 @@ void main() {
       find.descendant(of: high, matching: find.text('4 bars')),
       findsOneWidget,
     );
+    await tap(tester, 'setup_leading');
     await tap(tester, 'midi_save');
     final saved = control.state.midiMappings
         .byId('m1')!
@@ -640,6 +668,7 @@ void main() {
       ),
     );
     await tap(tester, 'midi_row_edit_m1');
+    await tap(tester, 'midi_control_$oldKey');
     await tap(tester, 'midi_control_change_$oldKey');
     await tap(tester, 'expression_kind_loopControls');
     await tap(tester, 'expression_destination_loop:defaults');
@@ -648,9 +677,11 @@ void main() {
       'external_pick_${externalControlKey(const CountInValueTarget())}',
     );
     final key = const CountInValueTarget().canonicalString();
-    await tap(tester, 'midi_count_in_low_${key}_4');
+    await tap(tester, 'midi_control_$key');
+    await tap(tester, 'midi_low_${key}_4');
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
+    await tap(tester, 'setup_leading');
     await tap(tester, 'midi_save');
     final repaired =
         control.state.midiMappings.byId('m1')!.controls.single
@@ -673,6 +704,7 @@ void main() {
       'external_pick_${externalControlKey(const DefaultRecordLengthTarget())}',
     );
     final key = const DefaultRecordLengthTarget().canonicalString();
+    await tap(tester, 'midi_control_$key');
     final low = find.byKey(Key('midi_range_low_$key'));
     final high = find.byKey(Key('midi_range_high_$key'));
     expect(low, findsOneWidget);
@@ -685,6 +717,7 @@ void main() {
       find.descendant(of: high, matching: find.text('64 bars')),
       findsOneWidget,
     );
+    await tap(tester, 'setup_leading');
     expect(control.state.midiMappings.byId('m1')!.controls, hasLength(1));
     await tap(tester, 'midi_save');
     final saved = control.state.midiMappings
@@ -718,6 +751,7 @@ void main() {
       'external_pick_${externalControlKey(const DefaultRecordTimingTarget())}',
     );
     final key = const DefaultRecordTimingTarget().canonicalString();
+    await tap(tester, 'midi_control_$key');
     final low = find.byKey(Key('midi_range_low_$key'));
     final high = find.byKey(Key('midi_range_high_$key'));
     expect(low, findsOneWidget);
@@ -730,6 +764,7 @@ void main() {
       find.descendant(of: high, matching: find.text('1/16 note')),
       findsOneWidget,
     );
+    await tap(tester, 'setup_leading');
     expect(control.state.midiMappings.byId('m1')!.controls, hasLength(1));
     await tap(tester, 'midi_save');
     final saved = control.state.midiMappings
@@ -769,20 +804,20 @@ void main() {
       'external_pick_${externalControlKey(const DefaultOneShotTarget())}',
     );
     final key = const DefaultOneShotTarget().canonicalString();
+    await tap(tester, 'midi_control_$key');
     expect(find.byKey(Key('midi_range_low_$key')), findsOneWidget);
     expect(find.byKey(Key('midi_range_high_$key')), findsOneWidget);
-    await tap(tester, 'midi_once_low_${key}_once');
+    await tap(tester, 'midi_low_${key}_once');
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(
       tester
-          .widget<LoopChoiceButton>(
-            find.byKey(Key('midi_once_low_${key}_loop')),
-          )
+          .widget<SetupOption>(find.byKey(Key('midi_low_${key}_loop')))
           .selected,
       isTrue,
     );
-    await tap(tester, 'midi_once_low_${key}_once');
+    await tap(tester, 'midi_low_${key}_once');
+    await tap(tester, 'setup_leading');
     expect(control.state.midiMappings.byId('m1')!.controls, hasLength(1));
     await tap(tester, 'midi_save');
     final saved = control.state.midiMappings
@@ -813,6 +848,7 @@ void main() {
     await pump(tester, savedMapping: original, clickVolume: null);
     expect(find.byKey(const Key('midi_row_warning_m1')), findsOneWidget);
     await tap(tester, 'midi_row_edit_m1');
+    await tap(tester, 'midi_control_$clickKey');
     await tap(tester, 'midi_control_change_$clickKey');
     await pickTrackVolume(tester, 2);
     expect(control.state.midiMappings.byId('m1'), original);
@@ -837,6 +873,7 @@ void main() {
     await pump(tester, savedMapping: original);
     expect(find.byKey(const Key('midi_row_warning_m1')), findsOneWidget);
     await tap(tester, 'midi_row_edit_m1');
+    await tap(tester, 'midi_control_$oldKey');
     await tap(tester, 'midi_control_change_$oldKey');
     await pickTrackVolume(tester, 2);
     expect(control.state.midiMappings.byId('m1'), original);
@@ -852,17 +889,56 @@ void main() {
     );
   });
 
-  testWidgets('Add chooses an explicit format before Learn begins', (
+  testWidgets('Learn a control opens the editor listening for anything', (
     tester,
   ) async {
     await pump(tester);
-    await tester.tap(find.byKey(const Key('midi_add_mapping')));
+    await tap(tester, 'midi_add_mapping');
+    final learn = control.state.midiEdit!.learn!;
+    expect(learn.isListening, isTrue);
+    expect(learn.protocol, MidiProtocol.standard);
+    expect((learn.kind, learn.channel), (null, null));
+    expect(_chosen(tester, 'midi_kind_any'), isTrue);
+    expect(_chosen(tester, 'midi_channel_all'), isTrue);
+  });
+
+  testWidgets('Note and a channel narrow what Learn hears', (tester) async {
+    await pump(tester);
+    await tap(tester, 'midi_add_mapping');
+    await tap(tester, 'midi_kind_midiNote');
+    // Learn goes on when the channel page closes, chosen or not.
+    await tap(tester, 'midi_channel');
+    expect(control.state.midiEdit!.learn, isNull);
+    await tap(tester, 'setup_leading');
+    expect(control.state.midiEdit!.learn!.isListening, isTrue);
+    await tap(tester, 'midi_channel');
+    await tap(tester, 'midi_channel_3');
+    await receive(tester, ControllerSourceKind.midiCc, 22, 64, channel: 3);
+    await receive(tester, ControllerSourceKind.midiNote, 60, 90, channel: 2);
+    expect(control.state.midiEdit!.learn!.isListening, isTrue);
+    await receive(tester, ControllerSourceKind.midiNote, 61, 90, channel: 3);
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('midi_format_standard')), findsOneWidget);
-    expect(control.state.midiEdit?.learn, isNull);
-    await tester.tap(find.byKey(const Key('midi_format_standard')));
+    expect(find.textContaining('channel 4'), findsOneWidget);
+  });
+
+  testWidgets('Coming in lists the last four messages, newest first', (
+    tester,
+  ) async {
+    await pump(tester, seeded: true);
+    await tap(tester, 'midi_row_edit_m1');
+    expect(find.byKey(const Key('midi_incoming_empty')), findsOneWidget);
+    for (final value in [10, 20, 30, 40, 50]) {
+      await receive(tester, ControllerSourceKind.midiCc, 21, value);
+    }
+    await tester.pump(const Duration(milliseconds: 40));
     await tester.pumpAndSettle();
-    expect(control.state.midiEdit?.learn?.protocol, MidiProtocol.standard);
+    expect(find.byKey(const Key('midi_incoming_empty')), findsNothing);
+    expect(find.text('10'), findsNothing);
+    final tops = [
+      for (final value in [50, 40, 30, 20])
+        tester.getTopLeft(find.text('$value')).dy,
+    ];
+    expect(tops, [...tops]..sort());
   });
 
   testWidgets('failed same-value Save keeps editor draft and warning', (
@@ -956,7 +1032,10 @@ void main() {
     ) async {
       await pump(tester);
       await tap(tester, 'midi_add_mapping');
-      await tap(tester, 'midi_format_${scenario.protocol.name}');
+      if (scenario.protocol != MidiProtocol.standard) {
+        await tap(tester, 'midi_format');
+        await tap(tester, 'midi_format_${scenario.protocol.name}');
+      }
       expect(find.byKey(const Key('midi_listening')), findsOneWidget);
       for (final (number, value) in scenario.prefix) {
         await receive(
@@ -979,7 +1058,13 @@ void main() {
         channel: 3,
       );
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('midi_received')), findsOneWidget);
+      expect(find.byKey(const Key('midi_listening')), findsNothing);
+      expect(
+        find.byKey(const Key('midi_received')),
+        scenario.protocol == MidiProtocol.standard
+            ? findsNothing
+            : findsOneWidget,
+      );
       expect(control.state.midiMappings.mappings, isEmpty);
       await tap(tester, 'midi_add_control');
       await pickTrackVolume(tester, 2);
@@ -1023,13 +1108,15 @@ void main() {
   ) async {
     await pump(tester);
     await tap(tester, 'midi_add_mapping');
-    await tap(tester, 'midi_format_standard');
     await receive(tester, ControllerSourceKind.midiCc, 23, 64);
     await tap(tester, 'midi_add_control');
     await pickTrackVolume(tester, 0);
     await tap(tester, 'midi_add_control');
     await pickTrackVolume(tester, 1);
-    expect(find.byType(LoopSlider), findsNWidgets(4));
+    for (final channel in [0, 1]) {
+      final key = TrackVolumeTarget(channel).canonicalString();
+      expect(find.byKey(Key('midi_control_$key')), findsOneWidget);
+    }
     await tap(tester, 'midi_cancel');
     expect(control.state.midiMappings.mappings, isEmpty);
     expect(control.state.midiEdit, isNull);
@@ -1046,8 +1133,7 @@ void main() {
     expect(control.state.midiMappings.byId('m1')!.source.channel, 0);
     await tap(tester, 'midi_cancel');
     await tap(tester, 'midi_row_edit_m1');
-    await tap(tester, 'midi_channel');
-    await tap(tester, 'midi_channel_omni');
+    await tap(tester, 'midi_channel_all');
     await tap(tester, 'midi_save');
     expect(control.state.midiMappings.byId('m1')!.source.channel, isNull);
     await tap(tester, 'midi_row_edit_m1');
@@ -1064,7 +1150,6 @@ void main() {
     await tap(tester, 'midi_row_enable_m1');
     expect(control.state.midiMappings.byId('m1')!.enabled, isFalse);
     await tap(tester, 'midi_add_mapping');
-    await tap(tester, 'midi_format_standard');
     await receive(tester, ControllerSourceKind.midiCc, 21, 90);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('midi_conflict')), findsOneWidget);
@@ -1103,10 +1188,10 @@ void main() {
   ) async {
     await pump(tester, seeded: true);
     store.refuse = true;
-    await tap(tester, 'midi_control_enabled');
+    await tap(tester, 'midi_listen_off');
     expect(control.state.midiRemotePaused, isTrue);
     store.refuse = false;
-    await tap(tester, 'midi_resume_on');
+    await tap(tester, 'midi_listen_on');
     expect(control.state.midiControlEnabled, isTrue);
     expect(control.state.midiRemotePaused, isFalse);
     expect(control.state.midiMappings.byId('m1'), _mapping());
@@ -1126,9 +1211,9 @@ void main() {
       session: const MidiInputSession('usb', 0),
     );
     expect(control.state.midiEdit!.learn!.isListening, isTrue);
-    await tap(tester, 'midi_cancel_learn');
+    await tap(tester, 'midi_learn');
     await receive(tester, ControllerSourceKind.midiCc, 22, 64);
-    expect(find.byKey(const Key('midi_received')), findsNothing);
+    expect(find.text('CC 21, channel 1'), findsOneWidget);
     await tap(tester, 'midi_save');
     expect(control.state.midiMappings.byId('m1')!.source, _source);
   });
@@ -1138,7 +1223,6 @@ void main() {
   ) async {
     await pump(tester);
     await tap(tester, 'midi_add_mapping');
-    await tap(tester, 'midi_format_standard');
     await tester.pump(const Duration(seconds: 16));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('midi_listening')), findsNothing);
@@ -1146,7 +1230,7 @@ void main() {
     await tap(tester, 'midi_learn');
     await receive(tester, ControllerSourceKind.midiNote, 61, 100);
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('midi_received')), findsOneWidget);
+    expect(find.textContaining('channel 1'), findsOneWidget);
     await tap(tester, 'midi_cancel');
     expect(control.state.midiEdit, isNull);
   });
@@ -1165,6 +1249,7 @@ void main() {
     await pump(tester, savedMapping: missing);
     expect(find.byKey(const Key('midi_row_warning_m1')), findsOneWidget);
     await tap(tester, 'midi_row_edit_m1');
+    await tap(tester, 'midi_control_retired:parameter');
     await tap(tester, 'midi_control_change_retired:parameter');
     await pickTrackVolume(tester, 3);
     expect(find.byKey(const Key('midi_editor_notice')), findsOneWidget);
@@ -1192,7 +1277,9 @@ void main() {
     await tap(tester, 'midi_performance_actions');
     await tap(tester, 'pedal_choice_group_transport');
     await tap(tester, 'pedal_choice_command:undo');
+    await tap(tester, 'midi_control_command:undo');
     await tap(tester, 'midi_trigger_command:undo_release');
+    await tap(tester, 'setup_leading');
     await tap(tester, 'midi_knob_true');
     expect(find.byKey(const Key('midi_editor_notice')), findsOneWidget);
     await tap(tester, 'midi_format');
@@ -1234,27 +1321,29 @@ void main() {
   ) async {
     await pump(tester, seeded: true);
     await tap(tester, 'midi_add_mapping');
-    await tap(tester, 'loop_settings_back');
+    await tap(tester, 'setup_leading');
     expect(control.state.midiEdit, isNull);
     await tap(tester, 'midi_row_edit_m1');
     await tap(tester, 'midi_channel');
-    await tap(tester, 'loop_settings_back');
+    await tap(tester, 'setup_leading');
     await tap(tester, 'midi_format');
-    await tap(tester, 'loop_settings_back');
+    await tap(tester, 'setup_leading');
     await tap(tester, 'midi_learn');
     await tap(tester, 'midi_add_control');
     expect(control.state.midiEdit!.learn, isNull);
     await receive(tester, ControllerSourceKind.midiCc, 29, 100);
     await tap(tester, 'expression_kind_recordedTrack');
     await tap(tester, 'expression_destination_track:1');
-    await tap(tester, 'loop_settings_back');
+    await tap(tester, 'setup_leading');
     expect(
       find.byKey(const Key('expression_destination_track:1')),
       findsOneWidget,
     );
-    await tap(tester, 'loop_settings_back');
+    await tap(tester, 'setup_leading');
     expect(find.byKey(const Key('midi_source_name')), findsOneWidget);
-    await tap(tester, 'loop_settings_back');
+    // Learn stopped before CC 29 came, so nothing changed and Back leaves.
+    await tap(tester, 'setup_leading');
+    expect(find.byKey(const Key('midi_leave_sheet')), findsNothing);
     expect(control.state.midiEdit, isNull);
     expect(control.state.midiMappings.byId('m1'), _mapping());
   });
@@ -1267,7 +1356,7 @@ void main() {
     await tap(tester, 'midi_add_control');
     await tap(tester, 'midi_performance_actions');
     await tap(tester, 'pedal_choice_close');
-    await tap(tester, 'loop_settings_back');
+    await tap(tester, 'setup_leading');
     await tap(tester, 'midi_save');
     expect(control.state.midiMappings.byId('m1'), _mapping());
   });
@@ -1364,7 +1453,7 @@ void main() {
         await tap(tester, 'midi_row_edit_m1');
         expect(
           tester
-              .widget<LoopOutlinedButton>(find.byKey(const Key('midi_learn')))
+              .widget<SetupMorphButton>(find.byKey(const Key('midi_learn')))
               .onTap,
           isNull,
         );
@@ -1382,7 +1471,7 @@ void main() {
     expect(find.byKey(const Key('midi_no_devices')), findsOneWidget);
     expect(
       tester
-          .widget<LoopOutlinedButton>(find.byKey(const Key('midi_add_mapping')))
+          .widget<SetupButton>(find.byKey(const Key('midi_add_mapping')))
           .onTap,
       isNull,
     );
@@ -1409,9 +1498,9 @@ void main() {
     await pump(tester);
     expect(find.byKey(const Key('midi_device_save_failed')), findsOneWidget);
 
-    await tap(tester, 'midi_control_enabled');
+    await tap(tester, 'midi_listen_off');
 
-    expect(find.byKey(const Key('midi_notice')), findsOneWidget);
+    expect(control.state.midiControlEnabled, isFalse);
     expect(find.byKey(const Key('midi_device_save_failed')), findsOneWidget);
     expect(find.text('Could not save MIDI device setting'), findsOneWidget);
   });
@@ -1442,7 +1531,6 @@ void main() {
     await tap(tester, 'midi_device_pads');
 
     expect(find.byKey(const Key('midi_device_save_failed')), findsOneWidget);
-    expect(find.byKey(const Key('midi_controller_disconnected')), findsNothing);
     expect(find.byKey(const Key('midi_retry_device')), findsOneWidget);
     expect(find.text('Could not save MIDI device setting'), findsOneWidget);
 
@@ -1473,25 +1561,26 @@ void main() {
     expect(find.byKey(const Key('midi_retry_device')), findsOneWidget);
   });
 
-  testWidgets('failed remote Off offers separate Retry Off and Resume On', (
+  testWidgets('failed remote Off leaves both choices open to try again', (
     tester,
   ) async {
     await pump(tester);
     store.refuse = true;
-    await tester.tap(find.byKey(const Key('midi_control_enabled')));
+    await tester.tap(find.byKey(const Key('midi_listen_off')));
     await tester.pumpAndSettle();
     expect(control.state.midiControlEnabled, isTrue);
     expect(control.state.midiRemotePaused, isTrue);
     expect(find.text('Could not save MIDI control setting'), findsOneWidget);
     expect(find.text('Could not save MIDI device setting'), findsNothing);
-    expect(find.byKey(const Key('midi_retry_off')), findsOneWidget);
-    expect(find.byKey(const Key('midi_resume_on')), findsOneWidget);
+    expect(_chosen(tester, 'midi_listen_on'), isFalse);
+    expect(_chosen(tester, 'midi_listen_off'), isFalse);
     store.refuse = false;
-    await tester.tap(find.byKey(const Key('midi_retry_off')));
+    await tester.tap(find.byKey(const Key('midi_listen_off')));
     await tester.pumpAndSettle();
     expect(control.state.midiControlEnabled, isFalse);
     expect(control.state.midiRemotePaused, isTrue);
-    expect(find.byKey(const Key('midi_retry_off')), findsNothing);
+    expect(_chosen(tester, 'midi_listen_off'), isTrue);
+    expect(find.byKey(const Key('midi_listen_notice')), findsNothing);
   });
 
   testWidgets('malformed saved payload needs deliberate confirmed reset', (
@@ -1532,8 +1621,11 @@ void main() {
 
   testWidgets('keyboard Enter opens the focused mapping row', (tester) async {
     await pump(tester, seeded: true);
-    final row = find.byKey(const Key('midi_row_edit_m1'));
-    Focus.of(tester.element(row)).requestFocus();
+    final row = find.descendant(
+      of: find.byKey(const Key('midi_row_edit_m1')),
+      matching: find.byType(FadeTransition),
+    );
+    Focus.of(tester.element(row.first)).requestFocus();
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
@@ -1554,10 +1646,7 @@ void main() {
     await pump(tester, savedMapping: missing);
     await tester.tap(find.byKey(const Key('midi_row_edit_m1')));
     await tester.pumpAndSettle();
-    expect(
-      find.byKey(const Key('midi_control_change_retired:action')),
-      findsOneWidget,
-    );
+    await tap(tester, 'midi_control_retired:action');
     await tester.tap(
       find.byKey(const Key('midi_control_change_retired:action')),
     );
@@ -1571,7 +1660,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
-      find.byKey(const Key('midi_control_retired:action')),
+      find.byKey(const Key('midi_control_change_retired:action')),
       findsOneWidget,
     );
     expect(find.byKey(const Key('midi_control_command:undo')), findsNothing);
@@ -1591,10 +1680,8 @@ void main() {
     await pump(tester, savedMapping: missing);
     await tester.tap(find.byKey(const Key('midi_row_edit_m1')));
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const Key('midi_control_change_retired:action')),
-    );
-    await tester.pumpAndSettle();
+    await tap(tester, 'midi_control_retired:action');
+    await tap(tester, 'midi_control_change_retired:action');
     Navigator.of(
       tester.element(find.byKey(const Key('pedal_choice_picker'))),
     ).pop(
@@ -1602,12 +1689,9 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('midi_control_command:undo')), findsOneWidget);
-    expect(
-      tester
-          .widget<MidiSegmented<MidiEdge>>(find.byType(MidiSegmented<MidiEdge>))
-          .selected,
-      MidiEdge.release,
-    );
+    await tap(tester, 'midi_control_command:undo');
+    expect(_chosen(tester, 'midi_trigger_command:undo_release'), isTrue);
+    await tap(tester, 'setup_leading');
     await tester.tap(find.byKey(const Key('midi_save')));
     await tester.pumpAndSettle();
     final saved = control.state.midiMappings.byId('m1')!;
@@ -1625,6 +1709,7 @@ void main() {
     await tester.tap(find.byKey(const Key('midi_row_edit_m1')));
     await tester.pumpAndSettle();
     final key = const TrackVolumeTarget(0).canonicalString();
+    await tap(tester, 'midi_control_$key');
     final low = find.descendant(
       of: find.byKey(Key('midi_range_low_$key')),
       matching: find.byType(LoopSlider),
@@ -1657,6 +1742,7 @@ void main() {
           .high,
       0.8,
     );
+    await tap(tester, 'setup_leading');
     await tester.tap(find.byKey(const Key('midi_save')));
     await tester.pumpAndSettle();
     final saved =
@@ -1693,7 +1779,7 @@ void main() {
     final expected = {track: unity, lane: lane.mappingTop, master: 1.0};
     expect(lane.mappingTop, unity);
     for (final MapEntry(key: target, value: max) in expected.entries) {
-      await tester.ensureVisible(high(target));
+      await tap(tester, 'midi_control_${target.canonicalString()}');
       await tester.pumpAndSettle();
       expect(tester.widget<LoopSlider>(high(target)).max, max);
       final rect = tester.getRect(high(target));
@@ -1708,6 +1794,7 @@ void main() {
       await tester.dragFrom(rect.center, const Offset(2000, 0));
       await tester.pumpAndSettle();
       expect(tester.widget<LoopSlider>(high(target)).value, max);
+      await tap(tester, 'setup_leading');
     }
     await tap(tester, 'midi_save');
     final saved = control.state.midiMappings
@@ -1724,6 +1811,7 @@ void main() {
     await tester.tap(find.byKey(const Key('midi_row_edit_m1')));
     await tester.pumpAndSettle();
     final key = const TrackVolumeTarget(0).canonicalString();
+    await tap(tester, 'midi_control_$key');
     final low = find.descendant(
       of: find.byKey(Key('midi_range_low_$key')),
       matching: find.byType(LoopSlider),
@@ -1775,6 +1863,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
     expect(tester.widget<LoopSlider>(low).value, closeTo(0.21, 0.0001));
+    await tap(tester, 'setup_leading');
     await tester.tap(find.byKey(const Key('midi_save')));
     await tester.pumpAndSettle();
     final saved =
@@ -1784,37 +1873,37 @@ void main() {
     expect(saved.high, 0.8);
   });
 
-  testWidgets('Settings entry Stage pops MIDI route and ends edit owner', (
+  testWidgets('Back asks before dropping a changed draft (SEG-140)', (
     tester,
   ) async {
     await pump(tester, seeded: true, routeEntry: true);
     unawaited(openMidiControls());
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('midi_row_edit_m1')));
+    // An unchanged draft leaves at once.
+    await tap(tester, 'midi_row_edit_m1');
+    await tap(tester, 'setup_leading');
+    expect(find.byKey(const Key('midi_leave_sheet')), findsNothing);
+    expect(control.state.midiEdit, isNull);
+    // A changed one asks; Keep editing stays with the draft.
+    await tap(tester, 'midi_row_edit_m1');
+    await tap(tester, 'midi_learn');
+    await receive(tester, ControllerSourceKind.midiCc, 29, 100);
     await tester.pumpAndSettle();
+    await tap(tester, 'setup_leading');
+    expect(find.byKey(const Key('midi_leave_sheet')), findsOneWidget);
+    await tap(tester, 'midi_keep_editing');
+    expect(find.byKey(const Key('midi_leave_sheet')), findsNothing);
+    expect(find.byKey(const Key('midi_source_name')), findsOneWidget);
     expect(control.state.midiEdit, isNotNull);
-    await tester.tap(find.byKey(const Key('loop_settings_stage')));
-    await tester.pumpAndSettle();
+    // Leave without saving drops it and keeps the saved mapping.
+    await tap(tester, 'setup_leading');
+    await tap(tester, 'midi_leave');
+    expect(control.state.midiEdit, isNull);
+    expect(control.state.midiMappings.byId('m1'), _mapping());
+    // Back on the list closes the page.
+    await tap(tester, 'setup_leading');
     expect(find.text('Stage root'), findsOneWidget);
     expect(find.byKey(const Key('midi_controls_page')), findsNothing);
-    expect(control.state.midiEdit, isNull);
-  });
-
-  testWidgets('Stage runs the caller hook and closes the MIDI route', (
-    tester,
-  ) async {
-    await pump(tester, seeded: true, routeEntry: true);
-    var staged = 0;
-    unawaited(openMidiControls(onStage: () => staged++));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('midi_row_edit_m1')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('loop_settings_stage')));
-    await tester.pumpAndSettle();
-    expect(staged, 1);
-    expect(find.text('Stage root'), findsOneWidget);
-    expect(find.byKey(const Key('midi_controls_page')), findsNothing);
-    expect(control.state.midiEdit, isNull);
   });
 
   testWidgets('activation endpoints are binary and remain a draft until Save', (
@@ -1839,12 +1928,14 @@ void main() {
     await tester.tap(find.byKey(const Key('midi_row_edit_m1')));
     await tester.pumpAndSettle();
     final key = activation.canonicalString();
-    expect(find.byKey(Key('midi_range_low_$key')), findsNothing);
-    await tester.tap(find.byKey(Key('midi_activation_low_${key}_true')));
+    await tap(tester, 'midi_control_$key');
+    expect(find.byType(LoopSlider), findsNothing);
+    await tester.tap(find.byKey(Key('midi_low_${key}_true')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(Key('midi_activation_high_${key}_false')));
+    await tester.tap(find.byKey(Key('midi_high_${key}_false')));
     await tester.pumpAndSettle();
     expect(control.state.midiMappings.byId('m1'), saved);
+    await tap(tester, 'setup_leading');
     await tester.tap(find.byKey(const Key('midi_save')));
     await tester.pumpAndSettle();
     final persisted =
@@ -1882,6 +1973,7 @@ void main() {
       find.byKey(Key('midi_control_${activation.canonicalString()}')),
       findsOneWidget,
     );
+    await tap(tester, 'midi_control_${activation.canonicalString()}');
     await tester.tap(
       find.byKey(Key('midi_control_remove_${activation.canonicalString()}')),
     );
@@ -1947,10 +2039,12 @@ void main() {
       findsOneWidget,
     );
     expect(
-      tester
-          .widget<LoopOutlinedButton>(find.byKey(const Key('midi_save')))
-          .onTap,
+      tester.widget<SetupButton>(find.byKey(const Key('midi_save'))).onTap,
       isNull,
     );
   });
 }
+
+/// Whether the Listen to MIDI option [key] is the chosen one.
+bool _chosen(WidgetTester tester, String key) =>
+    tester.widget<SetupOption>(find.byKey(Key(key))).selected!;

@@ -5,8 +5,7 @@ import 'package:settings_repository/settings_repository.dart';
 
 part 'tracks_state.dart';
 
-/// Tracks-view PREFERENCES: the persisted per-track display names and the
-/// lane-cache indicator toggle, plus the (unpersisted) stage view.
+/// Tracks-view PREFERENCES: the persisted per-track display names.
 ///
 /// The track cursor and active bank are NOT here — they are control state,
 /// owned (once, for every surface) by `ControlOverlayCubit`; the record/mute
@@ -39,11 +38,6 @@ class TracksCubit({
     if (!isClosed && generation == _loadGeneration) {
       emit(state.copyWith(names: names));
     }
-  }
-
-  /// Shows [view] on the main display — a presentation change only.
-  void showView(StageView view) {
-    if (view != state.stageView) emit(state.copyWith(stageView: view));
   }
 
   /// Renames track [channel] and persists the new [name].

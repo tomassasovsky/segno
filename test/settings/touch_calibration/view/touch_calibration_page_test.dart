@@ -7,6 +7,7 @@ import 'package:screen_link_client/screen_link_client.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/settings/touch_calibration/view/touch_calibration_page.dart';
+import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:touch_calibration_client/touch_calibration_client.dart';
 
@@ -52,6 +53,7 @@ void main() {
     await harness.pump(tester);
     unawaited(openDisplaySettings());
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(Key('displays_calibrate_$card')));
     await tester.tap(find.byKey(Key('displays_calibrate_$card')));
     await tester.pumpAndSettle();
   }
@@ -59,34 +61,39 @@ void main() {
   String text(WidgetTester tester, String key) =>
       tester.widget<AppText>(find.byKey(Key(key))).data!;
 
-  testWidgets('Calibrate touch is offered only when the console supports it', (
+  testWidgets('Calibrate touch opens only when the console supports it', (
     tester,
   ) async {
     harness.touch = const UnsupportedTouchCalibrationClient();
     await harness.pump(tester);
     unawaited(openDisplaySettings());
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('displays_calibrate_main')), findsNothing);
-    expect(find.byKey(const Key('displays_calibrate_track')), findsNothing);
+    // The rows stay, faded and without a way in.
+    for (final key in ['displays_calibrate_main', 'displays_calibrate_track']) {
+      expect(
+        tester.widget<SetupLinkRow>(find.byKey(Key(key))).onTap,
+        isNull,
+        reason: key,
+      );
+    }
   });
 
   group('main display', () {
-    testWidgets('five taps on the targets, then Keep, store the calibration', (
-      tester,
-    ) async {
+    testWidgets('four taps on the corner targets, a line drawn, then Keep, '
+        'store the calibration', (tester) async {
       await openCalibration(tester, 'main');
       final strings = l10n(tester);
-      expect(
-        find.text(strings.touchCalibrationTitle(strings.displaysMainDisplay)),
-        findsOneWidget,
-      );
       expect(
         text(tester, 'touch_calibration_heading'),
         strings.touchCalibrationInstruction,
       );
 
-      for (var i = 0; i < TouchCalibrationPage.captureTargets.length; i++) {
-        expect(text(tester, 'touch_calibration_step'), '${i + 1} of 5');
+      for (var i = 0; i < TouchCalibrationPage.mainTargets.length; i++) {
+        expect(text(tester, 'touch_calibration_step'), '${i + 1} of 4');
+        expect(
+          find.byKey(const Key('touch_calibration_done')),
+          findsNWidgets(i),
+        );
         await tester.tapAt(tester.getCenter(target));
         await tester.pumpAndSettle();
       }
@@ -107,14 +114,19 @@ void main() {
       }
       expect(
         text(tester, 'touch_calibration_heading'),
-        strings.touchCalibrationTestInstruction,
+        strings.touchCalibrationDrawInstruction,
       );
-      expect(text(tester, 'touch_calibration_step'), 'Test 1 of 3');
-      expect(text(tester, 'touch_calibration_countdown'), '30s');
+      expect(target, findsNothing);
+      expect(find.text(strings.touchCalibrationKeepsOldIn(30)), findsOneWidget);
 
-      await tester.tapAt(tester.getCenter(target));
+      // The dots follow the finger, one every 32 px of the line.
+      final line = await tester.startGesture(const Offset(400, 300));
+      for (var i = 1; i <= 6; i++) {
+        await line.moveTo(Offset(400 + 32.0 * i, 300 + 20.0 * i));
+      }
+      await line.up();
       await tester.pump();
-      expect(text(tester, 'touch_calibration_step'), 'Test 2 of 3');
+      expect(find.byKey(const Key('touch_calibration_dot')), findsNWidgets(7));
 
       await tester.tap(find.byKey(const Key('touch_calibration_keep')));
       await tester.pumpAndSettle();
@@ -123,52 +135,56 @@ void main() {
       expect(client.stored, stored);
     });
 
-    testWidgets('the main targets sit in the pen 30 area', (tester) async {
+    testWidgets('the main targets sit 120 px in from each corner, clockwise', (
+      tester,
+    ) async {
       await openCalibration(tester, 'main');
-      final area = tester.getRect(
-        find.byKey(const Key('touch_calibration_area')),
-      );
-      expect(area, MainCalibrationArea.rect);
-      final first = TouchCalibrationPage.captureTargets.first;
-      expect(
-        tester.getCenter(target),
-        offsetMoreOrLessEquals(
-          Offset(
-            area.left + first.x * area.width,
-            area.top + first.y * area.height,
-          ),
-        ),
-      );
-      // Under the title, across the content box (#1590 SET-2).
-      expect(
-        area.left,
-        tester.getTopLeft(find.byKey(const Key('loop_settings_title'))).dx,
-      );
-      expect(area.right, 1920 - 32);
+      for (final corner in const [
+        Offset(120, 120),
+        Offset(1800, 120),
+        Offset(1800, 960),
+        Offset(120, 960),
+      ]) {
+        expect(tester.getCenter(target), offsetMoreOrLessEquals(corner));
+        await tester.tapAt(corner);
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.byKey(const Key('touch_calibration_restart')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('touch_calibration_cancel')));
       await tester.pumpAndSettle();
     });
 
-    testWidgets('Cancel in the test reverts and leaves', (tester) async {
+    testWidgets('Start again in the test goes back to the targets; Cancel '
+        'there reverts and leaves', (tester) async {
       await openCalibration(tester, 'main');
-      for (var i = 0; i < 5; i++) {
+      for (var i = 0; i < 4; i++) {
         await tester.tapAt(tester.getCenter(target));
         await tester.pumpAndSettle();
       }
+      await tester.tap(find.byKey(const Key('touch_calibration_restart')));
+      await tester.pumpAndSettle();
+      expect(text(tester, 'touch_calibration_step'), '1 of 4');
       await tester.tap(find.byKey(const Key('touch_calibration_cancel')));
       await tester.pumpAndSettle();
       expect(client.calls.last, 'restore main');
       expect(find.byType(TouchCalibrationPage), findsNothing);
     });
 
-    testWidgets('the countdown running out reverts and leaves', (tester) async {
+    testWidgets('the test running out reverts and leaves', (tester) async {
       await openCalibration(tester, 'main');
-      for (var i = 0; i < 5; i++) {
+      for (var i = 0; i < 4; i++) {
         await tester.tapAt(tester.getCenter(target));
         await tester.pumpAndSettle();
       }
-      await tester.pump(const Duration(seconds: 29));
-      expect(text(tester, 'touch_calibration_countdown'), '1s');
+      // The line under the buttons counts down to the revert.
+      await tester.pump(const Duration(seconds: 1));
+      expect(
+        find.text(l10n(tester).touchCalibrationKeepsOldIn(29)),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 28));
+      expect(find.byType(TouchCalibrationPage), findsOneWidget);
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
       expect(client.calls.last, 'restore main');

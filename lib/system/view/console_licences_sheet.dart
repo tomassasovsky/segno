@@ -2,23 +2,19 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:segno/common/console_surface.dart';
+import 'package:segno/common/board_parts.dart';
+import 'package:segno/common/options_sheet.dart';
+import 'package:segno/common/sheet_scroll_fade.dart';
+import 'package:segno/common/system_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/theme/theme.dart';
 
-/// Opens the open-source notices as a console panel.
+/// Opens the open-source notices: a list of packages in a sheet that keeps
+/// one size, whose rows open in place, one at a time.
 ///
 /// Flutter's own `showLicensePage` is a Material master-detail route: an app
-/// bar, a back chevron, list tiles, and a second page per package. Every one
-/// of those is a thing this console does not have — **the page's frame already
-/// has Back, so a back chevron is a second navigation surface**, and a row
-/// that pushes a page loses the list it came from.
-///
-/// So the notices are drawn the way every other list on this console is: rows
-/// that open **in place**, one at a time, inside the same centred panel the
-/// per-track routing dialog uses. It is a long document rather than a set of
-/// settings, which is why it is a panel and not a tab — but a long document
-/// is still a list, and this console already knows how to draw one.
+/// bar, a back chevron, list tiles, and a second page per package, none of
+/// which this console has.
 ///
 /// [packages] is handed in rather than read here, because the row that opens
 /// this panel already prints how many there are: `LicenseRegistry.licenses`
@@ -28,14 +24,10 @@ import 'package:segno/theme/theme.dart';
 Future<void> showConsoleLicences(
   BuildContext context, {
   required Future<List<ConsoleLicencePackage>> packages,
-}) {
-  final surface = context.surface;
-  return showDialog<void>(
-    context: context,
-    barrierColor: surface.scrim,
-    builder: (_) => _ConsoleLicencesSheet(packages: packages),
-  );
-}
+}) => showSystemSheet<void>(
+  context,
+  builder: (_) => _ConsoleLicencesSheet(packages: packages),
+);
 
 /// Walks the licence registry once, keyed by package.
 ///
@@ -81,13 +73,8 @@ class _ConsoleLicencesSheet extends StatefulWidget {
 }
 
 class _ConsoleLicencesSheetState extends State<_ConsoleLicencesSheet> {
-  /// The panel's width. Wider than the routing dialog's, because this holds
-  /// paragraphs rather than rows — but well short of the sheet, since a
-  /// licence set at a 1,600px measure is unreadable.
-  static const double _width = 940;
-
-  /// Inset from the screen edge, as the routing dialog's scrim is.
-  static const double _scrimInset = 60;
+  /// The list's height, whatever is in it.
+  static const double _listHeight = 8 * SheetOptionRow.height;
 
   List<ConsoleLicencePackage>? _packages;
 
@@ -111,123 +98,65 @@ class _ConsoleLicencesSheetState extends State<_ConsoleLicencesSheet> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final surface = context.surface;
     final packages = _packages;
-
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(_scrimInset),
-        child: Material(
-          color: Colors.transparent,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: _width),
-            child: Container(
-              key: const Key('console_licences_sheet'),
-              padding: const EdgeInsets.all(25),
-              decoration: BoxDecoration(
-                color: surface.card,
-                borderRadius: BorderRadius.circular(17),
-                border: Border.all(color: surface.borderStrong),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  AppText(
-                    l10n.aboutNoticesRow,
-                    // The device dialogs' title, at the scale of the rows
-                    // under it (#1590 DLG-4).
-                    style: TextStyle(
-                      color: surface.textPrimary,
-                      fontSize: 32,
-                      height: 1.15,
-                      leadingDistribution: TextLeadingDistribution.even,
-                    ),
-                  ),
-                  const SizedBox(height: kConsoleLabelGap),
-                  AppText(
-                    // Silent until the walk finishes: a count of nothing is
-                    // not a count of zero.
-                    packages == null
-                        ? l10n.licencesReading
-                        : l10n.aboutNoticesCount(packages.length),
-                    style: TextStyle(
-                      color: surface.textSecondary,
-                      fontSize: kConsoleRowDetailSize,
-                      height: 1.4,
-                      leadingDistribution: TextLeadingDistribution.even,
-                    ),
-                  ),
-                  const SizedBox(height: kConsoleGroupGap),
-                  // Flexible, not Expanded: a registry with three entries
-                  // still shrinks to its content, and nothing scrolls until
-                  // the list runs out of room.
-                  Flexible(
-                    child: packages == null
-                        ? const SizedBox.shrink()
-                        : ConsoleCard(
-                            fill: surface.background,
-                            children: [
-                              // The flex goes INSIDE the card, and that is the
-                              // whole trick. `ConsoleCard` is a
-                              // `Column(mainAxisSize: min)`, which hands a
-                              // plain child UNBOUNDED height — so a
-                              // `shrinkWrap` list there sizes to its full
-                              // content, overflows the cap the outer
-                              // [Flexible] applies, and has no viewport left
-                              // to scroll. A `Flexible` here bounds it to what
-                              // the panel actually has, and `shrinkWrap` then
-                              // means "no taller than the content" rather than
-                              // "as tall as the content": three packages draw
-                              // a card three rows tall, and a hundred and
-                              // fifty scroll.
-                              Flexible(
-                                child: ListView.builder(
-                                  key: const Key('console_licences_list'),
-                                  padding: EdgeInsets.zero,
-                                  shrinkWrap: true,
-                                  itemCount: packages.length,
-                                  itemBuilder: (context, index) {
-                                    final package = packages[index];
-                                    final open = _open == package.name;
-                                    return _LicenceRow(
-                                      package: package,
-                                      last: index == packages.length - 1,
-                                      open: open,
-                                      onToggle: () => setState(
-                                        () =>
-                                            _open = open ? null : package.name,
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ),
-                            ],
-                          ),
-                  ),
-                  const SizedBox(height: kConsoleGroupGap),
-                  // A Row, not an Align: the panel's Column stretches its
-                  // children, and a stretched button spans the whole panel.
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      ConsoleDialogButton(
-                        key: const Key('console_licences_close'),
-                        label: l10n.close,
-                        tone: ConsoleDialogTone.accent,
-                        onPressed: () => Navigator.of(context).pop(),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
+    return SystemSheet(
+      key: const Key('console_licences_sheet'),
+      title: l10n.aboutNoticesRow,
+      actions: [
+        SystemButton(
+          key: const Key('console_licences_close'),
+          label: l10n.close,
+          onPressed: () => Navigator.of(context).pop(),
         ),
+      ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 16,
+        children: [
+          AppText(
+            // Silent until the walk finishes: a count of nothing is not a
+            // count of zero.
+            packages == null
+                ? l10n.licencesReading
+                : l10n.aboutNoticesCount(packages.length),
+            style: _muted,
+          ),
+          SizedBox(
+            height: _listHeight,
+            child: packages == null
+                ? null
+                : SheetScrollFade(
+                    child: ListView.builder(
+                      key: const Key('console_licences_list'),
+                      padding: EdgeInsets.zero,
+                      itemCount: packages.length,
+                      itemBuilder: (context, index) {
+                        final package = packages[index];
+                        final open = _open == package.name;
+                        return _LicenceRow(
+                          package: package,
+                          last: index == packages.length - 1,
+                          open: open,
+                          onToggle: () => setState(
+                            () => _open = open ? null : package.name,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+          ),
+        ],
       ),
     );
   }
 }
+
+/// The sheet's quiet text: the counts and the licences.
+const TextStyle _muted = TextStyle(
+  color: StagePalette.muted,
+  fontSize: 22,
+  height: 1.4,
+);
 
 /// One package of the licence list: its row, and the drawer of its licences
 /// that opens under it.
@@ -252,75 +181,118 @@ class _LicenceRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final surface = context.surface;
+    final count = context.l10n.licenceCount(package.paragraphs.length);
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : kSystemSheetOpen;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ConsoleRow(
-          key: Key('console_licence_${package.name}'),
-          title: package.name,
-          state: l10n.licenceCount(package.paragraphs.length),
+        Semantics(
           expanded: open,
-          fill: open ? surface.control : null,
-          // The last row keeps its hairline while it is OPEN: the drawer under
-          // it is what the line now separates.
-          showDivider: !last || open,
-          onTap: onToggle,
-        ),
-        ConsoleChooser(
-          key: Key('console_licence_drawer_${package.name}'),
-          open: open,
-          children: [
-            Padding(
-              padding: ConsoleChooser.gridInset,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
+          child: BoardTappable(
+            key: Key('console_licence_${package.name}'),
+            semanticLabel: '${package.name}, $count',
+            radius: 8,
+            onTap: onToggle,
+            builder: (context, pressed) => AnimatedContainer(
+              duration: boardPressEase(pressed),
+              curve: Curves.easeOut,
+              height: SheetOptionRow.height,
+              decoration: BoxDecoration(
+                color: pressed ? StagePalette.rowPressed : StagePalette.clear,
+                border: last && !open
+                    ? null
+                    : const Border(
+                        bottom: BorderSide(
+                          color: StagePalette.divider,
+                          width: 2,
+                        ),
+                      ),
+              ),
+              child: Row(
+                spacing: 18,
                 children: [
-                  for (final (index, licence)
-                      in package.paragraphs.indexed) ...[
-                    if (index > 0)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 14),
-                        child: ConsoleGroupLabel('· · ·'),
-                      ),
-                    for (final paragraph in licence)
-                      Padding(
-                        padding: EdgeInsets.only(
-                          left: _indent(paragraph),
-                          bottom: 12,
-                        ),
-                        child: AppText(
-                          paragraph.text,
-                          textAlign:
-                              paragraph.indent ==
-                                  LicenseParagraph.centeredIndent
-                              ? TextAlign.center
-                              : TextAlign.left,
-                          style: TextStyle(
-                            color: surface.textSecondary,
-                            fontSize: 18,
-                            height: 1.5,
-                            leadingDistribution: TextLeadingDistribution.even,
-                          ),
-                        ),
-                      ),
-                  ],
+                  Expanded(
+                    child: AppText(
+                      package.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: SheetOptionRow.labelStyle,
+                    ),
+                  ),
+                  AppText(count, style: _muted),
+                  AnimatedRotation(
+                    turns: open ? 0.25 : 0,
+                    duration: duration,
+                    curve: Curves.easeOut,
+                    child: const BoardGlyphView(
+                      glyph: BoardGlyph.chevron,
+                      color: StagePalette.faintText,
+                      size: 26,
+                      stroke: 2.6,
+                    ),
+                  ),
                 ],
               ),
             ),
-          ],
+          ),
+        ),
+        AnimatedSize(
+          key: Key('console_licence_drawer_${package.name}'),
+          duration: duration,
+          curve: Curves.easeOut,
+          alignment: Alignment.topCenter,
+          child: open
+              ? _LicenceText(licences: package.paragraphs)
+              : const SizedBox(width: double.infinity),
         ),
       ],
     );
   }
+}
+
+/// A package's licences, one after another with a rule between them.
+class _LicenceText extends StatelessWidget {
+  const new({required this.licences});
+
+  final List<List<LicenseParagraph>> licences;
 
   /// A licence paragraph's own indent, in the units the registry reports it.
   static double _indent(LicenseParagraph paragraph) =>
       paragraph.indent == LicenseParagraph.centeredIndent
       ? 0
       // One step per indent level, the text's own size.
-      : paragraph.indent * 18.0;
+      : paragraph.indent * 22.0;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 20),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final (index, licence) in licences.indexed) ...[
+          if (index > 0)
+            const Divider(
+              height: 40,
+              thickness: 2,
+              color: StagePalette.divider,
+            ),
+          for (final paragraph in licence)
+            Padding(
+              padding: EdgeInsets.only(left: _indent(paragraph), bottom: 12),
+              child: AppText(
+                paragraph.text,
+                textAlign: paragraph.indent == LicenseParagraph.centeredIndent
+                    ? TextAlign.center
+                    : TextAlign.left,
+                style: _muted,
+              ),
+            ),
+        ],
+      ],
+    ),
+  );
 }

@@ -98,6 +98,32 @@ final class LooperTrackPanChanged extends LooperChannelEvent {
   List<Object?> get props => [channel, pan];
 }
 
+/// Track [channel]'s level moved [steps] fader steps from the live value,
+/// as a turn of the encoder moves it: steps queued behind a write each
+/// count.
+final class LooperVolumeStepped extends LooperChannelEvent {
+  /// Creates a [LooperVolumeStepped].
+  const new(super.channel, this.steps);
+
+  /// Signed steps.
+  final int steps;
+
+  @override
+  List<Object?> get props => [channel, steps];
+}
+
+/// Track [channel]'s pan moved by [delta] from the live value.
+final class LooperTrackPanStepped extends LooperChannelEvent {
+  /// Creates a [LooperTrackPanStepped].
+  const new(super.channel, this.delta);
+
+  /// The change, a part of `-1..1`.
+  final double delta;
+
+  @override
+  List<Object?> get props => [channel, delta];
+}
+
 /// Track [channel] was soloed or un-soloed (accepted design, Mixer): while
 /// any track is soloed, only soloed tracks route. Not persisted: Solo is a
 /// performance state the engine drops on restart.
@@ -169,6 +195,18 @@ final class LooperInputPanChanged extends LooperInputEvent {
 
   @override
   List<Object?> get props => [input, pan];
+}
+
+/// Mono hardware [input]'s pan moved by [delta] from the live value.
+final class LooperInputPanStepped extends LooperInputEvent {
+  /// Creates a [LooperInputPanStepped].
+  const new(super.input, this.delta);
+
+  /// The change, a part of `-1..1`.
+  final double delta;
+
+  @override
+  List<Object?> get props => [input, delta];
 }
 
 /// The stereo pair whose lower (even) member is [input] was linked or

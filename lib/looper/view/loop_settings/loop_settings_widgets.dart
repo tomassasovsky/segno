@@ -1,17 +1,12 @@
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/common/encoder_intents.dart';
-import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/view/loop_settings/loop_edit_scope.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
-import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
 
 /// A single stop for keyboard and physical encoder focus. Enter, Space and the
-/// encoder press ([ActivateIntent]) activate it; the amber outline is distinct
+/// encoder press ([ActivateIntent]) activate it; the sky outline is distinct
 /// from the blue selection.
 class LoopFocusable extends StatelessWidget {
   /// Creates a focus stop around one actionable control.
@@ -457,100 +452,6 @@ class LoopSectionLabel extends StatelessWidget {
   );
 }
 
-/// Where a scoped field's value comes from.
-enum LoopFieldOrigin {
-  /// The field follows the default.
-  isDefault,
-
-  /// The field carries its own value.
-  custom,
-
-  /// The field is the shared default in Multi and cannot be overridden.
-  sharedInMulti,
-}
-
-/// A scoped field's heading with its origin tag under or beside it.
-class LoopFieldLabel extends StatelessWidget {
-  /// Creates a [LoopFieldLabel].
-  const new({
-    required this.title,
-    this.origin,
-    this.originBeside = false,
-    super.key,
-  });
-
-  /// The field's name.
-  final String title;
-
-  /// The origin tag; `null` on the defaults scope, where every field is the
-  /// default.
-  final LoopFieldOrigin? origin;
-
-  /// Draws the tag beside the heading (the record timing heading) rather
-  /// than under it.
-  final bool originBeside;
-
-  @override
-  Widget build(BuildContext context) {
-    final surface = context.surface;
-    final l10n = context.l10n;
-    final tag = switch (origin) {
-      null => null,
-      LoopFieldOrigin.isDefault => l10n.loopOriginDefault,
-      LoopFieldOrigin.custom => l10n.loopOriginCustom,
-      LoopFieldOrigin.sharedInMulti => l10n.loopSharedInMulti,
-    };
-    final tagText = tag == null
-        ? null
-        : AppText(
-            tag,
-            key: const Key('loop_field_origin'),
-            style: TextStyle(
-              color: origin == LoopFieldOrigin.custom
-                  ? surface.textPrimary
-                  : surface.textTertiary,
-              fontSize: 20,
-              height: 1,
-            ),
-          );
-    final heading = LoopSectionLabel(title);
-    if (tagText == null) return heading;
-    if (originBeside) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          heading,
-          const SizedBox(width: 24),
-          Padding(padding: const EdgeInsets.only(bottom: 2), child: tagText),
-        ],
-      );
-    }
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [heading, const SizedBox(height: 10), tagText],
-    );
-  }
-}
-
-/// The pen's "Use default" button: 172 x 64, outlined, wider when its label
-/// needs it.
-class LoopUseDefaultButton extends StatelessWidget {
-  /// Creates a [LoopUseDefaultButton].
-  const new({required this.onTap, super.key});
-
-  /// Removes the field's override, or null while its owner is unavailable.
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) => LoopOutlinedButton(
-    width: 172,
-    label: context.l10n.loopUseDefault,
-    fitLabel: true,
-    onTap: onTap,
-  );
-}
-
 /// How a [LoopOutlinedButton] is filled.
 enum LoopButtonTone {
   /// Transparent with the strong border (the pen's plain action button).
@@ -751,19 +652,6 @@ class LoopOutlinedButton extends StatelessWidget {
   }
 }
 
-/// A scoped field's origin tag: `null` on the defaults scope, where every
-/// field is the default; on a track scope the shared default in Multi, the
-/// track's own value, or the default it follows.
-LoopFieldOrigin? scopedOrigin({
-  required bool scoped,
-  required bool custom,
-  bool shared = false,
-}) {
-  if (!scoped) return null;
-  if (shared) return LoopFieldOrigin.sharedInMulti;
-  return custom ? LoopFieldOrigin.custom : LoopFieldOrigin.isDefault;
-}
-
 /// The one-sentence note under a field (the pen's length-note).
 class LoopNote extends StatelessWidget {
   /// Creates a [LoopNote].
@@ -801,341 +689,6 @@ enum LoopNoteTone {
   error,
 }
 
-/// The lock banner a capture puts over a page whose settings it freezes:
-/// 68 high, a neutral inline notice (#1562), at most two lines.
-class LoopLockBanner extends StatelessWidget {
-  /// Creates a [LoopLockBanner].
-  const new({required this.text, required this.width, super.key});
-
-  /// The reason.
-  final String text;
-
-  /// The pen's width.
-  final double width;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    key: const Key('loop_lock_banner'),
-    width: width,
-    height: 68,
-    child: InlineNotice(message: text, tone: NoticeTone.neutral, maxLines: 2),
-  );
-}
-
-/// The scoped editors' Tracks / Defaults / 1-8 selector, the content width: the
-/// "Tracks" heading, Defaults, one button per track, and the selected track's
-/// name at the right.
-class LoopScopeSelector extends StatelessWidget {
-  /// Creates a [LoopScopeSelector].
-  const new({
-    required this.trackNames,
-    required this.selected,
-    required this.onSelected,
-    super.key,
-  });
-
-  /// The tracks' names, in channel order.
-  final List<String> trackNames;
-
-  /// The selected channel, or `null` for the defaults.
-  final int? selected;
-
-  /// Called with the tapped channel, or `null` for the defaults.
-  final ValueChanged<int?> onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    final surface = context.surface;
-    final l10n = context.l10n;
-    final name = selected == null || selected! >= trackNames.length
-        ? null
-        : trackNames[selected!];
-    return SizedBox(
-      width: LoopSettingsFrame.contentWidthOf(context),
-      height: 64,
-      child: Stack(
-        children: [
-          Positioned(
-            left: 0,
-            top: 16,
-            child: LoopSectionLabel(l10n.loopScopeTracks),
-          ),
-          // Defaults, then the tracks 12 apart; Defaults widens for a
-          // longer translation and the tracks follow it (#1672).
-          Positioned(
-            left: 328,
-            top: 0,
-            child: Row(
-              spacing: context.spacing.md,
-              children: [
-                LoopChoiceButton(
-                  key: const Key('loop_scope_defaults'),
-                  label: l10n.loopScopeDefaults,
-                  selected: selected == null,
-                  onTap: () {
-                    LoopEditScope.maybeOf(context)?.cancel();
-                    onSelected(null);
-                  },
-                  width: 144,
-                  height: 64,
-                  fitLabel: true,
-                ),
-                for (var i = 0; i < trackNames.length; i++)
-                  Semantics(
-                    label: l10n.loopScopeTrack(i + 1),
-                    child: LoopChoiceButton(
-                      key: Key('loop_scope_track_$i'),
-                      label: '${i + 1}',
-                      selected: selected == i,
-                      onTap: () {
-                        LoopEditScope.maybeOf(context)?.cancel();
-                        onSelected(i);
-                      },
-                      width: 64,
-                      height: 64,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          if (name != null)
-            Positioned(
-              right: 0,
-              top: 18,
-              width: 400,
-              child: AppText(
-                name,
-                key: const Key('loop_scope_track_name'),
-                textAlign: TextAlign.right,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: surface.textSecondary,
-                  fontSize: 24,
-                  height: 1,
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// The bars stepper: touch minus/plus commit immediately. Focus the count,
-/// press Enter to draft, turn with arrows, press Enter to commit or Back to
-/// restore its opening value and ownership.
-class LoopStepper extends StatefulWidget {
-  /// Creates a [LoopStepper].
-  const new({
-    required this.value,
-    required this.unit,
-    required this.onDecrement,
-    required this.onIncrement,
-    required this.onCommit,
-    required this.decrementLabel,
-    required this.incrementLabel,
-    this.enabled = true,
-    super.key,
-  });
-
-  /// The current committed count.
-  final int value;
-
-  /// Its unit, under the count.
-  final String unit;
-
-  /// Touch minus.
-  final VoidCallback? onDecrement;
-
-  /// Touch plus.
-  final VoidCallback? onIncrement;
-
-  /// Commits a keyboard draft.
-  final ValueChanged<int> onCommit;
-
-  /// The minus button's accessible name.
-  final String decrementLabel;
-
-  /// The plus button's accessible name.
-  final String incrementLabel;
-
-  /// Whether the stepper can be used right now.
-  final bool enabled;
-
-  @override
-  State<LoopStepper> createState() => _LoopStepperState();
-}
-
-class _LoopStepperState extends State<LoopStepper> {
-  int? _draft;
-  LoopEditCoordinator? _coordinator;
-
-  void _cancel() {
-    if (_draft == null) return;
-    _coordinator?.finish(_cancel);
-    setState(() => _draft = null);
-  }
-
-  KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
-    if (!widget.enabled || event is! KeyDownEvent) {
-      return KeyEventResult.ignored;
-    }
-    final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.enter ||
-        key == LogicalKeyboardKey.numpadEnter ||
-        key == LogicalKeyboardKey.space) {
-      _press();
-      return KeyEventResult.handled;
-    }
-    if (_draft == null) return KeyEventResult.ignored;
-    if (key == LogicalKeyboardKey.escape) {
-      _cancel();
-      return KeyEventResult.handled;
-    }
-    final delta = switch (key) {
-      LogicalKeyboardKey.arrowRight || LogicalKeyboardKey.arrowUp => 1,
-      LogicalKeyboardKey.arrowLeft || LogicalKeyboardKey.arrowDown => -1,
-      _ => 0,
-    };
-    if (delta == 0) return KeyEventResult.ignored;
-    _step(delta);
-    return KeyEventResult.handled;
-  }
-
-  /// Enter or the encoder press: open a draft, or commit the open one.
-  void _press() {
-    if (!widget.enabled) return;
-    if (_draft == null) {
-      _coordinator = LoopEditScope.maybeOf(context);
-      _coordinator?.begin(_cancel);
-      setState(() => _draft = widget.value);
-    } else {
-      final value = _draft!;
-      _coordinator?.finish(_cancel);
-      setState(() => _draft = null);
-      widget.onCommit(value);
-    }
-  }
-
-  /// Arrows or an encoder turn: move the open draft.
-  void _step(int delta) {
-    if (_draft == null) return;
-    setState(() => _draft = (_draft! + delta).clamp(1, 64));
-  }
-
-  @override
-  void dispose() {
-    _coordinator?.finish(_cancel);
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final surface = context.surface;
-    return Opacity(
-      opacity: widget.enabled ? 1 : surface.disabledOpacity,
-      child: SizedBox(
-        width: 396,
-        height: 112,
-        child: Stack(
-          children: [
-            Positioned(
-              left: 0,
-              top: 24,
-              child: LoopOutlinedButton(
-                key: const Key('loop_stepper_minus'),
-                width: 64,
-                icon: LucideIcons.minus,
-                semanticLabel: widget.decrementLabel,
-                onTap: widget.enabled ? widget.onDecrement : null,
-              ),
-            ),
-            Positioned(
-              left: 88,
-              top: 0,
-              width: 220,
-              height: 112,
-              child: Actions(
-                actions: <Type, Action<Intent>>{
-                  ActivateIntent: CallbackAction<ActivateIntent>(
-                    onInvoke: (_) {
-                      _press();
-                      return null;
-                    },
-                  ),
-                  EncoderTurnIntent: EncoderDraftAction(
-                    isDrafting: () => _draft != null,
-                    onTurn: _step,
-                  ),
-                },
-                child: Focus(
-                  canRequestFocus: widget.enabled,
-                  onKeyEvent: _handleKey,
-                  onFocusChange: (focused) {
-                    if (!focused && _draft != null) _cancel();
-                  },
-                  child: Builder(
-                    builder: (context) => Container(
-                      decoration: BoxDecoration(
-                        border: Border.all(
-                          color: Focus.of(context).hasFocus
-                              ? surface.encoderFocus
-                              : Colors.transparent,
-                          width: 3,
-                        ),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          AppText(
-                            '${_draft ?? widget.value}',
-                            key: const Key('loop_stepper_value'),
-                            style: TextStyle(
-                              color: surface.textPrimary,
-                              fontSize: 68,
-                              fontFamily: SurfaceTheme.monoFont,
-                              height: 1,
-                            ),
-                          ),
-                          const SizedBox(width: 15),
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: AppText(
-                              widget.unit,
-                              style: TextStyle(
-                                color: surface.textSecondary,
-                                fontSize: 24,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              left: 332,
-              top: 24,
-              child: LoopOutlinedButton(
-                key: const Key('loop_stepper_plus'),
-                width: 64,
-                icon: LucideIcons.plus,
-                semanticLabel: widget.incrementLabel,
-                onTap: widget.enabled ? widget.onIncrement : null,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// The fills a [LoopSlider] is drawn in.
 enum LoopSliderTone {
   /// The surface fill with a hairline, for a page of the settings frame.
@@ -1144,6 +697,10 @@ enum LoopSliderTone {
   /// The panel slider (the Instruments page, pen 54): the panel slider's
   /// ground lined with the panel line, its fill, and its bright edge.
   panel,
+
+  /// The redesign boards' slider (SEG-238): an unlined 12 px-round ground,
+  /// its fill, and a 4 px white edge centred on the value.
+  board,
 }
 
 /// The pen's 56 px slider. Touch commits on release; Enter begins a
@@ -1225,14 +782,11 @@ class _LoopSliderState extends State<LoopSlider> {
   double? _touchPreview;
   double? _keyboardDraft;
   double? _opening;
-  LoopEditCoordinator? _coordinator;
 
   double _fraction(double dx) => (dx / widget.width).clamp(0.0, widget.max);
 
   void _beginEdit() {
     if (!widget.enabled) return;
-    _coordinator = LoopEditScope.maybeOf(context);
-    _coordinator?.begin(_cancelEdit);
     setState(() {
       _opening = widget.value;
       _keyboardDraft = widget.value;
@@ -1242,7 +796,6 @@ class _LoopSliderState extends State<LoopSlider> {
   void _finishEdit() {
     final draft = _keyboardDraft;
     if (draft == null) return;
-    _coordinator?.finish(_cancelEdit);
     setState(() {
       _keyboardDraft = null;
       _opening = null;
@@ -1254,7 +807,6 @@ class _LoopSliderState extends State<LoopSlider> {
   void _cancelEdit() {
     final opening = _opening;
     if (opening == null) return;
-    _coordinator?.finish(_cancelEdit);
     setState(() {
       _keyboardDraft = null;
       _opening = null;
@@ -1335,17 +887,12 @@ class _LoopSliderState extends State<LoopSlider> {
       widget.semanticValueBuilder?.call(value) ?? '${(value * 100).round()}';
 
   @override
-  void dispose() {
-    _coordinator?.finish(_cancelEdit);
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final surface = context.surface;
     final width = widget.width;
     final enabled = widget.enabled;
     final panel = widget.tone == LoopSliderTone.panel;
+    final board = widget.tone == LoopSliderTone.board;
     final clamped = (_keyboardDraft ?? _touchPreview ?? widget.value).clamp(
       0.0,
       widget.max,
@@ -1424,18 +971,22 @@ class _LoopSliderState extends State<LoopSlider> {
                     width: width,
                     height: widget.trackHeight,
                     decoration: BoxDecoration(
-                      color: panel
+                      color: board
+                          ? StagePalette.tile
+                          : panel
                           ? surface.panelSliderGround
                           : surface.surface,
                       borderRadius: BorderRadius.circular(panel ? 5 : 12),
-                      border: Border.all(
-                        color: focused
-                            ? surface.encoderFocus
-                            : panel
-                            ? surface.menuArtLine
-                            : surface.borderHairline,
-                        width: focused ? 3 : 1,
-                      ),
+                      border: board && !focused
+                          ? null
+                          : Border.all(
+                              color: focused
+                                  ? surface.encoderFocus
+                                  : panel
+                                  ? surface.menuArtLine
+                                  : surface.borderHairline,
+                              width: focused ? 3 : 1,
+                            ),
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: Stack(
@@ -1448,18 +999,24 @@ class _LoopSliderState extends State<LoopSlider> {
                           width:
                               (width - 2) * (clamped - widget.fillFrom).abs(),
                           child: ColoredBox(
-                            color: panel
+                            color: board
+                                ? StagePalette.sliderFill
+                                : panel
                                 ? surface.panelSliderFill
                                 : surface.controlStrong,
                           ),
                         ),
                         Positioned(
-                          left: (width - 2) * clamped,
+                          left: board
+                              ? width * clamped - 2
+                              : (width - 2) * clamped,
                           top: 0,
                           bottom: 0,
-                          width: 2,
+                          width: board ? 4 : 2,
                           child: ColoredBox(
-                            color: panel
+                            color: board
+                                ? StagePalette.ink
+                                : panel
                                 ? surface.panelSliderEdge
                                 : surface.textSecondary,
                           ),

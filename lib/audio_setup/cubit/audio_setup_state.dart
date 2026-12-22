@@ -124,9 +124,9 @@ enum MeasurePhase {
   cancelled,
 }
 
-/// Where the automatic loopback measurement stands (#1541): the record offset
-/// of a device, rate and buffer with none saved, measured through the
-/// interface's own loopback.
+/// Where a measurement through the interface's own loopback stands (#1541):
+/// the automatic one, of a device, rate and buffer with no record offset
+/// saved, or the one Measure runs.
 enum LoopbackMeasure {
   /// Nothing to tell: no measurement runs, or the last one was saved.
   idle,
@@ -134,8 +134,9 @@ enum LoopbackMeasure {
   /// The burst is out on the loopback.
   measuring,
 
-  /// The loopback measurement did not return (or could not run): the record
-  /// offset is 0 and nothing was saved. The cable test is the way to align.
+  /// The loopback measurement did not return (or could not run): nothing was
+  /// saved, and the record offset is what it was (0 after the automatic
+  /// one). The cable test is the way to align.
   failed,
 }
 
@@ -375,8 +376,8 @@ class AudioSetupState extends Equatable {
   /// The input the cable test listens on, 1-based.
   final int measureInput;
 
-  /// Where the automatic loopback measurement of the running device, rate
-  /// and buffer stands.
+  /// Where the loopback measurement of the running device, rate and buffer
+  /// stands.
   final LoopbackMeasure loopbackMeasure;
 
   /// Whether a track or the backing track plays, so the cable test says it
@@ -386,6 +387,9 @@ class AudioSetupState extends Equatable {
   /// The settings edited and not yet applied, or `null` when the page shows
   /// what runs.
   final AudioDraft? draft;
+
+  /// Whether the interface can measure itself through its own loopback.
+  bool get hasLoopback => engineStatus.excludedInputMask != 0;
 
   /// What the page shows: the draft, or what runs.
   AudioDraft get shown => draft ?? AudioDraft.of(this);

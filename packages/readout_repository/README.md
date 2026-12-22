@@ -2,20 +2,21 @@
 
 The 7" readout on the Track display, both ends of it. The main screen's
 `ReadoutRepository` shows and hides the readout and sends it what it draws:
-the `PerformanceReadout` (the selected track, the tempo, the Loop panel's
-length and record timing, the power face), the waveform frames, and the
-touch calibration targets. It hears back the touches, the `ReadoutCommand`s
-a player makes on the Loop panel, and the calibration taps, and it says a
-`ReadoutRefusal` back. The readout screen's `ReadoutScreenRepository`
-receives the same: frames merged onto the one before, readouts decoded, and
-a hide that drops what the readout held.
+the `PerformanceReadout` (the selected track, every track, the beat and
+bar, the count-in and the song section's countdown, the power face, the
+`ReadoutViews` the player chose, the `ReadoutTuner`, the foot mode's
+`ReadoutPedals` and the `ReadoutLevels`), the waveform frames, and the touch
+calibration targets. It hears back the touches and the calibration taps.
+The readout screen's `ReadoutScreenRepository` receives the same: frames
+merged onto the one before, readouts decoded, and a hide that drops what the
+readout held.
 
 The models are this package's own. They use `audio_values` for track states
 and record timing, and carry their own `ReadoutSavingStep`,
-`ReadoutTempoFollow` and `ReadoutCaptureCount`, which the app maps its power
-step, tempo follow state and capture count onto by name. Each model's
-`toMap` and `fromMap` is the wire format; both engines run the same build, so
-this one schema is the contract.
+`ReadoutCaptureCount` and `ReadoutModeTone`, which the app maps its power
+step, capture count and foot mode onto by name. Each model's `toMap` and
+`fromMap` is the wire format; both engines run the same build, so this one
+schema is the contract.
 
 The data client is `screen_link_client`. The app constructs both ends in
 `lib/app/run_segno.dart` through `package:readout_repository/system.dart`,
@@ -31,11 +32,11 @@ Future<void> drawOnTheTrackDisplay(PortDirectory directory) async {
   final readout = ReadoutRepository(
     link: ScreenLinkMain(directory: directory),
   );
-  final commands = readout.commands.listen(print);
+  final touches = readout.activity.listen((_) => print('touched'));
   if (await readout.open()) {
-    await readout.pushReadout(const PerformanceReadout(tempoBpm: 120));
+    await readout.pushReadout(const PerformanceReadout(mode: 'fade'));
   }
-  await commands.cancel();
+  await touches.cancel();
 }
 ```
 
@@ -44,8 +45,8 @@ Future<void> drawOnTheTrackDisplay(PortDirectory directory) async {
 - Each of the main end's single callbacks is a stream. The link's callback
   is set while the stream has a listener and cleared when the last one
   cancels, and every stream delivers synchronously.
-- A command map that does not decode is dropped, as is a refusal name this
-  build does not know.
+- A readout field that does not decode falls back to its default; a view,
+  pedal or meter that does not decode is dropped.
 
 ## Testing
 

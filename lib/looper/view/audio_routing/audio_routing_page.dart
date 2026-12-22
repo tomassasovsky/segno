@@ -4,9 +4,7 @@ import 'package:segno/instruments/application/instrument_settings.dart';
 import 'package:segno/instruments/view/instruments_page.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/audio_routing/audio_routing_tabs.dart';
-import 'package:segno/looper/view/audio_routing/input_setup_tab.dart';
 import 'package:segno/looper/view/audio_routing/output_routing_tab.dart';
-import 'package:segno/looper/view/audio_routing/output_setup_tab.dart';
 import 'package:segno/looper/view/audio_routing/recording_inputs_tab.dart';
 import 'package:segno/looper/view/audio_routing/routing_names_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
@@ -15,29 +13,23 @@ import 'package:segno/theme/theme.dart';
 
 /// Which Audio routing task the page is showing.
 ///
-/// The pen draws these as four pills in one nav row rather than as separate
+/// The pen draws these as pills in one nav row rather than as separate
 /// routes, so they are page state, not navigator state: switching tasks keeps
 /// the route and its Back button pointing at Settings.
 enum AudioRoutingTab {
-  /// Input setup: pick an input, pair it or not, place it and trim it.
-  setup,
-
   /// Recording inputs: pick a track, then the inputs it records.
   record,
 
   /// Output routing: pick a source, then the destinations it reaches.
   outputs,
-
-  /// Output setup: each destination's level, mute, format and balance.
-  outputSetup,
 }
 
 /// The Audio routing route (accepted design, slice 3c): the pen's
-/// `21 Audio routing` section, four tasks behind one frame.
+/// `21 Audio routing` section, its tasks behind one frame.
 class AudioRoutingPage extends StatefulWidget {
   /// Creates an [AudioRoutingPage] opened on [initial].
   const new({
-    this.initial = AudioRoutingTab.setup,
+    this.initial = AudioRoutingTab.record,
     this.instruments = false,
     super.key,
   });
@@ -73,16 +65,21 @@ class _AudioRoutingPageState extends State<AudioRoutingPage> {
 
   /// Which side the header action names, given the task in view.
   RoutingNames get _side => switch (_tab) {
-    AudioRoutingTab.setup || AudioRoutingTab.record => RoutingNames.inputs,
-    AudioRoutingTab.outputs ||
-    AudioRoutingTab.outputSetup => RoutingNames.outputs,
+    AudioRoutingTab.record => RoutingNames.inputs,
+    AudioRoutingTab.outputs => RoutingNames.outputs,
   };
 
-  void _back() {
-    if (_instruments) {
-      setState(() => _instruments = false);
+  /// Closes Instruments: back to the task it was opened over, or out of
+  /// the route when the route was opened on it.
+  void _closeInstruments() {
+    if (widget.instruments) {
+      Navigator.maybePop(context);
       return;
     }
+    setState(() => _instruments = false);
+  }
+
+  void _back() {
     if (_names != null) {
       setState(() => _names = null);
       return;
@@ -102,32 +99,27 @@ class _AudioRoutingPageState extends State<AudioRoutingPage> {
     // Instruments need their settings, which a build without instruments
     // (and a test that gives none) does not provide.
     final instruments = context.read<InstrumentSettings?>() != null;
+    // The redesigned Instruments page (board `Instruments`) is drawn on its
+    // own, under its own header, rather than in the settings frame.
+    if (_instruments) {
+      return Scaffold(
+        body: InstrumentsPage(
+          onClose: _closeInstruments,
+          onOutputs: () => _openTab(AudioRoutingTab.outputs),
+        ),
+      );
+    }
     return Scaffold(
       body: LoopSettingsFrame(
-        crumb: _instruments
-            ? l10n.settingsCrumb(l10n.routingTitle)
-            : l10n.loopSettingsCrumb,
-        title: _instruments
-            ? l10n.instrumentsTitle
-            : switch (names) {
-                null => l10n.routingTitle,
-                RoutingNames.inputs => l10n.routingInputNames,
-                RoutingNames.outputs => l10n.routingOutputNames,
-              },
-        // The Instruments page puts its strip in the title row.
-        titleRight: _instruments ? 1856 - 250 : 0,
+        crumb: l10n.loopSettingsCrumb,
+        title: switch (names) {
+          null => l10n.routingTitle,
+          RoutingNames.inputs => l10n.routingInputNames,
+          RoutingNames.outputs => l10n.routingOutputNames,
+        },
         onBack: _back,
         onStage: _stage,
-        children: _instruments
-            ? [
-                Positioned.fill(
-                  child: InstrumentsPage(
-                    onOutputs: () => _openTab(AudioRoutingTab.outputs),
-                    onRecordingInputs: () => _openTab(AudioRoutingTab.record),
-                  ),
-                ),
-              ]
-            : names != null
+        children: names != null
             ? [RoutingNamesList(side: names)]
             : [
                 Positioned(
@@ -170,10 +162,8 @@ class _AudioRoutingPageState extends State<AudioRoutingPage> {
                   child: KeyedSubtree(
                     key: ValueKey(_tab),
                     child: switch (_tab) {
-                      AudioRoutingTab.setup => const InputSetupTab(),
                       AudioRoutingTab.record => const RecordingInputsTab(),
                       AudioRoutingTab.outputs => const OutputRoutingTab(),
-                      AudioRoutingTab.outputSetup => const OutputSetupTab(),
                     },
                   ),
                 ),

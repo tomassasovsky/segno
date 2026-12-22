@@ -18,6 +18,7 @@ import 'package:segno/control/view/pedal_setup/pedal_setup_page.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/pedal/cubit/pedal_cubit.dart';
+import 'package:segno/settings/view/setup_sheet.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/application/tuner_settings.dart';
 import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
@@ -104,6 +105,7 @@ void main() {
     bool unreadable = false,
     Locale? locale,
     FakeKeyValueStore? heldStore,
+    bool sheet = false,
   }) async {
     final store = heldStore ?? FakeKeyValueStore();
     if (unreadable) {
@@ -181,7 +183,9 @@ void main() {
               BlocProvider.value(value: pedalCubit),
               BlocProvider.value(value: tracks),
             ],
-            child: const PedalSetupPage(),
+            child: sheet
+                ? const SetupSheetPage(child: PedalSetupPage())
+                : const PedalSetupPage(),
           ),
         ),
       ),
@@ -216,6 +220,16 @@ void main() {
   testWidgets('a track pedal, as the Pedals tab opens', (tester) async {
     await pump(tester);
     await shot(tester, 'track');
+  }, skip: !rendersScreenshots);
+
+  // Appearance › Setup opens as › Sheet: the page at full size in the
+  // sheet, its body scrolling.
+  testWidgets('in the Setup sheet', (tester) async {
+    await pump(tester, sheet: true);
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/settings_sheet_pedals.png'),
+    );
   }, skip: !rendersScreenshots);
 
   testWidgets('a track pedal in bank B', (tester) async {
@@ -365,45 +379,6 @@ void main() {
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/pedal_setup_clear_es.png'),
-    );
-  }, skip: !rendersScreenshots);
-
-  testWidgets('LED colors: one mode, per group and state', (tester) async {
-    await pump(tester);
-    await tester.tap(find.byKey(const Key('pedal_setup_context_leds')));
-    await tester.pumpAndSettle();
-    await shot(tester, 'leds');
-  }, skip: !rendersScreenshots);
-
-  testWidgets('LED colors: Mute mode', (tester) async {
-    await pump(tester);
-    await tester.tap(find.byKey(const Key('pedal_setup_context_leds')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('pedal_led_mode_mute')));
-    await tester.pumpAndSettle();
-    await shot(tester, 'leds_mute');
-  }, skip: !rendersScreenshots);
-
-  testWidgets('LED color editor', (tester) async {
-    await pump(tester);
-    await tester.tap(find.byKey(const Key('pedal_setup_context_leds')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('pedal_led_state_recording')));
-    await tester.pumpAndSettle();
-    await expectLater(
-      find.byType(MaterialApp),
-      matchesGoldenFile('goldens/pedal_setup_color_editor.png'),
-    );
-  }, skip: !rendersScreenshots);
-
-  // A Custom assignment's own colours, mixed from the Pedals tab.
-  testWidgets('The colour editor on a Custom assignment', (tester) async {
-    await pump(tester);
-    await tester.tap(find.byKey(const Key('pedal_setup_color_lit')));
-    await tester.pumpAndSettle();
-    await expectLater(
-      find.byType(MaterialApp),
-      matchesGoldenFile('goldens/pedal_setup_leds_custom.png'),
     );
   }, skip: !rendersScreenshots);
 }

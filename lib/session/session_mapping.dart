@@ -462,11 +462,12 @@ SessionRig rigFromBundle(SessionBundle bundle) => SessionRig(
   // The input setup (slice 3): trims, pans and pairs. The monitors' pans are
   // not mapped from the manifest's monitors — the repository derives them
   // from this on apply, the same way it did when the session was saved.
+  // Instruments load centred.
   inputSetup: InputSetup(
     trimDb: bundle.session.inputSetup.trimDb,
     pan: bundle.session.inputSetup.pan,
     pairs: bundle.session.inputSetup.pairs,
-  ),
+  ).withInstrumentsCentred(),
   // The output setup (slice 3b), session-owned like the input setup.
   outputSetup: outputSetupFromSession(bundle.session.outputSetup),
 );

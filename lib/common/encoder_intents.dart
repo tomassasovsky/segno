@@ -31,3 +31,22 @@ class EncoderDraftAction extends Action<EncoderTurnIntent> {
   @override
   void invoke(EncoderTurnIntent intent) => onTurn(intent.delta);
 }
+
+/// The console encoder pressed on the stage while a layer over the stage has
+/// focus: the stage menu closes, the locked stage shows how to unlock. A
+/// press with no such layer focused opens Settings.
+class StageEncoderPressIntent extends Intent {
+  /// Creates a [StageEncoderPressIntent].
+  const new();
+}
+
+/// The console encoder turned [delta] detents on the stage while a layer
+/// with its own controls (the stage menu) has focus: the turn moves focus
+/// between them. With no such layer focused the turn is master volume.
+class StageEncoderTurnIntent extends Intent {
+  /// Creates a [StageEncoderTurnIntent].
+  const new(this.delta);
+
+  /// Signed detents; positive is clockwise.
+  final int delta;
+}

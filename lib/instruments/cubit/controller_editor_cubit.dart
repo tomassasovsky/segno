@@ -16,11 +16,11 @@ export 'package:segno/instruments/cubit/controller_editor_state.dart';
 const int _lowestView = 0;
 const int _highestView = 96;
 
-/// An instrument's `Played by` editors (#1197 Part 7b, pens `kole9`, `Uv25f`
-/// and `t00H3H`): the MIDI input with its note and pad remaps, or the
-/// computer key mappings, held as one draft while the sheet is open, with
-/// Learn of a mapping's control and notes. The notes played by buttons
-/// (pen `J2uTq`) open the mapping editor alone, which saves and closes.
+/// An instrument's `Played by` editors (boards `InstrMidiInput`, `InstrKeys`,
+/// `InstrKeyEdit` and `InstrPedalNotes`): the MIDI input with its note and
+/// pad remaps, or the computer key mappings, held as one draft while the
+/// sheet is open, with Learn of a mapping's control and notes. The notes
+/// the pedals play open the mapping editor alone, which saves and closes.
 ///
 /// Nested pages change only the draft: the remap list's Cancel restores the
 /// remaps it opened with, the mapping editor's Cancel drops its mapping.
@@ -205,18 +205,6 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
 
   // ---- the rows ----
 
-  /// Removes row [index].
-  void removeMapping(int index) {
-    if (state.kind == ControllerKind.keys) {
-      if (index < 0 || index >= state.keys.length) return;
-      _change(state.copyWith(keys: [...state.keys]..removeAt(index)));
-    } else {
-      final remaps = state.midi.remaps;
-      if (index < 0 || index >= remaps.length) return;
-      _setMidi(state.midi.copyWith(remaps: [...remaps]..removeAt(index)));
-    }
-  }
-
   /// Opens the mapping editor on a new row.
   void addMapping() {
     if (!state.canAdd) return;
@@ -348,16 +336,6 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
     }
   }
 
-  /// Sets the note number entry, kept within 0 and 127.
-  void setEntry(int note) =>
-      _edit((d) => d.copyWith(entry: note.clamp(0, 127)));
-
-  /// Adds the note number entry's note.
-  void addEntry() {
-    final draft = state.editor;
-    if (draft != null) _addNote(draft.entry);
-  }
-
   /// Moves the keyboard's view [octaves] octaves; the notes stay.
   void pageView(int octaves) => _edit(
     (d) => d.copyWith(
@@ -373,6 +351,25 @@ class ControllerEditorCubit extends Cubit<ControllerEditorState> {
       return;
     }
     _change(state.copyWith(editor: () => null));
+  }
+
+  /// Takes the row being edited out of the draft and returns to the list.
+  void removeMapping() {
+    final index = state.editor?.index;
+    if (index == null) return;
+    _change(
+      state.kind == ControllerKind.keys
+          ? state.copyWith(
+              keys: [...state.keys]..removeAt(index),
+              editor: () => null,
+            )
+          : state.copyWith(
+              midi: state.midi.copyWith(
+                remaps: [...state.midi.remaps]..removeAt(index),
+              ),
+              editor: () => null,
+            ),
+    );
   }
 
   /// Keeps the editor's mapping in the draft and returns to the list; the
