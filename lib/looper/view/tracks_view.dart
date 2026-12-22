@@ -21,7 +21,6 @@ import 'package:segno/looper/view/foot_peel_view.dart';
 import 'package:segno/looper/view/foot_speed_view.dart';
 import 'package:segno/looper/view/stage_lock_layer.dart';
 import 'package:segno/looper/view/stage_menu.dart';
-import 'package:segno/looper/view/stage_saving.dart';
 import 'package:segno/looper/view/stage_top_bar.dart';
 import 'package:segno/looper/view/track_column.dart';
 import 'package:segno/looper/view/track_meters.dart';
@@ -103,12 +102,9 @@ class _TracksViewState extends State<TracksView> {
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (_) => StageLockCubit(),
-      child: RepositoryProvider(
-        create: (_) => SavedNoticeHold(),
-        child: _TracksBody(
-          onRefused: _refused,
-          onUndoClearAll: _showUndoClearAll,
-        ),
+      child: _TracksBody(
+        onRefused: _refused,
+        onUndoClearAll: _showUndoClearAll,
       ),
     );
   }

@@ -458,7 +458,10 @@ void main() {
               // audio setup cubit (#453).
               BlocProvider<AudioSetupCubit>.value(value: audioSetup),
             ],
-            child: const TracksView(),
+            child: RepositoryProvider(
+              create: (_) => SavedNoticeHold(),
+              child: const TracksView(),
+            ),
           ),
         ),
       ),

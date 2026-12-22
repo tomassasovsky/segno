@@ -278,7 +278,10 @@ void main() {
               BlocProvider<BackingCubit>.value(value: stageBacking()),
               BlocProvider<BackingMixCubit>.value(value: stageBackingMix()),
             ],
-            child: const LooperPage(),
+            child: RepositoryProvider(
+              create: (_) => SavedNoticeHold(),
+              child: const LooperPage(),
+            ),
           ),
         ),
       );

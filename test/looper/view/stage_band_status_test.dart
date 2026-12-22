@@ -16,7 +16,6 @@ import 'package:segno/looper/cubit/stage_lock_cubit.dart';
 import 'package:segno/looper/view/stage_backing_panel.dart';
 import 'package:segno/looper/view/stage_band_status.dart';
 import 'package:segno/looper/view/stage_panel.dart';
-import 'package:segno/looper/view/stage_saving.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/theme/theme.dart';
 

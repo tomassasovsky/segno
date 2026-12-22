@@ -271,6 +271,7 @@ void main() {
               ),
 
               RepositoryProvider<LooperRepository>.value(value: repository),
+              RepositoryProvider(create: (_) => SavedNoticeHold()),
               RepositoryProvider<SettingsRepository>.value(value: settings),
             ],
             child: MultiBlocProvider(
