@@ -143,7 +143,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('Save').last);
       await tester.pumpAndSettle();
-      await tap(tester, const Key('fx_option_replace'));
+      await tap(tester, const Key('fx_replace_sound_replace'));
       expect(rig.presets.state.map((p) => (p.id, p.name.toLowerCase())), [
         ('p1', 'aa'),
       ]);
@@ -153,10 +153,10 @@ void main() {
       await rig.pump(tester, sounds: boardSounds);
       await tap(tester, card(0));
       await tap(tester, const Key('sound_sheet_delete'));
-      await tap(tester, const Key('fx_delete_sound_cancel'));
+      await tap(tester, const Key('console_confirm_cancel'));
       expect(rig.presets.state, hasLength(12));
       await tap(tester, const Key('sound_sheet_delete'));
-      await tap(tester, const Key('fx_delete_sound_confirm'));
+      await tap(tester, const Key('console_confirm_confirm'));
       expect(rig.presets.state, hasLength(11));
       expect(find.byKey(sheet), findsNothing);
       expect(find.byKey(card(0)), findsNothing);

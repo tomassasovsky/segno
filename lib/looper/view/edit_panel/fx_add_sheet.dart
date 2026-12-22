@@ -6,7 +6,6 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/common/console_rename_sheet.dart';
-import 'package:segno/common/console_surface.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
@@ -1278,13 +1277,12 @@ class _DeleteSoundAsk extends StatelessWidget {
                     _AskButton(
                       key: const Key('fx_delete_sound_cancel'),
                       label: l10n.cancel,
-                      tone: ConsoleDialogTone.neutral,
                       onTap: () => Navigator.of(context).pop(false),
                     ),
                     _AskButton(
                       key: const Key('fx_delete_sound_confirm'),
                       label: l10n.fxSoundDelete,
-                      tone: ConsoleDialogTone.destructive,
+                      destructive: true,
                       onTap: () => Navigator.of(context).pop(true),
                     ),
                   ],
@@ -1304,22 +1302,20 @@ class _DeleteSoundAsk extends StatelessWidget {
 class _AskButton extends StatelessWidget {
   const new({
     required this.label,
-    required this.tone,
     required this.onTap,
+    this.destructive = false,
     super.key,
   });
 
   final String label;
 
-  /// [ConsoleDialogTone.destructive] for the button that deletes; any other
-  /// tone is drawn as the outlined way out.
-  final ConsoleDialogTone tone;
+  /// Whether it is the button that deletes, rather than the way out.
+  final bool destructive;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final surface = context.surface;
-    final destructive = tone == ConsoleDialogTone.destructive;
     return StageTap(
       semanticLabel: label,
       borderRadius: 14,

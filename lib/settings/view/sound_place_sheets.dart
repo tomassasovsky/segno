@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/common/console_rename_sheet.dart';
+import 'package:segno/common/question_sheet.dart';
+import 'package:segno/common/system_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/fx_cubit.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
@@ -15,11 +17,9 @@ import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_library_choice.dart';
 import 'package:segno/looper/model/fx_names.dart';
 import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
-import 'package:segno/looper/view/edit_panel/fx_add_sheet.dart';
 import 'package:segno/looper/view/edit_panel/fx_edit_flows.dart';
 import 'package:segno/looper/view/edit_panel/stage_tap.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
-import 'package:segno/looper/view/fx/fx_options_sheet.dart';
 import 'package:segno/settings/view/sound_line.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
@@ -196,18 +196,12 @@ class _SoundPlaceSheetState extends State<_SoundPlaceSheet> {
         if (preset.id != id) preset,
     ], name);
     if (taken != null) {
-      final answer = await showFxOptionsSheet(
+      final replace = await showSystemSheet<bool>(
         context,
-        title: l10n.fxReplacePresetTitle(taken.name),
-        body: l10n.fxPresetExists,
-        options: [
-          FxOption(id: 'replace', label: l10n.fxReplacePreset),
-          FxOption(id: 'another', label: l10n.fxUseAnotherName),
-        ],
+        builder: (_) => FxReplaceSoundSheet(name: taken.name),
       );
-      if (!mounted) return;
-      if (answer == 'another') return await _rename(typed: name);
-      if (answer != 'replace') return;
+      if (replace == null || !mounted) return;
+      if (!replace) return await _rename(typed: name);
     }
     try {
       await presets.rename(id, name, replacing: taken?.id);
@@ -217,8 +211,15 @@ class _SoundPlaceSheetState extends State<_SoundPlaceSheet> {
   }
 
   Future<void> _delete() async {
+    final l10n = context.l10n;
     final presets = context.read<FxPresetsCubit>();
-    final sure = await showFxDeleteSoundAsk(context, name: _preset.name);
+    final sure = await showConfirmSheet(
+      context,
+      title: l10n.fxDeleteSoundTitle(_preset.name),
+      body: l10n.fxDeleteSoundBody,
+      confirmLabel: l10n.fxSoundDelete,
+      destructive: true,
+    );
     if (!sure || !mounted) return;
     try {
       await presets.remove(_preset.id);
@@ -289,6 +290,7 @@ class _SaveSoundSheet extends StatelessWidget {
       entries: entries,
       suggested: rack?.name ?? name,
       art: rack?.art,
+      overStage: false,
     );
     if (saved && context.mounted) Navigator.of(context).pop();
   }
@@ -814,25 +816,24 @@ class _PlaceFoot extends StatelessWidget {
               label: l10n.cancel,
               onTap: onCancel,
             ),
-            if (t > 0)
-              ClipRect(
+            if (t > 0) ...[
+              SizedBox(width: 14 * open),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(SoundButton.radius),
                 child: Align(
-                  alignment: AlignmentDirectional.centerEnd,
                   widthFactor: open,
                   child: Opacity(
                     opacity: open,
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.only(start: 14),
-                      child: SoundButton(
-                        key: const Key('sound_sheet_keep'),
-                        label: l10n.fxKeep,
-                        primary: true,
-                        onTap: place == null ? null : onKeep,
-                      ),
+                    child: SoundButton(
+                      key: const Key('sound_sheet_keep'),
+                      label: l10n.fxKeep,
+                      primary: true,
+                      onTap: place == null ? null : onKeep,
                     ),
                   ),
                 ),
               ),
+            ],
           ],
         );
       },
@@ -911,6 +912,9 @@ class SoundButton extends StatelessWidget {
     super.key,
   });
 
+  /// Its corners.
+  static const double radius = 14;
+
   /// The button's words.
   final String label;
 
@@ -926,14 +930,14 @@ class SoundButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => StageTap(
     semanticLabel: label,
-    borderRadius: 14,
+    borderRadius: radius,
     onTap: onTap,
     child: Container(
       height: 64,
       padding: const EdgeInsets.symmetric(horizontal: 30),
       decoration: BoxDecoration(
         color: primary ? StagePalette.ink : null,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(radius),
         border: primary
             ? null
             : Border.all(color: StagePalette.sheetEdge, width: 2),

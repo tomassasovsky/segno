@@ -53,6 +53,9 @@ void main() {
       await shoot('sounds_page$suffix');
       await tap(tester, card);
       await shoot('sounds_put$suffix');
+      await tap(tester, const Key('sound_sheet_delete'));
+      await shoot('sounds_delete$suffix');
+      await tap(tester, const Key('console_confirm_cancel'));
       await tap(tester, boom);
       await shoot('sounds_added$suffix');
       if (suffix.isNotEmpty) {

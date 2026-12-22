@@ -7,7 +7,8 @@ import 'package:segno/app/app_notices.dart';
 import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/audio_setup/cubit/outputs_cubit.dart';
 import 'package:segno/common/console_rename_sheet.dart';
-import 'package:segno/common/console_surface.dart';
+import 'package:segno/common/question_sheet.dart';
+import 'package:segno/common/system_sheet.dart';
 import 'package:segno/control/binding/fx_assignments.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -20,7 +21,6 @@ import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_labels.dart';
 import 'package:segno/looper/model/fx_library_choice.dart';
 import 'package:segno/looper/model/fx_names.dart';
-import 'package:segno/looper/view/fx/fx_options_sheet.dart';
 import 'package:segno/notices/notices.dart';
 
 /// What the edit panel says after a change to a chain: nothing when it
@@ -57,12 +57,14 @@ void notifyFxEditResult(BuildContext context, FxEditResult result) {
 /// [FxPresetsCubit.replace]; backing out of the question keeps the sound
 /// that was there.
 ///
+/// [overStage] places the question over the stage rather than over a page.
 /// Answers whether the sound was saved.
 Future<bool> saveFxSound(
   BuildContext context, {
   required List<TrackEffect> entries,
   required String suggested,
   String? art,
+  bool overStage = true,
 }) async {
   final l10n = context.l10n;
   final presets = context.read<FxPresetsCubit>();
@@ -96,16 +98,12 @@ Future<bool> saveFxSound(
       saved(name.trim());
       return true;
     }
-    final answer = await showFxOptionsSheet(
+    final replace = await showSystemSheet<bool>(
       context,
-      title: l10n.fxReplacePresetTitle(existing.name),
-      body: l10n.fxPresetExists,
-      options: [
-        FxOption(id: 'replace', label: l10n.fxReplacePreset),
-        FxOption(id: 'another', label: l10n.fxUseAnotherName),
-      ],
+      overStage: overStage,
+      builder: (_) => FxReplaceSoundSheet(name: existing.name),
     );
-    if (answer == 'replace') {
+    if (replace ?? false) {
       try {
         await presets.replace(id: existing.id, entries: entries, art: art);
       } on Object {
@@ -115,7 +113,41 @@ Future<bool> saveFxSound(
       saved(existing.name);
       return true;
     }
-    if (answer != 'another' || !context.mounted) return false;
+    if (replace == null || !context.mounted) return false;
+  }
+}
+
+/// The question when a sound is saved under the [name] of one that is
+/// already there. Pops true for Replace, false for Use another name and
+/// null for Cancel.
+class FxReplaceSoundSheet extends StatelessWidget {
+  /// Creates the sheet.
+  const new({required this.name, super.key});
+
+  /// The name of the sound that is there.
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return QuestionSheet(
+      title: l10n.fxReplacePresetTitle(name),
+      body: l10n.fxPresetExists,
+      cancelKey: const Key('fx_replace_sound_cancel'),
+      answers: [
+        SystemButton(
+          key: const Key('fx_replace_sound_replace'),
+          label: l10n.fxReplacePreset,
+          onPressed: () => Navigator.of(context).pop(true),
+        ),
+        SystemButton(
+          key: const Key('fx_replace_sound_another'),
+          label: l10n.fxUseAnotherName,
+          primary: true,
+          onPressed: () => Navigator.of(context).pop(false),
+        ),
+      ],
+    );
   }
 }
 
@@ -174,8 +206,9 @@ Future<bool> keepFxChoice(
     );
     if (count > 0) {
       final l10n = context.l10n;
-      final confirmed = await showConsoleConfirmDialog(
+      final confirmed = await showConfirmSheet(
         context,
+        overStage: true,
         title: l10n.fxReAddRackTitle(sameRack.rack!.name),
         body: l10n.fxReAddRackBody(count),
         confirmLabel: l10n.fxReAddRack,
