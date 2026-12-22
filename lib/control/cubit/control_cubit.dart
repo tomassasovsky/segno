@@ -4990,10 +4990,27 @@ class ControlCubit({
       behavior = binding.behavior;
     }
     final enabled = target == null ? null : _looper.bindingLit(target);
-    if (enabled == null) return (lit: false, stale: true);
+    final momentary = behavior == BindingBehavior.momentary;
     return (
-      lit: behavior == BindingBehavior.momentary ? held : enabled,
-      stale: false,
+      lit: enabled != null && (momentary ? held : enabled),
+      stale: enabled == null,
+      press: _targetReading(_scoped(binding.decodeTarget(), binding.scope)),
+      hold: _targetReading(
+        _scoped(binding.decodeHoldTarget(), binding.holdScope),
+      ),
+    );
+  }
+
+  /// What [target]'s own switch reads and whether it is heard, or null when
+  /// it does not resolve.
+  FxTargetReading? _targetReading(FxBindingTarget? target) {
+    final on = target == null ? null : _looper.bindingEnabled(target);
+    if (on == null) return null;
+    return (
+      on: on,
+      sounds:
+          _looper.bindingLit(target!)! &&
+          _looper.chainEnabledAt(target.address)!,
     );
   }
 

@@ -205,6 +205,7 @@ void main() {
     appearance = AppearanceCubit(settings: settings);
     repository = _MockLooperRepository();
     registerFallbackValue(<FxControlReach>[]);
+    registerFallbackValue(const FxAddress(stage: FxStage.track));
     when(() => repository.fxReachFits(any())).thenReturn(true);
     // Live levels reach the meters apart from the state (#1301); a test sets
     // them with [levels].
@@ -1287,10 +1288,124 @@ void main() {
   // `pedal`: switch 1 drives one pedal of a factory rack by its slot, the
   // Lo-Fi Rack's Distortion built on the Overdrive, so the face names the
   // pedal (#1750).
+  // SEG-240, board FootFxStates: a chain on, one with effects off, an empty
+  // one and one off; then more effects than fit, and in Spanish.
+  for (final scene in ['states', 'states_es', 'states_long']) {
+    testWidgets('Foot FX $scene', (tester) async {
+      const names = ['GUITAR', 'BOOM', 'RC20', 'VOX'];
+      for (final (channel, name) in names.indexed) {
+        await tracks.rename(channel, name);
+      }
+      BuiltInEffect fx(TrackEffectType type, {bool on = true}) =>
+          BuiltInEffect(type: type, slotId: type.name, enabled: on);
+      final boom = [
+        fx(TrackEffectType.delay),
+        fx(TrackEffectType.reverb),
+        fx(TrackEffectType.filter, on: false),
+        fx(TrackEffectType.tremolo, on: false),
+        if (scene == 'states_long') ...[
+          fx(TrackEffectType.drive),
+          fx(TrackEffectType.octaver),
+        ],
+      ];
+      when(repository.allTrackChains)
+          .thenReturn(const {1: FxChainEnvelope()});
+      when(() => repository.trackEffects(1)).thenReturn(boom);
+      when(() => repository.trackChainEnabled(1)).thenReturn(true);
+      when(() => repository.fxChainHeld(any())).thenReturn(false);
+      const main = FxChainTarget(FxAddress(stage: FxStage.output));
+      if (scene == 'states_long') {
+        when(() => repository.outputEffects(0)).thenReturn([boom.first]);
+        when(() => repository.outputChainEnabled(0)).thenReturn(true);
+      }
+      seed(
+        LooperState(
+          outputBusCount: 1,
+          status: const EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 2,
+            outputChannels: 2,
+          ),
+          tracks: [
+            Track(
+              state: TrackState.playing,
+              lengthFrames: 96000,
+              effects: [
+                fx(TrackEffectType.drive),
+                fx(TrackEffectType.delay),
+              ],
+            ),
+            Track(
+              channel: 1,
+              state: TrackState.playing,
+              lengthFrames: 96000,
+              effects: boom,
+            ),
+            const Track(
+              channel: 2,
+              state: TrackState.playing,
+              lengthFrames: 96000,
+            ),
+            Track(
+              channel: 3,
+              state: TrackState.playing,
+              lengthFrames: 96000,
+              chainEnabled: false,
+              effects: [
+                fx(TrackEffectType.echo),
+                fx(TrackEffectType.reverb),
+              ],
+            ),
+          ],
+        ),
+      );
+      await tester.runAsync(
+        () => control.setGlobalBindings(
+          PedalBindingSet([
+            PedalBinding(
+              key: const PedalBindingKey(button: PedalButton.track2, bank: 0),
+              target: const FxSlotTarget(
+                address: FxAddress(stage: FxStage.track, index: 1),
+                slotId: 'filter',
+              ).canonicalString(),
+            ),
+            // A pedal with a hold, and Clear bound to the output.
+            if (scene == 'states_long') ...[
+              PedalBinding(
+                key: const PedalBindingKey(button: PedalButton.track4, bank: 0),
+                target: main.canonicalString(),
+                holdTarget: const FxSlotTarget(
+                  address: FxAddress(stage: FxStage.track, index: 1),
+                  slotId: 'delay',
+                ).canonicalString(),
+              ),
+              PedalBinding(
+                key: const PedalBindingKey(button: PedalButton.clear),
+                target: main.canonicalString(),
+              ),
+            ],
+          ]),
+        ),
+      );
+      control.setMode(InteractionMode.fx);
+      await pump(
+        tester,
+        locale: scene == 'states_es' ? const Locale('es') : null,
+      );
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(TracksView),
+        matchesGoldenFile('goldens/foot_fx_$scene.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
   for (final scene in ['default', 'held', 'spanish', 'pedal', 'pedal-es']) {
     testWidgets('Foot FX $scene accepted scene', (tester) async {
-      // The pen's racks: pedal 1's chain spans two racks, so it reads as
-      // its slot (`FX A1`); the others are one rack each.
+      // Every pedal is bound to an input's chain, or to one effect in it.
       List<TrackEffect> rack(
         String id,
         String name,
@@ -1403,6 +1518,8 @@ void main() {
         control.footFxPressed(PedalButton.track2, contact);
         await tester.pump();
         await tester.pump();
+        // The state's words have swapped.
+        await tester.pump(const Duration(milliseconds: 200));
       }
       expect(tester.takeException(), isNull);
       await expectLater(

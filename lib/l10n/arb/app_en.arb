@@ -9580,9 +9580,82 @@
             }
         }
     },
-    "footFxChain": "Chain",
+    "footFxChainOn": "Chain on",
+    "@footFxChainOn": {
+        "description": "FX foot mode: the strip over a chain that is on."
+    },
+    "footFxChainOff": "Chain off",
+    "@footFxChainOff": {
+        "description": "FX foot mode: the strip over a chain that is off."
+    },
+    "footFxTargetOn": "{name} on",
+    "@footFxTargetOn": {
+        "description": "FX foot mode: the state of the rack or effect a pedal is bound to.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footFxTargetOff": "{name} off",
+    "@footFxTargetOff": {
+        "description": "FX foot mode: the state of the rack or effect a pedal is bound to.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footFxPlaceChain": "{place} chain",
+    "@footFxPlaceChain": {
+        "description": "FX foot mode: a chain other than the column's own, inside a phrase such as Turn {name} off.",
+        "placeholders": {
+            "place": {
+                "type": "String"
+            }
+        }
+    },
+    "footFxTurnChainOn": "Turn chain on",
+    "@footFxTurnChainOn": {
+        "description": "FX foot mode: what a press does to the track's own chain."
+    },
+    "footFxTurnChainOff": "Turn chain off",
+    "@footFxTurnChainOff": {
+        "description": "FX foot mode: what a press does to the track's own chain."
+    },
+    "footFxTurnOn": "Turn {name} on",
+    "@footFxTurnOn": {
+        "description": "FX foot mode: what a press does to an effect, a rack or another chain.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footFxTurnOff": "Turn {name} off",
+    "@footFxTurnOff": {
+        "description": "FX foot mode: what a press does to an effect, a rack or another chain.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "footFxHoldChainOn": "Hold to turn chain on",
+    "@footFxHoldChainOn": {
+        "description": "FX foot mode: a pedal that keeps the chain on only while it is held."
+    },
+    "footFxHoldOn": "Hold to turn {name} on",
+    "@footFxHoldOn": {
+        "description": "FX foot mode: a pedal that keeps its target on only while it is held.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
     "footFxOff": "Off",
-    "footFxMore": "+{count} more",
+    "footFxMore": "+ {count} more",
     "@footFxMore": {
         "description": "The last line of an FX column whose chain has more effects than fit: how many are not listed.",
         "placeholders": {
@@ -9591,48 +9664,7 @@
             }
         }
     },
-    "footFxNoEffects": "No effects on this track yet.",
-    "footFxNotBound": "Not bound: the pedal turns the track's chain on and off.",
-    "footFxBoundRack": "Bound to the {name} rack.",
-    "@footFxBoundRack": {
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "footFxBoundToggle": "Bound to {name}: toggles it.",
-    "@footFxBoundToggle": {
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "footFxBoundHeld": "Bound to {name}: on while held.",
-    "@footFxBoundHeld": {
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "footFxChainOn": "{name} chain on",
-    "@footFxChainOn": {
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "footFxChainOff": "{name} chain off",
-    "@footFxChainOff": {
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
+    "footFxNoEffects": "No effects",
     "footCustomStopAll": "Stop all",
     "footSessionsStageHint": "Press a track pedal to see a session, hold it to open. The loops keep playing until you do.",
     "@footSessionsStageHint": {
@@ -10870,15 +10902,6 @@
     },
     "readoutPedalMuteTrack": "Mute {name}",
     "@readoutPedalMuteTrack": {
-        "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "readoutPedalTrackFx": "{name} FX",
-    "@readoutPedalTrackFx": {
         "description": "The 7-inch readout's Pedals and Levels views and their setup (SEG-237).",
         "placeholders": {
             "name": {

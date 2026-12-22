@@ -49,6 +49,7 @@ import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/common/on_screen_keyboard/on_screen_keyboard_host.dart';
 import 'package:segno/console_leds/cubit/console_leds_cubit.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/control/model/foot_sessions.dart';
 import 'package:segno/instruments/view/computer_keys_host.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -1664,6 +1665,13 @@ class _AppViewState extends State<_AppView> {
             _updateDisplayContext();
           },
         ),
+        // In FX mode the readout words each track pedal by its chain.
+        BlocListener<LooperBloc, LooperState>(
+          listenWhen: (previous, current) =>
+              context.read<ControlCubit>().state.mode == InteractionMode.fx &&
+              !sameTrackChains(previous, current),
+          listener: (_, _) => _updateDisplayContext(),
+        ),
         BlocListener<ReadoutViewsCubit, ReadoutViewSetup>(
           listener: (_, _) => _updateDisplayContext(),
         ),
@@ -1858,6 +1866,13 @@ WaveformDisplayContext _readoutDisplayContext(
     tuner: tuner,
     pedals: readoutPedalsOf(
       l10n,
+      fx: control.mode == InteractionMode.fx
+          ? projectFootFx(
+              control,
+              context.read<LooperBloc>().state,
+              chainAt: control.rig.chainEntriesAt,
+            )
+          : null,
       mode: control.mode,
       bank: control.activeBank,
       trackNames: tracks.names,

@@ -42,6 +42,7 @@ class FootPedal {
     this.holdPause = Duration.zero,
     this.kind = FootPedalKind.lit,
     this.enabled = true,
+    this.state,
   });
 
   /// The pedal.
@@ -62,7 +63,14 @@ class FootPedal {
 
   /// Whether a touch runs it.
   final bool enabled;
+
+  /// How what the pedal switches reads now, drawn under a strip pedal that
+  /// has no hold; null for a pedal that switches nothing.
+  final FootState? state;
 }
+
+/// Whether what a pedal switches is on, in words: `Chain on`.
+typedef FootState = ({String words, bool on});
 
 /// A foot mode's way into `ControlCubit`: a touch on a pedal on screen is a
 /// timed contact, as a footswitch is.
@@ -201,6 +209,7 @@ class FootColumn extends StatelessWidget {
     this.contacts,
     this.selected = false,
     this.dimmed = false,
+    this.holdSpace = true,
     this.loopColours = false,
     this.inputName,
     super.key,
@@ -229,6 +238,9 @@ class FootColumn extends StatelessWidget {
 
   /// A loop the mode does not act on: the column at 45%.
   final bool dimmed;
+
+  /// Whether the pedal's card keeps a hold's place when it has none.
+  final bool holdSpace;
 
   /// The loop bar in the loop's state colour (Mute mode) instead of grey.
   final bool loopColours;
@@ -271,7 +283,7 @@ class FootColumn extends StatelessWidget {
             ],
             Expanded(child: body),
             if (pedal != null && pedal.kind == FootPedalKind.lit)
-              FootTrackCard(pedal: pedal, mode: mode),
+              FootTrackCard(pedal: pedal, mode: mode, holdSpace: holdSpace),
           ],
         ),
       ),
@@ -628,13 +640,15 @@ class FootPanel extends StatelessWidget {
 
 /// A track pedal's card at the foot of its column (Idea 4): the press on a
 /// flat card in the pedal's colour, and the hold on a dark row edged in the
-/// same colour with a HOLD tag. With no hold the row's place stays empty.
+/// same colour with a HOLD tag. With no hold the row's place stays empty,
+/// unless [holdSpace] is off.
 class FootTrackCard extends StatelessWidget {
   /// Creates a [FootTrackCard].
   const new({
     required this.pedal,
     required this.mode,
     this.outlined = false,
+    this.holdSpace = true,
     super.key,
   });
 
@@ -646,6 +660,10 @@ class FootTrackCard extends StatelessWidget {
 
   /// Drawn dark with an outline in its colour (a Tuner input being tuned).
   final bool outlined;
+
+  /// Whether the hold's place stays when the pedal has no hold, so the cards
+  /// of a row line up.
+  final bool holdSpace;
 
   /// The card's height.
   static const double cardHeight = 80;
@@ -679,11 +697,9 @@ class FootTrackCard extends StatelessWidget {
                 : null,
           ),
           child: FootSwap(
-            child: AppText(
+            child: _CardWords(
               pedal.press,
               key: ValueKey(pedal.press),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 32,
                 fontWeight: FontWeight.w800,
@@ -696,21 +712,116 @@ class FootTrackCard extends StatelessWidget {
             ),
           ),
         ),
-        SizedBox(
-          height: holdHeight,
-          child: hold == null
-              ? null
-              : FootHoldCard(
-                  button: pedal.button,
-                  text: hold,
-                  colour: colour,
-                  size: FootHoldSize.track,
-                  pause: pedal.holdPause,
-                ),
-        ),
+        if (hold != null || holdSpace)
+          SizedBox(
+            height: holdHeight,
+            child: hold == null
+                ? null
+                : FootHoldCard(
+                    button: pedal.button,
+                    text: hold,
+                    colour: colour,
+                    size: FootHoldSize.track,
+                    pause: pedal.holdPause,
+                  ),
+          ),
       ],
     );
   }
+}
+
+/// A card's action, whole: one line, set smaller down to 24 when it is wider
+/// than the card, and on two lines when it still is.
+class _CardWords extends StatelessWidget {
+  const new(this.text, {required this.style, super.key});
+
+  final String text;
+  final TextStyle style;
+
+  static const double _smallest = 24;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: DefaultTextStyle.of(context).style.merge(style),
+        ),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      final fits = width <= constraints.maxWidth;
+      final size = fits
+          ? style.fontSize!
+          : (style.fontSize! * constraints.maxWidth / width).floorToDouble();
+      return AppText(
+        text,
+        maxLines: size < _smallest ? 2 : 1,
+        textAlign: TextAlign.center,
+        overflow: TextOverflow.ellipsis,
+        style: size < _smallest
+            ? style.copyWith(fontSize: _smallest, height: 1.15)
+            : style.copyWith(fontSize: size),
+      );
+    },
+  );
+}
+
+/// Whether a chain, a rack or an effect is on (`FootFxStates`): filled white
+/// when it is, outlined when it is not.
+class FootStateStrip extends StatelessWidget {
+  /// Creates a [FootStateStrip].
+  const new(this.state, {this.compact = false, super.key});
+
+  /// What it reads.
+  final FootState state;
+
+  /// In the strip under a pedal's cell, where a hold card would be.
+  final bool compact;
+
+  /// The height in a column.
+  static const double height = 64;
+
+  @override
+  Widget build(BuildContext context) => AnimatedContainer(
+    duration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : footSwapDuration,
+    curve: Curves.easeOut,
+    height: compact ? FootHoldSize.row.height : height,
+    alignment: Alignment.center,
+    padding: const EdgeInsets.symmetric(horizontal: 12),
+    decoration: BoxDecoration(
+      color: state.on ? StagePalette.ink : StagePalette.well,
+      borderRadius: BorderRadius.circular(
+        compact ? FootHoldSize.row.radius : 12,
+      ),
+      border: Border.all(
+        width: compact ? 2 : 3,
+        color: state.on ? StagePalette.ink : StagePalette.edgePressed,
+      ),
+    ),
+    child: FootSwap(
+      child: FittedBox(
+        key: ValueKey(state.words),
+        fit: BoxFit.scaleDown,
+        child: AppText(
+          state.words,
+          maxLines: 1,
+          style: TextStyle(
+            fontSize: compact ? 24 : 32,
+            height: 1.2,
+            fontWeight: FontWeight.w800,
+            color: state.on ? StagePalette.onCard : StagePalette.ink,
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// The other six pedals under the columns, in console order: Rec/Play,
@@ -905,16 +1016,18 @@ class FootStripCell extends StatelessWidget {
                   ),
                 ),
               FootSwap(
-                child: AppText(
-                  pedal.press,
+                child: FittedBox(
                   key: ValueKey(pedal.press),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 26,
-                    height: 1.1,
-                    fontWeight: FontWeight.w700,
-                    color: fg,
+                  fit: BoxFit.scaleDown,
+                  child: AppText(
+                    pedal.press,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: 26,
+                      height: 1.1,
+                      fontWeight: FontWeight.w700,
+                      color: fg,
+                    ),
                   ),
                 ),
               ),
@@ -924,7 +1037,10 @@ class FootStripCell extends StatelessWidget {
         SizedBox(
           height: FootHoldSize.row.height,
           child: hold == null
-              ? null
+              ? switch (pedal.state) {
+                  null => null,
+                  final state => FootStateStrip(state, compact: true),
+                }
               : FootHoldCard(
                   button: pedal.button,
                   text: hold,

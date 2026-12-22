@@ -1,14 +1,17 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
+import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/common/press_dim.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/live_playhead.dart';
 import 'package:segno/looper/view/loop_count_words.dart';
@@ -382,6 +385,8 @@ class TrackColumn extends StatelessWidget {
                   ],
                 ),
               ),
+              if (fx != FxChip.absent)
+                _FxTouch(channel: track.channel, name: name, fx: fx),
               if (queued)
                 Align(
                   // The cue's centre sits at 52% of the column (54% on Waves).
@@ -784,8 +789,52 @@ class _PedalVerbChip extends StatelessWidget {
   );
 }
 
+/// The touch area over a column's FX chip, 68 by 64 round the 56 by 44 it
+/// draws: a tap opens the track's effects in the edit panel. It ends above
+/// the tile, and the column's own press dim covers it.
+class _FxTouch extends StatelessWidget {
+  const new({required this.channel, required this.name, required this.fx});
+
+  final int channel;
+  final String name;
+  final FxChip fx;
+
+  /// The room past the chip on its left and right.
+  static const double _side = 6;
+
+  /// The room past the chip above and below it.
+  static const double _over = 10;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return Positioned(
+      top: TrackColumn.padding - _over,
+      right: TrackColumn.padding - _side,
+      width: TrackColumnHeader.fxWidth + 2 * _side,
+      height: TrackColumnHeader.boxSize + 2 * _over,
+      child: FocusableTapTarget(
+        key: Key('tracks_fx_open_$channel'),
+        semanticLabel: [
+          name,
+          if (fx == FxChip.active)
+            l10n.a11yStageFxActive
+          else
+            l10n.a11yStageFxBypassed,
+        ].join(', '),
+        borderRadius: 14,
+        focusColor: StagePalette.focus,
+        onTap: () => unawaited(
+          openFx(destination: FxDestination.recordedTrack(channel)),
+        ),
+        child: const SizedBox.expand(),
+      ),
+    );
+  }
+}
+
 /// The FX chip, 56 by 44: drawn while the track's chain is engaged, dimmed
-/// while it is bypassed.
+/// while it is bypassed. [_FxTouch] speaks for it.
 class _FxChip extends StatelessWidget {
   const new({required this.fx, super.key});
 
@@ -795,30 +844,27 @@ class _FxChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final active = fx == FxChip.active;
-    return Semantics(
-      label: active ? l10n.a11yStageFxActive : l10n.a11yStageFxBypassed,
-      child: ExcludeSemantics(
-        child: Container(
-          width: TrackColumnHeader.fxWidth,
-          height: TrackColumnHeader.boxSize,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: active ? StagePalette.chipEdge : StagePalette.line,
-              width: 2,
-            ),
+    return ExcludeSemantics(
+      child: Container(
+        width: TrackColumnHeader.fxWidth,
+        height: TrackColumnHeader.boxSize,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: active ? StagePalette.chipEdge : StagePalette.line,
+            width: 2,
           ),
-          child: AppText(
-            l10n.stageFxMarker,
-            maxLines: 1,
-            style: TextStyle(
-              fontFamily: SurfaceTheme.displayFont,
-              color: active ? StagePalette.inkSoft : StagePalette.empty,
-              fontSize: 24,
-              fontWeight: FontWeight.w800,
-              height: 1,
-            ),
+        ),
+        child: AppText(
+          l10n.stageFxMarker,
+          maxLines: 1,
+          style: TextStyle(
+            fontFamily: SurfaceTheme.displayFont,
+            color: active ? StagePalette.inkSoft : StagePalette.empty,
+            fontSize: 24,
+            fontWeight: FontWeight.w800,
+            height: 1,
           ),
         ),
       ),
