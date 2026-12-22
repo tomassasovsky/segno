@@ -494,6 +494,9 @@ class ControlCubit({
       _ExternalFeedbackBatch((feedback) => _reportExternal(feedback, session));
 
   Map<MidiSource, MidiControlEvent> _midiLevels = {};
+
+  /// What the edited device sent, newest first, published with the levels.
+  List<MidiControlEvent> _midiIncoming = const [];
   Object? _midiRetryEligibility;
   Future<void> _midiWrites = Future<void>.value();
   int _midiIntentSequence = 0;

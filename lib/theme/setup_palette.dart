@@ -68,6 +68,19 @@ abstract final class SetupPalette {
   /// A home tile's edge.
   static const Color tileEdge = Color(0xFF222228);
 
+  /// The small captions of a range's ends (MIDI mapping).
+  static const Color caption = Color(0xFF6B6B75);
+
+  /// The dashed edge of the Learn row while it listens, and the quiet lines
+  /// of the controller drawing.
+  static const Color outline = Color(0xFF4A4A55);
+
+  /// A mix value's dot and range (a level, a pan).
+  static const Color mixValue = Color(0xFF3B82F6);
+
+  /// An effect's dot and range.
+  static const Color fxValue = Color(0xFFC084FC);
+
   /// The page under an open sheet: the ground at 62 %.
   static const Color scrim = Color(0x9E050506);
 
