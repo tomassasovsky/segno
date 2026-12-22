@@ -115,24 +115,23 @@ class _FxColumn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final press = words.press(pedal);
+    final hold = words.hold(pedal);
     return FootColumn(
       channel: pedal.channel!,
       mode: InteractionMode.fx,
       selected: selected,
       contacts: contacts,
       holdSpace: holdSpace,
-      pedal: press == null
+      // On an empty chain a press has nothing to turn, but a hold bound to
+      // something else still acts.
+      pedal: press == null && hold == null
           ? FootPedal(
               button: pedal.button,
               press: '',
               kind: FootPedalKind.inert,
               enabled: false,
             )
-          : FootPedal(
-              button: pedal.button,
-              press: press,
-              hold: words.hold(pedal),
-            ),
+          : FootPedal(button: pedal.button, press: press ?? '', hold: hold),
       body: FootPanel(
         // The board's 18, inside the panel's 2 px edge.
         padding: const EdgeInsets.all(16),

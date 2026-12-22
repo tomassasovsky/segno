@@ -48,7 +48,7 @@ class FootPedal {
   /// The pedal.
   final PedalButton button;
 
-  /// What a press does, in the board's words.
+  /// What a press does, in the board's words; empty when only a hold acts.
   final String press;
 
   /// What a hold does, or null when it has none.
@@ -641,7 +641,7 @@ class FootPanel extends StatelessWidget {
 /// A track pedal's card at the foot of its column (Idea 4): the press on a
 /// flat card in the pedal's colour, and the hold on a dark row edged in the
 /// same colour with a HOLD tag. With no hold the row's place stays empty,
-/// unless [holdSpace] is off.
+/// unless [holdSpace] is off. With only a hold there is no press card.
 class FootTrackCard extends StatelessWidget {
   /// Creates a [FootTrackCard].
   const new({
@@ -680,38 +680,39 @@ class FootTrackCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
       children: [
-        AnimatedContainer(
-          key: Key('foot_card_${pedal.button.name}'),
-          duration: footSwapDuration,
-          curve: Curves.easeOut,
-          height: cardHeight,
-          alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: BoxDecoration(
-            color: outlined || ringed ? StagePalette.cellDark : colour,
-            borderRadius: BorderRadius.circular(14),
-            border: outlined
-                ? Border.all(width: 2, color: footShade(colour, 0.55))
-                : ringed
-                ? Border.all(width: 2, color: colour)
-                : null,
-          ),
-          child: FootSwap(
-            child: _CardWords(
-              pedal.press,
-              key: ValueKey(pedal.press),
-              style: TextStyle(
-                fontSize: 32,
-                fontWeight: FontWeight.w800,
-                color: outlined
-                    ? StagePalette.soft
-                    : ringed
-                    ? StagePalette.ink
-                    : StagePalette.onCard,
+        if (pedal.press.isNotEmpty)
+          AnimatedContainer(
+            key: Key('foot_card_${pedal.button.name}'),
+            duration: footSwapDuration,
+            curve: Curves.easeOut,
+            height: cardHeight,
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              color: outlined || ringed ? StagePalette.cellDark : colour,
+              borderRadius: BorderRadius.circular(14),
+              border: outlined
+                  ? Border.all(width: 2, color: footShade(colour, 0.55))
+                  : ringed
+                  ? Border.all(width: 2, color: colour)
+                  : null,
+            ),
+            child: FootSwap(
+              child: _CardWords(
+                pedal.press,
+                key: ValueKey(pedal.press),
+                style: TextStyle(
+                  fontSize: 32,
+                  fontWeight: FontWeight.w800,
+                  color: outlined
+                      ? StagePalette.soft
+                      : ringed
+                      ? StagePalette.ink
+                      : StagePalette.onCard,
+                ),
               ),
             ),
           ),
-        ),
         if (hold != null || holdSpace)
           SizedBox(
             height: holdHeight,
@@ -1150,9 +1151,11 @@ class _FootPedalTargetState extends State<FootPedalTarget> {
     return Semantics(
       button: true,
       enabled: pedal.enabled,
-      label: pedal.press,
-      hint: pedal.hold,
-      onTap: pedal.enabled ? () => widget.contacts.activate(button) : null,
+      label: pedal.press.isEmpty ? pedal.hold : pedal.press,
+      hint: pedal.press.isEmpty ? null : pedal.hold,
+      onTap: pedal.enabled && pedal.press.isNotEmpty
+          ? () => widget.contacts.activate(button)
+          : null,
       onLongPress: pedal.enabled && pedal.hold != null
           ? () => widget.contacts.activate(button, hold: true)
           : null,

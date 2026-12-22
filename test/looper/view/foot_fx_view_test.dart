@@ -12,6 +12,7 @@ import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/view/foot_fx_view.dart';
+import 'package:segno/looper/view/foot_hold_card.dart';
 
 import '../../helpers/helpers.dart';
 
@@ -235,6 +236,41 @@ void main() {
       within(PedalButton.track4, 'Turn Output 1 chain off'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('a hold bound elsewhere shows and acts when the press has only '
+      'an empty chain', (tester) async {
+    const own = FxChainTarget(FxAddress(stage: FxStage.track));
+    given(
+      ControlState(
+        mode: InteractionMode.fx,
+        globalBindings: PedalBindingSet([
+          bind(PedalButton.track1, own, hold: master),
+        ]),
+        fxSwitches: {PedalButton.track1: _reading(true, holdOn: true)},
+      ),
+    );
+    await pump(tester);
+    expect(within(PedalButton.track1, 'No effects'), findsOneWidget);
+    expect(find.byKey(const Key('foot_card_track1')), findsNothing);
+    final hold = within(PedalButton.track1, 'Turn Output 1 chain off');
+    expect(hold, findsOneWidget);
+    // At the column's foot, inside its 24 px padding and 2 px edge.
+    expect(
+      tester.getRect(pedal(PedalButton.track1)).bottom -
+          tester
+              .getRect(
+                find.descendant(
+                  of: pedal(PedalButton.track1),
+                  matching: find.byType(FootHoldCard),
+                ),
+              )
+              .bottom,
+      26,
+    );
+    await tester.tap(hold);
+    verify(() => control.footFxPressed(PedalButton.track1, any())).called(1);
+    verify(() => control.footFxReleased(PedalButton.track1, any())).called(1);
   });
 
   testWidgets('a stale binding reads Target missing and still takes the '
