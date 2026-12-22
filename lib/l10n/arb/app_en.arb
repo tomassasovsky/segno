@@ -2034,10 +2034,6 @@
     "@networkDisconnect": {
         "description": "Drops the current connection. Reversible, so it asks nothing."
     },
-    "networkDetailsClose": "Close network details",
-    "@networkDetailsClose": {
-        "description": "Accessible name of the close button on the network details dialog."
-    },
     "networkAutoConnect": "Connect automatically",
     "@networkAutoConnect": {
         "description": "Saved network setting: whether the console joins it on its own."
@@ -5038,18 +5034,6 @@
             }
         }
     },
-    "fxAssignedControlPart": "{control} · {part}",
-    "@fxAssignedControlPart": {
-        "description": "A control assigned to an effect and the part of it that acts, on the effect card's status line: Track 3 · Hold, CTRL 1 · Button 2.",
-        "placeholders": {
-            "control": {
-                "type": "String"
-            },
-            "part": {
-                "type": "String"
-            }
-        }
-    },
     "fxRackOptions": "{name} options",
     "@fxRackOptions": {
         "description": "Announced label of the ⋯ on a rack’s name.",
@@ -5123,11 +5107,11 @@
             }
         }
     },
-    "fxPresetExists": "A preset with this name is already in My presets.",
+    "fxPresetExists": "A sound with this name is already in My sounds.",
     "@fxPresetExists": {
         "description": "Why the replace question is being asked."
     },
-    "fxReplacePreset": "Replace preset",
+    "fxReplacePreset": "Replace",
     "@fxReplacePreset": {
         "description": "Overwrites the saved preset of the same name."
     },
@@ -7788,10 +7772,6 @@
     "perfArmDriveUnavailable": "Recording didn't start. The Save to drive is not available.",
     "@perfArmDriveUnavailable": {
         "description": "Snackbar when a take was to go to a USB drive that went away, turned read-only or is being ejected between the choice and the press."
-    },
-    "saveTo": "Save to",
-    "@saveTo": {
-        "description": "Heading of the destination picker (pen 48 cH9UX)."
     },
     "saveToUnsupported": "{label} · can't be written to",
     "@saveToUnsupported": {
@@ -12705,6 +12685,10 @@
     "librarySoundsKeepMine": "Keep mine",
     "@librarySoundsKeepMine": {
         "description": "Keeps the saved sounds and adds only the drive's new names."
+    },
+    "libraryClashLine": "Replace puts this one in its place. Keep both adds this one beside it.",
+    "@libraryClashLine": {
+        "description": "Under the name of a file or a backup that is already on the USB drive: what Replace and Keep both do."
     },
     "librarySoundsReplace": "Replace",
     "@librarySoundsReplace": {
