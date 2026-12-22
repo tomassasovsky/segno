@@ -1300,6 +1300,108 @@ void main() {
       expect(await saved(), 320);
     });
 
+    group('Measure on the page', () {
+      setUp(() {
+        when(() => repository.cancelLatency()).thenReturn(null);
+        when(() => repository.stopTrack(channel: any(named: 'channel')))
+            .thenReturn(EngineResult.ok);
+      });
+
+      /// A page on a Scarlett whose cable result, 320, is saved and in use.
+      Future<AudioSetupCubit> onCableResult({int loopback = 1 << 4}) async {
+        await settings.saveLatencyOffsetFrames(
+          device: 'Scarlett 4i4',
+          sampleRate: 48000,
+          bufferFrames: 32,
+          frames: 320,
+        );
+        final cubit = await owe(
+          scarlett(owed: false, offset: 320, loopback: loopback),
+        );
+        clearInteractions(repository);
+        return cubit;
+      }
+
+      test(
+        'measures through the loopback, and replaces a cable result',
+        () async {
+          final cubit = await onCableResult();
+
+          cubit.measure();
+
+          expect(cubit.state.loopbackMeasure, LoopbackMeasure.measuring);
+          expect(cubit.state.measurePhase, MeasurePhase.idle);
+          expect(guards.active.single.kind, GuardKind.calibration);
+          measurement.complete(
+            const LatencyResult.done(offsetFrames: 292, latencyMs: 6.08),
+          );
+          await pumpEventQueue();
+
+          verify(() => repository.measureLoopbackLatency()).called(2);
+          verify(() => repository.setRecordOffset(292)).called(1);
+          expect(await saved(), 292);
+          expect(cubit.state.loopbackMeasure, LoopbackMeasure.idle);
+          expect(cubit.state.measurePhase, MeasurePhase.idle);
+          expect(guards.active, isEmpty);
+        },
+      );
+
+      test('with no loopback opens the cable test', () async {
+        final cubit = await onCableResult(loopback: 0);
+
+        cubit.measure();
+
+        expect(cubit.state.measurePhase, MeasurePhase.cable);
+        verifyNever(() => repository.measureLoopbackLatency());
+      });
+
+      test('a loopback that fails keeps the offset and opens the cable '
+          'test', () async {
+        final cubit = await onCableResult();
+
+        cubit.measure();
+        measurement.complete(const LatencyResult(LatencyOutcome.noReturn));
+        await pumpEventQueue();
+
+        expect(cubit.state.loopbackMeasure, LoopbackMeasure.failed);
+        expect(cubit.state.measurePhase, MeasurePhase.cable);
+        verify(() => repository.setRecordOffset(320)).called(1);
+        expect(await saved(), 320);
+        expect(guards.active, isEmpty);
+      });
+
+      test('leaving the page ends it: the offset stays and nothing '
+          'opens', () async {
+        final cubit = await onCableResult();
+
+        cubit
+          ..measure()
+          ..cancelMeasure();
+        verify(() => repository.cancelLatency()).called(1);
+        measurement.complete(const LatencyResult(LatencyOutcome.cancelled));
+        await pumpEventQueue();
+
+        expect(cubit.state.loopbackMeasure, LoopbackMeasure.idle);
+        expect(cubit.state.measurePhase, MeasurePhase.idle);
+        expect(await saved(), 320);
+      });
+
+      test('is refused while a take records', () async {
+        final cubit = await onCableResult();
+        live = LooperState(
+          status: live.status,
+          tracks: const [Track(state: TrackState.recording)],
+        );
+        stateController.add(live);
+        await pumpEventQueue();
+
+        cubit.measure();
+
+        expect(cubit.state.refusal, const ApplyRefusal.busy('capture'));
+        verifyNever(() => repository.measureLoopbackLatency());
+      });
+    });
+
     test('closing mid-measurement cancels it', () async {
       when(() => repository.cancelLatency()).thenReturn(null);
       final cubit = await owe(scarlett());

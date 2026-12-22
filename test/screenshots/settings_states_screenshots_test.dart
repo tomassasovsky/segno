@@ -130,6 +130,8 @@ const _previewStatus = EngineStatus(
   latencyState: LatencyState.done,
   measuredLatencyMs: 7.42,
   recordOffsetFrames: 64,
+  // Its own loopback, on the inputs past its jacks.
+  excludedInputMask: 3 << 18,
 );
 
 /// A rig with a Master insert carrying two effects — enough for the assign
@@ -189,8 +191,12 @@ class _PreviewWifiClient implements WifiClient {
   @override
   bool get isSupported => true;
 
+  /// Holds [status] open until completed, when set.
+  Completer<void>? statusGate;
+
   @override
   Future<WifiStatus> status() async {
+    await statusGate?.future;
     final up = enabled && connected;
     return WifiStatus(
       supported: true,
@@ -822,6 +828,17 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  testWidgets('Network page, before the first read answers', (tester) async {
+    await pumpNetwork(
+      tester,
+      _PreviewWifiClient()..statusGate = Completer<void>(),
+    );
+    await expectLater(
+      find.byType(Scaffold),
+      matchesGoldenFile('goldens/settings_network_wifi_checking.png'),
+    );
+  }, skip: !rendersScreenshots);
+
   testWidgets('Network page, 29/02 join a network', (tester) async {
     await pumpNetwork(tester, _PreviewWifiClient());
     await tester.tap(find.byKey(const Key('network_row_Rehearsal Room')));
@@ -1110,7 +1127,7 @@ void main() {
 
   testWidgets('Device page, the cable test (pen 28/03)', (tester) async {
     await pumpAudio(tester);
-    await tester.tap(find.byKey(const Key('audio_measure')));
+    await tester.tap(find.byKey(const Key('audio_measure_cable')));
     await tester.pumpAndSettle();
     await expectLater(
       find.byType(MaterialApp),

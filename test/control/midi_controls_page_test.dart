@@ -1961,4 +1961,4 @@ void main() {
 
 /// Whether the Listen to MIDI option [key] is the chosen one.
 bool _chosen(WidgetTester tester, String key) =>
-    tester.widget<SetupOption>(find.byKey(Key(key))).selected;
+    tester.widget<SetupOption>(find.byKey(Key(key))).selected!;

@@ -45,6 +45,10 @@ class WifiCubit({
   /// every few seconds.
   static const monitorRestart = Duration(seconds: 5);
 
+  /// How long the open page waits before it reads the status again when the
+  /// first read failed, until one answers.
+  static const firstReadRetry = Duration(seconds: 5);
+
   /// The longest wait before a monitor is started again.
   static const monitorRestartMax = Duration(minutes: 1);
 
@@ -91,6 +95,7 @@ class WifiCubit({
   Future<Object?>? _scan;
 
   StreamSubscription<void>? _changes;
+  Timer? _firstReadTimer;
   Timer? _settleTimer;
   Timer? _monitorRestart;
   Timer? _scanTimer;
@@ -109,10 +114,24 @@ class WifiCubit({
 
   /// Loads the state, then follows it while the page is open: the monitor's
   /// changes, a scan every [scanInterval] and the internet every
-  /// [connectivityInterval]. All of it stops when the cubit closes.
+  /// [connectivityInterval]. A first read that fails is tried again every
+  /// [firstReadRetry], and the rest starts once one answers. All of it stops
+  /// when the cubit closes.
   Future<void> start() async {
     await load();
-    if (isClosed || !state.supported) return;
+    await _startFollowing();
+  }
+
+  Future<void> _startFollowing() async {
+    if (isClosed) return;
+    if (!state.settled) {
+      _firstReadTimer = Timer(
+        firstReadRetry,
+        () => unawaited(_retryFirstRead()),
+      );
+      return;
+    }
+    if (!state.supported) return;
     _watch();
     _scanTimer = Timer.periodic(scanInterval, (_) => unawaited(_scanQuietly()));
     _connectivityTimer = Timer.periodic(
@@ -121,6 +140,27 @@ class WifiCubit({
     );
     if (state.status.enabled) await scan();
   }
+
+  /// Reads the status again after a first read that failed. Quiet: the
+  /// failure stays on screen until a read answers.
+  Future<void> _retryFirstRead() async {
+    try {
+      final status = await _repository.status();
+      if (isClosed) return;
+      emit(_read(status).copyWith(clearError: true));
+    } on Object catch (e) {
+      if (isClosed) return;
+      emit(state.copyWith(errorMessage: '$e'));
+    }
+    await _startFollowing();
+  }
+
+  /// [state] with the [status] a load read.
+  WifiState _read(WifiStatus status) => state.copyWith(
+    settled: true,
+    supported: status.supported && _repository.isSupported,
+    status: status,
+  );
 
   /// Listens to the monitor. [restarted]: an earlier one ended, and what
   /// changed while none ran is read at once.
@@ -221,6 +261,7 @@ class WifiCubit({
 
   @override
   Future<void> close() async {
+    _firstReadTimer?.cancel();
     _settleTimer?.cancel();
     _monitorRestart?.cancel();
     _scanTimer?.cancel();
@@ -242,13 +283,7 @@ class WifiCubit({
     try {
       final status = await _repository.status();
       if (isClosed) return;
-      emit(
-        state.copyWith(
-          supported: status.supported && _repository.isSupported,
-          status: status,
-          busy: false,
-        ),
-      );
+      emit(_read(status).copyWith(busy: false));
     } on Object catch (e) {
       if (isClosed) return;
       emit(state.copyWith(busy: false, errorMessage: '$e'));

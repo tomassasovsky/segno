@@ -808,8 +808,15 @@ void main() {
       await tester.pump();
       final l10n = l10nOf(tester);
 
-      expect(find.text(l10n.measuringEllipsis), findsOneWidget);
+      // The figure and the button.
+      expect(find.text(l10n.measuringEllipsis), findsNWidgets(2));
       expect(button(tester, const Key('audio_measure')).onTap, isNull);
+      expect(
+        tester
+            .widget<SetupButton>(find.byKey(const Key('audio_measure_cable')))
+            .onTap,
+        isNull,
+      );
 
       measured.complete(const LatencyResult(LatencyOutcome.timedOut));
       await tester.pump();
@@ -818,6 +825,47 @@ void main() {
       expect(find.text(l10n.notMeasured), findsOneWidget);
       expect(find.textContaining(l10n.deviceLoopbackFailed), findsOneWidget);
       expect(button(tester, const Key('audio_measure')).onTap, isNotNull);
+    });
+
+    testWidgets('an interface with a loopback measures through it, and keeps '
+        'the cable as a second button', (tester) async {
+      const loopback = LooperState(
+        status: EngineStatus(
+          isConnected: true,
+          deviceName: 'Scarlett 4i4',
+          sampleRate: 48000,
+          bufferFrames: 32,
+          inputChannels: 6,
+          outputChannels: 4,
+          devicePresent: true,
+          excludedInputMask: 1 << 4,
+        ),
+      );
+      final measured = Completer<LatencyResult>();
+      when(() => repository.state).thenReturn(loopback);
+      when(() => repository.setRecordOffset(any())).thenReturn(EngineResult.ok);
+      when(() => repository.measureLoopbackLatency())
+          .thenAnswer((_) => measured.future);
+      when(repository.cancelLatency).thenReturn(null);
+      await pump(tester, looper: loopback);
+      final l10n = l10nOf(tester);
+
+      await tester.tap(find.byKey(const Key('audio_measure')));
+      await tester.pump();
+      // The button's words cross over.
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const Key('cable_test_dialog')), findsNothing);
+      expect(find.text(l10n.measuringEllipsis), findsNWidgets(2));
+      measured.complete(
+        const LatencyResult.done(offsetFrames: 292, latencyMs: 6.08),
+      );
+      await tester.pumpAndSettle();
+      verify(() => repository.setRecordOffset(292)).called(1);
+      expect(find.byKey(const Key('cable_test_dialog')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('audio_measure_cable')));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.audioCableBodyConverters), findsOneWidget);
     });
 
     group('the cable test (#1270 Part 3b)', () {
@@ -858,6 +906,10 @@ void main() {
         await pump(tester);
         await open(tester);
         expect(find.byKey(const Key('cable_test_dialog')), findsOneWidget);
+        expect(
+          find.text(l10nOf(tester).audioCableBodyNoLoopback),
+          findsOneWidget,
+        );
         expect(focused(const Key('cable_test_output_1')), isTrue);
         for (final key in const [
           Key('cable_test_output_2'),

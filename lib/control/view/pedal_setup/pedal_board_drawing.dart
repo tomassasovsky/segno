@@ -32,15 +32,16 @@ class PedalBoardDrawing extends StatelessWidget {
   final ValueChanged<PedalButton> onSelect;
 
   /// The drawing's size on the board.
-  static const Size size = Size(1060, 440);
+  static const Size size = Size(1060, 420);
 
   /// Where the first pedal starts, and how far apart two pedals start.
   static const double _left = 30;
   static const double _step = 128;
 
-  /// The tops of the raised row and of the front row.
+  /// The tops of the raised row and of the front row, whose lights start as
+  /// far under the raised pedals as two pedals stand apart.
   static const double _rearTop = 50;
-  static const double _frontTop = 270;
+  static const double _frontTop = 250;
 
   static const List<PedalButton> _front = [
     PedalButton.recPlay,
@@ -53,20 +54,21 @@ class PedalBoardDrawing extends StatelessWidget {
     PedalButton.track4,
   ];
 
+  /// The raised row, each with its column: CLEAR stands behind UNDO and BANK
+  /// behind MODE.
+  static const List<(PedalButton, int)> _rear = [
+    (PedalButton.clear, 2),
+    (PedalButton.bank, 3),
+  ];
+
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    // CLEAR stands behind UNDO and BANK behind MODE.
-    final rear = [
-      (PedalButton.clear, 2, l10n.setupPedalsBehindUndo),
-      (PedalButton.bank, 3, l10n.setupPedalsBehindMode),
-    ];
     return SizedBox.fromSize(
       size: size,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          for (final (button, column, _) in rear)
+          for (final (button, column) in _rear)
             Positioned(
               left: _left + column * _step - _BoardPedal.ringOut,
               top: _rearTop - _BoardPedal.ledRise,
@@ -77,25 +79,6 @@ class PedalBoardDrawing extends StatelessWidget {
               left: _left + column * _step - _BoardPedal.ringOut,
               top: _frontTop - _BoardPedal.ledRise,
               child: _BoardPedal(drawing: this, button: button),
-            ),
-          for (final (_, column, caption) in rear)
-            Positioned(
-              left: _left + column * _step,
-              width: _BoardPedal.width,
-              // The caption's baseline is 232 down the drawing.
-              top: 232 - 16,
-              child: Text(
-                caption,
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.visible,
-                style: const TextStyle(
-                  fontSize: 16,
-                  height: 1.25,
-                  color: SetupPalette.dim,
-                ),
-              ),
             ),
         ],
       ),

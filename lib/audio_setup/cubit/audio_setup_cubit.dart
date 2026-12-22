@@ -245,10 +245,127 @@ class AudioSetupCubit({
     emit(state.copyWith(applyPhase: ApplyPhase.idle));
   }
 
-  // ------------------------------------------------------- the cable test
+  // ------------------------------------------------- measuring the delay
 
-  /// The calibration guard a running cable test holds.
+  /// The calibration guard a measurement the player asked for holds: the
+  /// cable test, or [measure]'s run through the loopback.
   OperationGuard? _measureGuard;
+
+  /// Measure on the Device page: the round trip through the interface's own
+  /// loopback, set and saved in place of whatever was, a cable result
+  /// included, since the player asked for it. Refused while a take runs, and
+  /// it stops the tracks and the backing track, as the cable test does.
+  ///
+  /// With no loopback on the interface ([EngineStatus.excludedInputMask]), or
+  /// when it did not return, the cable test opens instead.
+  void measure() {
+    if (!state.hasLoopback) {
+      openCableTest();
+      return;
+    }
+    if (!_canMeasure ||
+        state.draft != null ||
+        state.measurePhase != MeasurePhase.idle &&
+            state.measurePhase != MeasurePhase.done &&
+            state.measurePhase != MeasurePhase.cancelled) {
+      return;
+    }
+    // An open that owes its offset is about to be settled, and may measure.
+    if (state.engineStatus.recordOffsetOwed) {
+      emit(
+        state.copyWith(refusal: ApplyRefusal.busy(GuardKind.calibration.name)),
+      );
+      return;
+    }
+    final guard = _enterCalibration();
+    if (guard == null) return;
+    final status = state.engineStatus;
+    emit(
+      state.copyWith(
+        loopbackMeasure: LoopbackMeasure.measuring,
+        clearRefusal: true,
+      ),
+    );
+    unawaited(_runLoopbackMeasure(guard, status));
+  }
+
+  Future<void> _runLoopbackMeasure(
+    OperationGuard guard,
+    EngineStatus status,
+  ) async {
+    final key = _profileKey(status);
+    ({int? offset, bool interrupted}) measured;
+    try {
+      measured = await _measureThroughLoopback(status);
+    } on Object catch (error) {
+      _log.error('record offset: loopback measurement failed: $error');
+      measured = (offset: null, interrupted: false);
+    } finally {
+      _releaseMeasureGuard(guard);
+    }
+    if (isClosed) return;
+    final live = _repository.state.status;
+    if (live.recordOffsetOwed ||
+        !live.isConnected ||
+        !live.devicePresent ||
+        _profileKey(live) != key) {
+      // The device left or reopened meanwhile. Its own owed offset is what
+      // counts; once that is being measured, the row is telling about it.
+      if (!_syncingOffset) {
+        emit(state.copyWith(loopbackMeasure: LoopbackMeasure.idle));
+      }
+      return;
+    }
+    final offset = measured.offset;
+    if (offset != null) {
+      emit(state.copyWith(loopbackMeasure: LoopbackMeasure.idle));
+      _setRecordOffset(key, offset, owed: false);
+      await _saveMeasuredOffset(status, offset);
+      return;
+    }
+    // A first run that returned has already moved the engine's offset.
+    _repository.setRecordOffset(status.recordOffsetFrames);
+    if (measured.interrupted) {
+      // The player left the page, or something else ended it: no answer
+      // about the loopback, so nothing to offer a cable for.
+      emit(state.copyWith(loopbackMeasure: LoopbackMeasure.idle));
+      return;
+    }
+    emit(state.copyWith(loopbackMeasure: LoopbackMeasure.failed));
+    openCableTest();
+  }
+
+  /// Takes the calibration guard for a measurement the player asked for and
+  /// stops the tracks and the backing track (D4), or shows the refusal and
+  /// returns `null` while a take or another operation runs.
+  OperationGuard? _enterCalibration() {
+    final busy = _busyKind(GuardKind.calibration);
+    if (busy != null) {
+      emit(state.copyWith(refusal: ApplyRefusal.busy(busy)));
+      return null;
+    }
+    final OperationGuard guard;
+    try {
+      guard = _guards.enter(
+        GuardKind.calibration,
+        const GuardScope.internal(),
+        purpose: 'latency measurement',
+      );
+    } on GuardRefused catch (refused) {
+      emit(
+        state.copyWith(
+          refusal: ApplyRefusal.busy(refused.blockers.first.kind.name),
+        ),
+      );
+      return null;
+    }
+    _measureGuard = guard;
+    for (final track in _repository.state.tracks) {
+      _repository.stopTrack(channel: track.channel);
+    }
+    if (_backing.state.playing) _backing.stop();
+    return guard;
+  }
 
   /// Opens the cable test (pen 28/03): refused while a take runs (D3), and
   /// unavailable while the interface is not there.
@@ -289,31 +406,8 @@ class AudioSetupCubit({
   /// is saved under the device, rate and buffer it was measured on.
   void startCableTest(int output, int input) {
     if (state.measurePhase == MeasurePhase.running || !_canMeasure) return;
-    final busy = _busyKind(GuardKind.calibration);
-    if (busy != null) {
-      emit(state.copyWith(refusal: ApplyRefusal.busy(busy)));
-      return;
-    }
-    final OperationGuard guard;
-    try {
-      guard = _guards.enter(
-        GuardKind.calibration,
-        const GuardScope.internal(),
-        purpose: 'latency measurement',
-      );
-    } on GuardRefused catch (refused) {
-      emit(
-        state.copyWith(
-          refusal: ApplyRefusal.busy(refused.blockers.first.kind.name),
-        ),
-      );
-      return;
-    }
-    _measureGuard = guard;
-    for (final track in _repository.state.tracks) {
-      _repository.stopTrack(channel: track.channel);
-    }
-    if (_backing.state.playing) _backing.stop();
+    final guard = _enterCalibration();
+    if (guard == null) return;
     final status = state.engineStatus;
     emit(
       state.copyWith(
@@ -384,10 +478,17 @@ class AudioSetupCubit({
     );
   }
 
-  /// Closes the cable test, cancelling a run in flight: the offset stays as
-  /// it was. Leaving the page does this too.
+  /// Closes the cable test, cancelling a run in flight, or [measure]'s run
+  /// through the loopback: the offset stays as it was. Leaving the page does
+  /// this too. The automatic loopback measurement is not the page's to stop.
   void cancelMeasure() {
-    if (isClosed || state.measurePhase == MeasurePhase.idle) return;
+    if (isClosed) return;
+    if (_measureGuard != null &&
+        state.loopbackMeasure == LoopbackMeasure.measuring) {
+      _repository.cancelLatency();
+      return;
+    }
+    if (state.measurePhase == MeasurePhase.idle) return;
     if (state.measurePhase == MeasurePhase.running) {
       _repository.cancelLatency();
     }
@@ -447,8 +548,8 @@ class AudioSetupCubit({
           (t) => t.isCapturing || t.pending || t.pendingLaunch != null,
         );
     if (takeRunning) return GuardKind.capture.name;
-    // The automatic loopback measurement (#1541): an Apply or the cable test
-    // would cut it.
+    // A loopback measurement (#1541): an Apply or the cable test would cut
+    // it.
     if (state.loopbackMeasure == LoopbackMeasure.measuring) {
       return GuardKind.calibration.name;
     }
@@ -1019,7 +1120,8 @@ class AudioSetupCubit({
   /// under the profile as the cable test saves. A measurement that fails
   /// leaves 0, saves nothing, and says so on the latency row; the next owed
   /// offset of that profile tries again. A saved offset is never measured
-  /// over, so a cable result is never replaced.
+  /// over here, so only a press of Measure ([measure]) replaces a cable
+  /// result.
   ///
   /// Not during a warm-up (#1533): nothing records on its buffer, and the
   /// switch owes the player's.
@@ -1103,6 +1205,13 @@ class AudioSetupCubit({
     // Heard first, saved after: a slow write must not hold the outputs.
     emit(state.copyWith(loopbackMeasure: LoopbackMeasure.idle));
     _setRecordOffset(key, offset, owed: owed);
+    await _saveMeasuredOffset(status, offset);
+  }
+
+  /// Saves an [offset] measured through the loopback under [status]'s
+  /// device, rate and buffer. One that cannot be saved is logged and still
+  /// used until the next open.
+  Future<void> _saveMeasuredOffset(EngineStatus status, int offset) async {
     try {
       await _settings.saveLatencyOffsetFrames(
         device: status.deviceName,
@@ -1133,8 +1242,8 @@ class AudioSetupCubit({
 
   /// Measures the round trip through the interface's loopback. While it
   /// runs an Apply and the cable test are refused ([_busyKind]). Twice, as it
-  /// runs right after a reopen: a period the device dropped in the window
-  /// would move the peak, and a saved offset is never measured again.
+  /// can run right after a reopen: a period the device dropped in the window
+  /// would move the peak, and a saved offset is kept.
   /// The offset is the measured one when both agree within
   /// [_loopbackTolerance] frames, or `null` when they do not or one did not
   /// return; `interrupted` says a run was cancelled (the device left, or the

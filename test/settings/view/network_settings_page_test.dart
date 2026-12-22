@@ -71,8 +71,13 @@ class _PageWifiClient implements WifiClient {
   @override
   bool get isSupported => supported;
 
+  /// Holds [status] open until completed; an error fails the read.
+  Completer<void>? statusGate;
+
   @override
   Future<WifiStatus> status() async {
+    final gate = statusGate;
+    if (gate != null) await gate.future;
     if (!supported) return WifiStatus.unsupported;
     final up = enabled && connectedSsid.isNotEmpty;
     final joining = enabled && !up && joiningSsid.isNotEmpty;
@@ -762,6 +767,29 @@ void main() {
       expect(find.text('Wi-Fi is not available'), findsOneWidget);
       expect(find.byKey(const Key('network_wifi_switch')), findsNothing);
       expect(find.byKey(const Key('network_scan')), findsNothing);
+    });
+
+    testWidgets('until the first read answers it says Checking, and a failed '
+        'read is not "no Wi-Fi here"', (tester) async {
+      final client = _PageWifiClient()..statusGate = Completer<void>();
+      await pumpPage(tester, client: client);
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(NetworkSettingsPage)),
+      );
+      expect(find.text(l10n.setupChecking), findsOneWidget);
+      expect(find.text(l10n.wifiUnsupportedBody), findsNothing);
+
+      client.statusGate!.completeError(
+        const WifiHelperException('segno-wifi-ctl: unreadable status'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.setupChecking), findsNothing);
+      expect(find.text(l10n.wifiUnsupportedBody), findsNothing);
+
+      client.statusGate = null;
+      await tester.pump(WifiCubit.firstReadRetry);
+      await tester.pumpAndSettle();
+      expect(cardText(tester, 'network_card_title'), 'HomeNet');
     });
 
     testWidgets('This console names the console and renames it', (

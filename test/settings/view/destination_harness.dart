@@ -107,9 +107,14 @@ class CountingWifiClient extends UnsupportedWifiClient {
   /// What [status] answers instead of the unsupported radio, when set.
   WifiStatus? reply;
 
+  /// Holds [status] open until completed, when set.
+  Completer<WifiStatus>? pending;
+
   @override
   Future<WifiStatus> status() {
     statusReads++;
+    final pending = this.pending;
+    if (pending != null) return pending.future;
     final reply = this.reply;
     return reply == null ? super.status() : Future.syncValue(reply);
   }
