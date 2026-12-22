@@ -607,12 +607,7 @@ class _PedalClearSheet extends StatelessWidget {
     return QuestionSheet(
       key: const Key('pedal_setup_clear_dialog'),
       title: l10n.pedalSetupClearTitle,
-      body: [
-        l10n.pedalSetupClearScope,
-        l10n.pedalSetupClearKeeps,
-        l10n.pedalSetupClearDefault,
-        l10n.pedalSetupClearDraft,
-      ].join('\n'),
+      body: l10n.pedalSetupClearBody,
       cancelKey: const Key('pedal_setup_clear_cancel'),
       answers: [
         SystemButton(

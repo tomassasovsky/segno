@@ -569,11 +569,11 @@
     },
     "signalInputNone": "None (clean)",
     "signalReassignInput": "Change recorded input",
-    "signalTooltip": "Signal flow (G)",
+    "signalTooltip": "Sound (G)",
     "@signalTooltip": {
         "description": "Tooltip for the tracks-view button that opens the tray at Signal."
     },
-    "settingsTooltip": "Settings (S)",
+    "settingsTooltip": "Setup (S)",
     "@settingsTooltip": {
         "description": "Tooltip for the top-bar button that opens the settings page. The parenthetical names the keyboard shortcut (also reachable by right-click)."
     },
@@ -5892,7 +5892,7 @@
     "@customDetailHelpPicked": {
         "description": "Beside the picked pedal's name in Custom setup (SEG-238)."
     },
-    "setupPedalsCustomSetupSub": "Which mode or action each pedal runs in Custom. Default: Reverse, FX, Fade and Mixer on the track pedals.",
+    "setupPedalsCustomSetupSub": "Which mode or action each pedal runs in Custom. Default: FX, Foot Mixer, Fade and Reverse on the track pedals.",
     "@setupPedalsCustomSetupSub": {
         "description": "Under Custom setup on the Mode pedal, Setup › Pedals (SEG-238)."
     },
@@ -5942,23 +5942,11 @@
     "@pedalSetupClearTitle": {
         "description": "Title of the clear-custom-assignments confirmation."
     },
-    "pedalSetupClearScope": "Both banks A and B · Press and Hold on every editable custom pedal.",
-    "@pedalSetupClearScope": {
-        "description": "What the clear covers."
+    "pedalSetupClearBody": "This empties banks A and B.\nNothing changes until you press Save.",
+    "@pedalSetupClearBody": {
+        "description": "What the clear does, and that it waits for Save. Two short lines."
     },
-    "pedalSetupClearKeeps": "MODE keeps its mode assignments and BANK keeps switching banks. Record and Mute settings, FX mode controls and external pedals stay as set.",
-    "@pedalSetupClearKeeps": {
-        "description": "What the clear leaves alone."
-    },
-    "pedalSetupClearDraft": "This changes the draft. Save applies it; Restore assignments brings these mappings back.",
-    "@pedalSetupClearDraft": {
-        "description": "That the clear is undoable until saved."
-    },
-    "pedalSetupClearDefault": "Use default assignments replaces both banks with the assignments a new console starts with.",
-    "@pedalSetupClearDefault": {
-        "description": "What the dialog's Use default assignments action does (#1908)."
-    },
-    "pedalSetupUseDefault": "Use default assignments",
+    "pedalSetupUseDefault": "Use defaults",
     "@pedalSetupUseDefault": {
         "description": "Replaces every Custom mode assignment in the draft with the default map (#1908)."
     },
