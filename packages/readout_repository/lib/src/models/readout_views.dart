@@ -169,11 +169,8 @@ class ReadoutPedals extends Equatable {
 /// The colour a foot mode is drawn in. The tools (Fade, Reverse, Speed,
 /// Peel, Multiply, Divide, Sessions, Tuner) share one.
 enum ReadoutModeTone {
-  /// The Tracks mode, which has no colour of its own.
+  /// Record and Mute, which have no colour of their own.
   tracks,
-
-  /// The Mute mode.
-  mute,
 
   /// The FX mode.
   fx,

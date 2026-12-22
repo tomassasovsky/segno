@@ -164,7 +164,10 @@ void main() {
     test('Bank lights for bank B', () {
       expect(_lights(_empty, const ControlState())[PedalButton.bank], isNull);
       expect(
-        _lights(_empty, const ControlState(activeBank: 1))[PedalButton.bank],
+        _lights(
+          _empty,
+          const ControlState(activeBank: 1, trackBank: 1),
+        )[PedalButton.bank],
         PedalLedState.laterBank,
       );
     });
@@ -561,6 +564,7 @@ void main() {
       final overlay = ControlState(
         mode: InteractionMode.custom,
         activeBank: 1,
+        customBank: 1,
         pedalSetup: setup.copyWith(
           leds: const PedalLedMap().withColour(PedalLight.pressed, _magenta),
         ),

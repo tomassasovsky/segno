@@ -752,11 +752,6 @@ class SettingsRepository {
         d.overdubColour,
       ),
       textSize: await read(StageTextSize.values, 'textSize', d.textSize),
-      pedalStrip: await read(
-        PedalStripSetting.values,
-        'pedalStrip',
-        d.pedalStrip,
-      ),
       mixerMode: await read(MixerModeShows.values, 'mixerMode', d.mixerMode),
       motion: await read(StageMotion.values, 'motion', d.motion),
       setupOpensAs: await read(
@@ -790,7 +785,6 @@ class SettingsRepository {
     'trackView': value.trackView.name,
     'overdubColour': value.overdubColour.name,
     'textSize': value.textSize.name,
-    'pedalStrip': value.pedalStrip.name,
     'mixerMode': value.mixerMode.name,
     'motion': value.motion.name,
     'setupOpensAs': value.setupOpensAs.name,

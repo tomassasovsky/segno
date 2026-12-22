@@ -4,6 +4,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/control/model/foot_fx.dart';
+import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/l10n/gen/app_localizations.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/visualizer/application/readout_pedal_facts.dart';
@@ -46,14 +47,38 @@ void main() {
       expect(mixer.pedals.every((p) => p.differs), isTrue);
     });
 
+    test("Mixer follows its own page, not the tracks' bank", () {
+      ReadoutPedals mixer(FootMixerSelection selection) => readoutPedalsOf(
+        l10n,
+        mode: InteractionMode.mixer,
+        bank: 0,
+        trackNames: names,
+        mixer: selection,
+        mixerInput: (slot) => slot == 0 ? 'MIC' : null,
+      )!;
+
+      final tracks = mixer(const FootMixerSelection(page: 1));
+      expect(pedal(tracks, 'track1').name, 'Track 5');
+      expect(pedal(tracks, 'track1').job, 'Select LEAD');
+      expect(pedal(tracks, 'bank').job, 'Tracks 1–4');
+
+      final inputs = mixer(
+        const FootMixerSelection(domain: FootMixerDomain.inputs, page: 1),
+      );
+      expect(pedal(inputs, 'track1').name, 'Track 1');
+      expect(pedal(inputs, 'track1').job, 'Select MIC');
+      expect(pedal(inputs, 'track2').job, isEmpty);
+      expect(pedal(inputs, 'bank').job, l10n.footSessionsNextPage);
+    });
+
     test('names the track pedals by the bank they reach', () {
       final fade = of(InteractionMode.fade, bank: 1)!;
       expect(pedal(fade, 'track1').name, 'Track 5');
       expect(pedal(fade, 'track1').job, 'Fade LEAD');
     });
 
-    test('Tracks differs from nothing, and Mute only on its track pedals '
-        'and Mode', () {
+    test('Tracks differs from nothing, and Mute only on its track '
+        'pedals', () {
       expect(of(InteractionMode.record)!.pedals.any((p) => p.differs), isFalse);
       final mute = of(InteractionMode.mute)!;
       expect(
@@ -61,8 +86,10 @@ void main() {
           for (final p in mute.pedals)
             if (p.differs) p.button,
         ],
-        ['mode', 'track1', 'track2', 'track3', 'track4'],
+        ['track1', 'track2', 'track3', 'track4'],
       );
+      expect(mute.title, 'TRACKS MODE');
+      expect(pedal(mute, 'mode').exit, isFalse);
     });
 
     test('a pedal with no job in the mode has an empty one', () {
@@ -126,7 +153,7 @@ void main() {
 
   test('readoutModeToneOf gives each mode its chip colour family', () {
     expect(readoutModeToneOf(InteractionMode.record), ReadoutModeTone.tracks);
-    expect(readoutModeToneOf(InteractionMode.mute), ReadoutModeTone.mute);
+    expect(readoutModeToneOf(InteractionMode.mute), ReadoutModeTone.tracks);
     expect(readoutModeToneOf(InteractionMode.fx), ReadoutModeTone.fx);
     expect(readoutModeToneOf(InteractionMode.custom), ReadoutModeTone.custom);
     expect(readoutModeToneOf(InteractionMode.mixer), ReadoutModeTone.mixer);

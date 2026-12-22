@@ -47,6 +47,7 @@ import 'package:segno/looper/view/fx/fx_library_additions.dart';
 import 'package:segno/looper/view/shortcuts_help_sheet.dart';
 import 'package:segno/looper/view/tracks_commands.dart';
 import 'package:segno/notices/notices.dart';
+import 'package:segno/pedal/pedal.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
@@ -98,6 +99,8 @@ class _ScenePerformance extends PerformanceRepository {
 
 class _MockAudioSetupCubit extends MockCubit<AudioSetupState>
     implements AudioSetupCubit;
+
+class _MockPedalCubit extends MockCubit<PedalState> implements PedalCubit;
 
 class _MockTunerCubit extends MockCubit<TunerState> implements TunerCubit;
 
@@ -341,6 +344,13 @@ void main() {
       const Stream<TunerState>.empty(),
       initialState: tunerReading,
     );
+    // The console with its pedal board, as the boards draw it.
+    final pedal = _MockPedalCubit();
+    whenListen(
+      pedal,
+      const Stream<PedalState>.empty(),
+      initialState: const PedalState(status: PedalLinkStatus.connected),
+    );
     final tempo = _MockTempoCubit();
     when(tempo.clearTempo).thenAnswer((_) async => EngineResult.notReady);
     whenListen(
@@ -425,6 +435,7 @@ void main() {
               BlocProvider<TracksCubit>.value(value: tracks),
               BlocProvider<AppearanceCubit>.value(value: appearance),
               BlocProvider<ControlCubit>.value(value: control),
+              BlocProvider<PedalCubit>.value(value: pedal),
               BlocProvider<FadeDurationsCubit>(
                 create: (_) => FadeDurationsCubit(settings: fade),
               ),
@@ -1650,44 +1661,6 @@ void main() {
     }, skip: !rendersScreenshots);
   }
 
-  // SEG-231: Appearance › Pedal strip › On, under the Tracks columns.
-  for (final locale in const ['en', 'es']) {
-    testWidgets('the Tracks pedal strip ($locale)', (tester) async {
-      const names = ['GUITAR', 'BOOM', 'RC20', 'VOX'];
-      for (var i = 0; i < names.length; i++) {
-        await tracks.rename(i, names[i]);
-      }
-      seed(
-        const LooperState(
-          status: EngineStatus(
-            isConnected: true,
-            devicePresent: true,
-            deviceName: 'Segno',
-            sampleRate: 48000,
-            inputChannels: 2,
-            outputChannels: 2,
-          ),
-          tracks: [
-            Track(state: TrackState.playing, lengthFrames: 96000),
-            Track(channel: 1, state: TrackState.stopped, lengthFrames: 96000),
-            Track(channel: 2),
-            Track(channel: 3),
-          ],
-        ),
-      );
-      control.selectTrack(1);
-      await appearance.choose(
-        appearance.state.copyWith(pedalStrip: PedalStripSetting.on),
-      );
-      await pump(tester, locale: Locale(locale));
-      expect(tester.takeException(), isNull);
-      await expectLater(
-        find.byType(TracksView),
-        matchesGoldenFile('goldens/tracks_pedal_strip_$locale.png'),
-      );
-    }, skip: !rendersScreenshots);
-  }
-
   // SEG-229: the header chips (option B) in Mute mode and a stopped well
   // (option 1), in English and Spanish.
   for (final locale in const ['en', 'es']) {
@@ -1730,6 +1703,44 @@ void main() {
       await expectLater(
         find.byType(TracksView),
         matchesGoldenFile('goldens/tracks_mute_stopped_$locale.png'),
+      );
+    }, skip: !rendersScreenshots);
+
+    // SEG-241: the whole loop stopped in Mute.
+    testWidgets('Mute with the loop stopped ($locale)', (tester) async {
+      const names = ['GUITAR', 'BOOM', 'RC20', 'VOX'];
+      for (var i = 0; i < names.length; i++) {
+        await tracks.rename(i, names[i]);
+      }
+      seed(
+        const LooperState(
+          status: EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            deviceName: 'Segno',
+            sampleRate: 48000,
+            inputChannels: 2,
+            outputChannels: 2,
+          ),
+          tracks: [
+            Track(state: TrackState.stopped, lengthFrames: 96000),
+            Track(
+              channel: 1,
+              state: TrackState.stopped,
+              muted: true,
+              lengthFrames: 96000,
+            ),
+            Track(channel: 2, state: TrackState.stopped, lengthFrames: 96000),
+            Track(channel: 3),
+          ],
+        ),
+      );
+      control.setMode(InteractionMode.mute);
+      await pump(tester, locale: Locale(locale));
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(TracksView),
+        matchesGoldenFile('goldens/tracks_mute_parked_$locale.png'),
       );
     }, skip: !rendersScreenshots);
   }

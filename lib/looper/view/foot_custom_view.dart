@@ -66,6 +66,15 @@ String footCustomActionLabel(
   ModeAction(mode: InteractionMode.mixer) => l10n.stageFootModeChip(
     l10n.footCustomMixer,
   ),
+  // "Selected track · Clear" does not fit a shared pedal's cell, and its cut
+  // end is the verb.
+  TrackOperationAction(
+    operation: TrackOperation.clear,
+    scope: SelectedTrackScope(),
+  ) =>
+    l10n.actionClearTrack,
+  // The Record / Mute switch is no mode: it reads by its plain label.
+  ModeAction(mode: InteractionMode.mute) => l10n.actionModeMute,
   ModeAction() => l10n.stageFootModeChip(
     controlActionLabel(l10n, trackNames, action, instruments: instruments),
   ),

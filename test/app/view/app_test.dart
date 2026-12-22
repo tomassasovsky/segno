@@ -4543,7 +4543,7 @@ void main() {
     });
 
     testWidgets('a fresh install starts with the default Custom map, the '
-        'Tuner on a Hold of pedal 2, and stores that setup (#1908)', (
+        'Tuner on a Hold of pedal 1, and stores that setup (#1908)', (
       tester,
     ) async {
       final store = FakeKeyValueStore();
@@ -4556,7 +4556,7 @@ void main() {
           .read<ControlCubit>();
       expect(control.state.pedalSetup, PedalSetup.fresh);
       expect(
-        control.state.pedalSetup.customFor(PedalButton.track2, bank: 0).hold,
+        control.state.pedalSetup.customFor(PedalButton.track1, bank: 0).hold,
         const ModeAction(InteractionMode.tuner),
       );
       expect(store.values['pedal.setup'], PedalSetup.fresh.encode());

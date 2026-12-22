@@ -7,6 +7,7 @@ import 'package:segno/control/binding/pedal_binding.dart';
 import 'package:segno/control/binding/pedal_button_legend.dart';
 import 'package:segno/control/binding/pedal_setup.dart';
 import 'package:segno/control/model/foot_fx.dart';
+import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/control/model/foot_speed.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
@@ -34,6 +35,8 @@ const List<PedalButton> kReadoutPedals = [
 /// [bank] is the bank the track pedals reach, [trackNames] every track's
 /// stored name, and [pedalSetup] what Custom mode's pedals were given. [fx]
 /// is what each pedal drives in FX mode, so both screens say the same words.
+/// The Mixer pages on its own, so its track pedals follow [mixer] instead of
+/// [bank]; on an Inputs page they reach what [mixerInput] names by slot.
 ReadoutPedals? readoutPedalsOf(
   AppLocalizations l10n, {
   required InteractionMode mode,
@@ -41,14 +44,29 @@ ReadoutPedals? readoutPedalsOf(
   required List<String> trackNames,
   FootFxProjection? fx,
   PedalSetup pedalSetup = const PedalSetup(),
+  FootMixerSelection mixer = const FootMixerSelection(),
+  String? Function(int slot)? mixerInput,
 }) {
   if (mode == InteractionMode.tuner) return null;
+  final mixerInputs =
+      mode == InteractionMode.mixer && mixer.domain == FootMixerDomain.inputs;
+  // The track pedals are 1 to 4 on every page of inputs.
+  final reached = mode != InteractionMode.mixer
+      ? bank
+      : mixerInputs
+      ? 0
+      : mixer.page;
   String trackName(PedalButton button) {
-    final channel = pedalTrackChannel(button, bank)!;
+    final channel = pedalTrackChannel(button, reached)!;
     return l10n.displayTrackName(
       channel < trackNames.length ? trackNames[channel] : '',
       channel,
     );
+  }
+
+  String selectInput(PedalButton button) {
+    final name = mixerInput?.call(pedalTrackChannel(button, 0)!);
+    return name == null ? '' : l10n.actionSelectTrack(name);
   }
 
   String job(InteractionMode mode, PedalButton button) {
@@ -62,9 +80,7 @@ ReadoutPedals? readoutPedalsOf(
           : controlActionLabel(l10n, trackNames, press);
     }
     if (button == PedalButton.mode) {
-      return mode == InteractionMode.record
-          ? l10n.readoutPedalModes
-          : l10n.actionModeExit;
+      return mode.isPlateState ? l10n.readoutPedalModes : l10n.actionModeExit;
     }
     return switch (mode) {
       InteractionMode.record || InteractionMode.custom => switch (button) {
@@ -91,10 +107,12 @@ ReadoutPedals? readoutPedalsOf(
       InteractionMode.mixer => switch (button) {
         PedalButton.undo => l10n.footMixerVolumeDown,
         PedalButton.clear => l10n.footMixerVolumeUp,
+        PedalButton.bank when mixerInputs => l10n.footSessionsNextPage,
         PedalButton.bank =>
-          bank == 0
+          mixer.page == 0
               ? l10n.footMixerTracksPage(5, 8)
               : l10n.footMixerTracksPage(1, 4),
+        _ when track && mixerInputs => selectInput(button),
         _ when track => l10n.actionSelectTrack(trackName(button)),
         _ => '',
       },
@@ -154,7 +172,7 @@ ReadoutPedals? readoutPedalsOf(
     PedalButton.clear => l10n.readoutPedalClear,
     PedalButton.mode => l10n.readoutPedalMode,
     PedalButton.bank => l10n.readoutPedalBank,
-    _ => l10n.controlTrackSwitchName(pedalTrackChannel(button, bank)! + 1),
+    _ => l10n.controlTrackSwitchName(pedalTrackChannel(button, reached)! + 1),
   };
 
   return ReadoutPedals(
@@ -168,7 +186,7 @@ ReadoutPedals? readoutPedalsOf(
           name: name(button),
           job: job(mode, button),
           differs: job(mode, button) != job(InteractionMode.record, button),
-          exit: button == PedalButton.mode && mode != InteractionMode.record,
+          exit: button == PedalButton.mode && !mode.isPlateState,
         ),
     ],
   );
@@ -176,8 +194,7 @@ ReadoutPedals? readoutPedalsOf(
 
 /// The colour family [mode] is drawn in on the readout.
 ReadoutModeTone readoutModeToneOf(InteractionMode mode) => switch (mode) {
-  InteractionMode.record => ReadoutModeTone.tracks,
-  InteractionMode.mute => ReadoutModeTone.mute,
+  InteractionMode.record || InteractionMode.mute => ReadoutModeTone.tracks,
   InteractionMode.fx => ReadoutModeTone.fx,
   InteractionMode.custom => ReadoutModeTone.custom,
   InteractionMode.mixer => ReadoutModeTone.mixer,
@@ -192,8 +209,7 @@ ReadoutModeTone readoutModeToneOf(InteractionMode mode) => switch (mode) {
 };
 
 String _modeName(AppLocalizations l10n, InteractionMode mode) => switch (mode) {
-  InteractionMode.record => l10n.readoutFootModeTracks,
-  InteractionMode.mute => l10n.actionModeMute,
+  InteractionMode.record || InteractionMode.mute => l10n.readoutFootModeTracks,
   InteractionMode.fx => l10n.actionModeFx,
   InteractionMode.custom => l10n.actionModeCustom,
   InteractionMode.mixer => l10n.footMixerTitle,

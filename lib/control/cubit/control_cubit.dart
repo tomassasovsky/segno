@@ -1809,11 +1809,12 @@ class ControlCubit({
     // Cursor: always a valid channel.
     if (looper.tracks.isNotEmpty &&
         (state.cursor < 0 || state.cursor >= looper.tracks.length)) {
+      // Custom keeps its page of assignments, so the tracks' bank follows
+      // the cursor here whatever the mode.
       final cursor = state.cursor.clamp(0, looper.tracks.length - 1);
-      next = next.copyWith(
-        cursor: cursor,
-        activeBank: cursor ~/ ControlState.tracksPerBank,
-      );
+      next = next
+          .selecting(cursor)
+          .copyWith(trackBank: cursor ~/ ControlState.tracksPerBank);
     }
 
     // Excluded / parkedResume: membership requires a track that still holds
@@ -2074,7 +2075,7 @@ class ControlCubit({
   /// cycling, they ride on under FX exactly as under Mute.
   ///
   /// Any mode entry clears the stored mute-mode intent (the invalidation
-  /// table).
+  /// table) and opens on the mode's own bank ([ControlState.entering]).
   void setMode(InteractionMode next) {
     if (next == state.mode) return;
     _surfaceVisit = Object();
@@ -2085,94 +2086,57 @@ class ControlCubit({
     _invalidateGestures();
     switch (next) {
       case InteractionMode.record:
-        emit(
-          state.copyWith(
-            mode: InteractionMode.record,
-            excluded: const <int>{},
-            parkedResume: const <int>{},
-          ),
-        );
+        emit(state.entering(next));
       case InteractionMode.mute:
         emit(
-          state.copyWith(
-            mode: InteractionMode.mute,
-            excluded: const <int>{},
-            // Song plays one section: Rec/Play resumes the one that plays
-            // now (or the one a Stop latched), not every section with a take.
-            parkedResume: _l.transport.looperMode == LooperMode.song
-                ? (isParked(_l) && state.parkedResume.isNotEmpty
-                      ? state.parkedResume
-                      : _running())
-                // Band resumes its primary plus one section (#1323).
-                : _oneSection({
-                    for (final track in _tracks)
-                      if (_playable(track)) track.channel,
-                  }),
-          ),
+          state
+              .entering(next)
+              .copyWith(
+                // Song plays one section: Rec/Play resumes the one that plays
+                // now (or the one a Stop latched), not every section with a
+                // take.
+                parkedResume: _l.transport.looperMode == LooperMode.song
+                    ? (isParked(_l) && state.parkedResume.isNotEmpty
+                          ? state.parkedResume
+                          : _running())
+                    // Band resumes its primary plus one section (#1323).
+                    : _oneSection({
+                        for (final track in _tracks)
+                          if (_playable(track)) track.channel,
+                      }),
+              ),
         );
       case InteractionMode.reverse:
       case InteractionMode.speed:
       case InteractionMode.peel:
       case InteractionMode.multiply:
       case InteractionMode.divide:
-        emit(
-          state.copyWith(
-            mode: next,
-            excluded: const {},
-            parkedResume: const {},
-          ),
-        );
+        emit(state.entering(next));
       case InteractionMode.tuner:
-        emit(
-          state.copyWith(
-            mode: next,
-            excluded: const {},
-            parkedResume: const {},
-          ),
-        );
+        emit(state.entering(next));
         _enterTuner();
       case InteractionMode.sessions:
         _sessionsReturn = _sessionsReturnFor(state.mode);
-        emit(
-          state.copyWith(
-            mode: next,
-            excluded: const {},
-            parkedResume: const {},
-          ),
-        );
+        emit(state.entering(next));
         _enterSessions();
       case InteractionMode.fade:
         _footFadeSession = _looper.sessionRevision;
         emit(
-          state.copyWith(
-            mode: next,
-            footFade: const FootFadeSelection(),
-            excluded: const {},
-            parkedResume: const {},
-          ),
+          state.entering(next).copyWith(footFade: const FootFadeSelection()),
         );
       case InteractionMode.mixer:
         _footMixerSource = (_looper.sessionRevision, _looper.mixGeneration);
         emit(
-          state.copyWith(
-            mode: next,
-            footMixer: _footMixerActions.enter(state.cursor),
-            excluded: const {},
-            parkedResume: const {},
-          ),
+          state
+              .entering(next)
+              .copyWith(footMixer: _footMixerActions.enter(state.cursor)),
         );
       case InteractionMode.custom:
         // No entry side effects of its own. Custom mode changes what the
         // SWITCHES mean and nothing else — it arms nothing, cancels nothing
         // and moves no transport, so there is nothing here for a mode
         // change to undo later.
-        emit(
-          state.copyWith(
-            mode: InteractionMode.custom,
-            excluded: const <int>{},
-            parkedResume: const <int>{},
-          ),
-        );
+        emit(state.entering(next));
       case InteractionMode.fx:
         // Cancel arms BEFORE the emit so the projection that rides it already
         // describes the post-entry intent (the engine's own state follows one
@@ -2204,12 +2168,9 @@ class ControlCubit({
         _fxStopNoticeShown = true;
         _storeFxStopNotice();
         emit(
-          state.copyWith(
-            mode: InteractionMode.fx,
-            excluded: const <int>{},
-            parkedResume: const <int>{},
-            fxStopChangeNotice: notice ? true : null,
-          ),
+          state
+              .entering(next)
+              .copyWith(fxStopChangeNotice: notice ? true : null),
         );
     }
   }
@@ -2218,23 +2179,19 @@ class ControlCubit({
   // Cursor / bank
   // ---------------------------------------------------------------------------
 
-  /// Moves the shared cursor to [channel] and reveals its bank. BANK can
-  /// later leave the cursor on the bank it hides ([toggleBank], #1960).
+  /// Moves the shared cursor to [channel] and reveals its bank, except in
+  /// Custom, where the bank in view is a page of assignments and stays. BANK
+  /// can later leave the cursor on the bank it hides ([toggleBank], #1960).
   void selectTrack(int channel) {
     if (channel < 0 || channel >= _channelCount) return;
-    emit(
-      state.copyWith(
-        cursor: channel,
-        activeBank: channel ~/ ControlState.tracksPerBank,
-      ),
-    );
+    emit(state.selecting(channel));
   }
 
   /// Reveals [bank] WITHOUT moving the cursor — the browse flow (e.g. arming
   /// the other bank's tracks in mute mode).
   void browseBank(int bank) {
     if (bank < 0 || bank >= ControlState.bankCount) return;
-    emit(state.copyWith(activeBank: bank));
+    emit(state.viewing(bank));
   }
 
   /// Toggles the visible bank and leaves the cursor where it is, even on the
@@ -2602,7 +2559,7 @@ class ControlCubit({
   /// A track-button press on [channel] under the current mode — the pedal's
   /// footswitch semantics.
   void trackPressed(int channel) {
-    if (state.mode == InteractionMode.record && _takeLocked()) return;
+    if (state.mode.isPlateState && _takeLocked()) return;
     switch (state.mode) {
       case InteractionMode.record:
         _recTrackPressed(channel);
@@ -2906,18 +2863,18 @@ class ControlCubit({
     // otherwise the detector stays armed and the tuned input muted.
     if (state.mode == InteractionMode.tuner) _leaveTuner();
     emit(
-      state.copyWith(
-        // The selected track and the visible bank stay as they were
-        // (#1960).
-        mode: InteractionMode.record,
-        excluded: const <int>{},
-        parkedResume: const <int>{},
-        // Offer whole-rig undo only when a cleared take can actually come back:
-        // bump the pulse so a surface (the tracks view's toast) can react.
-        // Derived, not remembered — [undoClearAll] re-reads live `clearRestore`
-        // — so the pulse only needs to say "a content clear-all just happened".
-        clearAllPulse: restorable ? state.clearAllPulse + 1 : null,
-      ),
+      // The selected track and the tracks' bank stay as they were (#1960); a
+      // foot mode's page is dropped, as on any exit.
+      state
+          .entering(InteractionMode.record)
+          .copyWith(
+            // Offer whole-rig undo only when a cleared take can actually come
+            // back: bump the pulse so a surface (the tracks view's toast) can
+            // react. Derived, not remembered — [undoClearAll] re-reads live
+            // `clearRestore` — so the pulse only needs to say "a content
+            // clear-all just happened".
+            clearAllPulse: restorable ? state.clearAllPulse + 1 : null,
+          ),
     );
     // The clear may be a state no-op (already home) while the held-LED bit
     // still needs to reach the wire.
@@ -3279,68 +3236,6 @@ class ControlCubit({
           FootTunerRole.exit ||
           FootTunerRole.none:
         if (!hold) _dispatchTunerAction(pedal);
-    }
-  }
-
-  /// Admits a screen contact on the Mute stage into the shared ledger: the
-  /// pedal does there what the switch does.
-  void footMutePressed(PedalButton button, Object contact) {
-    if (state.mode != InteractionMode.mute || isClosed) return;
-    _handleEvent(ButtonPressed(button), contact: contact);
-  }
-
-  /// Only the admitted screen contact may complete its Mute gesture.
-  void footMuteReleased(PedalButton button, Object contact) =>
-      footMixerReleased(button, contact);
-
-  /// Cancels an abandoned Mute contact without its short action.
-  void footMuteCancelled(PedalButton button, Object contact) =>
-      footMixerCancelled(button, contact);
-
-  /// Accessible activation of a Mute stage pedal: its press, or its Hold
-  /// where the setup gives it one.
-  void activateFootMutePedal(PedalButton button, {bool hold = false}) {
-    if (state.mode != InteractionMode.mute || isClosed || _takeLocked()) {
-      return;
-    }
-    final setup = state.pedalSetup;
-    switch (button) {
-      case PedalButton.recPlay:
-        if (!hold) {
-          recPlay();
-        } else if (!state.pedalSetupUnavailable &&
-            setup.recordHold != RecordHold.none) {
-          undo(state.cursor);
-        }
-      case PedalButton.mode:
-        if (state.pedalSetupUnavailable) return;
-        final target = hold ? setup.modeHold : setup.modePress;
-        if (target != null) _enterPedalMode(target);
-      case PedalButton.track1 ||
-          PedalButton.track2 ||
-          PedalButton.track3 ||
-          PedalButton.track4:
-        final channel = state.bankBaseChannel + _trackIndex(button);
-        if (!hold) {
-          trackPressed(channel);
-        } else if (!state.pedalSetupUnavailable &&
-            setup.trackHold == TrackHold.clearTrack) {
-          // The footswitch hold's guard: a Song section still capturing is
-          // not cleared, and an accepted clear shows the clear flash.
-          final tracks = _looper.state.tracks;
-          final capturing =
-              _l.transport.looperMode == LooperMode.song &&
-              channel < tracks.length &&
-              tracks[channel].isCapturing;
-          if (!capturing && _looper.clear(channel: channel).isOk) {
-            _meetClearFill(button);
-          }
-        }
-      case PedalButton.stop ||
-          PedalButton.undo ||
-          PedalButton.clear ||
-          PedalButton.bank:
-        break;
     }
   }
 
@@ -4369,10 +4264,8 @@ class ControlCubit({
   /// The modes whose surfaces draw pedals, and so the Pending Hold cue (the
   /// hold card's fill). Tracks draws none (owner decision O1), so a hold
   /// armed there publishes nothing: each stomp would otherwise rebuild the
-  /// Tracks screen for a cue it never shows. Mute draws its pedals on the
-  /// stage (`FootMute`).
+  /// Tracks screen for a cue it never shows. Mute plays on the same columns.
   static const Set<InteractionMode> _cueModes = {
-    InteractionMode.mute,
     InteractionMode.mixer,
     InteractionMode.fade,
     InteractionMode.reverse,

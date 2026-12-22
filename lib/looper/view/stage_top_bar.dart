@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pedal_repository/pedal_repository.dart' show PedalLinkStatus;
 import 'package:routing_graph/routing_graph.dart' show FocusableTapTarget;
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/common/press_dim.dart';
@@ -24,6 +25,7 @@ import 'package:segno/looper/view/stage_menu.dart';
 import 'package:segno/looper/view/stage_panel.dart';
 import 'package:segno/looper/view/stage_tempo_panel.dart';
 import 'package:segno/notices/notices.dart';
+import 'package:segno/pedal/pedal.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -85,15 +87,18 @@ class StageTopBar extends StatelessWidget {
       ),
       // The backing panel hangs from the band: its pill and the menu's
       // Backing track open it (SEG-232).
-      child: StageNoticeBand(
-        child: StageBackingPanelHost(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: bandInset),
-            child: _NarrowScale(
-              child: _BandRow(
-                locked: locked,
-                message: StageNoticeMessage.shows(context),
-                backing: StageBackingPill.roomOf(context),
+      child: DefaultTextStyle.merge(
+        style: const TextStyle(fontFamily: SurfaceTheme.displayFont),
+        child: StageNoticeBand(
+          child: StageBackingPanelHost(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: bandInset),
+              child: _NarrowScale(
+                child: _BandRow(
+                  locked: locked,
+                  message: StageNoticeMessage.shows(context),
+                  backing: StageBackingPill.roomOf(context),
+                ),
               ),
             ),
           ),
@@ -264,9 +269,13 @@ class _NarrowScale extends StatelessWidget {
   );
 }
 
-/// Under the session name outside Tracks: the foot mode, outlined in its
-/// colour, `MUTE MODE`. A tap goes back to Tracks, so a console with no
-/// pedal board plugged in can always leave a foot mode.
+/// Under the session name in a foot mode: the mode, outlined in its colour,
+/// `CUSTOM MODE`. A tap goes back to Tracks, so a console with no pedal board
+/// plugged in can always leave a foot mode.
+///
+/// Record and Mute are the plate's own states and show none, except Mute while
+/// no pedal board is connected: with no Mode pedal, the tap is the way back to
+/// Record.
 class _FootModeChip extends StatelessWidget {
   const new();
 
@@ -275,7 +284,14 @@ class _FootModeChip extends StatelessWidget {
     final mode = context.select<ControlCubit, InteractionMode>(
       (cubit) => cubit.state.mode,
     );
-    if (mode == InteractionMode.record) return const SizedBox.shrink();
+    final shown = switch (mode) {
+      InteractionMode.record => false,
+      InteractionMode.mute => context.select<PedalCubit, bool>(
+        (cubit) => cubit.state.status != PedalLinkStatus.connected,
+      ),
+      _ => true,
+    };
+    if (!shown) return const SizedBox.shrink();
     final l10n = context.l10n;
     final color = StagePalette.footMode(mode);
     final label = l10n.stageFootModeChip(footModeName(l10n, mode));
@@ -307,11 +323,11 @@ class _FootModeChip extends StatelessWidget {
   }
 }
 
-/// What the band's chip calls a foot mode: `Mute`, `Mixer`, `Multiply`.
+/// What the band's chip calls a foot mode: `Fade`, `Mixer`, `Multiply`.
 String footModeName(AppLocalizations l10n, InteractionMode mode) =>
     switch (mode) {
       InteractionMode.record => l10n.readoutFootModeTracks,
-      InteractionMode.mute => l10n.actionModeMute,
+      InteractionMode.mute => l10n.plateStateMute,
       InteractionMode.fx => l10n.actionModeFx,
       InteractionMode.custom => l10n.actionModeCustom,
       InteractionMode.mixer => l10n.footMixerTitle,

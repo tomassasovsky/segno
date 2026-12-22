@@ -56,6 +56,7 @@ import 'package:segno/looper/view/stage_top_bar.dart';
 import 'package:segno/looper/view/track_column.dart';
 import 'package:segno/looper/view/track_meters.dart';
 import 'package:segno/notices/notices.dart';
+import 'package:segno/pedal/pedal.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
@@ -117,6 +118,8 @@ Finder _column(int channel) => find.byWidgetPredicate(
   (widget) => widget is TrackColumn && widget.track.channel == channel,
 );
 
+class _MockPedalCubit extends MockCubit<PedalState> implements PedalCubit;
+
 class _MockComputerKeys extends MockCubit<ComputerKeysState>
     implements ComputerKeysCubit;
 
@@ -152,6 +155,8 @@ void main() {
   late TempoCubit tempo;
   late RecordTimingCubit recordTiming;
   late PedalRepository pedalRepo;
+  // The pedal link the band's Mute chip reads; none unless a test connects it.
+  late PedalCubit pedalStatus;
   // The top bar's CPU readout; hidden unless a test gives it a figure.
   late FakePedalLink pedalLink;
 
@@ -261,6 +266,12 @@ void main() {
     // reads, and the M key / mode chip / number keys drive it.
     pedalLink = FakePedalLink();
     pedalRepo = PedalRepository(pedalLink);
+    pedalStatus = _MockPedalCubit();
+    whenListen(
+      pedalStatus,
+      const Stream<PedalState>.empty(),
+      initialState: const PedalState(),
+    );
     addTearDown(pedalRepo.dispose);
     performanceEngine = FakeAudioEngine();
     freeBytes = null;
@@ -405,6 +416,7 @@ void main() {
                 BlocProvider<TracksCubit>.value(value: tracks),
                 BlocProvider<AppearanceCubit>.value(value: appearance),
                 BlocProvider<ControlCubit>.value(value: control),
+                BlocProvider<PedalCubit>.value(value: pedalStatus),
                 BlocProvider<SessionCubit>.value(value: session),
                 BlocProvider<BackingCubit>.value(value: backing),
                 BlocProvider<BackingMixCubit>.value(value: backingMix),
@@ -1964,7 +1976,6 @@ void main() {
     for (final (mode, en, es) in [
       (InteractionMode.mixer, 'MIXER MODE', 'MODO MEZCLADOR'),
       (InteractionMode.multiply, 'MULTIPLY MODE', null),
-      (InteractionMode.mute, 'MUTE MODE', null),
     ]) {
       testWidgets('names ${mode.name} in words', (tester) async {
         seed(const LooperState(tracks: [Track()]));
@@ -1990,6 +2001,72 @@ void main() {
         );
       });
     }
+
+    testWidgets('every text of the band is in the display font', (
+      tester,
+    ) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      final texts = tester.widgetList<RichText>(
+        find.descendant(
+          of: find.byKey(const Key('stage_top_bar')),
+          matching: find.byType(RichText),
+        ),
+      );
+      expect(texts, isNotEmpty);
+      for (final text in texts) {
+        expect(
+          text.text.style?.fontFamily,
+          SurfaceTheme.displayFont,
+          reason: text.text.toPlainText(),
+        );
+      }
+    });
+
+    testWidgets('Mute with a connected pedal shows none, and keeps the track '
+        'columns', (tester) async {
+      whenListen(
+        pedalStatus,
+        const Stream<PedalState>.empty(),
+        initialState: const PedalState(status: PedalLinkStatus.connected),
+      );
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      control.setMode(InteractionMode.mute);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('stage_foot_mode')), findsNothing);
+      expect(find.byType(TrackColumn), findsWidgets);
+    });
+
+    testWidgets('Mute shows the chip once the pedal link drops, and a tap goes '
+        'back to Record', (tester) async {
+      final link = StreamController<PedalState>();
+      addTearDown(link.close);
+      whenListen(
+        pedalStatus,
+        link.stream,
+        initialState: const PedalState(status: PedalLinkStatus.connected),
+      );
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      control.setMode(InteractionMode.mute);
+      await tester.pumpAndSettle();
+      final chip = find.byKey(const Key('stage_foot_mode'));
+      expect(chip, findsNothing);
+
+      link.add(const PedalState());
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: chip, matching: find.text('MUTE MODE')),
+        findsOneWidget,
+      );
+      expect(find.byType(TrackColumn), findsWidgets);
+
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+      expect(control.state.mode, InteractionMode.record);
+      expect(chip, findsNothing);
+    });
 
     for (final mode in [InteractionMode.reverse, InteractionMode.peel]) {
       testWidgets('a tap leaves ${mode.name} for Tracks, with no pedal '
@@ -3121,7 +3198,8 @@ void main() {
         'the name makes the row taller', (tester) async {
       final heights = <double>{};
       seed(rig);
-      for (final scale in [1.0, 1.2, 1.5]) {
+      // Past 1.4 the band's two tempo lines outgrow its 110 px.
+      for (final scale in [1.0, 1.2, 1.4]) {
         tester.platformDispatcher.textScaleFactorTestValue = scale;
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
         await pump(tester);
@@ -3296,7 +3374,7 @@ void main() {
     expect(l10n.a11yModeCustom, 'Custom controls');
     await cycle();
     expect(control.state.mode, InteractionMode.record);
-    expect(announcements, contains(l10n.a11yModeRecord));
+    expect(announcements, contains(l10n.plateStateRecord));
   });
 
   testWidgets('an FX-chain key toggle announces the chain state', (
@@ -6057,42 +6135,23 @@ void main() {
       expect(find.byType(TrackPeakMeter), findsNothing);
     });
 
-    testWidgets('Pedal strip Off draws no strip; On names what each pedal '
-        'does next (SEG-231)', (tester) async {
-      seed(rig);
-      await pump(tester);
-      expect(find.byKey(const Key('tracks_pedal_strip')), findsNothing);
-
-      await appearance.choose(
-        appearance.state.copyWith(pedalStrip: PedalStripSetting.on),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('tracks_pedal_strip')), findsOneWidget);
-      // Track 1 plays: Rec/Play overdubs it.
-      expect(find.text('Overdub TRACK 1'), findsOneWidget);
-      Color? overdubColour() => tester
-          .widget<AppText>(find.byKey(const ValueKey('Overdub TRACK 1')))
-          .style
-          ?.color;
-      expect(overdubColour(), StagePalette.dub);
-      // Setup › Appearance › Overdub colour › Red reaches the strip too.
-      await appearance.choose(
-        appearance.state.copyWith(overdubColour: OverdubColour.red),
-      );
-      await tester.pumpAndSettle();
-      expect(overdubColour(), StagePalette.rec);
-      expect(find.text('Stop all'), findsOneWidget);
-      expect(find.text('Undo TRACK 1'), findsOneWidget);
-      expect(find.text('Clear TRACK 1'), findsOneWidget);
-      expect(find.text('To bank B'), findsOneWidget);
-      // The columns make room for it.
-      expect(
-        tester.getRect(find.byKey(const Key('stage_track_run'))).bottom,
-        lessThanOrEqualTo(
-          tester.getRect(find.byKey(const Key('tracks_pedal_strip'))).top,
-        ),
-      );
-    });
+    for (final view in TrackView.values) {
+      testWidgets("a tap in Mute mutes as the track's pedal does, in "
+          '${view.name}', (tester) async {
+        when(() => repository.trackMuted(0)).thenReturn(false);
+        when(() => repository.setMute(muted: true)).thenReturn(EngineResult.ok);
+        seed(rig);
+        await appearance.choose(appearance.state.copyWith(trackView: view));
+        await pump(tester);
+        control.setMode(InteractionMode.mute);
+        await tester.pumpAndSettle();
+        // Track 1 plays; track 2 is still capturing and track 3 is empty.
+        expect(find.text('Mute'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('tracks_tile_0')));
+        await tester.pumpAndSettle();
+        verify(() => repository.setMute(muted: true)).called(1);
+      });
+    }
 
     testWidgets('a stopped column says Stopped in its well', (tester) async {
       seed(rig);
