@@ -7,6 +7,10 @@ abstract class WifiClient {
   bool get isSupported;
 
   /// Current association + addressing.
+  ///
+  /// Throws when the helper fails, does not finish or answers something
+  /// unreadable: [WifiStatus.unsupported] only ever means there is no Wi-Fi
+  /// stack here.
   Future<WifiStatus> status();
 
   /// Nearby networks from a scan.

@@ -9,14 +9,17 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:pedal_repository/testing.dart';
+import 'package:screen_link_client/screen_link_client.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/console_leds/view/console_leds_page.dart';
 import 'package:segno/session/session.dart';
+import 'package:segno/settings/touch_calibration/view/touch_calibration_page.dart';
 import 'package:segno/settings/view/setup_sheet.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
 import 'package:segno/visualizer/cubit/waveform_window_cubit.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:settings_repository/settings_repository.dart';
+import 'package:touch_calibration_client/touch_calibration_client.dart';
 import 'package:update_repository/update_repository.dart';
 import 'package:wifi_client/wifi_client.dart';
 
@@ -217,6 +220,22 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  // The stage while the readout's visible area is found on the readout.
+  testWidgets('displays_calibrate_readout', (tester) async {
+    final harness = DestinationHarness()
+      ..touch = FakeTouchCalibrationClient()
+      ..link = _LinkedReadout();
+    await harness.pump(tester);
+    segnoNavigatorKey.currentState!.push(
+      TouchCalibrationPage.route(TouchScreen.readout),
+    );
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/displays_calibrate_readout.png'),
+    );
+  }, skip: !rendersScreenshots);
+
   // Displays as the SetupDisplays board draws it: touch calibration on
   // offer and the lights following the room through a fitted sensor.
   testWidgets('displays_board', (tester) async {
@@ -295,4 +314,9 @@ class _BoardFactsClient extends FakeConsoleFactsClient {
     freeBytes: 36000000000,
     pluginCount: 0,
   );
+}
+
+class _LinkedReadout extends NoopMainScreenLink {
+  @override
+  Future<bool> showCalibrationArea(PanelInsets area) async => true;
 }

@@ -10,6 +10,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:pedal_repository/pedal_repository.dart';
+import 'package:segno/appliance/cubit/visible_area_cubit.dart';
 import 'package:segno/appliance/startup/startup_cover.dart';
 import 'package:segno/audio_setup/cubit/audio_setup_cubit.dart';
 import 'package:segno/audio_setup/view/apply_audio_sheet.dart';
@@ -19,6 +20,8 @@ import 'package:segno/pedal/cubit/pedal_cubit.dart';
 import 'package:segno/settings/touch_calibration/cubit/touch_calibration_cubit.dart';
 import 'package:segno/settings/touch_calibration/view/touch_calibration_page.dart';
 import 'package:segno/theme/theme.dart';
+import 'package:segno/visualizer/readout_screen.dart';
+import 'package:settings_repository/settings_repository.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
 import '../helpers/helpers.dart';
@@ -61,24 +64,86 @@ void main() {
   );
 
   group('touch calibration', () {
-    Future<void> pumpCalibration(WidgetTester tester) async {
+    Future<void> pumpCalibration(
+      WidgetTester tester, {
+      VisibleArea area = kWholePanel,
+      bool seen = true,
+    }) async {
+      final areas = VisibleAreaCubit(
+        settings: SettingsRepository(store: FakeKeyValueStore()),
+      );
+      addTearDown(() => unawaited(areas.close()));
       final repository = TouchCalibrationRepository(
         client: FakeTouchCalibrationClient(),
       );
       await pumpScreen(
         tester,
-        BlocProvider(
-          create: (_) => TouchCalibrationCubit(
-            calibration: repository,
-            guards: GuardRegistry(),
-            screen: TouchScreen.main,
-            captureTargets: TouchCalibrationPage.mainTargets,
-            testTargets: const [],
-          )..start(),
-          child: const TouchCalibrationView(screen: TouchScreen.main),
+        BlocProvider.value(
+          value: areas,
+          child: BlocProvider(
+            create: (_) => TouchCalibrationCubit(
+              calibration: repository,
+              guards: GuardRegistry(),
+              screen: TouchScreen.main,
+              panel: (width: 1920, height: 1080),
+              keptArea: area,
+              keepArea: (_) async {},
+              captureTargets: TouchCalibrationPage.mainTargets,
+              testTargets: const [],
+            )..start(),
+            child: const TouchCalibrationView(screen: TouchScreen.main),
+          ),
         ),
       );
       await tester.pump();
+      // Past the arrows' fade from off to on.
+      await tester.pump(const Duration(milliseconds: 300));
+      if (!seen) return;
+      await tester.tap(find.byKey(const Key('visible_area_next')));
+      await tester.pumpAndSettle();
+    }
+
+    const boardArea = (left: 14, top: 10, right: 18, bottom: 12);
+
+    testWidgets('SysVisibleArea', (tester) async {
+      await pumpCalibration(tester, area: boardArea, seen: false);
+      await shot(tester, 'system_visible_area');
+    }, skip: !rendersScreenshots);
+
+    testWidgets('SysVisibleArea in Spanish', (tester) async {
+      tester.platformDispatcher.localesTestValue = const [Locale('es')];
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+      await pumpCalibration(tester, area: boardArea, seen: false);
+      await shot(tester, 'system_visible_area_es');
+    }, skip: !rendersScreenshots);
+
+    testWidgets('SysCalibrate inside a visible area', (tester) async {
+      await pumpCalibration(
+        tester,
+        area: (left: 40, top: 60, right: 20, bottom: 30),
+      );
+      await shot(tester, 'system_calibrate_inside');
+    }, skip: !rendersScreenshots);
+
+    for (final locale in ['en', 'es']) {
+      testWidgets('the readout, $locale', (tester) async {
+        tester.view
+          ..physicalSize = const Size(1024, 600)
+          ..devicePixelRatio = 1.6;
+        addTearDown(tester.view.reset);
+        tester.platformDispatcher.localesTestValue = [Locale(locale)];
+        addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+        await tester.pumpWidget(
+          ReadoutVisibleAreaFace(
+            area: boardArea,
+            onActivity: () {},
+            onChanged: (_) {},
+            onAnswer: ({required next}) {},
+          ),
+        );
+        await tester.pumpAndSettle();
+        await shot(tester, 'readout_visible_area_$locale');
+      }, skip: !rendersScreenshots);
     }
 
     testWidgets('SysCalibrate: the second target', (tester) async {

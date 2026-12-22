@@ -643,7 +643,7 @@ class AppearanceOption extends StatelessWidget {
   /// What the option looks like, over its name.
   final Widget? preview;
 
-  /// Whether the card keeps room at its right for the smaller check (the
+  /// Whether the card takes the smaller check and a little more height (the
   /// colour previews that run the card's width).
   final bool roomy;
 
@@ -679,9 +679,11 @@ class AppearanceOption extends StatelessWidget {
           child: Stack(
             children: [
               Padding(
+                // The check's corner is kept clear whether or not the
+                // option is chosen.
                 padding: roomy
                     ? const EdgeInsets.fromLTRB(16, 10, 48, 10)
-                    : const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    : const EdgeInsets.fromLTRB(16, 8, 52, 8),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -711,7 +713,7 @@ class AppearanceOption extends StatelessWidget {
                   opacity: chosen ? 1 : 0,
                   duration: change,
                   curve: Curves.easeOut,
-                  child: _Check(size: roomy ? 28 : 32),
+                  child: AppearanceCheck(size: roomy ? 28 : 32),
                 ),
               ),
             ],
@@ -723,9 +725,11 @@ class AppearanceOption extends StatelessWidget {
 }
 
 /// The chosen option's white check badge.
-class _Check extends StatelessWidget {
-  const new({required this.size});
+class AppearanceCheck extends StatelessWidget {
+  /// Creates an [AppearanceCheck].
+  const new({required this.size, super.key});
 
+  /// The badge's diameter.
   final double size;
 
   @override

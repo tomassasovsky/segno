@@ -265,7 +265,7 @@ class LibraryTitle extends StatelessWidget {
     text,
     maxLines: 1,
     style: TextStyle(
-      color: muted ? LibraryPalette.label : StagePalette.ink,
+      color: muted ? LibraryPalette.otherTitle : StagePalette.ink,
       fontSize: 36,
       fontWeight: FontWeight.w800,
       height: 1,

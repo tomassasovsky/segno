@@ -823,11 +823,18 @@ class StorageRepository implements ActiveOperationSource {
   ///
   /// [relativePath] must stay inside the root: not empty, not absolute, and
   /// with no empty, `.` or `..` segment.
+  ///
+  /// [onWritten] is told how many of the source's bytes are in the part so
+  /// far, before every write after the first. When [cancelled] turns true the
+  /// copy stops at its next write, deletes its part and throws
+  /// [DriveExportCancelled].
   Future<String> copyFile(
     String sourcePath,
     StorageDestination destination,
     String relativePath, {
     required ConflictPolicy onConflict,
+    void Function(int bytes)? onWritten,
+    bool Function()? cancelled,
   }) async {
     final segments = segmentsInsideRoot(relativePath);
     final held = acquire(destination, WritePurpose.copy);
@@ -846,7 +853,17 @@ class StorageRepository implements ActiveOperationSource {
       try {
         directory.createSync(recursive: true);
         _sweepStaleParts(directory);
-        await _copyBytes(File(sourcePath), part, () => held.isLost);
+        // Polled before every write, when the part holds what was written.
+        bool stop() {
+          if (held.isLost || (cancelled?.call() ?? false)) return true;
+          if (onWritten != null) {
+            final written = _lengthOf(part.path);
+            if (written > 0) onWritten(written);
+          }
+          return false;
+        }
+
+        await _copyBytes(File(sourcePath), part, stop);
         if (held.isLost) throw const FileSystemException('volume lost');
         final target = _publish(part, wanted, onConflict);
         try {
@@ -869,6 +886,9 @@ class StorageRepository implements ActiveOperationSource {
         rethrow;
       } on FileSystemException catch (e) {
         _discard(part);
+        if (!held.isLost && (cancelled?.call() ?? false)) {
+          throw const DriveExportCancelled();
+        }
         throw await _classify(e, destination, held);
       } finally {
         _liveParts.remove(part.path);
@@ -911,8 +931,9 @@ class StorageRepository implements ActiveOperationSource {
   /// Exports [plan] to the drive [generation] under [policy], all or nothing
   /// ([DriveExport]), under a lease whose [purpose] the Storage page names
   /// beside a disabled Eject. [onProgress] gets the share of bytes copied
-  /// after every file; [cancelled] is asked before every file and before the
-  /// swap. Returns the export's path on the drive, relative to its root: the
+  /// after every file, and inside a file each time it has grown by a whole
+  /// percent; [cancelled] is asked before every write and before the swap.
+  /// Returns the export's path on the drive, relative to its root: the
   /// package directory, or the first file.
   ///
   /// Throws [NameConflict] (only under [ConflictPolicy.ask]), a

@@ -110,6 +110,69 @@ void main() {
     expect(steps, [(target: (x: 0.25, y: 0.5), label: '2 of 5'), null]);
   });
 
+  test('the visible area and a target replace each other', () async {
+    await send({
+      'op': ScreenLinkOp.calibrationArea,
+      'area': [1, 2, 3, 4],
+    });
+    expect(repository.calibrationArea, (left: 1, top: 2, right: 3, bottom: 4));
+    await send({
+      'op': ScreenLinkOp.calibrate,
+      'target': [0.25, 0.5],
+      'label': '1 of 5',
+    });
+    expect(repository.calibrationArea, isNull);
+    expect(repository.calibration, isNotNull);
+    await send({
+      'op': ScreenLinkOp.calibrationArea,
+      'area': [0, 0, 0, 0],
+    });
+    expect(repository.calibration, isNull);
+    await send({'op': ScreenLinkOp.calibrate, 'target': null});
+    expect(repository.calibrationArea, isNull);
+  });
+
+  test('calibrationAreas says when the step shows, moves and ends', () async {
+    final areas = <ReadoutVisibleArea?>[];
+    repository.calibrationAreas.listen(areas.add);
+    await send({
+      'op': ScreenLinkOp.calibrationArea,
+      'area': [1, 2, 3, 4],
+    });
+    await send({
+      'op': ScreenLinkOp.calibrationArea,
+      'area': [1, 2, 3, 5],
+    });
+    await send({
+      'op': ScreenLinkOp.calibrate,
+      'target': [0.25, 0.5],
+      'label': '1 of 5',
+    });
+    expect(areas, [
+      (left: 1, top: 2, right: 3, bottom: 4),
+      (left: 1, top: 2, right: 3, bottom: 5),
+      null,
+    ]);
+  });
+
+  test('a moved side and the answers go back to the main screen', () async {
+    await pumpEventQueue();
+    fromReadout.clear();
+    repository
+      ..sendCalibrationArea((left: 1, top: 2, right: 3, bottom: 4))
+      ..sendCalibrationAnswer(next: true)
+      ..sendCalibrationAnswer(next: false);
+    await pumpEventQueue();
+    expect(fromReadout, [
+      {
+        'op': ScreenLinkOp.calibrationArea,
+        'area': [1, 2, 3, 4],
+      },
+      {'op': ScreenLinkOp.calibrationAnswer, 'next': true},
+      {'op': ScreenLinkOp.calibrationAnswer, 'next': false},
+    ]);
+  });
+
   test('keeps the last show, readout, frame and calibration for a listener '
       'that comes later', () async {
     expect(repository.visible, isFalse);

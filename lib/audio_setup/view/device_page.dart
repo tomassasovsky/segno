@@ -487,11 +487,17 @@ class _DelayBlock extends StatelessWidget {
     final measured =
         status.latencyState == LatencyState.done &&
         status.recordOffsetFrames > 0;
-    final canMeasure = present && state.draft == null && !measuring;
+    final canMeasure =
+        present && !status.starting && state.draft == null && !measuring;
+    final stops = canMeasure && state.hasLoopback && state.playbackRunning;
     final note = !present
         ? l10n.audioMeasureUnavailable
+        : status.starting
+        ? l10n.audioStartingBanner
         : state.draft != null
         ? l10n.deviceApplyBeforeMeasuring
+        : stops
+        ? l10n.deviceMeasureStops
         : measured
         ? l10n.setupIoDelayNote
         : state.loopbackMeasure == LoopbackMeasure.failed
@@ -515,19 +521,29 @@ class _DelayBlock extends StatelessWidget {
                 ),
               ),
             ),
+            if (state.hasLoopback) ...[
+              const SizedBox(width: 20),
+              SetupButton(
+                key: const Key('audio_measure_cable'),
+                label: l10n.deviceMeasureCable,
+                onTap: canMeasure ? cubit.openCableTest : null,
+              ),
+            ],
             const SizedBox(width: 20),
             SetupMorphButton(
               key: const Key('audio_measure'),
               anchor: SetupMorphAnchor.end,
               label: running
                   ? l10n.cancel
+                  : measuring
+                  ? l10n.measuringEllipsis
                   : measured
                   ? l10n.setupIoMeasureAgain
                   : l10n.audioMeasure,
               onTap: running
                   ? cubit.cancelMeasure
                   : canMeasure
-                  ? cubit.openCableTest
+                  ? cubit.measure
                   : null,
             ),
           ],

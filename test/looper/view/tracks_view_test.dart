@@ -366,6 +366,7 @@ void main() {
         RepositoryProvider<MidiDeviceRepository>.value(value: midi),
 
         RepositoryProvider<PedalRepository>.value(value: pedalRepo),
+        RepositoryProvider(create: (_) => SavedNoticeHold()),
         RepositoryProvider<FxChainPersistence>.value(value: fxPersistence),
         // Not the console: Settings shows no Power.
         RepositoryProvider.value(value: const ApplianceHost(isConsole: false)),
@@ -4839,6 +4840,13 @@ void main() {
       },
     );
 
+    /// The saved notice waits until the SAVING pill has gone (SEG-242).
+    Future<void> fillPill(WidgetTester tester) async {
+      for (var frame = 0; frame < 60; frame++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+    }
+
     testWidgets('a saved take says so in the band, with its length, its '
         'tracks and the way to the Library; nothing opens (SEG-232)', (
       tester,
@@ -4870,6 +4878,8 @@ void main() {
       seed(const LooperState(tracks: [Track()]));
       await pump(tester);
       await tester.pump();
+      expect(said.titles, isEmpty);
+      await fillPill(tester);
 
       final l10n = await AppLocalizations.delegate.load(const Locale('en'));
       expect(find.byType(SystemSheet), findsNothing);
@@ -4934,7 +4944,7 @@ void main() {
           }
           await tester.pump();
           // Every frame of its entrance, and after: on the centre.
-          for (var frame = 0; frame < 20; frame++) {
+          for (var frame = 0; frame < 60; frame++) {
             await tester.pump(const Duration(milliseconds: 16));
             if (messageGroup().evaluate().isEmpty) continue;
             expect(tester.getRect(messageGroup()).center.dx, closeTo(960, 0.5));
@@ -4957,7 +4967,7 @@ void main() {
     }
 
     testWidgets('with every readout on the right up, a must-act message '
-        'still shows on the centre, over them, and the backing name gives '
+        'still shows on the centre, over them, and the backing pill gives '
         'way first (SEG-232)', (tester) async {
       backing = stageBacking(
         const BackingCubitState(
@@ -5033,11 +5043,11 @@ void main() {
             ),
         isTrue,
       );
-      // The backing name gave way first: cut short to nothing much.
-      final name = tester.getSize(
-        find.text('A very long backing track name for the whole set'),
+      // The backing pill gave way first: its play mark alone.
+      expect(
+        tester.getSize(find.byKey(const Key('stage_backing_pill'))).width,
+        64,
       );
-      expect(name.width, lessThan(StageBackingPill.nameWidth / 2));
       // The tempo, the mode and the buttons keep their places at the end,
       // the backing pill before them, nothing over them.
       expect(
@@ -5086,7 +5096,8 @@ void main() {
       ]) {
         states.add(state);
         await tester.pump();
-        for (var frame = 0; frame < 20; frame++) {
+        // Long enough for the pill to fill and the saved message to show.
+        for (var frame = 0; frame < 100; frame++) {
           await tester.pump(const Duration(milliseconds: 16));
           expect(fixed(), before);
         }
@@ -5365,6 +5376,70 @@ void main() {
       await tester.pump(const Duration(seconds: 6));
     });
 
+    for (final (name, completed) in const [
+      (
+        'that did not come out whole',
+        PerformanceRecorderCompleted(PerformanceRecordPartial('/tmp/perf-1')),
+      ),
+      (
+        'that dropped frames',
+        PerformanceRecorderCompleted(
+          PerformanceRecordDone('/tmp/perf-1'),
+          hadGlitch: true,
+        ),
+      ),
+    ]) {
+      testWidgets('what is said about a take $name waits until the pill has '
+          'gone (SEG-242)', (tester) async {
+        final controller = StreamController<PerformanceRecorderState>();
+        addTearDown(controller.close);
+        whenListen(
+          performanceRecorder,
+          controller.stream,
+          initialState: const PerformanceRecorderRendering(percent: 100),
+        );
+        seed(const LooperState(tracks: [Track()]));
+        await pump(tester);
+        controller.add(completed);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(said.titles, isEmpty);
+        expect(find.byKey(const Key('stage_rec_timer')), findsOneWidget);
+        await fillPill(tester);
+        expect(find.byKey(const Key('stage_rec_timer')), findsNothing);
+        final l10n = await AppLocalizations.delegate.load(const Locale('en'));
+        expect(said.titles, [
+          if (completed.hadGlitch) l10n.perfCaptureGlitch else l10n.perfPartial,
+        ]);
+        expect(said.shown.single.tone, NoticeTone.warning);
+        await tester.pump(const Duration(seconds: 20));
+      });
+    }
+
+    testWidgets('a refused arm while the pill still fills says the take was '
+        'saved, then why (SEG-242)', (tester) async {
+      final controller = StreamController<PerformanceRecorderState>();
+      addTearDown(controller.close);
+      whenListen(
+        performanceRecorder,
+        controller.stream,
+        initialState: const PerformanceRecorderRendering(percent: 10),
+      );
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      controller
+        ..add(
+          const PerformanceRecorderCompleted(
+            PerformanceRecordDone('/tmp/perf-1'),
+          ),
+        )
+        ..add(const PerformanceRecorderIdle(lowDiskBlocked: true, refusal: 1));
+      await tester.pump();
+      final l10n = await AppLocalizations.delegate.load(const Locale('en'));
+      expect(said.titles, [l10n.perfSaved, l10n.perfLowDiskBlocked]);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
     testWidgets('renaming (re-emitting Completed with a different path) '
         'says nothing new', (tester) async {
       final controller = StreamController<PerformanceRecorderState>();
@@ -5389,6 +5464,7 @@ void main() {
         ),
       );
       await tester.pump();
+      await fillPill(tester);
       expect(said.titles, ['Recording saved']);
       await tester.pump(const Duration(seconds: 10));
     });

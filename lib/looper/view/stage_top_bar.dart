@@ -93,7 +93,13 @@ class StageTopBar extends StatelessWidget {
           child: StageBackingPanelHost(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: bandInset),
-              child: _NarrowScale(child: _BandRow(locked: locked)),
+              child: _NarrowScale(
+                child: _BandRow(
+                  locked: locked,
+                  message: StageNoticeMessage.shows(context),
+                  backing: StageBackingPill.roomOf(context),
+                ),
+              ),
             ),
           ),
         ),
@@ -503,19 +509,84 @@ class _BandButtonState extends State<_BandButton> {
 /// when it comes or goes, and it stays on the centre whatever is beside
 /// it: with too little room its words are cut short, it never slides.
 /// The message is part 3's `StageNoticeMessage` (SEG-230).
-class _BandRow extends StatelessWidget {
-  const new({required this.locked});
+///
+/// The backing pill makes way for a message as one change of 160 ms: the
+/// pill shortens over the first half and the message comes up in the second.
+/// The message gone, the pill takes its width back over 160 ms.
+class _BandRow extends StatefulWidget {
+  const new({
+    required this.locked,
+    required this.message,
+    required this.backing,
+  });
 
   final bool locked;
 
+  /// Whether a message shows.
+  final bool message;
+
+  /// The room the backing pill takes; null with none.
+  final StageBackingRoom? backing;
+
+  @override
+  State<_BandRow> createState() => _BandRowState();
+}
+
+class _BandRowState extends State<_BandRow>
+    with SingleTickerProviderStateMixin {
+  /// 0 with no message, 1 with one.
+  late final AnimationController _message = AnimationController(
+    vsync: this,
+    duration: StageMorph.duration,
+    reverseDuration: stageNoticeOut + StageMorph.duration,
+    value: widget.message ? 1 : 0,
+  );
+
+  /// The part of the way back in which the pill grows, after the message
+  /// has faded out.
+  static final double _back =
+      StageMorph.duration.inMicroseconds /
+      (stageNoticeOut + StageMorph.duration).inMicroseconds;
+
+  late final CurvedAnimation _pillShort = CurvedAnimation(
+    parent: _message,
+    curve: const Interval(0, 0.5, curve: Curves.easeOut),
+    reverseCurve: Interval(0, _back, curve: Curves.easeOut.flipped),
+  );
+
+  late final CurvedAnimation _messageIn = CurvedAnimation(
+    parent: _message,
+    curve: const Interval(0.5, 1, curve: Curves.easeOut),
+    reverseCurve: Interval(0, _back),
+  );
+
+  @override
+  void didUpdateWidget(_BandRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.message == oldWidget.message) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _message.value = widget.message ? 1 : 0;
+    } else {
+      unawaited(widget.message ? _message.forward() : _message.reverse());
+    }
+  }
+
+  @override
+  void dispose() {
+    _pillShort.dispose();
+    _messageIn.dispose();
+    _message.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => CustomMultiChildLayout(
-    delegate: _BandLayout(),
+    delegate: _BandLayout(backing: widget.backing, pillShort: _pillShort),
     children: [
       LayoutId(
         id: _Band.name,
         child: AbsorbPointer(
-          absorbing: locked,
+          absorbing: widget.locked,
           child: const Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -530,28 +601,23 @@ class _BandRow extends StatelessWidget {
       LayoutId(
         id: _Band.lead,
         child: AbsorbPointer(
-          absorbing: locked,
+          absorbing: widget.locked,
           child: const Row(
             mainAxisSize: MainAxisSize.min,
-            children: [
-              _LoopSpeed(),
-              SizedBox(width: StageTopBar._gap),
-              StageCountInBeats(),
-              StageRecTimer(),
-            ],
+            children: [_LoopSpeed(), StageCountInBeats(), StageRecTimer()],
           ),
         ),
       ),
       LayoutId(
         id: _Band.backing,
         child: AbsorbPointer(
-          absorbing: locked,
+          absorbing: widget.locked,
           child: const StageBackingPill(),
         ),
       ),
       LayoutId(
         id: _Band.tail,
-        child: _BandTail(locked: locked),
+        child: _BandTail(locked: widget.locked),
       ),
       // Last, so it is drawn over the readouts when they crowd the centre
       // (a count-in, the REC timer and a backing pill all up).
@@ -564,9 +630,14 @@ class _BandRow extends StatelessWidget {
           child: LayoutBuilder(
             builder: (context, box) => OverflowBox(
               maxWidth: math.max(box.maxWidth, _BandLayout.least),
-              child: AbsorbPointer(
-                absorbing: locked,
-                child: const StageNoticeMessage(),
+              child: FadeTransition(
+                opacity: widget.backing == null
+                    ? kAlwaysCompleteAnimation
+                    : _messageIn,
+                child: AbsorbPointer(
+                  absorbing: widget.locked,
+                  child: const StageNoticeMessage(),
+                ),
               ),
             ),
           ),
@@ -583,7 +654,14 @@ enum _Band { name, message, lead, backing, tail }
 /// on the line; the message on the row's centre, which is the band's,
 /// as wide as it can be while it stays 24 clear of both.
 class _BandLayout extends MultiChildLayoutDelegate {
-  new();
+  new({required this.backing, required this.pillShort})
+    : super(relayout: pillShort);
+
+  /// The room the backing pill takes in each of its forms; null with none.
+  final StageBackingRoom? backing;
+
+  /// How far the pill has made way for a message.
+  final Animation<double> pillShort;
 
   static const double _clear = 24;
 
@@ -593,13 +671,25 @@ class _BandLayout extends MultiChildLayoutDelegate {
   /// The least room a message keeps.
   static const double room = StageTopBar.messageRoom;
 
+  /// The room a message keeps before the backing pill's time gives way.
+  static const double tight = 240;
+
   /// The room a message keeps over readouts that reach past the centre:
   /// its mark and a word or two on two lines.
   static const double crowded = 180;
 
-  /// The least the backing pill is given: its edges, its mark and the
-  /// gap after it, with its name and time cut to nothing.
-  static const double _pillLeast = 120;
+  /// How much of [room] the pill takes: its name is cut to fit, then left
+  /// out. The time stays whole while [timeRoom] holds it; without that the
+  /// pill is its play mark.
+  static double _pillRoom(
+    StageBackingRoom pill,
+    double room, {
+    double timeRoom = 0,
+  }) => room >= pill.named
+      ? math.min(room, pill.full)
+      : math.max(room, timeRoom) >= pill.timed
+      ? pill.timed
+      : pill.mark;
 
   @override
   void performLayout(Size size) {
@@ -610,17 +700,6 @@ class _BandLayout extends MultiChildLayoutDelegate {
     final tailLeft = size.width - tail.width;
     positionChild(_Band.tail, Offset(tailLeft, middle(tail)));
     final lead = layoutChild(_Band.lead, BoxConstraints.loose(size));
-    // The backing pill takes what is left short of the message's least
-    // room on this side of the centre: its name is cut short first.
-    final budget = size.width / 2 - _clear - room / 2 - tail.width - lead.width;
-    final backing = layoutChild(
-      _Band.backing,
-      BoxConstraints.loose(Size(math.max(budget, _pillLeast), size.height)),
-    );
-    final backingLeft = tailLeft - backing.width;
-    positionChild(_Band.backing, Offset(backingLeft, middle(backing)));
-    final trailingLeft = backingLeft - lead.width;
-    positionChild(_Band.lead, Offset(trailingLeft, middle(lead)));
     final centre = size.width / 2;
     // A long session name gives way, so a message always keeps [room] on
     // the name's side of the centre.
@@ -631,7 +710,7 @@ class _BandLayout extends MultiChildLayoutDelegate {
           math.max(
             0,
             math.min(
-              trailingLeft - StageTopBar._gap,
+              tailLeft - lead.width - (backing?.timed ?? 0) - StageTopBar._gap,
               centre - _clear - room / 2,
             ),
           ),
@@ -639,7 +718,29 @@ class _BandLayout extends MultiChildLayoutDelegate {
         ),
       ),
     );
-    positionChild(_Band.name, Offset(0, (size.height - name.height) / 2));
+    positionChild(_Band.name, Offset(0, middle(name)));
+    // The backing pill takes what is left beside the session name. A
+    // message coming takes room back from it, down to what the message needs
+    // on this side of the centre.
+    var pillRoom = size.width;
+    if (backing case final backing?) {
+      final free = tailLeft - lead.width;
+      final alone = _pillRoom(backing, free - name.width - StageTopBar._gap);
+      final beside = _pillRoom(
+        backing,
+        free - centre - _clear - room / 2,
+        timeRoom: free - centre - _clear - tight / 2,
+      );
+      pillRoom = alone + (math.min(alone, beside) - alone) * pillShort.value;
+    }
+    final pill = layoutChild(
+      _Band.backing,
+      BoxConstraints.loose(Size(pillRoom, size.height)),
+    );
+    final backingLeft = tailLeft - pill.width;
+    positionChild(_Band.backing, Offset(backingLeft, middle(pill)));
+    final trailingLeft = backingLeft - lead.width;
+    positionChild(_Band.lead, Offset(trailingLeft, middle(lead)));
     // Centred on the band exactly, never moved: the room is twice the
     // distance from the centre to the nearer neighbour.
     final half = math.max(
@@ -661,7 +762,8 @@ class _BandLayout extends MultiChildLayoutDelegate {
   }
 
   @override
-  bool shouldRelayout(_BandLayout oldDelegate) => false;
+  bool shouldRelayout(_BandLayout oldDelegate) =>
+      backing != oldDelegate.backing;
 }
 
 /// The open session's name at the band's leading edge — a readout; the
@@ -822,7 +924,7 @@ class _LoopSpeed extends StatelessWidget {
           ? const SizedBox.shrink(key: ValueKey(SpeedFactor.normal))
           : Padding(
               key: const Key('stage_band_speed'),
-              padding: const EdgeInsetsDirectional.only(start: 24),
+              padding: const EdgeInsets.symmetric(horizontal: StageTopBar._gap),
               child: Semantics(
                 label: '${l10n.stageLoopSpeed} ${speedFactorLabel(speed)}',
                 excludeSemantics: true,

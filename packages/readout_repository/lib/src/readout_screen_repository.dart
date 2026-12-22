@@ -41,7 +41,15 @@ class ReadoutScreenRepository {
       }),
       _link.calibrations.listen((step) {
         _calibration = step;
+        _calibrationArea = null;
         _calibrations.add(step);
+        _calibrationAreas.add(null);
+      }),
+      _link.calibrationAreas.listen((area) {
+        _calibration = null;
+        _calibrationArea = area;
+        _calibrations.add(null);
+        _calibrationAreas.add(area);
       }),
     ]);
   }
@@ -52,6 +60,7 @@ class ReadoutScreenRepository {
   WaveformFrame _frame = emptyWaveformFrame;
   PerformanceReadout _readout = const PerformanceReadout();
   ReadoutCalibration? _calibration;
+  ReadoutVisibleArea? _calibrationArea;
 
   /// Whether the main screen last asked for the readout to be drawn; false
   /// until it says so.
@@ -66,6 +75,13 @@ class ReadoutScreenRepository {
   /// The calibration step on screen, or `null` when none is.
   ReadoutCalibration? get calibration => _calibration;
 
+  /// The visible area whose step is on screen, or `null` when it is not.
+  /// Never set together with [calibration].
+  ReadoutVisibleArea? get calibrationArea => _calibrationArea;
+
+  final _calibrationAreas = StreamController<ReadoutVisibleArea?>.broadcast(
+    sync: true,
+  );
   final _visibility = StreamController<bool>.broadcast(sync: true);
   final _frames = StreamController<WaveformFrame>.broadcast(sync: true);
   final _readouts = StreamController<PerformanceReadout>.broadcast(sync: true);
@@ -88,6 +104,9 @@ class ReadoutScreenRepository {
   /// readout goes back to what it was showing.
   Stream<ReadoutCalibration?> get calibrations => _calibrations.stream;
 
+  /// Each visible area to show the step for, or `null` when that step ends.
+  Stream<ReadoutVisibleArea?> get calibrationAreas => _calibrationAreas.stream;
+
   /// Publishes this end of the link and announces it to the main screen.
   void start() => _link.start();
 
@@ -104,6 +123,14 @@ class ReadoutScreenRepository {
   void sendCalibrationTap(({double x, double y}) tap) =>
       _link.sendCalibrationTap(tap);
 
+  /// Tells the main screen a player moved a side of the visible area.
+  void sendCalibrationArea(ReadoutVisibleArea area) =>
+      _link.sendCalibrationArea(area);
+
+  /// Tells the main screen how the visible area's question was answered.
+  void sendCalibrationAnswer({required bool next}) =>
+      _link.sendCalibrationAnswer(next: next);
+
   /// Closes the link and the streams. The readout screen keeps this for
   /// its process's life; tests close it so its port does not keep the
   /// isolate alive.
@@ -117,6 +144,7 @@ class ReadoutScreenRepository {
       _frames.close(),
       _readouts.close(),
       _calibrations.close(),
+      _calibrationAreas.close(),
     ]);
   }
 }

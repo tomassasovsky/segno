@@ -66,6 +66,16 @@ abstract final class ScreenLinkOp {
   /// Readout to main: a tap during calibration, `x` and `y` in the readout's
   /// normalized coordinates.
   static const calibrationTap = 'calibrationTap';
+
+  /// Both ways: the visible area being calibrated, `area` as
+  /// `[left, top, right, bottom]` in whole panel pixels. Main to readout it
+  /// shows the step with its line there; readout to main a player moved a
+  /// side.
+  static const calibrationArea = 'calibrationArea';
+
+  /// Readout to main: the answer to the visible area's question, `next` true
+  /// for the touch targets and false to cancel.
+  static const calibrationAnswer = 'calibrationAnswer';
 }
 
 /// A copy of [value] that a [SendPort] can carry between isolate groups.
@@ -95,6 +105,19 @@ Object? sendableCopy(Object? value) => switch (value) {
     'cannot cross between engines: ${value.runtimeType}',
   ),
 };
+
+/// The insets [value] carries as `[left, top, right, bottom]`; `null` for
+/// anything else.
+({int left, int top, int right, int bottom})? unpackInsets(Object? value) =>
+    switch (value) {
+      [final int left, final int top, final int right, final int bottom] => (
+        left: left,
+        top: top,
+        right: right,
+        bottom: bottom,
+      ),
+      _ => null,
+    };
 
 /// Packs waveform peaks for the link: a [Float32List] cannot cross between
 /// isolate groups, but its bytes can.

@@ -265,6 +265,7 @@ class LoopClickBlock extends StatelessWidget {
               ClickMode.playRec,
             ],
             selected: tempo.state.confirmedClickMode,
+            underTick: true,
             size: 21,
             label: (mode) => switch (mode) {
               ClickMode.off => l10n.loopClickOff,
@@ -311,6 +312,7 @@ class LoopCountInBlock extends StatelessWidget {
           child: SetupChoice<int>(
             values: kCountInBarOptions,
             selected: confirmed?.countInBars,
+            underTick: true,
             size: 21,
             label: (bars) => countInLabels(l10n)[bars]!,
             keyOf: (bars) => Key('loop_count_in_$bars'),
