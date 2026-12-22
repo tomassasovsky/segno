@@ -25,11 +25,8 @@ void main() {
     AudioSetupState audioState = const AudioSetupState(),
   }) => harness.pump(tester, home: home, audioState: audioState);
 
-  /// The page's way back: a Setup page's back arrow, or the older pages'
-  /// Back.
-  Finder back() => find.byKey(const Key('setup_leading')).evaluate().isNotEmpty
-      ? find.byKey(const Key('setup_leading'))
-      : find.byKey(const Key('loop_settings_back'));
+  /// The page's way back: a Setup page's back arrow.
+  Finder back() => find.byKey(const Key('setup_leading'));
 
   final opens = <String, (Future<void> Function(), Type)>{
     'Device': (openDeviceSettings, DevicePage),
@@ -51,18 +48,6 @@ void main() {
         unawaited(open());
         await tester.pumpAndSettle();
         expect(find.byType(page), findsOneWidget);
-        // About, Device, Network, Displays, Storage and Updates have their
-        // accepted pages; the others still host a tray body on the interim
-        // panel.
-        if (page != AboutSettingsPage &&
-            page != DevicePage &&
-            page != NetworkSettingsPage &&
-            page != DisplaysSettingsPage &&
-            page != StorageSettingsPage &&
-            page != UpdatesSettingsPage) {
-          expect(find.byKey(const Key('settings_destination_panel')), findsOne);
-        }
-
         await tester.tap(back());
         await tester.pumpAndSettle();
         expect(find.byType(page), findsNothing);
@@ -72,22 +57,6 @@ void main() {
         expect(find.byType(page), findsOneWidget);
       });
     }
-
-    testWidgets('Stage leaves every page above the stage at once', (
-      tester,
-    ) async {
-      await pump(tester);
-      unawaited(openUpdateSettings());
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('updates_controller_row')));
-      await tester.pumpAndSettle();
-      expect(find.byType(ControllerFirmwarePage), findsOneWidget);
-
-      await tester.tap(find.byKey(const Key('loop_settings_stage')));
-      await tester.pumpAndSettle();
-      expect(find.byType(ControllerFirmwarePage), findsNothing);
-      expect(find.byType(UpdatesSettingsPage), findsNothing);
-    });
   });
 
   group('Device', () {

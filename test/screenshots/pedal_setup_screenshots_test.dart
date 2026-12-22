@@ -334,4 +334,18 @@ void main() {
       matchesGoldenFile('goldens/pedal_setup_clear_es.png'),
     );
   }, skip: !rendersScreenshots);
+
+  testWidgets('Back with unsaved changes asks first (SEG-244)', (tester) async {
+    await pump(tester);
+    await tester.tap(find.byKey(const Key('pedal_setup_clear_custom')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('pedal_setup_clear_confirm')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('setup_leading')));
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/pedal_setup_leave.png'),
+    );
+  }, skip: !rendersScreenshots);
 }

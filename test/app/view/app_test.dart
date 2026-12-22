@@ -7,7 +7,6 @@ import 'package:brightness_repository/brightness_repository.dart';
 import 'package:console_facts_client/console_facts_client.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:controller_repository/controller_repository.dart';
-import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -80,7 +79,6 @@ const _unknownDisplays = DisplayOutputsRepository(
 const TouchCalibrationRepository _unsupportedTouch = TouchCalibrationRepository(
   client: UnsupportedTouchCalibrationClient(),
 );
-const _unsupportedCpuLoad = CpuLoadRepository.unsupported();
 
 /// The unsupported repositories and clients [App] used to construct when a
 /// caller omitted them. Storage built here shares its guard table with that
@@ -883,7 +881,6 @@ void main() {
           brightness: _unsupportedBrightness,
           displayOutputs: _unknownDisplays,
           touchCalibration: _unsupportedTouch,
-          cpuLoad: _unsupportedCpuLoad,
           mixSettings: testMixSettings(repository, settings: settings),
           repository: repository,
           controllerRepository: controllerRepository,
@@ -923,7 +920,6 @@ void main() {
           displayOutputs: _unknownDisplays,
           touchCalibration: _unsupportedTouch,
           consoleFacts: clients.consoleFacts,
-          cpuLoad: _unsupportedCpuLoad,
           mixSettings: testMixSettings(repository, settings: settings),
           repository: repository,
           controllerRepository: controllerRepository,
@@ -1061,7 +1057,6 @@ void main() {
             displayOutputs: _unknownDisplays,
             touchCalibration: _unsupportedTouch,
             consoleFacts: clients.consoleFacts,
-            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(repository, settings: settings),
             repository: repository,
             controllerRepository: controllers,
@@ -3859,7 +3854,6 @@ void main() {
             displayOutputs: _unknownDisplays,
             touchCalibration: _unsupportedTouch,
             consoleFacts: clients.consoleFacts,
-            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(repository, settings: settings),
             repository: repository,
             controllerRepository: controllerRepository,
@@ -4219,7 +4213,6 @@ void main() {
         displayOutputs: _unknownDisplays,
         touchCalibration: _unsupportedTouch,
         consoleFacts: selected.consoleFacts,
-        cpuLoad: _unsupportedCpuLoad,
         mixSettings: testMixSettings(repository, settings: settings),
         repository: repository,
         controllerRepository: controllerRepository,
@@ -4281,7 +4274,6 @@ void main() {
             displayOutputs: _unknownDisplays,
             touchCalibration: _unsupportedTouch,
             consoleFacts: clients.consoleFacts,
-            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(repository, settings: settings),
             repository: repository,
             controllerRepository: controllerRepository,
@@ -4334,7 +4326,6 @@ void main() {
           displayOutputs: _unknownDisplays,
           touchCalibration: _unsupportedTouch,
           consoleFacts: clients.consoleFacts,
-          cpuLoad: _unsupportedCpuLoad,
           mixSettings: testMixSettings(repository, settings: settings),
           repository: repository,
           controllerRepository: controllerRepository,
@@ -4674,7 +4665,6 @@ void main() {
             displayOutputs: _unknownDisplays,
             touchCalibration: _unsupportedTouch,
             consoleFacts: clients.consoleFacts,
-            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(pinned),
             repository: pinned,
             controllerRepository: controllerRepository,
@@ -4787,7 +4777,6 @@ void main() {
             displayOutputs: _unknownDisplays,
             touchCalibration: _unsupportedTouch,
             consoleFacts: clients.consoleFacts,
-            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(pinned),
             repository: pinned,
             controllerRepository: controllerRepository,
@@ -4937,7 +4926,6 @@ void main() {
             displayOutputs: _unknownDisplays,
             touchCalibration: _unsupportedTouch,
             consoleFacts: clients.consoleFacts,
-            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(repository, settings: settings),
             repository: repository,
             controllerRepository: controllerRepository,
@@ -5003,7 +4991,6 @@ void main() {
             displayOutputs: _unknownDisplays,
             touchCalibration: _unsupportedTouch,
             consoleFacts: clients.consoleFacts,
-            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(repository, settings: settings),
             repository: repository,
             controllerRepository: controllerRepository,
@@ -5081,7 +5068,6 @@ void main() {
             displayOutputs: _unknownDisplays,
             touchCalibration: _unsupportedTouch,
             consoleFacts: clients.consoleFacts,
-            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(repository, settings: settings),
             repository: repository,
             controllerRepository: controllerRepository,
@@ -5196,7 +5182,6 @@ void main() {
             displayOutputs: _unknownDisplays,
             touchCalibration: _unsupportedTouch,
             consoleFacts: clients.consoleFacts,
-            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(pinned),
             repository: pinned,
             controllerRepository: controllerRepository,
@@ -5594,7 +5579,6 @@ void main() {
             displayOutputs: _unknownDisplays,
             touchCalibration: _unsupportedTouch,
             consoleFacts: clients.consoleFacts,
-            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(driven),
             repository: driven,
             controllerRepository: controllerRepository,
@@ -6089,7 +6073,6 @@ void main() {
             displayOutputs: _unknownDisplays,
             touchCalibration: _unsupportedTouch,
             consoleFacts: clients.consoleFacts,
-            cpuLoad: _unsupportedCpuLoad,
             mixSettings: testMixSettings(repository, settings: settings),
             repository: repository,
             controllerRepository: controllerRepository,

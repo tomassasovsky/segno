@@ -538,6 +538,94 @@ void main() {
       expect(find.text('Track 3 · Bank B'), findsOne);
     });
 
+    group('leaving with unsaved changes asks first (SEG-244)', () {
+      const sheet = Key('leave_sheet');
+
+      Future<void> tap(WidgetTester tester, String key) async {
+        await tester.tap(find.byKey(Key(key)));
+        await tester.pumpAndSettle();
+      }
+
+      /// Opens Pedals over another page, as Setup does.
+      Future<void> open(WidgetTester tester) async {
+        await pump(tester);
+        segnoNavigatorKey.currentState!.push(
+          MaterialPageRoute<void>(
+            builder: (_) => const PedalSetupPage(key: Key('opened')),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await selectMode(tester);
+      }
+
+      final opened = find.byKey(const Key('opened'));
+
+      testWidgets('nothing changed leaves at once', (tester) async {
+        await open(tester);
+        await tap(tester, 'setup_leading');
+        expect(find.byKey(sheet), findsNothing);
+        expect(opened, findsNothing);
+      });
+
+      testWidgets("Pedals: Cancel stays, Don't save drops it", (tester) async {
+        await open(tester);
+        await choose(tester, field: press, group: 'modes', choice: 'mode_fx');
+        await tap(tester, 'setup_leading');
+        expect(find.byKey(sheet), findsOneWidget);
+        await tap(tester, 'leave_cancel');
+        expect(opened, findsOneWidget);
+        await tap(tester, 'setup_leading');
+        await tap(tester, 'leave_discard');
+        expect(opened, findsNothing);
+        expect(control.state.pedalSetup.modePress, InteractionMode.mute);
+      });
+
+      testWidgets('Pedals: Save saves and leaves', (tester) async {
+        await open(tester);
+        await choose(tester, field: press, group: 'modes', choice: 'mode_fx');
+        await tap(tester, 'setup_leading');
+        await tap(tester, 'leave_save');
+        expect(opened, findsNothing);
+        expect(control.state.pedalSetup.modePress, InteractionMode.fx);
+      });
+
+      testWidgets('External pedals: Save saves and leaves', (tester) async {
+        await open(tester);
+        await tap(tester, 'pedal_setup_jack_ctrl1');
+        await tap(tester, 'ext_type_ctrl1_dualSwitch');
+        await tap(tester, 'board_header_leading');
+        expect(find.byKey(sheet), findsOneWidget);
+        await tap(tester, 'leave_save');
+        expect(find.byType(ExternalPedalsPage), findsNothing);
+        expect(
+          control.state.pedalSetup.external.forJack(PedalCtrlJack.ctrl1).type,
+          ExternalJackType.dualSwitch,
+        );
+      });
+
+      testWidgets("Custom: Don't save drops it, and a Clear waiting on Pedals "
+          'is not asked about', (tester) async {
+        await open(tester);
+        await tap(tester, 'pedal_setup_clear_custom');
+        await tap(tester, 'pedal_setup_clear_confirm');
+        await tap(tester, 'pedal_setup_custom');
+        await tap(tester, 'board_header_leading');
+        expect(find.byKey(sheet), findsNothing);
+        expect(find.byType(CustomSetupPage), findsNothing);
+
+        await tapCap(tester, PedalButton.track1);
+        await tap(tester, 'pedal_setup_press');
+        await openDetail(tester, press);
+        await tap(tester, 'pedal_choice_group_transport');
+        await tap(tester, 'pedal_choice_command:stop');
+        final before = control.state.pedalSetup;
+        await tap(tester, 'board_header_leading');
+        await tap(tester, 'leave_discard');
+        expect(find.byType(CustomSetupPage), findsNothing);
+        expect(control.state.pedalSetup, before);
+      });
+    });
+
     testWidgets('an unsaved draft and the External pedals Save leave each '
         'other alone', (tester) async {
       await pump(tester);

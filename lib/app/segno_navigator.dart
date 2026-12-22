@@ -428,22 +428,6 @@ Future<void> openControllerFirmware() => _pushOnce(
       (_) => const ControllerFirmwarePage(),
 );
 
-/// Shows the Updates page: back down to it when it is already under the
-/// current page (About and Controller firmware are opened from it), pushed
-/// otherwise.
-///
-/// Pushing a second Updates is what [openUpdateSettings] refuses, so a page
-/// above it that leads to it has to go back instead.
-Future<void> showUpdateSettings() async {
-  final navigator = segnoNavigatorKey.currentState;
-  if (navigator == null) return;
-  if (isSegnoUpdatesSettingsOpen) {
-    navigator.popUntil(ModalRoute.withName(segnoUpdateSettingsRouteName));
-    return;
-  }
-  await openUpdateSettings();
-}
-
 /// Resets the open-route guard.
 ///
 /// The guard is module-level and only released when a route pops, so a

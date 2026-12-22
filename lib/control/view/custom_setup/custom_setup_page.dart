@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/common/board_parts.dart';
+import 'package:segno/common/leave_guard.dart';
 import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/pedal_binding.dart';
 import 'package:segno/control/binding/pedal_button_legend.dart';
@@ -100,6 +103,11 @@ class _CustomSetupPageState extends State<CustomSetupPage> {
   late final ControlCubit _control;
 
   PedalSetup get _setup => _control.state.pedalSetup.copyWith(custom: _draft);
+
+  /// Whether anything was assigned here since the page opened. What it was
+  /// opened with is the Pedals page's to save.
+  bool get _changed =>
+      _setup != _control.state.pedalSetup.copyWith(custom: widget.custom);
 
   @override
   void initState() {
@@ -201,100 +209,108 @@ class _CustomSetupPageState extends State<CustomSetupPage> {
             : l10n.pedalHeldPressConflict(
                 customPedalName(l10n, conflict.button),
               ));
-    return ColoredBox(
-      color: StagePalette.band,
-      child: Material(
-        type: MaterialType.transparency,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            BoardHeader(
-              title: _fromFloor
-                  ? l10n.customPickedTitle
-                  : l10n.customSetupTitle,
-              leadingLabel: l10n.extBack,
-              onLeading: () => Navigator.of(context).pop(),
-              trailing: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 12,
-                  children: [
-                    _BankSwitch(
-                      bank: _bank,
-                      onBank: (bank) => setState(() => _bank = bank),
-                    ),
-                    const SizedBox(width: 24),
-                    BoardButton(
-                      key: const Key('custom_cancel'),
-                      label: l10n.extCancel,
-                      anchor: AlignmentDirectional.centerEnd,
-                      onTap: () => Navigator.of(context).pop(),
-                    ),
-                    BoardButton(
-                      key: const Key('custom_save'),
-                      label: l10n.extSave,
-                      primary: true,
-                      anchor: AlignmentDirectional.centerEnd,
-                      onTap: _saving || conflict != null ? null : _save,
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 14,
-                children: [
-                  _FloorRow(
-                    height: 300,
-                    slots: CustomSetupPage.rear,
-                    setup: setup,
-                    bank: _bank,
-                    picked: _picked,
-                    light: false,
-                    fromFloor: _fromFloor,
-                    onPick: _pickOnScreen,
-                  ),
-                  _FloorRow(
-                    height: 300,
-                    slots: CustomSetupPage.front.asMap(),
-                    setup: setup,
-                    bank: _bank,
-                    picked: _picked,
-                    light: true,
-                    fromFloor: _fromFloor,
-                    onPick: _pickOnScreen,
+    return LeaveGuard(
+      changed: _changed,
+      busy: _saving,
+      canSave: conflict == null,
+      onSave: () => unawaited(_save()),
+      child: ColoredBox(
+        color: StagePalette.band,
+        child: Material(
+          type: MaterialType.transparency,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              BoardHeader(
+                title: _fromFloor
+                    ? l10n.customPickedTitle
+                    : l10n.customSetupTitle,
+                leadingLabel: l10n.extBack,
+                onLeading: () => Navigator.of(context).maybePop(),
+                trailing: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 12,
+                    children: [
+                      _BankSwitch(
+                        bank: _bank,
+                        onBank: (bank) => setState(() => _bank = bank),
+                      ),
+                      const SizedBox(width: 24),
+                      BoardButton(
+                        key: const Key('custom_cancel'),
+                        label: l10n.extCancel,
+                        anchor: AlignmentDirectional.centerEnd,
+                        onTap: () => Navigator.of(context).pop(),
+                      ),
+                      BoardButton(
+                        key: const Key('custom_save'),
+                        label: l10n.extSave,
+                        primary: true,
+                        anchor: AlignmentDirectional.centerEnd,
+                        onTap: _saving || conflict != null ? null : _save,
+                      ),
+                    ],
                   ),
                 ],
               ),
-            ),
-            const SizedBox(height: 12),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: _PedalDetail(
-                button: _picked,
-                bank: _bank,
-                pair: setup.customFor(_picked, bank: _bank),
-                fromFloor: _fromFloor,
-                onPick: (gesture) => _pick(_picked, gesture),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 14, 24, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 14,
+                  children: [
+                    _FloorRow(
+                      height: 300,
+                      slots: CustomSetupPage.rear,
+                      setup: setup,
+                      bank: _bank,
+                      picked: _picked,
+                      light: false,
+                      fromFloor: _fromFloor,
+                      onPick: _pickOnScreen,
+                    ),
+                    _FloorRow(
+                      height: 300,
+                      slots: CustomSetupPage.front.asMap(),
+                      setup: setup,
+                      bank: _bank,
+                      picked: _picked,
+                      light: true,
+                      fromFloor: _fromFloor,
+                      onPick: _pickOnScreen,
+                    ),
+                  ],
+                ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(28, 14, 28, 0),
-              child: BoardText(
-                warning ??
-                    (_fromFloor ? l10n.customPickedFooter : l10n.customFooter),
-                key: const Key('custom_footer'),
-                size: 20,
-                maxLines: 2,
-                color: warning == null
-                    ? StagePalette.muted
-                    : StagePalette.record,
+              const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: _PedalDetail(
+                  button: _picked,
+                  bank: _bank,
+                  pair: setup.customFor(_picked, bank: _bank),
+                  fromFloor: _fromFloor,
+                  onPick: (gesture) => _pick(_picked, gesture),
+                ),
               ),
-            ),
-          ],
+              Padding(
+                padding: const EdgeInsets.fromLTRB(28, 14, 28, 0),
+                child: BoardText(
+                  warning ??
+                      (_fromFloor
+                          ? l10n.customPickedFooter
+                          : l10n.customFooter),
+                  key: const Key('custom_footer'),
+                  size: 20,
+                  maxLines: 2,
+                  color: warning == null
+                      ? StagePalette.muted
+                      : StagePalette.record,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

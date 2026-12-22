@@ -519,6 +519,26 @@ void main() {
       expect(asked.maxLoopFrames, 5 * 60 * 48000);
     });
 
+    testWidgets('Back with a draft asks to apply it, and Cancel keeps it '
+        '(SEG-244)', (tester) async {
+      await pump(tester);
+      await tester.tap(find.byKey(const Key('device_buffer_256')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+      expect(find.text('Apply your changes?'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('leave_cancel')));
+      await tester.pumpAndSettle();
+      expect(audio.state.draft, isNotNull);
+      verifyNever(() => repository.applyAudioConfig(any()));
+
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('leave_save')));
+      await tester.pumpAndSettle();
+      verify(() => repository.applyAudioConfig(any())).called(1);
+    });
+
     testWidgets('leaving the page drops the draft', (tester) async {
       await pump(tester);
       await tester.tap(find.byKey(const Key('device_buffer_256')));

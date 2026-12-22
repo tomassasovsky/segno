@@ -6,7 +6,6 @@ import 'package:clock/clock.dart';
 import 'package:console_facts_repository/console_facts_repository.dart';
 import 'package:console_services_repository/console_services_repository.dart';
 import 'package:controller_repository/controller_repository.dart';
-import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -114,7 +113,6 @@ class App extends StatefulWidget {
     required this.displayOutputs,
     required this.touchCalibration,
     required this.consoleFacts,
-    required this.cpuLoad,
     required this.storage,
     required this.pedalRepository,
     required this.console,
@@ -146,10 +144,6 @@ class App extends StatefulWidget {
   /// Reads what the appliance knows about itself — the disk, the box, and
   /// where it can export to.
   final ConsoleFactsRepository consoleFacts;
-
-  /// The console's CPU load for the stage top bar (#1307). The entrypoint
-  /// injects the `/proc` repository; an unsupported one hides the readout.
-  final CpuLoadRepository cpuLoad;
 
   /// Where a write may go: Internal and the USB volumes. The entrypoint
   /// injects the appliance's. Restart and shutdown refuse while it holds a
@@ -601,7 +595,6 @@ class _AppState extends State<App> {
         RepositoryProvider.value(value: widget.fxCatalogue),
         RepositoryProvider.value(value: _applianceHost),
         RepositoryProvider.value(value: widget.consoleFacts),
-        RepositoryProvider.value(value: widget.cpuLoad),
         RepositoryProvider.value(value: _storage),
         // The instruments' settings, for the Instruments page; absent in a
         // build without instruments.

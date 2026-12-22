@@ -12,7 +12,6 @@ import 'package:segno/library/view/library_sessions_tab.dart';
 import 'package:segno/library/view/library_sounds_card.dart';
 import 'package:segno/library/view/library_widgets.dart';
 import 'package:segno/looper/cubit/fx_presets_cubit.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/theme/page_transitions.dart';
@@ -302,7 +301,7 @@ class LibraryBackupsPage extends StatelessWidget {
               fit: BoxFit.scaleDown,
               child: SizedBox.fromSize(
                 key: const Key('library_backups_page'),
-                size: kLoopPenSize,
+                size: kLibraryCanvas,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [

@@ -19,7 +19,6 @@ import 'package:segno/library/view/library_widgets.dart';
 import 'package:segno/library/view/new_loop_sheet.dart';
 import 'package:segno/logging/app_log.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
-import 'package:segno/looper/view/loop_settings/loop_settings_frame.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/session/session.dart';
@@ -223,7 +222,7 @@ class _LibraryViewState extends State<LibraryView> {
               fit: BoxFit.scaleDown,
               child: SizedBox.fromSize(
                 key: const Key('library_page'),
-                size: kLoopPenSize,
+                size: kLibraryCanvas,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [

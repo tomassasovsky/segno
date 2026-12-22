@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/common/leave_guard.dart';
 import 'package:segno/common/question_sheet.dart';
 import 'package:segno/common/system_sheet.dart';
 import 'package:segno/control/binding/control_action.dart';
@@ -278,8 +279,10 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
             ],
           ),
         );
-        return PopScope(
-          canPop: !_saving,
+        return LeaveGuard(
+          changed: _setup != control.state.pedalSetup,
+          busy: _saving,
+          onSave: () => unawaited(_saveAndLeave(control)),
           child: AbsorbPointer(
             absorbing: _saving,
             child: ExcludeFocus(excluding: _saving, child: page),
@@ -349,6 +352,12 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  Future<void> _saveAndLeave(ControlCubit control) async {
+    await _save(control);
+    // A save that failed keeps the page, which says so.
+    if (mounted && !_saveFailed) Navigator.of(context).pop();
   }
 
   void _restoreReplaced() => setState(() {
@@ -607,12 +616,7 @@ class _PedalClearSheet extends StatelessWidget {
     return QuestionSheet(
       key: const Key('pedal_setup_clear_dialog'),
       title: l10n.pedalSetupClearTitle,
-      body: [
-        l10n.pedalSetupClearScope,
-        l10n.pedalSetupClearKeeps,
-        l10n.pedalSetupClearDefault,
-        l10n.pedalSetupClearDraft,
-      ].join('\n'),
+      body: l10n.pedalSetupClearBody,
       cancelKey: const Key('pedal_setup_clear_cancel'),
       answers: [
         SystemButton(

@@ -2,23 +2,7 @@
     "@@locale": "en",
     "appMenuLabel": "Segno",
     "settingsMenuItem": "Settings…",
-    "updatesVersionValue": "v{version}",
-    "@updatesVersionValue": {
-        "placeholders": {
-            "version": {
-                "type": "String"
-            }
-        }
-    },
     "updatesCheckingLabel": "Checking for updates…",
-    "updatesUpToDateSubtitle": "This is the latest version on the {channel} channel.",
-    "@updatesUpToDateSubtitle": {
-        "placeholders": {
-            "channel": {
-                "type": "String"
-            }
-        }
-    },
     "updatesRestartBusySubtitle": "Playback will stop and your session will be saved before restarting.",
     "updateBannerTitle": "Update available: v{version}",
     "@updateBannerTitle": {
@@ -109,8 +93,6 @@
         "description": "Second part of the must-act message while the boot waits for the pinned interface (#1562)."
     },
     "close": "Close",
-    "sessionMenuTooltip": "Session",
-    "a11ySessionMenu": "Session menu",
     "sessionSaved": "Session saved",
     "sessionSavedWithoutAudio": "Session saved without its audio",
     "@sessionSavedWithoutAudio": {
@@ -153,16 +135,6 @@
     "sessionDuplicate": "Duplicate",
     "sessionDuplicateTitle": "Duplicate as…",
     "sessionUnsaved": "Unsaved",
-    "sessionDateToday": "today {time}",
-    "@sessionDateToday": {
-        "description": "Sessions list date column for a session saved today; {time} is HH:MM.",
-        "placeholders": {
-            "time": {
-                "type": "String"
-            }
-        }
-    },
-    "sessionDateYesterday": "yesterday",
     "sessionNewTitle": "Save as new session",
     "sessionRenameTitle": "Rename session",
     "sessionNameHint": "Session name",
@@ -184,22 +156,6 @@
         }
     },
     "sessionDeleteConfirmBody": "This permanently deletes the saved session. The current rig keeps playing.",
-    "a11ySessionRename": "Rename session {name}",
-    "@a11ySessionRename": {
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "a11ySessionDelete": "Delete session {name}",
-    "@a11ySessionDelete": {
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
     "sessionErrorSampleRate": "Couldn't load the session — it was recorded at a different sample rate than the current device. Reopen the device at the session's sample rate, then try again.",
     "sessionLoadFailed": "Couldn't load the session",
     "@sessionLoadFailed": {
@@ -245,13 +201,6 @@
     "trackStatePlaying": "playing",
     "trackStateStopped": "stopped",
     "trackStateMuted": "muted",
-    "emDash": "—",
-    "interactionModeRec": "REC",
-    "interactionModeMute": "MUTE",
-    "interactionModeFx": "FX",
-    "@interactionModeFx": {
-        "description": "Short label on the mode chip for FX mode, where track presses toggle each track's FX chain."
-    },
     "a11yUndone": "Undone",
     "a11yRedone": "Redone",
     "plateStateRecord": "Record",
@@ -283,32 +232,10 @@
     "a11yAllCleared": "All tracks cleared",
     "a11yPlaying": "Playing",
     "a11yStopped": "Stopped",
-    "a11yPortShared": "shared output",
-    "a11yPortDedicated": "dedicated output",
-    "a11yPortUnused": "unused output",
-    "a11yEffectType": "Effect type",
-    "a11yHideTitleBar": "Hide title bar",
-    "a11yShowTitleBar": "Show title bar",
     "a11yBankSelected": "Bank {bank}",
     "@a11yBankSelected": {
         "placeholders": {
             "bank": {
-                "type": "String"
-            }
-        }
-    },
-    "a11yBankTab": "Show bank {bank}",
-    "@a11yBankTab": {
-        "placeholders": {
-            "bank": {
-                "type": "String"
-            }
-        }
-    },
-    "a11yModeToggle": "Looper mode {mode}, activate to switch",
-    "@a11yModeToggle": {
-        "placeholders": {
-            "mode": {
                 "type": "String"
             }
         }
@@ -412,43 +339,9 @@
             }
         }
     },
-    "renameTrackTitle": "Rename {trackName}",
-    "@renameTrackTitle": {
-        "description": "Title of the stage's rename dialog. Names the track it is about to rename rather than numbering it (#526).",
-        "placeholders": {
-            "trackName": {
-                "type": "String"
-            }
-        }
-    },
     "cancel": "Cancel",
-    "fxParamResetLabel": "Reset",
-    "@fxParamResetLabel": {
-        "description": "Button in the FX parameter editor sheet that returns the parameter to the plugin's default value."
-    },
-    "fxParamSetLabel": "Set",
-    "@fxParamSetLabel": {
-        "description": "Commit button in the FX parameter editor sheet; closes the sheet keeping the edited value."
-    },
     "save": "Save",
-    "trackRoutingTitle": "{trackName} routing",
-    "@trackRoutingTitle": {
-        "placeholders": {
-            "trackName": {
-                "type": "String"
-            }
-        }
-    },
-    "trackSettingsTooltip": "Track settings",
     "done": "Done",
-    "defaultWithState": "Default ({state})",
-    "@defaultWithState": {
-        "placeholders": {
-            "state": {
-                "type": "String"
-            }
-        }
-    },
     "toggleOn": "On",
     "toggleOff": "Off",
     "auto": "Auto",
@@ -476,120 +369,15 @@
             }
         }
     },
-    "outputChannelLabel": "Out {channelNumber}",
-    "@outputChannelLabel": {
-        "placeholders": {
-            "channelNumber": {
-                "type": "int"
-            }
-        }
-    },
-    "laneNumberLabel": "Lane {laneNumber}",
-    "@laneNumberLabel": {
-        "placeholders": {
-            "laneNumber": {
-                "type": "int"
-            }
-        }
-    },
-    "a11yOutputEnabledDisable": "Output {outputNumber}, enabled. Tap to disable.",
-    "@a11yOutputEnabledDisable": {
-        "placeholders": {
-            "outputNumber": {
-                "type": "int"
-            }
-        }
-    },
-    "a11yOutputDisabledEnable": "Output {outputNumber}, disabled. Tap to enable.",
-    "@a11yOutputDisabledEnable": {
-        "placeholders": {
-            "outputNumber": {
-                "type": "int"
-            }
-        }
-    },
-    "noActiveOutputsNotice": "No outputs are enabled — nothing will be heard. Tap a greyed output to turn it back on.",
-    "signalLastOutputTitle": "Switch off the last output?",
-    "signalLastOutputBody": "{outputName} is the only output still on. Off, the sum reaches nothing and the console is silent — the warning under the outputs will stand until one is switched back on.",
-    "@signalLastOutputBody": {
-        "placeholders": {
-            "outputName": {
-                "type": "String"
-            }
-        }
-    },
-    "signalLastOutputKeep": "Keep it on",
-    "signalLastOutputConfirm": "Switch off",
-    "signalTitle": "Signal",
-    "signalFlowSubtitle": "Inputs · Tracks · Outputs",
     "signalSectionInputs": "Inputs",
     "signalSectionTracks": "Tracks",
-    "signalSectionOutputs": "Outputs",
-    "signalVolumeLabel": "Vol",
-    "signalNothingRouted": "nothing routed here",
-    "signalNotRouted": "not routed",
-    "signalFieldFx": "FX",
-    "signalFieldOut": "OUT",
-    "signalFieldInputs": "IN",
-    "signalFieldTracks": "TRK",
-    "signalTakesCount": "{count} takes",
-    "@signalTakesCount": {
-        "description": "Badge on a multi-lane track header counting its takes.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "signalLegendLive": "LIVE input is monitored",
-    "signalLegendSnapshot": "FX snapshot taken at record",
-    "signalLegendChip": "chip = routed to that output",
-    "signalCleanTake": "clean take",
-    "signalRecInput": "rec In {inputNumber}",
-    "@signalRecInput": {
-        "description": "Badge on a take naming the hardware input it recorded.",
-        "placeholders": {
-            "inputNumber": {
-                "type": "int"
-            }
-        }
-    },
-    "signalRouteTooltip": "Route to an output",
-    "signalRouteToOutput": "Send to Out {outputNumber}",
-    "@signalRouteToOutput": {
-        "description": "Menu item / a11y label to add a route to an output.",
-        "placeholders": {
-            "outputNumber": {
-                "type": "int"
-            }
-        }
-    },
-    "signalUnrouteOutput": "Stop sending to Out {outputNumber}",
-    "@signalUnrouteOutput": {
-        "description": "a11y label on a lit routing chip (tap removes the route).",
-        "placeholders": {
-            "outputNumber": {
-                "type": "int"
-            }
-        }
-    },
-    "signalInputNone": "None (clean)",
-    "signalReassignInput": "Change recorded input",
-    "signalTooltip": "Signal flow (G)",
+    "signalTooltip": "Sound (G)",
     "@signalTooltip": {
         "description": "Tooltip for the tracks-view button that opens the tray at Signal."
     },
-    "settingsTooltip": "Settings (S)",
+    "settingsTooltip": "Setup (S)",
     "@settingsTooltip": {
         "description": "Tooltip for the top-bar button that opens the settings page. The parenthetical names the keyboard shortcut (also reachable by right-click)."
-    },
-    "playAllTooltip": "Play all (Space)",
-    "@playAllTooltip": {
-        "description": "Tooltip for the top-bar button that starts playback of every track. The parenthetical names the keyboard shortcut."
-    },
-    "stopAllTooltip": "Stop all (Space)",
-    "@stopAllTooltip": {
-        "description": "Tooltip for the top-bar button that stops every playing track. The parenthetical names the keyboard shortcut."
     },
     "clearAllTooltip": "Clear all (C)",
     "@clearAllTooltip": {
@@ -607,135 +395,11 @@
     "@a11yUndoClearAll": {
         "description": "Announced when the whole-rig undo-clear-all restores every track a clear-all cleared."
     },
-    "undoTooltip": "Undo ({shortcut})",
-    "@undoTooltip": {
-        "description": "Tooltip for the per-track Undo button. The placeholder is the platform-specific keyboard shortcut, e.g. ⌘Z or Ctrl+Z.",
-        "placeholders": {
-            "shortcut": {
-                "type": "String"
-            }
-        }
-    },
-    "redoTooltip": "Redo ({shortcut})",
-    "@redoTooltip": {
-        "description": "Tooltip for the per-track Redo button. The placeholder is the platform-specific keyboard shortcut, e.g. ⌘⇧Z or Ctrl+Y.",
-        "placeholders": {
-            "shortcut": {
-                "type": "String"
-            }
-        }
-    },
-    "signalInputLive": "live",
-    "signalInputOff": "off",
-    "signalLaneCleanHint": "This lane records its input clean. Add effects to colour just this take.",
-    "signalAddEffectTooltip": "Add effect to this take",
-    "inputMonitorLabel": "In {inputNumber} monitor",
-    "@inputMonitorLabel": {
-        "placeholders": {
-            "inputNumber": {
-                "type": "int"
-            }
-        }
-    },
-    "unmuteInputTooltip": "Unmute input",
-    "muteInputTooltip": "Mute input",
-    "removeLaneTooltip": "Remove lane",
-    "addLane": "Add lane",
-    "removeEffectTooltip": "Remove effect",
-    "signalPluginOpenEditorTooltip": "Open the plugin's editor window",
     "signalPluginUnknownName": "Plugin",
-    "signalPluginToggleOn": "On",
-    "signalPluginToggleOff": "Off",
-    "signalPluginLoading": "Loading…",
-    "signalPluginUnavailable": "Plugin unavailable",
-    "signalPluginUnsupported": "Plugin unsupported",
-    "signalPluginVersionChanged": "Version changed since saved",
-    "signalPluginRelinkTooltip": "Relink to an installed plugin",
-    "fxOpenWindow": "Open window",
-    "@fxOpenWindow": {
-        "description": "Footer action: opens a hosted plugin's own editor window."
-    },
-    "fxRelink": "Relink",
-    "@fxRelink": {
-        "description": "Footer action: points a missing plugin entry at an installed plugin, keeping its saved state."
-    },
-    "signalPluginBrowserTitle": "Plugins",
-    "signalPluginBrowserSearchHint": "Search plugins",
-    "signalPluginBrowserEmpty": "No plugins found",
-    "signalPluginRescan": "Rescan",
-    "signalPluginScanProgress": "Scanning… {scanned}/{total}",
-    "@signalPluginScanProgress": {
-        "placeholders": {
-            "scanned": {
-                "type": "int"
-            },
-            "total": {
-                "type": "int"
-            }
-        }
-    },
-    "signalPluginCancelScan": "Cancel",
-    "signalAddEffect": "Add effect",
-    "signalAddPlugin": "Add plugin…",
-    "signalEditFx": "Edit FX chain",
-    "signalNoFx": "No FX",
-    "signalFieldBusFx": "BUS",
-    "signalMasterFxLabel": "MASTER",
-    "signalEditTrackFx": "Edit the track bus FX chain",
-    "signalEditMasterFx": "Edit the master FX chain",
-    "signalShowAllLanes": "All lanes",
-    "signalShowRecordedLanes": "Recorded lanes",
-    "signalInherited": "Inherited",
-    "signalInheritedFrom": "Copied from {inputs} when this take was recorded",
-    "@signalInheritedFrom": {
-        "placeholders": {
-            "inputs": {
-                "type": "String"
-            }
-        }
-    },
-    "fxEffectPowerOnTooltip": "Turn this effect on",
-    "fxEffectPowerOffTooltip": "Turn this effect off",
-    "a11yFxEffectOn": "Effect on",
-    "a11yFxEffectOff": "Effect off",
-    "fxEditorInputTitle": "Input {number}",
-    "@fxEditorInputTitle": {
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "fxEditorInputConsequence": "prints into new takes",
-    "fxEditorLaneConsequence": "shapes playback, non-destructive",
-    "fxEditorTrackTitle": "{trackName} bus",
-    "@fxEditorTrackTitle": {
-        "placeholders": {
-            "trackName": {
-                "type": "String"
-            }
-        }
-    },
     "fxEditorMasterTitle": "Master",
-    "fxEditorTrackConsequence": "shapes the whole track, after its lanes",
-    "fxEditorMasterConsequence": "shapes the whole mix, before the limiter",
-    "fxResyncFromInput": "Re-sync from input",
-    "fxResyncFromInputTooltip": "Copy the routed input’s chain onto this take again. Other takes are untouched.",
-    "fxOverdubMismatchHint": "The input chain no longer matches this take — this overdub is captured dry and does not re-inherit.",
-    "fxEditorEditBlock": "Edit {name}",
-    "@fxEditorEditBlock": {
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
     "startEngine": "Start engine",
     "measuringEllipsis": "Measuring…",
     "stopEngine": "Stop engine",
-    "setupBlurbEngine": "Pick the resolution and the latency / stability trade-off.",
-    "setupBlurbInput": "Choose how your incoming signal is monitored and routed.",
-    "setupBlurbReady": "Review your settings and open the device.",
     "sampleRateKhz": "{rate} kHz",
     "@sampleRateKhz": {
         "placeholders": {
@@ -744,11 +408,7 @@
             }
         }
     },
-    "sampleRateNoteCd": "CD",
-    "sampleRateNoteStudio": "Studio",
-    "sampleRateNoteHiRes": "Hi-res",
     "notMeasured": "Not measured",
-    "noSignalDetected": "No signal detected",
     "latencyMs": "{milliseconds} ms",
     "@latencyMs": {
         "placeholders": {
@@ -782,7 +442,6 @@
             }
         }
     },
-    "deviceLabel": "Device",
     "systemDefault": "System default",
     "effectNone": "None",
     "effectDrive": "Drive",
@@ -1295,46 +954,6 @@
             }
         }
     },
-    "midiInputGroup": "MIDI FOOT CONTROLLER",
-    "midiNoDevicesFound": "No MIDI input devices found",
-    "midiNone": "None",
-    "midiDeviceNotFound": "{deviceName} (not found)",
-    "@midiDeviceNotFound": {
-        "placeholders": {
-            "deviceName": {
-                "type": "String"
-            }
-        }
-    },
-    "midiStatusNone": "No MIDI device — the looper runs from the keyboard and mouse.",
-    "midiStatusConnecting": "Connecting…",
-    "midiStatusConnected": "Connected: {deviceName}",
-    "@midiStatusConnected": {
-        "placeholders": {
-            "deviceName": {
-                "type": "String"
-            }
-        }
-    },
-    "midiStatusDeviceGone": "{deviceName} not found — it will reconnect when plugged in.",
-    "@midiStatusDeviceGone": {
-        "placeholders": {
-            "deviceName": {
-                "type": "String"
-            }
-        }
-    },
-    "midiStatusOpenFailed": "Could not open {deviceName} (in use by another app?).",
-    "@midiStatusOpenFailed": {
-        "placeholders": {
-            "deviceName": {
-                "type": "String"
-            }
-        }
-    },
-    "midiRequiredCcsHint": "CC 80 record · 81 stop · 82 undo · 83 clear",
-    "midiActivityActive": "MIDI activity",
-    "midiActivityIdle": "Waiting for MIDI input",
     "midiReconnectedSnackbar": "MIDI controller {deviceName} reconnected",
     "@midiReconnectedSnackbar": {
         "placeholders": {
@@ -1343,57 +962,8 @@
             }
         }
     },
-    "pluginUnsupportedTopology": "{name} can't be used here — it isn't a stereo effect (it may be an instrument or use multiple buses).",
-    "@pluginUnsupportedTopology": {
-        "description": "Shown when a user inserts a plugin whose audio bus layout is not a supported stereo/mono effect.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "pluginLoadFailed": "Couldn't load {name}.",
-    "@pluginLoadFailed": {
-        "description": "Shown when a plugin fails to load for a reason other than an unsupported topology.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "pedalSimPanelTitle": "Pedal",
-    "pedalSimExpandTooltip": "Show the on-screen pedal",
-    "pedalSimCollapseTooltip": "Hide the on-screen pedal",
-    "pedalSimBankSemantics": "Bank {bank}",
-    "@pedalSimBankSemantics": {
-        "description": "Accessibility label for the on-screen pedal active bank.",
-        "placeholders": {
-            "bank": {
-                "type": "String"
-            }
-        }
-    },
-    "pedalSimLoopLengthSemantics": "Loop length {value}",
-    "@pedalSimLoopLengthSemantics": {
-        "description": "Accessibility label for the on-screen pedal loop-length readout.",
-        "placeholders": {
-            "value": {
-                "type": "String"
-            }
-        }
-    },
-    "pedalSimNoLoop": "—",
     "perfArm": "Arm performance recording",
     "perfDisarm": "Disarm performance recording",
-    "perfArmedElapsed": "Recording {elapsed}",
-    "@perfArmedElapsed": {
-        "description": "Elapsed-time readout shown while performance recording is armed.",
-        "placeholders": {
-            "elapsed": {
-                "type": "String"
-            }
-        }
-    },
     "perfPartial": "Some tracks failed to render, but the rest of the capture is intact.",
     "perfStoppedDiskFull": "Capture stopped early — the disk could not be written.",
     "perfStoppedDeviceChange": "Capture stopped early — the audio device changed.",
@@ -1436,7 +1006,6 @@
     "@perfTakeNotFinished": {
         "description": "A finalized performance take whose delivery (render result, DAW project) failed: its files are kept, and Capture is available again (#1639)."
     },
-    "timeSignatureNoteValueLabel": "Note value",
     "clickVolumeLabel": "Click volume",
     "countInOffLabel": "Off",
     "countInBarsLabel1": "1 bar",
@@ -1447,18 +1016,6 @@
         "description": "Shown in the transport while a count-in is running, with the beat countdown.",
         "placeholders": {
             "beats": {
-                "type": "int"
-            }
-        }
-    },
-    "beatPositionLabel": "{beat}/{count}",
-    "@beatPositionLabel": {
-        "description": "Compact beat-position readout (e.g. \"3/15\") used instead of individual dots for time signatures with a large numerator, where dots would risk overflowing a narrow toolbar.",
-        "placeholders": {
-            "beat": {
-                "type": "int"
-            },
-            "count": {
                 "type": "int"
             }
         }
@@ -1541,10 +1098,6 @@
     "@a11yTrackPrimary": {
         "description": "Accessible label for the crown badge on the currently-crowned Sync/Band primary track (D18); inert, no tap action."
     },
-    "a11yTrayHandle": "Quick settings tray",
-    "@a11yTrayHandle": {
-        "description": "Accessible label for the settings tray's always-visible pull-tab handle (tap or drag to open/close)."
-    },
     "trayBrightnessPercent": "{percent}%",
     "@trayBrightnessPercent": {
         "description": "The readout above the brightness capsule in its popover.",
@@ -1554,22 +1107,6 @@
             }
         }
     },
-    "tunerCentsAndHz": "{cents} cents · {hz} Hz",
-    "@tunerCentsAndHz": {
-        "description": "The tuner's readout under the note: how far off, and the measured frequency. The separator is a middle dot; the sign on cents is a real minus (U+2212), not a hyphen.",
-        "placeholders": {
-            "cents": {
-                "type": "String"
-            },
-            "hz": {
-                "type": "String"
-            }
-        }
-    },
-    "tunerListening": "Play a note",
-    "@tunerListening": {
-        "description": "Shown on the tuner face while it is armed but hearing nothing — distinct from the engine not running at all."
-    },
     "tunerNoTunableInput": "No input to tune",
     "@tunerNoTunableInput": {
         "description": "Shown on the tuner face when a device IS open but every one of its captures is a loopback of the console's own output, so there is nothing an instrument could be plugged into."
@@ -1577,15 +1114,6 @@
     "trayBrightnessLabel": "Brightness",
     "@trayBrightnessLabel": {
         "description": "Label for the settings tray's brightness slider (UI-only this round — not persisted, no real display dimming)."
-    },
-    "pedalStatusDisconnected": "Console board not connected.",
-    "pedalStatusIncompatible": "Console board firmware {firmwareVersion} speaks a different link protocol than this build. Update the board firmware.",
-    "@pedalStatusIncompatible": {
-        "placeholders": {
-            "firmwareVersion": {
-                "type": "String"
-            }
-        }
     },
     "pedalAssignChainTarget": "{stage} chain",
     "@pedalAssignChainTarget": {
@@ -1634,115 +1162,6 @@
             }
         }
     },
-    "fxStompBound": "Pedal",
-    "@fxStompBound": {
-        "description": "Chip on an FX chain card marking it as reachable from a pedal footswitch (FX v3 part 6b)."
-    },
-    "a11yFxStompBound": "Assigned to the {button} footswitch",
-    "@a11yFxStompBound": {
-        "placeholders": {
-            "button": {
-                "type": "String"
-            }
-        }
-    },
-    "a11yFxStompBoundHeld": "Assigned to the {button} footswitch, held on",
-    "@a11yFxStompBoundHeld": {
-        "placeholders": {
-            "button": {
-                "type": "String"
-            }
-        }
-    },
-    "midiLearnGroup": "EXTERNAL CONTROL",
-    "@midiLearnGroup": {
-        "description": "Group label for the MIDI-learn mapping section (FX v3 part 7)."
-    },
-    "midiLearnHint": "Map a pedal in a CTRL jack, or any MIDI control, to a parameter or an FX chain. Mappings are global — they follow this rig, not the loaded session.",
-    "midiLearnEmpty": "Nothing is mapped yet. Add a mapping, then move the control you want to use — a CTRL pedal or a MIDI control.",
-    "midiLearnAddSweep": "Add sweep",
-    "midiLearnAddSwitch": "Add switch",
-    "midiLearnLearn": "Learn",
-    "midiLearnRelearn": "Relearn",
-    "midiLearnClear": "Remove",
-    "midiSimulate": "Simulate",
-    "@midiSimulate": {
-        "description": "Action pill on an open mapping row that runs the mapping's own synthetic sweep/press through the pipeline, so it can be proven with no controller attached (#519)."
-    },
-    "midiSimulateGlobal": "Simulate input",
-    "@midiSimulateGlobal": {
-        "description": "Status-card button that feeds a synthetic controller event where a real one would land — a listening learn capture, else the open mapping row (#519)."
-    },
-    "midiLearnCancel": "Cancel",
-    "midiLearnListening": "Listening… move the control you want to use.",
-    "midiLearnReplacePrompt": "{control} already drives another mapping. Replace it?",
-    "@midiLearnReplacePrompt": {
-        "placeholders": {
-            "control": {
-                "type": "String"
-            }
-        }
-    },
-    "midiLearnReplace": "Replace",
-    "midiLearnKeep": "Keep",
-    "midiLearnLo": "LO",
-    "midiLearnHi": "HI",
-    "midiLearnThreshold": "THRESH",
-    "midiLearnBehavior": "Behavior",
-    "midiLearnStale": "Missing target",
-    "midiLearnStaleDetail": "What this mapping pointed at no longer exists. It does nothing until you point it somewhere else or remove it.",
-    "midiNoControlSource": "No MIDI input is connected. Connect a MIDI controller to learn a mapping.",
-    "consoleCtrlRingSwitchControl": "CTRL {jack} · footswitch B",
-    "@consoleCtrlRingSwitchControl": {
-        "description": "The second switch of a two-switch pedal on a CTRL jack's ring (the B of a BOSS FS-6).",
-        "placeholders": {
-            "jack": {
-                "type": "int"
-            }
-        }
-    },
-    "midiLearnDeviceMissing": "No MIDI input is connected, so the mappings driven by MIDI are idle. Connect the controller, or relearn a row on whatever you are using now.",
-    "consoleCtrlSwitchControl": "CTRL {jack} · footswitch",
-    "@consoleCtrlSwitchControl": {
-        "description": "How a footswitch in one of the console's CTRL jacks is named in a mapping row.",
-        "placeholders": {
-            "jack": {
-                "type": "int"
-            }
-        }
-    },
-    "consoleCtrlExpressionControl": "CTRL {jack} · expression",
-    "@consoleCtrlExpressionControl": {
-        "description": "How an expression pedal in one of the console's CTRL jacks is named in a mapping row.",
-        "placeholders": {
-            "jack": {
-                "type": "int"
-            }
-        }
-    },
-    "midiLearnCcControl": "CC {number} · ch {channel}",
-    "@midiLearnCcControl": {
-        "description": "How a learned Control Change is named in a mapping row.",
-        "placeholders": {
-            "number": {
-                "type": "int"
-            },
-            "channel": {
-                "type": "int"
-            }
-        }
-    },
-    "midiLearnNoteControl": "Note {number} · ch {channel}",
-    "@midiLearnNoteControl": {
-        "placeholders": {
-            "number": {
-                "type": "int"
-            },
-            "channel": {
-                "type": "int"
-            }
-        }
-    },
     "midiLearnTargetVolume": "{trackName} volume",
     "@midiLearnTargetVolume": {
         "placeholders": {
@@ -1763,33 +1182,6 @@
                 "type": "String"
             },
             "param": {
-                "type": "String"
-            }
-        }
-    },
-    "a11yMidiLearnRow": "{control} mapped to {target}",
-    "@a11yMidiLearnRow": {
-        "description": "Semantics label for one MIDI mapping row.",
-        "placeholders": {
-            "control": {
-                "type": "String"
-            },
-            "target": {
-                "type": "String"
-            }
-        }
-    },
-    "a11yMidiLearnLo": "Range low",
-    "a11yMidiLearnHi": "Range high",
-    "a11yMidiLearnThreshold": "On threshold",
-    "signalPluginBypassTooltip": "Bypass plugin",
-    "fxEditorChainIn": "IN",
-    "fxEditorChainOut": "OUT",
-    "fxEditorEmptySelection": "Select a block to edit its controls.",
-    "octaverLatencyHint": "Phase Vocoder adds ~{ms} ms — use PSOLA for live monitoring",
-    "@octaverLatencyHint": {
-        "placeholders": {
-            "ms": {
                 "type": "String"
             }
         }
@@ -2011,10 +1403,6 @@
     "@networkPasswordLabel": {
         "description": "Label over the password field in the join sheet."
     },
-    "networkPasswordPlaceholder": "Enter password",
-    "@networkPasswordPlaceholder": {
-        "description": "The empty password field."
-    },
     "networkPasswordShow": "Show",
     "@networkPasswordShow": {
         "description": "Reveals the typed password in the join sheet."
@@ -2052,99 +1440,6 @@
     "@controlTargetMissing": {
         "description": "What a switch or mapping says when the chain or effect it pointed at is gone."
     },
-    "controlModeSwitchGroup": "MODE SWITCH",
-    "@controlModeSwitchGroup": {
-        "description": "Group caption over the Mode-footswitch behaviour row. Upper case, as every group caption on the console is."
-    },
-    "controlFxHoldRow": "Hold for FX",
-    "@controlFxHoldRow": {
-        "description": "Row that switches the Mode footswitch to a Record/Mute tap cycle with FX behind a hold."
-    },
-    "controlFxHoldSub": "Pedal only: a Mode press cycles Record and Mute, holding Mode enters and leaves FX, and holding Bank arms performance recording. Off, a Mode press cycles all three modes and holding Mode arms recording.",
-    "@controlFxHoldSub": {
-        "description": "One-liner under the Hold-for-FX row: scoped to the pedal alone (keyboard and on-screen controls keep the three-way cycle either way), what the Mode hold gains, and where the recording hold moves (the Bank switch, #677)."
-    },
-    "midiDeviceGroup": "MIDI FOOT CONTROLLER",
-    "@midiDeviceGroup": {
-        "description": "Group caption over the MIDI device row and its status card."
-    },
-    "midiDeviceRow": "Device",
-    "@midiDeviceRow": {
-        "description": "Row that opens the MIDI input picker."
-    },
-    "midiStatusWaiting": "Waiting for MIDI input",
-    "@midiStatusWaiting": {
-        "description": "Traffic line on a live link that has not delivered a message yet."
-    },
-    "midiStatusReceiving": "Receiving MIDI",
-    "@midiStatusReceiving": {
-        "description": "Traffic line on a live link that is delivering messages."
-    },
-    "midiTransportMap": "CC {map}",
-    "@midiTransportMap": {
-        "description": "The fixed transport CC map, stated and not editable. The list is built from the rig's own default mapping so the two cannot drift.",
-        "placeholders": {
-            "map": {
-                "type": "String"
-            }
-        }
-    },
-    "midiActionRecord": "record",
-    "@midiActionRecord": {
-        "description": "Name of the record/overdub transport action in the fixed CC map."
-    },
-    "midiActionStop": "stop",
-    "@midiActionStop": {
-        "description": "Name of the stop transport action in the fixed CC map."
-    },
-    "midiActionPlay": "play",
-    "@midiActionPlay": {
-        "description": "Name of the play transport action in the fixed CC map."
-    },
-    "midiActionClear": "clear",
-    "@midiActionClear": {
-        "description": "Name of the clear transport action in the fixed CC map."
-    },
-    "midiActionUndo": "undo",
-    "@midiActionUndo": {
-        "description": "Name of the undo transport action in the fixed CC map."
-    },
-    "midiActionPlayAll": "play all",
-    "@midiActionPlayAll": {
-        "description": "Name of the play-all transport action in the fixed CC map."
-    },
-    "midiActionStopAll": "stop all",
-    "@midiActionStopAll": {
-        "description": "Name of the stop-all transport action in the fixed CC map."
-    },
-    "midiActionTapTempo": "tap tempo",
-    "@midiActionTapTempo": {
-        "description": "Name of the tap-tempo action in the fixed CC map."
-    },
-    "midiActionMetronome": "click",
-    "@midiActionMetronome": {
-        "description": "Name of the metronome-toggle action in the fixed CC map."
-    },
-    "midiActionCancelArm": "cancel arm",
-    "@midiActionCancelArm": {
-        "description": "Name of the cancel-arm action in the fixed CC map."
-    },
-    "midiStateSweep": "sweep",
-    "@midiStateSweep": {
-        "description": "State word on a continuous mapping row."
-    },
-    "midiStateSwitch": "switch",
-    "@midiStateSwitch": {
-        "description": "State word on a discrete mapping row."
-    },
-    "midiMappingsEmpty": "Nothing is mapped yet. Add a sweep or a switch, then move the control you want to use.",
-    "@midiMappingsEmpty": {
-        "description": "Empty state at the head of the mapping list."
-    },
-    "midiDeviceUnplugged": "unplugged",
-    "@midiDeviceUnplugged": {
-        "description": "Trailing readout on a MIDI device the enumeration has lost — it is still listed, because the selection is what survives the cable being found again."
-    },
     "controlTrackSwitchName": "Track {number}",
     "@controlTrackSwitchName": {
         "description": "What a Control-face row calls a track footswitch: the CHANNEL that cap drives in the bank being shown — tracks 1-4 in bank A and 5-8 in bank B, which is what Bank is for.",
@@ -2164,52 +1459,6 @@
         }
     },
     "tracksRenameSheetTitle": "Rename track",
-    "trackLanesGroup": "LANES",
-    "trackLaneOutputsGroup": "OUTPUTS FOR THIS LANE",
-    "trackLaneOutputsNone": "nothing",
-    "trackLaneFxNote": "Effects for this lane live in Signal.",
-    "trackLaneUnrouted": "Nothing routed here — this lane will not be heard.",
-    "a11yTrackLaneRecording": "{input}, recording into its own lane. Activate to show where the lane goes.",
-    "@a11yTrackLaneRecording": {
-        "description": "Announced label of a lane row. States the lane and what the row's own tap does — which is open the lane, NOT stop it: stopping is offered as a11yTrackLaneStopRecording, a custom action on the same node.",
-        "placeholders": {
-            "input": {
-                "type": "String"
-            }
-        }
-    },
-    "a11yTrackLaneIdle": "{input}, not recorded. Activate to record it.",
-    "@a11yTrackLaneIdle": {
-        "placeholders": {
-            "input": {
-                "type": "String"
-            }
-        }
-    },
-    "a11yTrackLaneNoLane": "{input}, not recorded. This track has no lane left for it.",
-    "@a11yTrackLaneNoLane": {
-        "description": "Announced label of a lane row the engine's lane cap has closed off. Says what the muted ink says to the eye: the row is listed, but the track has run out of lanes, so it offers no action.",
-        "placeholders": {
-            "input": {
-                "type": "String"
-            }
-        }
-    },
-    "a11yTrackLaneStopRecording": "Stop recording this input",
-    "@a11yTrackLaneStopRecording": {
-        "description": "The lane row's custom action: what the check gutter does. Published on the row because the gutter's own semantics sit inside the row's ExcludeSemantics, and without it a screen reader can only reach `None (clean)`, which clears every lane on the track."
-    },
-    "audioGroupLabel": "AUDIO",
-    "audioRateBufferRow": "Sample rate / buffer",
-    "audioRoundTripEstimate": "round-trip {milliseconds} ms",
-    "@audioRoundTripEstimate": {
-        "description": "Subtitle of the closed rate/buffer row: two buffer periods, so an ESTIMATE. The measured figure lives on the Status tab, where it is measured.",
-        "placeholders": {
-            "milliseconds": {
-                "type": "String"
-            }
-        }
-    },
     "audioRateBufferValue": "{rate} · {buffer}",
     "@audioRateBufferValue": {
         "placeholders": {
@@ -2217,16 +1466,6 @@
                 "type": "String"
             },
             "buffer": {
-                "type": "int"
-            }
-        }
-    },
-    "audioInputsRow": "Inputs",
-    "audioInputsNamed": "{count, plural, =0{none named} =1{1 named} other{{count} named}}",
-    "@audioInputsNamed": {
-        "description": "Readout of the Inputs row: how many hardware sockets the player has given a name.",
-        "placeholders": {
-            "count": {
                 "type": "int"
             }
         }
@@ -2259,22 +1498,7 @@
             }
         }
     },
-    "audioSampleRateGroup": "SAMPLE RATE",
-    "audioBufferGroup": "BUFFER",
-    "audioSampleRateCost96": "halves the buffer headroom",
-    "audioNoInputs": "This device has no inputs.",
     "audioNoOutputsBanner": "No outputs are enabled — nothing will be heard. Tap a greyed output to turn it back on.",
-    "audioRenameInputTitle": "Rename input",
-    "inputOrdinal": "input {number}",
-    "@inputOrdinal": {
-        "description": "The mono readout beside an input's name: which socket on the interface it is. Lower case, like every other mono readout on this surface.",
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "a11yInputRenameField": "Input name",
     "audioRefusedConfig": "The device could not open at {asked}. Running at {actual}.",
     "@audioRefusedConfig": {
         "description": "Failure banner when the device would not run the requested config. The selection has already snapped to what it did give, so the banner is the only place the request is still named.",
@@ -2479,10 +1703,6 @@
     "@deviceApply": {
         "description": "Applies the drafted audio settings."
     },
-    "updatesLoadFromUsb": "Load from USB",
-    "@updatesLoadFromUsb": {
-        "description": "Opens the update packages on a USB drive (#1270 Part 8, pen 33)."
-    },
     "updatesUsbChoose": "Choose an update",
     "@updatesUsbChoose": {
         "description": "Heading of the USB package list."
@@ -2558,8 +1778,6 @@
     "@updatesUsbBack": {
         "description": "Leaves a USB failure for the package list."
     },
-    "systemHardwareGroup": "HARDWARE",
-    "systemLegalGroup": "LEGAL",
     "systemRefreshRateTitle": "UI refresh rate",
     "consoleTryAgain": "Try again",
     "@consoleTryAgain": {
@@ -2602,24 +1820,8 @@
     "aboutNameRow": "Name",
     "aboutRenameTitle": "Rename console",
     "aboutSerialRow": "Serial",
-    "aboutChannelSubtitle": "{channel} channel",
-    "@aboutChannelSubtitle": {
-        "placeholders": {
-            "channel": {
-                "type": "String"
-            }
-        }
-    },
     "aboutSystemImageRow": "System image",
-    "aboutPedalFirmwareNone": "not found",
-    "@aboutPedalFirmwareNone": {
-        "description": "The pedal firmware readout on SYSTEM / about when no pedal is bound. The row is drawn anyway — no pedal is the case worth seeing."
-    },
-    "aboutPedalFirmwareRow": "Pedal firmware",
-    "aboutPedalFirmwareSubtitle": "console board link up",
     "aboutAudioInterfaceRow": "Audio interface",
-    "aboutPanelRow": "Panel",
-    "aboutLicenceRow": "Licence",
     "aboutLicenceValue": "GPLv3",
     "aboutNoticesRow": "Open-source notices",
     "aboutNoticesCount": "{count, plural, =1{1 component} other{{count} components}}",
@@ -2639,285 +1841,6 @@
                 "type": "int"
             }
         }
-    },
-    "signalStageInput": "input",
-    "@signalStageInput": {
-        "description": "Signal tab: the hardware inputs' live-monitor chains. Lower case, as the mockups set the whole strip."
-    },
-    "signalStageLoop": "loop",
-    "@signalStageLoop": {
-        "description": "Signal tab: each recorded lane's playback chain. Lower case, like its siblings."
-    },
-    "signalStageTrack": "track",
-    "@signalStageTrack": {
-        "description": "Signal tab: each track's stereo-bus chain, downstream of its lanes. Lower case, like its siblings."
-    },
-    "signalStageMaster": "master",
-    "@signalStageMaster": {
-        "description": "Signal tab: the Master insert on the summed mix. Lower case, like its siblings."
-    },
-    "signalScopeMonitorOnly": "MONITOR ONLY",
-    "@signalScopeMonitorOnly": {
-        "description": "Scope chip on the loop, track and master tabs: editing here changes what you hear and never what is stored. The counterpart of signalScopePrinted."
-    },
-    "signalScopePrinted": "PRINTED INTO THE TAKE",
-    "@signalScopePrinted": {
-        "description": "Scope chip on the input tab, in the record tone: an input's chain is copied onto the lane at record, so editing it changes what NEW takes will store."
-    },
-    "signalCoordInput": "input {channel}",
-    "@signalCoordInput": {
-        "description": "An input card's coordinate line — which socket this chain sits on. Lower case and one-based.",
-        "placeholders": {
-            "channel": {
-                "type": "int"
-            }
-        }
-    },
-    "signalCoordTrack": "track {track}",
-    "@signalCoordTrack": {
-        "description": "A track-stage card's coordinate line. No lane: a track bus sits downstream of all of them.",
-        "placeholders": {
-            "track": {
-                "type": "int"
-            }
-        }
-    },
-    "signalCoordTrackLane": "track {track} · lane {lane}",
-    "@signalCoordTrackLane": {
-        "description": "A loop-stage card's coordinate line — which take this chain belongs to. The lane is a LETTER (A, B, C…), which is the Signal domain's own form; no other surface labels a lane at all.",
-        "placeholders": {
-            "track": {
-                "type": "int"
-            },
-            "lane": {
-                "type": "String"
-            }
-        }
-    },
-    "signalCoordMain": "main",
-    "@signalCoordMain": {
-        "description": "The master card's coordinate line. There is exactly one Master insert, so it has no ordinal to give."
-    },
-    "signalRouteMix": "mix",
-    "signalRouteRecorder": "recorder",
-    "signalRouteMaster": "master",
-    "signalRouteOutputs": "outputs",
-    "@signalRouteOutputs": {
-        "description": "The four card routing labels, each shown after an arrow: where this chain's audio goes next. A lane feeds the mix, an input feeds the recorder, a track bus feeds the master sum, and the master feeds the hardware outputs."
-    },
-    "signalNoRack": "no rack",
-    "@signalNoRack": {
-        "description": "A card with no saved rack loaded. Racks are #535; until they land every card says this, which is the mockups' own empty state."
-    },
-    "signalTapToLoadRack": "tap to load one",
-    "@signalTapToLoadRack": {
-        "description": "Stands where a loaded rack's chain summary goes, on a card with no rack."
-    },
-    "signalMonitorOn": "MONITOR: ON",
-    "signalMonitorAuto": "MONITOR: AUTO",
-    "signalMonitorOff": "MONITOR: OFF",
-    "@signalMonitorOff": {
-        "description": "A card's monitor line, one per MonitorMode. AUTO means monitor while a track fed by this input is armed or capturing."
-    },
-    "signalMasterCardName": "master out",
-    "@signalMasterCardName": {
-        "description": "The name on the master tab's single card — everything is summed into it."
-    },
-    "signalOutputsGroup": "OUTPUTS",
-    "@signalOutputsGroup": {
-        "description": "Caption over the master tab's hardware-output list."
-    },
-    "fxNoParameters": "This effect exposes no controls here.",
-    "@fxNoParameters": {
-        "description": "Editor block for an entry that genuinely exposes no controls. A plugin that failed, is unsupported here, or is still scanning says so through fxPluginPlaceholderReason instead."
-    },
-    "a11yFxParam": "{param} of {effect}",
-    "@a11yFxParam": {
-        "description": "Announced name for one parameter bar. The visible label is an upper-cased fragment (RATE, DEPTH) with no indication of whose it is.",
-        "placeholders": {
-            "param": {
-                "type": "String"
-            },
-            "effect": {
-                "type": "String"
-            }
-        }
-    },
-    "fxAddChip": "+ effect",
-    "@fxAddChip": {
-        "description": "The last chip of a chain strip, which opens the add dialog. A chip rather than a button beside the strip: it sits where the effect it makes will, at the end of the chain."
-    },
-    "fxAddScanning": "Looking for plugins…",
-    "@fxAddScanning": {
-        "description": "Stands in for the browse row's count while the scan is still running — a count of zero mid-scan is not a fact about the machine."
-    },
-    "fxAddInto": "Into “{chain}”, at the end of the chain.",
-    "@fxAddInto": {
-        "description": "Says which chain is being added to and where the entry lands. The end, always — order is signal order and is changed by dragging, not by choosing an insertion point here.",
-        "placeholders": {
-            "chain": {
-                "type": "String"
-            }
-        }
-    },
-    "fxAddBuiltIn": "BUILT IN",
-    "@fxAddBuiltIn": {
-        "description": "Caption over the seven effects the app ships."
-    },
-    "fxAddRecentPlugins": "PLUGINS · RECENT",
-    "@fxAddRecentPlugins": {
-        "description": "Caption over the shelf of plugins most recently added. Omitted entirely when nothing has been added yet."
-    },
-    "fxAddBrowseAll": "{count, plural, =0{No plugins available} =1{Browse the 1 plugin…} other{Browse all {count} plugins…}}",
-    "@fxAddBrowseAll": {
-        "description": "Opens the search sheet over everything the scan found.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "fxBrowseTitle": "Add a plugin",
-    "@fxBrowseTitle": {
-        "description": "Header of the plugin search sheet."
-    },
-    "fxBrowseInstalled": "{count, plural, =0{none available} =1{1 installed} other{{count} installed}}",
-    "@fxBrowseInstalled": {
-        "description": "Beside the sheet's title: how many the scan found.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "fxBrowseSearchHint": "Search plugins",
-    "@fxBrowseSearchHint": {
-        "description": "Placeholder in the search field."
-    },
-    "fxBrowseMatches": "{count, plural, =1{1 match} other{{count} matches}}",
-    "@fxBrowseMatches": {
-        "description": "Under the results grid: how many of the installed plugins the query left.",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
-    "fxBrowseNoMatches": "Nothing matches that.",
-    "@fxBrowseNoMatches": {
-        "description": "Results grid with an empty result. A fact about the query, not about the rig."
-    },
-    "fxBrowseNoPlugins": "No plugins found on this machine.",
-    "@fxBrowseNoPlugins": {
-        "description": "The scan itself came back empty — distinct from a query that matched nothing."
-    },
-    "fxBypass": "bypass",
-    "@fxBypass": {
-        "description": "The editor's per-entry power, lower case like the panel's other controls. Bypass leaves the effect in the chain and stops it sounding — it is not a remove."
-    },
-    "fxMoveEarlier": "Move earlier in the chain",
-    "@fxMoveEarlier": {
-        "description": "Accessibility label for the editor's left arrow. Processing order IS signal order, so earlier means earlier in the sound rather than higher in a list."
-    },
-    "fxMoveLater": "Move later in the chain",
-    "@fxMoveLater": {
-        "description": "Accessibility label for the editor's right arrow."
-    },
-    "fxRemove": "Remove",
-    "@fxRemove": {
-        "description": "Takes the entry out of the chain entirely, unlike fxBypass which leaves it in place and silent."
-    },
-    "signalPanelSubtitle": "{coordinate} · {stage} stage",
-    "@signalPanelSubtitle": {
-        "description": "The open panel's second line: where this chain sits, then which stage it is. The title above it is the chain's own name.",
-        "placeholders": {
-            "coordinate": {
-                "type": "String"
-            },
-            "stage": {
-                "type": "String"
-            }
-        }
-    },
-    "signalPanelChain": "chain",
-    "@signalPanelChain": {
-        "description": "Caption over the panel's chain-of-effects strip. Sentence case, like its siblings — these read as questions about the chain rather than as group headings."
-    },
-    "signalPanelChainEmpty": "no effects on this chain",
-    "@signalPanelChainEmpty": {
-        "description": "Stands where the chain chips go when the chain is empty. An empty chain is the clean path, not a fault."
-    },
-    "signalPanelLevel": "level",
-    "@signalPanelLevel": {
-        "description": "Caption over the panel's gain row."
-    },
-    "signalPanelInMixExplain": "Whether this chain's sound reaches the mix at all. Muted still records and still plays; you just don't hear it.",
-    "@signalPanelInMixExplain": {
-        "description": "Explains the muted/heard pair on the Signal panel."
-    },
-    "signalPanelHearWhilePlayingExplain": "Whether you hear this input through your outputs while you play. Auto opens it only while a track fed by this input is armed or recording, so you hear yourself on the take and nothing between them. It never changes what gets recorded.",
-    "@signalPanelHearWhilePlayingExplain": {
-        "description": "Explains the monitor tri-state. The AUTO sentence is the load-bearing one — it is the state nobody guesses."
-    },
-    "signalPanelLevelExplain": "How loud this chain is in the mix. Double-tap the bar to put it back to unity — the level that changes nothing.",
-    "@signalPanelLevelExplain": {
-        "description": "Explains the gain row, and names the double-tap, which has no other affordance."
-    },
-    "signalPanelInMixInputExplain": "Whether you hear this input at all. It has no effect on recording: a take prints the signal itself, not what you monitor. The three below decide WHEN this opens — muted here and nothing below can bring it back.",
-    "@signalPanelInMixInputExplain": {
-        "description": "The muted/heard pair on the INPUT card, where the generic 'still records and still plays' is meaningless — the monitor path never records and never plays. Answers the question the input card actually raises: why two switches for hearing one input. Both gates must be open (engine_process.c: `!mon_on[c] || mon_mut[c]` silences)."
-    },
-    "signalPanelLevelInputExplain": "How loud this input is in what you hear. Like the switches under it, it never reaches a take: a recording prints the signal itself, at the level it arrived.",
-    "@signalPanelLevelInputExplain": {
-        "description": "The gain row on the INPUT card. The generic string says 'this chain in the mix', but an input's fader is the monitor's own volume — engine mon_vol, applied only in mix_monitors_frame and never recorded. Same argument as the in-mix and chain splits."
-    },
-    "a11yExplainControl": "What \"{group}\" does",
-    "@a11yExplainControl": {
-        "description": "Screen-reader label for the ? button beside a group caption.",
-        "placeholders": {
-            "group": {
-                "type": "String"
-            }
-        }
-    },
-    "signalPanelInMix": "in the mix",
-    "@signalPanelInMix": {
-        "description": "Caption over the muted/heard pair — whether this chain reaches the mix at all."
-    },
-    "signalPanelHearWhilePlaying": "hear while playing",
-    "@signalPanelHearWhilePlaying": {
-        "description": "Caption over the monitor tri-state. INPUT CARDS ONLY: an input is the only thing on this face that can be armed, and AUTO resolves against the arm."
-    },
-    "signalMixMuted": "muted",
-    "signalMixHeard": "heard",
-    "@signalMixHeard": {
-        "description": "The two halves of the in-the-mix pair. Lower case, as the mockups set the panel's controls."
-    },
-    "signalMonitorSegOff": "off",
-    "signalMonitorSegAuto": "auto",
-    "signalMonitorSegOn": "on",
-    "@signalMonitorSegOn": {
-        "description": "The three monitor modes as segment labels. Lower case here, unlike the card's MONITOR: ON line, which is a readout rather than a control."
-    },
-    "signalNoInputs": "No inputs — the engine is not running.",
-    "@signalNoInputs": {
-        "description": "Input tab with nothing to draw. Same shape as tracksEmpty, and for the same reason: every card on this face is an object the engine reports."
-    },
-    "signalOnlyLoopbackInputs": "Every input on this device is loopback — none can be monitored or recorded.",
-    "@signalOnlyLoopbackInputs": {
-        "description": "Input tab on a RUNNING engine whose sockets are all excluded. Distinct from signalNoInputs: the engine is up, so saying it is not would send the player after a problem they do not have."
-    },
-    "signalNoLanes": "No takes yet — record one and its chain shows up here.",
-    "@signalNoLanes": {
-        "description": "Loop tab with no lanes. Unlike the other empty states this is the normal state of a fresh session, so it says what fills it rather than what is wrong."
-    },
-    "signalNoTracks": "No tracks — the engine is not running.",
-    "@signalNoTracks": {
-        "description": "Track tab with no tracks."
-    },
-    "signalNoOutputs": "No outputs — the engine is not running.",
-    "@signalNoOutputs": {
-        "description": "Master tab with no hardware outputs to list."
     },
     "powerRefuseTitle": "Stop the take first",
     "@powerRefuseTitle": {
@@ -3377,10 +2300,6 @@
     "@libraryFolderUnfiled": {
         "description": "Folder chip for sessions in no folder."
     },
-    "libraryCurrentSession": "Current session",
-    "@libraryCurrentSession": {
-        "description": "Meta line of the session open on the stage."
-    },
     "libraryTrackCount": "{count, plural, =0{no tracks} =1{1 track} other{{count} tracks}}",
     "@libraryTrackCount": {
         "description": "Recorded tracks in a saved session.",
@@ -3563,18 +2482,6 @@
     "recoveryModeRedoBody": "Choose Free in Loop settings, then Redo again",
     "recoveryWaitTitle": "Recovery is not ready yet",
     "recoveryWaitBody": "Let the current change finish, then try again",
-    "loopSettingsTitle": "Loop settings",
-    "@loopSettingsTitle": {
-        "description": "Title of Loop settings, over its four tabs."
-    },
-    "loopSettingsCrumbNested": "SETTINGS / Loop settings",
-    "@loopSettingsCrumbNested": {
-        "description": "Breadcrumb over a page opened from a Loop settings tab (Time signature)."
-    },
-    "loopSettingsStage": "Stage",
-    "@loopSettingsStage": {
-        "description": "Top-bar button that returns to the stage."
-    },
     "loopSettingsBack": "Back",
     "@loopSettingsBack": {
         "description": "Accessible name of the top-bar Back button."
@@ -3582,18 +2489,6 @@
     "loopTabMode": "Loop mode",
     "@loopTabMode": {
         "description": "Loop settings tab: the looper mode."
-    },
-    "loopTabRecording": "Recording",
-    "@loopTabRecording": {
-        "description": "Loop settings tab: how a take starts and ends (start, second press, length, later tracks, record timing)."
-    },
-    "loopTabTempo": "Tempo & click",
-    "@loopTabTempo": {
-        "description": "Loop settings tab: tempo, signature, click and count-in."
-    },
-    "loopTabPlayback": "Playback",
-    "@loopTabPlayback": {
-        "description": "Loop settings tab: what a recorded loop does as it repeats (Loop/Once, overdub decay, Follow tempo, Pitch)."
     },
     "loopTimingImmediately": "Immediately",
     "@loopTimingImmediately": {
@@ -3623,26 +2518,6 @@
     "@loopTimingSixteenth": {
         "description": "Record timing choice."
     },
-    "loopModeMultiDesc": "Tracks share one loop length.",
-    "@loopModeMultiDesc": {
-        "description": "Mode card description."
-    },
-    "loopModeSyncDesc": "Different lengths, in time.",
-    "@loopModeSyncDesc": {
-        "description": "Mode card description."
-    },
-    "loopModeSongDesc": "One section at a time.",
-    "@loopModeSongDesc": {
-        "description": "Mode card description."
-    },
-    "loopModeBandDesc": "Rhythm beneath changing sections.",
-    "@loopModeBandDesc": {
-        "description": "Mode card description."
-    },
-    "loopModeFreeDesc": "Each track loops independently.",
-    "@loopModeFreeDesc": {
-        "description": "Mode card description."
-    },
     "loopModeReasonEqualLengths": "Tracks need equal lengths.",
     "@loopModeReasonEqualLengths": {
         "description": "Why Multi is unavailable."
@@ -3663,14 +2538,6 @@
     "loopModeReasonQueued": "An action is queued.",
     "@loopModeReasonQueued": {
         "description": "Loop mode card: why the mode is unavailable while an action is armed."
-    },
-    "loopModeSeeHow": "See how",
-    "@loopModeSeeHow": {
-        "description": "Loop mode card: opens the panel that says what blocks the mode and how to clear it."
-    },
-    "loopModeBlockedSemantics": "Unavailable",
-    "@loopModeBlockedSemantics": {
-        "description": "Loop mode card: the lock mark, read aloud."
     },
     "loopModeTrackList": "{head} and {last}",
     "@loopModeTrackList": {
@@ -4002,47 +2869,6 @@
             }
         }
     },
-    "loopRecordingStart": "Start recording",
-    "@loopRecordingStart": {
-        "description": "Recording tab: how recording starts."
-    },
-    "loopRecordingStartPedal": "Pedal",
-    "@loopRecordingStartPedal": {
-        "description": "Recording starts on the pedal press."
-    },
-    "loopRecordingStartSound": "Sound",
-    "@loopRecordingStartSound": {
-        "description": "Recording starts on sound after arming."
-    },
-    "loopRecordingSecondPress": "Second pedal press",
-    "@loopRecordingSecondPress": {
-        "description": "Recording tab: what the second press does."
-    },
-    "loopRecordingSecondPlay": "Play",
-    "@loopRecordingSecondPlay": {
-        "description": "Second press plays."
-    },
-    "loopRecordingSecondOverdub": "Overdub",
-    "@loopRecordingSecondOverdub": {
-        "description": "Second press overdubs."
-    },
-    "loopRecordingNotePedal": "Starts on the pedal press.",
-    "@loopRecordingNotePedal": {
-        "description": "Recording note without a count-in."
-    },
-    "loopRecordingNoteCountIn": "{bars, plural, one{Starts after the 1-bar count-in.} other{Starts after the {bars}-bar count-in.}}",
-    "@loopRecordingNoteCountIn": {
-        "description": "Recording note with a count-in.",
-        "placeholders": {
-            "bars": {
-                "type": "int"
-            }
-        }
-    },
-    "loopRecordingNoteSound": "Waits for sound after you arm the track.",
-    "@loopRecordingNoteSound": {
-        "description": "Recording note for a Sound start."
-    },
     "loopRecordingLocked": "Finish recording to change recording behavior.",
     "@loopRecordingLocked": {
         "description": "Lock banner on the Recording tab while a take records."
@@ -4103,10 +2929,6 @@
     "@loopScopeTracks": {
         "description": "Scope selector label."
     },
-    "loopScopeDefaults": "Defaults",
-    "@loopScopeDefaults": {
-        "description": "Scope selector: the defaults."
-    },
     "loopLengthLabel": "Loop length",
     "@loopLengthLabel": {
         "description": "Length field label."
@@ -4114,10 +2936,6 @@
     "loopLengthBars": "Bars",
     "@loopLengthBars": {
         "description": "Length choice."
-    },
-    "loopLengthUnit": "bars",
-    "@loopLengthUnit": {
-        "description": "Unit beside the bar count."
     },
     "loopLengthShorter": "Shorter loop",
     "@loopLengthShorter": {
@@ -4143,7 +2961,6 @@
     "@loopSharedInMulti": {
         "description": "Length field tag in Multi: tracks share the default length."
     },
-    "loopLengthNoteAuto": "Press the pedal again to set the length.",
     "loopLengthNotApplied": "Not applied. Current length: {current}. Try another bar count.",
     "@loopLengthNotApplied": {
         "description": "Shown beside an editable bar count after a length request is refused for a reason other than capacity.",
@@ -4162,38 +2979,9 @@
             }
         }
     },
-    "@loopLengthNoteAuto": {
-        "description": "Length note for Auto."
-    },
-    "loopLengthNoteBars": "{bars, plural, one{Ends after 1 bar, then plays.} other{Ends after {bars} bars, then plays.}}",
-    "@loopLengthNoteBars": {
-        "description": "Length note for a fixed bar count.",
-        "placeholders": {
-            "bars": {
-                "type": "int"
-            }
-        }
-    },
     "loopTimingLabel": "Record timing",
     "@loopTimingLabel": {
         "description": "Record timing field label."
-    },
-    "loopTimingNoteImmediately": "Record and overdub respond as soon as you press.",
-    "@loopTimingNoteImmediately": {
-        "description": "Timing note."
-    },
-    "loopTimingNoteLoopStart": "Record and overdub wait for the next loop start. The first loop follows Start recording.",
-    "@loopTimingNoteLoopStart": {
-        "description": "Timing note."
-    },
-    "loopTimingNoteGrid": "Record and overdub wait for the next {unit}. The first loop follows Start recording.",
-    "@loopTimingNoteGrid": {
-        "description": "Timing note for a grid division.",
-        "placeholders": {
-            "unit": {
-                "type": "String"
-            }
-        }
     },
     "loopPlaybackLabel": "Playback",
     "@loopPlaybackLabel": {
@@ -4206,14 +2994,6 @@
     "loopPlaybackOnce": "Once",
     "@loopPlaybackOnce": {
         "description": "Playback choice."
-    },
-    "loopPlaybackNoteLoop": "Repeats until you stop it.",
-    "@loopPlaybackNoteLoop": {
-        "description": "Playback note."
-    },
-    "loopPlaybackNoteOnce": "Plays to the end, then stops.",
-    "@loopPlaybackNoteOnce": {
-        "description": "Playback note."
     },
     "loopDecayLabel": "Overdub decay",
     "@loopDecayLabel": {
@@ -4236,42 +3016,9 @@
     "@loopDecayKeep": {
         "description": "Left end of the decay slider."
     },
-    "loopDecayReplace": "Replace layers",
-    "@loopDecayReplace": {
-        "description": "Right end of the decay slider."
-    },
-    "loopDecayNoteOff": "Earlier layers stay at full volume. Playback is unchanged.",
-    "@loopDecayNoteOff": {
-        "description": "Decay note at zero."
-    },
-    "loopDecayNote": "Keeps {percent}% of earlier audio each overdub pass. Playback is unchanged.",
-    "@loopDecayNote": {
-        "description": "Decay note.",
-        "placeholders": {
-            "percent": {
-                "type": "int"
-            }
-        }
-    },
-    "loopDecayNoteReplace": "Each overdub pass replaces the earlier audio. Playback is unchanged.",
-    "@loopDecayNoteReplace": {
-        "description": "Decay note at 100%."
-    },
     "loopDecaySliderLabel": "Overdub decay",
     "@loopDecaySliderLabel": {
         "description": "Accessible name of the decay slider."
-    },
-    "loopAudioFollowLabel": "Follow tempo",
-    "@loopAudioFollowLabel": {
-        "description": "Playback tab field label: whether recorded loops follow a tempo change."
-    },
-    "loopAudioFollowOff": "Off",
-    "@loopAudioFollowOff": {
-        "description": "Follow tempo choice."
-    },
-    "loopAudioFollowOn": "On",
-    "@loopAudioFollowOn": {
-        "description": "Follow tempo choice."
     },
     "loopAudioPitchLabel": "Pitch",
     "@loopAudioPitchLabel": {
@@ -4512,18 +3259,6 @@
         },
         "description": "The pair of jacks one destination drives."
     },
-    "outputPairShort": "Out {first}–{second}",
-    "@outputPairShort": {
-        "placeholders": {
-            "first": {
-                "type": "int"
-            },
-            "second": {
-                "type": "int"
-            }
-        },
-        "description": "The short form of a destination, used where a name would go."
-    },
     "outputSingleLabel": "Output {channelNumber}",
     "@outputSingleLabel": {
         "placeholders": {
@@ -4538,7 +3273,6 @@
     "mixerBackingVolume": "Backing volume",
     "mixerBackingPan": "Backing pan",
     "mixerClickPan": "Click pan",
-    "a11yMixerBackingClick": "Backing and click volume and pan",
     "@routingSourceClick": {
         "description": "The metronome, as a routable source."
     },
@@ -4657,33 +3391,6 @@
     "@fxPlacementPost": {
         "description": "Placement tag: can ring after Stop."
     },
-    "fxNoTrackPart": "This track has nothing recorded yet",
-    "@fxNoTrackPart": {
-        "description": "Shown when a selected track has no recorded parts to point effects at."
-    },
-    "fxRackPositionRange": "{first}–{last} / {total}",
-    "@fxRackPositionRange": {
-        "description": "Which of the chain's effects are in view.",
-        "placeholders": {
-            "first": {
-                "type": "int"
-            },
-            "last": {
-                "type": "int"
-            },
-            "total": {
-                "type": "int"
-            }
-        }
-    },
-    "fxPreviousEffects": "Previous effects",
-    "@fxPreviousEffects": {
-        "description": "Accessible name of the chain strip's left arrow."
-    },
-    "fxNextEffects": "Next effects",
-    "@fxNextEffects": {
-        "description": "Accessible name of the chain strip's right arrow."
-    },
     "fxChainFull": "This chain is full",
     "@fxChainFull": {
         "description": "Shown when a destination cannot take another effect."
@@ -4761,10 +3468,6 @@
             }
         }
     },
-    "fxModulePartial": "Some controls do not reach the sound yet",
-    "@fxModulePartial": {
-        "description": "Readiness note for an effect the engine builds only partly."
-    },
     "fxPlacementCaption": "Placement",
     "@fxPlacementCaption": {
         "description": "Caption over the Pre/Post switch."
@@ -4812,10 +3515,6 @@
     "fxPan": "Pan",
     "@fxPan": {
         "description": "The mono output's placement between left and right."
-    },
-    "fxLevel": "Level",
-    "@fxLevel": {
-        "description": "The effect's output level, applied after it."
     },
     "fxCentre": "Centre",
     "@fxCentre": {
@@ -5289,10 +3988,6 @@
                 "type": "int"
             }
         }
-    },
-    "a11yMixerReset": "Reset every level to unity and every pan to centre",
-    "@a11yMixerReset": {
-        "description": "The top bar’s Reset mixer action."
     },
     "actionNone": "None",
     "@actionNone": {
@@ -5898,7 +4593,7 @@
     "@customDetailHelpPicked": {
         "description": "Beside the picked pedal's name in Custom setup (SEG-238)."
     },
-    "setupPedalsCustomSetupSub": "Which mode or action each pedal runs in Custom. Default: Reverse, FX, Fade and Mixer on the track pedals.",
+    "setupPedalsCustomSetupSub": "Which mode or action each pedal runs in Custom. Default: FX, Foot Mixer, Fade and Reverse on the track pedals.",
     "@setupPedalsCustomSetupSub": {
         "description": "Under Custom setup on the Mode pedal, Setup › Pedals (SEG-238)."
     },
@@ -5918,15 +4613,6 @@
     "pedalPluggedSetUp": "Set up",
     "@pedalPluggedSetUp": {
         "description": "The button on the new pedal notice (SEG-238)."
-    },
-    "pedalSetupHoldValue": "Hold · {action}",
-    "@pedalSetupHoldValue": {
-        "description": "The value of a pedal's Record and Mute field: the gesture and what it does.",
-        "placeholders": {
-            "action": {
-                "type": "String"
-            }
-        }
     },
     "pedalSetupBankNote": "BANK switches the four track pedals between bank A and bank B. Outside Custom mode, holding it starts and stops performance recording. Neither can be changed.",
     "@pedalSetupBankNote": {
@@ -5948,29 +4634,33 @@
     "@pedalSetupClearTitle": {
         "description": "Title of the clear-custom-assignments confirmation."
     },
-    "pedalSetupClearScope": "Both banks A and B · Press and Hold on every editable custom pedal.",
-    "@pedalSetupClearScope": {
-        "description": "What the clear covers."
+    "pedalSetupClearBody": "This empties banks A and B.\nNothing changes until you press Save.",
+    "@pedalSetupClearBody": {
+        "description": "What the clear does, and that it waits for Save. Two short lines."
     },
-    "pedalSetupClearKeeps": "MODE keeps its mode assignments and BANK keeps switching banks. Record and Mute settings, FX mode controls and external pedals stay as set.",
-    "@pedalSetupClearKeeps": {
-        "description": "What the clear leaves alone."
-    },
-    "pedalSetupClearDraft": "This changes the draft. Save applies it; Restore assignments brings these mappings back.",
-    "@pedalSetupClearDraft": {
-        "description": "That the clear is undoable until saved."
-    },
-    "pedalSetupClearDefault": "Use default assignments replaces both banks with the assignments a new console starts with.",
-    "@pedalSetupClearDefault": {
-        "description": "What the dialog's Use default assignments action does (#1908)."
-    },
-    "pedalSetupUseDefault": "Use default assignments",
+    "pedalSetupUseDefault": "Use defaults",
     "@pedalSetupUseDefault": {
         "description": "Replaces every Custom mode assignment in the draft with the default map (#1908)."
     },
     "pedalSetupClearConfirm": "Clear both banks",
     "@pedalSetupClearConfirm": {
         "description": "Confirms the clear."
+    },
+    "leaveSaveTitle": "Save your changes?",
+    "@leaveSaveTitle": {
+        "description": "Asked when a page is left with changes that were not saved."
+    },
+    "leaveApplyTitle": "Apply your changes?",
+    "@leaveApplyTitle": {
+        "description": "Asked when Inputs and outputs is left with changes that were not applied."
+    },
+    "leaveDontSave": "Don't save",
+    "@leaveDontSave": {
+        "description": "Leaves the page without saving its changes."
+    },
+    "leaveDontApply": "Don't apply",
+    "@leaveDontApply": {
+        "description": "Leaves the page without applying its changes."
     },
     "pedalSetupChooser": "{control} · {gesture}",
     "@pedalSetupChooser": {
@@ -6028,10 +4718,6 @@
     "expressionToe": "Toe",
     "@expressionToe": {
         "description": "The end of an expression pedal's travel with the foot forward."
-    },
-    "expressionAddControl": "Add control",
-    "@expressionAddControl": {
-        "description": "Button that starts choosing something for the pedal to sweep."
     },
     "expressionRange": "Pedal range",
     "@expressionRange": {
@@ -6102,15 +4788,6 @@
     "@externalConditionOff": {
         "description": "Condition: while the button is off."
     },
-    "externalFeedbackMore": "+{count}",
-    "@externalFeedbackMore": {
-        "description": "Top bar, after the value an external control set: how many more targets it set (SEG-116).",
-        "placeholders": {
-            "count": {
-                "type": "int"
-            }
-        }
-    },
     "externalFeedbackBatchTitle": "{count} targets changed",
     "@externalFeedbackBatchTitle": {
         "description": "Heading of the main-screen card summarizing a multi-target external control event (SEG-116).",
@@ -6168,10 +4845,6 @@
     "@externalValueHeldReleased": {
         "description": "Value behavior: one value while held, the other when released."
     },
-    "controllerConsoleMappingsUnavailable": "These saved CTRL mappings are unavailable. Set up the jacks in Pedals.",
-    "@controllerConsoleMappingsUnavailable": {
-        "description": "The retired generic CTRL rows are visible only for removal; the Pedals page is their only configuration owner."
-    },
     "a11yMidiDisableMapping": "Disable {name}",
     "@a11yMidiDisableMapping": {
         "description": "Accessible name of the power button on an enabled mapping row.",
@@ -6199,15 +4872,6 @@
             }
         }
     },
-    "a11yMidiRemoveControl": "Remove {name}",
-    "@a11yMidiRemoveControl": {
-        "description": "Accessible name of the remove button on a mapping control card.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
     "midiActionsNeedButton": "Actions need a button.",
     "@midiActionsNeedButton": {
         "description": "Notice when Knob / fader is chosen while the mapping drives actions."
@@ -6228,10 +4892,6 @@
     "midiControlsEmpty": "Choose what this control changes.",
     "@midiControlsEmpty": {
         "description": "Placeholder when a mapping drives nothing yet."
-    },
-    "midiControlsTitle": "MIDI controls",
-    "@midiControlsTitle": {
-        "description": "Title of the MIDI controls page."
     },
     "midiDelete": "Remove",
     "@midiDelete": {
@@ -7115,15 +5775,6 @@
     "@footReverseOverdubRefused": {
         "description": "Foot Reverse: Record / Play refused an overdub on a reversed track."
     },
-    "settingsCrumb": "SETTINGS / {page}",
-    "@settingsCrumb": {
-        "description": "Breadcrumb over a Settings destination page, for example SETTINGS / Device.",
-        "placeholders": {
-            "page": {
-                "type": "String"
-            }
-        }
-    },
     "settingsNetworkTitle": "Network",
     "@settingsNetworkTitle": {
         "description": "Title of the Network settings page."
@@ -7135,10 +5786,6 @@
     "displaysTrackDisplay": "Track display",
     "@displaysTrackDisplay": {
         "description": "Heading of the Displays page card for the small panel that shows the selected track (the 7-inch panel)."
-    },
-    "displaysMainDisplay": "Main display",
-    "@displaysMainDisplay": {
-        "description": "Heading of the Displays page card for the large panel that shows the stage and pages."
     },
     "displaysNotConnected": "Not connected",
     "@displaysNotConnected": {
@@ -7351,29 +5998,13 @@
     "@aboutLastFlashedCaption": {
         "description": "Caption under the controller firmware when it comes from this console's flash record, not from the board."
     },
-    "aboutNotReportedCaption": "No device version was read",
-    "@aboutNotReportedCaption": {
-        "description": "Caption under the controller firmware when neither the board nor a flash record named a version."
+    "controllerUpdatesWithSegno": "It updates together with Segno.",
+    "@controllerUpdatesWithSegno": {
+        "description": "Under the Pedal board title on the Pedal board firmware page: there is nothing to press, the board's firmware comes with Segno's updates."
     },
-    "controllerFirmwareTitle": "Controller firmware",
-    "@controllerFirmwareTitle": {
-        "description": "Title of the Controller firmware page."
-    },
-    "controllerFirmwareCrumb": "SETTINGS / About Segno / Controller firmware",
-    "@controllerFirmwareCrumb": {
-        "description": "Breadcrumb over the Controller firmware page."
-    },
-    "controllerInstalledPanel": "Installed",
-    "@controllerInstalledPanel": {
-        "description": "Heading of the Controller firmware page's panel of what the board runs."
-    },
-    "controllerUpdateUnsupported": "Controller update support has not been established for this hardware.",
-    "@controllerUpdateUnsupported": {
-        "description": "Controller firmware page: the console cannot update the board's firmware itself."
-    },
-    "controllerSoftwareUpdates": "Software updates",
-    "@controllerSoftwareUpdates": {
-        "description": "Controller firmware page button that opens the Updates page."
+    "controllerPowerUsbRow": "USB-C",
+    "@controllerPowerUsbRow": {
+        "description": "The Pedal board firmware page's Power supply row: what the USB-C charger supplies."
     },
     "updatesPanelAvailable": "Update available",
     "@updatesPanelAvailable": {
@@ -10528,10 +9159,6 @@
     "@appearanceFootModeLoopColours": {
         "description": "Foot mode colours option"
     },
-    "displaysAppearance": "Appearance",
-    "@displaysAppearance": {
-        "description": "Displays page button that opens Setup › Appearance"
-    },
     "appearanceFootModePedalColours": "Pedal colours",
     "@appearanceFootModePedalColours": {
         "description": "Foot mode colours option: the pedals keep their own colours"
@@ -11981,22 +10608,6 @@
             }
         }
     },
-    "setupMidiLeaveTitle": "Leave this mapping?",
-    "@setupMidiLeaveTitle": {
-        "description": "Sheet asked before leaving a MIDI mapping with unsaved changes."
-    },
-    "setupMidiLeaveBody": "Your changes to it are not saved yet.",
-    "@setupMidiLeaveBody": {
-        "description": "Body of the sheet asked before leaving a MIDI mapping with unsaved changes."
-    },
-    "setupMidiKeepEditing": "Keep editing",
-    "@setupMidiKeepEditing": {
-        "description": "Closes the leave sheet and stays on the MIDI mapping."
-    },
-    "setupMidiLeave": "Leave without saving",
-    "@setupMidiLeave": {
-        "description": "Drops the MIDI mapping's unsaved changes and leaves it."
-    },
     "setupPedalsBoardTitle": "Pedal board",
     "@setupPedalsBoardTitle": {
         "description": "Setup > Pedals: the block with the drawing of the console's ten pedals."
@@ -12115,14 +10726,6 @@
     "setupPedalsColoursSub": "Each pedal's own colour, used in foot modes",
     "@setupPedalsColoursSub": {
         "description": "Setup > Pedals: under Pedal colours."
-    },
-    "setupPedalsColoursCustom": "Custom",
-    "@setupPedalsColoursCustom": {
-        "description": "Setup > Pedals: Pedal colours' value when any colour differs from the defaults."
-    },
-    "setupPedalsColoursDefault": "Default",
-    "@setupPedalsColoursDefault": {
-        "description": "Setup > Pedals: Pedal colours' value when every colour is the default."
     },
     "setupPedalsExternalTitle": "External pedals",
     "@setupPedalsExternalTitle": {
@@ -13152,10 +11755,6 @@
                 "type": "String"
             }
         }
-    },
-    "fxMoveHint": "Hold a block to move it",
-    "@fxMoveHint": {
-        "description": "Screen reader hint on a chain block."
     },
     "fxPedalsTitle": "Pedals in FX mode",
     "@fxPedalsTitle": {

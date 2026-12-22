@@ -271,22 +271,20 @@ void main() {
   });
 
   group('Controller firmware', () {
-    testWidgets('states the installed facts and that updating is not '
-        'supported', (tester) async {
+    testWidgets('states the installed facts and that the board updates '
+        'with Segno', (tester) async {
       await openFirmware(tester);
       final strings = l10n(tester);
 
-      expect(find.text(strings.controllerFirmwareTitle), findsOneWidget);
-      expect(find.text(strings.controllerFirmwareCrumb), findsOneWidget);
-      expect(find.text(strings.controllerInstalledPanel), findsOneWidget);
+      expect(find.text(strings.setupPedalBoardFirmware), findsOneWidget);
+      expect(find.text(strings.aboutPedalBoardRow), findsOneWidget);
       expect(inRow('controller_firmware', '1.4'), findsOneWidget);
       expect(
         inRow('controller_firmware', strings.aboutLastFlashedCaption),
         findsOneWidget,
       );
       expect(inRow('controller_protocol', '3'), findsOneWidget);
-      expect(find.text(strings.controllerUpdateUnsupported), findsOneWidget);
-      expect(find.byKey(const Key('controller_software_updates')), findsOne);
+      expect(find.text(strings.controllerUpdatesWithSegno), findsOneWidget);
       expect(find.textContaining('simulated'), findsNothing);
     });
 
@@ -355,30 +353,6 @@ void main() {
         findsOne,
       );
       await tester.pump(const Duration(seconds: 10));
-    });
-
-    testWidgets('Software updates goes back down to Updates', (tester) async {
-      await harness.pump(tester, factsClient: const _FactsClient(console));
-      unawaited(openUpdateSettings());
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('updates_controller_row')));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byKey(const Key('controller_software_updates')));
-      await tester.pumpAndSettle();
-      expect(find.byType(UpdatesSettingsPage), findsOneWidget);
-      expect(find.byType(ControllerFirmwarePage), findsNothing);
-    });
-
-    testWidgets('Software updates opens Updates when it is not underneath', (
-      tester,
-    ) async {
-      await harness.pump(tester);
-      unawaited(openControllerFirmware());
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('controller_software_updates')));
-      await tester.pumpAndSettle();
-      expect(find.byType(UpdatesSettingsPage), findsOneWidget);
     });
   });
 }

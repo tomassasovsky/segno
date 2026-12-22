@@ -268,17 +268,4 @@ extension EngineLocalizations on AppLocalizations {
         : khz.toStringAsFixed(1);
     return sampleRateKhz(text);
   }
-
-  String sampleRateNote(int rate) => switch (rate) {
-    44100 => sampleRateNoteCd,
-    48000 => sampleRateNoteStudio,
-    96000 => sampleRateNoteHiRes,
-    _ => '',
-  };
-
-  String setupBlurb(int step) => switch (step) {
-    0 => setupBlurbEngine,
-    1 => setupBlurbInput,
-    _ => setupBlurbReady,
-  };
 }
