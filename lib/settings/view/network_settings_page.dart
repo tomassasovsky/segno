@@ -314,13 +314,13 @@ class _WifiBlock extends StatelessWidget {
     final connected = status.connected && status.ssid.isNotEmpty;
     final idle = !state.busy && state.connectingSsid == null;
 
-    final (String title, String detail) = !state.supported
-        ? (
-            l10n.networkUnavailableTitle,
-            state.errorMessage != null
-                ? l10n.networkActionFailed
-                : l10n.wifiUnsupportedBody,
-          )
+    final (String title, String detail) = !state.settled
+        // Nothing is known about the radio before the first read answers.
+        ? state.errorMessage == null
+              ? (l10n.setupChecking, '')
+              : (l10n.networkUnavailableTitle, l10n.networkActionFailed)
+        : !state.supported
+        ? (l10n.networkUnavailableTitle, l10n.wifiUnsupportedBody)
         : !status.enabled
         ? (l10n.networkOffTitle, l10n.networkOffDetail)
         : joining != null
