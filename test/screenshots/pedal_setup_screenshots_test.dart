@@ -381,44 +381,4 @@ void main() {
       matchesGoldenFile('goldens/pedal_setup_clear_es.png'),
     );
   }, skip: !rendersScreenshots);
-
-  testWidgets('LED colors: one mode, per group and state', (tester) async {
-    await pump(tester);
-    await tester.tap(find.byKey(const Key('pedal_setup_context_leds')));
-    await tester.pumpAndSettle();
-    await shot(tester, 'leds');
-  }, skip: !rendersScreenshots);
-
-  // SEG-231: LED colours edits only Tracks and Custom.
-  testWidgets('LED colors: Custom mode', (tester) async {
-    await pump(tester);
-    await tester.tap(find.byKey(const Key('pedal_setup_context_leds')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('pedal_led_mode_custom')));
-    await tester.pumpAndSettle();
-    await shot(tester, 'leds_custom_mode');
-  }, skip: !rendersScreenshots);
-
-  testWidgets('LED color editor', (tester) async {
-    await pump(tester);
-    await tester.tap(find.byKey(const Key('pedal_setup_context_leds')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('pedal_led_state_recording')));
-    await tester.pumpAndSettle();
-    await expectLater(
-      find.byType(MaterialApp),
-      matchesGoldenFile('goldens/pedal_setup_color_editor.png'),
-    );
-  }, skip: !rendersScreenshots);
-
-  // A Custom assignment's own colours, mixed from the Pedals tab.
-  testWidgets('The colour editor on a Custom assignment', (tester) async {
-    await pump(tester);
-    await tester.tap(find.byKey(const Key('pedal_setup_color_lit')));
-    await tester.pumpAndSettle();
-    await expectLater(
-      find.byType(MaterialApp),
-      matchesGoldenFile('goldens/pedal_setup_leds_custom.png'),
-    );
-  }, skip: !rendersScreenshots);
 }

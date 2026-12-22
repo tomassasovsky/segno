@@ -368,6 +368,9 @@ abstract final class StagePalette {
   /// A Setup section's edge (`SETUP / Appearance`).
   static const Color sectionEdge = Color(0xFF1A1A1F);
 
+  /// A chosen row's ground on Setup › Pedal lights.
+  static const Color rowChosen = Color(0xFF111A22);
+
   /// An unchosen option's edge, and the Reset button's.
   static const Color optionEdge = Color(0xFF2E2E36);
 
@@ -419,6 +422,18 @@ abstract final class StagePalette {
 
   /// A key's C label.
   static const Color keyLabel = Color(0xFF6B6B75);
+
+  /// A C label on the notes editor's keys (`InstrKeyEdit`).
+  static const Color keyLabelDark = Color(0xFF4A4A52);
+
+  /// The words of a button that removes something (`InstrKeyEdit`).
+  static const Color remove = Color(0xFFE5484D);
+
+  /// The page under an instrument popup, dimmed to 72% (`InstrMidiInput`).
+  static const Color popupPageScrim = Color(0xB8050506);
+
+  /// An instrument popup's shadow: black at 45%.
+  static const Color popupPageShadow = Color(0x73000000);
 
   /// A small tag's ground (`IN USE`, `MIDI`).
   static const Color tag = Color(0xFF1C1C22);

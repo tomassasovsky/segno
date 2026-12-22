@@ -2849,6 +2849,73 @@ void main() {
       verify(() => tempo.setTempo(85)).called(1);
     });
 
+    group('Clear', () {
+      const refusal =
+          'A recording or a count-in holds the tempo. Clear the tracks first.';
+
+      testWidgets('clears the tempo and drops the step before it', (
+        tester,
+      ) async {
+        when(tempo.clearTempo).thenAnswer((_) async => EngineResult.ok);
+        seed(const LooperState(transport: manual, tracks: [Track()]));
+        await pump(tester);
+        await open(tester);
+        expect(
+          button(tester, 'stage_tempo_clear').semanticLabel,
+          'Clear tempo',
+        );
+
+        await tester.tap(key('stage_tempo_plus'));
+        verify(() => tempo.setTempo(85)).called(1);
+        await tester.tap(key('stage_tempo_clear'));
+        await tester.pump();
+        verify(tempo.clearTempo).called(1);
+        expect(key('stage_tempo_note'), findsNothing);
+        await tester.tap(key('stage_tempo_plus'));
+        verify(() => tempo.setTempo(85)).called(1);
+      });
+
+      testWidgets('is disabled with no tempo and under a MIDI clock', (
+        tester,
+      ) async {
+        for (final transport in const [
+          TransportState(),
+          TransportState(tempoBpm: 84, tempoSource: TempoSource.external),
+        ]) {
+          seed(LooperState(transport: transport, tracks: const [Track()]));
+          await pump(tester);
+          await open(tester);
+          expect(button(tester, 'stage_tempo_clear').onTap, isNull);
+          await tester.pumpWidget(const SizedBox());
+        }
+      });
+
+      testWidgets('refused, says why under the number until the next change, '
+          'and the panel keeps its size', (tester) async {
+        when(tempo.clearTempo).thenAnswer((_) async => EngineResult.notReady);
+        seed(const LooperState(transport: manual, tracks: [Track()]));
+        await pump(tester);
+        await open(tester);
+        final size = tester.getSize(key('stage_tempo_panel'));
+
+        await tester.tap(key('stage_tempo_clear'));
+        await tester.pump();
+        expect(tester.widget<AppText>(key('stage_tempo_note')).data, refusal);
+        expect(find.text(refusal), findsOneWidget);
+        expect(tester.getSize(key('stage_tempo_panel')), size);
+
+        await tester.tap(key('stage_tempo_plus'));
+        await tester.pump();
+        expect(key('stage_tempo_note'), findsNothing);
+
+        await tester.tap(key('stage_tempo_clear'));
+        await tester.pump();
+        expect(key('stage_tempo_note'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 6));
+        expect(key('stage_tempo_note'), findsNothing);
+      });
+    });
+
     testWidgets('with Start recording on Sound, Count-in says a count-in '
         'switches it to Pedal', (tester) async {
       seed(const LooperState(transport: manual, tracks: [Track()]));

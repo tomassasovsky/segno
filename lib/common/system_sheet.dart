@@ -26,6 +26,9 @@ const double kSystemSheetBand = 112;
 /// Setup page's, from the top of the screen. It opens in 160 ms and closes
 /// in 120 ms, ease-out, rising from 96%; with reduced motion it only fades.
 /// A tap outside the sheet pops it with null when [barrierDismissible].
+///
+/// With [underBand] the sheet is centred in the screen under the band, and
+/// [scrim] dims that screen (the instrument popups' boards).
 Future<T?> showSystemSheet<T>(
   BuildContext context, {
   required WidgetBuilder builder,
@@ -33,6 +36,8 @@ Future<T?> showSystemSheet<T>(
   bool barrierDismissible = true,
   bool useRootNavigator = true,
   bool overStage = false,
+  bool underBand = false,
+  Color scrim = SystemPalette.scrim,
 }) {
   return Navigator.of(context, rootNavigator: useRootNavigator).push(
     SystemSheetRoute<T>(
@@ -40,6 +45,8 @@ Future<T?> showSystemSheet<T>(
       dismissible: barrierDismissible,
       label: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       overStage: overStage,
+      underBand: underBand,
+      scrim: scrim,
       settings: routeSettings,
     ),
   );
@@ -53,6 +60,8 @@ class SystemSheetRoute<T> extends PopupRoute<T> {
     required this.dismissible,
     required this.label,
     this.overStage = false,
+    this.underBand = false,
+    this.scrim = SystemPalette.scrim,
     super.settings,
   });
 
@@ -67,6 +76,12 @@ class SystemSheetRoute<T> extends PopupRoute<T> {
 
   /// Placed on the stage under the band rather than on a Setup page.
   final bool overStage;
+
+  /// Centred in the screen under the band.
+  final bool underBand;
+
+  /// What dims the screen under the band.
+  final Color scrim;
 
   @override
   Color? get barrierColor => null;
@@ -99,6 +114,8 @@ class SystemSheetRoute<T> extends PopupRoute<T> {
   ) => SystemSheetLayer(
     animation: animation,
     overStage: overStage,
+    underBand: underBand,
+    scrim: scrim,
     child: child,
   );
 }
@@ -111,6 +128,8 @@ class SystemSheetLayer extends StatefulWidget {
     required this.animation,
     required this.child,
     this.overStage = false,
+    this.underBand = false,
+    this.scrim = SystemPalette.scrim,
     super.key,
   });
 
@@ -118,6 +137,12 @@ class SystemSheetLayer extends StatefulWidget {
   /// the SysPower and SysSaveFailed renders place it (y 542); otherwise at
   /// 56% of the whole page (AudioApply, AudioCable, y 605).
   final bool overStage;
+
+  /// Centred in the screen under the band; takes the place of [overStage].
+  final bool underBand;
+
+  /// What dims the screen under the band.
+  final Color scrim;
 
   /// 0 closed, 1 open.
   final Animation<double> animation;
@@ -163,7 +188,9 @@ class _SystemSheetLayerState extends State<SystemSheetLayer> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final height = constraints.maxHeight;
-        final middle = overStage
+        final middle = widget.underBand
+            ? (height + kSystemSheetBand) / 2
+            : overStage
             ? (height - kSystemSheetBand) * 0.56
             : height * 0.56;
         // Laid out at the board's size, and scaled down where a window has
@@ -181,9 +208,12 @@ class _SystemSheetLayerState extends State<SystemSheetLayer> {
           children: [
             Positioned.fill(
               top: kSystemSheetBand,
-              child: FadeTransition(
-                opacity: eased,
-                child: const ColoredBox(color: SystemPalette.scrim),
+              // The barrier under it takes the tap outside the sheet.
+              child: IgnorePointer(
+                child: FadeTransition(
+                  opacity: eased,
+                  child: ColoredBox(color: widget.scrim),
+                ),
               ),
             ),
             Positioned(

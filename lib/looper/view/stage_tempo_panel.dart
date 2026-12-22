@@ -73,7 +73,7 @@ class StageTempoPanelLayer extends StatelessWidget {
 }
 
 /// The tempo panel's contents: the tempo with minus and plus, Tap tempo,
-/// half and double, Count-in, Hear click, the click's volume, then the
+/// half and double, Clear, Count-in, Hear click, the click's volume, then the
 /// signature with All loop settings, and Done. Each control makes the call
 /// the Tempo & click tab makes on [TempoCubit], under the same locks.
 class StageTempoPanel extends StatelessWidget {
@@ -112,8 +112,8 @@ typedef _TempoFacts = ({
   TempoFollowState follow,
 });
 
-/// Minus, the tempo with the line under it, plus; then Tap tempo, ÷2 and
-/// ×2.
+/// Minus, the tempo with the line under it, plus; then Tap tempo, ÷2, ×2 and
+/// Clear.
 ///
 /// A step adds or takes 1 BPM from the live tempo, held between 30 and 300.
 /// The live tempo lags a set by one engine snapshot, so while it still reads
@@ -138,7 +138,39 @@ class _TempoControlsState extends State<_TempoControls> {
   /// stopwatch running since.
   ({double target, double from, Stopwatch age})? _pending;
 
+  /// Why the last Clear was refused, on the line under the number until the
+  /// next change of the tempo or [_refusedFor].
+  EngineResult? _refused;
+  Timer? _refusedTimer;
+
+  /// How long a refusal stays, as a warning in the band does.
+  static const Duration _refusedFor = Duration(seconds: 6);
+
+  void _setRefused(EngineResult? result) {
+    _refusedTimer?.cancel();
+    _refusedTimer = result == null
+        ? null
+        : Timer(_refusedFor, () => _setRefused(null));
+    if (_refused != result) setState(() => _refused = result);
+  }
+
+  @override
+  void dispose() {
+    _refusedTimer?.cancel();
+    super.dispose();
+  }
+
+  /// Back to no tempo, or the line saying why the engine keeps it.
+  Future<void> _clear() async {
+    _pending = null;
+    _setRefused(null);
+    final result = await context.read<TempoCubit>().clearTempo();
+    if (!mounted || result.isOk) return;
+    _setRefused(result);
+  }
+
   void _step(double delta) {
+    _setRefused(null);
     final looper = context.read<LooperBloc>().state;
     if (tempoLocked(looper)) return;
     final live = _liveTempo(looper);
@@ -159,12 +191,14 @@ class _TempoControlsState extends State<_TempoControls> {
 
   void _set(double bpm) {
     _pending = null;
+    _setRefused(null);
     unawaited(context.read<TempoCubit>().setTempo(bpm));
   }
 
   void _tap() {
     if (tempoLocked(context.read<LooperBloc>().state)) return;
     _pending = null;
+    _setRefused(null);
     context.read<TempoCubit>().tapTempo();
   }
 
@@ -174,6 +208,7 @@ class _TempoControlsState extends State<_TempoControls> {
     final bpm = await showTempoEntrySheet(context, current: current);
     if (bpm == null || !mounted) return;
     _pending = null;
+    _setRefused(null);
     await tempo.setTempo(bpm);
   }
 
@@ -205,7 +240,11 @@ class _TempoControlsState extends State<_TempoControls> {
     final (min, max) = kTempoRange;
     // Why the tempo can't move, or what moving it does, in place of the
     // line that says how to type one.
-    final note = tempo.clockOwns
+    final refused = _refused;
+    final note = refused != null
+        ? tempoClearRefusalReason(refused)?.call(l10n) ??
+              l10n.loopTempoClearRefused
+        : tempo.clockOwns
         ? l10n.readoutPanelClock
         : switch (tempo.follow) {
             TempoFollowState.free => null,
@@ -214,8 +253,9 @@ class _TempoControlsState extends State<_TempoControls> {
             TempoFollowState.noFollower => l10n.readoutPanelNoFollower,
             TempoFollowState.busy => l10n.readoutPanelBusy,
           };
-    final retimes =
-        !tempo.clockOwns && tempo.follow == TempoFollowState.retimes;
+    final warns =
+        refused != null ||
+        (!tempo.clockOwns && tempo.follow == TempoFollowState.retimes);
     return Column(
       key: const Key('stage_tempo_controls'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -270,28 +310,32 @@ class _TempoControlsState extends State<_TempoControls> {
                         ),
                       ],
                     ),
-                    // One line whatever it says, so the panel keeps its
+                    // One line of one height whatever it says, also when a
+                    // long note is scaled to fit, so the panel keeps its
                     // size.
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: AppText(
-                        note ??
-                            l10n.stageTempoTypeHint(min.round(), max.round()),
-                        maxLines: 1,
-                        key: Key(
-                          note == null
-                              ? 'stage_tempo_hint'
-                              : 'stage_tempo_note',
-                        ),
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          // Amber for what a change is about to do; a lock is
-                          // a plain statement.
-                          color: retimes
-                              ? context.surface.warning
-                              : StagePanelPalette.faint,
-                          fontSize: 18,
-                          height: 1.2,
+                    SizedBox(
+                      height: MediaQuery.textScalerOf(context).scale(18) * 1.2,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: AppText(
+                          note ??
+                              l10n.stageTempoTypeHint(min.round(), max.round()),
+                          maxLines: 1,
+                          key: Key(
+                            note == null
+                                ? 'stage_tempo_hint'
+                                : 'stage_tempo_note',
+                          ),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            // Amber for what a change is about to do and for a
+                            // refused Clear; a lock is a plain statement.
+                            color: warns
+                                ? context.surface.warning
+                                : StagePanelPalette.faint,
+                            fontSize: 18,
+                            height: 1.2,
+                          ),
                         ),
                       ),
                     ),
@@ -310,7 +354,7 @@ class _TempoControlsState extends State<_TempoControls> {
         Row(
           spacing: 12,
           children: [
-            // The board's 440, less the 4 its row runs over the sheet's
+            // The board's 300, less the 4 its row runs over the sheet's
             // 720: it gives way, as the board's flex row does.
             Expanded(
               child: StagePanelButton(
@@ -326,7 +370,7 @@ class _TempoControlsState extends State<_TempoControls> {
               key: const Key('stage_tempo_half'),
               label: '÷2',
               semanticLabel: l10n.stageTempoHalf,
-              width: 130,
+              width: 116,
               height: 96,
               onTap: live && bpm > 0 && bpm / 2 >= min
                   ? () => _set(bpm / 2)
@@ -336,10 +380,22 @@ class _TempoControlsState extends State<_TempoControls> {
               key: const Key('stage_tempo_double'),
               label: '×2',
               semanticLabel: l10n.stageTempoDouble,
-              width: 130,
+              width: 116,
               height: 96,
               onTap: live && bpm > 0 && bpm * 2 <= max
                   ? () => _set(bpm * 2)
+                  : null,
+            ),
+            // Live under a tempo lock: the engine says why it keeps the
+            // tempo.
+            StagePanelButton(
+              key: const Key('stage_tempo_clear'),
+              label: l10n.stageTempoClear,
+              semanticLabel: l10n.loopTempoClear,
+              width: 156,
+              height: 96,
+              onTap: bpm > 0 && !tempo.clockOwns
+                  ? () => unawaited(_clear())
                   : null,
             ),
           ],

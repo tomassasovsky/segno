@@ -6,6 +6,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/track_waveform_cubit.dart';
+import 'package:segno/looper/model/capture_count.dart';
 import 'package:segno/looper/view/live_playhead.dart';
 import 'package:segno/looper/view/track_column.dart' show TrackEmptyHint;
 import 'package:segno/theme/theme.dart';
@@ -44,7 +45,7 @@ class TrackWaveBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final channel = track.channel;
     final hasContent = track.hasContent;
-    final recording = state == LooperMeterState.recording;
+    final recording = track.state == TrackState.recording;
     final framesPerBar = recording
         ? context.select<LooperBloc, double?>(
             (bloc) =>
@@ -76,19 +77,19 @@ class TrackWaveBody extends StatelessWidget {
                     final upto = recording && capture.targetFrames > 0
                         ? capture.progress
                         : 1.0;
-                    final targetBars = recording
-                        ? (framesPerBar != null &&
-                                  framesPerBar > 0 &&
-                                  capture.targetFrames > 0
-                              ? (capture.targetFrames / framesPerBar).round()
-                              : 0)
-                        : bars ?? 0;
-                    final head = switch (state) {
-                      LooperMeterState.stopped => null,
-                      LooperMeterState.recording =>
-                        capture.targetFrames > 0 ? capture.progress : null,
-                      _ => progress,
-                    };
+                    final barLines = !recording
+                        ? (bars ?? 0).toDouble()
+                        : framesPerBar != null && framesPerBar > 0
+                        ? targetBarsOf(capture, framesPerBar)
+                        : 0.0;
+                    final double? head;
+                    if (recording) {
+                      head = capture.targetFrames > 0 ? capture.progress : null;
+                    } else {
+                      head = state == LooperMeterState.stopped
+                          ? null
+                          : progress;
+                    }
                     return CustomPaint(
                       key: Key('wave_waveform_$channel'),
                       size: Size.infinite,
@@ -101,7 +102,7 @@ class TrackWaveBody extends StatelessWidget {
                           _ => 1,
                         },
                         upto: upto,
-                        bars: targetBars,
+                        bars: barLines,
                         head: head,
                       ),
                     );
@@ -138,8 +139,9 @@ class TrackWavePainter extends CustomPainter {
   /// How far across the well the wave reaches (`0..1`).
   final double upto;
 
-  /// The loop's bars; a line between each pair.
-  final int bars;
+  /// The loop's bars, not whole for a take whose target ends inside a bar; a
+  /// line at each bar's end.
+  final double bars;
 
   /// Where the playhead is (`0..1`), or null when none is drawn.
   final double? head;

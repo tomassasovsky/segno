@@ -30,6 +30,9 @@ enum BoardGlyph {
   /// `M12 5v14M5 12h14`.
   plus,
 
+  /// `M5 12h14`.
+  minus,
+
   /// `M5 12l5 5 9-10`.
   tick,
 
@@ -87,6 +90,8 @@ class BoardGlyphPainter extends CustomPainter {
         canvas
           ..drawPath(poly([12, 5, 12, 19]), paint)
           ..drawPath(poly([5, 12, 19, 12]), paint);
+      case BoardGlyph.minus:
+        canvas.drawPath(poly([5, 12, 19, 12]), paint);
       case BoardGlyph.tick:
         canvas.drawPath(poly([5, 12, 10, 17, 19, 7]), paint);
       case BoardGlyph.wave:
@@ -520,8 +525,16 @@ class BoardButton extends StatelessWidget {
     this.dashed = false,
     this.anchor = AlignmentDirectional.centerStart,
     this.height = 64,
+    this.ink,
+    this.autofocus = false,
     super.key,
   });
+
+  /// The words' colour, unless it is the button's own (Remove's red).
+  final Color? ink;
+
+  /// Whether it takes focus when it appears (the encoder lands on it).
+  final bool autofocus;
 
   /// Its height: 64, or 52 inside a strip (InstrMain's Modulate).
   final double height;
@@ -548,13 +561,16 @@ class BoardButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => BoardTappable(
     semanticLabel: label,
+    autofocus: autofocus,
     onTap: onTap,
     builder: (context, pressed) {
-      final ink = primary
-          ? StagePalette.band
-          : dashed
-          ? StagePalette.muted
-          : StagePalette.buttonInk;
+      final ink =
+          this.ink ??
+          (primary
+              ? StagePalette.band
+              : dashed
+              ? StagePalette.muted
+              : StagePalette.buttonInk);
       final face = AnimatedContainer(
         // The pressed look shows at once; every other change, a release
         // included, eases.
@@ -640,11 +656,28 @@ class BoardOption extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.minHeight = 64,
+    this.sub,
+    this.fontSize = 23,
+    this.tickRoom = false,
+    this.autofocus = false,
     super.key,
   });
 
   /// The words.
   final String label;
+
+  /// The line under the words.
+  final String? sub;
+
+  /// The words' size.
+  final double fontSize;
+
+  /// Whether the words stay clear of the tick, which then sits 10 px inside
+  /// the tile's edge (`InstrMidiInput`).
+  final bool tickRoom;
+
+  /// Whether it takes focus when it appears (the encoder lands on it).
+  final bool autofocus;
 
   /// Whether it is the one chosen.
   final bool selected;
@@ -657,8 +690,9 @@ class BoardOption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => BoardTappable(
-    semanticLabel: label,
+    semanticLabel: [label, ?sub].join(', '),
     selected: selected,
+    autofocus: autofocus,
     radius: 14,
     onTap: onTap,
     builder: (context, pressed) => AnimatedContainer(
@@ -684,10 +718,21 @@ class BoardOption extends StatelessWidget {
         children: [
           // Holds the tile's least height, so the label sits centred in it.
           SizedBox(height: minHeight - 16 - (selected ? 6 : 4)),
-          BoardText(label, size: 23, weight: FontWeight.w700),
+          Padding(
+            padding: EdgeInsets.only(right: tickRoom ? 36 : 0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                BoardText(label, size: fontSize, weight: FontWeight.w700),
+                if (sub case final sub?)
+                  BoardText(sub, size: 18, color: StagePalette.muted),
+              ],
+            ),
+          ),
           if (selected)
             Positioned(
-              top: -9 + 10 - 8,
+              top: tickRoom ? 2 : -9 + 10 - 8,
               right: -12 + 10 - 3,
               child: Container(
                 width: 30,

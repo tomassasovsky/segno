@@ -351,6 +351,7 @@ void main() {
       initialState: const PedalState(status: PedalLinkStatus.connected),
     );
     final tempo = _MockTempoCubit();
+    when(tempo.clearTempo).thenAnswer((_) async => EngineResult.notReady);
     whenListen(
       tempo,
       const Stream<TempoState>.empty(),
@@ -1671,7 +1672,15 @@ void main() {
 
   // SEG-194: the tempo panel above the footer (STAGE / Tempo panel), with
   // the footer naming the count-in and the click beside the tempo.
-  for (final scene in const ['open', 'locked', 'sound', 'spanish']) {
+  for (final scene in const [
+    'open',
+    'locked',
+    'sound',
+    'spanish',
+    'unset',
+    'refused',
+    'refused_es',
+  ]) {
     testWidgets('the tempo panel: $scene', (tester) async {
       seed(
         LooperState(
@@ -1683,10 +1692,12 @@ void main() {
             inputChannels: 2,
             outputChannels: 2,
           ),
-          transport: const TransportState(
-            tempoBpm: 84,
-            tempoSource: TempoSource.manual,
-          ),
+          transport: scene == 'unset'
+              ? const TransportState()
+              : const TransportState(
+                  tempoBpm: 84,
+                  tempoSource: TempoSource.manual,
+                ),
           // Locked: loops recorded with no tempo have no bar grid to retime.
           tempoFollow: scene == 'locked'
               ? TempoFollowState.noGrid
@@ -1721,12 +1732,19 @@ void main() {
       }
       await pump(
         tester,
-        locale: scene == 'spanish' ? const Locale('es') : null,
+        locale: scene == 'spanish' || scene.endsWith('_es')
+            ? const Locale('es')
+            : null,
       );
       await tester.tap(find.byKey(const Key('stage_band_bpm')));
       await tester.pump();
       // The panel's 160 ms opening motion.
       await tester.pump(const Duration(milliseconds: 200));
+      if (scene.startsWith('refused')) {
+        await tester.tap(find.byKey(const Key('stage_tempo_clear')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+      }
       expect(find.byKey(const Key('stage_tempo_panel')), findsOneWidget);
       expect(tester.takeException(), isNull);
       await expectLater(
@@ -2426,6 +2444,124 @@ void main() {
       }, skip: !rendersScreenshots);
     }
   }
+
+  // SEG-245: one block for each bar of an open take, past four and past the
+  // sixteen the row holds, on the stage and in a foot mode.
+  LooperState openTakes() => LooperState(
+    status: const EngineStatus(
+      isConnected: true,
+      devicePresent: true,
+      deviceName: 'Segno',
+      sampleRate: 48000,
+      inputChannels: 2,
+      outputChannels: 2,
+    ),
+    transport: const TransportState(
+      tempoBpm: 120,
+      tempoSource: TempoSource.manual,
+    ),
+    tracks: [
+      for (var channel = 0; channel < 4; channel++)
+        Track(
+          channel: channel,
+          state: TrackState.recording,
+          lengthFrames: 96000,
+        ),
+    ],
+  );
+  const openTakePlayhead = Playhead(
+    captures: [
+      TakeCapture(frames: 38400),
+      TakeCapture(frames: 336000),
+      TakeCapture(frames: 432000),
+      TakeCapture(frames: 1584000),
+    ],
+  );
+
+  for (final view in TrackView.values) {
+    testWidgets('open takes in bars 1, 4, 5 and 17, ${view.name} view', (
+      tester,
+    ) async {
+      levels(
+        const MeterLevels(
+          tracks: [
+            TrackLevels(input: 0.3),
+            TrackLevels(input: 0.4),
+            TrackLevels(input: 0.5),
+            TrackLevels(input: 0.4),
+          ],
+        ),
+      );
+      when(() => repository.playhead).thenReturn(openTakePlayhead);
+      seed(openTakes());
+      await appearance.choose(appearance.state.copyWith(trackView: view));
+      await pump(tester);
+      await expectLater(
+        find.byType(TracksView),
+        matchesGoldenFile('goldens/tracks_take_open_${view.name}.png'),
+      );
+    }, skip: !rendersScreenshots);
+  }
+
+  testWidgets('open takes in a foot mode', (tester) async {
+    when(() => repository.playhead).thenReturn(openTakePlayhead);
+    seed(openTakes());
+    control.setMode(InteractionMode.reverse);
+    await pump(tester);
+    await expectLater(
+      find.byType(TracksView),
+      matchesGoldenFile('goldens/tracks_take_open_foot.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  // SEG-245: a take's bars joining, 60 frames a second, for the review
+  // video: from its first bar into its sixth at 120 BPM.
+  testWidgets("a take's bars joining, frame by frame", (tester) async {
+    const rate = 48000;
+    const perFrame = rate ~/ 60;
+    final playheads = StreamController<Playhead>.broadcast();
+    addTearDown(playheads.close);
+    Playhead at(int frame) =>
+        Playhead(captures: [TakeCapture(frames: rate + frame * perFrame)]);
+    when(() => repository.playheads).thenAnswer((_) => playheads.stream);
+    when(() => repository.playhead).thenReturn(at(0));
+    levels(const MeterLevels(tracks: [TrackLevels(input: 0.4)]));
+    seed(
+      const LooperState(
+        status: EngineStatus(
+          isConnected: true,
+          devicePresent: true,
+          deviceName: 'Segno',
+          sampleRate: rate,
+          inputChannels: 2,
+          outputChannels: 2,
+        ),
+        transport: TransportState(
+          tempoBpm: 120,
+          tempoSource: TempoSource.manual,
+        ),
+        tracks: [
+          Track(state: TrackState.recording, lengthFrames: rate),
+          Track(channel: 1),
+          Track(channel: 2),
+          Track(channel: 3),
+        ],
+      ),
+    );
+    await pump(tester, animations: true);
+    const tick = Duration(microseconds: 16667);
+    for (var index = 0; index < 570; index++) {
+      playheads.add(at(index));
+      await tester.pump(Duration.zero);
+      await tester.pump(tick);
+      await expectLater(
+        find.byKey(const Key('tracks_column_0')),
+        matchesGoldenFile(
+          'goldens/anim_take/frame_${index.toString().padLeft(4, '0')}.png',
+        ),
+      );
+    }
+  }, skip: !rendersScreenshots);
 
   // SEG-202: a take pressed half way through a running loop draws its
   // waveform and its bar where it plays in the loop.

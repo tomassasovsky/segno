@@ -32,6 +32,7 @@ import 'package:segno/control/binding/pedal_binding.dart';
 import 'package:segno/control/binding/pedal_binding_set.dart';
 import 'package:segno/control/binding/pedal_button_legend.dart';
 import 'package:segno/control/binding/pedal_colours.dart';
+import 'package:segno/control/binding/pedal_led_map.dart';
 import 'package:segno/control/binding/pedal_setup.dart';
 import 'package:segno/control/control_projection.dart';
 import 'package:segno/control/foot_fade_actions.dart';
@@ -1499,11 +1500,12 @@ class ControlCubit({
   final _physicalContact = Object();
   final _pressedButtons = <PedalButton, Object>{};
 
-  /// The pedals whose press is still in its short dark blink: a pedal lit
-  /// white blinks off for [pressBlinkTime] when pressed (projectFrame).
+  /// The pedals whose press is still in its short dark blink: a pedal lit in
+  /// the pressed colour blinks off for [pressBlinkTime] when pressed
+  /// (projectFrame).
   final _pressBlinks = <PedalButton, Timer>{};
 
-  /// How long a press of a pedal lit white blinks dark.
+  /// How long a press of a pedal lit in the pressed colour blinks dark.
   static const Duration pressBlinkTime = Duration(milliseconds: 120);
 
   /// The frame last sent to the pedal.
@@ -1857,12 +1859,17 @@ class ControlCubit({
 
   /// Saves the built-in pedal setup before making it live. A storage refusal
   /// leaves both the current gestures and the confirmed setup untouched.
+  ///
+  /// The pedal lights and colours stay the live ones: their own pages save
+  /// them as they are chosen, and [setup] may be a draft from before that.
   Future<void> setPedalSetup(PedalSetup setup) => _enqueuePedalSetup(
     () => _withLiveLogicalIntent(
       setup.copyWith(
         external: state.pedalSetup.external.withConfigurationFrom(
           setup.external,
         ),
+        leds: state.pedalSetup.leds,
+        colours: state.pedalSetup.colours,
       ),
     ),
   );
@@ -1871,15 +1878,22 @@ class ControlCubit({
   /// [change] runs on the colours read from storage, after the boot read,
   /// so a choice made before it never writes the defaults over the rest of
   /// the saved setup. A stored setup that failed to read is left as it is.
-  void changePedalColours(PedalColours Function(PedalColours current) change) {
-    _enqueuePedalSetup(() {
-      if (state.pedalSetupUnavailable) return null;
-      final setup = state.pedalSetup;
-      return _withLiveLogicalIntent(
-        setup.copyWith(colours: change(setup.colours)),
+  void changePedalColours(PedalColours Function(PedalColours current) change) =>
+      _changePedalSetup(
+        (setup) => setup.copyWith(colours: change(setup.colours)),
       );
-    }).ignore();
-  }
+
+  /// Changes the pedal lights alone (Setup › Pedal lights), as
+  /// [changePedalColours] changes the pedal colours.
+  void changePedalLights(PedalLedMap Function(PedalLedMap current) change) =>
+      _changePedalSetup((setup) => setup.copyWith(leds: change(setup.leds)));
+
+  void _changePedalSetup(PedalSetup Function(PedalSetup current) change) =>
+      _enqueuePedalSetup(
+        () => state.pedalSetupUnavailable
+            ? null
+            : _withLiveLogicalIntent(change(state.pedalSetup)),
+      ).ignore();
 
   PedalSetup _withLiveLogicalIntent(PedalSetup setup) {
     var external = setup.external;
@@ -3422,11 +3436,15 @@ class ControlCubit({
     if (_pendingRestore.any((key) => key.button == button)) return;
     if (_pressedButtons.containsKey(button)) return;
     _pressedButtons[button] = owner;
-    // Only a pedal lit white blinks; every other press flashes white.
+    // Only a pedal already lit in the pressed colour blinks; every other
+    // press flashes in it.
     final shown = _shownFrame;
     if (shown != null &&
         shown.isLit(button) &&
-        isWhiteLed(shown.colorFor(button))) {
+        hidesPressFlash(
+          shown.colorFor(button),
+          state.pedalSetup.leds.of(PedalLight.pressed),
+        )) {
       _pressBlinks[button]?.cancel();
       _pressBlinks[button] = Timer(pressBlinkTime, () {
         _pressBlinks.remove(button);
