@@ -373,13 +373,13 @@ amixer -c USB get 'Analogue Output 01'
 - **Not controllable:** on the 4i4 (3rd gen) the headphone jack plays line
   outputs 3-4, and no routing separates them.
 - **Monitor level and input gain** are hardware knobs on most models. The
-  input meter on Settings → Audio routing → Input setup reads the input
+  input meter on Sound → Input setup reads the input
   before Segno's trim and marks a band from -18 to -6 dBFS: turn the gain knob
   until the loudest playing peaks there.
 
 ### The interface's input switches (#1646)
 
-Settings → Audio routing → Input setup has an **Interface** row for the
+Sound → Input setup has an **Interface** row for the
 selected input: Inst or Line, Pad, Air and 48 V, as far as the interface lets
 software set them. Segno stores none of them. It reads what the interface
 holds twice a second while the tab is open (so a front-panel press shows),

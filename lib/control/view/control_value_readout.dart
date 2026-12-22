@@ -1,8 +1,8 @@
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno/audio_setup/view/level_labels.dart'
+    show routingPlacementLabel;
 import 'package:segno/control/binding/control_value_target.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/view/audio_routing/audio_routing_widgets.dart'
-    show routingPlacementLabel;
 import 'package:segno/looper/view/signal_graph/signal_style.dart';
 import 'package:segno/looper/view/tempo_labels.dart';
 

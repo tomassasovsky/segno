@@ -3358,7 +3358,7 @@ a take's chains, where it used to hold each effect as it stood at arm.
 
 ## November 2026 The interface's input switches (#1646)
 
-- Settings → Audio routing → Input setup has an **Interface** row for the
+- Sound → Input setup has an **Interface** row for the
   selected input: Inst or Line, Pad, Air (a switch, or Off / Presence /
   Presence + Drive) and 48 V with the inputs its switch powers. Segno stores
   nothing: `InterfaceInputsCubit` reads the interface at each device open,

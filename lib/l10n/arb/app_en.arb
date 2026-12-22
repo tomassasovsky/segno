@@ -3561,10 +3561,6 @@
     "@loopSettingsTitle": {
         "description": "Title of Loop settings, over its four tabs."
     },
-    "loopSettingsCrumb": "SETTINGS",
-    "@loopSettingsCrumb": {
-        "description": "Breadcrumb over the Loop settings tabs."
-    },
     "loopSettingsCrumbNested": "SETTINGS / Loop settings",
     "@loopSettingsCrumbNested": {
         "description": "Breadcrumb over a page opened from a Loop settings tab (Time signature)."
@@ -4105,15 +4101,6 @@
     "@loopScopeDefaults": {
         "description": "Scope selector: the defaults."
     },
-    "loopScopeTrack": "Track {track}",
-    "@loopScopeTrack": {
-        "description": "Accessible name of a scope selector track button.",
-        "placeholders": {
-            "track": {
-                "type": "int"
-            }
-        }
-    },
     "loopLengthLabel": "Loop length",
     "@loopLengthLabel": {
         "description": "Length field label."
@@ -4320,21 +4307,9 @@
     "@loopSettingsRefusedBody": {
         "description": "Under loopSettingsRefused (#1562)."
     },
-    "routingTitle": "Audio routing",
-    "@routingTitle": {
-        "description": "Title of the Audio routing settings route."
-    },
     "routingTabInputSetup": "Input setup",
     "@routingTabInputSetup": {
         "description": "Audio routing task: set an input up."
-    },
-    "routingTabRecordingInputs": "Recording inputs",
-    "@routingTabRecordingInputs": {
-        "description": "Audio routing task: choose what a track records."
-    },
-    "routingTabOutputRouting": "Output routing",
-    "@routingTabOutputRouting": {
-        "description": "Audio routing task: choose where a source is sent."
     },
     "routingTabOutputSetup": "Output setup",
     "@routingTabOutputSetup": {
@@ -4515,17 +4490,9 @@
     "@routingPhantomConfirm": {
         "description": "Confirm button that turns phantom power on."
     },
-    "routingRecordFrom": "Record from",
-    "@routingRecordFrom": {
-        "description": "Heading over the inputs a track records."
-    },
     "routingLockedInputs": "Finish recording to change inputs.",
     "@routingLockedInputs": {
         "description": "Why a capturing track cannot change its sources."
-    },
-    "routingNoInputs": "No inputs selected for this track.",
-    "@routingNoInputs": {
-        "description": "Shown when a track records nothing."
     },
     "outputPairLabel": "Outputs {first}–{second}",
     "@outputPairLabel": {
@@ -4559,18 +4526,6 @@
             }
         },
         "description": "A destination holding one jack, on an odd-channel device."
-    },
-    "routingKindLive": "Live inputs",
-    "@routingKindLive": {
-        "description": "The source kind: what the jacks are hearing now."
-    },
-    "routingKindTracks": "Recorded tracks",
-    "@routingKindTracks": {
-        "description": "The source kind: what the tracks play back."
-    },
-    "routingKindPlayers": "Backing & click",
-    "@routingKindPlayers": {
-        "description": "The source kind: the click and the backing player."
     },
     "routingSourceClick": "Click",
     "routingSourceBacking": "Backing track",
@@ -4688,10 +4643,6 @@
     "@fxEffectsOn": {
         "description": "The label before the parts picker over a track with more than one part (FxParts)."
     },
-    "fxAddEffects": "Add effects",
-    "@fxAddEffects": {
-        "description": "Opens the effect library for this destination."
-    },
     "fxPlacementPre": "Pre",
     "@fxPlacementPre": {
         "description": "Placement tag: recorded into the loop."
@@ -4807,10 +4758,6 @@
     "fxModulePartial": "Some controls do not reach the sound yet",
     "@fxModulePartial": {
         "description": "Readiness note for an effect the engine builds only partly."
-    },
-    "fxEffectOptions": "Effect options",
-    "@fxEffectOptions": {
-        "description": "Opens rename, reorder and remove for one effect."
     },
     "fxPlacementCaption": "Placement",
     "@fxPlacementCaption": {
@@ -5140,41 +5087,9 @@
             }
         }
     },
-    "routingHearLive": "Hear live",
-    "@routingHearLive": {
-        "description": "Heading over the live-monitoring choice."
-    },
-    "routingHearOff": "Off",
-    "@routingHearOff": {
-        "description": "Never hear this input live."
-    },
-    "routingHearAuto": "Auto",
-    "@routingHearAuto": {
-        "description": "Hear this input while a track that records it is armed."
-    },
-    "routingHearOn": "On",
-    "@routingHearOn": {
-        "description": "Always hear this input live."
-    },
-    "routingHearAutoOff": "Live off · follows armed or recording tracks",
-    "@routingHearAutoOff": {
-        "description": "Auto is chosen and nothing is armed, so the input is not heard."
-    },
-    "routingHearAutoOn": "Live on · follows armed or recording tracks",
-    "@routingHearAutoOn": {
-        "description": "Auto is chosen and a track that records this input is armed."
-    },
     "routingHearMuted": "Muted in Mixer · nothing is heard",
     "@routingHearMuted": {
         "description": "The input monitor is muted, so the choice above changes nothing."
-    },
-    "routingSendTo": "Send to",
-    "@routingSendTo": {
-        "description": "Heading over the destinations a source reaches."
-    },
-    "routingNoDestinations": "No outputs selected. This source reaches nothing.",
-    "@routingNoDestinations": {
-        "description": "Shown when the chosen source drives no destination."
     },
     "routingNoDestinationsYet": "No outputs until an interface is open.",
     "@routingNoDestinationsYet": {
@@ -5208,18 +5123,6 @@
     "routingOutputSilent": "−∞",
     "@routingOutputSilent": {
         "description": "A meter reading below the scale: nothing is coming out."
-    },
-    "routingInputNames": "Input names",
-    "@routingInputNames": {
-        "description": "The page that names the hardware inputs."
-    },
-    "routingOutputNames": "Output names",
-    "@routingOutputNames": {
-        "description": "The page that names the destinations."
-    },
-    "routingRename": "Rename",
-    "@routingRename": {
-        "description": "Changes what a port is called."
     },
     "routingRenameTitle": "Rename",
     "@routingRenameTitle": {
@@ -5266,8 +5169,6 @@
     "routingNameSaveFailed": "Could not save this name. Try again.",
     "routingNameChangedDevice": "The audio device changed. Close this sheet and open the name again.",
     "routingNameRecoveryRequired": "The name could not be restored. Reload this device before editing it again.",
-    "routingDestinationUnavailable": "Unavailable on this device",
-    "routingInputUnavailable": "Input unavailable on this device",
     "routingTrackFull": "A track records at most {count} inputs. Free one to add another.",
     "@routingTrackFull": {
         "placeholders": {
@@ -5288,6 +5189,92 @@
                 "type": "int"
             }
         }
+    },
+    "soundTracks": "Tracks",
+    "@soundTracks": {
+        "description": "Sound section title over the eight track cards."
+    },
+    "soundFxOn": "FX",
+    "@soundFxOn": {
+        "description": "Badge on a Sound card whose effect chain is on."
+    },
+    "soundFxOff": "FX off",
+    "@soundFxOff": {
+        "description": "Badge on a Sound card whose effect chain is off."
+    },
+    "soundTrackNoInput": "no input",
+    "@soundTrackNoInput": {
+        "description": "Under a track's name on Sound when it records nothing."
+    },
+    "soundInputPhantom": "{jacks} · 48V",
+    "@soundInputPhantom": {
+        "description": "An input's jacks with phantom power on.",
+        "placeholders": {
+            "jacks": {
+                "type": "String"
+            }
+        }
+    },
+    "soundOutputPair": "Out {first}–{second}",
+    "@soundOutputPair": {
+        "description": "An output's two jacks.",
+        "placeholders": {
+            "first": {
+                "type": "int"
+            },
+            "second": {
+                "type": "int"
+            }
+        }
+    },
+    "soundOutputOne": "Out {number}",
+    "@soundOutputOne": {
+        "description": "An output's single jack.",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "editPanelPlaysThrough": "Plays through",
+    "@editPanelPlaysThrough": {
+        "description": "Mix and routing section: the outputs a source reaches."
+    },
+    "editPanelPlaysNowhere": "No output chosen, so it is not heard",
+    "@editPanelPlaysNowhere": {
+        "description": "Beside Plays through when no output is on."
+    },
+    "editPanelPlaysHere": "Plays here",
+    "@editPanelPlaysHere": {
+        "description": "Mix and routing section: what an output carries."
+    },
+    "editPanelPlaysHereHint": "Tap to send something here, or to take it out",
+    "@editPanelPlaysHereHint": {
+        "description": "Beside Plays here."
+    },
+    "editPanelRecordsFromHint": "Tap one input or several",
+    "@editPanelRecordsFromHint": {
+        "description": "Beside Records from."
+    },
+    "editPanelRecordsIntoHint": "Tap one track or several",
+    "@editPanelRecordsIntoHint": {
+        "description": "Beside Records into."
+    },
+    "editPanelRecordsIntoLocked": "A track that is recording cannot change now",
+    "@editPanelRecordsIntoLocked": {
+        "description": "Beside Records into while a track is locked."
+    },
+    "editPanelStereoOrMono": "Stereo or mono",
+    "@editPanelStereoOrMono": {
+        "description": "An output's tile."
+    },
+    "editPanelChainOn": "Chain on",
+    "@editPanelChainOn": {
+        "description": "Over the chain switch while the chain is on."
+    },
+    "editPanelChainOff": "Chain off",
+    "@editPanelChainOff": {
+        "description": "Over the chain switch while the chain is off."
     },
     "a11yMixerUnsolo": "Stop soloing track {number}",
     "@a11yMixerUnsolo": {
@@ -12861,23 +12848,19 @@
     "@soundClose": {
         "description": "The Sound page close button, for a screen reader."
     },
-    "soundHint": "Tap any cell to change it. The loops keep playing.",
+    "soundHint": "Tap anything to change it below.",
     "@soundHint": {
         "description": "Under the Sound title."
-    },
-    "soundSource": "Source",
-    "@soundSource": {
-        "description": "Sound table column head."
     },
     "soundEffects": "Effects",
     "@soundEffects": {
         "description": "Sound table column head, and the edit panel tab."
     },
-    "soundRecordsInto": "Records into track",
+    "soundRecordsInto": "Records into",
     "@soundRecordsInto": {
         "description": "Sound table column head."
     },
-    "soundHearLive": "Hear live",
+    "soundHearLive": "Hear it live",
     "@soundHearLive": {
         "description": "Sound table column head."
     },
@@ -12885,77 +12868,21 @@
     "@soundLiveInputs": {
         "description": "Sound section title."
     },
-    "soundInstruments": "Instruments",
-    "@soundInstruments": {
-        "description": "Sound section title."
-    },
-    "soundInstrumentsNote": "played from the USB keyboard",
-    "@soundInstrumentsNote": {
-        "description": "Beside the Instruments section title."
-    },
-    "soundOpenInstruments": "Open Instruments",
-    "@soundOpenInstruments": {
-        "description": "Link beside the Instruments section."
-    },
-    "soundTracksBank": "Tracks · bank {bank}",
-    "@soundTracksBank": {
-        "description": "Sound section title; bank is a letter.",
-        "placeholders": {
-            "bank": {
-                "type": "String"
-            }
-        }
-    },
-    "soundShowBank": "Show bank {bank}",
-    "@soundShowBank": {
-        "description": "Link that lists the other bank.",
-        "placeholders": {
-            "bank": {
-                "type": "String"
-            }
-        }
-    },
     "soundBackingAndClick": "Backing and click",
     "@soundBackingAndClick": {
         "description": "Sound section title."
-    },
-    "soundLooped": "Looped",
-    "@soundLooped": {
-        "description": "Under an input effect recorded into the loop."
-    },
-    "soundLive": "Live",
-    "@soundLive": {
-        "description": "Under an input effect only heard live."
-    },
-    "soundRecordsIntoTrack": "Records into track {number}",
-    "@soundRecordsIntoTrack": {
-        "description": "A track chip, for a screen reader.",
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
     },
     "soundHearNever": "Never",
     "@soundHearNever": {
         "description": "Hear live choice."
     },
-    "soundHearRecording": "Recording",
+    "soundHearRecording": "While recording",
     "@soundHearRecording": {
         "description": "Hear live choice."
     },
     "soundHearAlways": "Always",
     "@soundHearAlways": {
         "description": "Hear live choice."
-    },
-    "soundSendTo": "Send to {output}",
-    "@soundSendTo": {
-        "description": "An output check, for a screen reader.",
-        "placeholders": {
-            "output": {
-                "type": "String"
-            }
-        }
     },
     "soundInputPair": "In {first}–{second}",
     "@soundInputPair": {
@@ -13029,62 +12956,17 @@
     "@soundMute": {
         "description": "An output Mute button."
     },
-    "soundInputSetup": "Input setup",
-    "@soundInputSetup": {
-        "description": "Link to Input setup."
-    },
-    "soundInputSetupNote": "Gain, 48 V phantom power, stereo pairs and names.",
-    "@soundInputSetupNote": {
-        "description": "Under Input setup."
-    },
-    "editPanelMix": "Mix",
+    "editPanelMix": "Mix and routing",
     "@editPanelMix": {
-        "description": "Edit panel tab."
-    },
-    "editPanelInput": "Input",
-    "@editPanelInput": {
         "description": "Edit panel tab."
     },
     "editPanelClose": "Close the panel",
     "@editPanelClose": {
         "description": "Edit panel close button, for a screen reader."
     },
-    "editPanelChain": "Chain",
-    "@editPanelChain": {
-        "description": "Label before the chain blocks."
-    },
     "editPanelAdd": "+ Add",
     "@editPanelAdd": {
         "description": "The add block."
-    },
-    "editPanelRouting": "Placement and routing ›",
-    "@editPanelRouting": {
-        "description": "Opens Sound."
-    },
-    "editPanelInputCaption": "Heard live and recorded into new takes",
-    "@editPanelInputCaption": {
-        "description": "What an input chain changes."
-    },
-    "editPanelOutputCaption": "Changes everything sent there",
-    "@editPanelOutputCaption": {
-        "description": "What an output chain changes."
-    },
-    "editPanelTrackCaption": "Changes how the track plays back",
-    "@editPanelTrackCaption": {
-        "description": "What the all tracks chain changes."
-    },
-    "editPanelInputChip": "IN {number}",
-    "@editPanelInputChip": {
-        "description": "The chip before an input name.",
-        "placeholders": {
-            "number": {
-                "type": "int"
-            }
-        }
-    },
-    "editPanelOutputChip": "OUT",
-    "@editPanelOutputChip": {
-        "description": "The chip before an output name."
     },
     "editPanelEncoder": "Encoder",
     "@editPanelEncoder": {
@@ -13126,10 +13008,6 @@
     "editPanelLevel": "Level",
     "@editPanelLevel": {
         "description": "The Mix tab's tile for a track's playback level."
-    },
-    "editPanelSendsTo": "Sends to",
-    "@editPanelSendsTo": {
-        "description": "Mix tile."
     },
     "editPanelRecordsFrom": "Records from",
     "@editPanelRecordsFrom": {
@@ -13398,7 +13276,7 @@
     "@fxPushChainOn": {
         "description": "The encoder strip’s hint while the chain is off."
     },
-    "fxAllTracksCaption": "The tracks together, before Main and Monitor",
+    "fxAllTracksCaption": "Effects on all eight together",
     "@fxAllTracksCaption": {
         "description": "The All tracks panel’s caption beside its name (FxAllTracks)."
     },

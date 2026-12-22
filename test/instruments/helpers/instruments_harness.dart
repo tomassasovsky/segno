@@ -10,9 +10,9 @@ import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
 import 'package:segno/control/control.dart';
 import 'package:segno/instruments/view/computer_keys_host.dart';
+import 'package:segno/instruments/view/instruments_page.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
-import 'package:segno/looper/view/audio_routing/audio_routing_page.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
@@ -120,7 +120,7 @@ Future<void> pumpInstruments(
                 NoticeTheme.standard,
               ],
             ),
-            home: const AudioRoutingPage(instruments: true),
+            home: const InstrumentsPage(),
           ),
         ),
       ),
