@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:controller_repository/controller_repository.dart';
-import 'package:cpu_load_repository/cpu_load_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:instrument_repository/instrument_repository.dart';
@@ -144,9 +143,6 @@ void main() {
             ),
 
             RepositoryProvider.value(value: repository),
-            RepositoryProvider<CpuLoadRepository>.value(
-              value: const CpuLoadRepository.unsupported(),
-            ),
             RepositoryProvider.value(value: timing),
             RepositoryProvider.value(value: recordOptions),
             RepositoryProvider.value(value: tempo),

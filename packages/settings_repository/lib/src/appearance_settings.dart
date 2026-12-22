@@ -30,15 +30,6 @@ enum StageTextSize {
   large,
 }
 
-/// Whether a row at the stage's foot names what each pedal does next.
-enum PedalStripSetting {
-  /// No strip: the default.
-  off,
-
-  /// The strip shows.
-  on,
-}
-
 /// What each track shows while the pedals are in Mixer mode.
 enum MixerModeShows {
   /// The level.
@@ -86,7 +77,6 @@ class AppearanceSettings {
     this.trackView = TrackView.meters,
     this.overdubColour = OverdubColour.amber,
     this.textSize = StageTextSize.normal,
-    this.pedalStrip = PedalStripSetting.off,
     this.mixerMode = MixerModeShows.levelAndPan,
     this.motion = StageMotion.full,
     this.setupOpensAs = SetupOpensAs.fullScreen,
@@ -101,9 +91,6 @@ class AppearanceSettings {
 
   /// The stage's text size.
   final StageTextSize textSize;
-
-  /// Whether the pedal strip shows.
-  final PedalStripSetting pedalStrip;
 
   /// What Mixer mode shows on each track.
   final MixerModeShows mixerMode;
@@ -122,7 +109,6 @@ class AppearanceSettings {
     TrackView? trackView,
     OverdubColour? overdubColour,
     StageTextSize? textSize,
-    PedalStripSetting? pedalStrip,
     MixerModeShows? mixerMode,
     StageMotion? motion,
     SetupOpensAs? setupOpensAs,
@@ -131,7 +117,6 @@ class AppearanceSettings {
     trackView: trackView ?? this.trackView,
     overdubColour: overdubColour ?? this.overdubColour,
     textSize: textSize ?? this.textSize,
-    pedalStrip: pedalStrip ?? this.pedalStrip,
     mixerMode: mixerMode ?? this.mixerMode,
     motion: motion ?? this.motion,
     setupOpensAs: setupOpensAs ?? this.setupOpensAs,
@@ -144,7 +129,6 @@ class AppearanceSettings {
       other.trackView == trackView &&
       other.overdubColour == overdubColour &&
       other.textSize == textSize &&
-      other.pedalStrip == pedalStrip &&
       other.mixerMode == mixerMode &&
       other.motion == motion &&
       other.setupOpensAs == setupOpensAs &&
@@ -155,7 +139,6 @@ class AppearanceSettings {
     trackView,
     overdubColour,
     textSize,
-    pedalStrip,
     mixerMode,
     motion,
     setupOpensAs,

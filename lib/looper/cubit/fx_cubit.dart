@@ -1003,32 +1003,6 @@ class FxCubit({
     );
   }
 
-  /// Moves to [kind], landing on the source that kind was left on.
-  void showKind(FxDestinationKind kind) {
-    if (state.kind == kind) return;
-    emit(state.copyWith(kind: kind));
-  }
-
-  /// Selects [index] within the current kind.
-  ///
-  /// Switching tracks resets the part to Whole track: a part index means a
-  /// lane of the track it was chosen on, and carrying it to another track
-  /// would open a stranger's second part — or nothing at all.
-  void selectSource(int index) {
-    if (state.index == index) return;
-    emit(
-      state.kind == FxDestinationKind.recordedTrack
-          ? state.copyWith(index: index, part: FxTrackPart.whole)
-          : state.copyWith(index: index),
-    );
-  }
-
-  /// Selects which part of the current recorded track is being edited.
-  void selectPart(FxTrackPart part) {
-    if (state.kind != FxDestinationKind.recordedTrack) return;
-    emit(state.copyWith(part: part));
-  }
-
   /// Points the page at [destination] outright — for an entry from somewhere
   /// that already knows the target (an FX marker, a pedal assignment).
   void show(FxDestination destination) => emit(

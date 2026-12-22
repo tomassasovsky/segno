@@ -25,14 +25,12 @@ import 'package:segno/looper/view/stage_top_bar.dart';
 import 'package:segno/looper/view/track_column.dart';
 import 'package:segno/looper/view/track_meters.dart';
 import 'package:segno/looper/view/tracks_commands.dart';
-import 'package:segno/looper/view/tracks_pedal_strip.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
 import 'package:segno/tuner/view/foot_tuner_view.dart';
-import 'package:settings_repository/settings_repository.dart'
-    show PedalStripSetting, TrackView;
+import 'package:settings_repository/settings_repository.dart' show TrackView;
 
 /// The main display's stage (SEG-227): the band, then the active bank's four
 /// track columns, drawn as Setup › Appearance's track view says (Meters,
@@ -137,11 +135,6 @@ class _TracksBody extends StatelessWidget {
     // How the columns draw their loops: Setup › Appearance › Track view.
     final view = context.select<AppearanceCubit, TrackView>(
       (cubit) => cubit.state.trackView,
-    );
-    // Setup › Appearance › Pedal strip: what each pedal does next, under
-    // the Tracks columns.
-    final strip = context.select<AppearanceCubit, bool>(
-      (cubit) => cubit.state.pedalStrip == PedalStripSetting.on,
     );
 
     final bankTracks = [
@@ -378,53 +371,49 @@ class _TracksBody extends StatelessWidget {
                                 // below never moves for them.
                                 const StageTopBar(),
                                 FootModeSwitch(
-                                  _TracksRun(
-                                    strip: strip,
-                                    run: Padding(
-                                      // The boards' grid (`STAGE / Multi`):
-                                      // 24 off each edge, 16 above and below,
-                                      // four 456 px columns 16 apart on the
-                                      // 1920 px stage.
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: TracksView.margin,
-                                        vertical: TracksView.gap,
-                                      ),
-                                      child: Row(
-                                        key: const Key('stage_track_run'),
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.stretch,
-                                        spacing: TracksView.gap,
-                                        children: [
-                                          // _TrackSlot supplies its own
-                                          // Expanded, so a slot with no track
-                                          // takes no flex and its siblings
-                                          // widen.
-                                          for (final channel in bankTracks)
-                                            _TrackSlot(
-                                              channel: channel,
-                                              name: l10n.displayTrackName(
-                                                tracksState.nameOf(channel),
-                                                channel,
-                                              ),
-                                              selected:
-                                                  channel == overlay.cursor,
-                                              mode: mode,
-                                              view: view,
-                                              bars: barsOf(channel),
-                                              quantizeDiv: chrome.quantizeDiv,
-                                              recDub: chrome.recDub,
-                                              beats: beatsOf(channel),
-                                              looperMode: chrome.looperMode,
-                                              clearFill:
-                                                  overlay
-                                                          .trackClearHold
-                                                          .channel ==
-                                                      channel
-                                                  ? overlay.trackClearHold
-                                                  : null,
+                                  Padding(
+                                    // The boards' grid (`STAGE / Multi`):
+                                    // 24 off each edge, 16 above and below,
+                                    // four 456 px columns 16 apart on the
+                                    // 1920 px stage.
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: TracksView.margin,
+                                      vertical: TracksView.gap,
+                                    ),
+                                    child: Row(
+                                      key: const Key('stage_track_run'),
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      spacing: TracksView.gap,
+                                      children: [
+                                        // _TrackSlot supplies its own
+                                        // Expanded, so a slot with no track
+                                        // takes no flex and its siblings
+                                        // widen.
+                                        for (final channel in bankTracks)
+                                          _TrackSlot(
+                                            channel: channel,
+                                            name: l10n.displayTrackName(
+                                              tracksState.nameOf(channel),
+                                              channel,
                                             ),
-                                        ],
-                                      ),
+                                            selected: channel == overlay.cursor,
+                                            mode: mode,
+                                            view: view,
+                                            bars: barsOf(channel),
+                                            quantizeDiv: chrome.quantizeDiv,
+                                            recDub: chrome.recDub,
+                                            beats: beatsOf(channel),
+                                            looperMode: chrome.looperMode,
+                                            clearFill:
+                                                overlay
+                                                        .trackClearHold
+                                                        .channel ==
+                                                    channel
+                                                ? overlay.trackClearHold
+                                                : null,
+                                          ),
+                                      ],
                                     ),
                                   ),
                                 ),
@@ -445,23 +434,6 @@ class _TracksBody extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The Tracks run, with the pedal strip under it when Appearance shows one.
-class _TracksRun extends StatelessWidget {
-  const new({required this.run, required this.strip});
-
-  final Widget run;
-  final bool strip;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Expanded(child: run),
-      if (strip) const TracksPedalStrip(),
-    ],
-  );
 }
 
 /// The slice of [LooperState] that [TracksView]'s own chrome depends on.
@@ -568,6 +540,7 @@ class _TrackSlot extends StatelessWidget {
   final GridDivision quantizeDiv;
   final bool recDub;
   final LooperMode looperMode;
+
   final TrackClearHold? clearFill;
 
   @override
@@ -579,6 +552,9 @@ class _TrackSlot extends StatelessWidget {
     // screen shows it with the queued cue, whatever started the request.
     final waiting = context.select<LooperBloc, bool>(
       (bloc) => bloc.state.songWaitingSection == channel,
+    );
+    final parked = context.select<LooperBloc, bool>(
+      (bloc) => isParked(bloc.state),
     );
     // Defence only: `channels` is derived from the same `tracks` list, and any
     // change to it changes [_ChromeState], so the row rebuilds in the same
@@ -603,6 +579,7 @@ class _TrackSlot extends StatelessWidget {
           mode: mode,
           looperMode: looperMode,
           queued: track.pending || waiting,
+          parked: parked,
         ),
         clearFill: clearFill,
       ),
@@ -610,22 +587,38 @@ class _TrackSlot extends StatelessWidget {
   }
 }
 
-/// What [track]'s pedal does next, in words, in a Song or Band (`Main`: a
-/// track pedal shows its action on the column only when it is not select):
-/// Record on an empty section and Play next on a recorded one that waits its
-/// turn. Null otherwise. Mute and Unmute are the header's speaker squares,
-/// not words.
+/// What [track]'s pedal does next, in words (`Main`: a track pedal shows its
+/// action on the column only when it is not select).
+///
+/// In Mute it is Mute or Unmute, the same words whether the loop plays or is
+/// all stopped ([parked]), and Play on a loop that is stopped while others
+/// run.
+///
+/// In Record, only a Song or Band has one: Record on an empty section and
+/// Play next on a recorded one that waits its turn. Null otherwise.
 String? trackPedalVerb(
   AppLocalizations l10n,
   Track track, {
   required InteractionMode mode,
   required LooperMode looperMode,
   required bool queued,
+  bool parked = false,
 }) {
-  if (mode != InteractionMode.record || queued) return null;
-  if (looperMode != LooperMode.song && looperMode != LooperMode.band) {
-    return null;
+  if (!mode.isPlateState || queued) return null;
+  final sections =
+      looperMode == LooperMode.song || looperMode == LooperMode.band;
+  if (mode == InteractionMode.mute) {
+    if (!track.hasContent || track.isCapturing) return null;
+    // Song's Mute only mutes (#1323).
+    if (looperMode != LooperMode.song &&
+        !parked &&
+        !track.muted &&
+        !track.isRunning) {
+      return sections ? l10n.stagePedalPlayNext : l10n.stageQueuePlay;
+    }
+    return track.muted ? l10n.stagePedalUnmute : l10n.stagePedalMute;
   }
+  if (!sections) return null;
   return switch (track.state) {
     TrackState.empty => l10n.stagePedalRecord,
     TrackState.stopped => l10n.stagePedalPlayNext,

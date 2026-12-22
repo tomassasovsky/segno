@@ -69,7 +69,6 @@ AppearanceSettings _keepChanges(
       ? after.overdubColour
       : null,
   textSize: after.textSize != before.textSize ? after.textSize : null,
-  pedalStrip: after.pedalStrip != before.pedalStrip ? after.pedalStrip : null,
   mixerMode: after.mixerMode != before.mixerMode ? after.mixerMode : null,
   motion: after.motion != before.motion ? after.motion : null,
   setupOpensAs: after.setupOpensAs != before.setupOpensAs

@@ -137,9 +137,16 @@ void main() {
       );
       expect(
         readoutShowsFootMode(
-          const PerformanceReadout(mode: 'mute', pedals: same),
+          const PerformanceReadout(mode: 'peel', pedals: same),
         ),
         isFalse,
+      );
+      // Mute is a plate state, not a foot mode, though its pedals differ.
+      const mute = PerformanceReadout(mode: 'mute', pedals: fade);
+      expect(readoutShowsFootMode(mute), isFalse);
+      expect(
+        readoutTakeoverOf(mute, footModeChanged: true),
+        ReadoutTakeover.none,
       );
       expect(
         readoutTakeoverOf(

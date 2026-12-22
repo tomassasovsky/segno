@@ -8,7 +8,6 @@ import 'package:segno/visualizer/readout_face/readout_face_parts.dart';
 /// the Tracks mode, which has none.
 Color readoutModeColour(ReadoutModeTone tone) => switch (tone) {
   ReadoutModeTone.tracks => StagePalette.ink,
-  ReadoutModeTone.mute => ReadoutPalette.modeMute,
   ReadoutModeTone.fx => ReadoutPalette.modeFx,
   ReadoutModeTone.custom => ReadoutPalette.modeCustom,
   ReadoutModeTone.mixer => ReadoutPalette.modeMixer,

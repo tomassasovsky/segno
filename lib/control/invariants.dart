@@ -160,6 +160,21 @@ final List<ControlInvariant> controlInvariants = [
     }
     return null;
   }),
+  // Record and Mute show the tracks' own bank, and Custom its page: no
+  // foot mode's paging leaks into either.
+  ControlInvariant('bank-in-view-is-the-modes-own', (c) {
+    final overlay = c.overlay;
+    if (overlay.mode.isPlateState && overlay.activeBank != overlay.trackBank) {
+      return '${overlay.mode.name} shows bank ${overlay.activeBank}, the '
+          "tracks' bank is ${overlay.trackBank}";
+    }
+    if (overlay.mode == InteractionMode.custom &&
+        overlay.activeBank != overlay.customBank) {
+      return 'custom shows bank ${overlay.activeBank}, its own is '
+          '${overlay.customBank}';
+    }
+    return null;
+  }),
   ControlInvariant('frame-mirrors-overlay', (c) {
     if (c.frame.selectedTrack != c.overlay.cursor) {
       return 'frame cursor ${c.frame.selectedTrack} != overlay '

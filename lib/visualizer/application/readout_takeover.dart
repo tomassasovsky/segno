@@ -1,4 +1,5 @@
 import 'package:readout_repository/readout_repository.dart';
+import 'package:segno/looper/model/interaction_mode.dart';
 
 /// What takes the 7" readout over, whichever view is on (SEG-237).
 enum ReadoutTakeover {
@@ -46,20 +47,22 @@ ReadoutTakeover readoutTakeoverOf(
   return ReadoutTakeover.none;
 }
 
-/// Whether a foot mode change to [readout]'s mode shows its pedals: any mode
-/// but Tracks, which is where every pedal starts from, and Tuner, which the
-/// tuner takes over.
+/// Whether [readout] is in a foot mode whose pedals it can show: any but
+/// Tuner, which the tuner takes over. Record and Mute are the plate's own
+/// states, not foot modes.
+bool _inFootMode(PerformanceReadout readout) =>
+    readout.mode != InteractionMode.record.token &&
+    readout.mode != InteractionMode.mute.token &&
+    readout.mode != InteractionMode.tuner.token;
+
+/// Whether a change to [readout]'s mode shows its pedals.
 bool readoutShowsFootMode(PerformanceReadout readout) =>
-    readout.mode != 'record' &&
-    readout.mode != 'tuner' &&
+    _inFootMode(readout) &&
     (readout.pedals?.pedals.any((pedal) => pedal.differs) ?? false);
 
 /// Whether [readout] follows its foot mode onto the Pedals view now.
 bool _following(PerformanceReadout readout) =>
-    readout.views.follow &&
-    readout.mode != 'record' &&
-    readout.mode != 'tuner' &&
-    readout.pedals != null;
+    readout.views.follow && _inFootMode(readout) && readout.pedals != null;
 
 /// The views a swipe goes through on [readout]: the ones turned on, less
 /// Song outside Song mode, which has no sections to show.

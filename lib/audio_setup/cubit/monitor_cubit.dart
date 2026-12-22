@@ -604,14 +604,6 @@ class MonitorCubit({
     ]);
   }
 
-  /// Replaces monitor [input]'s chain with [effects].
-  ///
-  /// The structural write every rack surface goes through: rename, reorder and
-  /// removal all rewrite the chain rather than edit one slot, because a rack is
-  /// several entries that move together.
-  void setEffects(int input, List<TrackEffect> effects) =>
-      _pushEffects(input, effects);
-
   /// Replaces a modal editor's chain and reports the matching callback result.
   // An exact mutation acknowledgment controls navigation; projected state
   // cannot identify which accepted recipe the callback applied.
@@ -642,41 +634,6 @@ class MonitorCubit({
         _repository.sessionRevision == session;
   }
 
-  /// Appends one library choice against the repository's current input chain.
-  /// A lagging UI projection must not turn a full chain into a successful
-  /// clamped write that silently drops the new instance.
-  // An exact mutation acknowledgment controls navigation; projected state
-  // cannot identify which accepted recipe the callback applied.
-  // ignore: prefer_void_public_cubit_methods
-  Future<bool> appendEffectsConfirmed(
-    int input,
-    List<TrackEffect> entries, {
-    bool Function()? cancelled,
-    int? expectedMixGeneration,
-  }) {
-    final current = _repository.monitorEffects(input);
-    if (entries.isEmpty || current.length + entries.length > kTrackEffectMax) {
-      return Future<bool>.syncValue(false);
-    }
-    return setEffectsConfirmed(
-      input,
-      [...current, ...entries],
-      cancelled: cancelled,
-      expectedMixGeneration: expectedMixGeneration,
-    );
-  }
-
-  /// Appends [entries] to monitor [input]'s chain in one write.
-  ///
-  /// One write rather than a loop of [addEffect], because a rack is one thing
-  /// the player chose: adding its pedals one at a time would push the chain to
-  /// the engine once per pedal and let a half-built rack be heard on the way.
-  void appendEffects(int input, List<TrackEffect> entries) {
-    if (!_editable) return;
-    if (entries.isEmpty) return;
-    _pushEffects(input, [...state.forInput(input).effects, ...entries]);
-  }
-
   /// Appends a hosted plugin (identified by [ref]) to monitor [input]'s chain,
   /// Pre — see [addEffect]. The repository loads it through the slot ABI on
   /// the next chain apply.
@@ -686,25 +643,6 @@ class MonitorCubit({
       ...state.forInput(input).effects,
       PluginEffect(ref: ref, placement: FxPlacement.pre),
     ]);
-  }
-
-  /// Relinks monitor [input]'s plugin chain entry [index] to [ref] (D-MISS),
-  /// keeping its captured state + tweaks.
-  void relinkPlugin(int input, int index, PluginRef ref) {
-    if (!_editable) return;
-    final monitor = state.forInput(input);
-    if (index < 0 || index >= monitor.effects.length) return;
-    final fx = monitor.effects[index];
-    if (fx is! PluginEffect) return;
-    final result = _repository.relinkMonitorPlugin(
-      input: input,
-      index: index,
-      ref: ref,
-    );
-    if (!result.isOk) return;
-    final applied = _repository.monitorEffects(input);
-    emit(state.withInput(monitor.copyWith(effects: applied)));
-    unawaited(_fxPersistence.trackSave(_persistAppliedFx(input)));
   }
 
   /// Removes monitor [input]'s chain entry at [index].
@@ -832,26 +770,6 @@ class MonitorCubit({
     if (!result.isOk) return;
     emit(state.withInput(monitor.copyWith(effects: next)));
     _schedulePersist(input);
-  }
-
-  /// Sets entry [index] of monitor [input]'s chain to [channels].
-  ///
-  /// By identity at the repository boundary, like placement: channel handling
-  /// belongs to the INSTANCE, and an index is what a reorder changes.
-  void setEffectChannels(int input, int index, FxChannels channels) {
-    if (!_editable) return;
-    final effects = state.forInput(input).effects;
-    if (index < 0 || index >= effects.length) return;
-    final slotId = effects[index].slotId;
-    if (slotId == null) return;
-    final result = _repository.setMonitorEffectChannels(
-      input: input,
-      slotId: slotId,
-      channels: channels,
-    );
-    if (!result.isOk) return;
-    _emitInputEffects(input);
-    unawaited(_fxPersistence.trackSave(_persistAppliedFx(input)));
   }
 
   /// Opens the native editor window for monitor [input]'s plugin chain entry

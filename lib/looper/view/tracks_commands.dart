@@ -121,8 +121,8 @@ class TracksCommands {
     final overlay = context.read<ControlCubit>()..toggleMode();
     final l10n = context.l10n;
     _announce(switch (overlay.state.mode) {
-      InteractionMode.record => l10n.a11yModeRecord,
-      InteractionMode.mute => l10n.a11yModeMute,
+      InteractionMode.record => l10n.plateStateRecord,
+      InteractionMode.mute => l10n.plateStateMute,
       InteractionMode.fx => l10n.a11yModeFx,
       InteractionMode.custom => l10n.a11yModeCustom,
       InteractionMode.mixer => l10n.actionModeMixer,

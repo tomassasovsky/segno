@@ -34,20 +34,6 @@ class LoopPenCanvas extends StatelessWidget {
   );
 }
 
-/// The width of each of [count] cards [gap] apart so that the row spans
-/// [width] (#1590), never narrower than [minWidth]: past that the cards keep
-/// [minWidth] and the row scrolls.
-double fillingCardWidth({
-  required double width,
-  required int count,
-  required double gap,
-  required double minWidth,
-}) {
-  if (count < 1) return minWidth;
-  final share = (width - (count - 1) * gap) / count;
-  return share < minWidth ? minWidth : share;
-}
-
 /// One settings page: the top bar (Back, the breadcrumb, Stage), the title,
 /// and the page's own content positioned in pen pixels under the title.
 ///

@@ -238,9 +238,6 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
   /// wires share one traceable colour.
   final List<Color> lanePalette;
 
-  /// The palette hue for [lane] (cycled past the palette length).
-  Color laneColor(int lane) => lanePalette[lane % lanePalette.length];
-
   /// The outline + fill a chrome surface paints for [mode]: rec red over its
   /// wash, mute the design system's `success` green over its wash, FX [fx]
   /// purple over the flat [fxSurface] (owner's calls: rec=red / mute=green

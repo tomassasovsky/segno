@@ -86,7 +86,7 @@ void main() {
     ),
   );
 
-  testWidgets('draws the nine settings with the defaults chosen', (
+  testWidgets('draws the eight settings with the defaults chosen', (
     tester,
   ) async {
     await pump(tester);
@@ -95,7 +95,6 @@ void main() {
       'appearance_overdub',
       'appearance_text_size',
       'appearance_contrast',
-      'appearance_pedal_strip',
       'appearance_mixer_mode',
       'appearance_motion',
       'appearance_pedal_colours',
@@ -108,7 +107,6 @@ void main() {
       'appearance_overdub_amber',
       'appearance_text_normal',
       'appearance_contrast_standard',
-      'appearance_strip_off',
       'appearance_mixer_levelAndPan',
       'appearance_motion_full',
       'appearance_pedal_colours_onePerPedal',
@@ -116,6 +114,21 @@ void main() {
     ]) {
       expect(check(chosen), findsOneWidget, reason: chosen);
     }
+    // Mixer mode and Motion share the second row in halves, and Pedal colours
+    // spans two of the columns the first row draws.
+    Rect rect(String key) => tester.getRect(find.byKey(Key(key)));
+    expect(
+      rect('appearance_mixer_mode').width,
+      rect('appearance_motion').width,
+    );
+    expect(
+      rect('appearance_pedal_colours').right,
+      moreOrLessEquals(rect('appearance_text_size').right, epsilon: 0.01),
+    );
+    expect(
+      rect('appearance_foot_mode_colours').left,
+      moreOrLessEquals(rect('appearance_contrast').left, epsilon: 0.01),
+    );
     // Setup opens as is hidden while the sheet is off (owner, 2026-12-21).
     expect(find.byKey(const Key('appearance_setup_opens')), findsNothing);
     expect(tester.takeException(), isNull);
@@ -128,6 +141,11 @@ void main() {
     await pump(tester);
     expect(find.byKey(const Key('appearance_setup_opens')), findsOneWidget);
     expect(check('appearance_setup_fullScreen'), findsOneWidget);
+    // It is the third of the second row.
+    expect(
+      tester.getRect(find.byKey(const Key('appearance_setup_opens'))).top,
+      tester.getRect(find.byKey(const Key('appearance_motion'))).top,
+    );
     await tester.tap(find.byKey(const Key('appearance_setup_sheet')));
     await tester.pumpAndSettle();
     expect(appearance.state.setupOpensAs, SetupOpensAs.sheet);
