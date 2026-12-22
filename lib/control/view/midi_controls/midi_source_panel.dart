@@ -277,6 +277,16 @@ class _LearnRow extends StatelessWidget {
               Expanded(
                 child: AnimatedSwitcher(
                   duration: duration,
+                  // As the button's words: the old ones fade out over the
+                  // first half and the new ones in over the second, never
+                  // both at once.
+                  transitionBuilder: (child, animation) => FadeTransition(
+                    opacity: CurvedAnimation(
+                      parent: animation,
+                      curve: const Interval(0.5, 1, curve: Curves.easeOut),
+                    ),
+                    child: child,
+                  ),
                   layoutBuilder: (current, previous) => Stack(
                     alignment: Alignment.centerLeft,
                     children: [...previous, ?current],
