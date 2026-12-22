@@ -22,10 +22,15 @@ enum BoardShape {
 /// How the pedals of a board stand: its shape and its sections.
 class BoardPlan {
   /// Lays out [runs]: one, or one for each input and then the shared one.
-  /// [open] is the input whose pedals show in a [BoardShape.box].
-  factory(List<List<BoardPedalSize>> runs, {int open = 0}) {
+  /// [open] is the input whose pedals show in a [BoardShape.box]. With no
+  /// runs the cable goes straight through. [keep] is the shape the board
+  /// already has while a pedal is carried over it.
+  factory(List<List<BoardPedalSize>> runs, {int open = 0, BoardShape? keep}) {
+    if (runs.isEmpty) {
+      return const BoardPlan._(BoardShape.line, [], [], 0);
+    }
     if (runs.length < 2) {
-      final line = runs.firstOrNull ?? const [];
+      final line = runs.first;
       return BoardPlan._(
         BoardShape.line,
         [
@@ -44,7 +49,10 @@ class BoardPlan {
       );
     }
     final own = runs.sublist(0, runs.length - 1);
-    if (own.length == 2 && own.every((run) => run.length <= 3)) {
+    if (own.length == 2 &&
+        (keep == null
+            ? own.every((run) => run.length <= 3)
+            : keep == BoardShape.pair)) {
       return BoardPlan._(
         BoardShape.pair,
         [
@@ -115,7 +123,8 @@ class BoardPlan {
   final double junction;
 
   /// How far the board slides.
-  double get over => shape == BoardShape.line ? sections.first.over : 0;
+  double get over =>
+      shape == BoardShape.line ? sections.firstOrNull?.over ?? 0 : 0;
 }
 
 /// What stands at the two ends of a board.
@@ -168,7 +177,8 @@ void layBoard(
   switch (plan.shape) {
     case BoardShape.line:
       cables.collar(225, middle);
-      out = through(0, const Offset(243, middle));
+      const from = Offset(243, middle);
+      out = plan.sections.isEmpty ? from : through(0, from);
     case BoardShape.pair:
       for (var i = 0; i < 2; i++) {
         final y = 286.0 + i * 350;

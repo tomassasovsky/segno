@@ -11,7 +11,7 @@ import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
-import 'package:segno/looper/view/edit_panel/edit_mix_tabs.dart';
+import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/view/stage_band_status.dart';
 import 'package:segno/looper/view/stage_panel.dart';
 import 'package:segno/looper/view/stage_tempo_panel.dart';

@@ -126,14 +126,19 @@ class BoardEdits extends ChangeNotifier {
   Future<FxEditResult> copy(FxDestination home, TrackEffect entry) =>
       _chain(home.address!, _fx.copyEntry(home, entry));
 
-  /// Moves [slotId] from [home] to [slot], in the same chain or another.
-  Future<bool> move(FxDestination home, String slotId, BoardSlot slot) async {
+  /// Moves [slotId] from [home] to [slot], in the same chain or another, and
+  /// answers its slot id there, or null when it did not move.
+  Future<String?> move(
+    FxDestination home,
+    String slotId,
+    BoardSlot slot,
+  ) async {
     if (slot.destination == home) {
       final result = await _chain(
         home.address!,
         _fx.moveEntry(home.address!, slotId, slot.at),
       );
-      return result.committed;
+      return result.committed ? slotId : null;
     }
     final at = here;
     final (:into, :out) = await _fx.carryEntry(
@@ -145,7 +150,7 @@ class BoardEdits extends ChangeNotifier {
     _say(into);
     if (out != null && !out.committed) _say(out);
     final arrived = into.before;
-    if (!into.committed || arrived == null) return false;
+    if (!into.committed || arrived == null) return null;
     final left = out?.before;
     _push(() async {
       if (left != null) {
@@ -153,7 +158,7 @@ class BoardEdits extends ChangeNotifier {
       }
       _say(await _fx.restoreChain(slot.destination.address!, arrived));
     }, at: at);
-    return true;
+    return into.groupId;
   }
 
   /// Makes [choice] all of [home].
@@ -273,9 +278,26 @@ class BoardEdits extends ChangeNotifier {
       _push(() => setLevel(spot, before));
 
   /// Plays [spot] through the outputs of [mask], instead of through [before].
+  /// An input that was never heard is heard from then on.
   void setOutputs(SoundSpot spot, int mask, {required int before}) {
+    final silent = switch (spot) {
+      ChainSpot(:final destination)
+          when destination.kind == FxDestinationKind.liveInput &&
+              _monitors.state.forInput(destination.index).mode ==
+                  MonitorMode.off =>
+        destination.index,
+      _ => null,
+    };
     _outputs(spot, mask);
-    _push(() => _outputs(spot, before));
+    if (silent != null) {
+      unawaited(_monitors.setMode(silent, MonitorMode.on));
+    }
+    _push(() {
+      _outputs(spot, before);
+      if (silent != null) {
+        unawaited(_monitors.setMode(silent, MonitorMode.off));
+      }
+    });
   }
 
   void _outputs(SoundSpot spot, int mask) {

@@ -139,12 +139,6 @@ class BoardMotion extends ChangeNotifier {
   /// The value [key] now, or [or] before it is sent anywhere.
   double value(String key, {double or = 0}) => _eased[key]?.now ?? or;
 
-  /// How much of the board shows: 0 while one pedal is seen close up.
-  double board = 1;
-
-  /// See [board].
-  double boardTarget = 1;
-
   /// Whether motion is reduced: everything is at once where it belongs.
   bool reduced = false;
 
@@ -161,13 +155,6 @@ class BoardMotion extends ChangeNotifier {
     for (final mote in motes.values.toList()) {
       moving = mote._step(share) || moving;
       if (mote.leaving && mote.opacity < 0.02) motes.remove(mote.id);
-    }
-    final fade = boardTarget - board;
-    if (fade.abs() > 0.002) {
-      board += fade * share;
-      moving = true;
-    } else {
-      board = boardTarget;
     }
     for (final MapEntry(:key, :value) in _eased.entries.toList()) {
       final left = value.to - value.now;

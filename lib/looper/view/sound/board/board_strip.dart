@@ -33,6 +33,7 @@ class BoardStrip extends StatefulWidget {
     required this.onTap,
     required this.onLevel,
     required this.onLevelKept,
+    this.held = false,
     super.key,
   });
 
@@ -50,6 +51,9 @@ class BoardStrip extends StatefulWidget {
 
   /// The one that just got a pedal, or null.
   final SoundSpot? got;
+
+  /// Whether a pedal is in the player's hand: the tiles stand back.
+  final bool held;
 
   /// Told which was tapped.
   final ValueChanged<SoundSpot> onTap;
@@ -182,51 +186,47 @@ class BoardStripState extends State<BoardStrip> {
           for (final (i, group) in widget.groups.indexed)
             if (i == 1)
               Expanded(
-                child: _Zone(scroll: _scrolls[i], tiles: _tilesOf(group)),
+                child: _Zone(
+                  scroll: _scrolls[i],
+                  group: group,
+                  strip: widget,
+                  keyOf: _keyOf,
+                ),
               )
             else
               SizedBox(
                 width: i == 0 ? 448 : 430,
-                child: _Zone(scroll: _scrolls[i], tiles: _tilesOf(group)),
+                child: _Zone(
+                  scroll: _scrolls[i],
+                  group: group,
+                  strip: widget,
+                  keyOf: _keyOf,
+                ),
               ),
         ],
       ),
     );
   }
-
-  List<_TileOf> _tilesOf(List<SoundSpot> group) => [
-    for (final spot in group)
-      (
-        key: _keyOf(spot),
-        spot: spot,
-        selected: spot == widget.selected,
-        target: spot == widget.target,
-        got: spot == widget.got,
-        strip: widget,
-      ),
-  ];
 }
-
-typedef _TileOf = ({
-  GlobalKey key,
-  SoundSpot spot,
-  bool selected,
-  bool target,
-  bool got,
-  BoardStrip strip,
-});
 
 /// One group: its tiles share the width, and slide when they do not fit.
 class _Zone extends StatelessWidget {
-  const new({required this.scroll, required this.tiles});
+  const new({
+    required this.scroll,
+    required this.group,
+    required this.strip,
+    required this.keyOf,
+  });
 
   final ScrollController scroll;
-  final List<_TileOf> tiles;
+  final List<SoundSpot> group;
+  final BoardStrip strip;
+  final GlobalKey Function(SoundSpot spot) keyOf;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final count = tiles.length;
+      final count = group.length;
       if (count == 0) return const SizedBox.shrink();
       final shared = (constraints.maxWidth - 10 * (count - 1)) / count;
       final width = math.max<double>(shared, 116);
@@ -238,11 +238,15 @@ class _Zone extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 10,
             children: [
-              for (final tile in tiles)
+              for (final spot in group)
                 SizedBox(
-                  key: tile.key,
+                  key: keyOf(spot),
                   width: width,
-                  child: _BoardTile(tile: tile),
+                  child: AnimatedOpacity(
+                    opacity: strip.held && spot != strip.target ? 0.8 : 1,
+                    duration: const Duration(milliseconds: 200),
+                    child: _BoardTile(spot: spot, strip: strip),
+                  ),
                 ),
             ],
           ),
@@ -253,9 +257,10 @@ class _Zone extends StatelessWidget {
 }
 
 class _BoardTile extends StatefulWidget {
-  const new({required this.tile});
+  const new({required this.spot, required this.strip});
 
-  final _TileOf tile;
+  final SoundSpot spot;
+  final BoardStrip strip;
 
   @override
   State<_BoardTile> createState() => _BoardTileState();
@@ -266,16 +271,16 @@ class _BoardTileState extends State<_BoardTile> {
   double _from = 0;
 
   void _start(DragStartDetails details) {
-    _before = readSpotLevel(context, widget.tile.spot);
+    _before = readSpotLevel(context, widget.spot);
     _from = details.localPosition.dy;
   }
 
   void _drag(DragUpdateDetails details) {
     final before = _before;
     if (before == null) return;
-    final spot = widget.tile.spot;
+    final spot = widget.spot;
     final most = spotLevelMost(spot);
-    widget.tile.strip.onLevel(
+    widget.strip.onLevel(
       spot,
       (before - (details.localPosition.dy - _from) / 560 * most).clamp(
         0.0,
@@ -288,15 +293,18 @@ class _BoardTileState extends State<_BoardTile> {
     final before = _before;
     _before = null;
     if (before == null) return;
-    final now = readSpotLevel(context, widget.tile.spot);
+    final now = readSpotLevel(context, widget.spot);
     if (now != null && (now - before).abs() > 0.004) {
-      widget.tile.strip.onLevelKept(widget.tile.spot, before);
+      widget.strip.onLevelKept(widget.spot, before);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final (key: _, :spot, :selected, :target, :got, :strip) = widget.tile;
+    final _BoardTile(:spot, :strip) = widget;
+    final selected = spot == strip.selected;
+    final target = spot == strip.target;
+    final got = spot == strip.got;
     final levels = strip.levels;
     final track = switch (spot) {
       ChainSpot(:final destination)
@@ -410,7 +418,17 @@ class _BoardTileState extends State<_BoardTile> {
                     else
                       _TilePedals(spot: spot, track: track),
                     if (track == null)
-                      _TileName(name: name, color: ink)
+                      _TileName(
+                        name: switch (spot) {
+                          PlayerSpot(player: SoundPlayer.backing) =>
+                            context.l10n.boardTileBacking,
+                          ChainSpot(:final destination)
+                              when destination.isAllTracks =>
+                            context.l10n.boardTileAll,
+                          _ => name,
+                        },
+                        color: ink,
+                      )
                     else
                       _TileInputs(track: track, color: ink),
                   ],

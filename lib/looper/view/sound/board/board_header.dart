@@ -133,24 +133,31 @@ class BoardHeader extends StatelessWidget {
               picture: true,
               onTap: onBack,
             ),
-            Flexible(
-              child: AppText(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: SoundBoardPalette.ink,
-                  fontSize: 44,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.5,
-                ),
+            Expanded(
+              child: Row(
+                spacing: 14,
+                children: [
+                  Flexible(
+                    child: AppText(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: SoundBoardPalette.ink,
+                        fontSize: 44,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.5,
+                      ),
+                    ),
+                  ),
+                  if (sound case final sound?)
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 620),
+                      child: sound,
+                    ),
+                ],
               ),
             ),
-            if (sound case final sound?) ...[
-              const SizedBox(width: 6),
-              Flexible(flex: 2, child: sound),
-            ],
-            const Spacer(),
             // Its place is kept, so nothing moves when the first edit lands.
             AnimatedOpacity(
               opacity: onUndo == null ? 0 : 1,

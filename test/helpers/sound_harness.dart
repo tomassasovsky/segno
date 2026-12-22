@@ -22,7 +22,9 @@ import 'package:segno/looper/cubit/fx_presets_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/cubit/tempo_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
+import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/model/tempo_state.dart';
+import 'package:segno/looper/view/sound/board/board_pedals.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
@@ -76,7 +78,7 @@ Track _track(
   ],
 );
 
-/// The SoundMap board's rig: a guitar on input 1, a mic on 2 and a synth on
+/// The Sound page's plain rig: a guitar on input 1, a mic on 2 and a synth on
 /// the pair 3-4; six tracks with sound and two empty; two outputs.
 LooperState soundBoardRig({
   int inputChannels = 4,
@@ -132,6 +134,94 @@ LooperState soundBoardRig({
   ),
   outputBusCount: outputChannels ~/ 2,
   transport: const TransportState(tempoBpm: 84),
+);
+
+/// The catalogue's pedal [name] in slot [slot].
+BuiltInEffect soundPedal(String slot, String name, {bool enabled = true}) =>
+    fxLoneModule(
+      name,
+      placement: FxPlacement.post,
+    )!.copyWith(slotId: slot, enabled: enabled);
+
+/// The picture of pedal [id] where it stands.
+Finder soundPedalArt(String id) => find.descendant(
+  of: find.byKey(ValueKey(('board_pedal', id))),
+  matching: find.byType(BoardPedalArt),
+);
+
+/// A rig for the board: track 1 a guitar through its own pedals and one of
+/// the track's; track 2 eight pedals on one input; track 3 two inputs into
+/// one shared pedal; track 4 seven inputs into two; track 5 empty and
+/// recording the guitar and the mic; the rest empty.
+LooperState soundPedalRig({int inputChannels = 8}) => LooperState(
+  tracks: [
+    _takes(
+      0,
+      [
+        (0, ['Compressor', 'Overdrive']),
+      ],
+      shared: ['Reverb'],
+    ),
+    _takes(
+      1,
+      [
+        (0, [for (final kind in PedalKind.values) kind.pedals.first, 'Delay']),
+      ],
+      shared: ['Chorus'],
+    ),
+    _takes(
+      2,
+      [
+        (0, ['Overdrive', 'Chorus']),
+        (1, ['Compressor']),
+      ],
+      shared: ['Reverb'],
+    ),
+    _takes(
+      3,
+      [
+        for (var i = 0; i < 7; i++) (i, i == 0 ? ['Amp', 'Four-band EQ'] : []),
+      ],
+      shared: ['Delay', 'Reverb'],
+    ),
+    const Track(
+      channel: 4,
+      lanes: [Lane(inputChannel: 0), Lane(inputChannel: 1)],
+    ),
+    for (var i = 5; i < 8; i++)
+      Track(channel: i, lanes: const [Lane(inputChannel: 2)]),
+  ],
+  status: EngineStatus(
+    isConnected: true,
+    devicePresent: true,
+    deviceName: 'Scarlett 18i20',
+    inputChannels: inputChannels,
+    outputChannels: 4,
+  ),
+  outputBusCount: 2,
+  transport: const TransportState(tempoBpm: 84),
+);
+
+Track _takes(
+  int channel,
+  List<(int, List<String>)> inputs, {
+  List<String> shared = const [],
+}) => Track(
+  channel: channel,
+  state: TrackState.playing,
+  lengthFrames: 48000,
+  effects: [for (final name in shared) soundPedal('t$channel $name', name)],
+  lanes: [
+    for (final (input, pedals) in inputs)
+      Lane(
+        inputChannel: input,
+        lengthFrames: 48000,
+        effects: [
+          for (final (i, name) in pedals.indexed)
+            soundPedal('t$channel-$input $i $name', name, enabled: i != 1),
+        ],
+      ),
+  ],
 );
 
 /// Mounts the Sound page over a mocked engine showing one [LooperState].
@@ -214,7 +304,8 @@ class SoundHarness {
   /// The rig's later states.
   final StreamController<LooperState> changes = StreamController.broadcast();
 
-  /// Shows [page] on [rig], named as the board names it.
+  /// Shows [page] on [rig], named as the board names it. Nothing moves by
+  /// itself unless [moving]: the light on the cables never stops.
   Future<void> pump(
     WidgetTester tester, {
     required LooperState rig,
@@ -224,7 +315,15 @@ class SoundHarness {
     bool largeText = false,
     bool named = true,
     FxCatalogue catalogue = FxCatalogue.empty,
+    bool moving = false,
   }) async {
+    if (!moving) {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+    }
     tester.view
       ..physicalSize = const Size(1920, 1080)
       ..devicePixelRatio = 1;
@@ -327,6 +426,10 @@ class SoundHarness {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    if (moving) {
+      await tester.pump(const Duration(seconds: 1));
+    } else {
+      await tester.pumpAndSettle();
+    }
   }
 }

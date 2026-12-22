@@ -16,7 +16,6 @@ import 'package:segno/instruments/cubit/instruments_cubit.dart';
 import 'package:segno/instruments/view/played_by_page.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
-import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/fx_names.dart';
 import 'package:segno/theme/theme.dart';
@@ -312,12 +311,8 @@ class LiveSoundBlock extends StatelessWidget {
                 label: l10n.instrumentsSendsTo,
                 value: _sendsTo(context, monitor.outputMask),
                 last: true,
-                onTap: () => unawaited(
-                  openSound(
-                    item: FxDestination.liveInput(source),
-                    tab: StageEditTab.mix,
-                  ),
-                ),
+                onTap: () =>
+                    unawaited(openSound(item: FxDestination.liveInput(source))),
               ),
             ],
           ),

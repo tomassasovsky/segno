@@ -611,17 +611,17 @@ class BoardAddButton extends StatelessWidget {
         borderRadius: alone ? 26 : 52,
         onTap: onTap,
         child: alone
-            ? DashedOutline(
-                color: SoundBoardPalette.dashes,
-                radius: 26,
-                width: 3,
-                child: Container(
-                  width: 300,
-                  height: 440,
-                  decoration: BoxDecoration(
-                    color: SoundBoardPalette.pad,
-                    borderRadius: BorderRadius.circular(26),
-                  ),
+            ? Container(
+                width: 300,
+                height: 440,
+                decoration: BoxDecoration(
+                  color: SoundBoardPalette.pad,
+                  borderRadius: BorderRadius.circular(26),
+                ),
+                child: DashedOutline(
+                  color: SoundBoardPalette.dashes,
+                  radius: 26,
+                  width: 3,
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     spacing: 18,

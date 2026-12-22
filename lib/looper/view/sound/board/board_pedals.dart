@@ -137,7 +137,7 @@ class BoardPedalView extends StatelessWidget {
                     ? Duration.zero
                     : const Duration(milliseconds: 280),
                 curve: Curves.easeOutCubic,
-                child: _Dimmed(
+                child: BoardDimmed(
                   off: !pedal.on,
                   close: close,
                   child: Stack(
@@ -236,11 +236,22 @@ class BoardPedalArt extends StatelessWidget {
 }
 
 /// Darkens a pedal that is off, less so when it is seen close up.
-class _Dimmed extends StatelessWidget {
-  const new({required this.off, required this.close, required this.child});
+class BoardDimmed extends StatelessWidget {
+  /// Creates a [BoardDimmed].
+  const new({
+    required this.off,
+    required this.child,
+    this.close = false,
+    super.key,
+  });
 
+  /// Whether the pedal is off.
   final bool off;
+
+  /// Whether it is seen close up.
   final bool close;
+
+  /// The pedal.
   final Widget child;
 
   static ColorFilter _filter(double brightness, double saturation) {
