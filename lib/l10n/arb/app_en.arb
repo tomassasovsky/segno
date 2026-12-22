@@ -3549,10 +3549,6 @@
     "@loopSettingsTitle": {
         "description": "Title of Loop settings, over its four tabs."
     },
-    "loopSettingsCrumb": "SETTINGS",
-    "@loopSettingsCrumb": {
-        "description": "Breadcrumb over the Loop settings tabs."
-    },
     "loopSettingsCrumbNested": "SETTINGS / Loop settings",
     "@loopSettingsCrumbNested": {
         "description": "Breadcrumb over a page opened from a Loop settings tab (Time signature)."
@@ -4092,15 +4088,6 @@
     "loopScopeDefaults": "Defaults",
     "@loopScopeDefaults": {
         "description": "Scope selector: the defaults."
-    },
-    "loopScopeTrack": "Track {track}",
-    "@loopScopeTrack": {
-        "description": "Accessible name of a scope selector track button.",
-        "placeholders": {
-            "track": {
-                "type": "int"
-            }
-        }
     },
     "loopLengthLabel": "Loop length",
     "@loopLengthLabel": {
@@ -4644,10 +4631,6 @@
     "@fxEffectsOn": {
         "description": "The label before the parts picker over a track with more than one part (FxParts)."
     },
-    "fxAddEffects": "Add effects",
-    "@fxAddEffects": {
-        "description": "Opens the effect library for this destination."
-    },
     "fxPlacementPre": "Pre",
     "@fxPlacementPre": {
         "description": "Placement tag: recorded into the loop."
@@ -4763,10 +4746,6 @@
     "fxModulePartial": "Some controls do not reach the sound yet",
     "@fxModulePartial": {
         "description": "Readiness note for an effect the engine builds only partly."
-    },
-    "fxEffectOptions": "Effect options",
-    "@fxEffectOptions": {
-        "description": "Opens rename, reorder and remove for one effect."
     },
     "fxPlacementCaption": "Placement",
     "@fxPlacementCaption": {

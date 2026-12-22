@@ -39,7 +39,13 @@ class EditTileData {
 /// and is cut only past that.
 class FitText extends StatelessWidget {
   /// Creates a [FitText].
-  const new(this.text, {required this.style, this.least = 0.7, super.key});
+  const new(
+    this.text, {
+    required this.style,
+    this.least = 0.7,
+    this.lines = 1,
+    super.key,
+  });
 
   /// The words.
   final String text;
@@ -50,6 +56,9 @@ class FitText extends StatelessWidget {
   /// The least part of the size it shrinks to.
   final double least;
 
+  /// The most lines it takes once it is that small.
+  final int lines;
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) => FittedBox(
@@ -59,7 +68,7 @@ class FitText extends StatelessWidget {
         constraints: BoxConstraints(maxWidth: constraints.maxWidth / least),
         child: AppText(
           text,
-          maxLines: 1,
+          maxLines: lines,
           overflow: TextOverflow.ellipsis,
           style: style,
         ),

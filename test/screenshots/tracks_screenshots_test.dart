@@ -3361,6 +3361,7 @@ void main() {
         await tester.tap(
           find.byKey(const ValueKey(('edit_panel_tab', StageEditTab.mix))),
         );
+        await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         await shoot(tester, 'edit_panel_mix$tag');
         stageEdits.dismiss();
@@ -3384,6 +3385,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         await tester.tap(find.byKey(const ValueKey('fx_block_m1')));
+        await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         await shoot(tester, 'edit_panel_input$tag');
         stageEdits.dismiss();
@@ -3399,6 +3401,7 @@ void main() {
           locale: locale,
         );
         await tester.tap(find.byKey(const ValueKey('fx_block_d1')));
+        await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         await shoot(tester, 'edit_panel_options$tag');
         stageEdits.dismiss();

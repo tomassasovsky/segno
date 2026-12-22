@@ -1277,6 +1277,7 @@ class _ChainBlock extends StatelessWidget {
                         children: [
                           FitText(
                             name,
+                            lines: 2,
                             style: TextStyle(
                               color: off
                                   ? StagePalette.faintText

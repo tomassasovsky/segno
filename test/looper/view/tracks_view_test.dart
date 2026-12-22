@@ -1158,18 +1158,13 @@ void main() {
       await settle(tester);
     });
 
-    testWidgets('an off chain dims its blocks, says it plays dry, and the '
+    testWidgets('an off chain says it is off and plays dry, and the '
         'encoder push turns it on (FxChainOff)', (tester) async {
       final edits = await openOn(tester, rig(chainOn: false));
       expect(find.byKey(const Key('fx_chain_off_note')), findsOneWidget);
       expect(find.textContaining('plays dry'), findsOneWidget);
       expect(find.byKey(const Key('fx_chain_add')), findsNothing);
-      expect(
-        tester
-            .widget<AnimatedOpacity>(find.byKey(const Key('fx_chain_blocks')))
-            .opacity,
-        0.4,
-      );
+      expect(find.text('Chain off'), findsOneWidget);
       Actions.invoke(
         FocusManager.instance.primaryFocus!.context!,
         const StageEncoderPressIntent(),
@@ -1189,10 +1184,7 @@ void main() {
         destination: const FxDestination.allTracks(),
       );
       expect(find.text('All tracks'), findsWidgets);
-      expect(
-        find.text('The tracks together, before Main and Monitor'),
-        findsOneWidget,
-      );
+      expect(find.text('Effects on all eight together'), findsOneWidget);
       expect(find.text('Effects on'), findsNothing);
       edits.dismiss();
       await settle(tester);
