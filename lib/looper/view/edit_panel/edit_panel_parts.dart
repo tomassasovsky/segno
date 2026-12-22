@@ -512,23 +512,16 @@ class EditToggle extends StatelessWidget {
   }
 }
 
-/// Fades a scroll view's cards out at an edge that has more beyond it: the
-/// right edge (or the bottom, along a vertical [axis]) while cards follow,
-/// the left (the top) once it has scrolled past its start. Each fade follows
-/// the scroll position and eases in and out (160 ms, or at once with reduced
-/// motion).
+/// Fades a horizontal scroll view's cards out at an edge that has more
+/// beyond it: the right edge while cards follow, the left once the row has
+/// scrolled past its start. Each fade follows the scroll position and eases
+/// in and out (160 ms, or at once with reduced motion).
 class ScrollEdgeFade extends StatefulWidget {
-  /// Creates a [ScrollEdgeFade] around [child], a scroll view along [axis].
-  const new({required this.child, this.axis = Axis.horizontal, super.key});
+  /// Creates a [ScrollEdgeFade] around [child], a horizontal scroll view.
+  const new({required this.child, super.key});
 
   /// The width a fade takes at an edge.
   static const double width = 64;
-
-  /// The height a fade takes at the top or bottom.
-  static const double height = 40;
-
-  /// The way [child] scrolls.
-  final Axis axis;
 
   /// The scroll view.
   final Widget child;
@@ -542,7 +535,7 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
   bool _right = false;
 
   bool _read(ScrollMetrics metrics) {
-    if (metrics.axis != widget.axis) return false;
+    if (metrics.axis != Axis.horizontal) return false;
     final left = metrics.extentBefore > 0.5;
     final right = metrics.extentAfter > 0.5;
     if (left != _left || right != _right) {
@@ -573,12 +566,8 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
             tween: Tween(end: _right ? 1 : 0),
             duration: duration,
             curve: Curves.easeOut,
-            builder: (context, right, child) => EdgeFadeMask(
-              left: left,
-              right: right,
-              axis: widget.axis,
-              child: child!,
-            ),
+            builder: (context, right, child) =>
+                EdgeFadeMask(left: left, right: right, child: child!),
             child: child,
           ),
           child: widget.child,
@@ -590,20 +579,15 @@ class _ScrollEdgeFadeState extends State<ScrollEdgeFade> {
 
 /// Masks [child] to transparent over [ScrollEdgeFade.width] at its sides:
 /// [left] and [right] are each fade's strength, 0 (none) to 1 (gone at the
-/// edge). Along a vertical [axis] they are its top and bottom, over
-/// [ScrollEdgeFade.height].
+/// edge).
 class EdgeFadeMask extends StatelessWidget {
   /// Creates an [EdgeFadeMask].
   const new({
     required this.left,
     required this.right,
     required this.child,
-    this.axis = Axis.horizontal,
     super.key,
   });
-
-  /// Which edges fade.
-  final Axis axis;
 
   /// The left fade's strength.
   final double left;
@@ -618,14 +602,11 @@ class EdgeFadeMask extends StatelessWidget {
   Widget build(BuildContext context) => ShaderMask(
     blendMode: BlendMode.dstIn,
     shaderCallback: (bounds) {
-      final across = axis == Axis.horizontal;
-      final length = across ? bounds.width : bounds.height;
-      final fade = across ? ScrollEdgeFade.width : ScrollEdgeFade.height;
-      final edge = length <= 0 ? 0.0 : math.min(fade / length, 0.5);
+      final edge = bounds.width <= 0
+          ? 0.0
+          : math.min(ScrollEdgeFade.width / bounds.width, 0.5);
       // Only the alpha masks; the colour never shows.
       return LinearGradient(
-        begin: across ? Alignment.centerLeft : Alignment.topCenter,
-        end: across ? Alignment.centerRight : Alignment.bottomCenter,
         colors: [
           StagePalette.ink.withValues(alpha: 1 - left),
           StagePalette.ink,

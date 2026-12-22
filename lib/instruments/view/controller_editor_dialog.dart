@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:midi_device_repository/midi_device_repository.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/common/board_parts.dart';
+import 'package:segno/common/sheet_scroll_fade.dart';
 import 'package:segno/common/system_sheet.dart';
 import 'package:segno/instruments/application/instrument_settings.dart';
 import 'package:segno/instruments/cubit/controller_editor_cubit.dart';
@@ -195,8 +196,7 @@ class _ControllerEditorViewState extends State<ControllerEditorView> {
 }
 
 /// The boards' popup box, 1240 wide. It keeps one height for all its pages:
-/// the notes editor's, the tallest. A window too small for it scales it
-/// down.
+/// the notes editor's, the tallest.
 class _PopupBox extends StatelessWidget {
   const new({required this.kind, required this.child});
 
@@ -212,37 +212,26 @@ class _PopupBox extends StatelessWidget {
   static const double _notesHeight = 650;
 
   @override
-  Widget build(BuildContext context) => ConstrainedBox(
-    constraints: BoxConstraints(
-      maxHeight: math.max(
-        0,
-        MediaQuery.sizeOf(context).height - kSystemSheetBand,
-      ),
-    ),
-    child: FittedBox(
-      fit: BoxFit.scaleDown,
-      child: Material(
-        type: MaterialType.transparency,
-        child: Container(
-          key: const Key('instruments_popup'),
-          width: _width,
-          height: kind == ControllerKind.buttons ? _notesHeight : _height,
-          padding: const EdgeInsets.symmetric(horizontal: 52, vertical: 44),
-          decoration: BoxDecoration(
-            color: StagePalette.panel,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: StagePalette.edge, width: 2),
-            boxShadow: const [
-              BoxShadow(
-                color: StagePalette.popupPageShadow,
-                offset: Offset(0, 30),
-                blurRadius: 80,
-              ),
-            ],
+  Widget build(BuildContext context) => Material(
+    type: MaterialType.transparency,
+    child: Container(
+      key: const Key('instruments_popup'),
+      width: _width,
+      height: kind == ControllerKind.buttons ? _notesHeight : _height,
+      padding: const EdgeInsets.symmetric(horizontal: 52, vertical: 44),
+      decoration: BoxDecoration(
+        color: StagePalette.panel,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: StagePalette.edge, width: 2),
+        boxShadow: const [
+          BoxShadow(
+            color: StagePalette.popupPageShadow,
+            offset: Offset(0, 30),
+            blurRadius: 80,
           ),
-          child: child,
-        ),
+        ],
       ),
+      child: child,
     ),
   );
 }
@@ -718,8 +707,7 @@ class MappingListPage extends StatelessWidget {
                     color: StagePalette.muted,
                   ),
                 )
-              : ScrollEdgeFade(
-                  axis: Axis.vertical,
+              : SheetScrollFade(
                   child: GridView.builder(
                     // Back from the editor, the list is where it was.
                     key: const PageStorageKey('instruments_mapping_grid'),
