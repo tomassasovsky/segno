@@ -3,10 +3,10 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/common/console_rename_sheet.dart';
-import 'package:segno/common/console_surface.dart';
+import 'package:segno/common/options_sheet.dart';
+import 'package:segno/common/question_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/view/library_backup_view.dart';
-import 'package:segno/looper/view/fx/fx_options_sheet.dart';
 import 'package:segno/session/session.dart';
 import 'package:session_repository/session_repository.dart';
 
@@ -49,30 +49,30 @@ Future<void> showLibraryMore(
   final isCurrent = summary.id == session.state.currentSessionId;
   final hidden = session.state.hiddenFromFace.contains(summary.id);
   final open = session.state.currentSessionName ?? l10n.libraryCurrentLoop;
-  final choice = await showFxOptionsSheet(
+  final choice = await showOptionsSheet(
     context,
     title: summary.name,
     options: [
-      FxOption(
+      SheetOption(
         id: LibraryMoreAction.save.name,
         label: isCurrent ? l10n.sessionSave : l10n.libraryManageSaveOpen(open),
       ),
-      FxOption(
+      SheetOption(
         id: LibraryMoreAction.saveAs.name,
         label: isCurrent
             ? l10n.sessionSaveAs
             : l10n.libraryManageSaveOpenAs(open),
       ),
-      FxOption(
+      SheetOption(
         id: LibraryMoreAction.move.name,
         label: l10n.libraryMoveToFolder,
       ),
-      FxOption(
+      SheetOption(
         id: LibraryMoreAction.pedal.name,
         label: hidden ? l10n.libraryShowOnPedal : l10n.libraryHideFromPedal,
       ),
-      FxOption(id: LibraryMoreAction.backUp.name, label: l10n.libraryBackUp),
-      FxOption(
+      SheetOption(id: LibraryMoreAction.backUp.name, label: l10n.libraryBackUp),
+      SheetOption(
         id: LibraryMoreAction.backups.name,
         label: l10n.libraryBackupsOpen,
       ),
@@ -136,11 +136,12 @@ Future<void> deleteLibrarySession(
 ) async {
   final l10n = context.l10n;
   final session = context.read<SessionCubit>();
-  final confirmed = await showConsoleConfirmDialog(
+  final confirmed = await showConfirmSheet(
     context,
     title: l10n.sessionDeleteConfirmTitle(summary.name),
     body: l10n.sessionDeleteConfirmBody,
     confirmLabel: l10n.sessionDelete,
+    destructive: true,
   );
   if (confirmed) await session.deleteSession(summary.id);
 }
@@ -222,19 +223,23 @@ Future<void> _move(BuildContext context, SessionSummary summary) async {
   final session = context.read<SessionCubit>();
   const unfiled = '\u0000unfiled';
   const create = '\u0000new';
-  final choice = await showFxOptionsSheet(
+  final choice = await showOptionsSheet(
     context,
     title: l10n.libraryMoveTitle,
-    body: summary.name,
+    name: summary.name,
     options: [
-      FxOption(
+      SheetOption(
         id: unfiled,
         label: l10n.libraryFolderUnfiled,
         enabled: summary.folder != null,
       ),
       for (final folder in session.state.folders)
-        FxOption(id: folder, label: folder, enabled: folder != summary.folder),
-      FxOption(id: create, label: l10n.libraryNewFolderOption),
+        SheetOption(
+          id: folder,
+          label: folder,
+          enabled: folder != summary.folder,
+        ),
+      SheetOption(id: create, label: l10n.libraryNewFolderOption),
     ],
   );
   if (choice == null || !context.mounted) return;
@@ -273,21 +278,27 @@ Future<void> showFolderManage(BuildContext context, String folder) async {
   final l10n = context.l10n;
   final session = context.read<SessionCubit>();
   final empty = !session.state.sessions.any((s) => s.folder == folder);
-  final choice = await showFxOptionsSheet(
+  final choice = await showOptionsSheet(
     context,
     title: folder,
     options: [
-      FxOption(id: 'rename', label: l10n.libraryRenameFolder),
-      FxOption(id: 'delete', label: l10n.libraryDeleteFolder, enabled: empty),
+      SheetOption(id: 'rename', label: l10n.libraryRenameFolder),
+      SheetOption(
+        id: 'delete',
+        label: l10n.libraryDeleteFolder,
+        enabled: empty,
+        destructive: true,
+      ),
     ],
   );
   if (choice == null || !context.mounted) return;
   if (choice == 'delete') {
-    final confirmed = await showConsoleConfirmDialog(
+    final confirmed = await showConfirmSheet(
       context,
       title: l10n.libraryDeleteFolderTitle(folder),
       body: l10n.libraryDeleteFolderBody,
       confirmLabel: l10n.libraryDeleteFolder,
+      destructive: true,
     );
     if (confirmed) await session.deleteFolder(folder);
     return;
