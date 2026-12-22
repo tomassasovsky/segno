@@ -12,10 +12,6 @@ import 'package:segno/control/binding/external_controls.dart';
 import 'package:segno/control/binding/external_expression.dart';
 import 'package:segno/control/binding/external_pedal.dart';
 import 'package:segno/control/binding/fx_binding_target.dart';
-import 'package:segno/control/binding/pedal_binding.dart';
-import 'package:segno/control/binding/pedal_button_legend.dart';
-import 'package:segno/control/binding/pedal_led_labels.dart';
-import 'package:segno/control/binding/pedal_led_map.dart';
 import 'package:segno/control/binding/pedal_setup.dart';
 import 'package:segno/control/binding/pedal_switch_names.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
@@ -26,14 +22,11 @@ import 'package:segno/control/view/pedal_setup/expression_target_picker.dart';
 import 'package:segno/control/view/pedal_setup/external_control_target_list.dart';
 import 'package:segno/control/view/pedal_setup/pedal_board_drawing.dart';
 import 'package:segno/control/view/pedal_setup/pedal_choice_picker.dart';
-import 'package:segno/control/view/pedal_setup/pedal_color_dialog.dart';
 import 'package:segno/control/view/pedal_setup/pedal_control.dart';
 import 'package:segno/control/view/pedal_setup/pedal_control_dialog.dart';
 import 'package:segno/control/view/pedal_setup/pedal_controls_grid.dart';
 import 'package:segno/control/view/pedal_setup/pedal_jack_editor.dart';
-import 'package:segno/control/view/pedal_setup/pedal_led_editor.dart';
 import 'package:segno/control/view/pedal_setup/pedal_setup_blocks.dart';
-import 'package:segno/control/view/pedal_setup/pedal_setup_map.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
@@ -45,18 +38,14 @@ import 'package:segno/theme/theme.dart';
 
 /// What the page shows under its band.
 ///
-/// The pedal colours, a CTRL jack's setup, Calibrate and the two steps of
-/// choosing a control each take the whole page. They are states of this
+/// A CTRL jack's setup, Calibrate and the two steps of choosing a control
+/// each take the whole page. They are states of this
 /// page, not routes, so they edit its one draft, and Back steps through
 /// them.
 enum _PedalSetupView {
   /// The SetupPedals board: the pedal board, the selected pedal, Pedal
   /// lights and External pedals.
   map,
-
-  /// The pedal colours: per mode, a colour for every state each pedal group
-  /// can show.
-  leds,
 
   /// One CTRL jack: what is plugged into it and what it drives.
   jack,
@@ -84,7 +73,7 @@ enum _SaveError {
 /// what the selected pedal does; under them Pedal lights and External
 /// pedals (SEG-197, SEG-234).
 ///
-/// One draft for assignments, jacks and colours, one Save. Every edit stays
+/// One draft for assignments and jacks, one Save. Every edit stays
 /// local and nothing reaches the rig until Save, which is what lets Clear
 /// custom assignments offer Restore and lets Cancel mean something. An
 /// unfinished draft cannot ride out on someone else's save either: it lives
@@ -105,11 +94,6 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
     super.initState();
     _control = context.read<ControlCubit>();
     _initialLoad = _control.load();
-    // LED colours edits Tracks and Custom; every other mode shows the
-    // pedals' own colours.
-    _ledMode = PedalLedMap.editableModes.contains(_control.state.mode)
-        ? _control.state.mode
-        : InteractionMode.record;
   }
 
   @override
@@ -136,10 +120,6 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
 
   /// The pedal being edited. The page opens on the first track pedal.
   PedalButton _selected = PedalButton.track1;
-
-  /// The pedal selected on the board when the pedal colours opened, selected
-  /// again when they close.
-  PedalButton _boardSelected = PedalButton.track1;
 
   /// The CTRL jack being edited, or `null`.
   PedalCtrlJack? _jack;
@@ -172,10 +152,6 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
 
   /// Identifies this page's calibration to the cubit while one is open.
   Object? _calibrationToken;
-
-  /// The mode whose colours the pedal colours show: the console's mode when
-  /// the page opened, so the map shown is the one the pedals are lit from.
-  late InteractionMode _ledMode;
 
   bool _saved = false;
   bool _saving = false;
@@ -220,7 +196,6 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
         }
         if (_jack case final jack?
             when _view != _PedalSetupView.map &&
-                _view != _PedalSetupView.leds &&
                 _view != _PedalSetupView.jack) {
           return PopScope(
             canPop: false,
@@ -335,33 +310,6 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
           onTap: canSave ? () => unawaited(_save(control, setup)) : null,
         );
         final Widget page = switch (_view) {
-          _PedalSetupView.leds => SetupFrame(
-            key: const Key('pedal_setup_leds'),
-            title: l10n.setupPedalsColours,
-            onLeading: _back,
-            trailing: _DraftActions(
-              message: message,
-              buttons: [
-                SetupButton(
-                  key: const Key('pedal_led_reset'),
-                  label: l10n.pedalLedReset,
-                  onTap: setup.leds.isEdited(_ledMode) ? _resetLeds : null,
-                ),
-                cancelButton,
-                saveButton,
-              ],
-            ),
-            body: _LedsBody(
-              mode: _ledMode,
-              setup: setup,
-              selected: _selected,
-              editable: _editable,
-              group: _selectedGroup,
-              onMode: _showLedMode,
-              onSelect: _select,
-              onEdit: (state) => unawaited(_editLedColor(state)),
-            ),
-          ),
           _PedalSetupView.jack when _jack != null => SetupFrame(
             key: const Key('pedal_setup_jack'),
             title: externalJackName(l10n, _jack!),
@@ -462,13 +410,6 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
                           selected: _selected,
                           setup: setup,
                           bank: _bank,
-                          colors: {
-                            for (final state in PedalLedMap.customStates)
-                              state: setup.leds.customColorFor(
-                                _customKey,
-                                state,
-                              ),
-                          },
                           onEditModePress: () =>
                               unawaited(_editModePress(setup)),
                           onEditModeHold: () => unawaited(_editModeHold(setup)),
@@ -478,8 +419,6 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
                               unawaited(_editTrackHold(setup)),
                           onEditCustom: ({required hold}) =>
                               unawaited(_editCustom(setup, hold: hold)),
-                          onEditColor: (state) =>
-                              unawaited(_editCustomColor(state)),
                           onToggleBank: _toggleBank,
                         ),
                       ),
@@ -494,9 +433,9 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
                     children: [
                       Expanded(
                         child: PedalLightsBlock(
-                          leds: setup.leds,
-                          colours: setup.colours.set,
-                          onOpenLights: _openLeds,
+                          leds: control.state.pedalSetup.leds,
+                          colours: control.state.pedalSetup.colours.set,
+                          onOpenLights: () => unawaited(openPedalLights()),
                           onOpenColours: () => unawaited(openPedalColours()),
                         ),
                       ),
@@ -597,16 +536,8 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
   }
 
   // ---------------------------------------------------------------------------
-  // Tabs and selection
+  // Selection
   // ---------------------------------------------------------------------------
-
-  /// Opens the pedal colours on a pedal the shown mode colours: the pedal
-  /// colours dim the pedals the shown mode does not colour.
-  void _openLeds() => setState(() {
-    _boardSelected = _selected;
-    _view = _PedalSetupView.leds;
-    if (!_editable.contains(_selected)) _selected = _firstLedButton(_ledMode);
-  });
 
   /// Selects [button] on the board. A second tap on BANK shows the other
   /// bank, as a press of BANK does on the console.
@@ -631,100 +562,6 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
     _jack = jack;
     _view = _PedalSetupView.jack;
   });
-
-  /// The first pedal [mode] colours: Track 1 wherever the track pedals have a
-  /// state, MODE in Custom, where only MODE and Bank are the mode's own.
-  static PedalButton _firstLedButton(InteractionMode mode) =>
-      PedalButton.values.firstWhere(
-        (button) =>
-            PedalLedMap.groupOf(button) == PedalLedMap.schema(mode).keys.first,
-      );
-
-  /// The pedals the pedal colours can select.
-  ///
-  /// Colour is the performer's only where the function is: Record, Mute and
-  /// FX light in fixed state colours, so only the switches Custom mode can
-  /// assign take a colour.
-  Set<PedalButton> get _editable => {
-    for (final button in PedalButton.values)
-      if (PedalLedMap.schema(_ledMode).containsKey(PedalLedMap.groupOf(button)))
-        button,
-  };
-
-  /// The pedals the pedal colours draw as selected.
-  ///
-  /// The four track caps light together, because one colour map covers all
-  /// four and marking only the tapped one would promise a colour per pedal
-  /// that does not exist.
-  Set<PedalButton> get _selectedGroup =>
-      kTrackSwitches.contains(_selected) ? kTrackSwitches.toSet() : {_selected};
-
-  // ---------------------------------------------------------------------------
-  // The editor
-  // ---------------------------------------------------------------------------
-
-  void _showLedMode(InteractionMode mode) => setState(() {
-    _ledMode = mode;
-    if (!_editable.contains(_selected)) {
-      _selected = _firstLedButton(_ledMode);
-    }
-  });
-
-  void _resetLeds() => setState(() {
-    _draft = _setup.copyWith(leds: _setup.leds.resetMode(_ledMode));
-    _saved = false;
-  });
-
-  /// Opens the colour editor on one state of the selected group in the shown
-  /// mode.
-  Future<void> _editLedColor(PedalLedState state) async {
-    final mode = _ledMode;
-    final group = PedalLedMap.groupOf(_selected);
-    await _editColor(
-      (leds) => leds.colorFor(mode, group, state),
-      (leds, color) => leds.withColor(mode, group, state, color),
-    );
-  }
-
-  /// Opens the colour editor on the selected Custom assignment's [state].
-  Future<void> _editCustomColor(PedalLedState state) async {
-    final key = _customKey;
-    await _editColor(
-      (leds) => leds.customColorFor(key, state),
-      (leds, color) => leds.withCustomColor(key, state, color),
-    );
-  }
-
-  PedalBindingKey get _customKey => PedalBindingKey(
-    button: _selected,
-    bank: PedalBindingKey.isBankKeyed(_selected) ? _bank : null,
-  );
-
-  /// Mixes one colour and merges it into the latest draft, without
-  /// resurrecting a setup replaced while the dialog was open.
-  Future<void> _editColor(
-    PedalColor Function(PedalLedMap leds) read,
-    PedalLedMap Function(PedalLedMap leds, PedalColor color) write,
-  ) async {
-    final control = context.read<ControlCubit>();
-    final liveAtOpen = control.state.pedalSetup;
-    final chosen = await showPedalColorDialog(
-      context,
-      initial: read((_draft ?? liveAtOpen).leds),
-      defaultColor: read(const PedalLedMap()),
-    );
-    if (chosen == null || !mounted) return;
-    // A setup replaced while the dialog was open is not brought back. A press
-    // that only turned a CTRL switch on or off did not replace it.
-    final live = control.state.pedalSetup;
-    final external = live.external.withConfigurationFrom(liveAtOpen.external);
-    if (live != liveAtOpen.copyWith(external: external)) return;
-    setState(() {
-      final latest = _draft ?? control.state.pedalSetup;
-      _draft = latest.copyWith(leds: write(latest.leds, chosen));
-      _saved = false;
-    });
-  }
 
   /// The title of the picker for [control]'s Press or Hold.
   String _pickerTitle(String control, {required bool hold}) {
@@ -1009,11 +846,6 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
     switch (_view) {
       case _PedalSetupView.map:
         break;
-      case _PedalSetupView.leds:
-        setState(() {
-          _view = _PedalSetupView.map;
-          _selected = _boardSelected;
-        });
       case _PedalSetupView.jack:
         setState(() => _view = _PedalSetupView.map);
       case _PedalSetupView.calibrate:
@@ -1545,141 +1377,6 @@ class _PedalClearDialog extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// The pedal colours: one tab per mode, the pedals the shown mode colours,
-/// and the colour of each state of the selected group.
-class _LedsBody extends StatelessWidget {
-  const new({
-    required this.mode,
-    required this.setup,
-    required this.selected,
-    required this.editable,
-    required this.group,
-    required this.onMode,
-    required this.onSelect,
-    required this.onEdit,
-  });
-
-  /// The mode whose colours show.
-  final InteractionMode mode;
-
-  /// The draft.
-  final PedalSetup setup;
-
-  /// The pedal whose group is edited.
-  final PedalButton selected;
-
-  /// The pedals the shown mode colours.
-  final Set<PedalButton> editable;
-
-  /// The pedals drawn as selected.
-  final Set<PedalButton> group;
-
-  final ValueChanged<InteractionMode> onMode;
-  final ValueChanged<PedalButton> onSelect;
-  final ValueChanged<PedalLedState> onEdit;
-
-  static const double _tabHeight = 64;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final schema = PedalLedMap.schema(mode);
-    final selectedGroup = PedalLedMap.groupOf(selected);
-    return Column(
-      children: [
-        _LedModeTabs(selected: mode, onShow: onMode, height: _tabHeight),
-        const SizedBox(height: 24),
-        // Each pedal the shown mode colours, in its first state's draft
-        // colour.
-        PedalSetupMap(
-          frame: null,
-          preview: {
-            for (final button in PedalButton.values)
-              if (schema[PedalLedMap.groupOf(button)] case final states?)
-                button:
-                    // A state the pedal lights in its own colour previews
-                    // in it.
-                    PedalLedMap.showsOwnColour(
-                      mode,
-                      PedalLedMap.groupOf(button),
-                      states.keys.first,
-                    )
-                    ? setup.colours.of(button) ?? PedalColor.defaultColor
-                    : setup.leds.colorFor(
-                        mode,
-                        PedalLedMap.groupOf(button),
-                        states.keys.first,
-                      ),
-          },
-          physicalLabels: true,
-          selected: group,
-          editable: editable,
-          onSelect: onSelect,
-          bank: 0,
-        ),
-        const SizedBox(height: 24),
-        PedalLedEditor(
-          title: pedalLedGroupLabel(l10n, selectedGroup),
-          colors: {
-            for (final state
-                in schema[selectedGroup]?.keys ?? const <PedalLedState>[])
-              // A state the pedal shows in its own colour has nothing here
-              // to edit.
-              if (!PedalLedMap.showsOwnColour(mode, selectedGroup, state))
-                state: setup.leds.colorFor(mode, selectedGroup, state),
-          },
-          onEdit: onEdit,
-        ),
-      ],
-    );
-  }
-}
-
-/// The pedal colours' modes, one tab each across the body, every mode with
-/// a colour map of its own.
-class _LedModeTabs extends StatelessWidget {
-  const new({
-    required this.selected,
-    required this.onShow,
-    required this.height,
-  });
-
-  final InteractionMode selected;
-  final ValueChanged<InteractionMode> onShow;
-  final double height;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final gap = context.spacing.sm;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = fillingCardWidth(
-          width: constraints.maxWidth,
-          count: PedalLedMap.editableModes.length,
-          gap: gap,
-          minWidth: 0,
-        );
-        return Row(
-          children: [
-            for (final (i, mode) in PedalLedMap.editableModes.indexed) ...[
-              if (i > 0) SizedBox(width: gap),
-              LoopChoiceButton(
-                key: Key('pedal_led_mode_${mode.name}'),
-                label: pedalLedModeLabel(l10n, mode),
-                selected: mode == selected,
-                onTap: () => onShow(mode),
-                width: width,
-                height: height,
-              ),
-            ],
-          ],
-        );
-      },
     );
   }
 }

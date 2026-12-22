@@ -368,6 +368,9 @@ abstract final class StagePalette {
   /// A Setup section's edge (`SETUP / Appearance`).
   static const Color sectionEdge = Color(0xFF1A1A1F);
 
+  /// A chosen row's ground on Setup › Pedal lights.
+  static const Color rowChosen = Color(0xFF111A22);
+
   /// An unchosen option's edge, and the Reset button's.
   static const Color optionEdge = Color(0xFF2E2E36);
 

@@ -366,8 +366,7 @@ class PedalSetup extends Equatable {
   /// The Custom-controls map, keyed exactly like the FX remap.
   final Map<PedalBindingKey, ControlGesturePair> custom;
 
-  /// The LED colour map: per mode, per group, per state, and per Custom
-  /// assignment.
+  /// The pedal lights: one colour per meaning.
   final PedalLedMap leds;
 
   /// Both external CTRL jacks, retained with their inactive type settings.
