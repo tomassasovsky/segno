@@ -110,6 +110,28 @@ void main() {
     expect(steps, [(target: (x: 0.25, y: 0.5), label: '2 of 5'), null]);
   });
 
+  test('the visible area and a target replace each other', () async {
+    await send({
+      'op': ScreenLinkOp.calibrationArea,
+      'area': [1, 2, 3, 4],
+    });
+    expect(repository.calibrationArea, (left: 1, top: 2, right: 3, bottom: 4));
+    await send({
+      'op': ScreenLinkOp.calibrate,
+      'target': [0.25, 0.5],
+      'label': '1 of 5',
+    });
+    expect(repository.calibrationArea, isNull);
+    expect(repository.calibration, isNotNull);
+    await send({
+      'op': ScreenLinkOp.calibrationArea,
+      'area': [0, 0, 0, 0],
+    });
+    expect(repository.calibration, isNull);
+    await send({'op': ScreenLinkOp.calibrate, 'target': null});
+    expect(repository.calibrationArea, isNull);
+  });
+
   test('keeps the last show, readout, frame and calibration for a listener '
       'that comes later', () async {
     expect(repository.visible, isFalse);

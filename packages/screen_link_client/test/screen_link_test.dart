@@ -340,6 +340,33 @@ void main() {
       expect(link.calibration, isNull);
     });
 
+    test('shows the visible area there and brings its answers back', () async {
+      final link = startReadout();
+      final shown = <PanelInsets>[];
+      final moved = <PanelInsets>[];
+      final answers = <bool>[];
+      link.link.calibrationAreas.listen(shown.add);
+      final heard = [
+        service.calibrationAreas.listen(moved.add),
+        service.calibrationAnswers.listen(answers.add),
+      ];
+      addTearDown(() => Future.wait(heard.map((h) => h.cancel())));
+      await service.open();
+      await settle();
+
+      const area = (left: 1, top: 2, right: 3, bottom: 4);
+      const wider = (left: 0, top: 2, right: 3, bottom: 4);
+      expect(await service.showCalibrationArea(area), isTrue);
+      link.link
+        ..sendCalibrationArea(wider)
+        ..sendCalibrationAnswer(next: true)
+        ..sendCalibrationAnswer(next: false);
+      await settle();
+      expect(shown, [area]);
+      expect(moved, [wider]);
+      expect(answers, [true, false]);
+    });
+
     test('reports an unreachable readout', () async {
       expect(await service.showCalibrationTarget((x: 0.5, y: 0.5)), isFalse);
     });

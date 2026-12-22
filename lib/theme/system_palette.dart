@@ -19,6 +19,9 @@ abstract final class SystemPalette {
   /// The ground of the page under a sheet, of a full-screen face.
   static const Color ground = Color(0xFF050506);
 
+  /// The part of a panel the console's metal covers.
+  static const Color covered = Color(0xFF000000);
+
   /// The stage or page under a sheet, dimmed to 62%.
   static const Color scrim = Color(0x9E050506);
 

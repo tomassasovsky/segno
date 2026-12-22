@@ -7,6 +7,7 @@ import 'package:operation_guards/operation_guards.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:screen_link_client/screen_link_client.dart';
 import 'package:segno/settings/touch_calibration/cubit/touch_calibration_cubit.dart';
+import 'package:settings_repository/settings_repository.dart';
 import 'package:touch_calibration_repository/touch_calibration_repository.dart';
 
 import '../../../helpers/link_streams.dart';
@@ -19,6 +20,7 @@ const _capture = <TouchPoint>[
   (x: 0.1, y: 0.9),
   (x: 0.5, y: 0.5),
 ];
+const ({int height, int width}) _panel = (width: 1024, height: 600);
 const _test = <TouchPoint>[(x: 0.3, y: 0.3), (x: 0.7, y: 0.7)];
 
 /// A Track display link that records the targets drawn on it, and answers
@@ -44,10 +46,20 @@ void main() {
   late FakeTouchCalibrationClient client;
   late GuardRegistry guards;
 
+  /// The visible area in the settings.
+  late VisibleArea kept;
+  late bool failKeepArea;
+
   TouchCalibrationCubit cubit() => TouchCalibrationCubit(
     calibration: TouchCalibrationRepository(client: client),
     guards: guards,
     screen: TouchScreen.readout,
+    panel: _panel,
+    keptArea: kept,
+    keepArea: (area) async {
+      if (failKeepArea) throw StateError('read-only');
+      kept = area;
+    },
     captureTargets: _capture,
     testTargets: _test,
   );
@@ -56,6 +68,7 @@ void main() {
   void capture(FakeAsync async, TouchCalibrationCubit c) {
     c.start();
     async.flushMicrotasks();
+    c.areaSeen();
     for (final target in _capture) {
       c.tap(_skew.map(target));
     }
@@ -65,6 +78,8 @@ void main() {
   setUp(() {
     client = FakeTouchCalibrationClient();
     guards = GuardRegistry();
+    kept = kWholePanel;
+    failKeepArea = false;
   });
 
   /// The calibration guards held right now.
@@ -78,6 +93,7 @@ void main() {
       fakeAsync((async) {
         final c = cubit()..start();
         async.flushMicrotasks();
+        c.areaSeen();
         expect(c.state.phase, TouchCalibrationPhase.capture);
         expect(calibrating(), hasLength(1));
         expect(
@@ -171,6 +187,7 @@ void main() {
         client.failRead = true;
         final c = cubit()..start();
         async.flushMicrotasks();
+        c.areaSeen();
         expect(c.state.phase, TouchCalibrationPhase.failed);
         expect(calibrating(), isEmpty);
       });
@@ -181,6 +198,7 @@ void main() {
         client.readGate = Completer<void>();
         final c = cubit()..start();
         async.flushMicrotasks();
+        c.areaSeen();
         expect(c.state.phase, TouchCalibrationPhase.loading);
         c.cancel();
         async.flushMicrotasks();
@@ -240,6 +258,7 @@ void main() {
         );
         final c = cubit()..start();
         async.flushMicrotasks();
+        c.areaSeen();
         expect(
           c.state,
           const TouchCalibrationState(
@@ -268,6 +287,7 @@ void main() {
         );
         final c = cubit()..start();
         async.flushMicrotasks();
+        c.areaSeen();
         expect(c.state.phase, TouchCalibrationPhase.refused);
         expect(c.state.busyKind, GuardKind.restart);
       });
@@ -284,6 +304,7 @@ void main() {
           guards.enter(audio, const GuardScope.internal(), purpose: 'audio');
           final c = cubit()..start();
           async.flushMicrotasks();
+          c.areaSeen();
           expect(c.state.phase, TouchCalibrationPhase.capture);
           expect(calibrating(), hasLength(1));
           expect(
@@ -305,12 +326,14 @@ void main() {
     fakeAsync((async) {
       final c = cubit()..start();
       async.flushMicrotasks();
+      c.areaSeen();
       expect(
         c.state,
         const TouchCalibrationState(
           phase: .capture,
           steps: 5,
           target: (x: 0.1, y: 0.1),
+          targets: _capture,
         ),
       );
       c.tap((x: 0.1, y: 0.1));
@@ -336,6 +359,7 @@ void main() {
           steps: 2,
           target: (x: 0.3, y: 0.3),
           secondsLeft: 30,
+          targets: _capture,
         ),
       );
     });
@@ -369,6 +393,7 @@ void main() {
     fakeAsync((async) {
       final c = cubit()..start();
       async.flushMicrotasks();
+      c.areaSeen();
       for (var i = 0; i < _capture.length; i++) {
         c.tap((x: 0.1 * i, y: 0.1 * i));
       }
@@ -453,7 +478,9 @@ void main() {
     fakeAsync((async) {
       final c = cubit()..start();
       async.flushMicrotasks();
-      c.cancel();
+      c
+        ..areaSeen()
+        ..cancel();
       async.flushMicrotasks();
       expect(c.state.phase, TouchCalibrationPhase.reverted);
       expect(client.calls, ['read readout']);
@@ -557,6 +584,127 @@ void main() {
       expect(client.inForce, isNull);
     });
   });
+  group('visible area', () {
+    const area = (left: 14, top: 10, right: 18, bottom: 12);
+
+    /// Starts [c], moves the sides to [area] and taps every target where it
+    /// is drawn.
+    void captureInside(FakeAsync async, TouchCalibrationCubit c) {
+      c.start();
+      async.flushMicrotasks();
+      c
+        ..setArea(area)
+        ..areaSeen();
+      while (c.state.phase == TouchCalibrationPhase.capture) {
+        c.tap(c.state.target!);
+      }
+      async.flushMicrotasks();
+    }
+
+    test('comes first, from the area last kept', () {
+      fakeAsync((async) {
+        kept = area;
+        final c = cubit()..start();
+        async.flushMicrotasks();
+        expect(
+          c.state,
+          const TouchCalibrationState(
+            phase: TouchCalibrationPhase.area,
+            area: area,
+          ),
+        );
+      });
+    });
+
+    test('a side stops at the furthest it can go', () {
+      fakeAsync((async) {
+        final c = cubit()..start();
+        async.flushMicrotasks();
+        c.setArea((left: -1, top: 999, right: 0, bottom: 0));
+        expect(c.state.area, (
+          left: 0,
+          top: kMaxVisibleAreaInset,
+          right: 0,
+          bottom: 0,
+        ));
+      });
+    });
+
+    test('puts every target inside it, in the panel coordinates the matrix '
+        'maps onto, so true taps change nothing', () {
+      fakeAsync((async) {
+        final c = cubit();
+        captureInside(async, c);
+        for (final target in c.state.targets) {
+          expect(target.x * _panel.width, inInclusiveRange(14, 1024 - 18));
+          expect(target.y * _panel.height, inInclusiveRange(10, 600 - 12));
+        }
+        expect(c.state.targets, isNot(_capture));
+        final matrix = client.inForce!;
+        for (final corner in const [(x: 0.0, y: 0.0), (x: 1.0, y: 1.0)]) {
+          expect(matrix.map(corner).x, closeTo(corner.x, 1e-9));
+          expect(matrix.map(corner).y, closeTo(corner.y, 1e-9));
+        }
+      });
+    });
+
+    test('is stored by Keep and by nothing before it', () {
+      fakeAsync((async) {
+        final c = cubit();
+        captureInside(async, c);
+        expect(c.state.phase, TouchCalibrationPhase.test);
+        expect(kept, kWholePanel);
+        c.keep();
+        async.flushMicrotasks();
+        expect(c.state.phase, TouchCalibrationPhase.kept);
+        expect(kept, area);
+      });
+    });
+
+    test('no answer, Cancel and leaving keep the old one', () {
+      for (final end in <void Function(FakeAsync, TouchCalibrationCubit)>[
+        (async, _) => async.elapse(const Duration(seconds: 30)),
+        (_, c) => c.cancel(),
+        _close,
+      ]) {
+        fakeAsync((async) {
+          final c = cubit();
+          captureInside(async, c);
+          end(async, c);
+          async.flushMicrotasks();
+          expect(kept, kWholePanel);
+          expect(client.inForce, isNull);
+          expect(guards.active, isEmpty);
+        });
+      }
+    });
+
+    test('a touch calibration that cannot be stored puts the old one '
+        'back', () {
+      fakeAsync((async) {
+        client.failWrite = true;
+        final c = cubit();
+        captureInside(async, c);
+        c.keep();
+        async.flushMicrotasks();
+        expect(c.state.phase, TouchCalibrationPhase.failed);
+        expect(kept, kWholePanel);
+      });
+    });
+
+    test('one that cannot be saved stores no touch calibration', () {
+      fakeAsync((async) {
+        failKeepArea = true;
+        final c = cubit();
+        captureInside(async, c);
+        c.keep();
+        async.flushMicrotasks();
+        expect(c.state.phase, TouchCalibrationPhase.failed);
+        expect(client.stored, isNull);
+      });
+    });
+  });
+
   group('the Track display', () {
     late _Link link;
 
@@ -566,6 +714,9 @@ void main() {
       calibration: TouchCalibrationRepository(client: client),
       guards: guards,
       screen: TouchScreen.readout,
+      panel: _panel,
+      keptArea: kept,
+      keepArea: (area) async => kept = area,
       captureTargets: _capture,
       testTargets: _test,
       readout: ReadoutRepository(link: link),
@@ -577,15 +728,17 @@ void main() {
       act: (c) async {
         c.start();
         await pumpEventQueue();
+        link.answers.add(true);
         link.taps.add(_capture.first);
       },
-      skip: 1,
+      skip: 2,
       expect: () => [
         TouchCalibrationState(
           phase: TouchCalibrationPhase.capture,
           step: 1,
           steps: _capture.length,
           target: _capture[1],
+          targets: _capture,
         ),
       ],
     );
@@ -617,6 +770,26 @@ void main() {
       },
       verify: (c) => expect(c.state.phase, TouchCalibrationPhase.reverted),
     );
+
+    test('its arrows move the area, its answers lead on or cancel', () async {
+      final c = onTrackDisplay()..start();
+      await pumpEventQueue();
+      link.areas.add((left: 3, top: 0, right: 0, bottom: 0));
+      expect(c.state.area.left, 3);
+      link.answers.add(true);
+      expect(c.state.phase, TouchCalibrationPhase.capture);
+      // A late Cancel from the step that is gone is not for this one.
+      link.answers.add(false);
+      expect(c.state.phase, TouchCalibrationPhase.capture);
+      await c.close();
+
+      final other = onTrackDisplay()..start();
+      await pumpEventQueue();
+      link.answers.add(false);
+      await pumpEventQueue();
+      expect(other.state.phase, TouchCalibrationPhase.reverted);
+      await other.close();
+    });
 
     test('close clears the target there and stops taking its taps', () async {
       final c = onTrackDisplay();

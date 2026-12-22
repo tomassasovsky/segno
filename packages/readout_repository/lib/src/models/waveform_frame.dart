@@ -53,6 +53,10 @@ final WaveformFrame emptyWaveformFrame = (
   selectedTrack: '',
 );
 
+/// How far in from each side of the readout's panel its visible area starts,
+/// in whole panel pixels: what the console's metal covers.
+typedef ReadoutVisibleArea = ({int left, int top, int right, int bottom});
+
 /// A touch calibration step on the readout: the `target` to tap, in the
 /// readout's normalized coordinates, and the `label` saying which step it is.
 typedef ReadoutCalibration = ({({double x, double y}) target, String label});

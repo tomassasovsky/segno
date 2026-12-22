@@ -272,10 +272,17 @@ current Raspberry Pi OS (Bookworm and Trixie): `cyfmac43455-sdio-standard.bin`
 `brcmfmac` options, `roamoff=1 feature_disable=0x282000`
 (`/etc/modprobe.d/brcmfmac.conf`).
 
-## Touchscreen calibration
+## Screen calibration
 
-The app measures it: Settings → Displays → Calibrate touch, once per screen.
-Tap each target; the app then applies the new calibration without storing it
+The app measures it: Setup → Displays → Calibrate the readout or the stage.
+The first step finds how much of the panel the enclosure's metal covers: move
+each side of the white line until all of it is in view. The app then draws that
+screen scaled down into the visible part. The insets are kept in the app's
+settings (`ui.visible_area.main` and `ui.visible_area.track`, as
+`left,top,right,bottom` in panel pixels, 60 at most), only once the whole
+calibration is kept.
+
+The second step calibrates the touch. Tap each target; the app then applies the new calibration without storing it
 (`segno-touch-ctl try`) and starts a test with a countdown. Keep stores it
 (`set`); anything else puts the stored one back (`restore`). A calibration that
 was never kept is also gone after a power cycle, since only stored matrices

@@ -18,6 +18,7 @@ import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/appliance/appliance_host.dart';
 import 'package:segno/appliance/cubit/display_brightness_cubit.dart';
 import 'package:segno/appliance/cubit/idle_dim_cubit.dart';
+import 'package:segno/appliance/cubit/visible_area_cubit.dart';
 import 'package:segno/audio_setup/audio_setup.dart';
 import 'package:segno/console_leds/cubit/console_leds_cubit.dart';
 import 'package:segno/control/control.dart';
@@ -161,6 +162,9 @@ class DestinationHarness {
   /// The brightness owner, real so a test can read what was saved.
   late DisplayBrightnessCubit brightness;
 
+  /// The visible areas' owner, real so a test can read what was saved.
+  late VisibleAreaCubit areas;
+
   /// The idle dim owner, real so a test can read what was saved.
   late IdleDimCubit idle;
 
@@ -302,6 +306,8 @@ class DestinationHarness {
       brightness: const BrightnessRepository(),
       outputs: const DisplayOutputsRepository(),
     );
+    areas = VisibleAreaCubit(settings: settings);
+    await areas.load();
     idle = IdleDimCubit(settings: settings);
     final tracks = TracksCubit(settings: settings);
     final pedalRepository = PedalRepository(pedalLink ?? NoopPedalLink());
@@ -317,6 +323,7 @@ class DestinationHarness {
     // unawaited: awaiting a cubit close inside a testWidgets body deadlocks on
     // the binding's stream cancellation (flutter/flutter#139870).
     addTearDown(() => unawaited(brightness.close()));
+    addTearDown(() => unawaited(areas.close()));
     addTearDown(() => unawaited(idle.close()));
     addTearDown(() => unawaited(tracks.close()));
     addTearDown(() => unawaited(leds.close()));
@@ -357,6 +364,7 @@ class DestinationHarness {
             BlocProvider<ControlCubit>.value(value: control),
             BlocProvider<RefreshRateCubit>.value(value: refresh),
             BlocProvider.value(value: brightness),
+            BlocProvider.value(value: areas),
             BlocProvider.value(value: idle),
             BlocProvider.value(value: tracks),
             BlocProvider.value(value: pedal),

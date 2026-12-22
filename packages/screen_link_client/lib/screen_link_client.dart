@@ -7,7 +7,8 @@
 /// registry, and exchange the wire's plain maps.
 library;
 
-export 'src/main_screen_link.dart' show MainScreenLink, NoopMainScreenLink;
+export 'src/main_screen_link.dart'
+    show MainScreenLink, NoopMainScreenLink, PanelInsets;
 export 'src/readout_screen_link.dart' show ReadoutScreenLink;
 export 'src/screen_link.dart'
     show

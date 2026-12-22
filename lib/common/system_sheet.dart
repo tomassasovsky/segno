@@ -274,6 +274,7 @@ class SystemButton extends StatelessWidget {
     required this.onPressed,
     this.primary = false,
     this.height = 64,
+    this.padding = 28,
     this.autofocus = false,
     super.key,
   });
@@ -290,6 +291,9 @@ class SystemButton extends StatelessWidget {
   /// The button's height.
   final double height;
 
+  /// The space on each side of the caption.
+  final double padding;
+
   /// Whether the encoder starts here.
   final bool autofocus;
 
@@ -305,7 +309,7 @@ class SystemButton extends StatelessWidget {
         opacity: enabled ? 1 : 0.45,
         child: Container(
           height: height,
-          padding: const EdgeInsets.symmetric(horizontal: 28),
+          padding: EdgeInsets.symmetric(horizontal: padding),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: primary ? StagePalette.ink : null,

@@ -48,6 +48,21 @@ class _Link implements MainScreenLink {
   Future<void> pushReadout(Map<String, Object?> readout) async =>
       calls.add('readout ${readout['tsNum']}');
 
+  final areas = StreamController<PanelInsets>.broadcast(sync: true);
+  final answers = StreamController<bool>.broadcast(sync: true);
+
+  @override
+  Stream<PanelInsets> get calibrationAreas => areas.stream;
+
+  @override
+  Stream<bool> get calibrationAnswers => answers.stream;
+
+  @override
+  Future<bool> showCalibrationArea(PanelInsets area) async {
+    calls.add('area $area');
+    return true;
+  }
+
   @override
   Future<bool> showCalibrationTarget(
     ({double x, double y})? target, {
@@ -95,6 +110,18 @@ void main() {
           stream: (r) => r.calibrationTaps,
           listened: (l) => l.taps.hasListener,
           fire: (l) => l.taps.add((x: .25, y: .75)),
+        ),
+        (
+          name: 'calibrationAreas',
+          stream: (r) => r.calibrationAreas,
+          listened: (l) => l.areas.hasListener,
+          fire: (l) => l.areas.add((left: 1, top: 2, right: 3, bottom: 4)),
+        ),
+        (
+          name: 'calibrationAnswers',
+          stream: (r) => r.calibrationAnswers,
+          listened: (l) => l.answers.hasListener,
+          fire: (l) => l.answers.add(true),
         ),
       ];
 
@@ -156,6 +183,15 @@ void main() {
     await repository.pushWaveform(Float32List(2), .5, 'Track 1');
     await repository.pushReadout(const PerformanceReadout(tsNum: 7));
     expect(
+      await repository.showCalibrationArea((
+        left: 1,
+        top: 2,
+        right: 3,
+        bottom: 4,
+      )),
+      isTrue,
+    );
+    expect(
       await repository.showCalibrationTarget((x: .5, y: .5), label: '1 of 5'),
       isTrue,
     );
@@ -166,6 +202,7 @@ void main() {
       'open',
       'waveform 2 0.5 Track 1',
       'readout 7',
+      'area (bottom: 4, left: 1, right: 3, top: 2)',
       'target (x: 0.5, y: 0.5) 1 of 5',
       'target null ',
       'ping',

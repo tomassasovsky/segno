@@ -32,6 +32,9 @@ class _Window with LinkStreams implements MainScreenLink {
   Future<bool> ping() async => false;
 
   @override
+  Future<bool> showCalibrationArea(PanelInsets area) async => false;
+
+  @override
   Future<bool> showCalibrationTarget(
     ({double x, double y})? target, {
     String label = '',
