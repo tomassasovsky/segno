@@ -166,7 +166,6 @@ class LoopSettingsFrame extends StatelessWidget {
                           crumb,
                           style: TextStyle(
                             color: surface.frameCrumb,
-                            fontFamily: SurfaceTheme.frameFont,
                             fontSize: 20,
                             letterSpacing: 0,
                             height: 1,
@@ -177,19 +176,14 @@ class LoopSettingsFrame extends StatelessWidget {
                   // The app's messages (#1562). A settings page draws no
                   // track cards, so a track's message is said here too.
                   centre: const NoticeBarMessage(),
-                  // Arimo's line metrics put a label centred in a 64 high
-                  // box 2 px under where the pen's text box sets it.
-                  trailing: AppTextOptics(
-                    opticalOffset: const Offset(0, -2),
-                    child: LoopOutlinedButton(
-                      key: const Key('loop_settings_stage'),
-                      width: 113,
-                      radius: 8,
-                      tone: LoopButtonTone.frameRaised,
-                      fitLabel: true,
-                      label: l10n.loopSettingsStage,
-                      onTap: onStage,
-                    ),
+                  trailing: LoopOutlinedButton(
+                    key: const Key('loop_settings_stage'),
+                    width: 113,
+                    radius: 8,
+                    tone: LoopButtonTone.frameRaised,
+                    fitLabel: true,
+                    label: l10n.loopSettingsStage,
+                    onTap: onStage,
                   ),
                 ),
               ),
@@ -214,7 +208,6 @@ class LoopSettingsFrame extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: surface.frameText,
-                          fontFamily: SurfaceTheme.frameFont,
                           fontSize: 42,
                           letterSpacing: row.tracking,
                           height: 1,

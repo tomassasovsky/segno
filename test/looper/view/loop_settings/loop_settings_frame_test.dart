@@ -103,28 +103,18 @@ void main() {
       );
     });
 
-    testWidgets('sets the crumb, Stage and title in the frame typeface and '
-        'colours', (tester) async {
+    testWidgets('sets the crumb, Stage and title in the frame colours, '
+        'untracked', (tester) async {
       final surface = await pump(tester);
 
       TextStyle styleOf(String text) =>
           tester.widget<Text>(find.text(text)).style!;
-      expect(styleOf('SETTINGS').fontFamily, SurfaceTheme.frameFont);
       expect(styleOf('SETTINGS').color, surface.frameCrumb);
-      expect(styleOf('Stage').fontFamily, SurfaceTheme.frameFont);
       expect(styleOf('Stage').color, surface.frameText);
-      expect(styleOf('Settings').fontFamily, SurfaceTheme.frameFont);
       expect(styleOf('Settings').color, surface.frameText);
       // The pen tracks none of them; the theme's labels carry 0.25.
       expect(styleOf('SETTINGS').letterSpacing, 0);
       expect(styleOf('Stage').letterSpacing, 0);
-      // Stage's label sits 2 px above the box's centre, where the pen's text
-      // box puts Arimo.
-      final stage = tester.getCenter(
-        find.byKey(const Key('loop_settings_stage')),
-      );
-      final label = tester.getCenter(find.text('Stage'));
-      expect(label.dy, lessThan(stage.dy - 1));
     });
 
     testWidgets('centres the title in a 72 high row, or a 64 high row when '

@@ -30,7 +30,6 @@ import 'package:segno/notices/notices.dart';
 import 'package:segno/performance/performance.dart';
 import 'package:segno/session/session.dart';
 import 'package:segno/settings/appearance/cubit/appearance_cubit.dart';
-import 'package:segno/theme/theme.dart';
 import 'package:segno/tuner/view/foot_tuner_view.dart';
 import 'package:settings_repository/settings_repository.dart'
     show PedalStripSetting, TrackView;
@@ -154,292 +153,290 @@ class _TracksBody extends StatelessWidget {
 
     // Settings are reachable from the top bar's gear, and on the desktop by
     // right-clicking anywhere or pressing `S` (and from the macOS menu bar).
-    return LooperScreenTheme(
-      child: MultiBlocListener(
-        listeners: [
-          BlocListener<ControlCubit, ControlState>(
-            listenWhen: (before, after) =>
-                before.footMixerFailure != after.footMixerFailure &&
-                after.mode == InteractionMode.mixer,
-            listener: (_, _) => onRefused(
-              AppNoticeId.footMixerFailure,
-              (l10n) => l10n.footMixerFailure,
-            ),
+    return MultiBlocListener(
+      listeners: [
+        BlocListener<ControlCubit, ControlState>(
+          listenWhen: (before, after) =>
+              before.footMixerFailure != after.footMixerFailure &&
+              after.mode == InteractionMode.mixer,
+          listener: (_, _) => onRefused(
+            AppNoticeId.footMixerFailure,
+            (l10n) => l10n.footMixerFailure,
           ),
-          BlocListener<ControlCubit, ControlState>(
-            // The Fade surface and an assigned Fade in any mode.
-            listenWhen: (before, after) =>
-                before.footFadeFailure != after.footFadeFailure,
-            listener: (_, state) {
-              final empty = state.footFadeRefusedEmpty;
-              onRefused(
-                AppNoticeId.footFadeFailure,
-                (l10n) => empty > 0
-                    ? l10n.footFadeRefusedEmpty(empty)
-                    : l10n.footFadeFailure,
-              );
-            },
-          ),
-          BlocListener<ControlCubit, ControlState>(
-            // A refused FX-mode stomp says why: the bound effect is gone, or
-            // the rig refused the write (#1229).
-            listenWhen: (before, after) =>
-                before.footFxFailure != after.footFxFailure &&
-                after.mode == InteractionMode.fx,
-            listener: (_, state) {
-              final refusal = state.footFxRefusal;
-              onRefused(
-                AppNoticeId.footFxFailure,
-                (l10n) => switch (refusal) {
-                  FootFxRefusal.unavailable => l10n.footFxUnavailable,
-                  FootFxRefusal.failed => l10n.footFxFailure,
-                },
-              );
-            },
-          ),
-          BlocListener<ControlCubit, ControlState>(
-            // The Reverse surface and an assigned Reverse in any mode.
-            listenWhen: (before, after) =>
-                before.footReverseFailure != after.footReverseFailure,
-            listener: (_, state) {
-              final empty = state.footReverseRefusedEmpty;
-              onRefused(
-                AppNoticeId.footReverseFailure,
-                (l10n) => empty > 0
-                    ? l10n.footReverseRefusedEmpty(empty)
-                    : l10n.footReverseFailure,
-              );
-            },
-          ),
-          BlocListener<ControlCubit, ControlState>(
-            // The Speed surface and an assigned Speed in any mode.
-            listenWhen: (before, after) =>
-                before.footSpeedFailure != after.footSpeedFailure,
-            listener: (_, state) {
-              final empty = state.footSpeedRefusedEmpty;
-              onRefused(
-                AppNoticeId.footSpeedFailure,
-                (l10n) =>
-                    empty ? l10n.footSpeedRefusedEmpty : l10n.footSpeedFailure,
-              );
-            },
-          ),
-          BlocListener<ControlCubit, ControlState>(
-            // Every refused Peel says why, whether the press came from the
-            // Peel surface or from an assigned Peel in another mode.
-            listenWhen: (before, after) =>
-                before.footPeelFailure != after.footPeelFailure,
-            listener: (_, state) {
-              final refusal = state.footPeelRefusal;
-              onRefused(
-                AppNoticeId.footPeelRefused,
-                (l10n) => footPeelRefusalText(l10n, refusal),
-              );
-            },
-          ),
-          BlocListener<ControlCubit, ControlState>(
-            // Every other refused assignment (a Custom switch, a CTRL switch
-            // or a MIDI control), from any mode: one cause, one notice.
-            listenWhen: (before, after) =>
-                before.assignedActionFailure != after.assignedActionFailure &&
-                after.assignedActionRefusal != null,
-            listener: (context, state) {
-              final names = context.read<TracksCubit>().state.names;
-              final action = state.assignedActionRefusal!;
-              final lowDisk = state.assignedActionLowDisk;
-              final instruments = state.rig.instrumentNames;
-              onRefused(
-                AppNoticeId.assignedActionRefused,
-                (l10n) => assignedActionRefusedText(
-                  l10n,
-                  names,
-                  action,
-                  instruments: instruments,
-                  lowDisk: lowDisk,
-                ),
-              );
-            },
-          ),
-          BlocListener<ControlCubit, ControlState>(
-            // Every refused foot Tuner press says why (#1229).
-            listenWhen: (before, after) =>
-                before.footTunerFailure != after.footTunerFailure,
-            listener: (_, state) {
-              final refusal = state.footTunerRefusal;
-              onRefused(
-                AppNoticeId.footTunerRefused,
-                (l10n) => footTunerRefusalText(l10n, refusal),
-              );
-            },
-          ),
-          BlocListener<ControlCubit, ControlState>(
-            // Every Multiply / Divide that changed nothing says why, from the
-            // surface or from an assigned action in any mode (#1168).
-            listenWhen: (before, after) =>
-                before.footLengthFailure != after.footLengthFailure,
-            listener: (_, state) {
-              final refusal = state.footLengthRefusal;
-              onRefused(
-                AppNoticeId.footLengthRefused,
-                (l10n) => footLengthRefusalText(l10n, refusal),
-              );
-            },
-          ),
-          BlocListener<SessionCubit, SessionState>(
-            // React to a settled action — a save or load that finished or
-            // failed — never the transient `working` tick.
-            listenWhen: (previous, current) =>
-                current.status != previous.status &&
-                (current.status == SessionStatus.success ||
-                    current.status == SessionStatus.failure),
-            listener: showSessionOutcome,
-          ),
-          BlocListener<PerformanceRecorderCubit, PerformanceRecorderState>(
-            // Fire once on entering `Completed`, where the band says the
-            // take was saved (a rename afterwards re-emits `Completed` with a
-            // different result, which says nothing new). Every refused arm
-            // fires too: each one is a new idle state
-            // (PerformanceRecorderIdle.refusal), so each press gets a toast.
-            listenWhen: (previous, current) =>
-                (current is PerformanceRecorderCompleted &&
-                    previous is! PerformanceRecorderCompleted) ||
-                (current is PerformanceRecorderIdle &&
-                    (current.lowDiskBlocked ||
-                        current.driveUnavailable ||
-                        current.refusedBy != null ||
-                        current.busyWith != null ||
-                        current.takeFailed != null ||
-                        current.notRecovered > 0)),
-            listener: onPerformanceRecorderState,
-          ),
-          BlocListener<PerformanceRecorderCubit, PerformanceRecorderState>(
-            // Finalizing back to Armed is a stop that failed before the
-            // engine stopped: the take goes on, and the player is told
-            // (#1639).
-            listenWhen: (previous, current) =>
-                previous is PerformanceRecorderFinalizing &&
-                current is PerformanceRecorderArmed,
-            listener: (context, _) => context.read<NoticesCubit>().show(
-              Notice(
-                id: AppNoticeId.performance,
-                tone: NoticeTone.warning,
-                title: (l10n) => l10n.perfStopFailed,
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // The Fade surface and an assigned Fade in any mode.
+          listenWhen: (before, after) =>
+              before.footFadeFailure != after.footFadeFailure,
+          listener: (_, state) {
+            final empty = state.footFadeRefusedEmpty;
+            onRefused(
+              AppNoticeId.footFadeFailure,
+              (l10n) => empty > 0
+                  ? l10n.footFadeRefusedEmpty(empty)
+                  : l10n.footFadeFailure,
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // A refused FX-mode stomp says why: the bound effect is gone, or
+          // the rig refused the write (#1229).
+          listenWhen: (before, after) =>
+              before.footFxFailure != after.footFxFailure &&
+              after.mode == InteractionMode.fx,
+          listener: (_, state) {
+            final refusal = state.footFxRefusal;
+            onRefused(
+              AppNoticeId.footFxFailure,
+              (l10n) => switch (refusal) {
+                FootFxRefusal.unavailable => l10n.footFxUnavailable,
+                FootFxRefusal.failed => l10n.footFxFailure,
+              },
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // The Reverse surface and an assigned Reverse in any mode.
+          listenWhen: (before, after) =>
+              before.footReverseFailure != after.footReverseFailure,
+          listener: (_, state) {
+            final empty = state.footReverseRefusedEmpty;
+            onRefused(
+              AppNoticeId.footReverseFailure,
+              (l10n) => empty > 0
+                  ? l10n.footReverseRefusedEmpty(empty)
+                  : l10n.footReverseFailure,
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // The Speed surface and an assigned Speed in any mode.
+          listenWhen: (before, after) =>
+              before.footSpeedFailure != after.footSpeedFailure,
+          listener: (_, state) {
+            final empty = state.footSpeedRefusedEmpty;
+            onRefused(
+              AppNoticeId.footSpeedFailure,
+              (l10n) =>
+                  empty ? l10n.footSpeedRefusedEmpty : l10n.footSpeedFailure,
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // Every refused Peel says why, whether the press came from the
+          // Peel surface or from an assigned Peel in another mode.
+          listenWhen: (before, after) =>
+              before.footPeelFailure != after.footPeelFailure,
+          listener: (_, state) {
+            final refusal = state.footPeelRefusal;
+            onRefused(
+              AppNoticeId.footPeelRefused,
+              (l10n) => footPeelRefusalText(l10n, refusal),
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // Every other refused assignment (a Custom switch, a CTRL switch
+          // or a MIDI control), from any mode: one cause, one notice.
+          listenWhen: (before, after) =>
+              before.assignedActionFailure != after.assignedActionFailure &&
+              after.assignedActionRefusal != null,
+          listener: (context, state) {
+            final names = context.read<TracksCubit>().state.names;
+            final action = state.assignedActionRefusal!;
+            final lowDisk = state.assignedActionLowDisk;
+            final instruments = state.rig.instrumentNames;
+            onRefused(
+              AppNoticeId.assignedActionRefused,
+              (l10n) => assignedActionRefusedText(
+                l10n,
+                names,
+                action,
+                instruments: instruments,
+                lowDisk: lowDisk,
               ),
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // Every refused foot Tuner press says why (#1229).
+          listenWhen: (before, after) =>
+              before.footTunerFailure != after.footTunerFailure,
+          listener: (_, state) {
+            final refusal = state.footTunerRefusal;
+            onRefused(
+              AppNoticeId.footTunerRefused,
+              (l10n) => footTunerRefusalText(l10n, refusal),
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // Every Multiply / Divide that changed nothing says why, from the
+          // surface or from an assigned action in any mode (#1168).
+          listenWhen: (before, after) =>
+              before.footLengthFailure != after.footLengthFailure,
+          listener: (_, state) {
+            final refusal = state.footLengthRefusal;
+            onRefused(
+              AppNoticeId.footLengthRefused,
+              (l10n) => footLengthRefusalText(l10n, refusal),
+            );
+          },
+        ),
+        BlocListener<SessionCubit, SessionState>(
+          // React to a settled action — a save or load that finished or
+          // failed — never the transient `working` tick.
+          listenWhen: (previous, current) =>
+              current.status != previous.status &&
+              (current.status == SessionStatus.success ||
+                  current.status == SessionStatus.failure),
+          listener: showSessionOutcome,
+        ),
+        BlocListener<PerformanceRecorderCubit, PerformanceRecorderState>(
+          // Fire once on entering `Completed`, where the band says the
+          // take was saved (a rename afterwards re-emits `Completed` with a
+          // different result, which says nothing new). Every refused arm
+          // fires too: each one is a new idle state
+          // (PerformanceRecorderIdle.refusal), so each press gets a toast.
+          listenWhen: (previous, current) =>
+              (current is PerformanceRecorderCompleted &&
+                  previous is! PerformanceRecorderCompleted) ||
+              (current is PerformanceRecorderIdle &&
+                  (current.lowDiskBlocked ||
+                      current.driveUnavailable ||
+                      current.refusedBy != null ||
+                      current.busyWith != null ||
+                      current.takeFailed != null ||
+                      current.notRecovered > 0)),
+          listener: onPerformanceRecorderState,
+        ),
+        BlocListener<PerformanceRecorderCubit, PerformanceRecorderState>(
+          // Finalizing back to Armed is a stop that failed before the
+          // engine stopped: the take goes on, and the player is told
+          // (#1639).
+          listenWhen: (previous, current) =>
+              previous is PerformanceRecorderFinalizing &&
+              current is PerformanceRecorderArmed,
+          listener: (context, _) => context.read<NoticesCubit>().show(
+            Notice(
+              id: AppNoticeId.performance,
+              tone: NoticeTone.warning,
+              title: (l10n) => l10n.perfStopFailed,
             ),
           ),
-          BlocListener<PerformanceRecorderCubit, PerformanceRecorderState>(
-            // A Capture press while the last take is still being saved or
-            // rendered keeps that state's face and counts the press; each
-            // one says why (#1633).
-            listenWhen: (previous, current) => switch ((previous, current)) {
-              (
-                PerformanceRecorderFinalizing(refusal: final before),
-                PerformanceRecorderFinalizing(refusal: final after),
-              ) ||
-              (
-                PerformanceRecorderRendering(refusal: final before),
-                PerformanceRecorderRendering(refusal: final after),
-              ) => before != after,
-              _ => false,
-            },
-            listener: onPerformanceArmRefusedWhileFinishing,
-          ),
-          BlocListener<ControlCubit, ControlState>(
-            // Any surface that clears the rig — the pedal's CLEAR, the `C`
-            // key, the chrome button — lands in `ControlCubit.clearAll`, which
-            // bumps `clearAllPulse` when a cleared take can come back. Fire the
-            // undo toast on that pulse; a clear with nothing to restore never
-            // bumps it, so the toast stays silent for an empty-rig CLEAR.
-            listenWhen: (previous, current) =>
-                current.clearAllPulse != previous.clearAllPulse,
-            listener: (_, _) => onUndoClearAll(),
-          ),
-        ],
-        child: Builder(
-          builder: (context) => Focus(
-            autofocus: true,
-            onKeyEvent: TracksCommands(context).handleKey,
-            child: GestureDetector(
-              key: const Key('tracks_settings_secondaryTap'),
-              behavior: HitTestBehavior.translucent,
-              onSecondaryTapUp: (_) => unawaited(openSegnoSettings()),
-              child: Scaffold(
-                body: SafeArea(
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Positioned.fill(
-                        // Speed has no stage board yet: its own face.
-                        child: mode == InteractionMode.speed
-                            ? const FootSpeedView()
-                            : Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  // The band holds the stage's messages and
-                                  // must-act conditions (#1562), so the run
-                                  // below never moves for them.
-                                  const StageTopBar(),
-                                  FootModeSwitch(
-                                    _TracksRun(
-                                      strip: strip,
-                                      run: Padding(
-                                        // The boards' grid (`STAGE / Multi`):
-                                        // 24 off each edge, 16 above and below,
-                                        // four 456 px columns 16 apart on the
-                                        // 1920 px stage.
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: TracksView.margin,
-                                          vertical: TracksView.gap,
-                                        ),
-                                        child: Row(
-                                          key: const Key('stage_track_run'),
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.stretch,
-                                          spacing: TracksView.gap,
-                                          children: [
-                                            // _TrackSlot supplies its own
-                                            // Expanded, so a slot with no track
-                                            // takes no flex and its siblings
-                                            // widen.
-                                            for (final channel in bankTracks)
-                                              _TrackSlot(
-                                                channel: channel,
-                                                name: l10n.displayTrackName(
-                                                  tracksState.nameOf(channel),
-                                                  channel,
-                                                ),
-                                                selected:
-                                                    channel == overlay.cursor,
-                                                mode: mode,
-                                                view: view,
-                                                bars: barsOf(channel),
-                                                quantizeDiv: chrome.quantizeDiv,
-                                                recDub: chrome.recDub,
-                                                beats: beatsOf(channel),
-                                                looperMode: chrome.looperMode,
-                                                clearFill:
-                                                    overlay
-                                                            .trackClearHold
-                                                            .channel ==
-                                                        channel
-                                                    ? overlay.trackClearHold
-                                                    : null,
+        ),
+        BlocListener<PerformanceRecorderCubit, PerformanceRecorderState>(
+          // A Capture press while the last take is still being saved or
+          // rendered keeps that state's face and counts the press; each
+          // one says why (#1633).
+          listenWhen: (previous, current) => switch ((previous, current)) {
+            (
+              PerformanceRecorderFinalizing(refusal: final before),
+              PerformanceRecorderFinalizing(refusal: final after),
+            ) ||
+            (
+              PerformanceRecorderRendering(refusal: final before),
+              PerformanceRecorderRendering(refusal: final after),
+            ) => before != after,
+            _ => false,
+          },
+          listener: onPerformanceArmRefusedWhileFinishing,
+        ),
+        BlocListener<ControlCubit, ControlState>(
+          // Any surface that clears the rig — the pedal's CLEAR, the `C`
+          // key, the chrome button — lands in `ControlCubit.clearAll`, which
+          // bumps `clearAllPulse` when a cleared take can come back. Fire the
+          // undo toast on that pulse; a clear with nothing to restore never
+          // bumps it, so the toast stays silent for an empty-rig CLEAR.
+          listenWhen: (previous, current) =>
+              current.clearAllPulse != previous.clearAllPulse,
+          listener: (_, _) => onUndoClearAll(),
+        ),
+      ],
+      child: Builder(
+        builder: (context) => Focus(
+          autofocus: true,
+          onKeyEvent: TracksCommands(context).handleKey,
+          child: GestureDetector(
+            key: const Key('tracks_settings_secondaryTap'),
+            behavior: HitTestBehavior.translucent,
+            onSecondaryTapUp: (_) => unawaited(openSegnoSettings()),
+            child: Scaffold(
+              body: SafeArea(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Positioned.fill(
+                      // Speed has no stage board yet: its own face.
+                      child: mode == InteractionMode.speed
+                          ? const FootSpeedView()
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                // The band holds the stage's messages and
+                                // must-act conditions (#1562), so the run
+                                // below never moves for them.
+                                const StageTopBar(),
+                                FootModeSwitch(
+                                  _TracksRun(
+                                    strip: strip,
+                                    run: Padding(
+                                      // The boards' grid (`STAGE / Multi`):
+                                      // 24 off each edge, 16 above and below,
+                                      // four 456 px columns 16 apart on the
+                                      // 1920 px stage.
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: TracksView.margin,
+                                        vertical: TracksView.gap,
+                                      ),
+                                      child: Row(
+                                        key: const Key('stage_track_run'),
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        spacing: TracksView.gap,
+                                        children: [
+                                          // _TrackSlot supplies its own
+                                          // Expanded, so a slot with no track
+                                          // takes no flex and its siblings
+                                          // widen.
+                                          for (final channel in bankTracks)
+                                            _TrackSlot(
+                                              channel: channel,
+                                              name: l10n.displayTrackName(
+                                                tracksState.nameOf(channel),
+                                                channel,
                                               ),
-                                          ],
-                                        ),
+                                              selected:
+                                                  channel == overlay.cursor,
+                                              mode: mode,
+                                              view: view,
+                                              bars: barsOf(channel),
+                                              quantizeDiv: chrome.quantizeDiv,
+                                              recDub: chrome.recDub,
+                                              beats: beatsOf(channel),
+                                              looperMode: chrome.looperMode,
+                                              clearFill:
+                                                  overlay
+                                                          .trackClearHold
+                                                          .channel ==
+                                                      channel
+                                                  ? overlay.trackClearHold
+                                                  : null,
+                                            ),
+                                        ],
                                       ),
                                     ),
                                   ),
-                                ],
-                              ),
-                      ),
-                      // The edit panel over the stage (SEG-233).
-                      const StageEditLayer(),
-                      // Over everything, so a locked stage takes no touch in
-                      // any foot mode either (SEG-228).
-                      const StageLockLayer(),
-                    ],
-                  ),
+                                ),
+                              ],
+                            ),
+                    ),
+                    // The edit panel over the stage (SEG-233).
+                    const StageEditLayer(),
+                    // Over everything, so a locked stage takes no touch in
+                    // any foot mode either (SEG-228).
+                    const StageLockLayer(),
+                  ],
                 ),
               ),
             ),

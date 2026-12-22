@@ -584,9 +584,6 @@ class LoopOutlinedButton extends StatelessWidget {
     // `Start new session`, `Use as backing`); the other fills stay regular.
     final text = TextStyle(
       color: foreground,
-      fontFamily: tone == LoopButtonTone.frameRaised
-          ? SurfaceTheme.frameFont
-          : null,
       // The pen sets the frame's label untracked; the theme's labels carry
       // 0.25.
       letterSpacing: tone == LoopButtonTone.frameRaised ? 0 : null,

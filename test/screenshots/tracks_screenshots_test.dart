@@ -2843,8 +2843,8 @@ void main() {
     }, skip: !rendersScreenshots);
   }
 
-  // The keyboard shortcuts sheet, opened from inside LooperScreenTheme as the
-  // `?` key opens it: its title, group headings and key chips are bold Arimo
+  // The keyboard shortcuts sheet, opened over the stage as the
+  // `?` key opens it: its title, group headings and key chips are bold
   // (#1526). The context comes from the menu button, since TracksView sits
   // above the theme.
   testWidgets('keyboard shortcuts sheet', (tester) async {

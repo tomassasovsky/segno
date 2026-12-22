@@ -374,17 +374,6 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
   /// The UI typeface (DS `font-ui`, bundled under `assets/fonts/`).
   static const String displayFont = 'Inter';
 
-  /// The settings frame's typeface: the pen sets the top bar's breadcrumb and
-  /// Stage, and the page title, in Arimo (bundled under `assets/fonts/`,
-  /// Apache 2.0).
-  static const String frameFont = 'Arimo';
-
-  /// The main looper screen's legend face, after the Helvetica of the Segno
-  /// printed overlay: Arimo, bundled under `assets/fonts/` and metric-matched
-  /// to Arial. The appliance image carries no system fonts, so a face the app
-  /// does not bundle draws no text at all there (#1524).
-  static const String legendFont = frameFont;
-
   /// The monospace typeface used for numerics, gate/section labels, and any
   /// "machine" readout (channel ids, dB values, FX names) — DS `font-mono`,
   /// bundled under `assets/fonts/`.
@@ -399,7 +388,7 @@ class SurfaceTheme extends ThemeExtension<SurfaceTheme> {
   /// a sans close to Inter in shape and weight, which has the sharp; then
   /// JetBrains Mono, which has the flat and every other character the app's
   /// strings use (`test/theme/font_coverage_test.dart`).
-  static const List<String> fontFallback = [frameFont, monoFont];
+  static const List<String> fontFallback = ['Arimo', monoFont];
 
   @override
   SurfaceTheme copyWith({
