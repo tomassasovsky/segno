@@ -8,8 +8,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/view/live_take.dart';
 import 'package:segno/looper/view/take_bar_segments.dart';
 import 'package:segno/looper/view/track_capture_count.dart';
+import 'package:segno/looper/view/track_ring_body.dart';
 import 'package:segno/theme/theme.dart';
 
 class _MockLooperBloc extends MockBloc<LooperEvent, LooperState>
@@ -231,6 +233,20 @@ void main() {
       await pump(tester, over(6000, place: 11000, target: 8000));
       expect(fills(tester), [1, 0.5, 0.5, 1]);
       expect(blocks(tester)[1].fills, [(0.0, 0.5)]);
+    });
+
+    test('the ring stands at its place in the loop, with a target too', () {
+      double ring(Playhead playhead) => takeRingProgress(
+        TakeReading(
+          capture: playhead.capture(0),
+          framesPerBar: 2000,
+          sampleRate: 1000,
+          estimateFramesPerBar: null,
+        ),
+      );
+      expect(ring(over(2000, place: 5000)), 0.625);
+      expect(ring(over(2000, place: 6000, target: 8000)), 0.75);
+      expect(ring(over(6000, place: 11000, target: 8000)), 0.375);
     });
   });
 
