@@ -2,9 +2,11 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:readout_repository/readout_repository.dart';
 import 'package:segno/control/binding/control_action_labels.dart';
+import 'package:segno/control/binding/foot_fx_words.dart';
 import 'package:segno/control/binding/pedal_binding.dart';
 import 'package:segno/control/binding/pedal_button_legend.dart';
 import 'package:segno/control/binding/pedal_setup.dart';
+import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/control/model/foot_mixer.dart';
 import 'package:segno/control/model/foot_speed.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -31,14 +33,16 @@ const List<PedalButton> kReadoutPedals = [
 /// takes over.
 ///
 /// [bank] is the bank the track pedals reach, [trackNames] every track's
-/// stored name, and [pedalSetup] what Custom mode's pedals were given. The
-/// Mixer pages on its own, so its track pedals follow [mixer] instead of
+/// stored name, and [pedalSetup] what Custom mode's pedals were given. [fx]
+/// is what each pedal drives in FX mode, so both screens say the same words.
+/// The Mixer pages on its own, so its track pedals follow [mixer] instead of
 /// [bank]; on an Inputs page they reach what [mixerInput] names by slot.
 ReadoutPedals? readoutPedalsOf(
   AppLocalizations l10n, {
   required InteractionMode mode,
   required int bank,
   required List<String> trackNames,
+  FootFxProjection? fx,
   PedalSetup pedalSetup = const PedalSetup(),
   FootMixerSelection mixer = const FootMixerSelection(),
   String? Function(int slot)? mixerInput,
@@ -91,8 +95,13 @@ ReadoutPedals? readoutPedalsOf(
         _ => job(InteractionMode.record, button),
       },
       InteractionMode.fx => switch (button) {
-        PedalButton.bank => l10n.actionNextBank,
-        _ when track => l10n.readoutPedalTrackFx(trackName(button)),
+        PedalButton.undo => l10n.readoutPedalUndo,
+        PedalButton.bank =>
+          bank == 0
+              ? l10n.footMixerTracksPage(5, 8)
+              : l10n.footMixerTracksPage(1, 4),
+        _ when fx != null =>
+          FootFxWords(l10n, trackNames).press(fx[button]) ?? '',
         _ => '',
       },
       InteractionMode.mixer => switch (button) {
