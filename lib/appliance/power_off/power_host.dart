@@ -180,6 +180,8 @@ class _PowerHostState extends State<PowerHost> {
     final cubit = context.read<PowerCubit>();
     if (cubit.state.refusal != PowerRefusal.update) return;
     await context.read<UpdateCubit>().recheckRaucInstall();
+    if (!mounted) return;
+    await _listSessions();
     if (mounted) cubit.updateEnded(_snapshot());
   }
 
@@ -223,22 +225,27 @@ class _PowerHostState extends State<PowerHost> {
     }
   }
 
-  /// Opens Power options. An unnamed session's line names the session it
-  /// will be saved as, so the catalog is listed first: a wrong number must
-  /// not show, not even for a moment. A catalog that cannot be listed soon
-  /// holds nothing up.
   Future<void> _openOptions() async {
-    final session = context.read<SessionCubit>();
-    if (session.state.currentSessionName == null) {
-      try {
-        await session.refreshSessions().timeout(_listLimit);
-      } on Object {
-        // The name is then the one after the last listing.
-      }
-      if (!mounted) return;
-      if (context.read<PowerCubit>().state.phase != PowerPhase.options) return;
-    }
+    // Turned from the refusal, which listed the sessions before it did.
+    if (_dialogOpen) return;
+    await _listSessions();
+    if (!mounted) return;
+    if (context.read<PowerCubit>().state.phase != PowerPhase.options) return;
     await _openDialog();
+  }
+
+  /// Lists the catalog before Power options show. An unnamed session's line
+  /// names the session it will be saved as, and a wrong number must not show,
+  /// not even for a moment. A catalog that cannot be listed soon holds
+  /// nothing up: the name is then the one after the last listing.
+  Future<void> _listSessions() async {
+    final session = context.read<SessionCubit>();
+    if (session.state.currentSessionName != null) return;
+    try {
+      await session.refreshSessions().timeout(_listLimit);
+    } on Object {
+      return;
+    }
   }
 
   static const Duration _listLimit = Duration(seconds: 1);

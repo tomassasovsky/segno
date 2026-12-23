@@ -448,6 +448,26 @@ void main() {
         expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
       });
 
+      testWidgets('Power options that replace the refusal wait for the '
+          'listing that names an unnamed session', (tester) async {
+        final listed = Completer<void>();
+        when(() => session.refreshSessions()).thenAnswer((_) => listed.future);
+        await pumpHost(tester, update: update);
+        await tester.pump();
+        unawaited(update.startDownload());
+        keys.emitPress();
+        await settle(tester);
+        unawaited(download.close());
+        await tester.pump();
+        await settle(tester);
+        expect(cubit.state.refusal, PowerRefusal.update);
+
+        listed.complete();
+        await settle(tester);
+        expect(cubit.state.phase, PowerPhase.options);
+        expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
+      });
+
       testWidgets('a USB install shows no progress line; its end turns the '
           'open refusal into Power options, and opens nothing when the '
           'refusal is gone', (tester) async {
