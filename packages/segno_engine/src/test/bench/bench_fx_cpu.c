@@ -683,10 +683,9 @@ static int run_table(const bench_opts* o, float* src, int32_t frames,
 
 /* --outputs: the output buses' non-finite guard (SEG-73). The first rows are
  * the per-frame check with nothing on the outputs, on one pair and on all of
- * them; compare them with a build whose le_pair_finite returns 1. The last
- * two are a full chain of delays on pair 0, the most delay memory an output
- * can hold: fed the source, then fed a NaN every block, where the slowest
- * blocks are the ones that clear that memory. */
+ * them; compare them with a build whose obus_finite returns x at once. The
+ * last two are a full chain of delays on pair 0, fed the source and then fed a
+ * NaN in every block, which must cost the same. */
 static int run_outputs(const bench_opts* o, const float* src, int blocks,
                        int warm) {
   static const struct {
@@ -700,7 +699,7 @@ static int run_outputs(const bench_opts* o, const float* src, int blocks,
          "%.1f us), %d timed blocks%s\n",
          g_cpu_name, o->rate, o->period, g_budget_us, blocks,
          g_paced ? ", paced" : "");
-  printf("| outputs         | mean us |  p50 us | p99.9 us |  max us | resets |\n");
+  printf("| outputs         | mean us |  p50 us | p99.9 us |  max us | faults |\n");
   printf("|-----------------|---------|---------|----------|---------|--------|\n");
   for (size_t k = 0; k < sizeof(rows) / sizeof(rows[0]); ++k) {
     rig r;

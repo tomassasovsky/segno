@@ -2669,9 +2669,9 @@ class EngineSnapshot {
   /// Per-bus balance (`-1..1`), retained while Mono.
   final List<double> outputBalances;
 
-  /// Per-bus count of recoveries from a damaged signal (NaN or infinity) since
-  /// the engine was created: the bad frames played as silence and the output's
-  /// effects started again from silence (SEG-73).
+  /// Per-bus count of damaged signals (NaN or infinity) met since the engine
+  /// was created: the bad samples played as silence (SEG-73). A fault that
+  /// goes on counts at most ten times a second.
   final List<int> outputFaultCounts;
 
   /// Advances once per Cut all sound the audio thread applied: a change here

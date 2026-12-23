@@ -2106,11 +2106,11 @@ typedef struct le_snapshot {
    * holds instrument slot k (a CC64 from its MIDI device, a pedal or
    * control), as the callback last applied it. A kit takes none. */
   uint32_t instrument_sustain_mask;
-  /* Trailing (SEG-73): how many times each output has been recovered from a
-   * NaN or an infinity since the engine was created. The bad frames play as
-   * silence and the output's effects start again from silence at the end of
-   * the block. A source that keeps sending them counts at most ten times a
-   * second. */
+  /* Trailing (SEG-73): how many times each output has met a NaN or an
+   * infinity since the engine was created. The bad samples play as silence
+   * and never reach the output's effects; effects that made one themselves
+   * start again from silence at the end of the block. A fault that goes on
+   * counts at most ten times a second. */
   uint32_t output_fault_count[LE_MAX_OUTPUT_BUSES];
 } le_snapshot;
 
