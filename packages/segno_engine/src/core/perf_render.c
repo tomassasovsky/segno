@@ -832,9 +832,10 @@ typedef struct le_pr_segment {
   int owns_src;
   /* A segment the callback switches to without a fade (#1400): a
    * finalize's take (RECORD_END) starts at full gain, and a Cut stops at
-   * once. LE_PR_SNAP_NEXT is a take that ended after its frame was mixed:
-   * it is heard from the next frame (SEG-259). Here, in owns_src's padding, so the per-track build
-   * (LE_PR_MAX_SEGMENTS of these) does not grow. */
+   * once. LE_PR_SNAP_NEXT is a first take that ended after its frame was
+   * mixed: it is heard from the next frame (SEG-259). Here, in owns_src's
+   * padding, so the per-track build (LE_PR_MAX_SEGMENTS of these) does not
+   * grow. */
   int snap_in;
   const float* turn_src;
   int turn_power;
@@ -1436,9 +1437,9 @@ static uint64_t le_pr_find_record_start(const le_pr_log_entry* log,
  * The exception is a take the master lock landed INSIDE of (lock_frame >=
  * start_frame): that take (re)defined the master, and the lock IS the clock
  * reset — finalize_master logs it at the same frame as the RECORD_END
- * (at the lock's position), and a crossfade-deferred finalize (finalize_master_xfade)
- * resets the clock at the lock frame too, F captured seam frames after the
- * press — so the anchor there is the lock, never the record start. A
+ * (at the lock's position), and a crossfade-deferred finalize
+ * (finalize_master_xfade) resets the clock at the lock frame too, F captured
+ * seam frames after the press — so the anchor there is the lock, never the record start. A
  * hand-off lock landing exactly ON this take's RECORD_START yields the same
  * answer either way (the position was 0 right there).
  *
@@ -1474,29 +1475,33 @@ static uint64_t le_pr_record_end_phase(const le_pr_manifest* m,
   return (start_pos + (end_frame - start_frame)) % (uint64_t)image_len;
 }
 
-/* Whether [channel]'s take that ended at `frame` did so before the frame was
- * mixed, so that it is heard from that frame: a Record press (its own, or the
- * one that moved the capture to another track), a Stop or a Clear applied
- * there, or another track's take began on the frame's sound. Every other end
- * comes after the mix (a length preset, the end of the seam crossfade, a grid
- * boundary; a take one of those starts logs its RECORD_START on the next
- * frame). */
-static int le_pr_take_ended_before_mix(const le_pr_log_entry* log,
-                                       int log_count, int at,
-                                       int32_t channel) {
+/* Whether the RECORD_END at log index `at` ended a first take (one with its
+ * own lock on that frame) after the frame was mixed, so that the take is
+ * heard from the next one (SEG-259). A first take ends before the mix on a
+ * Record press (its own, or the one that moved the capture to another
+ * track), a Stop or a Clear, all logged on the frame, or when another track's
+ * take begins there on a sound. Every other end comes after it: the seam
+ * crossfade's, a length preset's, the longest loop's. A take over a running
+ * loop has ends the log does not tell apart (an unlogged finalize, a
+ * quantized end already on its boundary), so it keeps its logged frame. */
+static int le_pr_first_take_after_mix(const le_pr_log_entry* log,
+                                      int log_count, int at,
+                                      int32_t channel) {
   const uint64_t frame = log[at].frame;
   int i = at;
   while (i > 0 && log[i - 1].frame == frame) --i;
+  int locked = 0;
   for (; i < log_count && log[i].frame == frame; ++i) {
     const int32_t code = log[i].cmd.code;
-    if (code == LE_CMD_RECORD) return 1;
+    if (code == LE_PLOG_LOOP_LENGTH_LOCKED) locked = 1;
+    if (code == LE_CMD_RECORD) return 0;
     if ((code == LE_CMD_STOP || code == LE_CMD_CLEAR) &&
         log[i].cmd.arg_i == channel) {
-      return 1;
+      return 0;
     }
-    if (code == LE_PLOG_RECORD_START && log[i].cmd.arg_i != channel) return 1;
+    if (code == LE_PLOG_RECORD_START && log[i].cmd.arg_i != channel) return 0;
   }
-  return 0;
+  return locked;
 }
 
 /* Where a channel's audibility fades engage (#1400): the callback fades a
@@ -2220,9 +2225,9 @@ static le_pr_track_build* le_pr_track_open(const char* dir,
           if (!build->load_failed) {
             build->segments[build->segment_count - 1].reversed = 0;
             build->segments[build->segment_count - 1].snap_in =
-                le_pr_take_ended_before_mix(log, log_count, i, channel)
-                    ? 1
-                    : LE_PR_SNAP_NEXT;
+                le_pr_first_take_after_mix(log, log_count, i, channel)
+                    ? LE_PR_SNAP_NEXT
+                    : 1;
           }
         } else {
           build->load_failed = 1; /* present but unreadable, see above */

@@ -8432,7 +8432,7 @@ static inline LE_AUDIO_HOT_AT(1) void advance_transport_frame(le_engine* e, int 
   for (int t = 0; t < tc; ++t) {
     if (st[t] != LE_TRACK_RECORDING) continue;
     le_track* tr = &e->tracks[t];
-    e->fire_after_mix = 1; /* a take ended here is heard from the next frame */
+    e->fire_after_mix = 1; /* a take ended here sounds from the next frame */
     if (e->clock.length == 0) {
       tr->record_pos++;
       if (tr->xfade_capture > 0) {
