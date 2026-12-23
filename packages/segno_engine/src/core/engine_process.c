@@ -5559,23 +5559,32 @@ static void le_bounce_set_loop(le_engine* e, const le_bounce_bundle* b,
   }
 }
 
-/* Whether a listener hears [t]: playing, with a lane that is not muted. The
- * pedal's Stop mutes the tracks and leaves them playing, so the state alone
- * would start a Bounce into a silent rig. */
-static int le_bounce_heard(le_track* t) {
+/* Whether a listener hears [t]: playing, not silenced by another track's
+ * solo, with a lane that is not muted. The pedal's Stop mutes the tracks and
+ * leaves them playing, so the state alone would start a Bounce into a silent
+ * rig. */
+static int le_bounce_heard(le_engine* e, le_track* t) {
   if (load_i32(&t->a_state) != LE_TRACK_PLAYING) return 0;
+  if (!load_i32(&t->a_solo)) {
+    for (int32_t c = 0; c < e->track_count; ++c) {
+      if (load_i32(&e->tracks[c].a_solo)) return 0;
+    }
+  }
   for (int32_t l = 0; l < le_lanes_active(t); ++l) {
     if (!load_i32(&t->lanes[l].a_muted)) return 1;
   }
   return 0;
 }
 
-/* One take hands over to another in this drain: [t]'s gains stand at their
- * gates instead of fading, so the material sounds on without a dip. */
+/* One take hands over to another in this drain. On the shared clock the
+ * material carries on, so [t]'s gains stand at their gates instead of fading
+ * and there is no dip. In Free and Song a take starts from its own top, so it
+ * fades in from silence. */
 static void le_bounce_gates_settle(le_engine* e, le_track* t) {
   const int32_t ch = (int32_t)(t - e->tracks);
   e->trk_play_gain[ch] =
-      load_i32(&t->a_state) == LE_TRACK_PLAYING ? 1.0f : 0.0f;
+      load_i32(&t->a_state) == LE_TRACK_PLAYING && e->clock.length > 0 ? 1.0f
+                                                                       : 0.0f;
   e->trk_tail_gain[ch] = 0.0f; /* it would read the outgoing take's place */
   e->trk_gate_stale[ch] = 1;
 }
@@ -5594,18 +5603,31 @@ static void le_bounce_set_mutes(le_engine* e, le_track* t, uint32_t mask,
   }
 }
 
-/* The Fade amount and direction a filed side comes back with. */
+static void le_bounce_set_solo(le_engine* e, int32_t ch, int on,
+                               uint64_t frame) {
+  if (load_i32(&e->tracks[ch].a_solo) == (on != 0)) return;
+  le_plog_push(e, frame, (le_command){.code = LE_CMD_SET_TRACK_SOLO,
+                                     .arg_i = ch, .arg_f = on ? 1.0f : 0.0f});
+  store_i32(&e->tracks[ch].a_solo, on != 0);
+}
+
+/* The Fade amount, direction and place a filed side comes back with. */
 static void le_bounce_set_transforms(le_engine* e, le_track* t,
                                      const le_hist_entry* g, uint64_t frame) {
+  /* In Free and Song the take starts from its own top: origin 0, where a
+   * reversed lap starts at len - 1 (engine_read_head.h). */
+  if (e->clock.length > 0) t->head.origin = g->head_origin;
   if (g->reversed) {
-    /* Origin 0 (le_reset_track_playback): a reversed lap starts at len - 1
-     * where a forward lap starts at 0 (engine_read_head.h). */
     t->head.reversed = 1;
     le_track_disengage_prints(t);
     store_i32(&t->a_reversed, 1);
     le_reverse_log(e, t, frame, (int32_t)le_track_read_index(e, t), 0);
   }
   le_head_follow(e, t, frame, 0); /* its span's rate */
+  if (t->head.origin != 0.0) {
+    le_track_disengage_prints(t);
+    le_span_log(e, t, frame, t->log_play_len, le_track_read_index(e, t), 0);
+  }
   t->fade = (le_fade){g->fade_amount, g->fade_amount, 0};
   t->fade_sample = g->fade_amount;
   if (t->fade_generation != UINT64_MAX) ++t->fade_generation;
@@ -5624,7 +5646,9 @@ static le_hist_entry le_bounce_source_entry(le_engine* e, le_track* t,
   m.fade_amount = (float)t->fade.amount;
   m.fade_ready = 1;
   m.reversed = t->head.reversed;
+  m.head_origin = t->head.origin;
   m.group_id = group_id;
+  if (load_i32(&t->a_solo)) m.bounce_flags = LE_BOUNCE_SOLOED;
   for (int32_t l = 0; l < LE_MAX_LANES; ++l) {
     if (load_i32(&t->lanes[l].a_muted)) m.muted_mask |= 1u << l;
   }
@@ -5649,6 +5673,8 @@ static void le_bounce_clear_sources(le_engine* e, le_bounce_bundle* b,
     }
     le_plog_push(e, frame, (le_command){.code = LE_CMD_CLEAR, .arg_i = c});
     handle_clear(e, c, 0, frame);
+    /* An empty soloed track would silence the result. */
+    le_bounce_set_solo(e, c, 0, frame);
     /* Its lap as it was before the install moved the loop, in the loop the
      * rig has now (a_back_lap). */
     store_i32(&t->a_back_lap,
@@ -5675,6 +5701,7 @@ static void le_bounce_restore_sources(le_engine* e, le_bounce_bundle* b,
     le_bounce_set_transforms(e, t, m, frame);
     if (held) le_track_park_head_logged(e, t, frame);
     le_bounce_set_mutes(e, t, m->muted_mask, frame);
+    le_bounce_set_solo(e, c, m->bounce_flags & LE_BOUNCE_SOLOED, frame);
     store_i32(&t->a_state, le_handoff_restore_state(e, c, m->state));
     reset_track_viz(e, c);
     le_plog_push(e, frame, (le_command){.code = LE_PLOG_UNDO, .arg_i = c});
@@ -5721,7 +5748,10 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
   prev.master_len = b->reclock_to > 0 ? e->clock.length : 0;
   prev.group_id = b->target.group_id;
   prev.members = b->target.members;
-  prev.bounce_flags = b->target.bounce_flags;
+  prev.bounce_flags = (uint16_t)(
+      (b->target.bounce_flags & ~LE_BOUNCE_SOLOED) |
+      (load_i32(&t->a_solo) ? LE_BOUNCE_SOLOED : 0u));
+  prev.head_origin = t->head.origin;
   prev.lap = le_track_lap(e, t);
   prev.rec_len = e->rec_master_len;
   prev.rec_bpm = e->rec_bpm;
@@ -5744,16 +5774,22 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
   const int held = le_transport_held(e);
   const int exact_laps = reclock > 0 && loop_was == g->over_clock &&
                          reclock == b->reclock_to;
-  const int was_heard = le_bounce_heard(t);
+  const int was_heard = le_bounce_heard(e, t);
   int sounding = gives && was_heard;
+  int soloed = load_i32(&t->a_solo);
   if (takes) {
     sounding = (g->bounce_flags & LE_BOUNCE_DEST_SOURCE) && was_heard;
     for (int32_t c = 0; c < e->track_count; ++c) {
       if (!(g->members & (1u << c))) continue;
       b->member[c] = le_bounce_source_entry(e, &e->tracks[c], g->group_id);
-      sounding |= le_bounce_heard(&e->tracks[c]);
+      sounding |= le_bounce_heard(e, &e->tracks[c]);
+      soloed |= load_i32(&e->tracks[c].a_solo);
     }
+  } else if (gives) {
+    soloed = (g->bounce_flags & LE_BOUNCE_SOLOED) != 0;
   }
+  /* A soloed source passes its solo on, so the result is heard as it was. */
+  if (clears) le_bounce_set_solo(e, ch, soloed, frame);
   if (g->state == LE_TRACK_EMPTY) {
     /* Back to an empty track: the Clear body (transport, Fade, direction,
      * clocks, mutes, and the master when the rig is now empty), then its own

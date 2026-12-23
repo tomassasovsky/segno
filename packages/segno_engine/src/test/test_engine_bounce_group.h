@@ -726,6 +726,201 @@ static void test_bounce_clear_keeps_provenance(void) {
   le_engine_destroy(e);
 }
 
+/* A soloed source passes its solo to the result, which would else be silenced
+ * by a track with nothing on it; Undo and Redo move it with the takes. A
+ * source another track's solo silences was not heard, so it starts nothing. */
+static void test_bounce_clear_moves_the_solo(void) {
+  printf("test_bounce_clear_moves_the_solo\n");
+  static float ref[2 * BG_C];
+  le_engine* e = bg_fixture();
+  CHECK(le_engine_set_track_solo(e, 0, 1) == LE_OK);
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  CHECK(le_engine_play(e, 1) == LE_OK);
+  bg_reference(e, ref);
+  int at = 0;
+  const uint32_t job = bg_render(e, 0x1, LE_RENDER_CUT);
+  uint64_t receipt = 0;
+  CHECK(bg_post(e, job, 2, &receipt) == LE_OK);
+  bg_carries_on(e, ref, &at, 3000, 1e-5f, "bounced");
+  CHECK(bg_result(e, receipt) == LE_OK);
+  le_bounce_recover_request u = {2, 0, NULL, NULL, 0, NULL};
+  for (int redo = 0; redo < 2; ++redo) {
+    CHECK(atomic_load(&e->tracks[0].a_solo) == 0);
+    CHECK(atomic_load(&e->tracks[2].a_solo) == 1);
+    u.redo = 0;
+    CHECK(le_engine_bounce_recover(e, &u, &receipt) == LE_OK);
+    bg_carries_on(e, ref, &at, 3000, 1e-5f, "undone");
+    CHECK(bg_result(e, receipt) == LE_OK);
+    CHECK(atomic_load(&e->tracks[0].a_solo) == 1);
+    CHECK(atomic_load(&e->tracks[2].a_solo) == 0);
+    u.redo = 1;
+    CHECK(le_engine_bounce_recover(e, &u, &receipt) == LE_OK);
+    bg_carries_on(e, ref, &at, 3000, 1e-5f, "redone");
+    CHECK(bg_result(e, receipt) == LE_OK);
+  }
+  u.redo = 0;
+  CHECK(le_engine_bounce_recover(e, &u, &receipt) == LE_OK);
+  drain(e);
+  const uint32_t unheard = bg_render(e, 0x2, LE_RENDER_CUT);
+  CHECK(bg_bounce(e, unheard, 2) == LE_OK);
+  bg_state(e, 2, LE_TRACK_STOPPED, BG_C, 1, 0);
+  CHECK(atomic_load(&e->tracks[0].a_solo) == 1);
+  le_engine_destroy(e);
+}
+
+/* A take turned around in mid-loop comes back where it sat against the rest,
+ * and so does one the destination held. (The host restores the destination's
+ * pans, so the left channel is what compares there.) */
+static void test_bounce_clear_keeps_the_head(void) {
+  printf("test_bounce_clear_keeps_the_head\n");
+  static float ref[2 * BG_C];
+  for (int dest = 1; dest < 3; ++dest) {
+    le_engine* e = bg_fixture();
+    CHECK(le_engine_play(e, 0) == LE_OK);
+    CHECK(le_engine_play(e, 1) == LE_OK);
+    rr_pump(e, NULL, 1333, 31);
+    uint64_t rq = 0;
+    CHECK(le_engine_toggle_reverse(e, 1, &rq) == LE_OK);
+    bg_reference(e, ref);
+    CHECK(e->tracks[1].head.origin != 0.0);
+    int at = 0;
+    const uint32_t job = bg_render(e, 0x3, LE_RENDER_CUT);
+    uint64_t receipt = 0;
+    CHECK(bg_post(e, job, dest, &receipt) == LE_OK);
+    bg_carries_on(e, ref, &at, 1500, 1e-5f, "bounced");
+    CHECK(bg_result(e, receipt) == LE_OK);
+    const le_bounce_recover_request u = {dest, 0, NULL, NULL, 0, NULL};
+    CHECK(le_engine_bounce_recover(e, &u, &receipt) == LE_OK);
+    static float out[2 * BG_C];
+    rr_pump(e, out, BG_C, 64);
+    int bad = 0;
+    for (int f = 0; f < BG_C; ++f) {
+      bad += fabsf(out[2 * f] - ref[2 * ((at + f) % BG_C)]) > 1e-5f;
+    }
+    CHECK(bad == 0);
+    CHECK(bg_result(e, receipt) == LE_OK);
+    le_engine_destroy(e);
+  }
+}
+
+/* The loop a Bounce moved is not given back in Free, which has none: every
+ * take runs its own clock, and a switch back to Multi finds them as they
+ * were. */
+static void test_bounce_clear_moved_loop_undone_in_free(void) {
+  printf("test_bounce_clear_moved_loop_undone_in_free\n");
+  static float a[7000];
+  for (int i = 0; i < 7000; ++i) a[i] = 0.25f;
+  le_engine* e = rr_engine();
+  CHECK(le_engine_import_track(e, 0, a, 7000) == LE_OK);
+  CHECK(le_engine_import_track(e, 1, a, 7000) == LE_OK);
+  CHECK(le_engine_commit_session(e, 7000, 0) == LE_OK);
+  CHECK(le_engine_set_tempo(e, 120.0f) == LE_OK);
+  drain(e);
+  le_render_request q = rr_request(0x3, LE_RENDER_CUT);
+  q.length_bars = 1;
+  uint32_t job = 0;
+  CHECK(le_engine_render_begin(e, &q, &job) == LE_OK);
+  drain(e);
+  int32_t result;
+  CHECK(rr_wait(e, job, &result) == LE_RENDER_DONE);
+  CHECK(bg_bounce(e, job, 2) == LE_OK);
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+  drain(e);
+  CHECK(bb_recover(e, 2, 0, NULL, 0, NULL) == LE_OK);
+  CHECK(e->clock.length == 0);
+  CHECK(atomic_load(&e->a_master_len) == 0);
+  for (int32_t c = 0; c < 2; ++c) {
+    bg_state(e, c, LE_TRACK_STOPPED, 7000, 0, 1);
+    CHECK(e->tracks[c].free_clock.length == 7000);
+  }
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_MULTI) == LE_OK);
+  drain(e);
+  for (int32_t c = 0; c < 2; ++c) {
+    bg_state(e, c, LE_TRACK_STOPPED, 7000, 0, 1);
+    CHECK(atomic_load(&e->tracks[c].a_multiple) == 1);
+  }
+  le_engine_destroy(e);
+}
+
+/* In Free every take starts from its own top, so what comes in fades in. */
+static void test_bounce_clear_in_free_fades_in(void) {
+  printf("test_bounce_clear_in_free_fades_in\n");
+  static float dc[8000];
+  for (int i = 0; i < 8000; ++i) dc[i] = 0.5f;
+  le_engine* e = rr_engine();
+  CHECK(le_engine_set_looper_mode(e, LE_LOOPER_MODE_FREE) == LE_OK);
+  drain(e);
+  CHECK(le_engine_import_track(e, 0, dc, 8000) == LE_OK);
+  CHECK(le_engine_commit_session(e, 0, 0) == LE_OK);
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  rr_pump(e, NULL, 3000, 64);
+  const uint32_t job = bg_render(e, 0x1, LE_RENDER_CUT);
+  float out[2 * 1024];
+  CHECK(bg_bounce(e, job, 2) == LE_OK);
+  for (int undo = 0; undo < 2; ++undo) {
+    if (undo) CHECK(bb_recover(e, 2, 0, NULL, 0, NULL) == LE_OK);
+    rr_pump(e, out, 1024, 64);
+    CHECK(fabsf(out[0]) < 0.05f);
+    CHECK(fabsf(out[2 * 1000]) > 0.2f);
+    for (int f = 1; f < 1024; ++f) {
+      CHECK(fabsf(out[2 * f] - out[2 * f - 2]) < 0.01f);
+    }
+  }
+  le_engine_destroy(e);
+}
+
+/* What the host reads: a source a Bounce cleared offers no plain Undo or
+ * Redo, until its group has ended. */
+static void test_bounce_clear_offers_no_plain_restore(void) {
+  printf("test_bounce_clear_offers_no_plain_restore\n");
+  le_engine* e = bg_fixture();
+  const uint32_t job = bg_render(e, 0x3, LE_RENDER_CUT);
+  CHECK(bg_bounce(e, job, 2) == LE_OK);
+  le_track_snapshot s;
+  for (int32_t c = 0; c < 2; ++c) {
+    CHECK(le_engine_undo_restores_clear(e, c) == 0);
+    le_engine_get_track(e, c, &s);
+    CHECK(s.clear_restore == 0);
+  }
+  CHECK(bb_recover(e, 2, 0, NULL, 0, NULL) == LE_OK);
+  CHECK(le_engine_redo_reclears(e, 0) == 0);
+  CHECK(bb_recover(e, 2, 1, NULL, 0, NULL) == LE_OK);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  bb_pump_const(e, 0.5f, 3 * BG_A);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  bb_pump_const(e, 0.0f, 2 * BG_C);
+  CHECK(le_engine_undo_restores_clear(e, 1) == 1);
+  le_engine_get_track(e, 1, &s);
+  CHECK(s.clear_restore == 1);
+  le_engine_destroy(e);
+}
+
+/* While the Bounce waits for the destination's echo its sources play on, and
+ * a quantized Record still waits for the grid. */
+static void test_bounce_clear_waiting_counts_as_playing(void) {
+  printf("test_bounce_clear_waiting_counts_as_playing\n");
+  le_engine* e = bg_fixture();
+  const uint32_t made = bg_render(e, 0x1, LE_RENDER_CUT);
+  const le_mix_settings two = bb_lanes(2, 2);
+  CHECK(bb_bounce(e, made, 2, &two) == LE_OK);
+  CHECK(le_engine_set_lane_fx(e, 2, 0, 0, LE_FX_DELAY) == LE_OK);
+  CHECK(le_engine_set_lane_fx_count(e, 2, 0, 1, 1) == LE_OK);
+  for (int32_t c = 0; c < 3; ++c) CHECK(le_engine_play(e, c) == LE_OK);
+  CHECK(timing_gate(e, 1) == LE_OK);
+  drain(e);
+  const uint32_t job = bg_render(e, 0x3, LE_RENDER_CUT);
+  rr_pump(e, NULL, 3000, 64);
+  uint64_t receipt = 0;
+  CHECK(bg_post(e, job, 2, &receipt) == LE_OK);
+  rr_pump(e, NULL, 64, 64);
+  CHECK(e->tracks[2].bounce_parked != NULL);
+  CHECK(le_engine_record(e, 3) == LE_OK);
+  drain(e);
+  CHECK(atomic_load(&e->tracks[3].a_state) == LE_TRACK_EMPTY);
+  CHECK(e->armed[3] != 0);
+  le_engine_destroy(e);
+}
+
 static void run_bounce_group_tests(void) {
   test_bounce_clear_carries_on();
   test_bounce_clear_onto_a_source();
@@ -744,4 +939,10 @@ static void run_bounce_group_tests(void) {
   test_bounce_clear_keeps_each_tempo();
   test_bounce_clear_keeps_layers();
   test_bounce_clear_keeps_provenance();
+  test_bounce_clear_moves_the_solo();
+  test_bounce_clear_keeps_the_head();
+  test_bounce_clear_moved_loop_undone_in_free();
+  test_bounce_clear_in_free_fades_in();
+  test_bounce_clear_offers_no_plain_restore();
+  test_bounce_clear_waiting_counts_as_playing();
 }

@@ -53,6 +53,13 @@ static int le_history_is_cleared(const le_track* t) {
          t->undo_stack[t->undo_count - 1].kind == LE_HIST_CLEAR;
 }
 
+/* Whether a plain Undo brings the cleared take back: not when a Bounce cleared
+ * it, which le_engine_bounce_recover undoes with its other tracks (#1202). */
+static int le_undo_restores_clear(const le_track* t) {
+  return le_history_is_cleared(t) &&
+         t->undo_stack[t->undo_count - 1].group_id == 0;
+}
+
 /* Republishes what the host may read off a snapshot: how many overdub layers
  * undo can peel RIGHT NOW, and whether the next undo restores a cleared take.
  *
@@ -130,7 +137,7 @@ static void le_publish_undo_depth(le_track* t) {
   }
   const int cleared = le_history_is_cleared(t);
   store_i32(&t->a_undo_depth, cleared ? 0 : t->undo_count);
-  store_i32(&t->a_clear_restore, cleared ? 1 : 0);
+  store_i32(&t->a_clear_restore, le_undo_restores_clear(t));
   /* A CLEAR on top already reads 0 (nothing LAYER or PEEL above it). */
   store_i32(&t->a_peel_depth, le_peel_depth(t));
 }
@@ -1668,6 +1675,13 @@ static int32_t le_cancel_arm(le_engine* engine, int32_t channel) {
   return rc;
 }
 
+/* What [t] sounds as while a Bounce is on its way: what it published, since a
+ * Bounce waiting for the destination's tail leaves its sources playing
+ * (le_bounce_park). Else its effective state. */
+static int32_t le_sounding_state(le_track* t) {
+  return t->bounce_inflight ? load_i32(&t->a_state) : le_effective_state(t);
+}
+
 /* Whether any track is driving the loop clock (playing or capturing). A
  * quantized action can only fire at a loop top if the transport is actually
  * ticking — with everything parked or empty the clock is HELD at the top
@@ -1675,7 +1689,7 @@ static int32_t le_cancel_arm(le_engine* engine, int32_t channel) {
  * forever. Callers act immediately instead: the held position IS the top. */
 static int le_transport_active(le_engine* engine) {
   for (int32_t c = 0; c < engine->track_count; ++c) {
-    const int32_t st = le_effective_state(&engine->tracks[c]);
+    const int32_t st = le_sounding_state(&engine->tracks[c]);
     if (st == LE_TRACK_PLAYING || st == LE_TRACK_RECORDING ||
         st == LE_TRACK_OVERDUBBING) {
       return 1;
@@ -1704,7 +1718,7 @@ static int le_handoff_waits(le_engine* engine, int32_t channel) {
   int waits = 0;
   for (int32_t c = 0; c < engine->track_count; ++c) {
     if (c == channel || c == primary) continue;
-    const int32_t other = le_effective_state(&engine->tracks[c]);
+    const int32_t other = le_sounding_state(&engine->tracks[c]);
     const int capturing =
         other == LE_TRACK_OVERDUBBING || other == LE_TRACK_RECORDING;
     if (waits && capturing) return -1; /* the lowest sounding is the source */
@@ -3301,7 +3315,7 @@ int32_t le_engine_undo_restores_clear(le_engine* engine, int32_t channel) {
    * tap a peel rather than a restore. Answering from the undrained stack would
    * hand the caller a stale verdict it is about to act on. */
   le_engine_drain_events(engine);
-  return le_history_is_cleared(&engine->tracks[channel]) ? 1 : 0;
+  return le_undo_restores_clear(&engine->tracks[channel]);
 }
 
 int32_t le_engine_undo(le_engine* engine, int32_t channel) {
@@ -3444,7 +3458,8 @@ int32_t le_engine_redo_reclears(le_engine* engine, int32_t channel) {
   le_engine_drain_events(engine);
   const le_track* t = &engine->tracks[channel];
   return t->redo_count > 0 &&
-                 t->redo_stack[t->redo_count - 1].kind == LE_HIST_CLEAR
+                 t->redo_stack[t->redo_count - 1].kind == LE_HIST_CLEAR &&
+                 t->redo_stack[t->redo_count - 1].group_id == 0
              ? 1
              : 0;
 }
@@ -7050,6 +7065,7 @@ static void le_bounce_groups_settle(le_engine* engine) {
       if (h->kind == LE_HIST_CLEAR && h->group_id != 0 &&
           !le_group_entry_lives(engine, h, 0)) {
         h->group_id = 0;
+        le_publish_undo_depth(t); /* a plain Undo restores it now */
       }
     }
   }
@@ -7308,7 +7324,10 @@ int32_t le_engine_bounce_recover(le_engine* engine,
   b->channel = ch;
   b->op = redo ? LE_BOUNCE_REDO : LE_BOUNCE_UNDO;
   b->target = g;
-  b->reclock_to = g.master_len;
+  /* Free and Song have no shared loop to give back. */
+  b->reclock_to = mode == LE_LOOPER_MODE_FREE || mode == LE_LOOPER_MODE_SONG
+                      ? 0
+                      : g.master_len;
   for (int32_t c = 0; !redo && c < engine->track_count; ++c) {
     const le_track* s = &engine->tracks[c];
     if (g.members & (1u << c)) b->member[c] = s->undo_stack[s->undo_count - 1];
