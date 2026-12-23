@@ -10,6 +10,7 @@ import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
+import 'package:segno_engine/segno_engine.dart' as le;
 
 import '../../../helpers/sound_harness.dart';
 import '../../../helpers/text_fit.dart';
@@ -359,6 +360,47 @@ void main() {
       expect(repository.monitorMode(1), MonitorMode.auto);
       expect(await sound.settings.loadMonitorInputMode(0), 'off');
       expect(await sound.settings.loadMonitorInputMode(1), 'auto');
+    });
+
+    testLive('a pedal switched off on a stereo pair is off for both inputs, '
+        'and one undo puts both back (SEG-256)', (tester, sound) async {
+      final repository = sound.repository
+        ..setMonitorEffects(
+          input: 0,
+          effects: [soundPedal('i0 Overdrive', 'Overdrive')],
+        )
+        ..setMonitorEffects(
+          input: 1,
+          effects: [soundPedal('i1 Delay', 'Delay')],
+        );
+      final own = repository.monitorEffects(1);
+      expect(repository.setInputPair(input: 0, paired: true), EngineResult.ok);
+      await sound.settle(tester);
+      List<(le.TrackEffectType, bool)> plays(int input) => [
+        for (final (index, slot)
+            in sound
+                .engine
+                .fxRecipes[(le.FxOwner.monitor, input, 0)]!
+                .slots
+                .indexed)
+          (
+            slot.type,
+            sound.engine.monitorFxEnabled[(input, index)] ?? slot.enabled,
+          ),
+      ];
+      await tap(tester, tile(const FxDestination.liveInput(0)));
+      final art = tester.getRect(soundPedalArt('i0 Overdrive'));
+      await tester.tapAt(art.bottomCenter - const Offset(0, 40));
+      await sound.settle(tester);
+      for (final input in [0, 1]) {
+        expect(plays(input), [(le.TrackEffectType.overdrive, false)]);
+      }
+      sound.engine.monitorFxEnabled.clear();
+      await undo(tester, sound);
+      for (final input in [0, 1]) {
+        expect(plays(input), [(le.TrackEffectType.overdrive, true)]);
+      }
+      expect(repository.monitorEffects(1), own);
     });
 
     testLive('an output chosen for a stereo pair is both inputs’, and one '

@@ -744,6 +744,12 @@ class MixSettingsCoordinator {
         engineResult: valid,
       );
     }
+    if (!_repository.inputPairsFit(candidate.inputSetup)) {
+      return const MixSettingsOutcome(
+        MixSettingsStatus.rejected,
+        engineResult: EngineResult.capacity,
+      );
+    }
     final persistent =
         durableCandidate.copyWith(trackSolos: const {}) !=
         durableCurrent.copyWith(trackSolos: const {});

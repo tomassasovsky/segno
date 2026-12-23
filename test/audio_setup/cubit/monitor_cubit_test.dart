@@ -142,6 +142,7 @@ void main() {
   late StreamController<LooperState> looperStates;
 
   setUpAll(() {
+    registerFallbackValue(InputSetup());
     registerFallbackValue(<TrackEffect>[]);
     registerFallbackValue(MonitorMode.off);
     registerFallbackValue(const InputSetup.empty());
@@ -215,6 +216,7 @@ void main() {
         .thenAnswer((_) => const Stream.empty());
     when(() => repository.state).thenReturn(const LooperState());
     when(() => repository.mixSettingsSnapshot).thenAnswer((_) => currentMix);
+    when(() => repository.inputPairsFit(any())).thenReturn(true);
     when(() => repository.validateMixSettings(any()))
         .thenReturn(EngineResult.ok);
     when(() => repository.applyMixSettings(any())).thenAnswer((call) {
