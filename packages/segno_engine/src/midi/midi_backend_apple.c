@@ -327,11 +327,22 @@ static int32_t le_core_midi_out_send(le_midi_out* m, const uint8_t* data,
   return LE_OK;
 }
 
+static int32_t le_core_midi_out_connected(le_midi_out* m) {
+  const le_core_midi_out_state* st =
+      (const le_core_midi_out_state*)le_midi_out_get_backend_state(m);
+  const ItemCount n = MIDIGetNumberOfDestinations();
+  for (ItemCount i = 0; i < n; ++i) {
+    if (MIDIGetDestination(i) == st->dest) return 1;
+  }
+  return 0;
+}
+
 static const le_midi_out_backend kLeCoreMidiOutBackend = {
     le_core_midi_out_enumerate,
     le_core_midi_out_open,
     le_core_midi_out_close,
     le_core_midi_out_send,
+    le_core_midi_out_connected,
 };
 
 const le_midi_out_backend* le_midi_apple_out_backend(void) {

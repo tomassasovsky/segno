@@ -5214,6 +5214,12 @@ LE_EXPORT int32_t le_midi_out_open(le_midi_out* m, const char* id);
  * Returns LE_OK or LE_ERR_INVALID (null handle). */
 LE_EXPORT int32_t le_midi_out_close(le_midi_out* m);
 
+/* 1 while the open port still reaches its device, else 0. A device unplugged
+ * and plugged back in is a new one: enumerate lists its id again, and an
+ * output opened before must be opened again. Safe while the engine sends on
+ * the output. */
+LE_EXPORT int32_t le_midi_out_connected(le_midi_out* m);
+
 /* Sends `len` raw MIDI bytes to the open port. `data` may be a short
  * channel-voice or System real-time message (1-3 bytes) or a complete System
  * Exclusive message (`0xF0` … `0xF7`); the backend routes long vs short

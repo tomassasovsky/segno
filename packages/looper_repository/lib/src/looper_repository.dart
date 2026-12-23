@@ -667,7 +667,12 @@ class LooperRepository {
     send: _sendClock,
     running: () => _intendRunning,
     publish: () => _reproject(forcePublication: true),
+    accepted: (_) => _clockUnconfirmed = false,
   );
+
+  /// The engine may hold other clock settings than `_clock.live`: a request
+  /// was dropped before its answer, or a start's was not taken.
+  bool _clockUnconfirmed = false;
   ClockOutputs? _clockOutputs;
   final _sessionTempoSkipped = StreamController<double>.broadcast();
 
@@ -735,7 +740,7 @@ class LooperRepository {
     }
     if (_clock.recoveryRequired) {
       if (_engine.commandsSettled) _clock.recover();
-    } else if (_clock.live != _clock.restart) {
+    } else if (_clockUnconfirmed || _clock.live != _clock.restart) {
       _clock.request(_clock.restart);
     }
   }
@@ -1174,6 +1179,13 @@ class LooperRepository {
     for (final entry in _pendingReceipts.entries) {
       entry.value?.complete(EngineResult.notReady);
       _pendingReceipts[entry.key] = null;
+    }
+    // The engine may still apply a clock request dropped here: its value
+    // stands, and is asked for again.
+    final clock = _clock.pendingRestart;
+    if (clock != null) {
+      _clock.adopt(_clock.live, restart: clock);
+      _clockUnconfirmed = true;
     }
     for (final receipt in <SettingsReceipt<Object>>[
       _clickMode,
@@ -3555,14 +3567,18 @@ class LooperRepository {
       // would clamp up to 30 BPM and falsely leave the grid on; the mode has
       // no such sentinel (`multi` IS the default), so it is always pushed,
       // like sync/quantize/click above.
-      // An engine that has run keeps its source and its tempo, and refuses
-      // this while the source is external: the clock owns the tempo.
-      if (!_clock.restart.isExternal) _clock.replay();
+      // The engine keeps an external source through a stop and refuses a
+      // tempo under it, so one set while stopped goes in on Segno's own
+      // clock. The clock's tempo replaces it once pulses arrive.
+      final clock = _clock.restart;
       if (_tempoBpm > 0) {
+        if (_engine.snapshot().tempoBpm != _tempoBpm || !clock.isExternal) {
+          _engine.setClockSync(clock.internal.toEngine);
+        }
         _engine.restoreTempo(bpm: _tempoBpm, source: _tempoSource.toEngine);
       }
-      // A new engine takes the remembered tempo until the clock arrives.
-      if (_clock.restart.isExternal) _clock.replay();
+      // A refusal does not stop the audio: the poll asks again.
+      if (!_clock.replay().isOk) _clockUnconfirmed = true;
       _engine
         ..setTimeSignature(_tsNum, _tsDen)
         ..setSyncTempo(on: _syncTempo)
@@ -5433,6 +5449,9 @@ class LooperRepository {
       if (_applyingSessionRevision == revision) {
         _applyingSessionRevision = null;
         _restoreClock();
+        // The settings changed after the last publication, and a clock
+        // request refused meanwhile is made again on this one.
+        if (!_controller.isClosed) _reproject(forcePublication: true);
       }
     }
   }
@@ -5586,7 +5605,8 @@ class LooperRepository {
     await _clock.settle();
     requireCurrent();
     final clock = _clock.restart;
-    if (_intendRunning && clock.isExternal) {
+    if (_intendRunning &&
+        (clock.isExternal || _clockUnconfirmed || _clock.recoveryRequired)) {
       // A request the engine never answered must not refuse the Session: the
       // source is asked for again after it.
       _clock

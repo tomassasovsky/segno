@@ -39,6 +39,9 @@ abstract interface class MidiOutputBindings {
 
   /// `le_midi_out_close`.
   int le_midi_out_close(Pointer<le_midi_out> m);
+
+  /// `le_midi_out_connected`.
+  int le_midi_out_connected(Pointer<le_midi_out> m);
 }
 
 /// The [MidiOutputBindings] that call the engine library.
@@ -66,6 +69,10 @@ class NativeMidiOutputBindings implements MidiOutputBindings {
 
   @override
   int le_midi_out_close(Pointer<le_midi_out> m) => native.le_midi_out_close(m);
+
+  @override
+  int le_midi_out_connected(Pointer<le_midi_out> m) =>
+      native.le_midi_out_connected(m);
 }
 
 /// A [MidiOutputClient] bound to the engine library, listing its open port in
@@ -175,6 +182,13 @@ class MidiOutputClient {
     } finally {
       calloc.free(idPtr);
     }
+  }
+
+  /// Whether the open port still reaches its device. False after a replug,
+  /// although [enumerate] lists the id again: it must then be opened again.
+  bool get isConnected {
+    _checkAlive();
+    return _bindings.le_midi_out_connected(_handle) != 0;
   }
 
   /// Closes the open port. Idempotent.

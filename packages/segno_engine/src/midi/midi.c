@@ -515,6 +515,13 @@ int32_t le_midi_out_open(le_midi_out* m, const char* id) {
   return LE_OK;
 }
 
+int32_t le_midi_out_connected(le_midi_out* m) {
+  if (m == NULL || !atomic_load_explicit(&m->is_open, memory_order_acquire)) {
+    return 0;
+  }
+  return m->backend->connected == NULL ? 1 : m->backend->connected(m);
+}
+
 int32_t le_midi_out_send(le_midi_out* m, const uint8_t* data, int32_t len) {
   if (m == NULL || data == NULL || len <= 0) return LE_ERR_INVALID;
   if (!atomic_load_explicit(&m->is_open, memory_order_acquire)) {

@@ -25,6 +25,11 @@ class FakeMidiOutputBindings implements MidiOutputBindings {
   /// What an open answers.
   int openResult = 0;
 
+  final _connected = <int>{};
+
+  /// Cuts every open port off, as unplugging its device does.
+  void disconnect() => _connected.clear();
+
   /// The calls made, in order; an open carries its device id.
   final List<String> calls = [];
 
@@ -54,6 +59,7 @@ class FakeMidiOutputBindings implements MidiOutputBindings {
   @override
   int le_midi_out_open(Pointer<le_midi_out> m, Pointer<Char> id) {
     calls.add('open ${id.cast<Utf8>().toDartString()}');
+    if (openResult == 0) _connected.add(m.address);
     return openResult;
   }
 
@@ -62,4 +68,8 @@ class FakeMidiOutputBindings implements MidiOutputBindings {
     calls.add('close');
     return 0;
   }
+
+  @override
+  int le_midi_out_connected(Pointer<le_midi_out> m) =>
+      _connected.contains(m.address) ? 1 : 0;
 }

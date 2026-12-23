@@ -172,4 +172,36 @@ void main() {
     expect(engine.snapshot().clockSync.state, le.ClockState.internal);
     expect(engine.snapshot().tempoBpm, 96);
   });
+
+  test('a Session opened before the engine answered the source loads, and the '
+      'source is selected after it', () async {
+    await repository.settleClockSettings();
+    callback.cancel();
+    expect(repository.setClockSettings(_external), EngineResult.ok);
+    final load = repository.applySession(rig());
+    callback = Timer.periodic(
+      const Duration(milliseconds: 1),
+      (_) => engine.pump(frames: 0),
+    );
+    await load;
+    expect(await repository.settleClockSettings(), EngineResult.ok);
+    expect(repository.clockSettings, _external);
+    expect(engine.snapshot().clockSync.applied.sourcePort, 2);
+    expect(engine.snapshot().masterLengthFrames, _bar96);
+    expect(engine.snapshot().tempoBpm, 96);
+  });
+
+  test('a tempo set while stopped applies at the start, also under a source '
+      'the engine kept', () async {
+    expect(repository.setTempo(120), EngineResult.ok);
+    expect(await select(_external), EngineResult.ok);
+    repository.stopEngine();
+    expect(repository.setTempo(96), EngineResult.ok);
+    expect(repository.startEngine(_config), EngineResult.ok);
+    expect(await repository.settleClockSettings(), EngineResult.ok);
+    expect(engine.snapshot().tempoBpm, 96);
+    expect(engine.snapshot().clockSync.state, le.ClockState.waiting);
+    repository.stopEngine();
+    expect(repository.sessionTransport.tempoBpm, 96);
+  });
 }
