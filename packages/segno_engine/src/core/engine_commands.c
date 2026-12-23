@@ -7299,6 +7299,16 @@ int32_t le_engine_bounce(le_engine* engine, const le_bounce_request* request,
   return le_bounce_post(engine, b, LE_CMD_BOUNCE, receipt);
 }
 
+int32_t le_engine_bounce_withdraw(le_engine* engine, int32_t channel) {
+  if (engine == NULL || channel < 0 || channel >= engine->track_count) {
+    return LE_ERR_INVALID;
+  }
+  le_bounce_bundle* b = engine->tracks[channel].bounce_inflight;
+  if (!le_bounce_pending(b)) return LE_ERR_INVALID;
+  store_i32(&b->a_withdrawn, 1);
+  return LE_OK;
+}
+
 int32_t le_engine_bounce_recover(le_engine* engine,
                                  const le_bounce_recover_request* request,
                                  uint64_t* receipt) {

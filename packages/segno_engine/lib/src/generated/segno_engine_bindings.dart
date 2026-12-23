@@ -485,6 +485,17 @@ external int le_engine_bounce_recover(
   ffi.Pointer<ffi.Uint64> receipt,
 );
 
+/// Asks the bounce, or the undo or redo of one, still on its way to `channel`
+/// (its destination or a source) to end without changing any track: one that
+/// waits for the destination's effect tails can take seconds. Its receipt then
+/// reads LE_ERR_TRACKS_CHANGED, or LE_OK when the callback had already applied
+/// it. Returns LE_OK when asked, LE_ERR_INVALID when none is on its way.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
+external int le_engine_bounce_withdraw(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+);
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
 external int le_engine_cancel_arm(ffi.Pointer<le_engine> engine, int channel);
 

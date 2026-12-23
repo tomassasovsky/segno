@@ -939,6 +939,76 @@ static void test_bounce_clear_waiting_counts_as_playing(void) {
   le_engine_destroy(e);
 }
 
+/* The player acts on one of its tracks while it waits: the Bounce ends at the
+ * next block's end and every track is as it was. A destination the player
+ * silenced with everything else stays silent. */
+static void test_bounce_clear_withdrawn(void) {
+  printf("test_bounce_clear_withdrawn\n");
+  for (int stopped = 0; stopped < 2; ++stopped) {
+    le_engine* e = bg_fixture();
+    const uint32_t made = bg_render(e, 0x1, LE_RENDER_CUT);
+    const le_mix_settings two = bb_lanes(2, 2);
+    CHECK(bb_bounce(e, made, 2, &two) == LE_OK);
+    CHECK(le_engine_set_lane_fx(e, 2, 0, 0, LE_FX_DELAY) == LE_OK);
+    CHECK(le_engine_set_lane_fx_count(e, 2, 0, 1, 1) == LE_OK);
+    for (int32_t c = 0; c < 3; ++c) CHECK(le_engine_play(e, c) == LE_OK);
+    drain(e);
+    const uint32_t job = bg_render(e, 0x3, LE_RENDER_CUT);
+    rr_pump(e, NULL, 3000, 64);
+    CHECK(le_engine_bounce_withdraw(e, 0) == LE_ERR_INVALID);
+    uint64_t receipt = 0;
+    CHECK(bg_post(e, job, 2, &receipt) == LE_OK);
+    rr_pump(e, NULL, 64, 64);
+    CHECK(e->tracks[2].bounce_parked != NULL);
+    CHECK(le_engine_bounce_withdraw(e, 3) == LE_ERR_INVALID);
+    CHECK(le_engine_clear_undoable(e, 0) == LE_ERR_NOT_READY);
+    if (stopped) {
+      CHECK(le_engine_stop_track(e, 0) == LE_OK);
+      CHECK(le_engine_stop_track(e, 1) == LE_OK);
+      rr_pump(e, NULL, 64, 64);
+    }
+    CHECK(le_engine_bounce_withdraw(e, 0) == LE_OK); /* a source names it */
+    rr_pump(e, NULL, 64, 64);
+    CHECK(e->tracks[2].bounce_parked == NULL);
+    CHECK(bg_result(e, receipt) == LE_ERR_TRACKS_CHANGED);
+    const int32_t was = stopped ? LE_TRACK_STOPPED : LE_TRACK_PLAYING;
+    bg_state(e, 0, was, BG_A, 0, 0);
+    bg_state(e, 1, was, BG_C, 0, 0);
+    bg_state(e, 2, was, BG_A, 1, 0);
+    bg_takes_intact(e);
+    /* The player's Clear goes in, and gives its take back. */
+    CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+    drain(e);
+    bg_state(e, 0, LE_TRACK_EMPTY, 0, 0, 0);
+    CHECK(le_engine_undo(e, 0) == LE_OK);
+    drain(e);
+    bg_takes_intact(e);
+    le_engine_destroy(e);
+  }
+}
+
+/* Withdrawn before the callback saw it, a Bounce that would not have waited
+ * changes nothing either; one already in cannot be withdrawn. */
+static void test_bounce_clear_withdrawn_unseen(void) {
+  printf("test_bounce_clear_withdrawn_unseen\n");
+  le_engine* e = bg_fixture();
+  const uint32_t job = bg_render(e, 0x3, LE_RENDER_CUT);
+  uint64_t receipt = 0;
+  CHECK(bg_post(e, job, 2, &receipt) == LE_OK);
+  CHECK(le_engine_bounce_withdraw(e, 2) == LE_OK);
+  drain(e);
+  CHECK(bg_result(e, receipt) == LE_ERR_TRACKS_CHANGED);
+  bg_state(e, 0, LE_TRACK_STOPPED, BG_A, 0, 0);
+  bg_state(e, 2, LE_TRACK_EMPTY, 0, 0, 0);
+  bg_takes_intact(e);
+  CHECK(bg_post(e, job, 2, &receipt) == LE_OK);
+  drain(e);
+  CHECK(le_engine_bounce_withdraw(e, 2) == LE_ERR_INVALID);
+  CHECK(bg_result(e, receipt) == LE_OK);
+  bg_state(e, 0, LE_TRACK_EMPTY, 0, 0, 0);
+  le_engine_destroy(e);
+}
+
 /* A source comes back at its pitch, and so does the destination's take. */
 static void test_bounce_clear_keeps_the_transpose(void) {
   printf("test_bounce_clear_keeps_the_transpose\n");
@@ -1203,6 +1273,8 @@ static void run_bounce_group_tests(void) {
   test_bounce_clear_in_free_fades_in();
   test_bounce_clear_offers_no_plain_restore();
   test_bounce_clear_waiting_counts_as_playing();
+  test_bounce_clear_withdrawn();
+  test_bounce_clear_withdrawn_unseen();
   test_bounce_clear_keeps_the_transpose();
   test_bounce_clear_undone_while_stopped();
   test_bounce_clear_ended_group_steps();
