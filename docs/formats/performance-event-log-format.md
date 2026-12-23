@@ -130,7 +130,7 @@ bytes are that command's union, unchanged, so a reader already familiar with
 | Code (from `segno_engine_api.h`)   | Value | Arm         | Logged? | Why |
 |--------------------------------------|-------|-------------|---------|-----|
 | `LE_CMD_MEASURE_LATENCY`              | 1     | —           | No      | Device-calibration workflow, not a performance action |
-| `LE_CMD_RECORD`                       | 2     | generic     | Yes     | Explicitly required (record/play/stop) |
+| `LE_CMD_RECORD`                       | 2     | generic     | Yes     | Explicitly required (record/play/stop). Also logged without a press when an external clock's Start or Continue ends a first take at once, with no seam or bar line to wait for (#1228 Part 6): just before that take's `LE_PLOG_LOOP_LENGTH_LOCKED` and `LE_PLOG_RECORD_END`, on the same frame. As with a press, the take is heard from that frame. |
 | `LE_CMD_STOP`                         | 3     | generic     | Yes     | ” |
 | `LE_CMD_PLAY`                         | 4     | generic     | Yes     | ” |
 | `LE_CMD_CLEAR`                        | 5     | generic     | Yes     | Erases a track: audible |

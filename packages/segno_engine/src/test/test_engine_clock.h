@@ -2052,6 +2052,100 @@ static void test_clock_transport_first_take_render(void) {
   }
 }
 
+/* A first take too short for a seam ends in the block its Start comes in and
+ * is heard from that frame. The log says so with one Record, as after a press,
+ * and the stem is the same with and without it. A longer one waits for its
+ * seam and logs none. */
+static void test_clock_transport_short_take_log(void) {
+  printf("test_clock_transport_short_take_log\n");
+  enum { ALL = 60000 };
+  for (int longer = 0; longer < 2; ++longer) {
+    mi_fake_capture c;
+    le_engine* e = ct_rig(&c, LE_LOOPER_MODE_FREE, 0, 0, 120.0f, 0);
+    cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
+    ct_run(e, &c, &m, 60000, NULL);
+    const char* dir = render_test_dir(longer ? "clock-seam" : "clock-short");
+    CHECK(perf_arm_dir_long(e, dir) == LE_OK);
+    drain(e);
+    static float live[ALL], stem[ALL], bare[ALL];
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    const int len = longer ? 6400 : 640;
+    ct_run(e, &c, &m, len, live);
+    CHECK(e->tracks[0].record_pos == len);
+    ct_send(e, &c, &m, 0xFA, 0);
+    ct_run(e, &c, &m, 128, live + len);
+    CHECK(ct_state(e, 0) ==
+          (longer ? LE_TRACK_RECORDING : LE_TRACK_PLAYING));
+    ct_run(e, &c, &m, ALL - len - 128, live + len + 128);
+    CHECK(ct_state(e, 0) == LE_TRACK_PLAYING);
+    CHECK(le_perf_disarm(e) == LE_OK);
+    char path[700];
+    snprintf(path, sizeof(path), "%s/events.log", dir);
+    static unsigned char log[65536];
+    const size_t bytes = read_binary_file_for_test(path, log, sizeof(log));
+    int32_t take = -1;
+    int records = 0, before = 0, ends = 0;
+    size_t extra = 0;
+    uint64_t at = 0;
+    for (size_t i = 0; i < log_entry_count(bytes); ++i) {
+      le_perf_log_entry entry;
+      decode_log_entry_at(log, i, &entry);
+      if (entry.cmd.code == LE_CMD_RECORD) {
+        records++;
+        extra = i;
+        at = entry.frame;
+        CHECK(entry.cmd.arg_i == 0);
+      } else if (entry.cmd.code == LE_PLOG_RECORD_END) {
+        ends++;
+        before = records;
+        take = entry.cmd.take.take_id;
+        if (!longer) CHECK(entry.frame == at && at == (uint64_t)len);
+      }
+    }
+    CHECK(ends == 1 && take > 0);
+    CHECK(records == (longer ? 1 : 2) && before == records);
+    if (!longer) {
+      const le_lane* ln = &e->tracks[0].lanes[0];
+      snprintf(path, sizeof(path), "%s/take.wav", dir);
+      test_write_wav_mono(
+          path, ln->pool[load_i32((_Atomic int32_t*)&ln->a_live)],
+          load_i32((_Atomic int32_t*)&ln->a_len), 48000);
+      char tracks[300];
+      snprintf(tracks, sizeof(tracks),
+               "[{\"channel\":0,\"volume\":1,\"lanes\":[{\"lane\":0,"
+               "\"deferred\":false,\"takeId\":%d,\"pcmRef\":\"take.wav\"}]}]",
+               take);
+      fade_finalize_manifest_with(dir,
+        "{\"followOutput\":false,\"captureMask\":1,\"tracks\":[]}", tracks);
+      CHECK(le_perf_render_begin(e, dir) == LE_OK);
+      test_wait_for_render(e, 5000);
+      CHECK(test_read_wet_stem(dir, 0, stem, ALL) == ALL);
+      /* From the frame it ended on, up to the Start's own move. */
+      int bad = 0;
+      for (int i = 0; i < len + 2560; ++i) {
+        bad += fabsf(stem[i] - live[i]) >= 1e-4f;
+      }
+      CHECK(bad == 0);
+      CHECK(fabsf(stem[len]) + fabsf(stem[len + 1]) > 0.0f);
+      const size_t entry_bytes = (bytes - 12) / log_entry_count(bytes);
+      const size_t cut = 12 + extra * entry_bytes;
+      memmove(log + cut, log + cut + entry_bytes, bytes - cut - entry_bytes);
+      snprintf(path, sizeof(path), "%s/events.log", dir);
+      FILE* f = fopen(path, "wb");
+      CHECK(f != NULL);
+      if (f != NULL) {
+        CHECK(fwrite(log, 1, bytes - entry_bytes, f) == bytes - entry_bytes);
+        fclose(f);
+      }
+      CHECK(le_perf_render_begin(e, dir) == LE_OK);
+      test_wait_for_render(e, 5000);
+      CHECK(test_read_wet_stem(dir, 0, bare, ALL) == ALL);
+      CHECK(memcmp(stem, bare, sizeof(stem)) == 0);
+    }
+    le_engine_destroy(e);
+  }
+}
+
 /* In Free the click has no loop to follow: after a Start its beats are the
  * master's, as the loops' are, whether it was running or not. */
 static void test_clock_transport_free_click(void) {
@@ -3196,6 +3290,7 @@ static void run_engine_clock_tests(void) {
   test_clock_transport_primary_keeps_the_take();
   test_clock_transport_free_click();
   test_clock_transport_first_take_render();
+  test_clock_transport_short_take_log();
   test_clock_transport_first_take_beside_another();
   test_clock_transport_take_latency();
   test_clock_transport_cancel_grace();

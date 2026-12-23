@@ -2364,6 +2364,14 @@ static void request_master_finalize(le_engine* e, le_track* t,
     t->xfade_capture = F; /* stay RECORDING; the per-frame advance counts down */
   } else {
     t->record_pos = len;
+    if (e->clock_ending && end_state == LE_TRACK_PLAYING) {
+      /* The external clock's Start or Continue ends it before this frame is
+       * mixed, as a Record press would, so the log says the same. Before the
+       * RECORD_END: after it, it would read as a punch-in. */
+      le_plog_push(e, frame,
+                   (le_command){.code = LE_CMD_RECORD,
+                                .arg_i = (int32_t)(t - e->tracks)});
+    }
     finalize_master(e, t, end_state, frame);
   }
 }
