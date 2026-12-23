@@ -335,18 +335,21 @@ class _LevelsOnly extends StatelessWidget {
           tween: Tween(end: shown ? 1 : 0),
           duration: _grows(still: MediaQuery.disableAnimationsOf(context)),
           curve: _grow,
-          builder: (context, share, child) => share == 0
-              ? const SizedBox.shrink()
-              : ClipRect(
-                  child: Align(
-                    widthFactor: share,
-                    child: Opacity(
-                      // Seen once there is room for its words.
-                      opacity: ((share - 0.6) / 0.4).clamp(0, 1),
-                      child: child,
-                    ),
-                  ),
+          // Still there while it is out of sight: a fader held as the levels
+          // close tells what it was once the finger lifts.
+          builder: (context, share, child) => Offstage(
+            offstage: share == 0,
+            child: ClipRect(
+              child: Align(
+                widthFactor: share,
+                child: Opacity(
+                  // Seen once there is room for its words.
+                  opacity: ((share - 0.6) / 0.4).clamp(0, 1),
+                  child: child,
                 ),
+              ),
+            ),
+          ),
           child: Padding(
             padding: const EdgeInsets.only(left: 10),
             // As high as the row: the clip leaves the height open.

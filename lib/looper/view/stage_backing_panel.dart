@@ -98,25 +98,31 @@ class StageBackingPanel extends StatelessWidget {
   final VoidCallback onDone;
 
   @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 24,
-    children: [
-      const _Head(),
-      const _Files(),
-      const _Mix(),
-      const _End(),
-      if (StagePanelOutputs.watchShown(context))
-        StagePanelOutputs(
-          mask: context.select<BackingMixCubit, int>(
-            (cubit) => cubit.state.mix.outputMask,
+  Widget build(BuildContext context) {
+    final mask = context.select<BackingMixCubit, int>(
+      (cubit) => cubit.state.mix.outputMask,
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 24,
+      children: [
+        const _Head(),
+        const _Files(),
+        const _Mix(),
+        const _End(),
+        if (StagePanelOutputs.watchShown(context))
+          StagePanelOutputs(
+            mask: mask,
+            enabled: context.select<BackingMixCubit, bool>(
+              (cubit) => cubit.state.mixReady,
+            ),
+            onMask: context.read<BackingMixCubit>().setOutput,
           ),
-          onMask: context.read<BackingMixCubit>().setOutput,
-        ),
-      _Foot(onDone: onDone),
-    ],
-  );
+        _Foot(onDone: onDone),
+      ],
+    );
+  }
 }
 
 /// `Backing`, then Stop and Restart.

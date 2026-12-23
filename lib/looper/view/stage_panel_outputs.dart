@@ -14,17 +14,26 @@ import 'package:segno/theme/theme.dart';
 /// The outputs something plays on, each one on or off.
 class StagePanelOutputs extends StatelessWidget {
   /// Creates a [StagePanelOutputs].
-  const new({required this.mask, required this.onMask, super.key});
+  const new({
+    required this.mask,
+    required this.onMask,
+    this.enabled = true,
+    super.key,
+  });
 
-  /// Whether there is more than one output to choose from. Watched.
+  /// Whether there is an output to choose. Even the only one is a choice: the
+  /// backing and the click play nowhere until they are sent somewhere. Watched.
   static bool watchShown(BuildContext context) =>
-      context.select<LooperBloc, bool>((b) => SoundRig.of(b.state).buses > 1);
+      context.select<LooperBloc, bool>((b) => SoundRig.of(b.state).buses > 0);
 
   /// The outputs it plays on, as a mask.
   final int mask;
 
   /// Told the outputs it should play on.
   final ValueChanged<int> onMask;
+
+  /// Whether they can be chosen now.
+  final bool enabled;
 
   /// The most in one row, so a name of the player's own fits.
   static const int _perRow = 4;
@@ -35,37 +44,42 @@ class StagePanelOutputs extends StatelessWidget {
     final columns = math.min(outputs.length, _perRow);
     return StagePanelSection(
       heading: context.l10n.stagePanelPlaysOn,
-      child: Column(
-        spacing: 12,
-        children: [
-          for (var from = 0; from < outputs.length; from += _perRow)
-            Row(
-              spacing: 12,
-              children: [
-                for (final (:bus, :name) in outputs.skip(from).take(_perRow))
-                  Expanded(
-                    child: _Output(
-                      key: Key('stage_panel_output_$bus'),
-                      name: name,
-                      on: outputMaskDrivesBus(mask, bus),
-                      onTap: () => onMask(
-                        toggledBusMask(
-                          mask,
-                          bus,
-                          channels: context
-                              .read<LooperBloc>()
-                              .state
-                              .status
-                              .outputChannels,
-                        ),
+      child: Opacity(
+        opacity: enabled ? 1 : 0.4,
+        child: Column(
+          spacing: 12,
+          children: [
+            for (var from = 0; from < outputs.length; from += _perRow)
+              Row(
+                spacing: 12,
+                children: [
+                  for (final (:bus, :name) in outputs.skip(from).take(_perRow))
+                    Expanded(
+                      child: _Output(
+                        key: Key('stage_panel_output_$bus'),
+                        name: name,
+                        on: outputMaskDrivesBus(mask, bus),
+                        onTap: !enabled
+                            ? null
+                            : () => onMask(
+                                toggledBusMask(
+                                  mask,
+                                  bus,
+                                  channels: context
+                                      .read<LooperBloc>()
+                                      .state
+                                      .status
+                                      .outputChannels,
+                                ),
+                              ),
                       ),
                     ),
-                  ),
-                for (var i = outputs.length; i < from + columns; i++)
-                  const Expanded(child: SizedBox.shrink()),
-              ],
-            ),
-        ],
+                  for (var i = outputs.length; i < from + columns; i++)
+                    const Expanded(child: SizedBox.shrink()),
+                ],
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -82,7 +96,7 @@ class _Output extends StatelessWidget {
 
   final String name;
   final bool on;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) => StagePanelTap(

@@ -849,14 +849,35 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
         final last = key('stage_panel_output_${outputs - 1}');
-        // With one output there is nothing to choose.
-        if (outputs == 1) return expect(last, findsNothing);
         final mask = backingMix.state.mix.outputMask;
         await tester.tap(last);
         verify(() => backingMix.setOutput(mask ^ (3 << (outputs * 2 - 2))))
             .called(1);
       });
     }
+
+    testWidgets('the backing panel takes no output before its mix is read '
+        '(SEG-264)', (tester) async {
+      backingMix = stageBackingMix(const BackingMixState());
+      seed(
+        const LooperState(
+          tracks: [Track()],
+          status: EngineStatus(
+            isConnected: true,
+            devicePresent: true,
+            outputChannels: 4,
+          ),
+          outputBusCount: 2,
+        ),
+      );
+      await pump(tester);
+      await openMenu(tester);
+      await tester.tap(key('stage_menu_backing'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(key('stage_panel_output_1'));
+      verifyNever(() => backingMix.setOutput(any()));
+    });
 
     testWidgets('Backing track names the loaded file and where it is '
         '(SEG-232)', (tester) async {

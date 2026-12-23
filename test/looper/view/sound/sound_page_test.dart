@@ -702,6 +702,35 @@ void main() {
       expect(params(0), first);
     });
 
+    testLive("the backing's level held as the levels close is one step", (
+      tester,
+      sound,
+    ) async {
+      await tap(tester, key('board_levels'));
+      final finger = await tester.startGesture(
+        tester.getCenter(
+          find.byKey(
+            const ValueKey((
+              'board_tile',
+              PlayerSpot(SoundPlayer.backing) as SoundSpot,
+            )),
+          ),
+        ),
+        pointer: 5,
+      );
+      await finger.moveBy(const Offset(0, 40));
+      await finger.moveBy(const Offset(0, 40));
+      await sound.settle(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await sound.settle(tester);
+      await finger.up();
+      await sound.settle(tester);
+      final before = sound.backing.state.mix.level;
+      clearInteractions(sound.backing);
+      await undo(tester, sound);
+      verify(() => sound.backing.setLevel(before)).called(1);
+    });
+
     testLive('a level held as the levels close can be undone', (
       tester,
       sound,

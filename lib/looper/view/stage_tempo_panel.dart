@@ -103,26 +103,29 @@ class StageTempoPanel extends StatelessWidget {
   static const double width = 780;
 
   @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 24,
-    children: [
-      const _TempoControls(),
-      const _CountInSection(),
-      const _HearClickSection(),
-      const _ClickMix(),
-      if (StagePanelOutputs.watchShown(context))
-        StagePanelOutputs(
-          mask: context.select<TempoCubit, int>(
-            (cubit) => cubit.state.clickOutputMask,
+  Widget build(BuildContext context) {
+    final mask = context.select<TempoCubit, int>(
+      (cubit) => cubit.state.clickOutputMask,
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 24,
+      children: [
+        const _TempoControls(),
+        const _CountInSection(),
+        const _HearClickSection(),
+        const _ClickMix(),
+        if (StagePanelOutputs.watchShown(context))
+          StagePanelOutputs(
+            mask: mask,
+            onMask: (mask) =>
+                unawaited(context.read<TempoCubit>().setClickOutput(mask)),
           ),
-          onMask: (mask) =>
-              unawaited(context.read<TempoCubit>().setClickOutput(mask)),
-        ),
-      _Foot(onDone: onDone, onAllSettings: onAllSettings),
-    ],
-  );
+        _Foot(onDone: onDone, onAllSettings: onAllSettings),
+      ],
+    );
+  }
 }
 
 /// The tempo facts the panel draws.
