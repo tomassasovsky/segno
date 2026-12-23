@@ -2826,23 +2826,32 @@ void main() {
     const address = FxAddress(stage: FxStage.track, index: 1);
     const chain = FxChainTarget(address);
 
-    void chainOf(_Rig r, int channel, int overdrives) {
+    List<TrackEffect> overdrives(int count) => [
+      for (var i = 0; i < count; i++)
+        BuiltInEffect(type: TrackEffectType.overdrive, slotId: 'o$i'),
+    ];
+
+    void chainOf(_Rig r, int channel, int count) {
       looper.setTrackEffects(
         channel: channel,
         chainEnabled: true,
-        effects: [
-          for (var i = 0; i < overdrives; i++)
-            BuiltInEffect(type: TrackEffectType.overdrive, slotId: 'o$i'),
-        ],
+        effects: overdrives(count),
       );
       r.settle();
     }
 
     /// Track 1 takes the room track 2's chain had, so that one is held off.
     void hold(_Rig r) {
-      for (var count = 1; !looper.fxChainHeld(address); count++) {
-        chainOf(r, 0, count);
+      const first = FxAddress(stage: FxStage.track);
+      var count = 1;
+      while (looper.fxGrowthNs(
+            {first: overdrives(count)},
+            chainSwitches: {first: true},
+          ) <=
+          looper.fxRoomNs) {
+        count++;
       }
+      chainOf(r, 0, count);
       expect(looper.state.fxHeld, {address});
       expect(looper.trackChainEnabled(1), isTrue);
     }
@@ -2897,6 +2906,63 @@ void main() {
         },
       );
     }
+
+    for (final condition in [ExternalCondition.on, ExternalCondition.off]) {
+      check(
+        'an external switch ($condition) asks for on: refused without room, '
+        'never saved as off',
+        button([ExternalActivation(target: chain, condition: condition)]),
+        (r) {
+          void press() => r
+            ..sample(255)
+            ..settle()
+            ..sample(0)
+            ..settle();
+          switchedOn(r, () {
+            press();
+            // The swapped one sends off first.
+            if (condition == ExternalCondition.off) press();
+          });
+
+          for (var refused = 1; refused <= 2; refused++) {
+            press();
+            expect(looper.trackChainEnabled(1), isTrue);
+            expect(looper.fxChainHeld(address), isTrue);
+            expect(r.cubit.state.footFxFailure, refused);
+            expect(r.cubit.state.footFxRefusal, FootFxRefusal.noRoom);
+          }
+
+          // With room it comes back, and the next press switches it off.
+          chainOf(r, 0, 0);
+          press();
+          expect(looper.trackChainEnabled(1), isTrue);
+          expect(looper.fxChainHeld(address), isFalse);
+          press();
+          expect(looper.trackChainEnabled(1), isFalse);
+          expect(r.cubit.state.footFxFailure, 2);
+        },
+      );
+    }
+
+    check(
+      'an external switch held down still returns it to its released value',
+      button(const [
+        ExternalActivation(target: chain, condition: ExternalCondition.held),
+      ]),
+      (r) {
+        switchedOn(
+          r,
+          () => r
+            ..sample(255)
+            ..settle(),
+        );
+        r
+          ..sample(0)
+          ..settle();
+        expect(looper.trackChainEnabled(1), isFalse);
+        expect(r.cubit.state.footFxFailure, 0);
+      },
+    );
 
     check(
       'a MIDI control held down still returns it to its released value',

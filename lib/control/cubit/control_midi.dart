@@ -883,14 +883,7 @@ extension MidiControlEditing on ControlCubit {
         );
         if (_midiEngine.mappings.byId(proposal.mappingId)?.behavior ==
             MidiBehavior.toggle) {
-          for (final MapEntry(key: target, value: on) in powers.entries) {
-            if (on &&
-                !admitted.contains(target.address) &&
-                _switchRefusal(target) == FootFxRefusal.noRoom) {
-              _reportFxRefusal(FootFxRefusal.noRoom);
-              break;
-            }
-          }
+          _reportNoRoom(powers, admitted);
         }
         if (admitted.isNotEmpty) {
           pending = _fxPersistence.beginPending();
