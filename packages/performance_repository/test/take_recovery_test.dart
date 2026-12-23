@@ -8,6 +8,7 @@ import 'package:performance_repository/performance_repository.dart';
 import 'package:performance_repository/src/take_recovery.dart'
     show afterCheckpointFolder;
 import 'package:segno_engine/segno_engine.dart' hide EngineResult;
+import 'package:segno_engine/segno_engine.dart' as native show EngineResult;
 
 import 'helpers/fake_performance_engine.dart';
 import 'helpers/fake_storage_io.dart';
@@ -19,11 +20,13 @@ void main() {
   late PerformanceRepository repo;
   late String bootId;
   late DateTime clock;
+  late List<String> logged;
 
   setUp(() {
     tempDir = Directory.systemTemp.createTempSync('segno_recovery');
     engine = FakePerformanceEngine();
     bootId = 'boot-a';
+    logged = [];
     clock = DateTime(2026, 11, 3, 18);
     repo = PerformanceRepository(
       storageIo: fakeStorageIo,
@@ -32,6 +35,7 @@ void main() {
       exportsRoot: () async => '${tempDir.path}/exports',
       now: () => clock,
       bootId: () => bootId,
+      log: logged.add,
     );
   });
 
@@ -178,6 +182,23 @@ void main() {
       expect(manifestOf(dir)['capture_frames'], 3);
       expect(manifestOf(dir)['stopped_early'], 'disk_full');
     });
+  });
+
+  test('a Stop ends every stream at the frame the shortest one holds, and '
+      'drops a part wholly past it', () async {
+    await repo.arm();
+    clock = clock.add(PerformanceRepository.disarmGuardWindow * 2);
+    final dir = repo.armedDirectory!;
+    writeSealedPart('$dir/master-001.wav', stereo(3));
+    writeSealedPart('$dir/master-002.wav', stereo(2, from: 3), index: 2);
+    writeSealedPart('$dir/input-0-001.wav', stereo(3), stream: 1);
+    writeNativeSidecar(dir, captureFrames: 5, capturedInputs: [0]);
+
+    await repo.disarm();
+
+    expect(manifestOf(dir)['capture_frames'], 3);
+    expect(payload('$dir/master-001.wav'), stereo(3));
+    expect(File('$dir/master-002.wav').existsSync(), isFalse);
   });
 
   group('recovery', () {
@@ -788,6 +809,7 @@ void main() {
         exportsRoot: () async => '${tempDir.path}/exports',
         now: () => clock,
         bootId: () => bootId,
+        log: logged.add,
       );
       return (dir, zero);
     }
@@ -1088,5 +1110,232 @@ void main() {
       expect(repo.armedDirectory, isNull);
       expect(await repo.hasDriveTakes(fingerprint), isTrue);
     });
+
+    test('still stops when the drive goes while its loops are saved', () async {
+      final pulled = _PulledEngine()
+        ..seedLane(0, 0, stereo(4), heard: stereo(8));
+      final local = PerformanceRepository(
+        storageIo: fakeStorageIo,
+        guards: GuardRegistry(),
+        engine: pulled,
+        exportsRoot: () async => '${tempDir.path}/exports',
+        now: () => clock,
+        bootId: () => bootId,
+      );
+      addTearDown(local.dispose);
+      await local.arm(
+        root: '$mount/Segno/Performances',
+        scope: const GuardScope.removable(1),
+        drive: drive(),
+      );
+      clock = clock.add(PerformanceRepository.disarmGuardWindow * 2);
+      pulled.onExport = () {
+        if (Directory(mount).existsSync()) {
+          Directory(mount).renameSync('$mount-away');
+        }
+      };
+
+      try {
+        await local.disarm();
+      } on FileSystemException {
+        // The take's files are gone with the drive.
+      }
+
+      expect(pulled.perfDisarmCalls, 1);
+      expect(local.armedDirectory, isNull);
+      expect(await local.hasDriveTakes(fingerprint), isTrue);
+    });
+
+    /// Records a take on the drive to its Stop, and expects it whole there.
+    Future<void> recordsWithoutNote(PerformanceRepository local) async {
+      final result = await local.arm(
+        root: '$mount/Segno/Performances',
+        scope: const GuardScope.removable(1),
+        drive: drive(),
+      );
+      expect(result.isOk, isTrue);
+      expect(engine.lastPerfTarget!.mirrorDir, isNull);
+      clock = clock.add(PerformanceRepository.disarmGuardWindow * 2);
+      final dir = local.armedDirectory!;
+      writeSealedPart('$dir/master-001.wav', stereo(3));
+      writeNativeSidecar(dir, captureFrames: 3);
+
+      await local.disarm();
+
+      expect(manifestOf(dir)['finalized'], isTrue);
+      expect(payload('$dir/master-001.wav'), stereo(3));
+    }
+
+    test('is recorded all the same when Internal cannot hold its note, and '
+        'says so', () async {
+      Directory('${tempDir.path}/exports').createSync();
+      File('${tempDir.path}/exports/.takes').writeAsStringSync('in the way');
+
+      await recordsWithoutNote(repo);
+
+      expect(logged, contains(contains('cannot be recovered if its drive')));
+    });
+
+    test('is recorded all the same when Internal is not found', () async {
+      final local = PerformanceRepository(
+        storageIo: fakeStorageIo,
+        guards: GuardRegistry(),
+        engine: engine,
+        exportsRoot: () async => throw const FileSystemException('no home'),
+        now: () => clock,
+        bootId: () => bootId,
+        log: logged.add,
+      );
+      addTearDown(local.dispose);
+
+      await recordsWithoutNote(local);
+
+      expect(logged, contains(contains('will not be remembered')));
+    });
+
+    test('that the engine refused is not remembered, and leaves nothing on '
+        'the drive', () async {
+      engine.perfArmResult = native.EngineResult.device;
+
+      await repo.arm(
+        root: '$mount/Segno/Performances',
+        scope: const GuardScope.removable(1),
+        drive: drive(),
+      );
+
+      expect(engine.lastPerfTarget!.mirrorDir, isNotNull);
+      expect(await repo.hasDriveTakes(fingerprint), isFalse);
+      expect(filesOf(mount), isEmpty);
+    });
+
+    test('that is not on its drive is remembered, and finished once it is '
+        'there again', () async {
+      final (dir, mirror) = await interrupted(twoParts);
+      Directory(dir).renameSync('$dir-moved');
+
+      expect(await repo.recoverDriveTakes(drive()), isTrue);
+
+      expect(logged, contains(contains('it is not on its drive')));
+      expect(Directory(dir).existsSync(), isFalse);
+      expect(Directory(mirror).existsSync(), isTrue);
+
+      Directory('$dir-moved').renameSync(dir);
+      await repo.recoverDriveTakes(drive());
+      expect(manifestOf(dir)['finalized'], isTrue);
+      expect(Directory(mirror).existsSync(), isFalse);
+    });
+
+    test('is finished when the note of another does not read, and that note '
+        'is kept', () async {
+      final (dir, mirror) = await interrupted(twoParts);
+      final torn = File('${File(mirror).parent.path}/${'b' * 32}/drive.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('{"finger');
+
+      expect(await repo.recoverDriveTakes(drive()), isTrue);
+
+      expect(manifestOf(dir)['finalized'], isTrue);
+      expect(torn.readAsStringSync(), '{"finger');
+    });
+
+    test('whose note cannot be removed stays finished, and is not finished '
+        'again', () async {
+      final (dir, mirror) = await interrupted(twoParts);
+      final notes = File(mirror).parent.path;
+      Process.runSync('chmod', ['555', notes]);
+      addTearDown(() => Process.runSync('chmod', ['755', notes]));
+
+      expect(await repo.recoverDriveTakes(drive()), isTrue);
+
+      expect(Directory(mirror).existsSync(), isTrue);
+      final files = filesOf(dir);
+      expect(manifestOf(dir)['finalized'], isTrue);
+
+      Process.runSync('chmod', ['755', notes]);
+      await repo.recoverDriveTakes(drive());
+      expect(filesOf(dir), files);
+    });
+
+    test('keeps once what a recovery that was cut had set aside', () async {
+      final (dir, _) = await interrupted(twoParts);
+      final aside = '$dir/$afterCheckpointFolder';
+      Directory(aside).createSync();
+      writeSealedPart('$aside/master-002.wav', stereo(3, from: 6), index: 2);
+
+      await repo.recoverDriveTakes(drive());
+
+      expect(manifestOf(dir)['finalized'], isTrue);
+      expect(
+        filesOf(aside).keys,
+        unorderedEquals(['/master-002.wav', '/events.log']),
+      );
+      expect(payload('$aside/master-002.wav'), stereo(3, from: 6));
+    });
+
+    test('never replaces another file of that name set aside', () async {
+      final (dir, _) = await interrupted(twoParts);
+      final aside = '$dir/$afterCheckpointFolder';
+      Directory(aside).createSync();
+      writeSealedPart('$aside/master-002.wav', stereo(1), index: 2);
+
+      await repo.recoverDriveTakes(drive());
+
+      expect(payload('$aside/master-002.wav'), stereo(1));
+      expect(payload('$aside/2-master-002.wav'), stereo(3, from: 6));
+    });
+
+    test('whose drive stops giving data while audio is set aside is not cut, '
+        'and is tried again', () async {
+      final (dir, mirror) = await interrupted(twoParts);
+      final local = PerformanceRepository(
+        storageIo: _shrinkingStorageIo,
+        guards: GuardRegistry(),
+        engine: engine,
+        exportsRoot: () async => '${tempDir.path}/exports',
+        now: () => clock,
+        bootId: () => bootId,
+        log: logged.add,
+      );
+      addTearDown(local.dispose);
+      final log = File('$dir/events.log').readAsBytesSync();
+
+      expect(await local.recoverDriveTakes(drive()), isTrue);
+
+      expect(logged, contains(contains('left as it is')));
+      expect(manifestOf(dir)['finalized'], isFalse);
+      expect(payload('$dir/master-001.wav'), stereo(4));
+      expect(File('$dir/events.log').readAsBytesSync(), log);
+      expect(filesOf('$dir/$afterCheckpointFolder'), isEmpty);
+      expect(Directory(mirror).existsSync(), isTrue);
+    });
   });
+}
+
+/// Runs [onExport] once a loop is written, before it hands over what was
+/// heard of it.
+class _PulledEngine extends FakePerformanceEngine {
+  void Function()? onExport;
+
+  @override
+  Float32List exportTrackLaneHeard(int channel, int lane) {
+    onExport?.call();
+    return super.exportTrackLaneHeard(channel, lane);
+  }
+}
+
+StorageIo _shrinkingStorageIo() => _ShrinkingStorageIo();
+
+/// Once it has checked the first part, the second gives only the frames up
+/// to the checkpoint and one more.
+class _ShrinkingStorageIo extends FakeStorageIo {
+  @override
+  FileDigest digestFile(String path, {int offset = 0, int? length}) {
+    final digest = super.digestFile(path, offset: offset, length: length);
+    if (path.endsWith('/master-001.wav')) {
+      File(path.replaceFirst('-001', '-002')).openSync(mode: FileMode.append)
+        ..truncateSync(84 + 3 * 8)
+        ..closeSync();
+    }
+    return digest;
+  }
 }

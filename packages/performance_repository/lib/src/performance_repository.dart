@@ -1027,11 +1027,11 @@ class PerformanceRepository {
   }
 
   Future<void> _forgetDriveTake(String takeId) async {
-    final takes = Directory('${await _exportsRoot()}/${DriveTake.folder}');
-    final note = Directory('${takes.path}/$takeId');
     try {
+      final takes = Directory('${await _exportsRoot()}/${DriveTake.folder}');
+      final note = Directory('${takes.path}/$takeId');
       if (note.existsSync()) note.deleteSync(recursive: true);
-    } on FileSystemException {
+    } on Exception {
       return; // forgotten when its drive is next seen
     }
   }
