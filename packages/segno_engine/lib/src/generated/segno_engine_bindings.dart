@@ -9770,6 +9770,19 @@ final class le_snapshot extends ffi.Struct {
   /// that goes on counts at most ten times a second.
   @ffi.Array.multi([16])
   external ffi.Array<ffi.Uint32> output_fault_count;
+
+  /// Trailing (#1228 Part 3b): 1 while the loops do not run at the external
+  /// clock's tempo: the change waits for a take, an overdub, an arm or a
+  /// count-in to end, or this loop cannot be retimed (no bar grid, or no room
+  /// for the new length).
+  @ffi.Int32()
+  external int clock_tempo_held;
+
+  /// Trailing (#1228 Part 3b): how many times a tempo change on the external
+  /// clock left a track with Follow tempo Off at its recorded speed, off the
+  /// song's tempo, since the source was selected.
+  @ffi.Uint32()
+  external int clock_detaches;
 }
 
 /// Instrument families, in catalogue order.
