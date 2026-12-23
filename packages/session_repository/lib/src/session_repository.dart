@@ -1114,24 +1114,36 @@ class SessionRepository {
     final parent = Directory(source).parent.path;
     final id = _reserveId(root, parent: parent);
     final target = Directory('$parent/$id');
-    final stage = Directory('${target.path}$_stagingSuffix');
+    final stage = Directory('${target.path}$_copySuffix');
+    final guards = <OperationGuard>[];
+    _staging.add(stage.path);
     try {
-      _guarded(target.path, () {
-        // Staged as a save is, the manifest last: a power cut mid-copy leaves
-        // a stage without one, which the next catalog read removes.
-        _copyDirSync(
-          Directory(source),
-          stage,
-          skip: const {Session.manifestName, '${Session.manifestName}.tmp'},
+      // The source too: a save or a delete of it waits for the copy, so the
+      // copy never holds half of each.
+      for (final path in [source, target.path]) {
+        guards.add(
+          _guards.enter(
+            GuardKind.sessionWrite,
+            GuardScope.internal(item: path),
+            purpose: writePurpose,
+          ),
         );
-        _writeManifestNamed(
-          from: '$source/${Session.manifestName}',
-          to: '${stage.path}/${Session.manifestName}',
-          name: slug,
-        );
-        debugOnDuplicateWrite?.call('${stage.path}/${Session.manifestName}');
-        _publish(stage, target);
-      });
+      }
+      // The manifest last. A power cut mid-copy leaves a stage the next
+      // catalog read removes: the source holds everything in it.
+      await _copyDir(
+        Directory(source),
+        stage,
+        skip: const {Session.manifestName, '${Session.manifestName}.tmp'},
+      );
+      await _requireFreeName(slug);
+      _writeManifestNamed(
+        from: '$source/${Session.manifestName}',
+        to: '${stage.path}/${Session.manifestName}',
+        name: slug,
+      );
+      debugOnDuplicateWrite?.call('${stage.path}/${Session.manifestName}');
+      _publish(stage, target);
     } on Object {
       // Everything in the reserved directory is this copy's own: remove it,
       // so a failed Duplicate leaves neither a half bundle under the
@@ -1139,6 +1151,11 @@ class SessionRepository {
       _deleteStage(stage);
       if (target.existsSync()) target.deleteSync(recursive: true);
       rethrow;
+    } finally {
+      _staging.remove(stage.path);
+      for (final guard in guards) {
+        guard.release();
+      }
     }
     return id;
   }
@@ -1221,7 +1238,7 @@ class SessionRepository {
         GuardScope.internal(item: target.path),
         purpose: name,
       );
-      _copyDirSync(
+      await _copyDir(
         Directory(source),
         target,
         skip: const {Session.manifestName, '${Session.manifestName}.tmp'},
@@ -1258,22 +1275,28 @@ class SessionRepository {
 
   /// Recursively copies [src] to [dst] (files + nested folders), leaving out
   /// the top-level entries named in [skip], and makes each file and folder
-  /// it wrote durable. The catalog bundles are shallow, but this stays
+  /// it wrote durable. The bytes are copied and flushed off the UI isolate,
+  /// a file at a time. The catalog bundles are shallow, but this stays
   /// correct for any nesting.
-  void _copyDirSync(
+  Future<void> _copyDir(
     Directory src,
     Directory dst, {
     Set<String> skip = const {},
-  }) {
+  }) async {
     dst.createSync(recursive: true);
     for (final entity in src.listSync()) {
       final name = _basename(entity.path);
       if (skip.contains(name)) continue;
       if (entity is Directory) {
-        _copyDirSync(entity, Directory('${dst.path}/$name'));
+        await _copyDir(entity, Directory('${dst.path}/$name'));
       } else if (entity is File) {
-        entity.copySync('${dst.path}/$name');
-        _storageIo.syncFile('${dst.path}/$name');
+        final copy = await entity.copy('${dst.path}/$name');
+        final written = await copy.open(mode: FileMode.append);
+        try {
+          await written.flush();
+        } finally {
+          await written.close();
+        }
         debugOnDuplicateWrite?.call('${dst.path}/$name');
       }
     }
@@ -1676,6 +1699,10 @@ class SessionRepository {
   /// The sibling a write-back is staged in before it is swapped in.
   static const String _stagingSuffix = '.saving';
 
+  /// The sibling a Duplicate is staged in: a copy, so one cut short is
+  /// removed.
+  static const String _copySuffix = '.copying';
+
   /// The name the previous save takes for the moment of the swap.
   static const String _retiredSuffix = '.old';
 
@@ -1687,6 +1714,7 @@ class SessionRepository {
   /// which keep only letters, digits, spaces, hyphens and underscores.
   static bool _isTransient(String name) =>
       name.endsWith(_stagingSuffix) ||
+      name.endsWith(_copySuffix) ||
       name.endsWith(_retiredSuffix) ||
       name.endsWith(_deletingSuffix);
 
@@ -1739,10 +1767,11 @@ class SessionRepository {
     await Directory('$path/$audioFolder').create(recursive: true);
     final rate = captured.snapshot.sampleRate;
     final images = <String, _Image>{};
-    Future<(String, SessionAudioIdentity)> place(
+    Future<(String, SessionAudioIdentity)> image(
       Float32List samples,
-      int channels,
-    ) async {
+      int channels, {
+      required String place,
+    }) async {
       final digest = await _storageIo.digestBytesInSteps(
         Uint8List.sublistView(samples),
       );
@@ -1753,7 +1782,7 @@ class SessionRepository {
         channels: channels,
       );
       final file = _audioFileOf(identity);
-      images[file] = (identity: identity, samples: samples);
+      images[file] = (identity: identity, samples: samples, place: place);
       return (file, identity);
     }
 
@@ -1765,10 +1794,15 @@ class SessionRepository {
         final heardPcm = captured.heardStems[(track.channel, lane.lane)];
         final layers = <SessionLayer>[];
         for (var o = 0; o < lane.layers.length; o++) {
-          final (file, identity) = await place(layerPcm[o], 1);
-          final (heard, heardIdentity) = lane.layers[o].heard == null
+          final (file, identity) = await image(
+            layerPcm[o],
+            1,
+            place: lane.layers[o].file,
+          );
+          final heardPlace = lane.layers[o].heard;
+          final (heard, heardIdentity) = heardPlace == null
               ? (null, null)
-              : await place(heardPcm![o], 2);
+              : await image(heardPcm![o], 2, place: heardPlace);
           layers.add(
             SessionLayer(
               file: file,
@@ -1783,10 +1817,14 @@ class SessionRepository {
       tracks.add(track.withLanes(lanes));
     }
     for (final MapEntry(key: file, value: image) in images.entries.toList()) {
-      final kept = '${previous.path}/$file';
-      if (await _holds(kept, image.identity) &&
-          _storageIo.linkFile(kept, '$path/$file')) {
-        images.remove(file);
+      // By place, in a bundle saved before its audio was named by content.
+      for (final name in [file, image.place]) {
+        final kept = '${previous.path}/$name';
+        if (await _holds(kept, image.identity) &&
+            _storageIo.linkFile(kept, '$path/$file')) {
+          images.remove(file);
+          break;
+        }
       }
     }
 
@@ -2103,7 +2141,8 @@ class SessionRepository {
   ///   set aside ([_recoverStage]);
   /// - a retired `<id>.old` with no `<id>` is put back, and one beside its
   ///   `<id>` is deleted (its replacement landed);
-  /// - an `<id>.deleting` is deleted.
+  /// - an `<id>.deleting` and an unfinished Duplicate (`<id>.copying`) are
+  ///   deleted.
   void _recoverInterruptedSwaps(Directory dir, {Directory? root}) {
     if (!dir.existsSync()) return;
     final paths = [
@@ -2138,7 +2177,9 @@ class SessionRepository {
       }
     });
     each(
-      (path) => path.endsWith(_deletingSuffix),
+      (path) =>
+          path.endsWith(_deletingSuffix) ||
+          (path.endsWith(_copySuffix) && !_staging.contains(path)),
       (path) => Directory(path).deleteSync(recursive: true),
     );
     if (root != null) return;
@@ -2162,13 +2203,20 @@ class SessionRepository {
       _publish(stage, live);
       return;
     }
+    // Held means the very file, which a save links: a file of the same name
+    // there can be damaged, and then this is the good one.
     final audio = Directory('$path/$audioFolder');
+    final held = [
+      if (live.existsSync())
+        for (final entity in live.listSync(recursive: true))
+          if (entity is File) entity.path,
+    ];
     final alone =
         audio.existsSync() &&
         audio.listSync().any(
-          (file) =>
-              !File('${live.path}/$audioFolder/${_basename(file.path)}')
-                  .existsSync(),
+          (file) => !held.any(
+            (other) => FileSystemEntity.identicalSync(file.path, other),
+          ),
         );
     if (!alone) {
       _deleteStage(stage);
@@ -2980,8 +3028,13 @@ int _gcd(int a, int b) {
 
 int _lcm(int a, int b) => (a == 0 || b == 0) ? 0 : (a ~/ _gcd(a, b)) * b;
 
-/// One recorded image a save places in the bundle.
-typedef _Image = ({SessionAudioIdentity identity, Float32List samples});
+/// One recorded image a save puts in the bundle, and the name its place
+/// (track, lane, layer) gave it before SEG-58.
+typedef _Image = ({
+  SessionAudioIdentity identity,
+  Float32List samples,
+  String place,
+});
 
 /// The engine state captured once for a save/export.
 class _Capture {

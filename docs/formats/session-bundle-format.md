@@ -33,7 +33,7 @@ opaque. A save names each one by its content, so a file never changes under
 its name and equal recordings are stored once. A bundle saved before that
 (SEG-58) has them beside the manifest, named by place
 (`track{channel}_lane{lane}_L{ordinal}.wav`, `..._heard.wav` for a heard
-image); it opens the same, and its next save moves it to `audio/`. A file the
+image); it opens the same, and its next save links them into `audio/`. A file the
 manifest does not reference is ignored on load and left out of the next save.
 
 **Identity and name.** A bundle's directory name is its id for its whole life
@@ -70,13 +70,14 @@ read ends what was interrupted:
 
 - A finished `<id>.saving` is put in place, whichever side of the renames the
   cut fell on.
-- An unfinished one never replaces anything. While it holds a recording the
-  session does not, it is kept as an interrupted save (above), under the
+- An unfinished one never replaces anything. While it holds a recording that is
+  not the very file the session has, it is kept as an interrupted save (above), under the
   session's id if that is free and a new one otherwise. Nothing in the app
   shows it yet. With nothing of its own it is deleted.
 - `<id>.old` is put back when `<id>` is missing, and deleted beside a whole
   `<id>`.
-- `<id>.deleting`, the name a session takes while it is deleted, is deleted.
+- `<id>.deleting`, the name a session takes while it is deleted, and
+  `<id>.copying`, an unfinished Duplicate, are deleted.
 
 The stage is registered before it is created, so a catalog read during a
 save never takes it for a leftover. A failed second rename puts `<id>.old`

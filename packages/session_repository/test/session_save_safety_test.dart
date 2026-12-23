@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:operation_guards/operation_guards.dart';
+import 'package:segno_engine/segno_engine.dart' show NativeStorageIo;
 import 'package:session_repository/session_repository.dart';
 
 import 'helpers/bundle_files.dart';
@@ -230,9 +231,13 @@ void main() {
       file.renameSync('${bundle()}/$old');
       file.parent.deleteSync();
       expect((await repo().read(bundle())).laneStems[(0, 0)], hasLength(1));
+      final writes = <String>[];
+      SessionRepository.debugOnSaveWrite = writes.add;
 
       await repo().save(bundle(), settings: const SessionSettings());
 
+      // Linked from where it was, so nothing is written again.
+      expect(writes.where((path) => path.contains('/audio/')), isEmpty);
       expect(File('${bundle()}/$old').existsSync(), isFalse);
       expect(audioFiles(bundle()), hasLength(1));
       expect((await repo().read(bundle())).laneStems[(0, 0)], hasLength(1));
@@ -293,6 +298,33 @@ void main() {
     // The mixdown alone is new: 44 + 16 bytes.
     engine.seedTrack(0, Float32List.fromList([1, 1, 1, 1]));
     await repo().save(bundle(), settings: const SessionSettings());
+  });
+
+  test('a session being duplicated is neither saved nor deleted, and other '
+      'catalog reads leave the copy alone', () async {
+    await savedOldThenEdited();
+    final guards = GuardRegistry();
+    final shared = SessionRepository(
+      guards: guards,
+      engine: engine,
+      sessionsRoot: () async => root.path,
+      syncDirectory: (_) {},
+    );
+
+    final copy = shared.duplicateSession('s-a', 'Copy');
+    while (guards.active.isEmpty) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    await expectLater(
+      shared.deleteSession('s-a'),
+      throwsA(isA<GuardRefused>()),
+    );
+    expect((await shared.listSessions()).map((s) => s.name), contains('Old'));
+    final id = await copy;
+
+    expect((await shared.read('${root.path}/$id')).session.name, 'Copy');
+    expect(rootEntries(), hasLength(2));
+    expect(guards.active, isEmpty);
   });
 
   test('rename, move, duplicate and delete are refused during a shutdown, and '
@@ -415,15 +447,40 @@ void main() {
       }
     });
 
-    test('a stage whose recordings the session holds is removed', () async {
+    test('a stage whose recordings are the files the session holds is '
+        'removed', () async {
       await savedOldThenEdited();
-      lay('${bundle()}.saving', {
-        for (final MapEntry(:key, :value) in snapshotOf(bundle()).entries)
-          if (key != Session.manifestName) key: value,
-      });
+      final file = layerPath(bundle())!;
+      final staged = file.replaceFirst(bundle(), '${bundle()}.saving');
+      File(staged).parent.createSync(recursive: true);
+      expect(const NativeStorageIo().linkFile(file, staged), isTrue);
 
       expect((await repo().listSessions()).single.name, 'Old');
       expect(rootEntries(), ['s-a']);
+    });
+
+    test('a good copy of a recording damaged in the session is kept', () async {
+      await savedOldThenEdited();
+      final file = File(layerPath(bundle())!);
+      final good = file.readAsBytesSync();
+      final name = file.path.substring(bundle().length + 1);
+      lay('${bundle()}.saving', {name: good});
+      file.writeAsBytesSync(good.sublist(0, good.length - 4));
+
+      await repo().listSessions();
+
+      final kept = rootEntries().where((name) => name != 's-a').single;
+      expect(File('${root.path}/$kept/$name').readAsBytesSync(), good);
+    });
+
+    test('a Duplicate cut short is removed and its source kept', () async {
+      await savedOldThenEdited();
+      final before = snapshotOf(bundle());
+      lay('${root.path}/s-b.copying', {...before}..remove('session.json'));
+
+      expect((await repo().listSessions()).single.id, 's-a');
+      expect(rootEntries(), ['s-a']);
+      expect(snapshotOf(bundle()), before);
     });
 
     test('mid-swap, a stage this build cannot read never costs the previous '
