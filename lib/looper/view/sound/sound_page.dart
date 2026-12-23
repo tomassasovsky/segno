@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/fx_chain_persistence.dart';
 import 'package:segno/audio_setup/cubit/inputs_cubit.dart';
 import 'package:segno/audio_setup/cubit/monitor_cubit.dart';
+import 'package:segno/audio_setup/view/alias_rename_problem.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/common/console_rename_sheet.dart';
 import 'package:segno/common/encoder_intents.dart';
@@ -671,7 +672,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     _toEnd =
         shelf.slot.at >=
         readFxChain(context, shelf.slot.destination.address!).length;
-    unawaited(_edits.insert(shelf.slot, choice));
+    unawaited(_arrives(_edits.insert(shelf.slot, choice)));
   }
 
   Future<void> _swap(BoardPedal old, FxLibraryChoice choice) async {
@@ -708,7 +709,18 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
 
   void _load(FxDestination home, FxLibraryChoice choice, {int way = 1}) {
     _enter = (i) => Offset((160.0 + 60 * i) * way, 0);
-    unawaited(_edits.load(home, choice));
+    unawaited(_arrives(_edits.load(home, choice)));
+  }
+
+  /// Waits for [edit]. When it is refused no pedal comes or goes, and the way
+  /// this one was to is not the next one's.
+  Future<void> _arrives(Future<FxEditResult> edit) async {
+    final (enter, exit) = (_enter, _exit);
+    final result = await edit;
+    if (result.committed || !mounted) return;
+    if (_enter == enter) _enter = null;
+    if (_exit == exit) _exit = null;
+    _toEnd = false;
   }
 
   Future<void> _save(FxDestination home, String suggested) async {
@@ -728,15 +740,18 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     _shutMenu();
     final l10n = context.l10n;
     final label = l10n.routingInputOrdinal(input + 1);
-    final name = await showConsoleRenameSheet(
+    final inputs = context.read<InputsCubit>().state;
+    await showConsoleRenameSheet(
       context,
       title: l10n.routingRenameTitle,
       subtitle: label,
-      current: context.read<InputsCubit>().state.names[input] ?? '',
+      current: inputs.names[input] ?? '',
       fieldLabel: l10n.routingRenameField(label),
       allowEmpty: true,
+      onSave: (name) async => l10n.aliasRenameProblem(
+        await _edits.rename(input, name, lifetime: inputs.lifetime),
+      ),
     );
-    if (name != null && mounted) _edits.rename(input, name);
   }
 
   // ---------- the encoder ----------
@@ -972,7 +987,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     if (remove) {
       _touched(pedal.home);
       _exit = const Offset(0, -200);
-      unawaited(_edits.remove(pedal.home, pedal.id));
+      unawaited(_arrives(_edits.remove(pedal.home, pedal.id)));
     } else if (tile != null) {
       _copy(pedal, tile);
     } else if (input != null) {

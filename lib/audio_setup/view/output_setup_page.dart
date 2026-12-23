@@ -6,6 +6,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/audio_setup/cubit/alias_rename_result.dart';
 import 'package:segno/audio_setup/cubit/outputs_cubit.dart';
+import 'package:segno/audio_setup/view/alias_rename_problem.dart';
 import 'package:segno/audio_setup/view/level_labels.dart';
 import 'package:segno/common/console_rename_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -181,13 +182,9 @@ class _OutputBlockState extends State<_OutputBlock> {
           expectedLifetime: lifetime,
           onResult: (value) => result = value,
         );
-        return switch (result) {
-          AliasRenameResult.applied => null,
-          AliasRenameResult.refused => l10n.routingNameChangedDevice,
-          AliasRenameResult.recoveryRequired =>
-            l10n.routingNameRecoveryRequired,
-          AliasRenameResult.storageFailed || null => l10n.routingNameSaveFailed,
-        };
+        return l10n.aliasRenameProblem(
+          result ?? AliasRenameResult.storageFailed,
+        );
       },
     );
   }

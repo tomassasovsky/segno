@@ -31,25 +31,46 @@ class LibrarySoundsCubit({required final StorageRepository _storage})
   /// time, and its result is shown only on that drive.
   int? _copyingOn;
 
+  /// Counts the readings: only the last one asked for is shown.
+  int _reading = 0;
+
   /// Reads the drive now and again whenever a drive comes or goes.
   void watchDrives() {
-    _volumes ??= _storage.volumes.listen((_) => readDrive());
-    readDrive();
+    _volumes ??= _storage.volumes.listen((_) => unawaited(readDrive()));
+    unawaited(readDrive());
   }
 
-  /// Reads the sounds on the readable drive (none without one).
-  void readDrive() {
+  /// Reads the sounds on the readable drive (none without one). Another drive
+  /// is shown at once, and its sounds when they are read.
+  Future<void> readDrive() async {
     if (isClosed) return;
+    final reading = ++_reading;
     final drive = _storage.current.where((v) => v.readable).firstOrNull;
     if (drive == null) {
       emit(const LibrarySoundsState());
       return;
     }
-    final texts = _storage.readDriveTexts(
+    final another = drive.generation != state.drive;
+    emit(
+      state.copyWith(
+        drive: drive.generation,
+        // A copy's result belongs to the drive it was written to; a copy
+        // still writing keeps Copy disabled whatever drive is shown.
+        copy: _copyingOn != null
+            ? LibrarySoundsCopy.copying
+            : another
+            ? LibrarySoundsCopy.idle
+            : null,
+        writable: drive.status == RemovableVolumeStatus.mounted,
+        onDrive: another ? const [] : null,
+      ),
+    );
+    final texts = await _storage.readDriveTexts(
       drive.generation,
       AudioExportFolders.sounds,
       extension: extension,
     );
+    if (isClosed || reading != _reading) return;
     final sounds = <FxUserPreset>[];
     for (final text in texts.values) {
       try {
@@ -63,20 +84,7 @@ class LibrarySoundsCubit({required final StorageRepository _storage})
       }
     }
     sounds.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-    emit(
-      state.copyWith(
-        drive: drive.generation,
-        // A copy's result belongs to the drive it was written to; a copy
-        // still writing keeps Copy disabled whatever drive is shown.
-        copy: _copyingOn != null
-            ? LibrarySoundsCopy.copying
-            : drive.generation == state.drive
-            ? null
-            : LibrarySoundsCopy.idle,
-        writable: drive.status == RemovableVolumeStatus.mounted,
-        onDrive: sounds,
-      ),
-    );
+    emit(state.copyWith(onDrive: sounds));
   }
 
   /// `Copy N to USB`: writes each of [sounds] to the drive as
@@ -112,7 +120,7 @@ class LibrarySoundsCubit({required final StorageRepository _storage})
           ? state.copyWith(copy: outcome, copied: files.length)
           : state.copyWith(copy: LibrarySoundsCopy.idle),
     );
-    readDrive();
+    await readDrive();
   }
 
   /// Each of [sounds] under its own file name. Names the drive cannot tell

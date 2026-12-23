@@ -213,6 +213,29 @@ void main() {
       expect(says(strings.setupNotAvailable), findsOneWidget);
     });
 
+    testWidgets('the Network line is read again when its page '
+        'closes', (tester) async {
+      await pumpHome(tester);
+      final strings = l10n(tester);
+      Finder says(String text) => find.descendant(
+        of: tile(SetupDestination.network),
+        matching: find.text(text),
+      );
+      expect(says(strings.setupNotConnected), findsOneWidget);
+      await tester.tap(tile(SetupDestination.network));
+      await tester.pumpAndSettle();
+      harness.wifi.reply = const WifiStatus(
+        supported: true,
+        enabled: true,
+        connected: true,
+        ssid: 'Rehearsal',
+      );
+      expect(find.byType(NetworkSettingsPage), findsOneWidget);
+      await tester.tap(find.byKey(const Key('setup_leading')).last);
+      await tester.pumpAndSettle();
+      expect(says('Rehearsal'), findsOneWidget);
+    });
+
     testWidgets('the lines and pictures read the console', (tester) async {
       harness.wifi.reply = const WifiStatus(
         supported: true,

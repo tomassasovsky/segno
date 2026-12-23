@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
@@ -231,7 +233,7 @@ class _PluggedIn extends StatelessWidget {
             label: name,
             on: glyph == each,
             onTap: () {
-              edits.rename(input, name);
+              unawaited(edits.plugged(input, name));
               onDone();
             },
           ),

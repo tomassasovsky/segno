@@ -546,12 +546,23 @@ class MonitorCubit({
     await _persistMonitor(monitor);
   }
 
-  /// Sets and persists monitor [input]'s output bitmask.
-  Future<void> setOutputMask(int input, int mask) async {
+  /// Sets and persists monitor [input]'s output bitmask. With [hear], for an
+  /// output the player just chose, an input that was never heard is heard
+  /// from then on.
+  Future<void> setOutputMask(int input, int mask, {bool hear = false}) async {
     if (!_editable) return;
-    final next = state.forInput(input).copyWith(outputMask: mask);
+    final before = state.forInput(input);
+    final wakes = hear && before.mode == MonitorMode.off;
+    final next = before.copyWith(
+      outputMask: mask,
+      mode: wakes ? MonitorMode.on : before.mode,
+    );
     emit(state.withInput(next));
+    // The outputs first: it is never heard where it played before.
     _repository.setMonitorOutput(input: input, mask: mask);
+    if (wakes) {
+      _repository.setMonitorInputMode(input: input, mode: next.mode);
+    }
     await _persistMonitor(next);
   }
 

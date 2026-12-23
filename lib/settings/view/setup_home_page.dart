@@ -30,8 +30,8 @@ import 'package:wifi_repository/wifi_repository.dart';
 /// five, each its picture, its name and what it is set to now. A tile opens
 /// its page, whose back comes here with the tile still focused.
 ///
-/// Owns the [WifiCubit] the Network tile reads, which reads the radio once
-/// when the home opens and follows nothing after.
+/// Owns the [WifiCubit] the Network tile reads, which reads the radio when
+/// the home opens and when the Network page closes.
 class SetupHomePage extends StatelessWidget {
   /// Creates a [SetupHomePage].
   const new({super.key});
@@ -142,6 +142,13 @@ class SetupTile extends StatefulWidget {
 class _SetupTileState extends State<SetupTile> {
   bool _focused = false;
 
+  /// Opens the page. The network can be another one when it closes.
+  Future<void> _open(Future<void> Function() open) async {
+    await open();
+    if (!mounted || widget.destination != SetupDestination.network) return;
+    await context.read<WifiCubit>().load();
+  }
+
   @override
   Widget build(BuildContext context) {
     final destination = widget.destination;
@@ -159,7 +166,7 @@ class _SetupTileState extends State<SetupTile> {
           onFocusChange: (focused) => setState(() => _focused = focused),
           child: SetupFocusable(
             autofocus: widget.autofocus && open != null,
-            onActivate: open == null ? null : () => unawaited(open()),
+            onActivate: open == null ? null : () => unawaited(_open(open)),
             child: SetupCard(
               focused: _focused,
               edge: SetupPalette.tileEdge,
