@@ -1499,7 +1499,11 @@ typedef struct {
                     * tempo, and an Undo the beat rule refuses is reported. */
   /* BOUNCE (#1202) only, besides len/state/master_len/muted_mask/fade_amount:
    * the Sync divisor, the read direction, the segment origin, and the
-   * bounce's group (one per bounce; Clear sources joins sources in Part 4b). */
+   * bounce's group (one per bounce). A Bounce with Clear sources (Part 4b)
+   * files each source it cleared as a CLEAR with the same group_id, and that
+   * CLEAR keeps its direction too. While group_id is set, only
+   * le_engine_bounce_recover moves the entry; le_bounce_groups_settle zeroes
+   * it on a CLEAR whose group can no longer move whole. */
   int32_t divisor;
   int32_t reversed;
   uint32_t group_id;
@@ -1526,7 +1530,26 @@ typedef struct {
   int32_t over_clock;
   int32_t rec_len;
   float rec_bpm;
+  /* BOUNCE only: the sources Clear sources cleared (bit per track, never the
+   * destination's), and what its Redo must know (the flags below). A grouped
+   * CLEAR uses LE_BOUNCE_SOLOED and LE_BOUNCE_SOURCE alone, and keeps them
+   * when its group ends. */
+  uint16_t members;
+  uint16_t bounce_flags;
+  /* BOUNCE and a grouped CLEAR: the read head's origin on the shared clock, so
+   * a take turned or sped up mid-loop returns where it sat against the rest;
+   * and the take's Transpose, in semitones. */
+  double head_origin;
+  int32_t transpose_st;
 } le_hist_entry;
+
+#define LE_BOUNCE_CLEARS 1u      /* Clear sources: the result takes over */
+#define LE_BOUNCE_WRAP 2u        /* the render folded its tails (Wrap) */
+#define LE_BOUNCE_DEST_SOURCE 4u /* the destination was one of the sources */
+#define LE_BOUNCE_SOLOED 8u      /* this side's track was soloed */
+#define LE_BOUNCE_SOURCE 16u     /* a CLEAR a Bounce made of a source: it keeps
+                                  * the take's direction, Transpose and origin,
+                                  * which an ordinary Clear drops */
 
 /* Keep it an initializer rather than member assignments: aggregate init
  * zero-fills members it does not name. The CLEAR restore point (#219) adds
@@ -2414,6 +2437,10 @@ typedef struct le_bounce_bundle {
   struct le_prepared_fx* lane_fx;
   struct le_prepared_fx* track_fx;
   le_hist_entry prev; /* callback-written: the track before the install */
+  /* The sources this motion clears (APPLY, REDO) or brings back (UNDO), with
+   * their CLEAR entries: callback-written when it clears them, control-written
+   * when it brings them back. target.members names them. */
+  le_hist_entry member[LE_MAX_TRACKS];
   /* Control-written at post: the live slot the install replaces, which the
    * collect files as history. track_select_slot never hands it, or
    * target.slot, out while the bundle is in flight. */
@@ -2423,6 +2450,8 @@ typedef struct le_bounce_bundle {
    * track had before the Bounce stopped it, which Undo restores. */
   int32_t parked;
   int32_t parked_state;
+  int32_t parked_beside; /* another track was playing when the wait began */
+  _Atomic int32_t a_withdrawn; /* control: end it, changing nothing */
   _Atomic int32_t a_result; /* 1 while pending, then LE_OK / LE_ERR_NOT_READY */
 } le_bounce_bundle;
 
@@ -4545,6 +4574,13 @@ static inline int32_t le_bounce_master(le_engine* e,
                                        const le_bounce_bundle* b) {
   const int32_t clock = load_i32(&e->a_master_len);
   if (b->reclock_to <= 0) return 0;
+  if (b->op == LE_BOUNCE_REDO &&
+      load_i32(&e->tracks[b->channel].a_state) == LE_TRACK_EMPTY) {
+    /* Onto an empty track no take measures the song: the result's kept lap
+     * does (a_bounce_lap), as for its side lap. */
+    return le_scaled_frames(b->target.lap, clock,
+                            load_i32(&e->a_bounce_lap[b->channel]));
+  }
   if (b->op == LE_BOUNCE_APPLY) {
     return le_scaled_frames(b->reclock_to, clock,
                             le_render_ref_lap(e, &b->render));

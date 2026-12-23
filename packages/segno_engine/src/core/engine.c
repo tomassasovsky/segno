@@ -1184,6 +1184,9 @@ int32_t le_engine_reopen_configured(le_engine* engine, int32_t sample_rate,
   if (engine->fade_lifetime == UINT64_MAX) return LE_ERR_INVALID;
   le_clamp_shape(&sample_rate, &input_channels, &output_channels,
                  &max_loop_frames);
+  /* A Bounce the callback never applied is taken back whole (#1202), so its
+   * tracks are not half-applied and keep their takes. */
+  le_bounce_abandon_all(engine);
   uint32_t drop_mask = 0u;
   const int32_t decision = le_engine_reopen_outcome(engine, sample_rate,
                                                     max_loop_frames, &drop_mask);

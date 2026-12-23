@@ -11770,7 +11770,7 @@ static int poll_file_reaches_size_for_test(const char* path, long min_bytes,
  * (#405); 2 = an aborted take logs LE_PLOG_RECORD_ABORT; 1 = it logged a
  * RECORD_END (every capture written before #264). See the format doc's "What
  * `version` means". */
-#define LE_TEST_EVENTS_VERSION 23
+#define LE_TEST_EVENTS_VERSION 27
 
 static size_t read_binary_file_for_test(const char* path, unsigned char* out,
                                         size_t cap) {
@@ -41713,6 +41713,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_chords.h"
 #include "test_engine_fx_publish.h"
 #include "test_engine_bounce.h"
+#include "test_engine_bounce_group.h"
 #include "test_engine_clock.h"
 #include "test_engine_rt_memory.h"
 #include "test_engine_fx_workers.h"
@@ -41975,6 +41976,7 @@ int main(void) {
   SHARD(run_chords_tests);
   SHARD(run_fx_publish_tests);
   SHARD(run_bounce_tests);
+  SHARD(run_bounce_group_tests);
   if (getenv("SEGNO_PEEL_TESTS_ONLY")) return g_failures ? 1 : 0;
   SHARD(run_length_tests);
   if (getenv("SEGNO_LENGTH_TESTS_ONLY")) return g_failures ? 1 : 0;

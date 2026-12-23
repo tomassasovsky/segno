@@ -424,13 +424,15 @@ external int le_engine_begin_instrument_samples(
 
 /// Admits a bounce. Returns LE_OK with *request (read the callback outcome
 /// with le_engine_read_request_result), LE_ERR_NOT_READY (the render is not a
-/// finished memory job, or the destination is busy: capturing, armed, a
-/// pending command, a layer in flight, a previous bounce not yet filed, or
-/// a full undo stack), LE_ERR_TRACKS_CHANGED (a source changed after the
-/// render froze it), LE_ERR_MODE_MISMATCH (the length does not fit the loop
-/// mode), LE_ERR_CAPACITY (no slot or buffer), LE_ERR_UNSUPPORTED (Clear
-/// sources) or LE_ERR_INVALID. The history entry is filed when the outcome is
-/// collected (the next le_engine_drain_events after the callback applied).
+/// finished memory job, or the destination or a source to clear is busy:
+/// capturing, armed, a pending command, a layer in flight, a previous bounce
+/// not yet filed, or a full undo stack), LE_ERR_TRACKS_CHANGED (a source
+/// changed after the render froze it), LE_ERR_MODE_MISMATCH (the length does
+/// not fit the loop mode), LE_ERR_CAPACITY (no slot or buffer) or
+/// LE_ERR_INVALID. A refusal, here or by the callback, changes no track, and
+/// so does a device lost before the callback applied it. The history entries
+/// are filed when the outcome is collected (the next le_engine_drain_events
+/// after the callback applied).
 @ffi.Native<
   ffi.Int32 Function(
     ffi.Pointer<le_engine>,
@@ -444,10 +446,31 @@ external int le_engine_bounce(
   ffi.Pointer<ffi.Uint64> receipt,
 );
 
+/// LE_OK with *out, or LE_ERR_INVALID when no Bounce owns that entry. A group
+/// that can no longer move whole ends by itself: a new take over a cleared
+/// source, or a destination whose history was dropped, leaves every other
+/// cleared source with an ordinary Clear that le_engine_undo restores.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<le_engine>,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Pointer<le_bounce_group>,
+  )
+>()
+external int le_engine_bounce_group(
+  ffi.Pointer<le_engine> engine,
+  int channel,
+  int redo,
+  ffi.Pointer<le_bounce_group> out,
+);
+
 /// Undoes or redoes a whole bounce in one callback drain. Plain le_engine_undo
-/// and le_engine_redo refuse a BOUNCE entry on top (LE_ERR_INVALID), so no path
-/// restores part of one. Returns LE_OK with *receipt, LE_ERR_INVALID (no
-/// bounce on top), LE_ERR_NOT_READY (busy, as le_engine_bounce),
+/// and le_engine_redo refuse a BOUNCE entry on top, and a source's Clear that
+/// belongs to one (LE_ERR_INVALID), so no path restores part of one. Returns
+/// LE_OK with *receipt, LE_ERR_INVALID (no bounce on top),
+/// LE_ERR_TRACKS_CHANGED (a newer edit on the destination or on a cleared
+/// source comes first), LE_ERR_NOT_READY (busy, as le_engine_bounce),
 /// LE_ERR_MODE_MISMATCH or a ring refusal.
 @ffi.Native<
   ffi.Int32 Function(
@@ -460,6 +483,17 @@ external int le_engine_bounce_recover(
   ffi.Pointer<le_engine> engine,
   ffi.Pointer<le_bounce_recover_request> request,
   ffi.Pointer<ffi.Uint64> receipt,
+);
+
+/// Asks the bounce, or the undo or redo of one, still on its way to `channel`
+/// (its destination or a source) to end without changing any track: one that
+/// waits for the destination's effect tails can take seconds. Its receipt then
+/// reads LE_ERR_TRACKS_CHANGED, or LE_OK when the callback had already applied
+/// it. Returns LE_OK when asked, LE_ERR_INVALID when none is on its way.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
+external int le_engine_bounce_withdraw(
+  ffi.Pointer<le_engine> engine,
+  int channel,
 );
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32)>()
@@ -5447,6 +5481,33 @@ final class le_backing_state extends ffi.Struct {
     ..ref.owned_bytes = owned_bytes;
 }
 
+/// The Bounce that owns the entry on top of `channel`'s undo stack (`redo` 0)
+/// or redo stack (1), whichever of its tracks that is.
+final class le_bounce_group extends ffi.Struct {
+  /// what le_engine_bounce_recover takes
+  @ffi.Int32()
+  external int destination;
+
+  /// the sources it cleared; 0 when it kept them
+  @ffi.Int32()
+  external int source_mask;
+
+  /// 1: it is the newest step on every one of its tracks; 0: a
+  /// newer edit on one of them comes first
+  @ffi.Int32()
+  external int whole;
+
+  static ffi.Pointer<le_bounce_group> $allocate(
+    ffi.Allocator $allocator, {
+    required int destination,
+    required int source_mask,
+    required int whole,
+  }) => $allocator<le_bounce_group>()
+    ..ref.destination = destination
+    ..ref.source_mask = source_mask
+    ..ref.whole = whole;
+}
+
 final class le_bounce_recover_request extends ffi.Struct {
   @ffi.Int32()
   external int destination;
@@ -5484,7 +5545,7 @@ final class le_bounce_recover_request extends ffi.Struct {
     ..ref.track_fx = track_fx;
 }
 
-/// ---- Bounce (#1202, Part 4a: Keep sources) ----
+/// ---- Bounce (#1202) ----
 ///
 /// Installs a finished memory render (le_engine_render_begin with
 /// LE_RENDER_TARGET_MEMORY) on one destination track in ONE callback drain:
@@ -5496,6 +5557,14 @@ final class le_bounce_recover_request extends ffi.Struct {
 /// applied first through the ordinary mix path; the reset values then win.
 /// The destination's previous state becomes one LE_HIST_BOUNCE history entry;
 /// le_engine_bounce_recover undoes or redoes it whole.
+///
+/// Clear sources (keep_sources 0) clears every source other than the
+/// destination in the same drain, so the result takes over from them on one
+/// frame. It starts PLAYING when a source was playing and not muted, else it
+/// waits STOPPED. The sources and the destination move as one group from then
+/// on: le_engine_bounce_recover brings them all back, or takes them all away
+/// again, in one drain. Nothing is erased: every cleared source keeps its take
+/// and its layers behind a Clear restore point.
 final class le_bounce_request extends ffi.Struct {
   /// a DONE memory render
   @ffi.Uint32()
@@ -5505,7 +5574,7 @@ final class le_bounce_request extends ffi.Struct {
   @ffi.Int32()
   external int destination;
 
-  /// must be 1 until Clear sources lands (Part 4b)
+  /// 0: clear the sources, the destination aside
   @ffi.Int32()
   external int keep_sources;
 
