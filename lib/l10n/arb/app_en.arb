@@ -3456,6 +3456,18 @@
             }
         }
     },
+    "fxHeldTake": "{track} {input}",
+    "@fxHeldTake": {
+        "description": "One item of the effects-off notice's list: a track's take, by the input it was recorded from, as in 'RC-20 Acoustic guitar is off'.",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            },
+            "input": {
+                "type": "String"
+            }
+        }
+    },
     "fxHeldListAnd": "{head} and {last}",
     "@fxHeldListAnd": {
         "description": "Joins the last item of the effects-off notice's list to the ones before it.",
@@ -11736,6 +11748,10 @@
     "fxChainSwitch": "Chain on",
     "@fxChainSwitch": {
         "description": "Announced label of the chain switch under Chain."
+    },
+    "fxChainHeldNote": "Not enough processing. Turn off another effect first.",
+    "@fxChainHeldNote": {
+        "description": "The amber line beside the dimmed blocks while the whole chain is held off because the rig has no processing left for it."
     },
     "fxChainOffNote": "Effects off · {name} plays dry",
     "@fxChainOffNote": {

@@ -426,6 +426,7 @@ class _FxChainEditorState extends State<FxChainEditor> {
     final groups = fxChainGroups(chain);
     final entry = _entryIn(chain);
     final chainOn = watchFxChainOn(context, _address);
+    final shortOfRoom = watchFxChainShortOfRoom(context, _address);
     final destination = widget.destination;
     final panelName = watchFxPanelName(context, destination);
     final partName = watchFxPartName(context, destination);
@@ -729,7 +730,13 @@ class _FxChainEditorState extends State<FxChainEditor> {
                                                   .startAdding(),
                                             )
                                           else
-                                            _ChainOffNote(name: panelName),
+                                            _ChainOffNote(
+                                              shortOfRoom
+                                                  ? l10n.fxChainHeldNote
+                                                  : l10n.fxChainOffNote(
+                                                      panelName,
+                                                    ),
+                                            ),
                                         ],
                                       ),
                                     ),
@@ -1063,11 +1070,12 @@ class _ChainSwitch extends StatelessWidget {
   }
 }
 
-/// The amber line beside an off chain's blocks: what is heard instead.
+/// The amber line beside an off chain's blocks: what is heard instead, or
+/// what to do when there is no room for the chain.
 class _ChainOffNote extends StatelessWidget {
-  const new({required this.name});
+  const new(this.text);
 
-  final String name;
+  final String text;
 
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -1086,7 +1094,7 @@ class _ChainOffNote extends StatelessWidget {
           ),
         ),
         AppText(
-          context.l10n.fxChainOffNote(name),
+          text,
           key: const Key('fx_chain_off_note'),
           maxLines: 1,
           style: TextStyle(

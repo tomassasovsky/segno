@@ -450,6 +450,7 @@ class _MessageRow extends StatelessWidget {
                   title: notice.title(l10n),
                   titleStyle: _title(context),
                   body: body,
+                  shortBody: notice.shortBody?.call(l10n),
                   bodyStyle: _rest(context),
                   bodyMinWidth: notice.brief && body != null
                       ? noticeValueSlotWidth(context, _rest(context))

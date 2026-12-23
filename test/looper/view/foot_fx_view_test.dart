@@ -357,6 +357,27 @@ void main() {
     expect(within(PedalButton.track4, 'Off'), findsNothing);
   });
 
+  testWidgets('a column whose chain is held off for room reads off', (
+    tester,
+  ) async {
+    whenListen(
+      looper,
+      const Stream<LooperState>.empty(),
+      initialState: LooperState(
+        tracks: [
+          Track(effects: [BuiltInEffect(type: TrackEffectType.delay)]),
+        ],
+        fxHeld: {const FxAddress(stage: FxStage.track)},
+      ),
+    );
+    given(const ControlState(mode: InteractionMode.fx));
+    await pump(tester);
+    expect(within(PedalButton.track1, 'Chain off'), findsOneWidget);
+    expect(within(PedalButton.track1, 'Chain on'), findsNothing);
+    // Its own switch is still on, and a press switches that.
+    expect(within(PedalButton.track1, 'Turn chain off'), findsOneWidget);
+  });
+
   testWidgets('a pedal on one effect of its own track names the effect; its '
       'row shows the state', (tester) async {
     whenListen(

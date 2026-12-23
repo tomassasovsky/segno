@@ -1449,9 +1449,8 @@ void main() {
         for (var input = 0; input < 4; input++)
           input: InputMonitor(input: input, effects: effects[input]),
       });
-      // A slot target's light also asks whether a hold has the chain.
-      when(() => repository.fxChainHeld(const FxAddress(stage: FxStage.input)))
-          .thenReturn(false);
+      // A target's reading also asks whether a hold has the chain.
+      when(() => repository.fxChainHeld(any())).thenReturn(false);
       for (var input = 0; input < 4; input++) {
         when(() => repository.monitorEffects(input)).thenReturn(effects[input]);
         // Input 1 and 4 are on; the momentary ones rest off.
@@ -3360,7 +3359,8 @@ void main() {
           id: 'fx_held',
           tone: NoticeTone.warning,
           title: (l10n) => l10n.fxHeldTitle,
-          body: (l10n) => l10n.fxHeldBanner('RC-20', 1),
+          body: (l10n) =>
+              l10n.fxHeldBanner(l10n.fxHeldTake('RC-20', 'Acoustic guitar'), 1),
           action: NoticeAction(
             label: (l10n) => l10n.fxHeldOpen,
             onPressed: () {},
@@ -3591,8 +3591,10 @@ void main() {
       List<TrackEffect> effects = const [],
       bool chainOn = true,
       List<Lane> lanes = const [],
+      Set<FxAddress> held = const {},
     }) => LooperState(
       status: status,
+      fxHeld: held,
       outputBusCount: 2,
       transport: const TransportState(
         tempoBpm: 84,
@@ -3835,6 +3837,27 @@ void main() {
           locale: locale,
         );
         await shoot(tester, 'edit_panel_fx$tag');
+        stageEdits.dismiss();
+        await tester.pump(const Duration(milliseconds: 400));
+      }, skip: !rendersScreenshots);
+
+      // SEG-153: a take whose chain the effects budget holds off.
+      testWidgets('a chain held off for room$tag', (tester) async {
+        stubWrites();
+        await tracks.rename(1, 'RC-20');
+        const take = FxAddress(stage: FxStage.loop, index: 1, lane: 1);
+        when(() => repository.fxHeldChainFits(take)).thenReturn(false);
+        final lanes = [
+          const Lane(inputChannel: 0),
+          Lane(inputChannel: 1, effects: chain),
+        ];
+        seed(rig(lanes: lanes, held: {take}));
+        await openPanel(
+          tester,
+          FxDestination.recordedTrack(1, part: FxTrackPart.part(1)),
+          locale: locale,
+        );
+        await shoot(tester, 'fx_chain_held$tag');
         stageEdits.dismiss();
         await tester.pump(const Duration(milliseconds: 400));
       }, skip: !rendersScreenshots);

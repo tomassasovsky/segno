@@ -119,7 +119,7 @@ class FootFxPedal extends Equatable {
   /// That channel's Track-stage chain, in signal order.
   final List<TrackEffect> effects;
 
-  /// Whether that chain is on.
+  /// Whether that chain plays: on, and not held off by the effects budget.
   final bool chainOn;
 
   /// Whether [drives] is the whole chain this switch's column shows.
@@ -213,6 +213,11 @@ FootFxPedal _project(
   final track = channel != null && channel < looper.tracks.length
       ? looper.tracks[channel]
       : null;
+  // A chain the effects budget holds off is on by its own switch and silent.
+  final chainOn =
+      track != null &&
+      track.chainEnabled &&
+      !looper.fxHeld.contains(FxAddress(stage: FxStage.track, index: channel!));
   final binding = control.bindings.lookup(button, bank: control.activeBank);
   if (binding != null) {
     final reading = control.fxSwitches[button];
@@ -252,7 +257,7 @@ FootFxPedal _project(
           : null,
       channel: channel,
       effects: track?.effects ?? const [],
-      chainOn: track?.chainEnabled ?? false,
+      chainOn: chainOn,
     );
   }
   if (PedalBindingKey.keepsItsJob.contains(button)) {
@@ -271,11 +276,11 @@ FootFxPedal _project(
               FxAddress(stage: FxStage.track, index: channel),
             ),
             entries: track.effects,
-            reading: (on: track.chainEnabled, sounds: track.chainEnabled),
+            reading: (on: track.chainEnabled, sounds: chainOn),
           ),
     channel: channel,
     effects: track?.effects ?? const [],
-    chainOn: track?.chainEnabled ?? false,
+    chainOn: chainOn,
   );
 }
 

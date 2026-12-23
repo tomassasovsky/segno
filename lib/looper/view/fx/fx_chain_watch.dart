@@ -39,10 +39,10 @@ List<TrackEffect> readFxChain(BuildContext context, FxAddress address) =>
     ? context.read<MonitorCubit>().state.forInput(address.index).effects
     : fxChainAt(context.read<LooperBloc>().state, address);
 
-/// Whether the whole chain at [address] in [state] is on, for every stage but
-/// a live input's, whose switch the monitor cubit owns. A chain that is not
-/// there reads as on.
-bool fxChainOnAt(LooperState state, FxAddress address) =>
+/// The saved switch of the whole chain at [address] in [state], for every
+/// stage but a live input's, whose switch the monitor cubit owns and which
+/// reads as on here. So does a chain that is not there.
+bool fxChainSwitchAt(LooperState state, FxAddress address) =>
     switch (address.stage) {
       FxStage.input => true,
       FxStage.loop =>
@@ -58,16 +58,44 @@ bool fxChainOnAt(LooperState state, FxAddress address) =>
       FxStage.output => state.outputChainEnabled(address.index),
     };
 
-/// Whether the whole chain at [address] is on, watched.
-bool watchFxChainOn(BuildContext context, FxAddress address) =>
-    address.stage == FxStage.input
-    ? context.select<MonitorCubit, bool>(
-        (m) => m.state.forInput(address.index).chainEnabled,
-      )
-    : context.select<LooperBloc, bool>((b) => fxChainOnAt(b.state, address));
+/// Whether the whole chain at [address] in [state] plays: its saved switch is
+/// on ([fxChainSwitchAt]) and the effects budget does not hold it off
+/// ([LooperState.fxHeld]).
+bool fxChainOnAt(LooperState state, FxAddress address) =>
+    !state.fxHeld.contains(address) && fxChainSwitchAt(state, address);
 
-/// Whether the whole chain at [address] is on, read once, for a handler.
+/// Whether the chain at [address], switched on by the player, is silent for
+/// want of room: the effects budget holds it off and it still does not fit.
+/// Watched.
+bool watchFxChainShortOfRoom(BuildContext context, FxAddress address) {
+  final repository = context.read<LooperRepository>();
+  return context.select<LooperBloc, bool>(
+        (b) =>
+            b.state.fxHeld.contains(address) &&
+            fxChainSwitchAt(b.state, address) &&
+            !repository.fxHeldChainFits(address),
+      ) &&
+      (address.stage != FxStage.input ||
+          context.select<MonitorCubit, bool>(
+            (m) => m.state.forInput(address.index).chainEnabled,
+          ));
+}
+
+/// Whether the whole chain at [address] plays ([fxChainOnAt]), watched.
+bool watchFxChainOn(BuildContext context, FxAddress address) =>
+    context.select<LooperBloc, bool>((b) => fxChainOnAt(b.state, address)) &&
+    (address.stage != FxStage.input ||
+        context.select<MonitorCubit, bool>(
+          (m) => m.state.forInput(address.index).chainEnabled,
+        ));
+
+/// Whether the whole chain at [address] plays ([fxChainOnAt]), read once, for
+/// a handler.
 bool readFxChainOn(BuildContext context, FxAddress address) =>
-    address.stage == FxStage.input
-    ? context.read<MonitorCubit>().state.forInput(address.index).chainEnabled
-    : fxChainOnAt(context.read<LooperBloc>().state, address);
+    fxChainOnAt(context.read<LooperBloc>().state, address) &&
+    (address.stage != FxStage.input ||
+        context
+            .read<MonitorCubit>()
+            .state
+            .forInput(address.index)
+            .chainEnabled);
