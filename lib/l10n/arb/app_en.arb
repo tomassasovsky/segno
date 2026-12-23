@@ -6452,6 +6452,15 @@
     "@libraryRestoreAdds": {
         "description": "Beside Restore to Library (pen 34)."
     },
+    "libraryRestoring": "Restoring {name}…",
+    "@libraryRestoring": {
+        "description": "In place of Restore to Library while the copy runs.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
     "libraryRestoreFailed": "Could not restore. Nothing was added.",
     "@libraryRestoreFailed": {
         "description": "Restore to Library failed."

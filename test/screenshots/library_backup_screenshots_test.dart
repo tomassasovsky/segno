@@ -214,6 +214,23 @@ void main() {
     await shot('usb_list');
   }, skip: !rendersScreenshots);
 
+  testWidgets('A restore that runs', (tester) async {
+    final hold = Completer<String>();
+    when(() => sessions.restoreFrom(any())).thenAnswer((_) => hold.future);
+    await openLibrary(tester);
+    await openBackups(tester);
+    await tester.tap(find.byKey(const Key('library_backup_$_id')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('library_restore')));
+    // Into the bar's sweep: it shows no share.
+    for (var i = 0; i < 16; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await shot('restoring');
+    hold.complete('s-new');
+    await tester.pumpAndSettle();
+  }, skip: !rendersScreenshots);
+
   // The board's case: one of the drive's three is already saved, so Keep
   // mine adds the other two. Spanish for its longer line.
   for (final (locale, name) in const [

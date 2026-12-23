@@ -287,6 +287,8 @@ class LibraryCubit({
         folderFilter: state.folderFilter,
         volumes: state.volumes,
         dismissalRequested: state.dismissalRequested,
+        // A restore runs on without a selection.
+        restoring: state.restoring,
       ),
     );
   }
@@ -350,31 +352,52 @@ class LibraryCubit({
       emit(state.copyWith(selectedBackup: id, clearRestoreError: true));
 
   /// `Restore to Library`: adds the selected backup as a new session, then
-  /// shows it selected in Internal (pen 34 `Restored session selected`).
+  /// shows it selected in Internal (pen 34 `Restored session selected`). A
+  /// press while one runs does nothing. A player who left the USB list
+  /// meanwhile keeps their own selection; the catalog still reads again.
   Future<void> restore() async {
     final drive = _readableDrive;
-    final backup = state.selectedBackup;
-    if (drive == null || backup == null) return;
-    emit(state.copyWith(clearRestoreError: true));
+    final backup = state.backups
+        .where((b) => b.id == state.selectedBackup)
+        .firstOrNull;
+    if (drive == null || backup == null || state.restoring != null) return;
+    emit(state.copyWith(restoring: backup.name, clearRestoreError: true));
     final SessionId id;
     try {
       id = await _sessions.restoreFrom(
-        '${drive.mountPoint}/${AudioExportFolders.sessions}/$backup',
+        '${drive.mountPoint}/${AudioExportFolders.sessions}/${backup.id}',
       );
     } on GuardRefused {
       if (!isClosed) {
-        emit(state.copyWith(restoreError: LibraryRestoreError.busy));
+        emit(
+          state.copyWith(
+            clearRestoring: true,
+            restoreError: LibraryRestoreError.busy,
+          ),
+        );
       }
       return;
     } on Object {
       if (!isClosed) {
-        emit(state.copyWith(restoreError: LibraryRestoreError.failed));
+        emit(
+          state.copyWith(
+            clearRestoring: true,
+            restoreError: LibraryRestoreError.failed,
+          ),
+        );
       }
       return;
     }
     if (isClosed) return;
-    emit(state.copyWith(location: LibraryLocation.internal, restoredId: id));
-    await select(id);
+    final watching = state.location == LibraryLocation.usb;
+    emit(
+      state.copyWith(
+        location: LibraryLocation.internal,
+        clearRestoring: true,
+        restoredId: id,
+      ),
+    );
+    if (watching) await select(id);
   }
 
   /// `Back up to USB` for the selected session [name]d so: asks before a

@@ -1123,16 +1123,21 @@ class SessionRepository {
     _requireId(id);
     final path = _locate(await _rootPath(), id);
     if (path == null) throw StateError('no session with id "$id"');
-    final files =
-        [
+    return [..._bundleFilesAt(path), Session.manifestName];
+  }
+
+  /// Every file under the bundle at [path], relative to it and sorted, but
+  /// for its manifest and one still being written.
+  static List<String> _bundleFilesAt(String path) =>
+      [
           for (final entity in Directory(path).listSync(recursive: true))
             if (entity is File) entity.path.substring(path.length + 1),
-        ]..removeWhere(
+        ]
+        ..removeWhere(
           (f) =>
               f == Session.manifestName || f == '${Session.manifestName}.tmp',
-        );
-    return [...files..sort(), Session.manifestName];
-  }
+        )
+        ..sort();
 
   /// The backups under [root] (a drive's `Segno/Sessions/`), newest save
   /// first, each read as leniently as the catalog reads its own: a backup
@@ -1164,12 +1169,14 @@ class SessionRepository {
   /// Nothing reaches the engine; the live rig and every other bundle are
   /// untouched.
   ///
-  /// The copy follows Duplicate's rules: the reserved directory fills with
-  /// everything but the manifest, and the manifest, carrying the name, is
-  /// written last through a flushed temp file and a rename. A power cut
-  /// leaves an interrupted save that lists nowhere, never a half session,
-  /// and a failure removes the copy. It holds a `sessionWrite` guard on the
-  /// new bundle while it writes, so it is refused during a shutdown.
+  /// The files copy one at a time off the UI isolate, so the screen keeps
+  /// drawing and other catalog calls run meanwhile. The copy fills a staged
+  /// `<id>.saving` directory, which no catalog call lists, and takes its
+  /// name in one rename once its manifest, carrying the name, is written. A
+  /// power cut leaves the staged directory, which the next catalog read
+  /// removes, never a half session, and a failure removes the copy. It holds
+  /// a `sessionWrite` guard on the new bundle while it writes, so it is
+  /// refused during a shutdown.
   ///
   /// Throws [ArgumentError] when [source] is not a bundle and [GuardRefused]
   /// when the guard table forbids the write.
@@ -1178,33 +1185,50 @@ class SessionRepository {
       throw ArgumentError.value(source, 'source', 'not a session bundle');
     }
     final root = await _rootPath();
-    final name = await _freeRestoredName(
-      _summaryOf(Directory(source), folder: null).name,
-    );
+    final name = _summaryOf(Directory(source), folder: null).name;
     final id = _reserveId(root);
     final target = Directory('$root/$id');
+    final staging = Directory('${target.path}$_stagingSuffix');
     OperationGuard? guard;
+    _staging.add(staging.path);
     try {
       guard = _guards.enter(
         GuardKind.sessionWrite,
         GuardScope.internal(item: target.path),
         purpose: name,
       );
-      _copyDirSync(
-        Directory(source),
-        target,
-        skip: const {Session.manifestName, '${Session.manifestName}.tmp'},
-      );
+      staging.createSync();
+      for (final file in _bundleFilesAt(source)) {
+        final copy = File('${staging.path}/$file');
+        copy.parent.createSync(recursive: true);
+        await File('$source/$file').copy(copy.path);
+        // On the device before the rename lists it, as a save's layers are.
+        final written = await copy.open(mode: FileMode.append);
+        try {
+          await written.flush();
+        } finally {
+          await written.close();
+        }
+        debugOnDuplicateWrite?.call(copy.path);
+      }
+      final manifest = '${staging.path}/${Session.manifestName}';
       _writeManifestNamed(
         from: '$source/${Session.manifestName}',
-        to: '${target.path}/${Session.manifestName}',
-        name: name,
+        to: manifest,
+        // Read after the copy: a save may have taken the name meanwhile.
+        name: await _freeRestoredName(name),
       );
-      debugOnDuplicateWrite?.call('${target.path}/${Session.manifestName}');
+      debugOnDuplicateWrite?.call(manifest);
+      // Onto the empty reservation, which the rename replaces.
+      staging.renameSync(target.path);
+      _syncDirectory(root, _directorySync);
     } on Object {
-      if (target.existsSync()) target.deleteSync(recursive: true);
+      for (final dir in [staging, target]) {
+        if (dir.existsSync()) dir.deleteSync(recursive: true);
+      }
       rethrow;
     } finally {
+      _staging.remove(staging.path);
       guard?.release();
     }
     return id;

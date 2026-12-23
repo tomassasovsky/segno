@@ -332,4 +332,41 @@ void main() {
     expect(find.text(l10n.libraryRestoreFailed), findsOneWidget);
     expect(find.byKey(const Key('library_backups')), findsOneWidget);
   });
+
+  testWidgets('while a restore runs, Restoring and the bar stand in place of '
+      'the button; the page then closes with what opened over it', (
+    tester,
+  ) async {
+    final hold = Completer<String>();
+    when(() => sessions.restoreFrom(any())).thenAnswer((_) => hold.future);
+    await openLibrary(tester);
+    await openBackups(tester);
+    await tester.tap(find.byKey(const Key('library_backup_s-other')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('library_restore')));
+    await tester.pump();
+
+    expect(find.text(l10n.libraryRestoring('Acoustic set')), findsOneWidget);
+    expect(find.byKey(const Key('library_restore_bar')), findsOneWidget);
+    expect(find.byKey(const Key('library_restore')), findsNothing);
+    expect(find.byKey(const Key('library_restore_line')), findsNothing);
+
+    // Any sheet over the page.
+    final page = tester.element(find.byKey(const Key('library_backups_page')));
+    showDialog<void>(
+      context: page,
+      useRootNavigator: false,
+      builder: (_) => const Text('sheet'),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('sheet'), findsOneWidget);
+
+    hold.complete('s-new');
+    await tester.pumpAndSettle();
+
+    expect(find.text('sheet'), findsNothing);
+    expect(find.byKey(const Key('library_backups_page')), findsNothing);
+    expect(find.byKey(const Key('library_page')), findsOneWidget);
+  });
 }

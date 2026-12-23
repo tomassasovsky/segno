@@ -1852,6 +1852,7 @@
     "libraryBackupsEmpty": "No hay sesiones copiadas en esta unidad.",
     "libraryRestore": "Restaurar en la biblioteca",
     "libraryRestoreAdds": "Restaurar añade una sesión nueva a tu Biblioteca. No se reemplaza nada.",
+    "libraryRestoring": "Restaurando {name}…",
     "libraryRestoreFailed": "No se pudo restaurar. No se añadió nada.",
     "actionTrackFxOff": "FX de pistas apagados",
     "actionTrackFxOn": "FX de pistas encendidos",

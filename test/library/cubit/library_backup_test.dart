@@ -501,12 +501,73 @@ void main() {
         await cubit.restore();
 
         expect(cubit.state.restoreError, error);
+        expect(cubit.state.restoring, isNull);
         expect(cubit.state.location, LibraryLocation.usb);
 
         cubit.selectBackup('s-b');
         expect(cubit.state.restoreError, isNull);
       });
     }
+
+    test('a second press while a restore runs is ignored', () async {
+      when(() => sessions.listBackups(any())).thenReturn(backups);
+      final hold = Completer<String>();
+      when(() => sessions.restoreFrom(any())).thenAnswer((_) => hold.future);
+      final cubit = await selected();
+      cubit
+        ..setLocation(LibraryLocation.usb)
+        ..selectBackup('s-a');
+
+      final first = cubit.restore();
+      await pumpEventQueue();
+      cubit.selectBackup('s-b');
+      final second = cubit.restore();
+      hold.complete('s-restored');
+      await first;
+      await second;
+
+      verify(() => sessions.restoreFrom(any())).called(1);
+    });
+
+    test('names the backup while its restore runs, through a cleared '
+        'selection, and drops it at the end', () async {
+      when(() => sessions.listBackups(any())).thenReturn(backups);
+      final hold = Completer<String>();
+      when(() => sessions.restoreFrom(any())).thenAnswer((_) => hold.future);
+      final cubit = await selected();
+      cubit
+        ..setLocation(LibraryLocation.usb)
+        ..selectBackup('s-a');
+      expect(cubit.state.restoring, isNull);
+
+      final restore = cubit.restore();
+      expect(cubit.state.restoring, 'Evening loop');
+      cubit.clearSelection();
+      expect(cubit.state.restoring, 'Evening loop');
+      hold.complete('s-restored');
+      await restore;
+
+      expect(cubit.state.restoring, isNull);
+    });
+
+    test('a restore that lands after the player left the USB list keeps '
+        'their selection', () async {
+      when(() => sessions.listBackups(any())).thenReturn(backups);
+      final hold = Completer<String>();
+      when(() => sessions.restoreFrom(any())).thenAnswer((_) => hold.future);
+      final cubit = await selected();
+      cubit
+        ..setLocation(LibraryLocation.usb)
+        ..selectBackup('s-a');
+
+      final restore = cubit.restore();
+      cubit.setLocation(LibraryLocation.internal);
+      hold.complete('s-restored');
+      await restore;
+
+      expect(cubit.state.restoredId, 's-restored');
+      expect(cubit.state.selectedId, id);
+    });
 
     test('Restore without a selection does nothing', () async {
       final cubit = await selected();
