@@ -43,6 +43,20 @@ class BoardControl {
   /// Where it stands as it comes.
   double get resting => param.defaultValue;
 
+  /// What each parameter it can set is as the pedal comes: a note or a time
+  /// has both, and which of the two it is.
+  Map<int, double> get asItComes => {
+    for (final param in switch (time) {
+      final time? => [time.note, time.time, time.choice],
+      null => [index],
+    })
+      param: fxEntryKindSetting(
+        entry,
+        param,
+        fxEntryParam(entry, param).defaultValue,
+      ),
+  };
+
   /// What it says, or would say at [at].
   String text(AppLocalizations l10n, {double? at}) =>
       l10n.fxParamValueText(param, (at ?? setting).clamp(0.0, 1.0));

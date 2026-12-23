@@ -98,6 +98,20 @@ class BoardCloseUp extends StatelessWidget {
     onSet(ways.choice, time ? 1 : 0);
   }
 
+  /// Puts every control back to how the pedal comes, as one step.
+  void _reset() {
+    final before = <int, double>{};
+    for (final control in controls) {
+      for (final MapEntry(key: param, :value) in control.asItComes.entries) {
+        final now = control.entry.params[param];
+        if ((now - value).abs() < 0.0005) continue;
+        before[param] = now;
+        onSet(param, value);
+      }
+    }
+    if (before.isNotEmpty) onKept(before);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -176,6 +190,12 @@ class BoardCloseUp extends StatelessWidget {
                 glyph: BoardGlyph.copy,
                 on: copying,
                 onTap: onCopy,
+              ),
+              BoardButton(
+                key: const Key('board_reset'),
+                label: l10n.boardReset,
+                glyph: BoardGlyph.reset,
+                onTap: _reset,
               ),
               BoardButton(
                 key: const Key('board_remove'),

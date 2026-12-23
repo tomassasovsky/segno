@@ -5,10 +5,12 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/common/encoder_intents.dart';
+import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
+import 'package:segno/looper/view/sound/board/board_controls.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 
 import '../../../helpers/sound_harness.dart';
@@ -464,6 +466,56 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(pedal('t3-0 Compressor'), findsOneWidget);
       expect(key('board_swap'), findsNothing);
+    });
+
+    for (final (at, name) in [(0, 'Compressor'), (3, 'Delay')]) {
+      testLive('Reset puts all of a $name back to how it comes, and one undo '
+          'brings it all back', (tester, sound) async {
+        BuiltInEffect now() =>
+            sound.repository.laneEffects(3, 0)[at] as BuiltInEffect;
+        final comes = now().params;
+        for (var i = 0; i < comes.length; i++) {
+          sound.repository.setLaneEffectParam(
+            channel: 3,
+            lane: 0,
+            index: at,
+            param: i,
+            value: comes[i] > 0.5 ? 0 : 1,
+          );
+        }
+        await tap(tester, trackTile(3));
+        await sound.settle(tester);
+        final changed = now().params;
+        await tester.tapAt(faceOf(tester, 't3-0 $name'));
+        await sound.settle(tester);
+        await tester.tap(key('board_reset'));
+        await sound.settle(tester);
+        final reset = now().params;
+        for (final control in boardControls(
+          tester.element(key('board_reset')).l10n,
+          now(),
+        )) {
+          expect(
+            reset[control.index],
+            moreOrLessEquals(comes[control.index], epsilon: 0.001),
+            reason: control.label,
+          );
+        }
+        expect(reset, isNot(changed));
+        await undo(tester, sound);
+        expect(now().params, changed);
+      });
+    }
+
+    testLive('Reset on a pedal as it comes leaves nothing to undo', (
+      tester,
+      sound,
+    ) async {
+      await tester.tapAt(faceOf(tester, 't0-0 Compressor'));
+      await sound.settle(tester);
+      await tester.tap(key('board_reset'));
+      await sound.settle(tester);
+      expect(key('board_undo').hitTestable(), findsNothing);
     });
 
     testLive('a knob held as another pedal is opened turns its own pedal '
