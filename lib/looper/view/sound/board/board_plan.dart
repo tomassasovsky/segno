@@ -22,10 +22,16 @@ enum BoardShape {
 /// How the pedals of a board stand: its shape and its sections.
 class BoardPlan {
   /// Lays out [runs]: one, or one for each input and then the shared one.
-  /// [open] is the input whose pedals show in a [BoardShape.box]. With no
-  /// runs the cable goes straight through. [keep] is the shape the board
-  /// already has while a pedal is carried over it.
-  factory(List<List<BoardPedalSize>> runs, {int open = 0, BoardShape? keep}) {
+  /// [open] is the input whose pedals show in a [BoardShape.box], and
+  /// [sharedOpen] whether they are folded there and the shared ones stand.
+  /// With no runs the cable goes straight through. [keep] is the shape the
+  /// board already has while a pedal is carried over it.
+  factory(
+    List<List<BoardPedalSize>> runs, {
+    int open = 0,
+    bool sharedOpen = false,
+    BoardShape? keep,
+  }) {
     if (runs.isEmpty) {
       return const BoardPlan._(BoardShape.line, [], [], 0);
     }
@@ -100,33 +106,67 @@ class BoardPlan {
         junction,
       );
     }
-    final junction = runs.last.length > 1
-        ? const [690.0, 820.0, 900.0][math.min(2, most)]
-        : 1012.0;
     final at = open.clamp(0, own.length - 1);
-    BoardSection section(List<BoardPedalSize> run, double a, double b) =>
+    // One group stands on the board and the other waits in a case on the
+    // cable, so an input's pedals have most of the board however many the
+    // inputs share. A group with none has nothing to fold.
+    final junction = sharedOpen ? 660.0 : 1290.0;
+    BoardSection stand(List<BoardPedalSize> run, double a, double b) =>
         BoardSection.lay(
           run,
           left: a,
           right: b,
           centre: middle,
           largest: 0.6,
-          smallest: 0.2,
-          wrapAfter: 2,
-          gap: 64,
+          smallest: 0.1,
+          wrapAfter: 5,
+          mostRows: 3,
+          gap: switch (run.length) {
+            <= 3 => 64,
+            <= 10 => 54,
+            _ => 40,
+          },
         );
+    final (mine, theirs) = (own[at], shared);
     return BoardPlan._(
       BoardShape.box,
       [
-        section(own[at], 340, junction - 67),
-        section(runs.last, junction + 78, 1530),
+        if (sharedOpen && mine.isNotEmpty)
+          BoardSection.folded(mine, fold: ownCase)
+        else
+          stand(mine, 340, junction - 67),
+        if (!sharedOpen && theirs.isNotEmpty)
+          BoardSection.folded(theirs, fold: sharedCase)
+        else
+          stand(theirs, junction + 78, 1530),
       ],
       [at, own.length],
       junction,
+      sharedOpen: sharedOpen,
     );
   }
 
-  const new _(this.shape, this.sections, this.runs, this.junction);
+  const new _(
+    this.shape,
+    this.sections,
+    this.runs,
+    this.junction, {
+    this.sharedOpen = false,
+  });
+
+  /// The case an open input's pedals fold into.
+  static final Rect ownCase = Rect.fromCenter(
+    center: const Offset(466, middle),
+    width: 200,
+    height: 270,
+  );
+
+  /// The case the pedals every input shares fold into.
+  static final Rect sharedCase = Rect.fromCenter(
+    center: const Offset(1449, middle),
+    width: 164,
+    height: 210,
+  );
 
   /// The line every single row stands on.
   static const double middle = 475;
@@ -144,6 +184,10 @@ class BoardPlan {
 
   /// Which run each section is.
   final List<int> runs;
+
+  /// Whether the pedals every input shares are the ones that stand in a
+  /// [BoardShape.box].
+  final bool sharedOpen;
 
   /// Where the inputs meet, unless the board is one [BoardShape.line].
   final double junction;
@@ -199,6 +243,14 @@ void layBoard(
     );
   }
 
+  Offset past(int index, Offset source) {
+    final fold = plan.sections[index].fold;
+    if (fold == null) return through(index, source);
+    // Under the case at both ends.
+    level('c$index', source, Offset(fold.left + 8, middle));
+    return Offset(fold.right - 8, middle);
+  }
+
   Offset out;
   switch (plan.shape) {
     case BoardShape.line:
@@ -241,10 +293,10 @@ void layBoard(
       cables
         ..loomEnds(from, Offset(x, 516))
         ..collar(203, y);
-      final own = through(0, Offset(221, y));
+      final own = past(0, Offset(221, y));
       level('j', own, Offset(x - 22, middle));
       cables.junction(Offset(x, middle), const Size(52, 56));
-      out = through(1, Offset(x + 26, middle));
+      out = past(1, Offset(x + 26, middle));
   }
   if (!ends.pad) {
     final at = cables.plug(const Offset(1591, 404), right: false, socket: true);

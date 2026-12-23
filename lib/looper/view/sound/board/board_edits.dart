@@ -17,7 +17,7 @@ import 'package:segno/looper/model/sound_rig.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 
 /// Which board is on show: the spot, and the input open in its box.
-typedef BoardPlaceShown = ({SoundSpot spot, int open});
+typedef BoardPlaceShown = ({SoundSpot spot, int open, bool? shared});
 
 /// Everything the Sound page changes, and the way back from each change.
 ///
