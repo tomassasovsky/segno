@@ -254,8 +254,9 @@ NoticePassing and StageFirst boards:
 | [NoticeDetectDub](https://claude.ai/artifact/JkFpFAkcpv1DAbQGh6bZYb#artboard-NoticeDetectDub) | The same when the second press overdubs, without it |
 | [NoticeDetectBand](https://claude.ai/artifact/JkFpFAkcpv1DAbQGh6bZYb#artboard-NoticeDetectBand) | The same in the band, for a track in the other bank |
 
-The notice covers the meter for the first 4 s of the new loop, as every
-track message does.
+The notice covers the meter for the first 4 s of the new loop. The bar
+segments and the bars and layers line above it stay visible, as the boards draw
+them. The owner chose this for every track message (2026-12-22).
 
 ## Technical Considerations
 

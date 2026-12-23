@@ -610,6 +610,39 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('a message leaves the bars and layers line in view', (
+      tester,
+    ) async {
+      seed(
+        const LooperState(
+          tracks: [
+            Track(),
+            Track(channel: 1, state: TrackState.playing, lengthFrames: 96000),
+          ],
+        ),
+      );
+      await pump(tester);
+      final line = tester.getRect(find.byKey(const Key('tracks_layers_1')));
+      notices.showOnTrack(1, refused());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      final message = find.byKey(const Key('track_notice_1'));
+      expect(tester.getRect(message).top, greaterThan(line.bottom));
+      expect(tester.getRect(find.byKey(const Key('tracks_layers_1'))), line);
+      // Nothing that fades out with the meter holds the line.
+      expect(
+        find.ancestor(
+          of: find.byKey(const Key('tracks_layers_1')),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is AnimatedOpacity && widget.opacity == 0,
+          ),
+        ),
+        findsNothing,
+      );
+      notices.clear('rec');
+      await tester.pump(const Duration(milliseconds: 500));
+    });
+
     testWidgets("the Track view's card says it, the bar does not", (
       tester,
     ) async {
