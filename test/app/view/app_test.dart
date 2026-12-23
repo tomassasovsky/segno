@@ -4143,6 +4143,70 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(pedal.helloTimeout);
       });
+
+      PedalPowerSupply offering(int milliamps) => PedalPowerSupply(
+        profile: PedalPowerProfile.matches,
+        millivolts: 20000,
+        milliamps: milliamps,
+        maxMilliamps: milliamps,
+      );
+      List<String> chargerMessages() => [
+        for (final title in saidTitles)
+          if (title.startsWith('This charger offers')) title,
+      ];
+
+      testWidgets('a charger that drops during the session is said each time '
+          'it drops (SEG-38)', (tester) async {
+        final (link, pedal) = await pumpWithPedal(tester);
+        await report(tester, link, offering(5000));
+        // A drop that leaves enough is not said.
+        await report(tester, link, offering(4700));
+        expect(chargerMessages(), isEmpty);
+
+        await report(tester, link, offering(3250));
+        expect(chargerMessages(), ['This charger offers 65 W']);
+        await report(tester, link, offering(2250));
+        expect(chargerMessages(), [
+          'This charger offers 65 W',
+          'This charger offers 45 W',
+        ]);
+
+        // Offering more is not a drop, though it is still too little.
+        await report(tester, link, offering(3250));
+        expect(chargerMessages(), hasLength(2));
+        await report(tester, link, offering(5000));
+        await report(tester, link, offering(3250));
+        expect(chargerMessages(), hasLength(3));
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(pedal.helloTimeout);
+      });
+
+      testWidgets('a weak charger that holds steady is said once, also after '
+          'the link or the contract comes back (SEG-38)', (tester) async {
+        final (link, pedal) = await pumpWithPedal(tester);
+        for (var second = 0; second < 5; second++) {
+          await report(tester, link, offering(3250));
+          await tester.pump(const Duration(seconds: 1));
+        }
+        expect(chargerMessages(), hasLength(1));
+
+        // The board reads no contract for a moment.
+        await report(
+          tester,
+          link,
+          const PedalPowerSupply(profile: PedalPowerProfile.matches),
+        );
+        await report(tester, link, offering(3250));
+        expect(chargerMessages(), hasLength(1));
+
+        await tester.pump(pedal.helloTimeout * 2);
+        expect(pedal.powerSupply, isNull);
+        await report(tester, link, offering(3250));
+        expect(pedal.powerSupply, isNotNull);
+        expect(chargerMessages(), hasLength(1));
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(pedal.helloTimeout);
+      });
     });
 
     testWidgets('shows the startup update toast when a build is available', (

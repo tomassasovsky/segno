@@ -7032,7 +7032,7 @@
     },
     "weakChargerToast": "This charger offers {watts} W",
     "@weakChargerToast": {
-        "description": "One-time toast at boot when the charger offers less than 90 W.",
+        "description": "Toast when the charger offers less than 90 W: at boot, and each time the offer drops while the console runs.",
         "placeholders": {
             "watts": {
                 "type": "String"
