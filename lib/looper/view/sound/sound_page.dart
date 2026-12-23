@@ -1727,6 +1727,7 @@ class _Floor extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => StillPicture(
+    look: context.soundBoardPalette,
     soft: true,
     child: CustomPaint(
       painter: _FloorPainter(soundBoardPalette: context.soundBoardPalette),

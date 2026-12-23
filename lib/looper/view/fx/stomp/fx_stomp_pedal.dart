@@ -56,6 +56,7 @@ class FxStompPedal extends StatelessWidget {
       ],
     );
     return StillPicture(
+      look: face,
       // A picture: the name and the controls it shows are on the surface
       // around it, which is what a screen reader reads.
       child: ExcludeSemantics(
@@ -488,6 +489,7 @@ final class _StompPictures {
   final Map<_LabelsKey, ui.Picture> labels = {};
 
   void _dropAll() {
+    StillPicture.forget();
     for (final picture in [...enclosures.values, ...labels.values]) {
       picture.dispose();
     }
@@ -496,6 +498,7 @@ final class _StompPictures {
   }
 
   void _dropUntextured() {
+    StillPicture.forget();
     enclosures.removeWhere((key, picture) {
       if (key.textured) return false;
       picture.dispose();

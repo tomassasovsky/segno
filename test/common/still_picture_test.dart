@@ -6,7 +6,10 @@ void main() {
   group(StillPicture, () {
     late int drawn;
 
-    setUp(() => drawn = 0);
+    setUp(() {
+      drawn = 0;
+      StillPicture.forget();
+    });
 
     Future<void> pump(
       WidgetTester tester, {
@@ -14,6 +17,7 @@ void main() {
       double scale = 1,
       double turn = 0,
       Color color = const Color(0xFF00FF00),
+      Object? look,
     }) => tester.pumpWidget(
       Align(
         alignment: Alignment.topLeft,
@@ -23,6 +27,7 @@ void main() {
             ..rotateZ(turn)
             ..scaleByDouble(scale, scale, 1, 1),
           child: StillPicture(
+            look: look,
             child: CustomPaint(
               size: const Size(100, 50),
               painter: _Painter(color, () => drawn++),
@@ -74,6 +79,71 @@ void main() {
       await pump(tester, scale: 2.5);
       await pump(tester, scale: 2.6);
       expect(picture(tester).taken, 2);
+    });
+
+    group('with a look', () {
+      testWidgets('is shown again without drawing the child', (tester) async {
+        await pump(tester, look: 'a');
+        await tester.pumpWidget(const SizedBox());
+        await pump(tester, look: 'a');
+        expect(drawn, 1);
+        expect(picture(tester).taken, 0);
+      });
+
+      testWidgets('is taken again once at rest somewhere else', (tester) async {
+        await pump(tester, look: 'a');
+        await tester.pumpWidget(const SizedBox());
+        await pump(tester, look: 'a', at: const Offset(7.5, 0));
+        expect(drawn, 1);
+        await tester.pumpAndSettle();
+        expect(picture(tester).taken, 1);
+        expect(tester.binding.hasScheduledFrame, isFalse);
+      });
+
+      testWidgets('is drawn for another look, and after forget', (
+        tester,
+      ) async {
+        await pump(tester, look: 'a');
+        await tester.pumpWidget(const SizedBox());
+        await pump(tester, look: 'b');
+        expect(picture(tester).taken, 1);
+        await tester.pumpWidget(const SizedBox());
+        StillPicture.forget();
+        await pump(tester, look: 'a');
+        expect(picture(tester).taken, 1);
+      });
+    });
+
+    testWidgets('in turn, draws nothing until its picture is taken', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        StillPicturesInTurn(
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < 2; i++)
+                  StillPicture(
+                    child: CustomPaint(
+                      size: const Size(100, 50),
+                      painter: _Painter(const Color(0xFF00FF00), () => drawn++),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(drawn, 0);
+      final seen = <int>[];
+      while (tester.binding.hasScheduledFrame) {
+        await tester.pump(const Duration(milliseconds: 16));
+        seen.add(drawn);
+      }
+      expect(seen, containsAllInOrder([1, 2]));
+      expect(drawn, 2);
     });
 
     testWidgets('draws the child itself while it is turned', (tester) async {
