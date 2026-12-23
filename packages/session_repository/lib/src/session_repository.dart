@@ -1544,6 +1544,8 @@ class SessionRepository {
   /// before the capture is seen. Audio is counted in lanes and their layers:
   /// it is lost when a lane the bundle holds is missing, or holds fewer
   /// layers. A bundle whose manifest cannot be read counts as holding audio.
+  /// A take recorded in place of another, with as many layers, is not seen:
+  /// it replaces the one in the bundle.
   Future<Session?> saveKeepingAudio(
     String directory, {
     required SessionSettings settings,
