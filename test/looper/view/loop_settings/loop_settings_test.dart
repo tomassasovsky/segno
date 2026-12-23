@@ -9,12 +9,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
+import 'package:segno/common/hold_to_repeat.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/application/playback_settings.dart';
 import 'package:segno/looper/application/record_settings.dart';
 import 'package:segno/looper/application/record_timing_settings.dart';
 import 'package:segno/looper/application/tempo_settings.dart';
 import 'package:segno/looper/looper.dart';
+import 'package:segno/looper/view/loop_settings/loop_recording_blocks.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_page.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_widgets.dart';
 import 'package:segno/notices/notices.dart';
@@ -1663,6 +1665,102 @@ void main() {
       await tapIn(tester, find.byKey(const Key('loop_length_bars')));
       await tester.pumpAndSettle();
       expect(options.state.defaultLengthBars, 4);
+    });
+
+    group('a held stepper button', () {
+      Finder button(String name) => find.byKey(Key('loop_stepper_$name'));
+
+      Future<TestGesture> hold(WidgetTester tester, String name) async {
+        await tester.ensureVisible(button(name));
+        await tester.pump();
+        return await tester.startGesture(tester.getCenter(button(name)));
+      }
+
+      /// The hold's wait, then [repeats] of its repeats after the first.
+      Future<void> wait(WidgetTester tester, {int repeats = 0}) async {
+        await tester.pump(HoldToRepeat.repeatDelay);
+        for (var i = 0; i < repeats; i++) {
+          await tester.pump(HoldToRepeat.repeatEvery);
+        }
+      }
+
+      Future<void> pumpAt(WidgetTester tester, int bars) async {
+        await pump(tester, initial: LoopSettingsTab.recording);
+        await options.setDefaultLengthBars(bars);
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('repeats, and its release adds no step', (tester) async {
+        await pumpAt(tester, 4);
+        final gesture = await hold(tester, 'plus');
+        await wait(tester, repeats: 3);
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(options.state.defaultLengthBars, 8);
+        // The encoder's press after a hold is one step again.
+        Focus.of(
+          tester.element(
+            find.descendant(
+              of: button('plus'),
+              matching: find.byType(SetupGlyphIcon),
+            ),
+          ),
+        ).requestFocus();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(options.state.defaultLengthBars, 9);
+      });
+
+      for (final (name, from, limit) in [
+        ('minus', 3, 1),
+        ('plus', kMaxLengthPresetBars - 2, kMaxLengthPresetBars),
+      ]) {
+        testWidgets('$name stops at $limit', (tester) async {
+          await pumpAt(tester, from);
+          final gesture = await hold(tester, name);
+          await wait(tester, repeats: 5);
+          expect(options.state.defaultLengthBars, limit);
+          await gesture.up();
+          await tester.pumpAndSettle();
+          expect(options.state.defaultLengthBars, limit);
+          // The button that ran out under the finger is not left pressed.
+          expect(
+            tester
+                .widget<FadeTransition>(
+                  find.descendant(
+                    of: button(name),
+                    matching: find.byType(FadeTransition),
+                  ),
+                )
+                .opacity
+                .value,
+            1,
+          );
+        });
+      }
+
+      testWidgets('stops when a take starts', (tester) async {
+        await pumpAt(tester, 4);
+        final gesture = await hold(tester, 'plus');
+        await wait(tester, repeats: 1);
+        expect(options.state.defaultLengthBars, 6);
+        states.add(
+          const LooperState(
+            tracks: [Track(state: TrackState.recording, lengthFrames: 1)],
+            transport: TransportState(
+              deviceRunning: true,
+              defaultLengthPresetBars: 6,
+              looperMode: LooperMode.song,
+            ),
+          ),
+        );
+        await tester.pump();
+        await wait(tester, repeats: 3);
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(options.state.defaultLengthBars, 6);
+      });
     });
 
     testWidgets('a track of its own says so, and Use default clears it', (

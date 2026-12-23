@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:segno/common/hold_to_repeat.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/loop_settings_feedback_cubit.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
@@ -527,7 +528,7 @@ class _BarsStepper extends StatelessWidget {
               key: const Key('loop_stepper_minus'),
               glyph: SetupGlyph.minus,
               label: l10n.loopLengthShorter,
-              onTap: enabled && bars > 1 ? () => onStep(bars - 1) : null,
+              onStep: enabled && bars > 1 ? () => onStep(bars - 1) : null,
             ),
             Expanded(
               child: FittedBox(
@@ -549,7 +550,7 @@ class _BarsStepper extends StatelessWidget {
               key: const Key('loop_stepper_plus'),
               glyph: SetupGlyph.plus,
               label: l10n.loopLengthLonger,
-              onTap: enabled && bars < kMaxLengthPresetBars
+              onStep: enabled && bars < kMaxLengthPresetBars
                   ? () => onStep(bars + 1)
                   : null,
             ),
@@ -560,36 +561,39 @@ class _BarsStepper extends StatelessWidget {
   }
 }
 
-/// One of the stepper's 52 px squares.
+/// One of the stepper's 52 px squares, which repeats while held.
 class _StepButton extends StatelessWidget {
   const new({
     required this.glyph,
     required this.label,
-    required this.onTap,
+    required this.onStep,
     super.key,
   });
 
   final SetupGlyph glyph;
   final String label;
-  final VoidCallback? onTap;
+  final VoidCallback? onStep;
 
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
-    enabled: onTap != null,
+    enabled: onStep != null,
     label: label,
     excludeSemantics: true,
-    child: SetupFocusable(
-      onActivate: onTap,
-      child: Container(
-        width: 52,
-        height: 52,
-        decoration: BoxDecoration(
-          color: context.setupPalette.track,
-          borderRadius: BorderRadius.circular(10),
+    child: HoldToRepeat(
+      onStep: onStep,
+      builder: (context, onTap) => SetupFocusable(
+        onActivate: onTap,
+        child: Container(
+          width: 52,
+          height: 52,
+          decoration: BoxDecoration(
+            color: context.setupPalette.track,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          alignment: Alignment.center,
+          child: SetupGlyphIcon(glyph, size: 26, stroke: 2.6),
         ),
-        alignment: Alignment.center,
-        child: SetupGlyphIcon(glyph, size: 26, stroke: 2.6),
       ),
     ),
   );
