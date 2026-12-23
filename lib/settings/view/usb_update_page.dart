@@ -125,10 +125,7 @@ class _UsbUpdateViewState extends State<UsbUpdateView> {
       UsbUpdatePhase.closed => (l10n.updatesUsbReading, false),
       UsbUpdatePhase.empty => (l10n.updatesUsbEmpty(state.driveLabel), false),
       UsbUpdatePhase.copying => (l10n.updatesUsbCopying, false),
-      UsbUpdatePhase.waiting => (
-        l10n.operationBusy(GuardKind.capture.name),
-        false,
-      ),
+      UsbUpdatePhase.waiting => (l10n.updatesUsbWaiting, false),
       UsbUpdatePhase.installing => (l10n.updatesUsbInstalling, false),
       UsbUpdatePhase.staged => (
         driveFree
