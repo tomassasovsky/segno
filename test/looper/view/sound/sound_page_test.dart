@@ -9,6 +9,7 @@ import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/fx_destination.dart';
 import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
+import 'package:segno/looper/view/sound/board/board_ends.dart';
 import 'package:segno/looper/view/sound/sound_page.dart';
 
 import '../../../helpers/sound_harness.dart';
@@ -441,6 +442,62 @@ void main() {
         ),
         findsNWidgets(2),
       );
+    });
+
+    Finder boardCase({required bool shared}) =>
+        find.byKey(ValueKey(('board_case', shared)));
+
+    testLive('a tap on the case opens the shared pedals and folds the own '
+        'ones, and a tap on the input goes back', (tester, sound) async {
+      await tap(tester, trackTile(3));
+      expect(boardCase(shared: true).hitTestable(), findsOneWidget);
+      expect(boardCase(shared: false).hitTestable(), findsNothing);
+      final folded = tester.getRect(soundPedalArt('t3 Reverb')).size;
+      await tap(tester, boardCase(shared: true));
+      expect(boardCase(shared: true).hitTestable(), findsNothing);
+      expect(boardCase(shared: false).hitTestable(), findsOneWidget);
+      expect(
+        tester.getRect(soundPedalArt('t3 Reverb')).size.height,
+        greaterThan(folded.height * 2),
+      );
+      await tap(tester, key('board_input_0'));
+      expect(boardCase(shared: true).hitTestable(), findsOneWidget);
+      expect(tester.getRect(soundPedalArt('t3 Reverb')).size, folded);
+    });
+
+    testLive('a pedal dropped on the case goes to the end of what is in it, '
+        'and undo brings it back', (tester, sound) async {
+      await tap(tester, trackTile(3));
+      final (own, shared) = (sound.own(3, 0), sound.shared(3));
+      await carry(
+        tester,
+        sound,
+        't3-0 Compressor',
+        tester.getCenter(boardCase(shared: true)),
+      );
+      expect(sound.own(3, 0), hasLength(own.length - 1));
+      expect(sound.shared(3), hasLength(shared.length + 1));
+      expect(sound.shared(3).take(shared.length), shared);
+      await undo(tester, sound);
+      expect(sound.own(3, 0), own);
+      expect(sound.shared(3), shared);
+      expect(boardCase(shared: true).hitTestable(), findsOneWidget);
+    });
+
+    testLive('an undo opens the pedals it is about', (tester, sound) async {
+      await tap(tester, trackTile(3));
+      await tap(tester, boardCase(shared: true));
+      final shared = sound.shared(3);
+      await tester.tap(find.byType(BoardAddButton).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey(('board_pedal', 'Delay'))));
+      await sound.settle(tester);
+      expect(sound.shared(3), hasLength(shared.length + 1));
+      expect(boardCase(shared: false).hitTestable(), findsOneWidget);
+      await tap(tester, boardCase(shared: false));
+      await undo(tester, sound);
+      expect(sound.shared(3), shared);
+      expect(boardCase(shared: false).hitTestable(), findsOneWidget);
     });
 
     testLive('the shelf adds a pedal at the end, and undo takes it off', (
