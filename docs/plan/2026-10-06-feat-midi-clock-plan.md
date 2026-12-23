@@ -1175,10 +1175,16 @@ As built (SEG-66, on master `18ef0bb53`):
 - **The drift of a lap refines the tempo.** A retime lands a few hundredths
   of a BPM off on coarse pulses. On a long loop that drifts more per lap than
   the 2 ms slip takes back, so at the loop top the loop is retimed to the
-  tempo that the lap measured (at most 0.1 BPM of change).
+  tempo that the lap measured (at most 0.1 BPM of change). Within 0.05 BPM of
+  the recorded tempo 4a snaps back to it, so there the loops keep it, Overdub
+  stays available, and one slip takes the whole error of the lap back.
 - Stopped loops are retimed too, without a placement, so Play starts at the
   master's tempo. After a wait, a master back at the session tempo only moves
-  the loop to its place.
+  the loop to its place, with every track on it, Follow tempo Off included.
+- A re-place waits for open turn windows: moving the head that a window fades
+  in would click.
+- A Once take counts the frames it read, each at the rate of its moment, so a
+  retime in the middle of its lap does not make it play a second one.
 - Slips leave a detached track reading on.
 - `le_snapshot` gains `clock_tempo_held` and `clock_detaches`. No Dart code
   reads the clock fields yet (Parts 8 and 9c).

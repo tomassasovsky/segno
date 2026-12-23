@@ -2075,12 +2075,13 @@ typedef struct le_track {
    * toward the effective coefficient one od_step per frame so a live change
    * never steps the retained layer (mix_tracks_frame). */
   float fb_cur;
-  /* Frames this track has been sounding (PLAYING or OVERDUBBING) on the
-   * shared clock, audio-thread-local (slice 2b, Once): counted by
+  /* Frames of the take this track has read while sounding (PLAYING or
+   * OVERDUBBING) on the shared clock, each output frame at the head's rate of
+   * that frame, audio-thread-local (slice 2b, Once): counted by
    * le_shared_clock_one_shots and reset while the track is not sounding, so
    * a take finalized or launched mid-lap plays at least one full lap before
    * Once stops it at a lap end. */
-  uint64_t sounding_frames;
+  double sounding_frames;
   /* The audio-thread read head (engine_read_head.h): direction (Reverse,
    * #1162), origin in source frames and rate (Speed, #1179). The origin is
    * parked at 0 for the master path; a launch after an automatic Once end, a
