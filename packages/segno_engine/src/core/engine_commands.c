@@ -281,6 +281,26 @@ static void le_lane_prefault_slot(le_lane* ln, int slot, int32_t frames) {
   if (frames > 0) le_rt_prefault(ln->pool[slot], (size_t)frames * sizeof(float));
 }
 
+/* Whether a posted lane-count change has yet to land. */
+static int le_lane_growth_pending(le_engine* e) {
+  return e->lane_growth_command >
+         atomic_load_explicit(&e->a_commands_published, memory_order_acquire);
+}
+
+/* Faults in image `slot` of every active lane before Undo, Redo or Peel makes
+ * it live, where the next pass writes it. A lane that joined after the image
+ * was made has no page there yet (SEG-96); the others are already in, and
+ * cost next to nothing. A lane may be joining right now, so while a lane count
+ * is on its way every lane that holds the image is covered. */
+static void le_prefault_image(le_engine* e, le_track* t, int32_t slot,
+                              int32_t len) {
+  const int32_t lanes =
+      le_lane_growth_pending(e) ? LE_MAX_LANES : le_lanes_active(t);
+  for (int32_t l = 0; l < lanes; ++l) {
+    le_lane_prefault_slot(&t->lanes[l], slot, len);
+  }
+}
+
 /* How far before the published playhead a write may land: a block of lag in
  * the published position, plus the latency compensation that writes a
  * capture where the player heard it (comp_pos). */
@@ -806,6 +826,7 @@ static void le_undo_swap(le_engine* engine, le_track* t) {
     /* LAYER: the redo entry keeps the kind. */
     (void)le_redo_push(t, le_hist_kind_entry(top.kind, live, 0));
   }
+  le_prefault_image(engine, t, top.slot, load_i32(&t->lanes[0].a_len));
   le_publish_live_image(engine, t, top.slot, id, 1); /* [R1] undo swap */
   le_publish_undo_depth(t);
   store_i32(&t->a_redo_depth, t->redo_count);
@@ -834,6 +855,7 @@ static void le_peel_apply(le_engine* engine, le_track* t, int idx,
   t->undo_stack[t->undo_count - 1] =
       le_hist_kind_entry(LE_HIST_PEEL, live, skipped);
   t->undo_stack[t->undo_count - 1].layer_seq = layer_seq;
+  le_prefault_image(engine, t, target, load_i32(&t->lanes[0].a_len));
   le_publish_live_image(engine, t, target, id, 1); /* [R1] peel swap */
 }
 
@@ -2069,6 +2091,51 @@ int le_image_valid(const le_engine* e, int32_t channel,
   return 1;
 }
 
+/* Gives lane [l], which is about to join [t], silence in pool slot [slot], an
+ * image of the track's history or a posted shadow that lane 0 holds and is not
+ * its live one. A slot that already holds material of the lane's is kept (a
+ * Bounce regrows such a lane); without any (a_recoverable 0) what a reused
+ * slot reads is a leftover, and a fresh mapping replaces it: it reads zeros and
+ * costs no memory until le_prefault_image faults it in. Returns 0 when memory
+ * ran out. */
+static int le_lane_join_slot(le_engine* e, int32_t ch, int32_t l,
+                             int32_t slot) {
+  le_track* t = &e->tracks[ch];
+  le_lane* ln = &t->lanes[l];
+  if (slot < 0 || slot == load_i32(&ln->a_live)) return 1;
+  const int32_t frames = t->lanes[0].pool_cap[slot];
+  if (t->lanes[0].pool[slot] == NULL || frames <= 0) return 1;
+  if (ln->pool[slot] != NULL) {
+    if (load_i32(&ln->a_recoverable)) return 1;
+    le_free_audio_buffer(e, ln->pool[slot]);
+    ln->pool[slot] = NULL;
+    ln->pool_cap[slot] = 0;
+  }
+  (void)le_heard_match(e, ch, l, slot, 0, LE_HEARD_FREE);
+  return le_lane_ensure_slot(e, ln, slot, frames) != LE_SLOT_FAILED;
+}
+
+/* A lane that joins a track partway through its history was silent in every
+ * image made before it, so it holds silence there (SEG-96): lanes share slot
+ * indices in lockstep, and a slot without this lane's buffer is one a session
+ * save cannot export, an undo cannot bring back and a pass cannot write. The
+ * same goes for the shadows already posted for the next pass. */
+static int le_lane_join_history(le_engine* e, int32_t ch, int32_t l) {
+  const le_track* t = &e->tracks[ch];
+  for (int32_t i = 0; i < t->undo_count; ++i)
+    if (!le_lane_join_slot(e, ch, l, t->undo_stack[i].slot)) return 0;
+  for (int32_t i = 0; i < t->redo_count; ++i)
+    if (!le_lane_join_slot(e, ch, l, t->redo_stack[i].slot)) return 0;
+  for (int32_t i = 0; i < t->outstanding_count; ++i) {
+    const int32_t slot = t->outstanding_slots[i];
+    if (!le_lane_join_slot(e, ch, l, slot)) return 0;
+    /* The next pass writes it, on a press that posts no other. */
+    le_lane_prefault_slot(&e->tracks[ch].lanes[l], slot,
+                          load_i32(&t->lanes[0].a_len));
+  }
+  return 1;
+}
+
 static int le_prepare_routing(le_engine* e, const le_mix_settings* mix) {
   if (mix->lane_count_mask) {
     /* The prior callback must finish every buffer access before preparation
@@ -2092,7 +2159,12 @@ static int le_prepare_routing(le_engine* e, const le_mix_settings* mix) {
         le_cache_evict_lanes(e, ch, old_count, mix->lane_count[ch]);
       for (int l = old_count; l < mix->lane_count[ch]; ++l) {
         le_lane* ln = &t->lanes[l];
+        /* A lane without material joins on the image the track plays
+         * (SEG-96); le_track_publish_live keeps it there until it does. */
+        if (!load_i32(&ln->a_recoverable))
+          store_i32(&ln->a_live, load_i32(&t->lanes[0].a_live));
         const int live = load_i32(&ln->a_live);
+        if (!le_lane_join_history(e, ch, l)) return LE_ERR_INVALID;
         const int got = le_lane_ensure_slot(e, ln, live, e->max_loop_frames);
         if (got == LE_SLOT_FAILED) return LE_ERR_INVALID;
         /* Only a REUSED slot can hold an old take; a FRESH one reads zeros
@@ -3529,6 +3601,7 @@ int32_t le_engine_redo(le_engine* engine, int32_t channel) {
   /* The kind rides along: an entry undone and redone keeps its kind. */
   t->undo_stack[t->undo_count++] =
       le_hist_kind_entry(top.kind, load_i32(&t->lanes[0].a_live), 0);
+  le_prefault_image(engine, t, top.slot, load_i32(&t->lanes[0].a_len));
   le_publish_live_image(engine, t, top.slot, image_id, 1); /* [R1] redo swap */
   le_publish_undo_depth(t);
   store_i32(&t->a_redo_depth, t->redo_count);
@@ -3837,9 +3910,7 @@ static int le_length_busy(le_engine* e, int32_t ch) {
          e->clock_commands_posted !=
              atomic_load_explicit(&e->a_clock_commands_applied,
                                   memory_order_acquire) ||
-         e->lane_growth_command >
-             atomic_load_explicit(&e->a_commands_published,
-                                  memory_order_acquire);
+         le_lane_growth_pending(e);
 }
 
 /* The verdict for a new length `len` on [ch] from control's effective view
@@ -4077,6 +4148,7 @@ static int32_t le_length_history(le_engine* e, int32_t ch, int redo) {
   file.len = load_i32(&t->lanes[0].a_len);
   file.start = -top.start;
   file.retempo = top.retempo; /* its Redo derives the tempo again too */
+  le_prefault_image(e, t, top.slot, top.len);
   return le_length_post(
       e, ch, top.slot, top.len, top.start, &fit, redo ? 2 : 1, file,
       atomic_load_explicit(&t->a_audio_rev, memory_order_acquire), NULL);
@@ -7033,6 +7105,7 @@ int32_t le_engine_bounce_recover(le_engine* engine,
   }
   if (g.state != LE_TRACK_EMPTY && g.slot >= 0) {
     (void)le_stage_source_image(engine, ch, g.slot, g.len);
+    le_prefault_image(engine, t, g.slot, g.len);
   }
   return le_bounce_post(engine, b, LE_CMD_BOUNCE_RECOVER, receipt);
 }
