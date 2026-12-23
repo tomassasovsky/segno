@@ -5427,6 +5427,24 @@ void main() {
         expect(cubit.state.assignedActionFailure, 0);
       });
 
+      test('a stop the engine refuses adds no notice to the one the stage '
+          'shows, and the take goes on', () async {
+        final recorder = wireRecorder();
+        final armed = awaitStatus(performance, PerformanceCaptureStatus.armed);
+        await holdBank();
+        await armed;
+        await pumpEventQueue();
+
+        clock = clock.add(PerformanceRepository.disarmGuardWindow * 2);
+        performanceEngine.perfDisarmResult = le.EngineResult.device;
+        await holdBank();
+        await pumpEventQueue();
+        expect(recorder.state, isA<PerformanceRecorderArmed>());
+        expect(cubit.state.assignedActionFailure, 0);
+        expect(transport.lastFrame?.performanceArmed, isTrue);
+        performanceEngine.perfDisarmResult = le.EngineResult.ok;
+      });
+
       test('a Bank hold on a nearly full disk is refused with the low-disk '
           'notice alone', () async {
         final recorder = wireRecorder(freeBytes: 1);

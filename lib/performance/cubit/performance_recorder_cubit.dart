@@ -303,7 +303,9 @@ class PerformanceRecorderCubit({
   ///
   /// Every control toggles through here, the pedals and MIDI by way of the
   /// app (SEG-147). The answer tells them whether the press took, and
-  /// whether this cubit's state already says why it did not.
+  /// whether this cubit's state already says why it did not. A press while an
+  /// arm is under way joins it: a second arm would take the first one's lease
+  /// on the drive.
   // ignore: prefer_void_public_cubit_methods
   Future<PerformanceToggleOutcome> toggleArm() async {
     const announced = (accepted: false, announced: true);
@@ -321,81 +323,13 @@ class PerformanceRecorderCubit({
         return announced;
       case PerformanceRecorderIdle():
       case PerformanceRecorderCompleted():
-        // Busy work the repository would refuse anyway (a re-render, a
-        // finalize this cubit did not start) is answered before a drive is
-        // leased or measured, so the reason is never a low-disk one.
-        final busy = _performance.armBusy;
-        if (busy != null) {
-          _onArmRefused(PerformanceArmBusyRefusal(busy));
-          return announced;
-        }
-        final target = _armTarget();
-        if (target == null) {
-          _emit(
-            PerformanceRecorderIdle(
-              driveUnavailable: true,
-              refusal: ++_refusals,
-            ),
-          );
-          return announced;
-        }
-        if (await _volumeTooFullToArm(target.root)) {
-          _releaseLease();
-          _emit(
-            PerformanceRecorderIdle(lowDiskBlocked: true, refusal: ++_refusals),
-          );
-          return announced;
-        }
-        final EngineResult result;
-        try {
-          result = await _performance.arm(
-            chains: _currentChains(),
-            names: _currentNames(),
-            root: target.root,
-            scope: target.scope,
-          );
-        } on Object {
-          if (_performance.armedDirectory != null) {
-            // The take started and is recording on the drive; only a later
-            // step failed (the arm snapshot could not be published). It keeps
-            // its lease, so the drive cannot be ejected under it and a pull
-            // still ends it as volumeLost; the armed state shows it.
-            if (_lease?.isLost ?? false) {
-              unawaited(_stopEarly(PerformanceStopReason.volumeLost));
-            }
-            return (accepted: true, announced: false);
-          }
-          // The bundle could not be created on the drive (full, read-only
-          // on error, gone): give the drive back and say so, rather than
-          // leave a lease that blocks eject and shutdown.
-          _releaseLease();
-          if (target.root == null) rethrow;
-          _emit(
-            PerformanceRecorderIdle(
-              driveUnavailable: true,
-              refusal: ++_refusals,
-            ),
-          );
-          return announced;
-        }
-        if (_performance.armedDirectory == null) {
-          // Refused (a guard, a render in flight) or failed: no take holds
-          // the drive.
-          _releaseLease();
-        } else if (_lease?.isLost ?? false) {
-          // The drive went during the arm's own awaits.
-          unawaited(_stopEarly(PerformanceStopReason.volumeLost));
-        }
-        // A refusal by the repository is published with its reason
-        // ([PerformanceRepository.armRefusals]); one by the engine is not.
-        return (
-          accepted: result.isOk,
-          announced: result == EngineResult.notReady,
-        );
+        return await (_arming ??= _arm().whenComplete(() => _arming = null));
       case PerformanceRecorderArmed():
         try {
           final result = await _performance.disarm();
-          return (accepted: result.isOk, announced: false);
+          // A stop the engine refuses goes from Finalizing back to Armed,
+          // which the stage reports (#1639).
+          return (accepted: result.isOk, announced: !result.isOk);
         } on Object catch (error, stackTrace) {
           // The status stream settles the recorder (#1639); the error is
           // only logged here.
@@ -419,6 +353,74 @@ class PerformanceRecorderCubit({
         );
         return announced;
     }
+  }
+
+  Future<PerformanceToggleOutcome>? _arming;
+
+  Future<PerformanceToggleOutcome> _arm() async {
+    const announced = (accepted: false, announced: true);
+    // Busy work the repository would refuse anyway (a re-render, a
+    // finalize this cubit did not start) is answered before a drive is
+    // leased or measured, so the reason is never a low-disk one.
+    final busy = _performance.armBusy;
+    if (busy != null) {
+      _onArmRefused(PerformanceArmBusyRefusal(busy));
+      return announced;
+    }
+    final target = _armTarget();
+    if (target == null) {
+      _emit(
+        PerformanceRecorderIdle(driveUnavailable: true, refusal: ++_refusals),
+      );
+      return announced;
+    }
+    if (await _volumeTooFullToArm(target.root)) {
+      _releaseLease();
+      _emit(
+        PerformanceRecorderIdle(lowDiskBlocked: true, refusal: ++_refusals),
+      );
+      return announced;
+    }
+    final EngineResult result;
+    try {
+      result = await _performance.arm(
+        chains: _currentChains(),
+        names: _currentNames(),
+        root: target.root,
+        scope: target.scope,
+      );
+    } on Object {
+      if (_performance.armedDirectory != null) {
+        // The take started and is recording on the drive; only a later
+        // step failed (the arm snapshot could not be published). It keeps
+        // its lease, so the drive cannot be ejected under it and a pull
+        // still ends it as volumeLost; the armed state shows it.
+        if (_lease?.isLost ?? false) {
+          unawaited(_stopEarly(PerformanceStopReason.volumeLost));
+        }
+        return (accepted: true, announced: false);
+      }
+      // The bundle could not be created on the drive (full, read-only
+      // on error, gone): give the drive back and say so, rather than
+      // leave a lease that blocks eject and shutdown.
+      _releaseLease();
+      if (target.root == null) rethrow;
+      _emit(
+        PerformanceRecorderIdle(driveUnavailable: true, refusal: ++_refusals),
+      );
+      return announced;
+    }
+    if (_performance.armedDirectory == null) {
+      // Refused (a guard, a render in flight) or failed: no take holds
+      // the drive.
+      _releaseLease();
+    } else if (_lease?.isLost ?? false) {
+      // The drive went during the arm's own awaits.
+      unawaited(_stopEarly(PerformanceStopReason.volumeLost));
+    }
+    // A refusal by the repository is published with its reason
+    // ([PerformanceRepository.armRefusals]); one by the engine is not.
+    return (accepted: result.isOk, announced: result == EngineResult.notReady);
   }
 
   /// Where this arm records, resolved from [_destination]: Internal, or a
