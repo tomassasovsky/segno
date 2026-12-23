@@ -2386,6 +2386,8 @@ typedef struct le_bounce_bundle {
    * track had before the Bounce stopped it, which Undo restores. */
   int32_t parked;
   int32_t parked_state;
+  int32_t parked_beside; /* another track was playing when the wait began */
+  _Atomic int32_t a_withdrawn; /* control: end it, changing nothing */
   _Atomic int32_t a_result; /* 1 while pending, then LE_OK / LE_ERR_NOT_READY */
 } le_bounce_bundle;
 

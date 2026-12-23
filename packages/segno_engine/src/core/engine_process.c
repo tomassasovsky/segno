@@ -5954,14 +5954,29 @@ static int32_t le_bounce_install(le_engine* e, le_bounce_bundle* b,
   return LE_OK;
 }
 
-/* Installs [b] and publishes its outcome to receipt [slot]. */
+/* Whether a track other than [ch] plays. */
+static int le_bounce_plays_beside(le_engine* e, int32_t ch) {
+  for (int32_t c = 0; c < e->track_count; ++c) {
+    if (c != ch && load_i32(&e->tracks[c].a_state) == LE_TRACK_PLAYING) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/* Installs [b], unless it was withdrawn, and publishes its outcome to receipt
+ * [slot]. */
 static void le_bounce_finish(le_engine* e, le_bounce_bundle* b, int32_t slot,
                              uint64_t frame) {
-  const int32_t result = le_bounce_install(e, b, frame);
+  const int32_t result =
+      load_i32(&b->a_withdrawn) ? LE_ERR_TRACKS_CHANGED
+                                : le_bounce_install(e, b, frame);
   if (result != LE_OK && b->parked) {
-    /* It stopped the destination to wait: a refusal changes no track. */
+    /* It stopped the destination to wait: a refusal changes no track. When
+     * the player stopped everything else meanwhile, it stays stopped too. */
     le_track* t = &e->tracks[b->channel];
-    if (load_i32(&t->a_state) == LE_TRACK_STOPPED) {
+    if (load_i32(&t->a_state) == LE_TRACK_STOPPED &&
+        (!b->parked_beside || le_bounce_plays_beside(e, b->channel))) {
       le_plog_push(e, frame,
                    (le_command){.code = LE_CMD_PLAY, .arg_i = b->channel});
       store_i32(&t->a_state,
@@ -6015,12 +6030,14 @@ static int le_bounce_park(le_engine* e, le_bounce_bundle* b, int32_t slot,
        (b->target.bounce_flags & LE_BOUNCE_DEST_SOURCE))) {
     return 0;
   }
-  if (st != LE_TRACK_PLAYING || le_bounce_refused(e, b) ||
+  if (st != LE_TRACK_PLAYING || load_i32(&b->a_withdrawn) ||
+      le_bounce_refused(e, b) ||
       t->bounce_parked != NULL || !le_track_has_chain(t)) {
     return 0;
   }
   b->parked = 1;
   b->parked_state = st;
+  b->parked_beside = le_bounce_plays_beside(e, b->channel);
   le_plog_push(e, frame,
                (le_command){.code = LE_CMD_STOP, .arg_i = b->channel});
   handle_stop(e, b->channel, frame);
@@ -6034,7 +6051,8 @@ static int le_bounce_park(le_engine* e, le_bounce_bundle* b, int32_t slot,
 /* Block end, for a track holding a parked Bounce: installs it once the
  * track's output (its chains' tails) has been below LE_BOUNCE_TAIL_QUIET for
  * a whole delay ring — nothing a ring holds can sound after that — or the
- * wait reaches its bound, or the track left STOPPED (a rig-wide Play). */
+ * wait reaches its bound, or the track left STOPPED (a rig-wide Play). One
+ * withdrawn ends here, at the next block's end. */
 static void le_bounce_park_tick(le_engine* e, le_track* t, float peak_l,
                                 float peak_r, uint32_t frames,
                                 uint64_t frame) {
@@ -6045,7 +6063,7 @@ static void le_bounce_park_tick(le_engine* e, le_track* t, float peak_l,
     t->bounce_park_quiet = 0;
   }
   if (t->bounce_park_quiet < (int64_t)e->fx_delay_frames &&
-      t->bounce_park_left > 0 &&
+      t->bounce_park_left > 0 && !load_i32(&t->bounce_parked->a_withdrawn) &&
       load_i32(&t->a_state) == LE_TRACK_STOPPED) {
     return;
   }

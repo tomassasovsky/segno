@@ -5320,6 +5320,14 @@ LE_EXPORT int32_t le_engine_bounce_recover(
     le_engine* engine, const le_bounce_recover_request* request,
     uint64_t* receipt);
 
+/* Asks the bounce, or the undo or redo of one, still on its way to `channel`
+ * (its destination or a source) to end without changing any track: one that
+ * waits for the destination's effect tails can take seconds. Its receipt then
+ * reads LE_ERR_TRACKS_CHANGED, or LE_OK when the callback had already applied
+ * it. Returns LE_OK when asked, LE_ERR_INVALID when none is on its way. */
+LE_EXPORT int32_t le_engine_bounce_withdraw(le_engine* engine,
+                                            int32_t channel);
+
 /* The Bounce that owns the entry on top of `channel`'s undo stack (`redo` 0)
  * or redo stack (1), whichever of its tracks that is. */
 typedef struct le_bounce_group {
