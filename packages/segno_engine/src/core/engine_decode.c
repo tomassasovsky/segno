@@ -18,9 +18,9 @@
  *   - miniaudio opened on exactly that backend, through read and seek
  *     callbacks that refuse a seek outside the file and fail after a bounded
  *     amount of work, so no header can make it loop;
- *   - compiled out: FLAC (CVE-2024-41147, unfixed in the vendored 0.11.21)
- *     and MPEG Layer I/II (MA_DR_MP3_ONLY_MP3); the WAV metadata parser is
- *     never asked for, so CVE-2026-32837 (BEXT) is unreachable;
+ *   - compiled out: FLAC (until it has a header check here, SEG-72) and MPEG
+ *     Layer I/II (MA_DR_MP3_ONLY_MP3); the WAV metadata parser is never
+ *     asked for;
  *   - every rate, channel count and length is range-checked before it sizes
  *     anything; a decode error mid-stream and a non-finite sample are
  *     refusals;
@@ -371,8 +371,8 @@ static int32_t le_wav_check(le_io* io, int32_t* rate, int32_t* channels) {
       *rate = (int32_t)sr;
       *channels = nch;
     } else if (memcmp(ch, "fact", 4) == 0) {
-      /* miniaudio's dr_wav reads four bytes of it and underflows the rest of
-       * a shorter one into an endless seek (H2). */
+      /* dr_wav reads four bytes of it. miniaudio 0.11.21 underflowed the rest
+       * of a shorter one into an endless seek (H2). */
       if (size < 4) return LE_ERR_INVALID;
     } else if (memcmp(ch, "data", 4) == 0) {
       /* dr_wav stops at the first data chunk; so does this check. */
