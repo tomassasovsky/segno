@@ -1044,14 +1044,17 @@ class FxCubit({
     if (isClosed || _persistence.sessionTransitionActive) {
       return const FxEditResult(FxEditStatus.refused);
     }
-    if (_repository.monitorThrough(channel) == mode) {
-      return const FxEditResult(FxEditStatus.unchanged);
+    if (_repository.monitorThrough(channel) != mode) {
+      final result = _repository.setMonitorThrough(
+        channel: channel,
+        mode: mode,
+      );
+      if (result == EngineResult.capacity) {
+        return const FxEditResult(FxEditStatus.overBudget);
+      }
+      if (!result.isOk) return const FxEditResult(FxEditStatus.refused);
     }
-    final result = _repository.setMonitorThrough(channel: channel, mode: mode);
-    if (result == EngineResult.capacity) {
-      return const FxEditResult(FxEditStatus.overBudget);
-    }
-    if (!result.isOk) return const FxEditResult(FxEditStatus.refused);
+    // Saved even when it is on already: the last save may have failed.
     try {
       await _persistence.trackSave(
         _settings.saveTrackMonitorThrough(

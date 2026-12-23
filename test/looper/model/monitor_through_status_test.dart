@@ -155,14 +155,12 @@ void main() {
     const never = {1: InputMonitor(input: 1)};
     LooperState rig(Lane first) => soundThroughRig(
       armedTrack: 0,
-      change: (track) => soundTrackWith(
-        track,
-        lanes: [first, const Lane(inputChannel: 1, outputMask: 0x3)],
-      ),
+      change: (track) =>
+          soundTrackWith(track, lanes: [first, const Lane(inputChannel: 1)]),
     );
     for (final (lane, state) in const [
-      (Lane(outputMask: 0x3), MonitorThroughState.active),
-      (Lane(outputMask: 0x3, muted: true), MonitorThroughState.neverHeard),
+      (Lane(inputChannel: 0), MonitorThroughState.active),
+      (Lane(inputChannel: 0, muted: true), MonitorThroughState.neverHeard),
       (Lane(inputChannel: 0, outputMask: 0), MonitorThroughState.neverHeard),
     ]) {
       final status = of(rig(lane), monitors: never);
@@ -182,5 +180,23 @@ void main() {
     expect(status.state, MonitorThroughState.active);
     expect(status.never, [1]);
     expect(status.delayMs, 25);
+  });
+
+  test('a stereo pair follows the one choice its card shows', () {
+    MonitorThroughStatus pair(InputMonitor left) => of(
+      soundThroughRig(
+        armedTrack: 0,
+        inputSetup: InputSetup(pairs: const {0: 0}),
+        change: (track) => soundTrackWith(track, inputs: const [0, 1]),
+      ),
+      monitors: {0: left, 1: const InputMonitor(input: 1)},
+    );
+    final heard = pair(const InputMonitor(input: 0, mode: MonitorMode.on));
+    expect(heard.state, MonitorThroughState.active);
+    expect(heard.never, isEmpty);
+    expect(
+      pair(const InputMonitor(input: 0)).state,
+      MonitorThroughState.neverHeard,
+    );
   });
 }

@@ -257,6 +257,7 @@ LooperState soundThroughRig({
   int? armedTrack,
   bool held = false,
   int delayFrames = 0,
+  InputSetup inputSetup = const InputSetup.empty(),
   Track Function(Track track)? change,
   Track Function(Track track)? other,
 }) {
@@ -286,6 +287,7 @@ LooperState soundThroughRig({
     ),
     outputBusCount: 2,
     transport: rig.transport,
+    inputSetup: inputSetup,
     armedTrack: armedTrack,
   );
 }

@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 import 'package:looper_repository/looper_repository.dart';
+import 'package:segno/looper/model/sound_rig.dart';
 
 /// What a track's Monitor through track does now, or why it does nothing
 /// (SEG-125).
@@ -96,30 +97,36 @@ class MonitorThroughStatus extends Equatable {
     if (present.isEmpty) {
       return const MonitorThroughStatus(MonitorThroughState.noInput);
     }
-    final never = [
+    final closed = [
       for (final input in present)
         if (monitorOf(input).mode == MonitorMode.off) input,
     ];
-    if (never.length == present.length) {
+    if (closed.length == present.length) {
       return MonitorThroughStatus(
         MonitorThroughState.neverHeard,
-        inputs: never,
+        inputs: closed,
       );
     }
     final open = [
       for (final input in present)
-        if (!never.contains(input) && !monitorOf(input).muted) input,
+        if (!closed.contains(input) && !monitorOf(input).muted) input,
     ];
     if (open.isEmpty) {
       return MonitorThroughStatus(
         MonitorThroughState.inputMuted,
         inputs: [
           for (final input in present)
-            if (!never.contains(input)) input,
+            if (!closed.contains(input)) input,
         ],
       );
     }
 
+    // A stereo pair shows one Hear it live, its left input's.
+    final never = [
+      for (final input in closed)
+        if (monitorOf(soundInputShown(rig, input)).mode == MonitorMode.off)
+          input,
+    ];
     final ready = open.any(
       (input) =>
           monitorOf(input).mode == MonitorMode.on || rig.autoMonitorArms(input),

@@ -164,7 +164,6 @@ void main() {
 
     test('is applied and saved, and Off takes the saved one away', () async {
       expect(await set(MonitorThrough.armed), FxEditStatus.applied);
-      expect(await set(MonitorThrough.armed), FxEditStatus.unchanged);
       verify(() => settings.saveTrackMonitorThrough(0, 'armed')).called(1);
       expect(await set(MonitorThrough.off), FxEditStatus.applied);
       verify(() => settings.saveTrackMonitorThrough(0, null)).called(1);
@@ -183,6 +182,18 @@ void main() {
           .thenAnswer((_) async => throw StateError('full'));
       expect(await set(MonitorThrough.armed), FxEditStatus.unsaved);
       expect(now, MonitorThrough.armed);
+      // Chosen again, it is saved, and the engine is left alone.
+      clearInteractions(repository);
+      when(() => settings.saveTrackMonitorThrough(0, any()))
+          .thenAnswer((_) async {});
+      expect(await set(MonitorThrough.armed), FxEditStatus.applied);
+      verifyNever(
+        () => repository.setMonitorThrough(
+          channel: any(named: 'channel'),
+          mode: any(named: 'mode'),
+        ),
+      );
+      verify(() => settings.saveTrackMonitorThrough(0, 'armed')).called(2);
     });
 
     test('is refused while a session changes', () async {
