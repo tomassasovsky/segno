@@ -499,6 +499,82 @@ static void test_live_stop_mark(void) {
   }
 }
 
+/* An input on While recording that stops being one, or whose track is
+ * switched Off, in a take or only selected: it moves to where the player's
+ * own setting has it, without a step. */
+static void test_live_input_let_go(void) {
+  printf("test_live_input_let_go\n");
+  for (int k = 0; k < 12; ++k) {
+    const int taking = k & 1, own = (k >> 1) & 1, how = k >> 2;
+    lt* x = lt_new(64, 0);
+    CHECK(le_engine_set_monitor_input(x->e, 0, 0) == LE_OK);
+    CHECK(le_engine_set_monitor_while_recording(x->e, 0, 1) == LE_OK);
+    lt_mode(x, 0, LE_MONITOR_THROUGH_RECORDING);
+    lt_arm(x, 0);
+    if (taking) CHECK(le_engine_record(x->e, 0) == LE_OK);
+    LT_NEAR(lt_level(x), taking ? LT_THROUGH : 0.0f);
+    CHECK(le_engine_set_monitor_input(x->e, 0, own) == LE_OK);
+    LT_NEAR(lt_level(x), taking ? LT_THROUGH : 0.0f);
+    const int32_t from = x->n;
+    if (how == 0) lt_mode(x, 0, LE_MONITOR_THROUGH_OFF);
+    if (how == 1) {
+      CHECK(le_engine_set_monitor_while_recording(x->e, 0, 0) == LE_OK);
+    }
+    if (how == 2) CHECK(le_engine_set_lane_input(x->e, 0, 0, 1) == LE_OK);
+    LT_NEAR(lt_level(x), !own                ? 0.0f
+                         : how == 1 && taking ? LT_THROUGH
+                                              : LT_ORD);
+    lt_smooth(x, from, __LINE__);
+    /* And back: an open input comes under the engine's gate by a fade. */
+    const int32_t back = x->n;
+    lt_mode(x, 0, LE_MONITOR_THROUGH_RECORDING);
+    CHECK(le_engine_set_monitor_while_recording(x->e, 0, 1) == LE_OK);
+    CHECK(le_engine_set_lane_input(x->e, 0, 0, 0) == LE_OK);
+    LT_NEAR(lt_level(x), taking ? LT_THROUGH : 0.0f);
+    lt_smooth(x, back, __LINE__);
+    lt_free(x);
+  }
+}
+
+/* A second take through an input on While recording, whose delay still holds
+ * the first one: its image is the one it gets with the setting Off, with
+ * nothing of the first take in it. */
+static void test_live_second_take_starts_clean(void) {
+  printf("test_live_second_take_starts_clean\n");
+  static float left[2][LT_LOOP];
+  static const int32_t delay[] = {LE_FX_DELAY};
+  for (int on = 0; on < 2; ++on) {
+    lt* x = lt_new(64, 0);
+    uint32_t rev = 100;
+    le_fx_recipe r;
+    tj_recipe(&r, delay, 1, 9500u);
+    fxw_post(x->e, LE_FX_OWNER_MONITOR, 0, &rev, &r);
+    CHECK(le_engine_set_monitor_input(x->e, 0, 0) == LE_OK);
+    CHECK(le_engine_set_monitor_while_recording(x->e, 0, 1) == LE_OK);
+    if (on) lt_mode(x, 0, LE_MONITOR_THROUGH_RECORDING);
+    lt_run(x, 1000);
+    le_record_image image = heard_image(77, 1);
+    CHECK(le_engine_record_with_image(x->e, 0, &image) == LE_OK);
+    lt_run(x, LT_LOOP);
+    CHECK(le_engine_clear(x->e, 0) == LE_OK);
+    x->in[0] = 0.0f;
+    lt_run(x, 1000);
+    image.revision = 78;
+    CHECK(le_engine_record_with_image(x->e, 0, &image) == LE_OK);
+    lt_run(x, LT_LOOP);
+    CHECK(le_engine_record(x->e, 0) == LE_OK);
+    lt_run(x, 2000);
+    float *pl, *pr;
+    CHECK(le_heard_planes(x->e, 0, 0,
+                          load_i32(&x->e->tracks[0].lanes[0].a_live), &pl,
+                          &pr));
+    if (pl != NULL) memcpy(left[on], pl, sizeof(left[0]));
+    CHECK(pts_peak(left[on], LT_LOOP / 2) < 1e-6f);
+    lt_free(x);
+  }
+  CHECK(memcmp(left[0], left[1], sizeof(left[0])) == 0);
+}
+
 /* A mute of the player's own waiting for the take's end stays an ordinary one
  * when a Stop's mute follows it, and the other way round. */
 static void test_live_stop_over_a_waiting_mute(void) {
@@ -937,6 +1013,8 @@ static void run_live_track_tests(void) {
   test_live_track_not_heard();
   test_live_stop_mark();
   test_live_stop_over_a_waiting_mute();
+  test_live_input_let_go();
+  test_live_second_take_starts_clean();
   test_live_take_image_moves_without_a_step();
   test_live_is_the_same_on_any_split();
   test_live_recordings_do_not_change();

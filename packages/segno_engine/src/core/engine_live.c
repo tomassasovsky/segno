@@ -41,6 +41,7 @@ void le_live_reset(le_engine* e) {
   v->on = 0;
   v->tracks = v->sounding = v->want = v->clear = v->hold = 0u;
   v->inputs = v->governed = v->may_open = v->open = 0u;
+  v->letting_go = v->let_open = 0u;
   memset(v->src, 0, sizeof(v->src));
   memset(v->gain, 0, sizeof(v->gain));
   memset(v->gate_now, 0, sizeof(v->gate_now));
@@ -103,11 +104,14 @@ void le_live_begin(le_engine* e, int tc, const int32_t* lane_n,
     v->mode[t] = load_i32(&v->a_mode[t]);
     if (v->mode[t] != LE_MONITOR_THROUGH_OFF) modes |= 1u << t;
   }
+  const uint64_t governed = v->governed; /* last callback's */
   v->on = 0;
   v->tracks = 0u;
   v->governed = 0u;
   v->may_open = 0u;
-  if (modes == 0u && v->sounding == 0u && v->hold == 0u) {
+  v->letting_go = 0u;
+  v->let_open = 0u;
+  if (modes == 0u && v->sounding == 0u && v->hold == 0u && governed == 0u) {
     v->inputs = 0u;
     return;
   }
@@ -142,10 +146,19 @@ void le_live_begin(le_engine* e, int tc, const int32_t* lane_n,
   }
   for (int c = 0; c < LE_MAX_MONITORED_INPUTS; ++c) {
     const uint64_t bit = UINT64_C(1) << c;
-    if (!(fed & bit) || !load_i32(&v->a_auto[c])) continue;
-    v->governed |= bit;
-    if ((started & bit) || ((v->inputs & bit) && v->gate_now[c] > 0.0f)) {
+    const int own = load_i32(&e->monitors[c].a_enabled) != 0;
+    const int known = (v->inputs & bit) != 0u;
+    if ((fed & bit) && load_i32(&v->a_auto[c])) {
+      v->governed |= bit;
+      /* One that comes under the engine open fades out from there. */
+      if ((started & bit) || (known ? v->gate_now[c] > 0.0f : own)) {
+        v->may_open |= bit;
+      }
+    } else if ((governed & bit) && v->gate_now[c] != (own ? 1.0f : 0.0f)) {
+      v->governed |= bit;
+      v->letting_go |= bit;
       v->may_open |= bit;
+      if (own) v->let_open |= bit;
     }
   }
   v->on = v->tracks != 0u || v->governed != 0u;
@@ -183,6 +196,19 @@ void le_live_inputs(le_engine* e, int tc, const int32_t* lane_n,
     const int device = c < LE_INSTRUMENT_SOURCE_BASE;
     const int here = (!device || (has_in && c < ch_in)) && !mon_mut[c];
     if (here && mon_on[c]) v->open |= bit;
+    /* A chain that starts because the engine opens its input holds whatever
+     * it last ran on, which a take would record: it comes in through its
+     * re-enable ramp, as one that starts for a take does
+     * (le_heard_add_jobs). */
+    if ((v->governed & v->open & bit) && !(e->heard_jobs & bit)) {
+      le_monitor_input* m = &e->monitors[c];
+      int32_t n = load_i32(&m->a_fx_count);
+      if (n > LE_FX_MAX) n = LE_FX_MAX;
+      for (int32_t s = 0; s < n; ++s) {
+        le_fx_enable_force_bypass(&m->fx, s);
+        le_fx_rack_reset(&m->fx, s);
+      }
+    }
     v->trim[c] = device && c < ch_in ? in_trim[c] : 1.0f;
     /* An input that was on its ordinary path until now: what the player
      * heard there is where its gate starts. */
@@ -255,7 +281,8 @@ static uint64_t le_live_gates(le_engine* e, uint32_t i, int tc,
     } else if (!(v->governed & bit)) {
       g = 1.0f;
     } else {
-      const int start = (started & bit) != 0u;
+      const int start = (v->letting_go & bit) ? (v->let_open & bit) != 0u
+                                              : (started & bit) != 0u;
       g = le_gate_step(g, start ? 1.0f : 0.0f, step);
       if (!start) closing |= bit;
     }

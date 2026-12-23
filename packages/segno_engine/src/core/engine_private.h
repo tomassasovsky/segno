@@ -643,6 +643,9 @@ typedef struct le_live {
   /* Inputs: inputs has its gate and ordinary gain below; governed is opened
    * and closed here; may_open may open this callback; open can sound. */
   uint64_t inputs, governed, may_open, open;
+  /* Governed until its gate is where the player's own setting has it: no
+   * longer on While recording for any track. let_open: that setting is on. */
+  uint64_t letting_go, let_open;
   int32_t src[LE_MAX_TRACKS][LE_MAX_LANES]; /* the input a lane's gain is of */
   float gain[LE_MAX_TRACKS][LE_MAX_LANES];
   /* The lane's level on each side, moved over the same ~10 ms: a take's start
