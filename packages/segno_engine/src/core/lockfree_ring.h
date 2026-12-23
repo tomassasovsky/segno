@@ -271,9 +271,15 @@ typedef struct le_command {
               * base, exactly as LE_CMD_REDO_FROM_EMPTY does. `anchor` is the
               * lap the take was played on (le_track_anchor, #854).
               * LE_CMD_REDO_FROM_EMPTY and LE_EVT_TAKE_CANCELLED carry the
-              * channel, the take's len and its anchor here too. */
+              * channel, the take's len and its anchor here too.
+              * `transforms`: the take comes back with the direction, the
+              * Transpose and the head origin named here (a source of a Bounce
+              * that has ended, #1202); 0 brings it back forward and at its
+              * recorded pitch, as an ordinary Clear Undo does. */
       int32_t channel, len, state, span, anchor;
       float fade_amount;
+      int32_t transforms, reversed, transpose_st;
+      double head_origin;
     } restore;
   };
 } le_command;

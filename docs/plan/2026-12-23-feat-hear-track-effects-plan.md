@@ -681,7 +681,10 @@ The longest-path charge in `fxLoadNs` and `_fxLoadAt`, the setter and its
 refusal, the restore rule (decision 8 and choice C), the device setting, session
 schema 24 and its conversion. The app works out the armed selection, with its own
 record of how Custom and FX mode were reached, and sends it when it changes and
-again after the engine restarts.
+again after the engine restarts. It also sends the input's balance and pan to the
+lanes of a track with no take, through the existing mix command, when the track
+gets the setting and when either changes. Without that the engine learns them
+when the take starts, and the live signal moves to them there, over 10 ms.
 
 Acceptance:
 
@@ -698,6 +701,8 @@ Acceptance:
 - A switch or an effect that does not fit is refused and changes nothing.
 - A take is never refused.
 - When armed and When recording charge the same.
+- When armed, an input with a balance or a pan, and a stereo pair, sound the same
+  before a take's first frame and after it.
 - The engine is told of every change of the armed selection, once each.
 - Record to Custom, Record to FX, Custom to FX, and each way back send nothing.
   Every other mode sends none, and so do Custom and FX reached from any of them.

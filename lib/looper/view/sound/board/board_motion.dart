@@ -1,12 +1,17 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/painting.dart';
+import 'package:flutter/rendering.dart';
 import 'package:segno/looper/view/fx/stomp/fx_stomp_spec.dart';
 import 'package:segno/looper/view/sound/board/board_layout.dart';
 
 /// Where a pedal is and how it shows.
 typedef BoardPose = ({double x, double y, double scale, double opacity});
+
+/// Puts a picture's corner at ([x], [y]), [scale] times its size.
+Matrix4 boardTransform(double x, double y, double scale) => Matrix4.identity()
+  ..translateByDouble(x, y, 0, 1)
+  ..scaleByDouble(scale, scale, 1, 1);
 
 /// One pedal on the board, on its way from where it is to where it belongs.
 class BoardMote {

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/common/still_picture.dart';
@@ -79,6 +81,137 @@ void main() {
       await pump(tester, scale: 2.5);
       await pump(tester, scale: 2.6);
       expect(picture(tester).taken, 2);
+    });
+
+    group('large', () {
+      const at = Offset(3.4, 5.7);
+
+      /// The child coming to rest at [at], four times its size.
+      Future<void> rest(WidgetTester tester) async {
+        await pump(tester, scale: 3);
+        await pump(tester, at: at, scale: 4);
+      }
+
+      testWidgets('is taken a strip a frame, the old one shown until then', (
+        tester,
+      ) async {
+        await rest(tester);
+        final before = drawn;
+        final taken = <int>[];
+        while (tester.binding.hasScheduledFrame) {
+          await tester.pump(const Duration(milliseconds: 16));
+          taken.add(picture(tester).taken);
+        }
+        expect(taken.where((each) => each == 1).length, greaterThan(1));
+        expect(taken.last, 2);
+        expect(drawn, before + 1, reason: 'every strip is of one drawing');
+      });
+
+      testWidgets('starts over when it moves or changes on the way', (
+        tester,
+      ) async {
+        await rest(tester);
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.pump(const Duration(milliseconds: 16));
+        await pump(tester, at: at * 2, scale: 4);
+        expect(picture(tester).taken, 1);
+        await tester.pumpAndSettle();
+        expect(picture(tester).taken, 2);
+
+        await rest(tester);
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.pump(const Duration(milliseconds: 16));
+        final before = picture(tester).taken;
+        await pump(tester, at: at, scale: 4, color: const Color(0xFFFF0000));
+        expect(picture(tester).taken, before + 1);
+        await tester.pumpAndSettle();
+        expect(picture(tester).taken, before + 1);
+      });
+
+      testWidgets('is taken whole when it grows past twice the old one on '
+          'the way', (tester) async {
+        await pump(tester);
+        await pump(tester, at: at, scale: 4);
+        await pump(tester, at: at, scale: 4.5);
+        expect(picture(tester).taken, 2);
+      });
+
+      testWidgets('stops when another leaves the same picture behind', (
+        tester,
+      ) async {
+        Future<void> show({required double scale, required bool other}) =>
+            tester.pumpWidget(
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: Stack(
+                  children: [
+                    for (final (i, scale) in [scale, if (other) 4.0].indexed)
+                      Positioned(
+                        key: ValueKey(i),
+                        left: 0,
+                        top: 0,
+                        child: Transform.scale(
+                          scale: scale,
+                          alignment: Alignment.topLeft,
+                          child: StillPicture(
+                            look: 'a',
+                            child: CustomPaint(
+                              size: const Size(100, 50),
+                              painter: _Painter(const Color(0xFF00FF00), () {}),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            );
+        await show(scale: 3, other: true);
+        await tester.pumpAndSettle();
+        await show(scale: 4, other: true);
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(tester.binding.hasScheduledFrame, isTrue);
+        await show(scale: 4, other: false);
+        // Never settles if the strips are still wanted.
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .renderObject<RenderStillPicture>(find.byType(StillPicture))
+              .taken,
+          1,
+        );
+      });
+
+      testWidgets('looks the same in strips as whole', (tester) async {
+        // The panel's own pixels, as on the console.
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        Future<List<int>> pixels() async {
+          final image = await tester.runAsync(
+            () => captureImage(tester.element(find.byType(Align))),
+          );
+          final bytes = await tester.runAsync(image!.toByteData);
+          image.dispose();
+          return bytes!.buffer.asUint8List();
+        }
+
+        await pump(tester, at: at, scale: 4);
+        final whole = await pixels();
+        await tester.pumpWidget(const SizedBox());
+        await rest(tester);
+        await tester.pumpAndSettle();
+        expect(picture(tester).taken, 2);
+        final strips = await pixels();
+        expect(strips, hasLength(whole.length));
+        var most = 0;
+        for (final (i, each) in strips.indexed) {
+          most = math.max(most, (each - whole[i]).abs());
+        }
+        // The smoothing of the slanted line rounds differently. A gap or an
+        // overlap where two strips meet differs by far more.
+        expect(most, lessThanOrEqualTo(8));
+      });
     });
 
     group('with a look', () {
@@ -166,7 +299,13 @@ class _Painter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     onPaint();
-    canvas.drawRect(Offset.zero & size, Paint()..color = color);
+    canvas
+      ..drawRect(Offset.zero & size, Paint()..color = color)
+      ..drawLine(
+        Offset.zero,
+        size.bottomRight(Offset.zero),
+        Paint()..strokeWidth = 3,
+      );
   }
 
   @override

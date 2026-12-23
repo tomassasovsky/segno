@@ -2480,6 +2480,12 @@
     "recoveryModeTitle": "Loop does not fit this mode",
     "recoveryModeUndoBody": "Choose Free in Loop settings, then Undo again",
     "recoveryModeRedoBody": "Choose Free in Loop settings, then Redo again",
+    "recoveryBounceTitle": "Tracks changed since the Bounce",
+    "recoveryBounceUndoBody": "First undo the newer change on its tracks",
+    "recoveryBounceRedoBody": "Undo the newer change on its tracks, then Redo",
+    "recoveryBounceFailedUndoTitle": "Could not undo the Bounce",
+    "recoveryBounceFailedRedoTitle": "Could not redo the Bounce",
+    "recoveryBounceFailedBody": "Nothing changed. Try again.",
     "recoveryWaitTitle": "Recovery is not ready yet",
     "recoveryWaitBody": "Let the current change finish, then try again",
     "loopSettingsBack": "Back",
@@ -6890,16 +6896,16 @@
     "@touchCalibrationPrevious": {
         "description": "Footer note: the old calibration comes back unless the new one is kept."
     },
-    "touchCalibrationCountdown": "{seconds}s",
+    "touchCalibrationCountdown": "Reverts in {seconds} s",
     "@touchCalibrationCountdown": {
-        "description": "Seconds before an untried calibration reverts, for example 30s.",
+        "description": "Beside the Track display's Keep calibration: how long until the previous calibration comes back on its own.",
         "placeholders": {
             "seconds": {
                 "type": "int"
             }
         }
     },
-    "touchCalibrationRestart": "Start again",
+    "touchCalibrationRestart": "Start over",
     "@touchCalibrationRestart": {
         "description": "Button that discards the new calibration and starts over."
     },
@@ -6907,9 +6913,38 @@
     "@touchCalibrationKeep": {
         "description": "Button that keeps the new touch calibration."
     },
-    "touchCalibrationFailed": "The calibration could not be saved.",
-    "@touchCalibrationFailed": {
-        "description": "Shown when the touch calibration could not be read or stored."
+    "touchCalibrationKeepNeeds": "Tap all {count} test targets to keep.",
+    "@touchCalibrationKeepNeeds": {
+        "description": "Beside a Keep calibration that is off until every test target on the Track display has been hit.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "touchCalibrationFitFailed": "Touches did not line up. Tap each target again.",
+    "@touchCalibrationFitFailed": {
+        "description": "In place of the instruction when the taps on the targets fit no calibration, so they start over."
+    },
+    "touchCalibrationMissed": "Touch missed the target. Try again or start over.",
+    "@touchCalibrationMissed": {
+        "description": "In place of Test the touch when a test tap landed off its target."
+    },
+    "touchCalibrationReadFailed": "The calibration could not be read.",
+    "@touchCalibrationReadFailed": {
+        "description": "The calibration in force could not be read, so nothing was started."
+    },
+    "touchCalibrationApplyFailed": "The calibration could not be applied.",
+    "@touchCalibrationApplyFailed": {
+        "description": "The measured calibration could not be put in force to try it."
+    },
+    "touchCalibrationSaveFailed": "The calibration could not be saved.",
+    "@touchCalibrationSaveFailed": {
+        "description": "Keep calibration could not store it."
+    },
+    "touchCalibrationUndoFailed": "The calibration could not be undone.",
+    "@touchCalibrationUndoFailed": {
+        "description": "The previous calibration could not be put back."
     },
     "visibleAreaQuestion": "Can you see the whole white line?",
     "@visibleAreaQuestion": {

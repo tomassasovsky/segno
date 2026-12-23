@@ -2879,6 +2879,17 @@ static le_pr_wet_run* le_pr_wet_open(const le_pr_manifest* m,
   return w;
 }
 
+/* Ends every tail of [chain], as the callback does (le_fx_state_clear_tails):
+ * an empty slot is left alone. */
+static void le_pr_cut_tails(le_fx_state* fx, const le_pr_fx_chain* chain,
+                            int32_t sample_rate) {
+  for (int s = 0; s < LE_FX_MAX; ++s) {
+    if (chain->type[s] == LE_FX_NONE) continue;
+    le_fx_entry_reset(fx, s, chain->type[s]);
+    le_fx_entry_clear_rings(fx, s, sample_rate, chain->type[s]);
+  }
+}
+
 /* Renders capture frames [f0, f0 + n) of lane w->lane of channel
  * `channel`: its wet stem into
  * wet_out[0..n) and its routed stereo contribution to the capture bus into
@@ -3023,12 +3034,11 @@ static void le_pr_wet_render(le_pr_wet_run* w, const le_pr_manifest* m,
         case LE_CMD_CUT_SOUND:
           w->cut_silenced = 1;
           w->cut_gain = 0.0f; /* at once, as the callback cuts (#1400) */
-          for (int s = 0; s < LE_FX_MAX; ++s) {
-            /* An empty slot is left alone, as the callback's Cut leaves it
-             * (le_fx_state_clear_tails). */
-            if (chain->type[s] == LE_FX_NONE) continue;
-            le_fx_entry_reset(fx, s, chain->type[s]);
-            le_fx_entry_clear_rings(fx, s, m->sample_rate, chain->type[s]);
+          le_pr_cut_tails(fx, chain, m->sample_rate);
+          break;
+        case LE_PLOG_TRACK_TAILS_CUT:
+          if (cmd->arg_i == channel) {
+            le_pr_cut_tails(fx, chain, m->sample_rate);
           }
           break;
         case LE_CMD_SET_LANE_VOLUME:
