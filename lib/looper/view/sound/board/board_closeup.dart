@@ -37,6 +37,7 @@ class BoardCloseUp extends StatelessWidget {
     required this.onChoose,
     required this.onSwap,
     required this.onCopy,
+    required this.onReset,
     required this.onRemove,
     super.key,
   });
@@ -70,6 +71,9 @@ class BoardCloseUp extends StatelessWidget {
 
   /// Shows the tiles that can take a copy, or hides them.
   final VoidCallback onCopy;
+
+  /// Puts every setting back to how the pedal comes.
+  final VoidCallback onReset;
 
   /// Takes it off the board.
   final VoidCallback onRemove;
@@ -176,6 +180,12 @@ class BoardCloseUp extends StatelessWidget {
                 glyph: BoardGlyph.copy,
                 on: copying,
                 onTap: onCopy,
+              ),
+              BoardButton(
+                key: const Key('board_reset'),
+                label: l10n.boardReset,
+                glyph: BoardGlyph.reset,
+                onTap: onReset,
               ),
               BoardButton(
                 key: const Key('board_remove'),

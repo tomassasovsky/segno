@@ -727,6 +727,19 @@ void main() {
       expect(result.status, FxEditStatus.applied);
     });
 
+    test('a reset that costs less lands with no room, and a pedal as it '
+        'comes is left alone', () {
+      final comes = BuiltInEffect(type: TrackEffectType.octaver, slotId: 'oct');
+      room = 0;
+      chain = [comes];
+      expect(cubit.resetEffect(address, 'oct').status, FxEditStatus.unchanged);
+      chain = [
+        fxEntryWithSettings(comes, {3: 1}),
+      ];
+      expect(cubit.resetEffect(address, 'oct').status, FxEditStatus.applied);
+      expect(cubit.resetEffect(address, 'gone').status, FxEditStatus.refused);
+    });
+
     test('switching an octaver to PSOLA is refused when its extra cost '
         'does not fit', () async {
       final octaver = BuiltInEffect(
