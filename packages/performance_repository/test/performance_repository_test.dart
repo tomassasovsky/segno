@@ -882,6 +882,22 @@ void main() {
       },
     );
 
+    test('defers a track whose overdub is still fading out', () async {
+      engine
+        ..seedLane(0, 0, Float32List.fromList([0.5, 0.5]))
+        ..setLayerInFlight(0, inFlight: true);
+
+      await repo.arm();
+      final dir = repo.armedDirectory!;
+      final armSnapshot = PerformanceArmSnapshot.fromJson(
+        jsonDecode(File('$dir/arm-snapshot.json').readAsStringSync())
+            as Map<String, dynamic>,
+      );
+
+      final track0 = armSnapshot.tracks.firstWhere((t) => t.channel == 0);
+      expect(track0.lanes.single.deferred, isTrue);
+    });
+
     test('also defers a track mid-first-pass (TrackState.recording), not just '
         'mid-overdub', () async {
       engine.markCapturing(0, state: le.TrackState.recording);
@@ -1695,6 +1711,30 @@ void main() {
       expect(manifest.disarmSnapshot!.tempoBpm, 120);
       expect(manifest.armSnapshot!.tempoBpm, 96);
     });
+
+    test(
+      'finalizes a take whose drive has no room for the last loops',
+      () async {
+        engine.seedLane(0, 0, Float32List.fromList([0.5, 0.5]));
+        await armAndSeedNative(engine, repo);
+        final dir = repo.armedDirectory!;
+        // A directory in the file's place makes its write fail.
+        Directory('$dir/loops/track0-lane0-end.wav').createSync();
+
+        expect(await repo.disarm(), EngineResult.ok);
+
+        final json = jsonDecode(
+          File('$dir/performance.json').readAsStringSync(),
+        ) as Map<String, dynamic>;
+        expect(json['finalized'], isTrue);
+        final lane = PerformanceManifest.fromJson(json).disarmSnapshot!.tracks
+            .firstWhere((t) => t.channel == 0)
+            .lanes
+            .single;
+        expect(lane.deferred, isTrue);
+        expect(lane.pcmFile, isNull);
+      },
+    );
 
     test(
       'keeps the loop from the arm beside the one from the disarm',

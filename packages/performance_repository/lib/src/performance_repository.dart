@@ -1951,9 +1951,8 @@ class PerformanceRepository {
   /// `<dir>/loops/`, and returns metadata for every active lane at arm, including empty
   /// tracks that can be restored during capture. A track currently capturing (recording/overdubbing) contributes
   /// `deferred: true` lane entries instead of exporting (D-SNAP) — its buffer
-  /// is being written by the audio thread and exporting it would tear. The
-  /// disarm pass also defers a track whose last overdub is still being
-  /// finished.
+  /// is being written by the audio thread and exporting it would tear. So does
+  /// a track whose last overdub is still being finished.
   ///
   /// [atDisarm] is the disarm pass: its files are named `-end`, beside the arm
   /// pass's, because a stem plays both images. It also writes each track's
@@ -1974,29 +1973,27 @@ class PerformanceRepository {
       final capturing =
           track.state == engine.TrackState.recording ||
           track.state == engine.TrackState.overdubbing ||
-          // At disarm this is the image the stem ends on, so a pass still
-          // fading out after its punch-out must not be exported (SEG-50).
-          (atDisarm && track.layerInFlight);
+          // A pass still fading out after its punch-out (SEG-50).
+          track.layerInFlight;
       final lanes = <PerformanceLaneSnapshot>[];
       for (var laneIndex = 0; laneIndex < track.lanes.length; laneIndex++) {
         final lane = track.lanes[laneIndex];
         final laneChain = writeChains
             ? _laneChain(chains, channel, laneIndex)
             : null;
+        final deferred = PerformanceLaneSnapshot(
+          lane: laneIndex,
+          lengthFrames: 0,
+          deferred: true,
+          effects: laneChain?.effects ?? const [],
+          chainEnabled: laneChain?.chainEnabled ?? true,
+          volume: lane.volume,
+          pan: lane.pan,
+          muted: lane.muted,
+          outputMask: lane.outputMask,
+        );
         if (capturing || (writeChains && lane.lengthFrames <= 0)) {
-          lanes.add(
-            PerformanceLaneSnapshot(
-              lane: laneIndex,
-              lengthFrames: 0,
-              deferred: true,
-              effects: laneChain?.effects ?? const [],
-              chainEnabled: laneChain?.chainEnabled ?? true,
-              volume: track.lanes[laneIndex].volume,
-              pan: track.lanes[laneIndex].pan,
-              muted: track.lanes[laneIndex].muted,
-              outputMask: track.lanes[laneIndex].outputMask,
-            ),
-          );
+          lanes.add(deferred);
           continue;
         }
         if (lane.lengthFrames <= 0) continue;
@@ -2006,34 +2003,50 @@ class PerformanceRepository {
         final end = atDisarm ? '-end' : '';
         final filename = 'loops/track$channel-lane$laneIndex$end.wav';
         final wavFile = File('$dir/$filename');
-        wavFile.parent.createSync(recursive: true);
-        touchedLoops = true;
-        // Flushed: the sync of the file is what writes its size into its
-        // entry on vfat (#1801).
-        wavFile.writeAsBytesSync(
-          WavCodec.encodeFloat32(
-            samples: pcm,
-            sampleRate: snapshot.sampleRate,
-            channels: 1,
-          ),
-          flush: true,
-        );
-        // What the player heard (#1713): the wet stem plays it where the lane
-        // played it. Exported in the same settled window as the clean take,
-        // so the two stand frame for frame.
-        final heard = _engine.exportTrackLaneHeard(channel, laneIndex);
         final heardName = 'loops/track$channel-lane$laneIndex$end-heard.wav';
+        final heardWav = File('$dir/$heardName');
         String? heardFile;
-        if (heard.length == 2 * pcm.length) {
-          heardFile = heardName;
-          File('$dir/$heardName').writeAsBytesSync(
+        touchedLoops = true;
+        try {
+          wavFile.parent.createSync(recursive: true);
+          // Flushed: the sync of the file is what writes its size into its
+          // entry on vfat (#1801).
+          wavFile.writeAsBytesSync(
             WavCodec.encodeFloat32(
-              samples: heard,
+              samples: pcm,
               sampleRate: snapshot.sampleRate,
-              channels: 2,
+              channels: 1,
             ),
             flush: true,
           );
+          // What the player heard (#1713): the wet stem plays it where the
+          // lane played it. Exported in the same settled window as the clean
+          // take, so the two stand frame for frame.
+          final heard = _engine.exportTrackLaneHeard(channel, laneIndex);
+          if (heard.length == 2 * pcm.length) {
+            heardFile = heardName;
+            heardWav.writeAsBytesSync(
+              WavCodec.encodeFloat32(
+                samples: heard,
+                sampleRate: snapshot.sampleRate,
+                channels: 2,
+              ),
+              flush: true,
+            );
+          }
+        } on FileSystemException {
+          if (!atDisarm) rethrow;
+          // The drive the take filled has no room for the loop. The take is
+          // still finalized: a stem that needs this loop is reported failed.
+          for (final file in [wavFile, heardWav]) {
+            try {
+              if (file.existsSync()) file.deleteSync();
+            } on FileSystemException {
+              // The drive is gone.
+            }
+          }
+          lanes.add(deferred);
+          continue;
         }
         lanes.add(
           PerformanceLaneSnapshot(

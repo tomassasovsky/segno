@@ -44,12 +44,15 @@ void main() {
     play(3 * loop);
   }
 
-  /// Arms with a take playing.
-  Future<String> arm() async {
+  /// A take, playing.
+  void take() {
     expect(engine.record(), le.EngineResult.ok);
     play(loop, input: .3);
     expect(engine.record(), le.EngineResult.ok);
     play(2 * loop);
+  }
+
+  Future<String> arm() async {
     // The arm waits for the callback to apply it.
     EngineResult? armed;
     unawaited(repository.arm().then((result) => armed = result));
@@ -120,6 +123,7 @@ void main() {
   });
 
   test('an overdub plays in the stem from where it was heard', () async {
+    take();
     final dir = await arm();
     overdub();
     expect(await repository.disarmAndFinalize(), EngineResult.ok);
@@ -127,7 +131,22 @@ void main() {
     expectStemIsLive(dir);
   });
 
+  test('an overdub that fades out as the recording starts', () async {
+    take();
+    expect(engine.record(), le.EngineResult.ok);
+    play(loop ~/ 2, input: .2);
+    expect(engine.record(), le.EngineResult.ok);
+    play(block);
+    expect(engine.snapshot().tracks.first.layerInFlight, isTrue);
+    final dir = await arm();
+    play(3 * loop);
+    expect(await repository.disarmAndFinalize(), EngineResult.ok);
+    expect(await rendered(), isTrue);
+    expectStemIsLive(dir);
+  });
+
   test('an overdub, Undo and Clear play in the stem as live did', () async {
+    take();
     final dir = await arm();
     overdub();
     expect(engine.undo(), le.EngineResult.ok);
@@ -153,6 +172,7 @@ void main() {
   });
 
   test('a take cleared and recorded again keeps both in the stem', () async {
+    take();
     final dir = await arm();
     expect(engine.clear(), le.EngineResult.ok);
     play(1000);
