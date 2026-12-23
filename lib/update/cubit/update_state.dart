@@ -66,6 +66,7 @@ class UpdateState extends Equatable {
     this.rollback,
     this.usbInstalling = false,
     this.raucInstalling = false,
+    this.stagedFromUsb = false,
   });
 
   /// The current phase of the flow.
@@ -118,6 +119,10 @@ class UpdateState extends Equatable {
   /// mid-install leaves no download or USB run in this state to say so.
   final bool raucInstalling;
 
+  /// Whether the build in [UpdatePhase.staged] came from a USB drive in this
+  /// run, so the drive can come out.
+  final bool stagedFromUsb;
+
   /// Whether a newer build is currently on offer (available or staged).
   bool get hasUpdate => available != null;
 
@@ -155,6 +160,7 @@ class UpdateState extends Equatable {
     bool clearRollback = false,
     bool? usbInstalling,
     bool? raucInstalling,
+    bool? stagedFromUsb,
   }) {
     return UpdateState(
       phase: phase ?? this.phase,
@@ -171,6 +177,7 @@ class UpdateState extends Equatable {
       rollback: clearRollback ? null : (rollback ?? this.rollback),
       usbInstalling: usbInstalling ?? this.usbInstalling,
       raucInstalling: raucInstalling ?? this.raucInstalling,
+      stagedFromUsb: stagedFromUsb ?? this.stagedFromUsb,
     );
   }
 
@@ -190,5 +197,6 @@ class UpdateState extends Equatable {
     rollback,
     usbInstalling,
     raucInstalling,
+    stagedFromUsb,
   ];
 }

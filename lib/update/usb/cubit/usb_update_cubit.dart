@@ -19,6 +19,9 @@ const int kUsbUpdateSpareBytes = 64 * 1024 * 1024;
 /// refused meanwhile, and a read-only drive serves it), and hands it to the
 /// helper, which verifies and stages it exactly as an online update. It then
 /// waits in Ready to install like one.
+///
+/// It lives as long as the app, so a copy goes on when the player leaves the
+/// page. The drives are followed only while the page is open.
 class UsbUpdateCubit({
   required final StorageRepository _storage,
   required final UpdateRepository _updates,
@@ -28,8 +31,7 @@ class UsbUpdateCubit({
   /// recording, overdubbing, waiting or counting in. [_updates] says whether
   /// an online update is downloading, or another install is still running,
   /// and hears when a copy or an install starts and ends, so the online flow
-  /// and restart hold off, and when a package is staged, even if this cubit
-  /// has closed.
+  /// and restart hold off, and when a package is staged.
   this : super(const UsbUpdateState());
 
   /// Set from the press until the run ends, so a second press cannot start
@@ -42,12 +44,30 @@ class UsbUpdateCubit({
   StreamSubscription<List<RemovableVolume>>? _volumes;
   bool _cancelled = false;
 
-  /// Load from USB: lists what the plugged-in drives hold, and follows them
-  /// while the list is open.
+  /// How many pages are open: one on its way out can overlap the next.
+  int _pages = 0;
+
+  /// The page opened: lists what the plugged-in drives hold, and follows
+  /// them until [leave]. A run still going, or one that failed after the
+  /// player left, is shown as it stands.
   void open() {
-    if (state.phase != UsbUpdatePhase.closed) return;
-    emit(const UsbUpdateState(phase: UsbUpdatePhase.reading));
-    _volumes = _storage.volumes.listen((volumes) => unawaited(_list(volumes)));
+    _pages++;
+    if (state.phase == UsbUpdatePhase.closed) {
+      emit(const UsbUpdateState(phase: UsbUpdatePhase.reading));
+    }
+    _volumes ??= _storage.volumes.listen(
+      (volumes) => unawaited(_list(volumes)),
+    );
+  }
+
+  /// The page closed: the drives are no longer followed. A copy or an
+  /// install goes on.
+  void leave() {
+    _pages--;
+    if (_pages > 0) return;
+    unawaited(_volumes?.cancel());
+    _volumes = null;
+    if (!_working) emit(const UsbUpdateState());
   }
 
   /// Back to the list from a failure.
@@ -61,14 +81,23 @@ class UsbUpdateCubit({
   void choose(UsbUpdatePackage package) {
     if (state.phase != UsbUpdatePhase.list || _running) return;
     _running = true;
+    _cancelled = false;
+    emit(state.copyWith(chosen: package));
     _updates.reportUsbInstall(UsbInstallReport.started);
     unawaited(
       _run(package).whenComplete(() {
         _running = false;
         _updates.reportUsbInstall(UsbInstallReport.ended);
+        if (isClosed) return;
+        // With the page closed only a failure is kept, for the next time it
+        // opens: Updates has the staged build.
+        if (_pages == 0 && state.phase != UsbUpdatePhase.failed) {
+          emit(const UsbUpdateState());
+          return;
+        }
         // A cancelled run went back to reading: list the drives as they are
         // now.
-        if (!isClosed && state.phase == UsbUpdatePhase.reading) {
+        if (state.phase == UsbUpdatePhase.reading) {
           unawaited(_list(_storage.current));
         }
       }),
@@ -89,6 +118,9 @@ class UsbUpdateCubit({
 
   Future<void> _list(List<RemovableVolume> volumes) async {
     if (isClosed || _working || state.phase == UsbUpdatePhase.closed) return;
+    // A failure stays until Back: it may be what a run left with the page
+    // closed, and the drives are read as soon as the page opens.
+    if (state.phase == UsbUpdatePhase.failed) return;
     final listing = ++_listing;
     final readable = [
       for (final volume in volumes)
@@ -131,7 +163,6 @@ class UsbUpdateCubit({
     if (space != null && space.freeBytes < needed) {
       return _fail(UsbUpdateError.noSpace, neededBytes: needed);
     }
-    _cancelled = false;
     emit(state.copyWith(phase: UsbUpdatePhase.copying, progress: 0));
     final String staged;
     try {
@@ -157,7 +188,7 @@ class UsbUpdateCubit({
       return _fail(UsbUpdateError.failed);
     }
     if (_cancelled) {
-      // Copied just as Cancel (or a closed page) came: the helper never sees
+      // Copied just as Cancel (or the app's end) came: the helper never sees
       // it, and the copy goes rather than waiting for the next start.
       _updates.discardPackage(staged);
       if (!isClosed) _relist();
@@ -186,8 +217,7 @@ class UsbUpdateCubit({
     } on Object {
       return _fail(UsbUpdateError.failed);
     }
-    // Staged is the app's to know whether this page is still open: Ready to
-    // install and the power dialog's staged line read it.
+    // Ready to install and the power dialog's staged line read it.
     _updates.reportUsbInstall(UsbInstallReport.staged);
     if (isClosed) return;
     unawaited(_volumes?.cancel());
@@ -219,8 +249,6 @@ class UsbUpdateCubit({
     );
   }
 
-  /// A package being installed is RAUC's to finish: the helper is not
-  /// killed for a page that closed.
   @override
   Future<void> close() async {
     // A copy in flight stops; an install is RAUC's to finish.

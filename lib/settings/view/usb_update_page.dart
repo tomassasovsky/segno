@@ -1,36 +1,44 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/appliance/power_off/power_host.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
-import 'package:segno/update/usb/cubit/take_running.dart';
 import 'package:segno/update/usb/cubit/usb_update_cubit.dart';
 import 'package:segno/update/usb/usb_update_package.dart';
-import 'package:storage_repository/storage_repository.dart';
 import 'package:update_repository/update_repository.dart';
 
 /// Install from USB (the SysUsbUpdate board): the packages on the plugged-in
 /// drive, one picked, and Install and restart.
 ///
-/// Opened from Updates. The page owns the [UsbUpdateCubit], which lists the
-/// drives while it is open; leaving stops a copy, while an install is RAUC's
-/// to finish.
-class UsbUpdatePage extends StatelessWidget {
+/// Opened from Updates. The app-wide [UsbUpdateCubit] lists the drives while
+/// the page is open; leaving it stops neither a copy nor an install.
+class UsbUpdatePage extends StatefulWidget {
   /// Creates a [UsbUpdatePage].
   const new({super.key});
 
   @override
-  Widget build(BuildContext context) => BlocProvider(
-    create: (context) => UsbUpdateCubit(
-      storage: context.read<StorageRepository>(),
-      updates: context.read<UpdateRepository>(),
-      takeRunning: TakeRunning(context.read<LooperRepository>()).call,
-    )..open(),
-    child: const UsbUpdateView(),
-  );
+  State<UsbUpdatePage> createState() => _UsbUpdatePageState();
+}
+
+class _UsbUpdatePageState extends State<UsbUpdatePage> {
+  late final UsbUpdateCubit _usb = context.read<UsbUpdateCubit>();
+
+  @override
+  void initState() {
+    super.initState();
+    _usb.open();
+  }
+
+  @override
+  void dispose() {
+    _usb.leave();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const UsbUpdateView();
 }
 
 /// The page under its [UsbUpdateCubit].
@@ -69,8 +77,11 @@ class _UsbUpdateViewState extends State<UsbUpdateView> {
         (state.phase == UsbUpdatePhase.list ||
             locked ||
             state.phase == UsbUpdatePhase.failed);
-    final picked = state.packages.contains(_picked) && installs(_picked!)
-        ? _picked
+    final wanted = _picked ?? state.chosen;
+    final picked = locked
+        ? state.chosen
+        : state.packages.contains(wanted) && installs(wanted!)
+        ? wanted
         : newestUsbPackage(state.packages.where(installs));
 
     final (String line, bool problem) = switch (state.phase) {
@@ -80,7 +91,10 @@ class _UsbUpdateViewState extends State<UsbUpdateView> {
       UsbUpdatePhase.empty => (l10n.updatesUsbEmpty(state.driveLabel), false),
       UsbUpdatePhase.copying => (l10n.updatesUsbCopying, false),
       UsbUpdatePhase.installing => (l10n.updatesUsbInstalling, false),
-      UsbUpdatePhase.staged => (l10n.updatesPanelReady, false),
+      UsbUpdatePhase.staged => (
+        '${l10n.updatesPanelReady}. ${l10n.updatesUsbRemoveDrive}',
+        false,
+      ),
       UsbUpdatePhase.failed => (usbUpdateFailure(l10n, state), true),
       UsbUpdatePhase.list => (
         installed == null
@@ -104,11 +118,15 @@ class _UsbUpdateViewState extends State<UsbUpdateView> {
     return BlocListener<UsbUpdateCubit, UsbUpdateState>(
       // A package staged ends the run in Ready to install: the restart is
       // asked for at once, and Install and restart asks again if the power
-      // flow refused it (a take running) or the save failed.
+      // flow refused it (a take running) or the save failed. Only for a page
+      // that is still open: a player who left, even a moment ago, has not
+      // asked for a restart now.
       listenWhen: (previous, current) =>
           previous.phase == UsbUpdatePhase.installing &&
           current.phase == UsbUpdatePhase.staged,
-      listener: (context, _) => requestRestart(context),
+      listener: (context, _) {
+        if (ModalRoute.of(context)?.isActive ?? true) requestRestart(context);
+      },
       child: SetupFrame(
         title: l10n.setupInstallFromUsb,
         // Scrolls only on a screen shorter than the console's.

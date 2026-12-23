@@ -63,6 +63,7 @@ class UsbUpdateState extends Equatable {
     this.phase = UsbUpdatePhase.closed,
     this.driveLabel = '',
     this.packages = const [],
+    this.chosen,
     this.progress = 0,
     this.error,
     this.busyKind,
@@ -79,6 +80,10 @@ class UsbUpdateState extends Equatable {
 
   /// The packages found.
   final List<UsbUpdatePackage> packages;
+
+  /// The package the last run is for, so a page opened during it lights the
+  /// right row.
+  final UsbUpdatePackage? chosen;
 
   /// The install's progress in `[0, 1]`.
   final double progress;
@@ -102,6 +107,7 @@ class UsbUpdateState extends Equatable {
   /// failure's details.
   UsbUpdateState copyWith({
     UsbUpdatePhase? phase,
+    UsbUpdatePackage? chosen,
     double? progress,
     UsbUpdateError? error,
     String? busyKind,
@@ -113,6 +119,7 @@ class UsbUpdateState extends Equatable {
     phase: phase ?? this.phase,
     driveLabel: driveLabel,
     packages: packages,
+    chosen: chosen ?? this.chosen,
     progress: progress ?? this.progress,
     error: clearError ? null : (error ?? this.error),
     busyKind: clearError ? null : (busyKind ?? this.busyKind),
@@ -128,6 +135,7 @@ class UsbUpdateState extends Equatable {
     phase,
     driveLabel,
     packages,
+    chosen,
     progress,
     error,
     busyKind,

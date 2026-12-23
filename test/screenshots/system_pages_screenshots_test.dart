@@ -249,6 +249,19 @@ void main() {
       );
     }, skip: !rendersScreenshots);
 
+    testWidgets('a package ready to install', (tester) async {
+      await pump(
+        tester,
+        UsbUpdateState(
+          phase: UsbUpdatePhase.staged,
+          driveLabel: 'SEGNO USB',
+          packages: [newer, older],
+          chosen: newer,
+        ),
+      );
+      await shot(tester, 'system_usb_update_staged');
+    }, skip: !rendersScreenshots);
+
     testWidgets('a package that could not be verified', (tester) async {
       await pump(
         tester,

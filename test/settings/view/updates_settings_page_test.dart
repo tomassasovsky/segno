@@ -229,6 +229,38 @@ void main() {
       verify(update.startDownload).called(1);
     });
 
+    testWidgets('a USB run holds the online flow off, and Install from USB '
+        'still opens to it (SEG-187)', (tester) async {
+      await pump(
+        tester,
+        _running.copyWith(
+          phase: UpdatePhase.available,
+          available: _offer,
+          usbInstalling: true,
+        ),
+      );
+      for (final key in ['updates_download', 'updates_check']) {
+        await tester.tap(find.byKey(Key(key)), warnIfMissed: false);
+      }
+      verifyNever(update.startDownload);
+      verifyNever(update.check);
+      final load = find.byKey(const Key('updates_load_usb'));
+      expect(load.hitTestable(), findsOneWidget);
+      expect(tester.widget<SetupButton>(load).onTap, isNotNull);
+    });
+
+    testWidgets('Ready to install says the drive can come out only for a USB '
+        'package (SEG-187)', (tester) async {
+      final staged = _running.copyWith(
+        phase: UpdatePhase.staged,
+        available: _offer,
+      );
+      await pump(tester, staged);
+      expect(find.textContaining('You can remove the drive.'), findsNothing);
+      await emit(tester, staged.copyWith(stagedFromUsb: true));
+      expect(find.textContaining('You can remove the drive.'), findsOneWidget);
+    });
+
     testWidgets('Installing: after an app restart mid-install the panel says '
         'RAUC is still installing, with no Cancel, until it lands in Ready to '
         'install (#1507)', (tester) async {

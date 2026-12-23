@@ -1334,6 +1334,41 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  testWidgets('Updates page, staged from a USB drive', (tester) async {
+    await pumpSystem(
+      tester,
+      const UpdatesSettingsPage(),
+      updateState: _consoleBuild.copyWith(
+        phase: UpdatePhase.staged,
+        stagedFromUsb: true,
+        available: UpdateManifest(
+          version: Version.parse('0.1.1'),
+          bundle: 'b',
+          channel: 'experimental',
+        ),
+      ),
+    );
+    await expectLater(
+      find.byType(Scaffold),
+      matchesGoldenFile('goldens/settings_updates_staged_usb.png'),
+    );
+  }, skip: !rendersScreenshots);
+
+  testWidgets('Updates page, while a USB package copies', (tester) async {
+    await pumpSystem(
+      tester,
+      const UpdatesSettingsPage(),
+      updateState: _consoleBuild.copyWith(
+        phase: UpdatePhase.upToDate,
+        usbInstalling: true,
+      ),
+    );
+    await expectLater(
+      find.byType(Scaffold),
+      matchesGoldenFile('goldens/settings_updates_usb_running.png'),
+    );
+  }, skip: !rendersScreenshots);
+
   testWidgets('Updates page, staged and waiting for a restart', (tester) async {
     await pumpSystem(
       tester,

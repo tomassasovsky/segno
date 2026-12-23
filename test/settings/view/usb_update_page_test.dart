@@ -82,6 +82,7 @@ void main() {
     WidgetTester tester,
     UsbUpdateState state, {
     Stream<UsbUpdateState> states = const Stream.empty(),
+    Widget home = const UsbUpdateView(),
   }) async {
     tester.view
       ..physicalSize = const Size(1920, 1080)
@@ -127,14 +128,14 @@ void main() {
           theme: AppTheme.neon,
           localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: const UsbUpdateView(),
+          home: home,
         ),
       ),
     );
     // Not settled: the copy's bar runs until the copy ends.
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    return AppLocalizations.of(tester.element(find.byType(UsbUpdateView)));
+    return AppLocalizations.of(tester.element(find.byWidget(home)));
   }
 
   testWidgets('no drive, reading and an empty drive each say so', (
@@ -257,13 +258,49 @@ void main() {
     ).called(1);
   });
 
+  testWidgets('a package that lands staged as the page closes restarts '
+      'nothing (SEG-187)', (tester) async {
+    final states = StreamController<UsbUpdateState>();
+    addTearDown(states.close);
+    final installing = UsbUpdateState(
+      phase: UsbUpdatePhase.installing,
+      packages: [_newer],
+      chosen: _newer,
+    );
+    await pump(
+      tester,
+      installing,
+      states: states.stream,
+      home: const SizedBox(),
+    );
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator))
+      ..push(MaterialPageRoute<void>(builder: (_) => const UsbUpdatePage()));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    verify(() => usb.open()).called(1);
+
+    navigator.pop();
+    await tester.pump();
+    // Still on its way out.
+    expect(find.byType(UsbUpdateView), findsOneWidget);
+    states.add(installing.copyWith(phase: UsbUpdatePhase.staged));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(UsbUpdateView), findsNothing);
+    verify(() => usb.leave()).called(1);
+    verifyNever(() => power.restart(any(), save: any(named: 'save')));
+  });
+
   testWidgets('a restart that did not happen leaves Ready to install, and '
       'Install and restart asks again', (tester) async {
     final l10n = await pump(
       tester,
       UsbUpdateState(phase: UsbUpdatePhase.staged, packages: [_newer]),
     );
-    expect(find.text(l10n.updatesPanelReady), findsOneWidget);
+    expect(
+      find.text('Ready to install. You can remove the drive.'),
+      findsOneWidget,
+    );
     expect(find.text(l10n.updatesPageInstallRestart), findsOneWidget);
     expect(find.text(l10n.updatesUsbReading), findsNothing);
     expect(find.byKey(const Key('usb_update_progress')), findsNothing);

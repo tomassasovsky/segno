@@ -171,6 +171,27 @@ void main() {
     });
   });
 
+  group('the page', () {
+    test('the drives are followed only while it is open', () async {
+      final cubit = build();
+      expect(volumes.hasListener, isFalse);
+      cubit.open();
+      expect(volumes.hasListener, isTrue);
+      cubit.leave();
+      expect(volumes.hasListener, isFalse);
+      expect(cubit.state, const UsbUpdateState());
+    });
+
+    test('one on its way out does not end the listing of the next', () async {
+      final cubit = await listed([volume()]);
+      cubit
+        ..open()
+        ..leave();
+      expect(volumes.hasListener, isTrue);
+      expect(cubit.state.phase, UsbUpdatePhase.empty);
+    });
+  });
+
   group('installing a package', () {
     late UsbUpdatePackage package;
 
@@ -255,18 +276,99 @@ void main() {
       expect(staged, 1);
     });
 
-    test('a page closed during the install still reports it staged', () async {
+    test('leaving the page during the copy stops neither the copy nor the '
+        'install (SEG-187)', () async {
       final cubit = await ready();
-      copies();
+      final copy = Completer<String>();
+      bool Function()? cancelled;
+      when(
+        () => storage.copyUpdatePackage(
+          generation: any(named: 'generation'),
+          sourcePath: any(named: 'sourcePath'),
+          stagingDirectory: any(named: 'stagingDirectory'),
+          cancelled: any(named: 'cancelled'),
+        ),
+      ).thenAnswer((invocation) {
+        cancelled = invocation.namedArguments[#cancelled] as bool Function()?;
+        return copy.future;
+      });
       final install = StreamController<double>();
       when(() => updates.installPackage(any()))
           .thenAnswer((_) => install.stream);
       cubit.choose(package);
       await pumpEventQueue();
-      await cubit.close();
+      cubit.leave();
+      expect(cancelled?.call(), isFalse);
+      expect(volumes.hasListener, isFalse);
+      copy.complete('/staging/segno.raucb');
+      await pumpEventQueue();
+      expect(cubit.state.phase, UsbUpdatePhase.installing);
       await install.close();
       await pumpEventQueue();
       expect(staged, 1);
+      expect(workingLog, [true, false]);
+      // The next page starts with a list, not this run's end.
+      expect(cubit.state.phase, UsbUpdatePhase.closed);
+    });
+
+    test('a page opened again during the copy shows it, and Cancel there '
+        'stops it', () async {
+      final cubit = await ready();
+      final copy = Completer<String>();
+      bool Function()? cancelled;
+      when(
+        () => storage.copyUpdatePackage(
+          generation: any(named: 'generation'),
+          sourcePath: any(named: 'sourcePath'),
+          stagingDirectory: any(named: 'stagingDirectory'),
+          cancelled: any(named: 'cancelled'),
+        ),
+      ).thenAnswer((invocation) {
+        cancelled = invocation.namedArguments[#cancelled] as bool Function()?;
+        return copy.future;
+      });
+      cubit.choose(package);
+      await pumpEventQueue();
+      cubit
+        ..leave()
+        ..open();
+      expect(cubit.state.phase, UsbUpdatePhase.copying);
+      expect(cubit.state.chosen, package);
+      cubit.cancel();
+      expect(cancelled?.call(), isTrue);
+      when(() => storage.current).thenReturn([volume()]);
+      copy.completeError(const StorageFailure.io('cancelled'));
+      await read(cubit);
+      expect(cubit.state.phase, UsbUpdatePhase.list);
+    });
+
+    test('a run that fails with the page closed is shown when it opens '
+        'again, and once', () async {
+      final cubit = await ready();
+      final copy = Completer<String>();
+      when(
+        () => storage.copyUpdatePackage(
+          generation: any(named: 'generation'),
+          sourcePath: any(named: 'sourcePath'),
+          stagingDirectory: any(named: 'stagingDirectory'),
+          cancelled: any(named: 'cancelled'),
+        ),
+      ).thenAnswer((_) => copy.future);
+      cubit.choose(package);
+      await pumpEventQueue();
+      cubit.leave();
+      copy.completeError(const StorageFailure.volumeLost(1));
+      await pumpEventQueue();
+      cubit.open();
+      // The storage repository gives each new listener the drives there are.
+      volumes.add(const []);
+      await pumpEventQueue();
+      expect(cubit.state.phase, UsbUpdatePhase.failed);
+      expect(cubit.state.error, UsbUpdateError.removed);
+      cubit
+        ..leave()
+        ..open();
+      expect(cubit.state.phase, UsbUpdatePhase.reading);
     });
 
     test('an online download in flight refuses it', () async {

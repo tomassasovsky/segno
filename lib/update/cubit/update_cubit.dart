@@ -281,6 +281,7 @@ class UpdateCubit({
         phase: UpdatePhase.downloading,
         progress: 0,
         clearError: true,
+        stagedFromUsb: false,
       ),
     );
     final done = _downloadDone = Completer<void>();
@@ -354,7 +355,7 @@ class UpdateCubit({
     final current = await _updates.currentVersion();
     final staged = await _updates.stagedVersion();
     if (isClosed || !(staged > current)) return;
-    emit(_stagedState(staged, current));
+    emit(_stagedState(staged, current).copyWith(stagedFromUsb: true));
   }
 
   /// Retries an install that was cut off: forgets the cut-off attempt, looks

@@ -1754,6 +1754,10 @@
     "@updatesUsbInstalling": {
         "description": "While the helper verifies and stages the package."
     },
+    "updatesUsbRemoveDrive": "You can remove the drive.",
+    "@updatesUsbRemoveDrive": {
+        "description": "Follows Ready to install when the update came from a USB drive."
+    },
     "updatesUsbUnverified": "This package could not be verified. Nothing was changed.",
     "@updatesUsbUnverified": {
         "description": "A package whose signature or compatible string failed."
@@ -6696,7 +6700,7 @@
     },
     "powerUpdateBody": "An update is still being downloaded or installed. Segno cannot restart or power off until it finishes. To check, press the power button again later: when Power options open, it has finished. If it succeeded, the Updates page in Settings says Ready to install.",
     "@powerUpdateBody": {
-        "description": "Power refuse body for an update in flight, online or from a USB drive: a restart mid-install would leave the new system half written (#1494). Says what is happening, that restart and power off are blocked until it ends, and how to tell it has ended: the power button opens Power options again, whether the update succeeded or failed. Only a success shows Ready to install on the Updates page, which shows neither a USB install's progress nor its failure once the player has left the page. 'Power options', 'Updates', 'Settings' and 'Ready to install' are powerOptionsTitle, settingsUpdatesTitle, stageSettings and updatesPanelReady; keep them in step."
+        "description": "Power refuse body for an update in flight, online or from a USB drive: a restart mid-install would leave the new system half written (#1494). Says what is happening, that restart and power off are blocked until it ends, and how to tell it has ended: the power button opens Power options again, whether the update succeeded or failed. Only a success shows Ready to install on the Updates page, which shows neither a USB install's progress nor its failure: Install from USB, opened from it, shows both. 'Power options', 'Updates', 'Settings' and 'Ready to install' are powerOptionsTitle, settingsUpdatesTitle, stageSettings and updatesPanelReady; keep them in step."
     },
     "storageEjectStuck": "Still ejecting. If it does not finish, unplug the drive.",
     "@storageEjectStuck": {

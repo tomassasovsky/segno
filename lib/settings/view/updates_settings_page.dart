@@ -317,7 +317,10 @@ class _ThisVersion extends StatelessWidget {
               _Mark.download,
               l10n.updatesPanelReady,
               _meta(l10n, offeredVersion, null),
-              l10n.updatesRestartBusySubtitle,
+              state.stagedFromUsb
+                  ? '${l10n.updatesUsbRemoveDrive} '
+                        '${l10n.updatesRestartBusySubtitle}'
+                  : l10n.updatesRestartBusySubtitle,
               [
                 SetupButton(
                   key: const Key('updates_install_restart'),
@@ -486,37 +489,35 @@ class _ThisVersion extends StatelessWidget {
                     // One helper at a time: while a USB package is copied
                     // or installed, or RAUC is still writing an earlier
                     // run's install, the online flow's actions hold off.
-                    IgnorePointer(
-                      ignoring: installing,
-                      child: ExcludeFocus(
-                        excluding: installing,
-                        child: Opacity(
-                          opacity: state.usbInstalling ? 0.4 : 1,
-                          child: Wrap(
-                            alignment: WrapAlignment.center,
-                            spacing: 12,
-                            runSpacing: 12,
-                            children: [
-                              ...actions,
-                              SetupButton(
-                                key: const Key('updates_check'),
-                                focusNode: checkIsNext ? next : null,
-                                label: l10n.setupCheckNow,
-                                onTap: busy
-                                    ? null
-                                    : () => unawaited(cubit.check()),
-                              ),
-                              SetupButton(
-                                key: const Key('updates_load_usb'),
-                                label: l10n.setupInstallFromUsb,
-                                onTap: busy
-                                    ? null
-                                    : () => unawaited(openUsbUpdate()),
-                              ),
-                            ],
+                    // Install from USB opens during its own run: Cancel is
+                    // there.
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: [
+                        for (final action in [
+                          ...actions,
+                          SetupButton(
+                            key: const Key('updates_check'),
+                            focusNode: checkIsNext ? next : null,
+                            label: l10n.setupCheckNow,
+                            onTap: busy ? null : () => unawaited(cubit.check()),
                           ),
+                        ])
+                          _HeldOff(
+                            held: installing,
+                            dimmed: state.usbInstalling,
+                            child: action,
+                          ),
+                        SetupButton(
+                          key: const Key('updates_load_usb'),
+                          label: l10n.setupInstallFromUsb,
+                          onTap: busy && !state.usbInstalling
+                              ? null
+                              : () => unawaited(openUsbUpdate()),
                         ),
-                      ),
+                      ],
                     ),
                   ],
                 ],
@@ -534,6 +535,25 @@ class _ThisVersion extends StatelessWidget {
         ? l10n.updatesPageVersion(version)
         : l10n.updatesPageVersionSize(version, mb);
   }
+}
+
+/// An online action that takes no press or focus while [held], and is drawn
+/// dimmed while [dimmed].
+class _HeldOff extends StatelessWidget {
+  const new({required this.held, required this.dimmed, required this.child});
+
+  final bool held;
+  final bool dimmed;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    ignoring: held,
+    child: ExcludeFocus(
+      excluding: held,
+      child: Opacity(opacity: dimmed ? 0.4 : 1, child: child),
+    ),
+  );
 }
 
 /// What This version's mark says.
