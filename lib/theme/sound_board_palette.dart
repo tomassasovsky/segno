@@ -169,6 +169,15 @@ abstract final class SoundBoardPalette {
   /// What a pressed button lays over the ground.
   static const Color pressed = Color(0x1CFFFFFF);
 
+  /// [pressed], for the name under the speaker.
+  static const Color pressedSoft = Color(0x18FFFFFF);
+
+  /// [button] with a finger on it.
+  static const Color buttonPressed = Color(0xFF3A3A46);
+
+  /// [card] with a finger on it.
+  static const Color cardPressed = Color(0xFF222229);
+
   /// Words and lines on the hottest ground.
   static const Color bright = Color(0xFFFFFFFF);
 

@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/view/edit_panel/stage_tap.dart';
 import 'package:segno/looper/view/sound/board/board_glyphs.dart';
+import 'package:segno/looper/view/sound/board/board_touch.dart';
 import 'package:segno/theme/sound_board_palette.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -40,20 +40,17 @@ class BoardButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final glyph = this.glyph;
     final ink = on ? SoundBoardPalette.onInk : SoundBoardPalette.label;
-    return StageTap(
+    return BoardTap(
       semanticLabel: label,
       selected: on ? true : null,
       borderRadius: 40,
+      color: on ? SoundBoardPalette.ink : SoundBoardPalette.rimClear,
+      pressedColor: on ? null : SoundBoardPalette.pressed,
       onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 250),
+      child: Container(
         height: 80,
         constraints: const BoxConstraints(minWidth: 80),
         padding: EdgeInsets.symmetric(horizontal: picture ? 0 : 22),
-        decoration: BoxDecoration(
-          color: on ? SoundBoardPalette.ink : SoundBoardPalette.rimClear,
-          borderRadius: BorderRadius.circular(40),
-        ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
@@ -162,6 +159,7 @@ class BoardHeader extends StatelessWidget {
             AnimatedOpacity(
               opacity: onUndo == null ? 0 : 1,
               duration: const Duration(milliseconds: 200),
+              curve: boardEase,
               child: IgnorePointer(
                 ignoring: onUndo == null,
                 child: BoardButton(
@@ -238,10 +236,12 @@ class BoardSoundPill extends StatelessWidget {
               onTap: () => onStep(-1),
             ),
           Flexible(
-            child: StageTap(
+            child: BoardTap(
               key: const Key('board_sound'),
               semanticLabel: name,
               borderRadius: 40,
+              pressedColor: SoundBoardPalette.pressed,
+              back: Duration.zero,
               onTap: onChoose,
               child: Container(
                 height: 80,
@@ -291,9 +291,11 @@ class _StepButton extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => StageTap(
+  Widget build(BuildContext context) => BoardTap(
     semanticLabel: label,
     borderRadius: 40,
+    pressedColor: SoundBoardPalette.pressed,
+    back: Duration.zero,
     onTap: onTap,
     child: SizedBox(
       width: 76,

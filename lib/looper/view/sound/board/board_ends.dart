@@ -4,11 +4,11 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:routing_graph/routing_graph.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/model/sound_rig.dart';
-import 'package:segno/looper/view/edit_panel/stage_tap.dart';
 import 'package:segno/looper/view/live_meter.dart';
 import 'package:segno/looper/view/sound/board/board_cables.dart';
 import 'package:segno/looper/view/sound/board/board_glyphs.dart';
@@ -16,6 +16,7 @@ import 'package:segno/looper/view/sound/board/board_layout.dart';
 import 'package:segno/looper/view/sound/board/board_motion.dart';
 import 'package:segno/looper/view/sound/board/board_plan.dart';
 import 'package:segno/looper/view/sound/board/board_reads.dart';
+import 'package:segno/looper/view/sound/board/board_touch.dart';
 import 'package:segno/looper/view/sound/sound_kit.dart';
 import 'package:segno/theme/sound_board_palette.dart';
 import 'package:segno/theme/theme.dart';
@@ -62,11 +63,13 @@ class BoardSource extends StatelessWidget {
     final disc = Container(
       width: side,
       height: side,
-      decoration: const BoxDecoration(
-        shape: BoxShape.circle,
-        color: SoundBoardPalette.disc,
-        boxShadow: _raised,
-      ),
+      decoration: onTap != null
+          ? null
+          : const BoxDecoration(
+              shape: BoxShape.circle,
+              color: SoundBoardPalette.disc,
+              boxShadow: _raised,
+            ),
       foregroundDecoration: const BoxDecoration(
         shape: BoxShape.circle,
         gradient: LinearGradient(
@@ -101,9 +104,14 @@ class BoardSource extends StatelessWidget {
           if (onTap == null)
             disc
           else
-            StageTap(
+            BoardTap(
               semanticLabel: label,
               borderRadius: side / 2,
+              shrink: 0.95,
+              color: SoundBoardPalette.disc,
+              pressedColor: SoundBoardPalette.shelfTab,
+              shadows: _raised,
+              into: boardBack,
               onTap: onTap,
               child: disc,
             ),
@@ -202,12 +210,13 @@ class _BoardSpeakerState extends State<BoardSpeaker> {
 
   void _turned() {
     setState(() => _number = true);
-    _hideSoon();
+    _hideSoon(600);
   }
 
-  void _hideSoon() {
+  /// The number stays a little longer after the encoder than after a finger.
+  void _hideSoon([int milliseconds = 500]) {
     _hide?.cancel();
-    _hide = Timer(const Duration(milliseconds: 600), () {
+    _hide = Timer(Duration(milliseconds: milliseconds), () {
       if (mounted) setState(() => _number = false);
     });
   }
@@ -297,9 +306,8 @@ class _BoardSpeakerState extends State<BoardSpeaker> {
                         top: 100,
                         child: AnimatedOpacity(
                           opacity: _number ? 1 : 0,
-                          duration: _number
-                              ? Duration.zero
-                              : const Duration(milliseconds: 250),
+                          duration: _number ? Duration.zero : boardBack,
+                          curve: boardEase,
                           child: AppText(
                             boardLevelText(level),
                             textAlign: TextAlign.center,
@@ -320,10 +328,12 @@ class _BoardSpeakerState extends State<BoardSpeaker> {
           ),
           if (outputs != null) ...[
             const SizedBox(height: 4),
-            StageTap(
+            BoardTap(
               key: const Key('board_outputs'),
               semanticLabel: outputs,
               borderRadius: 32,
+              pressedColor: SoundBoardPalette.pressedSoft,
+              back: Duration.zero,
               onTap: widget.onOutputs,
               child: Container(
                 height: 64,
@@ -545,25 +555,31 @@ class _TrackKey extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => StageTap(
+  Widget build(BuildContext context) => BoardTap(
     selected: on,
     semanticLabel: context.l10n.defaultTrackName(number),
     borderRadius: 14,
+    shrink: 0.95,
+    back: Duration.zero,
     onTap: onTap,
     child: AnimatedContainer(
-      duration: const Duration(milliseconds: 250),
+      duration: boardBack,
+      curve: boardEase,
       height: 68,
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: on ? SoundBoardPalette.ink : SoundBoardPalette.padKey,
         borderRadius: BorderRadius.circular(14),
       ),
-      child: AppText(
-        '$number',
-        style: TextStyle(
-          color: on ? SoundBoardPalette.onInk : SoundBoardPalette.faint,
-          fontSize: 30,
-          fontWeight: FontWeight.w700,
+      child: BoardTint(
+        color: on ? SoundBoardPalette.onInk : SoundBoardPalette.faint,
+        builder: (context, color) => AppText(
+          '$number',
+          style: TextStyle(
+            color: color,
+            fontSize: 30,
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ),
     ),
@@ -612,18 +628,38 @@ class BoardAddButton extends StatelessWidget {
           ),
         );
       },
-      child: StageTap(
+      child: BoardTap(
         semanticLabel: label,
         borderRadius: alone ? 26 : 52,
+        color: alone ? SoundBoardPalette.pad : SoundBoardPalette.button,
+        pressedColor: SoundBoardPalette.buttonPressed,
+        shadows: alone
+            ? const []
+            : const [
+                BoxShadow(
+                  color: SoundBoardPalette.shadow,
+                  blurRadius: 24,
+                  offset: Offset(0, 10),
+                ),
+              ],
+        back: Duration.zero,
         onTap: onTap,
+        pressedChild: alone
+            ? null
+            : const SizedBox.square(
+                dimension: 104,
+                child: Center(
+                  child: BoardGlyphView(
+                    glyph: BoardGlyph.plus,
+                    color: SoundBoardPalette.ink,
+                    size: 44,
+                  ),
+                ),
+              ),
         child: alone
-            ? Container(
+            ? SizedBox(
                 width: 300,
                 height: 440,
-                decoration: BoxDecoration(
-                  color: SoundBoardPalette.pad,
-                  borderRadius: BorderRadius.circular(26),
-                ),
                 child: DashedOutline(
                   color: SoundBoardPalette.dashes,
                   radius: 26,
@@ -652,25 +688,14 @@ class BoardAddButton extends StatelessWidget {
                   ),
                 ),
               )
-            : Container(
-                width: 104,
-                height: 104,
-                alignment: Alignment.center,
-                decoration: const BoxDecoration(
-                  color: SoundBoardPalette.button,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: SoundBoardPalette.shadow,
-                      blurRadius: 24,
-                      offset: Offset(0, 10),
-                    ),
-                  ],
-                ),
-                child: const BoardGlyphView(
-                  glyph: BoardGlyph.plus,
-                  color: SoundBoardPalette.label,
-                  size: 44,
+            : const SizedBox.square(
+                dimension: 104,
+                child: Center(
+                  child: BoardGlyphView(
+                    glyph: BoardGlyph.plus,
+                    color: SoundBoardPalette.label,
+                    size: 44,
+                  ),
                 ),
               ),
       ),
@@ -723,6 +748,8 @@ class _GapButton extends StatefulWidget {
 }
 
 class _GapButtonState extends State<_GapButton> {
+  static const Duration _back = Duration(milliseconds: 200);
+
   bool _down = false;
 
   @override
@@ -740,18 +767,24 @@ class _GapButtonState extends State<_GapButton> {
       child: Center(
         child: AnimatedOpacity(
           opacity: _down ? 1 : 0,
-          duration: _down ? Duration.zero : const Duration(milliseconds: 200),
-          child: const DecoratedBox(
-            decoration: BoxDecoration(
-              color: SoundBoardPalette.knobCap,
-              shape: BoxShape.circle,
-            ),
-            child: Padding(
-              padding: EdgeInsets.all(12),
-              child: BoardGlyphView(
-                glyph: BoardGlyph.plus,
-                color: SoundBoardPalette.ink,
-                size: 38,
+          duration: _down ? Duration.zero : _back,
+          curve: boardEase,
+          child: AnimatedScale(
+            scale: _down ? 1 : 0.6,
+            duration: _down ? Duration.zero : _back,
+            curve: boardEase,
+            child: const DecoratedBox(
+              decoration: BoxDecoration(
+                color: SoundBoardPalette.knobCap,
+                shape: BoxShape.circle,
+              ),
+              child: Padding(
+                padding: EdgeInsets.all(12),
+                child: BoardGlyphView(
+                  glyph: BoardGlyph.plus,
+                  color: SoundBoardPalette.ink,
+                  size: 38,
+                ),
               ),
             ),
           ),
@@ -912,7 +945,7 @@ class BoardInputsBox extends StatelessWidget {
   }
 }
 
-class _BoxedInput extends StatelessWidget {
+class _BoxedInput extends StatefulWidget {
   const new({
     required this.glyph,
     required this.name,
@@ -929,71 +962,100 @@ class _BoxedInput extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => StageTap(
-    selected: on,
-    semanticLabel: name,
-    borderRadius: 24,
-    onTap: onTap,
-    child: Column(
-      children: [
-        AnimatedScale(
-          scale: target ? 1.15 : 1,
-          duration: const Duration(milliseconds: 250),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 250),
-            width: 84,
-            height: 84,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: target
-                  ? SoundBoardPalette.sky
-                  : on
-                  ? SoundBoardPalette.ink
-                  : SoundBoardPalette.disc,
-              boxShadow: const [
-                BoxShadow(
-                  color: SoundBoardPalette.deepShadow,
-                  blurRadius: 22,
-                  offset: Offset(0, 10),
+  State<_BoxedInput> createState() => _BoxedInputState();
+}
+
+class _BoxedInputState extends State<_BoxedInput> {
+  bool _down = false;
+
+  void _press({required bool down}) {
+    if (mounted && down != _down) setState(() => _down = down);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final _BoxedInput(:glyph, :name, :on, :target, :onTap) = widget;
+    return Listener(
+      onPointerDown: (_) => _press(down: true),
+      onPointerUp: (_) => _press(down: false),
+      onPointerCancel: (_) => _press(down: false),
+      child: FocusableTapTarget(
+        selected: on,
+        semanticLabel: name,
+        borderRadius: 24,
+        onTap: onTap,
+        child: Column(
+          children: [
+            AnimatedScale(
+              // Only its disc shrinks under a finger, not its name.
+              scale: _down
+                  ? 0.94
+                  : target
+                  ? 1.15
+                  : 1,
+              duration: _down ? Duration.zero : boardBack,
+              curve: boardEase,
+              child: AnimatedContainer(
+                duration: boardBack,
+                curve: boardEase,
+                width: 84,
+                height: 84,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: target
+                      ? SoundBoardPalette.sky
+                      : on
+                      ? SoundBoardPalette.ink
+                      : SoundBoardPalette.disc,
+                  boxShadow: const [
+                    BoxShadow(
+                      color: SoundBoardPalette.deepShadow,
+                      blurRadius: 22,
+                      offset: Offset(0, 10),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            child: BoardGlyphView(
-              glyph: glyph,
-              size: 50,
-              color: target
-                  ? SoundBoardPalette.onSky
-                  : on
-                  ? SoundBoardPalette.onInk
-                  : SoundBoardPalette.muted,
-            ),
-          ),
-        ),
-        const SizedBox(height: 4),
-        SizedBox(
-          width: 170,
-          height: 30,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 230),
-              child: AppText(
-                name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: on ? SoundBoardPalette.ink : SoundBoardPalette.muted,
-                  fontSize: 24,
-                  fontWeight: FontWeight.w600,
+                child: BoardTint(
+                  color: target
+                      ? SoundBoardPalette.onSky
+                      : on
+                      ? SoundBoardPalette.onInk
+                      : SoundBoardPalette.muted,
+                  builder: (context, color) =>
+                      BoardGlyphView(glyph: glyph, size: 50, color: color),
                 ),
               ),
             ),
-          ),
+            const SizedBox(height: 4),
+            SizedBox(
+              width: 170,
+              height: 30,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 230),
+                  child: BoardTint(
+                    color: on ? SoundBoardPalette.ink : SoundBoardPalette.muted,
+                    builder: (context, color) => AppText(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: color,
+                        fontSize: 24,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }
 
 /// The words over a section that say whose its pedals are. They fade in when
@@ -1028,6 +1090,7 @@ class BoardOwnLabel extends StatelessWidget {
             ? Duration.zero
             : const Duration(milliseconds: 300),
         reverseDuration: Duration.zero,
+        switchInCurve: boardEase,
         child: FittedBox(
           key: ValueKey(text),
           fit: BoxFit.scaleDown,

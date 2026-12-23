@@ -16,6 +16,7 @@ import 'package:segno/looper/view/fx/stomp/fx_stomp_spec.dart';
 import 'package:segno/looper/view/sound/board/board_glyphs.dart';
 import 'package:segno/looper/view/sound/board/board_header.dart';
 import 'package:segno/looper/view/sound/board/board_pedals.dart';
+import 'package:segno/looper/view/sound/board/board_touch.dart';
 import 'package:segno/looper/view/sound/sound_kit.dart';
 import 'package:segno/theme/sound_board_palette.dart';
 import 'package:segno/theme/theme.dart';
@@ -162,26 +163,21 @@ class _BoardShelfState extends State<BoardShelf> {
             ),
           ),
           Expanded(
-            child: AnimatedSwitcher(
-              duration: MediaQuery.disableAnimationsOf(context)
-                  ? Duration.zero
-                  : const Duration(milliseconds: 200),
-              child: _sounds
-                  ? _Sounds(
-                      current: widget.current.name,
-                      guess: widget.guess,
-                      canSave: widget.canSave,
-                      onSound: widget.onSound,
-                      onSave: widget.onSave,
-                    )
-                  : _Pedals(
-                      current: widget.current,
-                      swapping: swapping != null,
-                      fits: widget.fits,
-                      onPedal: widget.onPedal,
-                      onSpare: widget.onSpare,
-                    ),
-            ),
+            child: _sounds
+                ? _Sounds(
+                    current: widget.current.name,
+                    guess: widget.guess,
+                    canSave: widget.canSave,
+                    onSound: widget.onSound,
+                    onSave: widget.onSave,
+                  )
+                : _Pedals(
+                    current: widget.current,
+                    swapping: swapping != null,
+                    fits: widget.fits,
+                    onPedal: widget.onPedal,
+                    onSpare: widget.onSpare,
+                  ),
           ),
         ],
       ),
@@ -215,7 +211,8 @@ class _Tabs extends StatelessWidget {
             borderRadius: 36,
             onTap: () => onPick(on),
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 250),
+              duration: boardBack,
+              curve: boardEase,
               height: 72,
               padding: const EdgeInsets.symmetric(horizontal: 38),
               decoration: BoxDecoration(
@@ -226,14 +223,17 @@ class _Tabs extends StatelessWidget {
               ),
               child: Center(
                 widthFactor: 1,
-                child: AppText(
-                  label,
-                  style: TextStyle(
-                    color: sounds == on
-                        ? SoundBoardPalette.onInk
-                        : SoundBoardPalette.muted,
-                    fontSize: 28,
-                    fontWeight: FontWeight.w600,
+                child: BoardTint(
+                  color: sounds == on
+                      ? SoundBoardPalette.onInk
+                      : SoundBoardPalette.muted,
+                  builder: (context, color) => AppText(
+                    label,
+                    style: TextStyle(
+                      color: color,
+                      fontSize: 28,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
@@ -409,13 +409,15 @@ class _ShelfButton extends StatelessWidget {
       home: const FxDestination.allTracks(),
       chainOn: !off,
     );
-    return StageTap(
+    return BoardTap(
       semanticLabel: fxBlockName(context.l10n, pedal.entry),
       borderRadius: 24,
+      shrink: 0.95,
       onTap: fits ? onTap : null,
       child: AnimatedOpacity(
         opacity: fits ? 1 : 0.3,
         duration: const Duration(milliseconds: 200),
+        curve: boardEase,
         child: SizedBox(
           width: drawn.kind == FxStompFaceKind.module ? 180 : 248,
           height: 420,
@@ -583,8 +585,7 @@ class _FamilyChip extends StatelessWidget {
     selected: on,
     borderRadius: 38,
     onTap: onTap,
-    child: AnimatedContainer(
-      duration: const Duration(milliseconds: 250),
+    child: Container(
       height: 76,
       padding: const EdgeInsets.symmetric(horizontal: 32),
       decoration: BoxDecoration(
@@ -624,17 +625,16 @@ class _SoundCard extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => StageTap(
+  Widget build(BuildContext context) => BoardTap(
     selected: on,
     semanticLabel: name,
     borderRadius: 26,
+    shrink: 0.97,
+    color: SoundBoardPalette.card,
+    pressedColor: SoundBoardPalette.cardPressed,
     onTap: onTap,
     child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 26),
-      decoration: BoxDecoration(
-        color: SoundBoardPalette.card,
-        borderRadius: BorderRadius.circular(26),
-      ),
       foregroundDecoration: BoxDecoration(
         borderRadius: BorderRadius.circular(26),
         border: on ? Border.all(color: SoundBoardPalette.ink, width: 4) : null,
@@ -681,9 +681,11 @@ class _SaveCard extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => StageTap(
+  Widget build(BuildContext context) => BoardTap(
     key: const Key('board_save'),
     borderRadius: 26,
+    shrink: 0.97,
+    pressedColor: SoundBoardPalette.cardPressed,
     onTap: onTap,
     child: DashedOutline(
       color: SoundBoardPalette.dashes,

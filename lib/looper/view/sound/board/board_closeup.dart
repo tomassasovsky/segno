@@ -14,6 +14,7 @@ import 'package:segno/looper/view/sound/board/board_controls.dart';
 import 'package:segno/looper/view/sound/board/board_glyphs.dart';
 import 'package:segno/looper/view/sound/board/board_header.dart';
 import 'package:segno/looper/view/sound/board/board_pedals.dart';
+import 'package:segno/looper/view/sound/board/board_touch.dart';
 import 'package:segno/theme/sound_board_palette.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -305,9 +306,12 @@ class _ControlState extends State<_Control> {
             SizedBox(
               height: widget.size,
               child: Center(
-                child: StageTap(
+                child: BoardTap(
                   semanticLabel: '${control.label}, $text',
                   borderRadius: 44,
+                  color: SoundBoardPalette.disc,
+                  pressedColor: SoundBoardPalette.choice,
+                  back: Duration.zero,
                   onTap: () {
                     widget.onSelect();
                     widget.onChoose();
@@ -320,7 +324,6 @@ class _ControlState extends State<_Control> {
                     ),
                     padding: const EdgeInsets.symmetric(horizontal: 30),
                     decoration: BoxDecoration(
-                      color: SoundBoardPalette.disc,
                       borderRadius: BorderRadius.circular(44),
                       border: const Border(
                         top: BorderSide(color: SoundBoardPalette.rim, width: 2),
@@ -444,8 +447,7 @@ class _ControlName extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 6),
-    child: AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
+    child: Container(
       height: 44,
       constraints: const BoxConstraints(maxWidth: 300),
       decoration: BoxDecoration(
@@ -500,8 +502,7 @@ class _NoteOrTime extends StatelessWidget {
               selected: control.onTime == time,
               borderRadius: 26,
               onTap: () => onWay(time),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
+              child: Container(
                 height: 52,
                 padding: const EdgeInsets.symmetric(horizontal: 22),
                 decoration: BoxDecoration(

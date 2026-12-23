@@ -17,6 +17,8 @@ import 'package:segno/looper/view/sound/board/board_ends.dart';
 import 'package:segno/looper/view/sound/board/board_glyphs.dart';
 import 'package:segno/looper/view/sound/board/board_pedals.dart';
 import 'package:segno/looper/view/sound/board/board_reads.dart';
+import 'package:segno/looper/view/sound/board/board_scroll.dart';
+import 'package:segno/looper/view/sound/board/board_touch.dart';
 import 'package:segno/theme/sound_board_palette.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -126,11 +128,8 @@ class BoardStripState extends State<BoardStrip> {
     if (jump || MediaQuery.disableAnimationsOf(context)) {
       position.jumpTo(aim);
     } else {
-      position.animateTo(
-        aim,
-        duration: const Duration(milliseconds: 280),
-        curve: Curves.easeOutCubic,
-      );
+      final glide = BoardGlide((aim - position.pixels).abs());
+      position.animateTo(aim, duration: glide.duration, curve: glide);
     }
   }
 
@@ -243,6 +242,7 @@ class _Zone extends StatelessWidget {
       return ScrollEdgeFade(
         child: SingleChildScrollView(
           controller: scroll,
+          physics: const BoardFlick(),
           scrollDirection: Axis.horizontal,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -252,9 +252,8 @@ class _Zone extends StatelessWidget {
                 SizedBox(
                   key: keyOf(spot),
                   width: width,
-                  child: AnimatedOpacity(
+                  child: Opacity(
                     opacity: strip.held && spot != strip.target ? 0.8 : 1,
-                    duration: const Duration(milliseconds: 200),
                     child: _BoardTile(spot: spot, strip: strip),
                   ),
                 ),
@@ -349,12 +348,20 @@ class _BoardTileState extends State<_BoardTile> {
     final channels = context.select<LooperBloc, int>(
       (b) => b.state.tracks.length,
     );
-    return StageTap(
+    final glyph = track == null ? watchSpotGlyph(context, spot) : null;
+    final below = switch (spot) {
+      PlayerSpot(player: SoundPlayer.backing) => context.l10n.boardTileBacking,
+      ChainSpot(:final destination) when destination.isAllTracks =>
+        context.l10n.boardTileAll,
+      _ => name,
+    };
+    return BoardTap(
       key: ValueKey(('board_tile', spot)),
       selected: selected,
       semanticLabel: name,
       borderRadius: 20,
-      // A level being dragged stays bright.
+      shrink: 0.96,
+      // A level being dragged keeps its size.
       onTap: levels ? null : () => strip.onTap(spot),
       child: GestureDetector(
         onVerticalDragStart: levels && level != null ? _start : null,
@@ -362,7 +369,8 @@ class _BoardTileState extends State<_BoardTile> {
         onVerticalDragEnd: levels && level != null ? (_) => _end() : null,
         onVerticalDragCancel: levels && level != null ? _end : null,
         child: AnimatedContainer(
-          duration: got ? Duration.zero : const Duration(milliseconds: 250),
+          duration: boardBack,
+          curve: boardEase,
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             color: target
@@ -374,18 +382,13 @@ class _BoardTileState extends State<_BoardTile> {
                 : SoundBoardPalette.tile,
             borderRadius: BorderRadius.circular(20),
           ),
-          foregroundDecoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            border: target
-                ? Border.all(color: SoundBoardPalette.sky, width: 3)
-                : null,
-          ),
           child: Stack(
             children: [
               Positioned.fill(
                 child: AnimatedOpacity(
                   opacity: levels && level != null ? 1 : 0,
                   duration: const Duration(milliseconds: 300),
+                  curve: boardEase,
                   child: level == null
                       ? null
                       : _Fader(
@@ -406,43 +409,38 @@ class _BoardTileState extends State<_BoardTile> {
                     SizedBox(
                       height: 46,
                       child: Center(
-                        child: track == null
-                            ? BoardGlyphView(
-                                glyph: watchSpotGlyph(context, spot),
-                                color: ink,
-                                size: 44,
-                              )
-                            : AppText(
-                                '${track + 1}',
-                                style: TextStyle(
-                                  color: empty && !lit && !target
-                                      ? SoundBoardPalette.dashes
-                                      : ink,
-                                  fontSize: 42,
-                                  height: 1,
-                                  fontWeight: FontWeight.w700,
+                        child: BoardTint(
+                          color: empty && !lit && !target
+                              ? SoundBoardPalette.dashes
+                              : ink,
+                          builder: (context, color) => glyph != null
+                              ? BoardGlyphView(
+                                  glyph: glyph,
+                                  color: color,
+                                  size: 44,
+                                )
+                              : AppText(
+                                  '${track! + 1}',
+                                  style: TextStyle(
+                                    color: color,
+                                    fontSize: 42,
+                                    height: 1,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
-                              ),
+                        ),
                       ),
                     ),
                     if (levels)
                       const SizedBox(height: 16)
                     else
                       _TilePedals(spot: spot, track: track),
-                    if (track == null)
-                      _TileName(
-                        name: switch (spot) {
-                          PlayerSpot(player: SoundPlayer.backing) =>
-                            context.l10n.boardTileBacking,
-                          ChainSpot(:final destination)
-                              when destination.isAllTracks =>
-                            context.l10n.boardTileAll,
-                          _ => name,
-                        },
-                        color: ink,
-                      )
-                    else
-                      _TileInputs(track: track, color: ink),
+                    BoardTint(
+                      color: ink,
+                      builder: (context, color) => track == null
+                          ? _TileName(name: below, color: color)
+                          : _TileInputs(track: track, color: color),
+                    ),
                   ],
                 ),
               ),
@@ -460,6 +458,18 @@ class _BoardTileState extends State<_BoardTile> {
                   ),
                 ),
               ),
+              if (target)
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: SoundBoardPalette.sky,
+                        width: 3,
+                      ),
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -690,7 +700,8 @@ class BoardThumbs extends StatelessWidget {
                       borderRadius: 20,
                       onTap: () => onTap(pedal.id),
                       child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 250),
+                        duration: boardBack,
+                        curve: boardEase,
                         width: 150,
                         height: 180,
                         alignment: Alignment.center,
@@ -700,11 +711,15 @@ class BoardThumbs extends StatelessWidget {
                               : SoundBoardPalette.rimClear,
                           borderRadius: BorderRadius.circular(20),
                         ),
-                        child: BoardThumb(
-                          fx: pedal.fx,
-                          width: 130,
-                          height: 156,
+                        child: AnimatedOpacity(
                           opacity: pedal.id == selected ? 1 : 0.55,
+                          duration: boardBack,
+                          curve: boardEase,
+                          child: BoardThumb(
+                            fx: pedal.fx,
+                            width: 130,
+                            height: 156,
+                          ),
                         ),
                       ),
                     ),

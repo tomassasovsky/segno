@@ -43,6 +43,7 @@ import 'package:segno/looper/view/sound/board/board_plan.dart';
 import 'package:segno/looper/view/sound/board/board_reads.dart';
 import 'package:segno/looper/view/sound/board/board_shelf.dart';
 import 'package:segno/looper/view/sound/board/board_strip.dart';
+import 'package:segno/looper/view/sound/board/board_touch.dart';
 import 'package:segno/theme/sound_board_palette.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:settings_repository/settings_repository.dart';
@@ -213,6 +214,11 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   final Map<String, BoardPedal> _seen = {};
   BoardPedal? _closeUp;
 
+  /// The pedal going back from its close-up, over the ground that clears
+  /// behind it.
+  String? _returning;
+  Timer? _returned;
+
   // The encoder's turn, kept as one step.
   Timer? _turnEnds;
   VoidCallback? _keepTurn;
@@ -258,6 +264,8 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     _press?.hold?.cancel();
     _gotTimer?.cancel();
     _turnEnds?.cancel();
+    _returned?.cancel();
+    _loads?.cancel();
     _ticker.dispose();
     _light.dispose();
     _motion.dispose();
@@ -487,6 +495,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     setState(() {
       if (_zoomed != id) _control = 0;
       _zoomed = id;
+      _returning = null;
       _copying = false;
       _menuOpen = false;
     });
@@ -495,7 +504,12 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
 
   void _leaveCloseUp() {
     _endTurn();
+    _returned?.cancel();
+    _returned = Timer(const Duration(milliseconds: 260), () {
+      if (mounted) setState(() => _returning = null);
+    });
     setState(() {
+      _returning = _zoomed;
       _zoomed = null;
       _copying = false;
       _menuOpen = false;
@@ -648,6 +662,18 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
       }
     });
   }
+
+  /// Puts a sound from the shelf on the board once the shelf is on its way
+  /// down, so its pedals are seen to arrive.
+  void _loadFromShelf(FxDestination home, FxLibraryChoice choice) {
+    _closeShelf();
+    _loads?.cancel();
+    _loads = Timer(const Duration(milliseconds: 120), () {
+      if (mounted) _load(home, choice);
+    });
+  }
+
+  Timer? _loads;
 
   void _load(FxDestination home, FxLibraryChoice choice, {int way = 1}) {
     _enter = (i) => Offset((160.0 + 60 * i) * way, 0);
@@ -1112,6 +1138,10 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
         ? const <BoardControl>[]
         : boardControls(l10n, closeUp.fx);
     final behind = close || _levels;
+    final returning =
+        _returning != _held && _motion.motes.containsKey(_returning)
+        ? _seen[_returning]
+        : null;
     final still = _reduced;
     final shelf = _shelf;
     final menu = _menu;
@@ -1196,7 +1226,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
           ),
         ),
         for (final mote in _motion.motes.values)
-          if (mote.id != _held && mote.id != _zoomed)
+          if (mote.id != _held && mote.id != _zoomed && mote.id != _returning)
             if (_seen[mote.id] case final pedal?)
               _HandledPedal(
                 key: ValueKey(('board_pedal', pedal.id)),
@@ -1251,13 +1281,8 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                           excluding: behind || _shelfOpen,
                           child: AnimatedOpacity(
                             opacity: _levels ? 0 : 1,
-                            // Gone before the faders rise over it.
-                            duration: still
-                                ? Duration.zero
-                                : Duration(milliseconds: _levels ? 110 : 250),
-                            curve: _levels
-                                ? Curves.easeOutCubic
-                                : Curves.linear,
+                            duration: still ? Duration.zero : boardBack,
+                            curve: boardEase,
                             child: board,
                           ),
                         ),
@@ -1275,6 +1300,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                             duration: still
                                 ? Duration.zero
                                 : const Duration(milliseconds: 300),
+                            curve: boardEase,
                             child: const ColoredBox(
                               color: SoundBoardPalette.ground,
                             ),
@@ -1282,10 +1308,10 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                         ),
                       ),
                     ),
-                    if (zoomed != null)
+                    if (zoomed ?? returning case final pedal?)
                       _HandledPedal(
-                        key: ValueKey(('board_pedal', zoomed.id)),
-                        pedal: zoomed,
+                        key: ValueKey(('board_pedal', pedal.id)),
+                        pedal: pedal,
                         hand: hand,
                         close: true,
                       ),
@@ -1348,6 +1374,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                         child: AnimatedOpacity(
                           opacity: held == null ? 1 : 0.15,
                           duration: const Duration(milliseconds: 200),
+                          curve: boardEase,
                           child: BoardHeader(
                             title: close
                                 ? closeUp == null
@@ -1530,10 +1557,8 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                                 ),
                               ),
                             )),
-                            onSound: (choice) {
-                              _closeShelf();
-                              _load(shelf.slot.destination, choice);
-                            },
+                            onSound: (choice) =>
+                                _loadFromShelf(shelf.slot.destination, choice),
                             onSave: () =>
                                 unawaited(_save(shelf.slot.destination, name)),
                             onClose: _closeShelf,
@@ -1596,6 +1621,8 @@ class _HandledPedal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => BoardPedalView(
+    // The same view in every layer, so what is easing in it goes on.
+    key: GlobalObjectKey(hand.motion.motes[pedal.id]!),
     pedal: pedal,
     mote: hand.motion.motes[pedal.id]!,
     motion: hand.motion,
@@ -1679,17 +1706,27 @@ class _SlideIn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-    tween: Tween(begin: 0, end: open ? 1 : 0),
+    tween: Tween(begin: 50, end: open ? 0 : 50),
     duration: still ? Duration.zero : const Duration(milliseconds: 350),
+    curve: const Cubic(0.2, 0.8, 0.3, 1),
     onEnd: open ? null : () => _afterFrame(onGone),
     child: IgnorePointer(
       ignoring: !open,
-      child: ExcludeFocus(excluding: !open, child: child),
+      child: ExcludeFocus(
+        excluding: !open,
+        // It fades in less time than it slides.
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: open ? 1 : 0),
+          duration: still ? Duration.zero : const Duration(milliseconds: 220),
+          curve: boardEase,
+          builder: (context, opacity, child) =>
+              Opacity(opacity: opacity, child: child),
+          child: child,
+        ),
+      ),
     ),
-    builder: (context, t, child) => Transform.translate(
-      offset: Offset(50 * (1 - const Cubic(0.2, 0.8, 0.3, 1).transform(t)), 0),
-      child: Opacity(opacity: (t * 350 / 220).clamp(0.0, 1.0), child: child),
-    ),
+    builder: (context, x, child) =>
+        Transform.translate(offset: Offset(x, 0), child: child),
   );
 }
 
@@ -1753,6 +1790,7 @@ class _Swapped extends StatelessWidget {
               child: AnimatedOpacity(
                 opacity: on ? 1 : 0,
                 duration: duration,
+                curve: boardEase,
                 child: ExcludeFocus(excluding: !on, child: child),
               ),
             ),
@@ -1773,11 +1811,11 @@ class _DropPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final duration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
-        : const Duration(milliseconds: 250);
+        : boardBack;
     final ink = hot ? SoundBoardPalette.bright : SoundBoardPalette.removeInk;
     return AnimatedPositioned(
       duration: duration,
-      curve: Curves.ease,
+      curve: boardEase,
       left: 0,
       right: 0,
       top: open ? 14 : -106,
@@ -1787,9 +1825,11 @@ class _DropPill extends StatelessWidget {
           child: AnimatedOpacity(
             opacity: open ? 1 : 0,
             duration: duration,
+            curve: boardEase,
             child: Center(
               child: AnimatedContainer(
                 duration: duration,
+                curve: boardEase,
                 width: 460,
                 height: 92,
                 decoration: BoxDecoration(

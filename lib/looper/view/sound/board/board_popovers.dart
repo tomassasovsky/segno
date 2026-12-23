@@ -2,8 +2,8 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
-import 'package:segno/looper/view/edit_panel/stage_tap.dart';
 import 'package:segno/looper/view/sound/board/board_glyphs.dart';
+import 'package:segno/looper/view/sound/board/board_touch.dart';
 import 'package:segno/theme/sound_board_palette.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -43,6 +43,7 @@ class BoardPopover extends StatelessWidget {
           child: AnimatedOpacity(
             opacity: open ? 1 : 0,
             duration: still ? Duration.zero : const Duration(milliseconds: 180),
+            curve: boardEase,
             child: AnimatedScale(
               scale: open ? 1 : 0.94,
               alignment: origin,
@@ -122,11 +123,12 @@ class BoardPopoverRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ink = onTap == null ? SoundBoardPalette.faint : SoundBoardPalette.ink;
-    return StageTap(
+    return BoardTap(
       selected: on,
       semanticLabel: label,
       borderRadius: 18,
-      row: true,
+      pressedColor: SoundBoardPalette.rim,
+      back: Duration.zero,
       onTap: onTap,
       child: SizedBox(
         height: 84,
@@ -149,6 +151,7 @@ class BoardPopoverRow extends StatelessWidget {
               AnimatedOpacity(
                 opacity: on ? 1 : 0,
                 duration: const Duration(milliseconds: 200),
+                curve: boardEase,
                 child: BoardGlyphView(
                   glyph: BoardGlyph.check,
                   color: ink,
@@ -319,21 +322,19 @@ class _Pick extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => StageTap(
+  Widget build(BuildContext context) => BoardTap(
     selected: on,
     semanticLabel: label,
     borderRadius: 18,
+    color: on ? SoundBoardPalette.ink : SoundBoardPalette.button,
+    pressedColor: on ? null : SoundBoardPalette.buttonPressed,
+    back: Duration.zero,
     onTap: onTap,
-    child: AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
+    child: Container(
       height: 88,
       constraints: BoxConstraints(minWidth: lines == 1 ? 170 : 0),
       padding: EdgeInsets.symmetric(horizontal: lines == 1 ? 20 : 8),
       alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: on ? SoundBoardPalette.ink : SoundBoardPalette.button,
-        borderRadius: BorderRadius.circular(18),
-      ),
       child: AppText(
         label,
         maxLines: lines,

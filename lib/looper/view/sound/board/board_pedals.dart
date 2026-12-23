@@ -11,6 +11,7 @@ import 'package:segno/looper/view/fx/stomp/fx_stomp_spec.dart';
 import 'package:segno/looper/view/sound/board/board_cables.dart';
 import 'package:segno/looper/view/sound/board/board_layout.dart';
 import 'package:segno/looper/view/sound/board/board_motion.dart';
+import 'package:segno/looper/view/sound/board/board_touch.dart';
 import 'package:segno/theme/sound_board_palette.dart';
 import 'package:segno/theme/theme.dart';
 
@@ -136,7 +137,7 @@ class BoardPedalView extends StatelessWidget {
                 duration: pressed
                     ? Duration.zero
                     : const Duration(milliseconds: 280),
-                curve: Curves.easeOutCubic,
+                curve: const Cubic(0.2, 0.8, 0.3, 1),
                 child: BoardDimmed(
                   off: !pedal.on,
                   close: close,
@@ -205,7 +206,7 @@ class BoardPedalArt extends StatelessWidget {
   Widget build(BuildContext context) {
     final art = pedal.art;
     final face = art == null ? null : fxStompFace(context.l10n, art);
-    if (face != null) return FxStompPedal(face: face);
+    if (face != null) return _LitFace(face: face);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 8),
       child: DecoratedBox(
@@ -233,6 +234,34 @@ class BoardPedalArt extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A live pedal's picture. Its light fades as the pedal is switched.
+class _LitFace extends StatelessWidget {
+  const new({required this.face});
+
+  final FxStompFace face;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(end: face.led == FxStompLed.on ? 1 : 0),
+    duration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 180),
+    curve: boardEase,
+    // One picture but for the moment one fades over the other.
+    builder: (context, lit, _) => lit == 0 || lit == 1
+        ? FxStompPedal(face: face)
+        : Stack(
+            children: [
+              FxStompPedal(face: face.withLed(FxStompLed.off)),
+              Opacity(
+                opacity: lit,
+                child: FxStompPedal(face: face.withLed(FxStompLed.on)),
+              ),
+            ],
+          ),
+  );
 }
 
 /// Darkens a pedal that is off, less so when it is seen close up.
@@ -273,7 +302,8 @@ class BoardDimmed extends StatelessWidget {
     tween: Tween(end: off ? (close ? 0.5 : 1) : 0),
     duration: MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
-        : const Duration(milliseconds: 250),
+        : boardBack,
+    curve: boardEase,
     child: child,
     // A pedal that is on needs no layer of its own.
     builder: (context, t, child) => t == 0
