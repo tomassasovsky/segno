@@ -8284,22 +8284,9 @@
             }
         }
     },
-    "footFxChainOn": "Chain on",
-    "@footFxChainOn": {
-        "description": "FX foot mode: the strip over a chain that is on."
-    },
     "footFxChainOff": "Chain off",
     "@footFxChainOff": {
         "description": "FX foot mode: the strip over a chain that is off."
-    },
-    "footFxTargetOn": "{name} on",
-    "@footFxTargetOn": {
-        "description": "FX foot mode: the state of the rack or effect a pedal is bound to.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
     },
     "footFxTargetOff": "{name} off",
     "@footFxTargetOff": {
@@ -8316,6 +8303,28 @@
         "placeholders": {
             "place": {
                 "type": "String"
+            }
+        }
+    },
+    "footFxChain": "Chain",
+    "@footFxChain": {
+        "description": "The FX foot mode's card when its pedal turns the whole chain of the column's own track on or off; On or Off stands beside it."
+    },
+    "footFxOn": "On",
+    "@footFxOn": {
+        "description": "Beside an FX pedal's name: what it switches is on."
+    },
+    "footFxThisTracksChain": "This track’s chain",
+    "@footFxThisTracksChain": {
+        "description": "Heads the effects in an FX column: the chain of that column's own track."
+    },
+    "footFxPlaceChainTitle": "{place} chain",
+    "@footFxPlaceChainTitle": {
+        "description": "Names a chain outside the column's own track, over its effects and on its pedal's card: Input 2 chain.",
+        "placeholders": {
+            "place": {
+                "type": "String",
+                "example": "Input 2"
             }
         }
     },
