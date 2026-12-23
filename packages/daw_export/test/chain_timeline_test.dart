@@ -162,6 +162,52 @@ void main() {
       expect(delay.parameters, isEmpty);
     });
 
+    test(
+      'a chain published whole moves every slot: a new entry starts at its '
+      'defaults, even in place of one of its type, and a kept one goes on',
+      () {
+        final timeline = _lane(
+          [
+            // [delay, drive] becomes [another delay, drive (off), reverb].
+            FxLog.laneChain(24000, 0, 1, on: true),
+            FxLog.laneCount(24000, 0, 1, 3),
+            FxLog.laneEntry(24000, 0, 1, 0, 3),
+            FxLog.laneParam(24000, 0, 1, 0, 2, 0.9),
+            FxLog.laneEntry(24000, 0, 1, 1, 1, on: false, renewed: false),
+            FxLog.laneEntry(24000, 0, 1, 2, 7),
+            // Another lane's.
+            FxLog.laneEntry(36000, 0, 0, 0, 1),
+            // Then only the delay is left.
+            FxLog.laneChain(48000, 0, 1, on: true),
+            FxLog.laneCount(48000, 0, 1, 1),
+            FxLog.laneEntry(48000, 0, 1, 0, 3, renewed: false),
+            FxLog.laneEntry(48000, 0, 1, 1, 0, on: false, renewed: false),
+            FxLog.laneEntry(48000, 0, 1, 2, 0, on: false, renewed: false),
+          ],
+          effects: [
+            _delay,
+            {
+              'type': 1,
+              'params': [0.7, 0.6],
+            },
+          ],
+        );
+        final delay = timeline.slot(0).single;
+        expect(delay.switching, isNull);
+        expect(delay.parameters.keys, [1, 2]);
+        expect(_points(delay.parameters[1]), _are([(1.0, 0.4), (1.0, 0.35)]));
+        expect(_points(delay.parameters[2]), _are([(1.0, 0.5), (1.0, 0.9)]));
+        final drive = timeline.slot(1).single;
+        expect(_points(drive.switching), _are([(1.0, 1.0), (1.0, 0.0)]));
+        expect(drive.parameters, isEmpty);
+        final reverb = timeline.slot(2).single;
+        expect(
+          _points(reverb.switching),
+          _are([(1.0, 0.0), (1.0, 1.0), (2.0, 1.0), (2.0, 0.0)]),
+        );
+      },
+    );
+
     test('a slot past the chain length is off, and one entering it comes on, '
         'as the engine seeds it', () {
       final timeline = _lane(

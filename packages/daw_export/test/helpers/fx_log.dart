@@ -53,6 +53,27 @@ abstract final class FxLog {
     return _entry(frame, 311, b);
   }
 
+  /// `LE_PLOG_LANE_FX_ENTRY`: a recipe put [type] in [slot], as a new entry
+  /// ([renewed]) or the one that was there.
+  static RawLogEntry laneEntry(
+    int frame,
+    int channel,
+    int lane,
+    int slot,
+    int type, {
+    bool on = true,
+    bool renewed = true,
+  }) {
+    final b = ByteData(16)
+      ..setUint8(0, channel)
+      ..setUint8(1, lane)
+      ..setUint8(2, slot)
+      ..setUint8(3, (on ? 1 : 0) | (renewed ? 2 : 0))
+      ..setUint8(6, type)
+      ..setFloat32(12, 1, Endian.little);
+    return _entry(frame, 335, b);
+  }
+
   /// `LE_CMD_SET_MONITOR_INPUT_FX`.
   static RawLogEntry monitorType(int frame, int input, int slot, int type) =>
       _entry(frame, 31, _fx(input, 0, slot, type));

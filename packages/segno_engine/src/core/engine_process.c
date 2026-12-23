@@ -8646,9 +8646,9 @@ static inline LE_AUDIO_HOT_AT(0) void snapshot_lane_fx(
         const int32_t w = le_fx_param_width(ty);
         /* A slot retyped by a granular command: the log carries that type
          * (apply_command), which perf_render answers with its defaults, so
-         * what differs from them is what moved. A lane recipe writes its
-         * own values into this view first (le_fx_recipe_apply), so it never
-         * reaches here retyped. */
+         * what differs from them is what moved. A lane recipe logs its own
+         * values and writes them into this view first (lane_recipe_log), so
+         * it never reaches here retyped. */
         float base[LE_FX_PARAMS];
         if (log && !same_type) le_fx_defaults(ty, base);
         for (int p = 0; p < w; ++p) {

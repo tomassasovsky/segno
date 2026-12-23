@@ -26,6 +26,9 @@ const int kChainSlots = 64;
 /// - a type (`LE_CMD_SET_LANE_FX`, `LE_CMD_SET_MONITOR_INPUT_FX`): an actual
 ///   change puts the new type at its defaults and switches the entry on, as
 ///   the engine's setter does without logging either;
+/// - a lane chain published whole (`LE_PLOG_LANE_FX_ENTRY`): what each slot
+///   holds and whether it is on. An entry new in its slot starts at its
+///   type's defaults; the settings that moved follow as their own entries;
 /// - the chain's length (`..._FX_COUNT`): a slot past it is not run, and a
 ///   slot entering it is switched on.
 ///
@@ -335,12 +338,24 @@ class _Chain {
   int setType(int s, int type) {
     if (s < 0 || s >= kChainSlots || types[s] == type) return s;
     types[s] = type;
-    final defaults = _defaults(type);
+    _seedDefaults(s);
+    enabled[s] = true;
+    return s;
+  }
+
+  int setEntry(int s, int type, {required bool on, required bool renewed}) {
+    if (s < 0 || s >= kChainSlots) return s;
+    types[s] = type;
+    if (renewed) _seedDefaults(s);
+    enabled[s] = on;
+    return s;
+  }
+
+  void _seedDefaults(int s) {
+    final defaults = _defaults(types[s]);
     for (var p = 0; p < _kParams; p++) {
       params[s][p] = p < defaults.length ? defaults[p] : 0;
     }
-    enabled[s] = true;
-    return s;
   }
 
   int setCount(int n) {
@@ -398,10 +413,22 @@ final class _LaneCodes extends _OwnerCodes {
   static const int _param = 306; // LE_PLOG_SET_LANE_FX_PARAM
   static const int _enabled = 310; // LE_PLOG_SET_LANE_FX_ENABLED
   static const int _chain = 311; // LE_PLOG_SET_LANE_FX_CHAIN_ENABLED
+  static const int _entry = 335; // LE_PLOG_LANE_FX_ENTRY
 
   @override
   int? apply(RawLogEntry e, _Chain chain) {
     final p = e.payload;
+    if (e.code == _entry) {
+      // {uint8 channel, lane, index, flags, in, out, type, rack; ...}
+      if (p.getUint8(0) != channel || p.getUint8(1) != lane) return null;
+      final flags = p.getUint8(3);
+      return chain.setEntry(
+        p.getUint8(2),
+        p.getUint8(6),
+        on: flags & 1 != 0,
+        renewed: flags & 2 != 0,
+      );
+    }
     if (!const {_type, _count, _param, _enabled, _chain}.contains(e.code) ||
         _i32(p, 0) != channel ||
         _i32(p, 4) != lane) {
