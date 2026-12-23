@@ -85,30 +85,25 @@ class LibraryEjectButton extends StatefulWidget {
 }
 
 class _LibraryEjectButtonState extends State<LibraryEjectButton> {
+  late final StorageCubit _storage;
+
+  // What holds the drive is only read, never told: a take to it can end while
+  // Eject waits.
   @override
   void initState() {
     super.initState();
-    _refresh();
+    _storage = context.read<StorageCubit>()..startWatching();
   }
 
   @override
-  void didUpdateWidget(LibraryEjectButton oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.generation != widget.generation) _refresh();
+  void dispose() {
+    _storage.stopWatching();
+    super.dispose();
   }
-
-  // What holds the drive is read on occasions only, and the last one may have
-  // been during the copy that just ended.
-  void _refresh() => WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (!mounted) return;
-    final cubit = context.read<StorageCubit>()..forgetEjectFailure();
-    unawaited(cubit.refresh());
-  });
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final cubit = context.read<StorageCubit>();
     final state = context.watch<StorageCubit>().state;
     final volume = state.volumes
         .where((v) => v.generation == widget.generation)
@@ -117,11 +112,11 @@ class _LibraryEjectButtonState extends State<LibraryEjectButton> {
     final action = switch (volume?.status) {
       RemovableVolumeStatus.mounted || RemovableVolumeStatus.readOnly => (
         l10n.storageEject,
-        held ? null : () => unawaited(cubit.eject(widget.generation)),
+        held ? null : () => unawaited(_storage.eject(widget.generation)),
       ),
       RemovableVolumeStatus.ejecting when !state.ejectTaken => (
         l10n.cancel,
-        () => unawaited(cubit.cancelEject()),
+        () => unawaited(_storage.cancelEject()),
       ),
       _ => null,
     };

@@ -42,6 +42,7 @@ class StorageCubit({
   late final StreamSubscription<List<RemovableVolume>> _volumes;
   late final StreamSubscription<Map<int, Set<ReadPurpose>>> _readers;
   Timer? _watch;
+  int _watchers = 0;
 
   void _onVolumes(List<RemovableVolume> volumes) {
     final failed = state.ejectFailed;
@@ -117,16 +118,17 @@ class StorageCubit({
     );
   }
 
-  /// The page opened: read now, then every few seconds until
-  /// [stopWatching].
+  /// A view that draws the drives opened: read now, then every few seconds
+  /// until each of them has called [stopWatching].
   void startWatching() {
-    _watch?.cancel();
-    _watch = Timer.periodic(_refreshInterval, (_) => unawaited(refresh()));
+    _watchers++;
+    _watch ??= Timer.periodic(_refreshInterval, (_) => unawaited(refresh()));
     unawaited(refresh());
   }
 
-  /// The page closed: no more periodic reads.
+  /// The view closed: no more periodic reads once none is left.
   void stopWatching() {
+    if (--_watchers > 0) return;
     _watch?.cancel();
     _watch = null;
   }

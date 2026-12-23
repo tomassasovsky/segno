@@ -13,6 +13,7 @@ import 'package:segno/library/view/library_preview_card.dart';
 import 'package:segno/library/view/library_sessions_tab.dart';
 import 'package:segno/library/view/library_widgets.dart';
 import 'package:segno/settings/view/setup_kit.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/theme/theme.dart';
 
 /// Library > Audio (`LibAudio`, SEG-244): the finished performances or the
@@ -48,8 +49,13 @@ class _LibraryAudioTabState extends State<LibraryAudioTab> {
         listenWhen: (previous, current) =>
             previous.export.runtimeType != current.export.runtimeType &&
             current.export != null,
-        listener: (context, state) =>
-            unawaited(askLibraryExport(context, state.export!)),
+        listener: (context, state) {
+          if (state.export is LibraryExportRunning) {
+            // New files go to a drive: why it did not eject before is old.
+            context.read<StorageCubit>().forgetEjectFailure();
+          }
+          unawaited(askLibraryExport(context, state.export!));
+        },
         child: const Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

@@ -183,6 +183,14 @@ class _LibraryViewState extends State<LibraryView> {
           listener: (context, state) =>
               unawaited(showLibraryBackupQuestion(context, state.backup!)),
         ),
+        // New files go to a drive: why it did not eject before is old.
+        BlocListener<LibraryCubit, LibraryState>(
+          listenWhen: (previous, current) =>
+              previous.backup is! LibraryBackupRunning &&
+              current.backup is LibraryBackupRunning,
+          listener: (context, _) =>
+              context.read<StorageCubit>().forgetEjectFailure(),
+        ),
         // A restore added a session: the catalog shows it.
         BlocListener<LibraryCubit, LibraryState>(
           listenWhen: (previous, current) =>

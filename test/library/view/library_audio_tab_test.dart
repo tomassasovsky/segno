@@ -347,6 +347,13 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text(l10n.storageEjectFailed), findsOneWidget);
+    // Coming back to the result keeps the word of it.
+    await tester.tap(find.byKey(const Key('library_tab_sessions')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('library_tab_audio')));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.storageEjectFailed), findsOneWidget);
+    verifyNever(storage.forgetEjectFailure);
     expect(find.text(l10n.storageUsbSafeToRemove), findsNothing);
     expect(
       find.descendant(of: eject, matching: find.text(l10n.storageEject)),

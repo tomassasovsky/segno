@@ -343,6 +343,27 @@ void main() {
       expect(cubit.state.ejectTaken, isFalse);
     });
 
+    test('reads go on until every view that watches has stopped', () {
+      fakeAsync((async) {
+        build();
+        cubit
+          ..startWatching()
+          ..startWatching()
+          ..stopWatching();
+        async.flushMicrotasks();
+        var mark = rig.reads;
+        async.elapse(const Duration(seconds: 5));
+        expect(rig.reads, greaterThan(mark));
+
+        cubit.stopWatching();
+        async.flushMicrotasks();
+        mark = rig.reads;
+        async.elapse(const Duration(minutes: 1));
+        expect(rig.reads, mark);
+        closeInZone(async);
+      });
+    });
+
     test('forgetEjectFailure drops a failed eject', () async {
       build(volumes: [usbRecord(1)]);
       await pumpEventQueue();
