@@ -8,6 +8,8 @@ import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/view/sound/board/board_header.dart';
 import 'package:segno/looper/view/sound/board/board_scroll.dart';
 import 'package:segno/looper/view/sound/board/board_strip.dart';
+import 'package:segno/looper/view/sound/sound_page.dart';
+import 'package:segno/theme/page_transitions.dart';
 
 import '../../../helpers/sound_harness.dart';
 import '../../../helpers/text_fit.dart';
@@ -81,6 +83,27 @@ void main() {
 
   Offset face(WidgetTester tester) =>
       tester.getRect(soundPedalArt(pedal)).topCenter + const Offset(0, 60);
+
+  testWidgets('the board already stands on the first frame of its page, '
+      'which its way in is a picture of', (tester) async {
+    const home = Key('home');
+    await SoundHarness().pump(
+      tester,
+      rig: soundPedalRig(),
+      cursor: 0,
+      moving: true,
+      page: const SizedBox(key: home),
+    );
+    Navigator.of(tester.element(key('home')))
+        .push(desktopPageRoute<void>((_) => const SoundPage()))
+        .ignore();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(shown(soundPedalArt(pedal)), 1);
+    final stands = tester.getRect(soundPedalArt(pedal));
+    await calm(tester);
+    expect(tester.getRect(soundPedalArt(pedal)), stands);
+  });
 
   testSound('the close-up slides and fades in and out', (tester) async {
     final swap = key('board_swap');

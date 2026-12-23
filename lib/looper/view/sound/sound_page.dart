@@ -14,7 +14,6 @@ import 'package:segno/audio_setup/view/alias_rename_problem.dart';
 import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/common/console_rename_sheet.dart';
 import 'package:segno/common/encoder_intents.dart';
-import 'package:segno/common/still_picture.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/fx_catalogue_cubit.dart';
@@ -35,6 +34,7 @@ import 'package:segno/looper/view/sound/board/board_closeup.dart';
 import 'package:segno/looper/view/sound/board/board_controls.dart';
 import 'package:segno/looper/view/sound/board/board_edits.dart';
 import 'package:segno/looper/view/sound/board/board_ends.dart';
+import 'package:segno/looper/view/sound/board/board_floor.dart';
 import 'package:segno/looper/view/sound/board/board_glyphs.dart';
 import 'package:segno/looper/view/sound/board/board_header.dart';
 import 'package:segno/looper/view/sound/board/board_layout.dart';
@@ -207,6 +207,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   // The board as it was last laid out.
   int _board = 0;
   bool _fresh = true;
+  bool _opening = true;
   List<BoardRun> _runs = const [];
   List<List<BoardPedal>> _pedals = const [];
   BoardPlan _plan = BoardPlan(const []);
@@ -452,6 +453,12 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     }
     _fresh = false;
     _seen.removeWhere((id, _) => !_motion.motes.containsKey(id));
+    if (_opening) {
+      // The page comes in as a picture of its first frame, so the board has
+      // to be standing in it.
+      _opening = false;
+      _motion.settle(_lay);
+    }
     _kick();
   }
 
@@ -1336,7 +1343,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                       child: Listener(
                         behavior: HitTestBehavior.opaque,
                         onPointerDown: (_) => _downOnFloor = !behind,
-                        child: const _Floor(),
+                        child: const SoundFloor(),
                       ),
                     ),
                     Positioned.fill(
@@ -1720,49 +1727,6 @@ class _TurnAction extends Action<StageEncoderTurnIntent> {
 
   @override
   void invoke(StageEncoderTurnIntent intent) => onTurn(intent.delta);
-}
-
-class _Floor extends StatelessWidget {
-  const new();
-
-  @override
-  Widget build(BuildContext context) => StillPicture(
-    look: context.soundBoardPalette,
-    soft: true,
-    child: CustomPaint(
-      painter: _FloorPainter(soundBoardPalette: context.soundBoardPalette),
-    ),
-  );
-}
-
-class _FloorPainter extends CustomPainter {
-  const new({required this.soundBoardPalette});
-
-  final SoundBoardPalette soundBoardPalette;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final centre = Offset(size.width / 2, size.height * 0.44);
-    canvas
-      ..drawRect(Offset.zero & size, Paint()..color = soundBoardPalette.ground)
-      ..save()
-      ..translate(centre.dx, centre.dy)
-      ..scale(1100, 520)
-      ..drawCircle(
-        Offset.zero,
-        1,
-        Paint()
-          ..shader = RadialGradient(
-            colors: soundBoardPalette.floor,
-            stops: const [0, 0.55, 1],
-          ).createShader(Rect.fromCircle(center: Offset.zero, radius: 1)),
-      )
-      ..restore();
-  }
-
-  @override
-  bool shouldRepaint(_FloorPainter oldDelegate) =>
-      oldDelegate.soundBoardPalette != soundBoardPalette;
 }
 
 /// Runs [then] once the frame is drawn: with motion reduced, what closes has

@@ -10,7 +10,9 @@ import 'package:segno/looper/view/sound/sound_page.dart';
 
 /// Lays the Sound page out unseen over [child] once, soon after the app
 /// starts, so its pictures are taken before anyone opens it (SEG-251): on the
-/// console they held up the first opening for a fifth of a second.
+/// console they held up the first opening for a fifth of a second. At the
+/// end it takes one picture of the whole page, as the page's way in does: the
+/// first one costs the console's GPU driver more than a frame.
 ///
 /// It waits until [child] is what is on screen and no track records or plays.
 class SoundWarmUp extends StatefulWidget {
@@ -33,6 +35,7 @@ class _SoundWarmUpState extends State<SoundWarmUp> {
 
   late Timer _timer;
   bool _warming = false;
+  final _page = SnapshotController();
 
   @override
   void initState() {
@@ -55,12 +58,20 @@ class _SoundWarmUpState extends State<SoundWarmUp> {
     }
     context.read<FxCatalogueCubit>().load();
     setState(() => _warming = true);
-    _timer = Timer(_stay, () => setState(() => _warming = false));
+    _timer = Timer(_stay, _finish);
+  }
+
+  void _finish() {
+    _page.allowSnapshotting = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _warming = false);
+    });
   }
 
   @override
   void dispose() {
     _timer.cancel();
+    _page.dispose();
     super.dispose();
   }
 
@@ -70,12 +81,16 @@ class _SoundWarmUpState extends State<SoundWarmUp> {
     children: [
       widget.child,
       if (_warming)
-        const IgnorePointer(
+        IgnorePointer(
           child: ExcludeSemantics(
             child: ExcludeFocus(
               child: ClipRect(
-                clipper: _Nothing(),
-                child: StillPicturesInTurn(child: SoundPage()),
+                clipper: const _Nothing(),
+                child: SnapshotWidget(
+                  controller: _page,
+                  mode: SnapshotMode.permissive,
+                  child: const StillPicturesInTurn(child: SoundPage()),
+                ),
               ),
             ),
           ),

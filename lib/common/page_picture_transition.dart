@@ -10,6 +10,9 @@ import 'package:material_ui/material_ui.dart';
 /// picture as large as the panel, before it is put over the page behind: more
 /// than the console's Raspberry Pi 5 can do sixty times a second. The page
 /// stands still while it moves; it is drawn directly once it has arrived.
+///
+/// A sheet may move the same way: [scale], [towards] and [drop] say how.
+/// The picture holds [child] and the [room] around it, which its shadow needs.
 class PagePictureTransition extends StatefulWidget {
   /// Creates a [PagePictureTransition].
   const new({
@@ -17,6 +20,10 @@ class PagePictureTransition extends StatefulWidget {
     required this.curve,
     required this.child,
     this.reverseCurve,
+    this.scale = 0.96,
+    this.towards = Alignment.center,
+    this.drop = 0,
+    this.room = EdgeInsets.zero,
     super.key,
   });
 
@@ -29,6 +36,19 @@ class PagePictureTransition extends StatefulWidget {
 
   /// How it moves on its way out.
   final Curve? reverseCurve;
+
+  /// How large it is when it starts.
+  final double scale;
+
+  /// The place in it that it grows from.
+  final Alignment towards;
+
+  /// How far above its place it starts.
+  final double drop;
+
+  /// How far around [child] its picture reaches. It is laid out that much
+  /// larger.
+  final EdgeInsets room;
 
   /// The page.
   final Widget child;
@@ -54,20 +74,28 @@ class _PagePictureTransitionState extends State<PagePictureTransition> {
       reverseCurve: widget.reverseCurve,
     )..addStatusListener(_follow);
     _follow(_curved.status);
-    _painter = _PagePicturePainter(animation: _curved, from: _from);
+    _painter = _paint(moves: _moves);
   }
 
+  _PagePicturePainter _paint({required bool moves}) => _PagePicturePainter(
+    animation: _curved,
+    from: moves ? widget.scale : 1,
+    towards: widget.towards,
+    drop: moves ? widget.drop : 0,
+    room: widget.room,
+  );
+
   // With reduced motion the page only fades.
-  double _from = 0.96;
+  bool _moves = true;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final from = MediaQuery.disableAnimationsOf(context) ? 1.0 : 0.96;
-    if (from == _from) return;
-    _from = from;
+    final moves = !MediaQuery.disableAnimationsOf(context);
+    if (moves == _moves) return;
+    _moves = moves;
     final before = _painter;
-    _painter = _PagePicturePainter(animation: _curved, from: from);
+    _painter = _paint(moves: moves);
     // Still listened to until this has been built with the new one.
     WidgetsBinding.instance.addPostFrameCallback((_) => before.dispose());
   }
@@ -86,22 +114,35 @@ class _PagePictureTransitionState extends State<PagePictureTransition> {
     painter: _painter,
     mode: SnapshotMode.permissive,
     autoresize: true,
-    child: widget.child,
+    child: widget.room == EdgeInsets.zero
+        ? widget.child
+        : Padding(padding: widget.room, child: widget.child),
   );
 }
 
 class _PagePicturePainter extends SnapshotPainter {
-  new({required this.animation, required this.from}) {
+  new({
+    required this.animation,
+    required this.from,
+    required this.towards,
+    required this.drop,
+    required this.room,
+  }) {
     animation.addListener(notifyListeners);
   }
 
   final Animation<double> animation;
   final double from;
+  final Alignment towards;
+  final double drop;
+  final EdgeInsets room;
 
   Matrix4 _placed(Offset offset, Size size) {
     final scale = ui.lerpDouble(from, 1, animation.value)!;
-    final centre = size.center(offset);
-    return Matrix4.translationValues(centre.dx, centre.dy, 0)
+    final centre =
+        offset + room.topLeft + towards.alongSize(room.deflateSize(size));
+    final above = drop * (1 - animation.value);
+    return Matrix4.translationValues(centre.dx, centre.dy - above, 0)
       ..scaleByDouble(scale, scale, 1, 1)
       ..translateByDouble(-centre.dx, -centre.dy, 0, 1);
   }
@@ -151,7 +192,11 @@ class _PagePicturePainter extends SnapshotPainter {
 
   @override
   bool shouldRepaint(_PagePicturePainter old) =>
-      old.animation != animation || old.from != from;
+      old.animation != animation ||
+      old.from != from ||
+      old.towards != towards ||
+      old.drop != drop ||
+      old.room != room;
 
   @override
   void dispose() {
