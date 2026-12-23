@@ -1990,6 +1990,7 @@ WaveformDisplayContext _readoutDisplayContext(
       mode: control.mode,
       bank: control.activeBank,
       trackNames: tracks.names,
+      selected: control.cursor,
       pedalSetup: control.pedalSetup,
       mixer: control.footMixer,
       mixerInput: (slot) =>

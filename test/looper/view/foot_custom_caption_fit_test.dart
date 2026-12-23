@@ -41,7 +41,7 @@ void main() {
       final captions = [
         for (final action in controlActionCatalogue())
           if (action is ModeAction || action is CommandAction)
-            footCustomActionLabel(l10n, const [], action),
+            footCustomActionLabel(l10n, const [], action, selected: 0),
         l10n.footCustomStopCapture,
         l10n.footCustomUnavailableAction,
       ];

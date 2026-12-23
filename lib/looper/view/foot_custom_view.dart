@@ -39,11 +39,13 @@ String assignedActionRefusedText(
 /// A mode or command takes its short foot name where the catalogue's would
 /// wrap under the pedal in either language, so it reads on one line as a
 /// caption and as a Hold line (#1590 FT-3). A track operation carries a track
-/// name of any length and keeps its two lines.
+/// name of any length and keeps its two lines. A command that acts on the
+/// [selected] track alone names it ([selectedTrackCommandLabel]).
 String footCustomActionLabel(
   AppLocalizations l10n,
   List<String> trackNames,
   ControlAction action, {
+  required int selected,
   Map<String, String> instruments = const {},
 }) => switch (action) {
   UnavailableAction() => l10n.footCustomUnavailableAction,
@@ -52,11 +54,8 @@ String footCustomActionLabel(
     l10n.footCustomUnavailableAction,
   CommandAction(command: ControlCommand.recordPerformance) =>
     l10n.actionRecordPerformance,
-  CommandAction(command: ControlCommand.stop) => l10n.footCustomStopAll,
   CommandAction(command: ControlCommand.clearAll) => l10n.footCustomClearAll,
   CommandAction(command: ControlCommand.cutSound) => l10n.footCustomCutSound,
-  CommandAction(command: ControlCommand.recordPlay) =>
-    l10n.footCustomRecordPlay,
   CommandAction(command: ControlCommand.nextBank) => l10n.footCustomNextBank,
   CommandAction(command: ControlCommand.trackFxOn) => l10n.footCustomTrackFxOn,
   CommandAction(command: ControlCommand.trackFxOff) =>
@@ -78,12 +77,14 @@ String footCustomActionLabel(
   ModeAction() => l10n.stageFootModeChip(
     controlActionLabel(l10n, trackNames, action, instruments: instruments),
   ),
-  _ => controlActionLabel(
-    l10n,
-    trackNames,
-    action,
-    instruments: instruments,
-  ).replaceAll(' · ', '\u00a0· '),
+  _ =>
+    selectedTrackCommandLabel(l10n, trackNames, action, selected: selected) ??
+        controlActionLabel(
+          l10n,
+          trackNames,
+          action,
+          instruments: instruments,
+        ).replaceAll(' · ', '\u00a0· '),
 };
 
 /// The Custom foot mode on the stage (`STAGE / Custom foot mode`): each
@@ -118,7 +119,13 @@ class FootCustomView extends StatelessWidget {
     String label(ControlAction action) =>
         armed && action == const CommandAction(ControlCommand.recordPerformance)
         ? l10n.footCustomStopCapture
-        : footCustomActionLabel(l10n, names, action, instruments: instruments);
+        : footCustomActionLabel(
+            l10n,
+            names,
+            action,
+            selected: cursor,
+            instruments: instruments,
+          );
     FootPedal pedal(FootCustomPedal pedal) {
       final press = pedal.press;
       final hold = pedal.hold;

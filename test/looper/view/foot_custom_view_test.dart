@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -160,6 +162,30 @@ void main() {
     expect(within(PedalButton.bank, 'Bank B'), findsOneWidget);
     // Unassigned track pedals have no card.
     expect(find.byKey(const Key('foot_card_track2')), findsNothing);
+  });
+
+  testWidgets('Stop, Undo, Redo and Rec/Play name the selected track, and '
+      'follow it (SEG-167)', (tester) async {
+    final first = ControlState(
+      mode: InteractionMode.custom,
+      pedalSetup: PedalSetup.fresh,
+    );
+    final states = StreamController<ControlState>();
+    addTearDown(states.close);
+    whenListen(control, states.stream, initialState: first);
+    await pump(tester);
+    expect(within(PedalButton.recPlay, 'Rec/Play Drums'), findsOneWidget);
+    expect(within(PedalButton.stop, 'Stop Drums'), findsOneWidget);
+    expect(within(PedalButton.undo, 'Undo Drums'), findsOneWidget);
+    expect(within(PedalButton.undo, 'Redo Drums'), findsOneWidget);
+    // Clear all still names every track, not the selected one.
+    expect(within(PedalButton.clear, 'Clear all'), findsOneWidget);
+    expect(find.textContaining('Stop all'), findsNothing);
+    states.add(first.copyWith(cursor: 1));
+    await tester.pumpAndSettle();
+    expect(within(PedalButton.stop, 'Stop TRACK 2'), findsOneWidget);
+    expect(within(PedalButton.undo, 'Redo TRACK 2'), findsOneWidget);
+    expect(within(PedalButton.stop, 'Stop Drums'), findsNothing);
   });
 
   testWidgets('Bank flips the bank-keyed cards', (tester) async {

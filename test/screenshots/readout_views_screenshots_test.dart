@@ -74,6 +74,7 @@ void main() {
     mode: InteractionMode.values.byName(mode),
     bank: 0,
     trackNames: const ['GUITAR', 'BOOM', 'RC20', 'VOX', '', '', '', ''],
+    selected: 0,
   );
 
   const all = ReadoutViews(

@@ -8334,7 +8334,42 @@
         }
     },
     "footFxNoEffects": "No effects",
-    "footCustomStopAll": "Stop all",
+    "selectedTrackRecordPlay": "Rec/Play {name}",
+    "@selectedTrackRecordPlay": {
+        "description": "Custom mode: a pedal assigned Record / Play, with the selected track it acts on.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "selectedTrackStop": "Stop {name}",
+    "@selectedTrackStop": {
+        "description": "Custom mode: a pedal assigned Stop, with the selected track it stops.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "selectedTrackUndo": "Undo {name}",
+    "@selectedTrackUndo": {
+        "description": "Custom mode: a pedal assigned Undo, with the selected track it acts on.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "selectedTrackRedo": "Redo {name}",
+    "@selectedTrackRedo": {
+        "description": "Custom mode: a pedal assigned Redo, with the selected track it acts on.",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
     "footSessionsStageHint": "Press a track pedal to see a session, hold it to open. The loops keep playing until you do.",
     "@footSessionsStageHint": {
         "description": "Sessions foot mode: how the track pedals work, beside the page."

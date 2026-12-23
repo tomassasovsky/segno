@@ -39,6 +39,25 @@ String controlActionLabel(
   ),
 };
 
+/// How a pedal in Custom mode names [action] when it acts on the [selected]
+/// track alone: `Stop GUITAR` (SEG-167). Null for every other action.
+String? selectedTrackCommandLabel(
+  AppLocalizations l10n,
+  List<String> trackNames,
+  ControlAction action, {
+  required int selected,
+}) {
+  if (action is! CommandAction) return null;
+  final name = l10n.trackName(trackNames, selected);
+  return switch (action.command) {
+    ControlCommand.recordPlay => l10n.selectedTrackRecordPlay(name),
+    ControlCommand.stop => l10n.selectedTrackStop(name),
+    ControlCommand.undo => l10n.selectedTrackUndo(name),
+    ControlCommand.redo => l10n.selectedTrackRedo(name),
+    _ => null,
+  };
+}
+
 /// What [action] does, without its instrument's name: `C3 E3 · Latch`.
 String instrumentActionLabel(AppLocalizations l10n, InstrumentAction action) =>
     l10n.actionScoped(
