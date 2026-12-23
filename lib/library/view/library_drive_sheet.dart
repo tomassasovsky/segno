@@ -12,15 +12,18 @@ import 'package:storage_repository/storage_repository.dart';
 
 /// Asks `Which drive?` before a copy or a backup when two or more drives can
 /// take it. Returns the chosen drive's generation, or null for `Cancel`.
-Future<int?> askLibraryDrive(BuildContext context) =>
-    Navigator.of(context).push(
-      LibrarySheetRoute<int>(
-        barrierLabel: context.l10n.cancel,
-        scrim: context.libraryPalette.audioScrim,
-        centre: (112 + 1080) / 2,
-        builder: (_) => const LibraryDriveSheet(),
-      ),
-    );
+Future<int?> askLibraryDrive(BuildContext context) {
+  final storage = context.read<StorageCubit>();
+  return Navigator.of(context).push(
+    LibrarySheetRoute<int>(
+      barrierLabel: context.l10n.cancel,
+      scrim: context.libraryPalette.audioScrim,
+      centre: (112 + 1080) / 2,
+      builder: (_) =>
+          BlocProvider.value(value: storage, child: const LibraryDriveSheet()),
+    ),
+  );
+}
 
 /// `Which drive?`: every drive that takes files, by name with its free space.
 ///

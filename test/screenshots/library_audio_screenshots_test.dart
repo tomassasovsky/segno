@@ -453,7 +453,7 @@ void main() {
         label: 'STUDIO',
       );
       addTearDown(other.close);
-      final states = StreamController<StorageState>();
+      final states = StreamController<StorageState>.broadcast();
       addTearDown(states.close);
       const space = {
         3: (totalBytes: 32000000000, freeBytes: 24200000000),
