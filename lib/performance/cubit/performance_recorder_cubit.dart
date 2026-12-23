@@ -381,6 +381,12 @@ class PerformanceRecorderCubit({
       );
       return announced;
     }
+    // The lock can close while the space is measured: a power-off or a session
+    // change must not find a take starting behind it.
+    if (_takeLocked()) {
+      _releaseLease();
+      return (accepted: false, announced: false);
+    }
     final EngineResult result;
     try {
       result = await _performance.arm(

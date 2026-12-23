@@ -431,6 +431,27 @@ void main() {
       expect(cubit.state, isA<PerformanceRecorderIdle>());
     });
 
+    test(
+      'takes locked while the free space is measured start no take',
+      () async {
+        var locked = false;
+        final cubit = build(
+          takeLocked: () => locked,
+          freeSpaceBytes: (_) async {
+            locked = true;
+            return null;
+          },
+        );
+        addTearDown(cubit.close);
+
+        final outcome = await cubit.toggleArm();
+
+        expect(outcome, (accepted: false, announced: false));
+        expect(performance.armedDirectory, isNull);
+        expect(cubit.state, isA<PerformanceRecorderIdle>());
+      },
+    );
+
     test('stamps the provider chains into the arm snapshot', () async {
       // The bug this guards: every call site used to arm with no chains at
       // all, so the snapshot documented an empty rig and a wet stem exported
