@@ -258,7 +258,7 @@ typedef enum le_perf_log_code {
                                 * A new entry starts at its type's defaults. */
   LE_PLOG_CLOCK_TRANSPORT = 348, /* clock_transport_log: an external clock's
                              * Start, Stop or Continue applied (#1228 Part 4,
-                             * events.log version 23). After a Start or
+                             * events.log version 25). After a Start or
                              * Continue the shared clock goes on from
                              * `position`. Each track that starts or stops
                              * logs its own Play or Stop beside it; one that

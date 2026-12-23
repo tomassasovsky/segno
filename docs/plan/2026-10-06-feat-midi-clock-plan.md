@@ -1301,7 +1301,7 @@ As built (SEG-66, stacked on #2242):
   times the periods, or on ALSA the start threshold the duplex loop keeps it
   at (two periods, or half the ring). A retime (Part 3b) keeps it
   as a time: it is another part of a lap at another tempo.
-- `events.log` version 23. The tracks a Start, Stop or Continue moves log
+- `events.log` version 25 (23 is #2196's and 24 is #2244's). The tracks a Start, Stop or Continue moves log
   their own Play, Stop or 329; the renderer reads 348 for the shared clock's
   place.
 

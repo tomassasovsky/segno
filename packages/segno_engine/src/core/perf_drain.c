@@ -1042,7 +1042,7 @@ static int le_pd_flush(FILE* f) { return fflush(f) == 0; }
  * this codebase can reject. */
 static int le_pd_write_events_header(FILE* f, int32_t sample_rate) {
   static const char magic[4] = {'P', 'L', 'E', 'V'};
-  const uint32_t version = 23; /* 8: LE_PLOG_SPEED; 9: LE_PLOG_TRANSPOSE (#1179);
+  const uint32_t version = 25; /* 8: LE_PLOG_SPEED; 9: LE_PLOG_TRANSPOSE (#1179);
                                  * 10: LE_PLOG_LENGTH (#1168);
                                  * 11: LE_PLOG_HEAD_SPAN, LE_PLOG_RETIME;
                                  * 12: LE_PLOG_SOURCE_LEN (#1179);
@@ -1070,7 +1070,7 @@ static int le_pd_write_events_header(FILE* f, int32_t sample_rate) {
                                  *     (SEG-226; 0 in older files);
                                  * 22: LE_PLOG_LANE_FX_ENTRY, a lane chain
                                  *     published by recipe (SEG-199);
-                                 * 23: LE_PLOG_CLOCK_TRANSPORT, an external
+                                 * 25: LE_PLOG_CLOCK_TRANSPORT, an external
                                  *     clock's Start, Stop or Continue
                                  *     (#1228) */
   if (!le_pd_write(f, magic, sizeof(magic))) return 0;

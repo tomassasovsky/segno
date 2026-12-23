@@ -1948,6 +1948,43 @@ static void test_clock_transport_start_after_gap(void) {
   le_engine_destroy(e);
 }
 
+/* A first take a Start began stays where it is when another track is already
+ * recorded, or begins to record, as it closes: that track is in time with
+ * it. Alone it moves. */
+static void test_clock_transport_first_take_beside_another(void) {
+  printf("test_clock_transport_first_take_beside_another\n");
+  for (int other = 0; other < 3; ++other) { /* none, recorded, recording */
+    mi_fake_capture c;
+    le_engine* e = ct_rig(&c, LE_LOOPER_MODE_MULTI, 0, 0, 120.0f, 0);
+    CHECK(le_engine_set_record_offset(e, 700) == LE_OK);
+    cl_master m = cl_master_at(e, 120.0, 0.0, 0.0);
+    ct_run(e, &c, &m, 60000, NULL);
+    CHECK(le_push(e, LE_CMD_ARM, 0, 0.0f) == LE_OK);
+    ct_run(e, &c, &m, 1280, NULL);
+    (void)ct_start(e, &c, &m, 0xFA);
+    ct_run(e, &c, &m, 48000, NULL);
+    CHECK(e->clock_takes == 1u && ct_state(e, 0) == LE_TRACK_RECORDING);
+    if (other == 1) {
+      /* Set by hand: no command records one beside a defining take. */
+      store_i32(&e->tracks[1].a_state, LE_TRACK_STOPPED);
+    }
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    for (int i = 0; i < 2000 && ct_state(e, 0) != LE_TRACK_PLAYING; ++i) {
+      ct_run(e, &c, &m, 128, NULL);
+    }
+    CHECK(ct_state(e, 0) == LE_TRACK_PLAYING && e->clock_takes == 1u);
+    const int32_t at = e->clock.position;
+    if (other == 2) CHECK(le_push(e, LE_CMD_RECORD, 1, 0.0f) == LE_OK);
+    ct_run(e, &c, &m, 128, NULL);
+    CHECK(e->clock_takes == 0u);
+    if (other == 2) CHECK(ct_state(e, 1) == LE_TRACK_RECORDING);
+    CHECK((e->clock.position == at + 128) == (other != 0));
+    CHECK((e->tracks[0].turn_left > 0) == (other == 0));
+    if (other == 0) CHECK(e->clock.position > at + 128 + 700);
+    le_engine_destroy(e);
+  }
+}
+
 /* The stem of a first take a Start began equals the live output through the
  * move at its end. */
 static void test_clock_transport_first_take_render(void) {
@@ -2339,6 +2376,7 @@ static void run_engine_clock_tests(void) {
   test_clock_transport_primary_keeps_the_take();
   test_clock_transport_free_click();
   test_clock_transport_first_take_render();
+  test_clock_transport_first_take_beside_another();
   test_clock_transport_take_latency();
   test_clock_transport_cancel_grace();
   test_clock_transport_section_keeps_held_take();
