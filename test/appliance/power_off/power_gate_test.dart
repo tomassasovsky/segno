@@ -243,6 +243,7 @@ void main() {
       expect(unsaved(name: 'set', changes: true), isTrue);
       // A New session whose first save failed.
       expect(unsaved(loops: true, name: 'set', saved: false), isTrue);
+      expect(unsaved(name: 'set', saved: false), isTrue);
       expect(const PowerSnapshot().unsaved, isFalse);
     });
 

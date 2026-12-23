@@ -410,36 +410,27 @@ class SessionCubit({
   }
 
   /// Whether the live rig has changed since its last save, open or the boot
-  /// baseline (plan D7).
-  ///
-  /// When the two cannot be compared (no baseline was taken, or the live
-  /// rig's capture cannot run, as while a setting awaits recovery), it counts
-  /// as changed when it holds recorded audio, the part nothing else can bring
-  /// back, and otherwise as unchanged: an Open that resolves a recovery
-  /// notice stays possible, and an untouched rig is not saved. Runs inside
-  /// `runExclusive`.
-  Future<bool> _changedSinceSaved() async {
-    String? now;
-    try {
-      now = await _liveFingerprint();
-    } on Object {
-      now = null;
-    }
+  /// baseline (plan D7). Null when the two cannot be compared: no baseline was
+  /// taken, or the live rig's capture cannot run, as while a setting awaits
+  /// recovery. Runs inside `runExclusive`.
+  Future<bool?> _changedSinceSaved() async {
     final known = _savedFingerprint;
-    if (now == null || known == null) {
-      return _looper.state.tracks.any((t) => t.hasContent);
+    if (known == null) return null;
+    try {
+      return await _liveFingerprint() != known;
+    } on Object {
+      return null;
     }
-    return now != known;
   }
 
   /// Reads [SessionState.unsavedChanges] again. Writes nothing, and is quiet:
-  /// the last action's result stays as it was. One that fails or takes over
-  /// [within] counts as changed, so work that may be unsaved is never called
-  /// saved; a late answer still corrects it.
+  /// the last action's result stays as it was. A rig that cannot be compared,
+  /// or not in [within], counts as changed, so work that may be unsaved is
+  /// never called saved; a late answer still corrects it.
   Future<void> checkUnsavedChanges({required Duration within}) async {
     if (_closing || isClosed) return;
     final operation = _captureSettings.runExclusive(
-      () async => _setUnsavedChanges(await _changedSinceSaved()),
+      () async => _setUnsavedChanges(await _changedSinceSaved() ?? true),
     );
     _track(operation);
     try {
@@ -473,7 +464,12 @@ class SessionCubit({
   /// identity, or under the next automatic name, which then becomes current
   /// so a refused target leaves the saved rig named. Any failure is a
   /// [SessionError.saveFailed] and stops the Open before anything else
-  /// changes. Runs inside `runExclusive`.
+  /// changes.
+  ///
+  /// When the two cannot be compared, the rig is saved when it holds recorded
+  /// audio, the part nothing else can bring back, and is otherwise left as it
+  /// is: an Open that resolves a recovery notice stays possible, and an
+  /// untouched rig is not saved. Runs inside `runExclusive`.
   ///
   /// Returns the name the rig was saved under, or null when it was not
   /// saved.
@@ -481,7 +477,10 @@ class SessionCubit({
     final revision = _looper.sessionRevision;
     final generation = _looper.mixGeneration;
     final device = _looper.state.status.deviceName;
-    if (!await _changedSinceSaved()) return null;
+    final changed =
+        await _changedSinceSaved() ??
+        _looper.state.tracks.any((t) => t.hasContent);
+    if (!changed) return null;
     final id = state.currentSessionId;
     if (id != null) {
       final name = state.currentSessionName;

@@ -63,7 +63,11 @@ PowerSnapshot powerSnapshotOf({
     currentSessionName: session.currentSessionName,
     automaticName: session.nextAutomaticName,
     sessionHasContent: hasContent,
-    unsaved: session.currentSessionSaved ? session.unsavedChanges : hasContent,
+    // A named session is written even when it is empty, so one that is not on
+    // disk yet is unsaved whatever it holds.
+    unsaved: session.currentSessionSaved
+        ? session.unsavedChanges
+        : hasContent || session.currentSessionName != null,
     savedBefore: session.currentSessionSaved,
   );
 }
@@ -247,22 +251,21 @@ class _PowerHostState extends State<PowerHost> {
     await _openDialog();
   }
 
-  /// Reads what Power options say of the session before they show: for an
-  /// unnamed one, the catalog, whose next name the line gives, and for a named
-  /// one, whether it has changes to lose. Neither may show wrong first and
-  /// change. A reading that fails or takes long holds nothing up: the last
-  /// listing then stands, and the session counts as changed.
+  /// Reads what Power options say of the session before they show: the
+  /// catalog, which gives an unnamed session its next name and tells whether a
+  /// named one is on disk, and then whether that one has changes to lose.
+  /// Neither may show wrong first and change. A reading that fails or takes
+  /// long holds nothing up: the last listing then stands, and the session
+  /// counts as changed.
   Future<void> _readSession() async {
     final session = context.read<SessionCubit>();
     try {
-      if (session.state.currentSessionName == null) {
-        await session.refreshSessions().timeout(_readLimit);
-      } else {
-        await session.checkUnsavedChanges(within: _readLimit);
-      }
+      await session.refreshSessions().timeout(_readLimit);
     } on Object {
-      return;
+      // The last listing stands.
     }
+    if (session.state.currentSessionName == null) return;
+    await session.checkUnsavedChanges(within: _readLimit);
   }
 
   static const Duration _readLimit = Duration(seconds: 1);

@@ -1711,6 +1711,24 @@ void main() {
         expect(cubit.state.unsavedChanges, isFalse);
       });
 
+      test('a rig that cannot be compared counts as changed', () async {
+        stubOpen();
+        final cubit = build();
+        addTearDown(cubit.close);
+        await cubit.checkUnsavedChanges(within: const Duration(seconds: 1));
+        expect(cubit.state.unsavedChanges, isTrue);
+
+        await cubit.save();
+        when(
+          () => repository.fingerprint(
+            settings: any(named: 'settings'),
+            chains: any(named: 'chains'),
+          ),
+        ).thenThrow(StateError('awaiting recovery'));
+        await cubit.checkUnsavedChanges(within: const Duration(seconds: 1));
+        expect(cubit.state.unsavedChanges, isTrue);
+      });
+
       test('an unchanged named rig is not saved again', () async {
         stubOpen();
         final cubit = build();
