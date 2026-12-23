@@ -219,6 +219,9 @@ class MidiSyncCubit extends Cubit<MidiSyncState> {
       } else if (clock != _looper.clockSettings) {
         result = _looper.setClockSettings(clock);
         if (result.isOk) result = await _looper.settleClockSettings();
+        // Unanswered while the audio device is away, the looper keeps it for
+        // when the device is back.
+        if (clock == _looper.clockSettings) result = EngineResult.ok;
       }
     }
     if (!isClosed) _useDevices(result.isOk ? next : before);
