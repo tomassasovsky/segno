@@ -86,7 +86,7 @@ abstract final class WavCodec {
   }
 
   /// Decodes a 32-bit float WAV byte stream. Throws [FormatException] for a
-  /// malformed file or an unsupported (non 32-bit-float) format.
+  /// malformed or cut-short file or an unsupported (non 32-bit-float) format.
   static WavData decodeFloat32(Uint8List bytes) {
     final bd = ByteData.view(bytes.buffer, bytes.offsetInBytes, bytes.length);
     if (bytes.length < 12 ||
@@ -128,6 +128,9 @@ abstract final class WavCodec {
     }
 
     final count = dataSize ~/ 4;
+    if (dataOffset + count * 4 > bytes.length) {
+      throw const FormatException('WAV shorter than its data chunk');
+    }
     final samples = Float32List(count);
     for (var i = 0; i < count; i++) {
       samples[i] = bd.getFloat32(dataOffset + i * 4, Endian.little);

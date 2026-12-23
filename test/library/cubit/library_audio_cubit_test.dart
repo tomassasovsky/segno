@@ -229,7 +229,9 @@ void main() {
       expect(cubit.state.recordings, hasLength(1));
     });
 
-    test('a mixdown that does not read fails the listing', () async {
+    test('a mixdown that does not read fails only its own list', () async {
+      when(() => performance.listCaptures())
+          .thenAnswer((_) async => [take('perf-a')]);
       when(
         () => sessions.listSessions(),
       ).thenAnswer((_) async => const [SessionSummary(id: 's-a', name: 'Gig')]);
@@ -240,6 +242,11 @@ void main() {
 
       await cubit.load();
 
+      expect(cubit.state.failedFolders, {LibraryAudioFolder.sessions});
+      expect(cubit.state.loadFailed, isFalse);
+      expect(cubit.state.recordings, hasLength(1));
+
+      cubit.openFolder(LibraryAudioFolder.sessions);
       expect(cubit.state.loadFailed, isTrue);
     });
 
@@ -1118,6 +1125,33 @@ void main() {
           expect(cubit.state.error, LibraryAudioError.dawProjectFailed);
         },
       );
+
+      test('it shows after a copy of the same take failed', () async {
+        drive.spaceAnswer = const (totalBytes: 10, freeBytes: 0);
+        final cubit = await withRecording(capture);
+        await cubit.export(LibraryAudioExportKind.recording, purpose: 'p');
+        expect(cubit.state.export, isA<LibraryExportFailed>());
+
+        final writing = cubit.writeProject();
+        expect(cubit.state.export, isA<LibraryExportRunning>());
+        render.complete(true);
+        await writing;
+      });
+
+      test('a listing that fails meanwhile keeps it cancellable', () async {
+        final cubit = await withRecording(capture);
+        final writing = cubit.writeProject();
+        when(() => performance.listCaptures())
+            .thenThrow(const FileSystemException());
+        await cubit.load();
+
+        expect(cubit.state.selectedExport, isA<LibraryExportRunning>());
+        expect(cubit.state.loadFailed, isFalse);
+        cubit.cancelExport();
+        render.complete(false);
+        await writing;
+        expect(dawWrites, isEmpty);
+      });
 
       test('nothing else is copied or made meanwhile', () async {
         final cubit = await withRecording(capture);

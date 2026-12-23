@@ -270,7 +270,7 @@ class LibraryAudioState extends Equatable {
   /// Creates a [LibraryAudioState].
   const new({
     this.loaded = false,
-    this.loadFailed = false,
+    this.failedFolders = const {},
     this.folder = LibraryAudioFolder.performances,
     this.query = '',
     this.recordings = const [],
@@ -288,8 +288,8 @@ class LibraryAudioState extends Equatable {
   /// Whether the lists have been read once.
   final bool loaded;
 
-  /// Whether the last read of the lists failed; they are empty then.
-  final bool loadFailed;
+  /// The lists whose last read failed; they are empty then.
+  final Set<LibraryAudioFolder> failedFolders;
 
   /// The list that shows.
   final LibraryAudioFolder folder;
@@ -329,6 +329,9 @@ class LibraryAudioState extends Equatable {
   /// export), while Delete would be refused; null when Delete may go.
   final String? deleteBlockedBy;
 
+  /// Whether the last read of the list that shows failed.
+  bool get loadFailed => failedFolders.contains(folder);
+
   /// The list's items that match the search.
   List<LibraryAudioItem> get items {
     final needle = query.trim().toLowerCase();
@@ -361,7 +364,7 @@ class LibraryAudioState extends Equatable {
   /// Returns a copy for the next emit.
   LibraryAudioState copyWith({
     bool? loaded,
-    bool? loadFailed,
+    Set<LibraryAudioFolder>? failedFolders,
     LibraryAudioFolder? folder,
     String? query,
     List<LibraryRecording>? recordings,
@@ -383,7 +386,7 @@ class LibraryAudioState extends Equatable {
     bool clearError = false,
   }) => LibraryAudioState(
     loaded: loaded ?? this.loaded,
-    loadFailed: loadFailed ?? this.loadFailed,
+    failedFolders: failedFolders ?? this.failedFolders,
     folder: folder ?? this.folder,
     query: query ?? this.query,
     recordings: recordings ?? this.recordings,
@@ -405,7 +408,7 @@ class LibraryAudioState extends Equatable {
   @override
   List<Object?> get props => [
     loaded,
-    loadFailed,
+    failedFolders,
     folder,
     query,
     recordings,

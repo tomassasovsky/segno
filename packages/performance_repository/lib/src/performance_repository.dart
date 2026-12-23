@@ -1508,13 +1508,16 @@ class PerformanceRepository {
   /// finalized (a crash the boot salvage has not finished), and any bundle
   /// still carrying [recoveryMarkerName] (salvage output that has not moved
   /// yet). An unreadable sidecar leaves its bundle out; a missing root lists
-  /// nothing, and one that does not read throws [FileSystemException].
+  /// nothing, and one that does not read throws [FileSystemException]. A
+  /// recovered folder that does not read leaves only its own takes out.
   Future<List<CaptureSummary>> listCaptures() async {
     final root = await _exportsRoot();
-    final out = <CaptureSummary>[
-      ..._capturesIn(root, recovered: false),
-      ..._capturesIn('$root/$recoveredDirName', recovered: true),
-    ];
+    final out = <CaptureSummary>[..._capturesIn(root, recovered: false)];
+    try {
+      out.addAll(_capturesIn('$root/$recoveredDirName', recovered: true));
+    } on FileSystemException {
+      // The takes in the root still list.
+    }
     final epoch = DateTime.fromMillisecondsSinceEpoch(0);
     out.sort((a, b) {
       final byTime = (b.startedAt ?? epoch).compareTo(a.startedAt ?? epoch);

@@ -72,48 +72,67 @@ class LibraryAudioCubit({
   bool _cancelRequested = false;
 
   /// Reads both lists. The selection stays when its item is still there. A
-  /// read that fails empties them ([LibraryAudioState.loadFailed]).
+  /// list that does not read is emptied and marked
+  /// ([LibraryAudioState.failedFolders]); while a copy or a render runs it
+  /// stays as it was, so the running item keeps its progress and `Cancel`.
   Future<void> load() async {
-    final List<CaptureSummary> captures;
-    final mixdowns = <LibraryMixdown>[];
-    try {
-      captures = await _performance.listCaptures();
-      for (final session in await _sessions.listSessions()) {
-        if (session.unreadable) continue;
-        final mixdown = await _sessions.mixdownOf(session.id);
-        if (mixdown != null) mixdowns.add(LibraryMixdown(session, mixdown));
-      }
-    } on Object {
-      if (isClosed) return;
-      stopPreview();
-      emit(
-        state.copyWith(
-          loaded: true,
-          loadFailed: true,
-          recordings: const [],
-          mixdowns: const [],
-          clearSelection: true,
-        ),
-      );
-      return;
-    }
+    final recordings = await _readRecordings();
+    final mixdowns = await _readMixdowns();
     if (isClosed) return;
-    final recordings = [for (final c in captures) LibraryRecording(c)];
+    final running = state.export is LibraryExportRunning;
+    final shownRecordings =
+        recordings ?? (running ? state.recordings : const []);
+    final shownMixdowns = mixdowns ?? (running ? state.mixdowns : const []);
     final keys = {
-      for (final i in recordings) i.key,
-      for (final i in mixdowns) i.key,
+      for (final i in shownRecordings) i.key,
+      for (final i in shownMixdowns) i.key,
     };
     final keep = keys.contains(state.selectedKey);
     if (!keep) stopPreview();
     emit(
       state.copyWith(
         loaded: true,
-        loadFailed: false,
-        recordings: recordings,
-        mixdowns: mixdowns,
+        failedFolders: {
+          for (final (folder, list) in [
+            (LibraryAudioFolder.performances, recordings),
+            (LibraryAudioFolder.sessions, mixdowns),
+          ])
+            if (list == null &&
+                (!running || state.failedFolders.contains(folder)))
+              folder,
+        },
+        recordings: shownRecordings,
+        mixdowns: shownMixdowns,
         clearSelection: !keep,
       ),
     );
+  }
+
+  /// The finished recordings, or null when they do not read.
+  Future<List<LibraryRecording>?> _readRecordings() async {
+    try {
+      return [
+        for (final capture in await _performance.listCaptures())
+          LibraryRecording(capture),
+      ];
+    } on Object {
+      return null;
+    }
+  }
+
+  /// The sessions that have a mixdown, or null when they do not read.
+  Future<List<LibraryMixdown>?> _readMixdowns() async {
+    try {
+      final mixdowns = <LibraryMixdown>[];
+      for (final session in await _sessions.listSessions()) {
+        if (session.unreadable) continue;
+        final mixdown = await _sessions.mixdownOf(session.id);
+        if (mixdown != null) mixdowns.add(LibraryMixdown(session, mixdown));
+      }
+      return mixdowns;
+    } on Object {
+      return null;
+    }
   }
 
   /// Shows [folder]'s list.
@@ -646,7 +665,7 @@ class LibraryAudioCubit({
     emit(
       state.copyWith(
         clearError: true,
-        clearExport: _failureSeen,
+        clearExport: !renders && _failureSeen,
         export: renders
             ? LibraryExportRunning(item.key, name: item.name, drive: null)
             : null,
