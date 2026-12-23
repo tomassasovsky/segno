@@ -25,3 +25,4 @@ export 'test_console_services.dart';
 export 'test_fade_settings.dart';
 export 'test_fx_catalogue.dart';
 export 'test_mix_settings.dart';
+export 'test_storage_cubit.dart';

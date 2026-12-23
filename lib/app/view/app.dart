@@ -64,6 +64,7 @@ import 'package:segno/looper/cubit/stage_edit_cubit.dart';
 import 'package:segno/looper/looper.dart';
 import 'package:segno/looper/model/owned_setting.dart';
 import 'package:segno/looper/model/stored_track_name.dart';
+import 'package:segno/looper/view/sound/sound_warm_up.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/pedal/cubit/encoder_cubit.dart';
 import 'package:segno/pedal/pedal.dart';
@@ -791,6 +792,9 @@ class _AppState extends State<App> {
             },
           ),
           BlocProvider(
+            // Not lazy: only the Displays page reads this cubit, but the saved
+            // rate paces the meters and playheads from startup.
+            lazy: false,
             create: (context) {
               final cubit = RefreshRateCubit(
                 repository: context.read<LooperRepository>(),
@@ -1626,7 +1630,9 @@ class _AppViewState extends State<_AppView> {
       highContrastTheme: painted(AppTheme.highContrast),
       localizationsDelegates: appLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      home: const LooperPage(),
+      home: context.read<ApplianceHost>().isConsole
+          ? const SoundWarmUp(child: LooperPage())
+          : const LooperPage(),
       debugShowCheckedModeBanner: false,
       builder: (context, child) {
         // Console only: the appliance has no input method (ivi-homescreen

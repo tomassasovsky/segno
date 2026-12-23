@@ -8,6 +8,7 @@ import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/power_dialog.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/common/system_sheet.dart';
+import 'package:segno/storage/cubit/storage_cubit.dart';
 
 import '../../helpers/helpers.dart';
 import '../../helpers/test_log.dart';
@@ -33,12 +34,19 @@ Future<void> _pump(
   PowerSnapshot snapshot = _named,
   Future<void> Function()? save,
   String? stagedUpdate,
+  StorageCubit? storage,
 }) {
   cubit.press(snapshot);
   _console(tester);
   return tester.pumpApp(
-    BlocProvider.value(
-      value: cubit,
+    MultiBlocProvider(
+      providers: [
+        BlocProvider.value(value: cubit),
+        if (storage == null)
+          BlocProvider(create: (_) => testStorageCubit())
+        else
+          BlocProvider.value(value: storage),
+      ],
       child: Scaffold(
         body: PowerDialog(
           snapshot: () => snapshot,
@@ -420,6 +428,36 @@ void main() {
       expect(log, ['save', 'save', 'powerOff']);
     });
 
+    testWidgets('a failed save says when Internal is nearly full, and only '
+        'then', (tester) async {
+      const body =
+          'The session could not be saved, so nothing was switched off.';
+      final storage = testStorageCubit(low: true);
+      addTearDown(storage.close);
+      final cubit = _cubit();
+      addTearDown(cubit.close);
+      await _pump(
+        tester,
+        cubit,
+        save: () async => throw Exception('disk full'),
+        storage: storage,
+      );
+      await tester.tap(find.byKey(const Key('power_shut_down')));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text(body), findsOneWidget);
+      expect(find.textContaining('nearly full'), findsNothing);
+
+      await storage.refresh();
+      await tester.pump();
+      await tester.pump();
+      expect(
+        find.text('$body Internal storage is nearly full.'),
+        findsOneWidget,
+      );
+      expect(find.text('Your loops are still here.'), findsOneWidget);
+    });
+
     testWidgets(
       'the sheet is 1080 wide, centred at 56% of the stage under the band, '
       'with Cancel on the left and Shut down filled',
@@ -429,8 +467,11 @@ void main() {
         _console(tester);
         cubit.press(_named);
         await tester.pumpApp(
-          BlocProvider.value(
-            value: cubit,
+          MultiBlocProvider(
+            providers: [
+              BlocProvider.value(value: cubit),
+              BlocProvider(create: (_) => testStorageCubit()),
+            ],
             child: Builder(
               builder: (context) => TextButton(
                 onPressed: () => unawaited(
@@ -495,8 +536,11 @@ void main() {
       _console(tester);
       cubit.press(_named);
       await tester.pumpApp(
-        BlocProvider.value(
-          value: cubit,
+        MultiBlocProvider(
+          providers: [
+            BlocProvider.value(value: cubit),
+            BlocProvider(create: (_) => testStorageCubit()),
+          ],
           child: Builder(
             builder: (context) => TextButton(
               onPressed: () => unawaited(

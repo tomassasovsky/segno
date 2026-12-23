@@ -11770,7 +11770,7 @@ static int poll_file_reaches_size_for_test(const char* path, long min_bytes,
  * (#405); 2 = an aborted take logs LE_PLOG_RECORD_ABORT; 1 = it logged a
  * RECORD_END (every capture written before #264). See the format doc's "What
  * `version` means". */
-#define LE_TEST_EVENTS_VERSION 21
+#define LE_TEST_EVENTS_VERSION 22
 
 static size_t read_binary_file_for_test(const char* path, unsigned char* out,
                                         size_t cap) {
@@ -21705,6 +21705,153 @@ static void test_record_second_press_in_start_block_waits_for_publication(void) 
   CHECK(le_engine_record(e, 0) == LE_OK); /* the finish, as usual */
   tg_advance(e, 64);
   CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_PLAYING);
+  le_engine_destroy(e);
+}
+
+/* SEG-52: two empty tracks waiting on one count-in. The commit starts the
+ * first, then the second start empties it again (close_active_capture) on the
+ * same frame, with no command on that track to ticket. Record on it inside
+ * the committing block is therefore admitted before that block publishes. It
+ * is safe: the emptied take captured no frame, so the block holds none of its
+ * PCM. The hook fills the live buffer with NaN and presses Record at the first
+ * frame that reads the track as emptied; the rest of the block must neither
+ * play nor write that buffer, which stays mapped until the block publishes. */
+static int g_launch_empty_fired, g_launch_empty_rc, g_launch_empty_block;
+static float* g_launch_empty_held;
+static void launch_empty_hook(le_engine* e, int stage) {
+  if (stage != 5) return;
+  if (load_i32(&e->tracks[2].a_state) != LE_TRACK_RECORDING) return;
+  le_test_fade_hook = NULL;
+  g_launch_empty_fired = 1;
+  le_track* t = &e->tracks[0];
+  le_lane* ln = &t->lanes[0];
+  const int live = load_i32(&ln->a_live);
+  CHECK(load_i32(&t->a_state) == LE_TRACK_EMPTY);
+  CHECK(load_i32(&t->a_pending_launch) == 0);
+  CHECK(load_i32(&t->a_launch_grace) == 0);
+  g_launch_empty_held = ln->pool[live];
+  for (int i = 0; i < e->max_loop_frames; ++i) g_launch_empty_held[i] = NAN;
+  g_launch_empty_rc = capture_guard_press(e, 0);
+  CHECK(ln->pool[live] != g_launch_empty_held); /* replaced, not zeroed */
+  int retired = 0;
+  for (int i = 0; i < e->retired_count; ++i)
+    if (e->retired_buf[i] == g_launch_empty_held) retired = 1;
+  CHECK(retired);
+}
+
+static void test_record_after_launch_empties_sibling_leaves_block_alone(void) {
+  printf("test_record_after_launch_empties_sibling_leaves_block_alone\n");
+  for (int variant = 0; variant < 4; ++variant) {
+    const int image = variant & 1, with_fx = variant >> 1;
+    le_engine* e = emptying_fixture(1);
+    /* An effect keeps the empty track out of the mixer's idle skip, so the
+     * mixer does load its live pointer every frame. */
+    if (with_fx) {
+      CHECK(le_engine_set_lane_fx(e, 0, 0, 0, LE_FX_DRIVE) == LE_OK);
+      CHECK(le_engine_set_lane_fx_count(e, 0, 0, 1, 0) == LE_OK);
+    }
+    CHECK(record_start_count(e, 1) == LE_OK);
+    CHECK(le_engine_record(e, 0) == LE_OK);
+    CHECK(le_engine_record(e, 2) == LE_OK);
+    drain(e);
+    CHECK(load_i32(&e->tracks[0].a_pending_launch) == 1);
+    CHECK(load_i32(&e->tracks[2].a_pending_launch) == 1);
+    g_capture_guard_image = image;
+    g_launch_empty_fired = 0;
+    g_launch_empty_rc = 0;
+    g_launch_empty_block = 0;
+    float in[64], out[64];
+    for (int i = 0; i < 64; ++i) in[i] = .1f;
+    le_test_fade_hook = launch_empty_hook;
+    while (!g_launch_empty_fired && g_launch_empty_block++ < 10000) {
+      le_engine_process(e, out, in, 64);
+      for (int i = 0; i < 64; ++i) CHECK(isfinite(out[i]));
+    }
+    le_test_fade_hook = NULL;
+    CHECK(g_launch_empty_fired);
+    CHECK(g_launch_empty_rc == LE_OK);
+    /* Retired buffers are freed by the next drain, not by the callback. */
+    for (int i = 0; i < e->max_loop_frames; ++i)
+      CHECK(isnan(g_launch_empty_held[i]));
+    drain(e);
+    CHECK(load_i32(&e->tracks[0].a_state) == LE_TRACK_RECORDING);
+    CHECK(load_i32(&e->tracks[2].a_state) != LE_TRACK_RECORDING);
+    le_engine_destroy(e);
+  }
+}
+
+static int ring_room(le_engine* e) {
+  return (int)(e->ring.capacity - 1 -
+               (atomic_load_explicit(&e->ring.tail, memory_order_relaxed) -
+                atomic_load_explicit(&e->ring.head, memory_order_acquire)));
+}
+
+/* SEG-52: a Record that redefines the grid posts a CLEAR ahead of itself.
+ * With no room in the ring for the whole sequence the press must fail before
+ * it changes anything: the undone take stays redoable, with its audio. */
+static void test_record_grid_clear_without_ring_room_changes_nothing(void) {
+  printf("test_record_grid_clear_without_ring_room_changes_nothing\n");
+  for (int image = 0; image <= 1; ++image) {
+    /* 0: no slot at all; 1 and 2: the CLEAR fits, the rest does not. */
+    for (int room = 0; room <= 2 - image; ++room) {
+      le_engine* e = capture_guard_fixture();
+      CHECK(le_engine_undo(e, 0) == LE_OK);
+      drain(e);
+      CHECK(le_engine_undo(e, 0) == LE_OK);
+      drain(e);
+      le_track* t = &e->tracks[0];
+      CHECK(load_i32(&t->a_state) == LE_TRACK_EMPTY);
+      CHECK(load_i32(&e->a_master_len) == LOOP_N);
+      CHECK(t->redo_count == 2);
+      const int live = load_i32(&t->lanes[0].a_live);
+      float* const held = t->lanes[0].pool[live];
+      const int32_t empty_len = t->empty_len;
+      le_engine_drain_events(e);
+      while (ring_room(e) > room)
+        CHECK(le_push(e, 0, 0, 0) == LE_OK);
+      const uint64_t posted = e->commands_posted;
+      g_capture_guard_image = image;
+      CHECK(capture_guard_press(e, 0) == LE_ERR_INVALID);
+      CHECK(e->commands_posted == posted);
+      CHECK(t->redo_count == 2);
+      CHECK(t->empty_len == empty_len);
+      CHECK(t->lanes[0].pool[live] == held);
+      drain(e);
+      CHECK(load_i32(&t->a_state) == LE_TRACK_EMPTY);
+      CHECK(load_i32(&e->a_master_len) == LOOP_N);
+      CHECK(le_engine_redo(e, 0) == LE_OK);
+      drain(e);
+      CHECK(load_i32(&t->a_state) == LE_TRACK_PLAYING);
+      float pcm[LOOP_N];
+      CHECK(le_engine_export_track(e, 0, pcm, LOOP_N) == LOOP_N);
+      for (int i = 0; i < LOOP_N; ++i) CHECK(pcm[i] == 1.0f);
+      le_engine_destroy(e);
+    }
+  }
+}
+
+/* SEG-52: the internal CLEAR must not let anything else into the slots the
+ * press counted. Here the track was cleared in mid overdub and the callback has
+ * not applied it, so a general event drain would top up its shadow slots. */
+static void test_record_grid_clear_keeps_the_ring_room_it_checked(void) {
+  printf("test_record_grid_clear_keeps_the_ring_room_it_checked\n");
+  le_engine* e = make_configured_engine();
+  record_base_loop(e, 1.0f);
+  CHECK(le_engine_record(e, 0) == LE_OK); /* punch in */
+  drain(e);
+  pump_frames(e, 1.0f, LOOP_N / 2);
+  le_track* t = &e->tracks[0];
+  CHECK(load_i32(&t->a_state) == LE_TRACK_OVERDUBBING);
+  CHECK(load_i32(&t->a_layer_in_flight) != 0);
+  CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+  CHECK(t->clear_restore_pending);
+  /* CLEAR, one unmute, RECORD */
+  while (ring_room(e) > 3) CHECK(le_push(e, 0, 0, 0) == LE_OK);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  CHECK(ring_room(e) == 0);
+  drain(e);
+  CHECK(load_i32(&t->a_state) == LE_TRACK_RECORDING);
+  CHECK(load_i32(&e->a_master_len) == 0);
   le_engine_destroy(e);
 }
 
@@ -40326,6 +40473,26 @@ static void test_unroute_burst_reclaims_all_trailing_on_drain(void) {
   le_engine_destroy(e);
 }
 
+/* SEG-27: the host polls the snapshot at frame rate, and every poll drains
+ * events. Polls that land after the burst was accepted but before the block
+ * that applies it see the lanes still routed: they must leave the reclaim
+ * pending, so the first drain after that block frees the whole run. */
+static void test_unroute_burst_reclaims_after_polls_before_the_block(void) {
+  printf("test_unroute_burst_reclaims_after_polls_before_the_block\n");
+  le_engine* e = make_reclaim_engine(4);
+  for (int lane = 1; lane <= 3; ++lane) {
+    CHECK(le_engine_set_lane_input(e, 0, lane, -1) == LE_OK);
+    CHECK(reclaim_lane_count(e) == 4); /* a poll: le_engine_get_snapshot */
+  }
+  drain(e); /* the block applies the un-routes */
+  le_engine_drain_events(e);
+  CHECK(e->tracks[0].pending_lane_trim == 0); /* spent once it has acted */
+  drain(e); /* publish the deferred structural trim */
+  CHECK(reclaim_lane_count(e) == 1);
+  CHECK(reclaim_lane_input(e, 0) == 0);
+  le_engine_destroy(e);
+}
+
 /* A recoverable trailing lane fences the DEFERRED burst trim exactly as it
  * fences the immediate one (#594): the drain pass judges by the engine-owned
  * recoverable flag, so a burst that un-routes onto a still-restorable lane
@@ -41555,6 +41722,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_heard_edits.h"
 #include "test_engine_heard_perf.h"
 #include "test_engine_lane_stems.h"
+#include "test_engine_recipe_stems.h"
 #include "test_engine_perf_autostop.h"
 #include "test_engine_perf_raw.h"
 #include "test_engine_perf_render_memory.h"
@@ -41578,6 +41746,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_le_math.h"
 #include "test_engine_lane_chain_sleep.h"
 #include "test_engine_overdub_stop_park.h"
+#include "test_engine_bus_fault.h"
 
 /* le_platform_name_thread names the thread that calls it (#1563): per-thread
  * tools on the console read these names, and an unnamed engine thread reads
@@ -41669,6 +41838,9 @@ int main(void) {
     SHARD(test_dc_edits_printed);
     SHARD(test_dc_edits_monitor);
     SHARD(test_dc_edits_heard_source);
+    SHARD(test_dc_edits_take_source);
+    SHARD(test_dc_edits_take_source_kinds);
+    SHARD(test_dc_edits_take_source_jobs);
     SHARD(test_dc_edits_rendered);
     SHARD(test_dc_edits_first_effect);
     SHARD(test_dc_edits_third_switch);
@@ -41769,6 +41941,7 @@ int main(void) {
   SHARD(run_history_replay_tests);
   SHARD(run_overdub_replay_tests);
   SHARD(run_lane_stems_tests);
+  SHARD(run_recipe_stems_tests);
   if (getenv("SEGNO_HISTORY_TESTS_ONLY")) return g_failures ? 1 : 0;
   SHARD(run_peel_tests);
   SHARD(run_history_seq_tests);
@@ -41857,6 +42030,9 @@ int main(void) {
   SHARD(test_record_refuses_after_grace_cancel_until_published);
   SHARD(test_record_refuses_after_void_take_until_published);
   SHARD(test_record_second_press_in_start_block_waits_for_publication);
+  SHARD(test_record_after_launch_empties_sibling_leaves_block_alone);
+  SHARD(test_record_grid_clear_without_ring_room_changes_nothing);
+  SHARD(test_record_grid_clear_keeps_the_ring_room_it_checked);
   SHARD(test_record_image_deferred_shadow_survives_until_capture);
   SHARD(test_record_image_acceptance_and_arm);
   SHARD(test_armed_image_keeps_live_faders_and_cancel_drops_context);
@@ -42672,6 +42848,9 @@ int main(void) {
   SHARD(test_output_setters_reject_invalid_and_clamp);
   SHARD(test_cut_sound_silences_full_wet_chain_at_once);
   SHARD(test_output_bus_honours_disabled_channels);
+  SHARD(test_output_bus_recovers_from_a_bad_frame_in_one_block);
+  SHARD(test_plain_output_bus_drops_only_the_bad_sample);
+  SHARD(test_output_bus_resets_an_effect_that_breaks);
   SHARD(test_fx_retype_mid_drain_starts_clean);
   SHARD(test_perf_follow_survives_configure_and_capture_bus);
   SHARD(test_cut_sound_stops_tracks_and_clears_tails);
@@ -42715,6 +42894,7 @@ int main(void) {
   SHARD(test_recoverable_undo_to_empty_redo_lifecycle);
   SHARD(test_unroute_trims_trailing_lanes_only);
   SHARD(test_unroute_burst_reclaims_all_trailing_on_drain);
+  SHARD(test_unroute_burst_reclaims_after_polls_before_the_block);
   SHARD(test_unroute_burst_recoverable_lane_fences_drain_trim);
   SHARD(test_unroute_never_trims_recoverable_lane);
   SHARD(test_unroute_trim_declines_while_capturing);

@@ -24,7 +24,11 @@ builds and publishes the image:
    to produce both a flashable `.wic` image and a signed `.raucb` update
    bundle, and checks that the image carries that run's firmware.
 3. It publishes the `.raucb` and a channel manifest as a GitHub Release, then
-   asks the update mirror that the consoles poll to sync.
+   asks the update mirror that the consoles poll to sync. The run fails if
+   the mirror does not serve the new version within six minutes. Without the
+   `SEGNO_SYNC_TOKEN` secret it cannot ask, so it waits up to fifteen minutes
+   for the mirror's own poll. The GitHub Release stays published: check the
+   mirror, do not run the build again.
 
 A push to the `experimental` branch publishes to the experimental channel, and
 a `v*` tag publishes to production. A manual run can choose the channel and
