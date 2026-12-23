@@ -34,19 +34,35 @@ class _UsbUpdatePageState extends State<UsbUpdatePage> {
     _usb.open();
   }
 
+  bool _left = false;
+
+  /// Said as the page starts to close, not when it is gone: a failure seen
+  /// here is not shown again on Updates, and one that comes while the page
+  /// slides away is kept.
+  void _leave() {
+    if (_left) return;
+    _left = true;
+    _usb.leave();
+  }
+
   @override
   void dispose() {
-    _usb.leave();
+    _leave();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => BlocProvider(
-    create: (context) => FreeDrivesCubit(
-      storage: context.read<StorageRepository>(),
-      guards: context.read<GuardRegistry>(),
+  Widget build(BuildContext context) => PopScope(
+    onPopInvokedWithResult: (didPop, _) {
+      if (didPop) _leave();
+    },
+    child: BlocProvider(
+      create: (context) => FreeDrivesCubit(
+        storage: context.read<StorageRepository>(),
+        guards: context.read<GuardRegistry>(),
+      ),
+      child: const UsbUpdateView(),
     ),
-    child: const UsbUpdateView(),
   );
 }
 
@@ -63,11 +79,16 @@ class _UsbUpdateViewState extends State<UsbUpdateView> {
   /// The package the player picked; null takes the newest one that installs.
   UsbUpdatePackage? _picked;
 
+  /// What the page shows. It holds still while the page closes.
+  UsbUpdateState _shown = const UsbUpdateState();
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final cubit = context.read<UsbUpdateCubit>();
-    final state = context.watch<UsbUpdateCubit>().state;
+    final now = context.watch<UsbUpdateCubit>().state;
+    if (ModalRoute.of(context)?.isActive ?? true) _shown = now;
+    final state = _shown;
     final installed = context.watch<UpdateCubit>().state.currentVersion;
 
     bool installs(UsbUpdatePackage package) {

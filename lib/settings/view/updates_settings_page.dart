@@ -44,6 +44,11 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage> {
   /// focus whenever the state changes.
   final FocusNode _next = FocusNode(debugLabel: 'UpdatesNext');
 
+  /// The node of Install from USB, the action while a USB update runs. Its
+  /// own, so the button keeps the focus when the player comes back from that
+  /// page with a run going.
+  final FocusNode _usb = FocusNode(debugLabel: 'UpdatesUsb');
+
   @override
   void initState() {
     super.initState();
@@ -53,16 +58,19 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage> {
   @override
   void dispose() {
     _next.dispose();
+    _usb.dispose();
     super.dispose();
   }
 
   /// Moves the encoder to the current state's action once it is built.
   void _focusNext() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _next.context == null || !_next.canRequestFocus) return;
+      if (!mounted) return;
+      final next = context.read<UsbUpdateCubit>().state.runs ? _usb : _next;
+      if (next.context == null || !next.canRequestFocus) return;
       // Not from under a sheet: the encoder would press the page behind it.
       if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
-      _next.requestFocus();
+      next.requestFocus();
     });
   }
 
@@ -109,7 +117,12 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage> {
                   storage: context.read<StorageRepository>(),
                   guards: context.read<GuardRegistry>(),
                 ),
-                child: _ThisVersion(state: state, cubit: cubit, next: _next),
+                child: _ThisVersion(
+                  state: state,
+                  cubit: cubit,
+                  next: _next,
+                  usbNode: _usb,
+                ),
               ),
             ),
             const SizedBox(width: 12),
@@ -219,11 +232,17 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage> {
 /// the state's mark, the version, one sentence, the download's progress,
 /// and the buttons: Check now and Install from USB, then the state's own.
 class _ThisVersion extends StatelessWidget {
-  const new({required this.state, required this.cubit, required this.next});
+  const new({
+    required this.state,
+    required this.cubit,
+    required this.next,
+    required this.usbNode,
+  });
 
   final UpdateState state;
   final UpdateCubit cubit;
   final FocusNode next;
+  final FocusNode usbNode;
 
   @override
   Widget build(BuildContext context) {
@@ -232,12 +251,7 @@ class _ThisVersion extends StatelessWidget {
     final driveFree =
         drive != null && context.watch<FreeDrivesCubit>().state.contains(drive);
     final usb = context.watch<UsbUpdateCubit>().state;
-    final usbRuns = switch (usb.phase) {
-      UsbUpdatePhase.copying ||
-      UsbUpdatePhase.waiting ||
-      UsbUpdatePhase.installing => true,
-      _ => false,
-    };
+    final usbRuns = usb.runs;
     final offered = state.available;
     final offeredVersion = offered == null ? null : '${offered.version}';
     final megabytes = (offered?.size ?? 0) > 0
@@ -557,7 +571,7 @@ class _ThisVersion extends StatelessWidget {
                           ...actions,
                           SetupButton(
                             key: const Key('updates_check'),
-                            focusNode: checkIsNext && !usbRuns ? next : null,
+                            focusNode: checkIsNext ? next : null,
                             label: l10n.setupCheckNow,
                             onTap: busy ? null : () => unawaited(cubit.check()),
                           ),
@@ -569,7 +583,7 @@ class _ThisVersion extends StatelessWidget {
                           ),
                         SetupButton(
                           key: const Key('updates_load_usb'),
-                          focusNode: usbRuns ? next : null,
+                          focusNode: usbNode,
                           label: l10n.setupInstallFromUsb,
                           onTap: busy && !state.usbInstalling
                               ? null

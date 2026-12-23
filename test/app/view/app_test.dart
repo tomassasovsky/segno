@@ -4235,6 +4235,79 @@ void main() {
       expect(noticeUp(tester, AppNoticeId.usbUpdateFailed), isFalse);
     });
 
+    testWidgets('a USB run leaves the encoder on Install from USB back on '
+        'Updates, and a failure seen there is not shown again (SEG-253)', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final usb = tester
+          .element(find.byType(TracksView))
+          .read<UsbUpdateCubit>();
+      final back = find.byKey(const Key('setup_leading')).hitTestable();
+      unawaited(openUpdateSettings());
+      await tester.pumpAndSettle();
+      final load = find.byKey(const Key('updates_load_usb'));
+      Focus.of(
+        tester.element(find.descendant(of: load, matching: find.byType(Text))),
+      ).requestFocus();
+      await tester.pumpAndSettle();
+      final focused = FocusManager.instance.primaryFocus;
+      expect(focused?.debugLabel, 'UpdatesUsb');
+
+      unawaited(openUsbUpdate());
+      await tester.pumpAndSettle();
+      // Its bar runs until the copy ends, so nothing settles.
+      usb.emit(const UsbUpdateState(phase: UsbUpdatePhase.installing));
+      await tester.pump();
+      await tester.tap(back);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(UsbUpdatePage), findsNothing);
+      expect(FocusManager.instance.primaryFocus, focused);
+
+      unawaited(openUsbUpdate());
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      usb.emit(
+        const UsbUpdateState(
+          phase: UsbUpdatePhase.failed,
+          error: UsbUpdateError.failed,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(back);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      // On its way out: Updates shows nothing, the page still says why.
+      expect(find.byKey(const Key('updates_usb_failed_notice')), findsNothing);
+      expect(
+        find.text('The package could not be installed. Nothing was changed.'),
+        findsOneWidget,
+      );
+      // The drive goes, or the like, before the page is gone: kept.
+      usb.emit(
+        const UsbUpdateState(
+          phase: UsbUpdatePhase.failed,
+          error: UsbUpdateError.removed,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('updates_usb_failed_notice')),
+        findsOneWidget,
+      );
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('a USB update that fails with Updates open is not said again '
         'when it closes (SEG-253)', (tester) async {
       tester.view
