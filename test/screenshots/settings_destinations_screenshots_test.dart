@@ -73,6 +73,24 @@ void main() {
     }
   }
 
+  // Storage after a delete: how many captures went, then that none is left
+  // to delete.
+  testWidgets('storage_deleted', (tester) async {
+    await DestinationHarness().pump(tester);
+    unawaited(openStorageSettings());
+    await tester.pumpAndSettle();
+    for (final name in const ['deleted', 'none_old']) {
+      await tester.tap(find.byKey(const Key('storage_delete_captures')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('console_confirm_confirm')));
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/settings_storage_$name.png'),
+      );
+    }
+  }, skip: !rendersScreenshots);
+
   // The Setup home with the SetupHome board's values on its tiles.
   testWidgets('home', (tester) async {
     final link = FakePedalLink();

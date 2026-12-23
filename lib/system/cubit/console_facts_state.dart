@@ -27,6 +27,7 @@ class ConsoleFactsState extends Equatable {
     this.givenName = '',
     this.busy = false,
     this.actionFailed = false,
+    this.deletedCaptures,
   });
 
   /// Whether this build can read any of it.
@@ -59,6 +60,11 @@ class ConsoleFactsState extends Equatable {
   /// five correct figures off the screen with it.
   final bool actionFailed;
 
+  /// How many captures the last delete removed, 0 when none was old enough;
+  /// null until a delete lands, and again once the next one starts or the
+  /// facts are loaded afresh.
+  final int? deletedCaptures;
+
   /// Whether the Storage face can draw figures at all.
   ///
   /// A supported build whose READ threw is not usable: zeroes drawn as facts
@@ -84,6 +90,8 @@ class ConsoleFactsState extends Equatable {
     String? givenName,
     bool? busy,
     bool? actionFailed,
+    int? deletedCaptures,
+    bool clearDeletedCaptures = false,
   }) => ConsoleFactsState(
     supported: supported ?? this.supported,
     status: status ?? this.status,
@@ -92,6 +100,9 @@ class ConsoleFactsState extends Equatable {
     givenName: givenName ?? this.givenName,
     busy: busy ?? this.busy,
     actionFailed: actionFailed ?? this.actionFailed,
+    deletedCaptures: clearDeletedCaptures
+        ? null
+        : (deletedCaptures ?? this.deletedCaptures),
   );
 
   @override
@@ -103,5 +114,6 @@ class ConsoleFactsState extends Equatable {
     givenName,
     busy,
     actionFailed,
+    deletedCaptures,
   ];
 }

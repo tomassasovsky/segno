@@ -778,6 +778,42 @@ void main() {
         );
       });
 
+      testWidgets('a delete says how many went under its button, then that '
+          'none is old enough; the next visit starts clean', (tester) async {
+        final l10n = await pump(tester);
+        final result = find.byKey(const Key('storage_deleted_captures'));
+        Future<void> delete() async {
+          await tester.tap(find.byKey(const Key('storage_delete_captures')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('console_confirm_confirm')));
+          await tester.pumpAndSettle();
+        }
+
+        expect(result, findsNothing);
+
+        await delete();
+        expect(tester.widget<Text>(result).data, 'Deleted 14 captures');
+        expect(
+          tester.getTopLeft(result).dy,
+          greaterThan(
+            tester
+                .getBottomLeft(find.byKey(const Key('storage_delete_captures')))
+                .dy,
+          ),
+        );
+
+        await delete();
+        expect(
+          tester.widget<Text>(result).data,
+          l10n.setupStorageNoOldCaptures(30),
+        );
+
+        // What opening the page does.
+        await facts.load();
+        await tester.pumpAndSettle();
+        expect(result, findsNothing);
+      });
+
       testWidgets('a refused write says so beside its button, and the '
           'figures stay', (tester) async {
         final l10n = await pump(tester, client: _FailingDeleteFactsClient());
@@ -788,6 +824,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byKey(const Key('storage_action_failed')), findsOneWidget);
+        expect(find.byKey(const Key('storage_deleted_captures')), findsNothing);
         expect(find.text(l10n.storageUnknown), findsNothing);
         expect(facts.state.hasStorage, isTrue);
         expect(facts.state.busy, isFalse);

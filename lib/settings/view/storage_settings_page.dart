@@ -783,12 +783,23 @@ class _FreeUpBlock extends StatelessWidget {
             ),
           ],
         ),
-        // A refused write says so beside its button, and the figures stay.
+        // What the delete did says so under its button: a refused write, how
+        // many went, or that none was old enough. The figures stay.
         if (state.actionFailed)
           Text(
             l10n.storageActionFailed,
             key: const Key('storage_action_failed'),
             style: _warning(context),
+          )
+        else if (state.deletedCaptures case final deleted?)
+          Text(
+            deleted == 0
+                ? l10n.setupStorageNoOldCaptures(
+                    StorageSettingsPage.retentionDays,
+                  )
+                : l10n.setupStorageDeletedCaptures(deleted),
+            key: const Key('storage_deleted_captures'),
+            style: _sentence(context),
           ),
         SetupLinkRow(
           key: const Key('storage_open_library'),

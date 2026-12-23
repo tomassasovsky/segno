@@ -2566,6 +2566,8 @@
     "setupStorageFreeUp": "Liberar espacio",
     "setupStorageCaptures": "Las capturas son exportaciones y stems. Ocupan {size} en total.",
     "setupStorageCapturesPlain": "Las capturas son exportaciones y stems.",
+    "setupStorageDeletedCaptures": "{count, plural, =1{Se borró 1 captura} other{Se borraron {count} capturas}}",
+    "setupStorageNoOldCaptures": "No hay capturas de más de {days} días",
     "setupStorageDeleteCaptures": "Borrar capturas de más de {days} días",
     "setupStorageSessionsSub": "Abre la Biblioteca para borrar o mover sesiones",
     "setupStorageDriveSpace": "{free} libres de {total}",

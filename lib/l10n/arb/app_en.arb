@@ -10156,6 +10156,24 @@
     "@setupStorageCapturesPlain": {
         "description": "What captures are, while their size is being read."
     },
+    "setupStorageDeletedCaptures": "{count, plural, =1{Deleted 1 capture} other{Deleted {count} captures}}",
+    "@setupStorageDeletedCaptures": {
+        "description": "Under the delete button on the Storage page, after a delete removed captures.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "setupStorageNoOldCaptures": "No captures older than {days} days",
+    "@setupStorageNoOldCaptures": {
+        "description": "Under the delete button on the Storage page, after a delete found nothing old enough.",
+        "placeholders": {
+            "days": {
+                "type": "int"
+            }
+        }
+    },
     "setupStorageDeleteCaptures": "Delete captures over {days} days",
     "@setupStorageDeleteCaptures": {
         "description": "The housekeeping button.",

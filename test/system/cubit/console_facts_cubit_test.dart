@@ -106,6 +106,25 @@ void main() {
       expect(cubit.state.busy, isFalse);
     });
 
+    test('a delete keeps how many went, until the next one or a fresh '
+        'load', () async {
+      final cubit = build();
+      addTearDown(cubit.close);
+      await cubit.load();
+      expect(cubit.state.deletedCaptures, isNull);
+
+      await cubit.deleteCapturesOlderThan(30);
+      expect(cubit.state.deletedCaptures, 14);
+
+      final second = cubit.deleteCapturesOlderThan(30);
+      expect(cubit.state.deletedCaptures, isNull);
+      await second;
+      expect(cubit.state.deletedCaptures, 0);
+
+      await cubit.load();
+      expect(cubit.state.deletedCaptures, isNull);
+    });
+
     test('a housekeeping write that throws does NOT invalidate a good '
         'read', () async {
       final cubit = build(client: _FailingWriteClient());
@@ -119,6 +138,7 @@ void main() {
       expect(cubit.state.hasStorage, isTrue);
       expect(cubit.state.storage.captureBytes, greaterThan(0));
       expect(cubit.state.actionFailed, isTrue);
+      expect(cubit.state.deletedCaptures, isNull);
       expect(cubit.state.busy, isFalse);
 
       // The next good read clears it.
