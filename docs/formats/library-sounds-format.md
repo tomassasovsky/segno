@@ -134,7 +134,7 @@ Copy writes every saved sound. It needs a drive mounted for writing.
 
 The console reads the files directly inside `Segno/Sounds` on the first
 readable drive whose names end in `.json`, in any case. It does not open
-subfolders or follow links, and it skips names starting with `._` or
+folders inside it or follow links, and it skips names starting with `._` or
 `.segno-export-`. A missing folder reads as no sounds.
 
 A file that cannot be used is **skipped without a message**, and the others
