@@ -1,6 +1,6 @@
 # MIDI clock: receive, Follow Play/Stop, clock loss, per-output send and the MIDI Sync page
 
-<!-- cspell:ignore retimed pthread timedwait condvar PITCHBEND sublabels sublabel XLSOr BFfDT gCTKx T7urI SCQt4 jRkHr jWDJD timerfd ppoll epoll pwait earlycon kworkers getty condattr setclock retime retimes SCHED RTPRIO bootfs sched seqlock seqlocked rawmidi TSAN Adriaensen PPQN termios BOTHER ttyAMA SONGPOS PGMCHANGE NOTEON NOTEOFF CHANPRESS nanosleep ABSTIME eventfd setschedparam Kaehn fkLOU yMhnp ipK6w OeIN1 PMu8D bXxAY YPTg6 nfcC2 IEttC FrsRF JQpGt Lqfa3 rmWqV dRiy6 PddSM -->
+<!-- cspell:ignore retimed pthread timedwait condvar PITCHBEND sublabels sublabel XLSOr BFfDT gCTKx T7urI SCQt4 jRkHr jWDJD timerfd ppoll epoll pwait earlycon kworkers getty condattr setclock retime retimes SCHED RTPRIO bootfs sched seqlock seqlocked rawmidi TSAN Adriaensen PPQN termios BOTHER ttyAMA SONGPOS PGMCHANGE NOTEON NOTEOFF CHANPRESS nanosleep ABSTIME eventfd setschedparam Kaehn fkLOU yMhnp ipK6w OeIN1 PMu8D bXxAY YPTg6 nfcC2 IEttC FrsRF JQpGt Lqfa3 rmWqV dRiy6 PddSM TIOCSSERIAL TIOCGICOUNT -->
 
 Tracking: #1228 (gap inventory E8-1 to E8-5), `autonomy:merge-gate` on every
 build part.
