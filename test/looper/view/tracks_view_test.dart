@@ -1295,7 +1295,7 @@ void main() {
         await tester.pump();
         expect(find.byKey(const Key('fx_chain_off_note')), findsOneWidget);
         expect(
-          find.text('Not enough processing. Turn off another effect first.'),
+          find.text('Not enough processing. Remove another effect first.'),
           findsOneWidget,
         );
         expect(find.textContaining('plays dry'), findsNothing);

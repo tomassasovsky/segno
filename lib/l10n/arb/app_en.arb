@@ -11765,7 +11765,7 @@
     "@fxChainSwitch": {
         "description": "Announced label of the chain switch under Chain."
     },
-    "fxChainHeldNote": "Not enough processing. Turn off another effect first.",
+    "fxChainHeldNote": "Not enough processing. Remove another effect first.",
     "@fxChainHeldNote": {
         "description": "The amber line beside the dimmed blocks while the whole chain is held off because the rig has no processing left for it."
     },
