@@ -763,8 +763,9 @@ void main() {
 
   group('a package staged from a USB drive (SEG-187)', () {
     blocTest<UpdateCubit, UpdateState>(
-      'is marked so, until a download replaces it',
+      'names its drive, until a download replaces it',
       setUp: () {
+        when(() => updates.stagedDrive).thenReturn(3);
         when(() => updates.stagedVersion()).thenAnswer((_) async => _v2Number);
         when(() => updates.downloadAndStage(_v2))
             .thenAnswer((_) => const Stream.empty());
@@ -774,7 +775,7 @@ void main() {
         usbReports.add(UsbInstallReport.staged);
         await pumpEventQueue();
         expect(cubit.state.phase, UpdatePhase.staged);
-        expect(cubit.state.stagedFromUsb, isTrue);
+        expect(cubit.state.stagedDrive, 3);
         cubit.emit(
           cubit.state.copyWith(phase: UpdatePhase.available, available: _v2),
         );
@@ -782,7 +783,7 @@ void main() {
       },
       verify: (cubit) {
         expect(cubit.state.phase, UpdatePhase.staged);
-        expect(cubit.state.stagedFromUsb, isFalse);
+        expect(cubit.state.stagedDrive, isNull);
       },
     );
   });

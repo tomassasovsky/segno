@@ -20,6 +20,9 @@ enum UsbUpdatePhase {
   /// A package is being copied off its drive.
   copying,
 
+  /// The package is copied, and its install waits for a take to end.
+  waiting,
+
   /// The helper is verifying and staging it.
   installing,
 

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
+import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/update/usb/usb_update_package.dart';
 import 'package:storage_repository/storage_repository.dart';
 import 'package:update_repository/update_repository.dart';
@@ -16,19 +17,25 @@ const int kUsbUpdateSpareBytes = 64 * 1024 * 1024;
 ///
 /// Choosing a package refuses during a take (D3), checks Internal has room
 /// for it, copies it into staging under a read hold on the drive (eject is
-/// refused meanwhile, and a read-only drive serves it), and hands it to the
-/// helper, which verifies and stages it exactly as an online update. It then
-/// waits in Ready to install like one.
+/// refused meanwhile, and a read-only drive serves it), waits for a take that
+/// started during the copy to end, and hands the package to the helper, which
+/// verifies and stages it exactly as an online update. It then waits in Ready
+/// to install like one.
 ///
 /// It lives as long as the app, so a copy goes on when the player leaves the
 /// page. The drives are followed only while the page is open.
 class UsbUpdateCubit({
   required final StorageRepository _storage,
   required final UpdateRepository _updates,
+  required final GuardRegistry _guards,
   required final bool Function() _takeRunning,
+
+  /// How often a take is asked about again while the install waits for it.
+  final Duration _takePollInterval = const Duration(milliseconds: 500),
 }) extends Cubit<UsbUpdateState> {
   /// Creates a [UsbUpdateCubit]. [_takeRunning] says whether a take is
-  /// recording, overdubbing, waiting or counting in. [_updates] says whether
+  /// recording, overdubbing, waiting or counting in; [_guards] knows of a
+  /// performance being recorded. [_updates] says whether
   /// an online update is downloading, or another install is still running,
   /// and hears when a copy or an install starts and ends, so the online flow
   /// and restart hold off, and when a package is staged.
@@ -104,12 +111,21 @@ class UsbUpdateCubit({
     );
   }
 
-  /// Stops the copy. The install that follows it cannot be stopped: RAUC is
-  /// writing the slot.
+  /// Stops the copy, or the wait for a take after it. The install that
+  /// follows cannot be stopped: RAUC is writing the slot.
   void cancel() {
-    if (state.phase != UsbUpdatePhase.copying) return;
+    if (state.phase != UsbUpdatePhase.copying &&
+        state.phase != UsbUpdatePhase.waiting) {
+      return;
+    }
     _cancelled = true;
   }
+
+  /// Whether the player is recording a loop or a performance, which an
+  /// install must not start under.
+  bool get _recording =>
+      _takeRunning() ||
+      _guards.active.any((operation) => operation.kind == GuardKind.capture);
 
   bool get _working =>
       _running ||
@@ -151,7 +167,7 @@ class UsbUpdateCubit({
   }
 
   Future<void> _run(UsbUpdatePackage package) async {
-    if (_takeRunning()) {
+    if (_recording) {
       return _fail(UsbUpdateError.busy, busyKind: 'capture');
     }
     if (_updates.onlineInstallBusy) {
@@ -187,9 +203,17 @@ class UsbUpdateCubit({
     } on Object {
       return _fail(UsbUpdateError.failed);
     }
+    // The player can leave the page and record while the package copies.
+    while (!_cancelled && _recording) {
+      if (state.phase != UsbUpdatePhase.waiting) {
+        emit(state.copyWith(phase: UsbUpdatePhase.waiting));
+      }
+      await Future<void>.delayed(_takePollInterval);
+    }
     if (_cancelled) {
-      // Copied just as Cancel (or the app's end) came: the helper never sees
-      // it, and the copy goes rather than waiting for the next start.
+      // Cancel (or the app's end) came before the install: the helper never
+      // sees the package, and the copy goes rather than waiting for the next
+      // start.
       _updates.discardPackage(staged);
       if (!isClosed) _relist();
       return;
@@ -218,7 +242,9 @@ class UsbUpdateCubit({
       return _fail(UsbUpdateError.failed);
     }
     // Ready to install and the power dialog's staged line read it.
-    _updates.reportUsbInstall(UsbInstallReport.staged);
+    _updates
+      ..stagedDrive = package.generation
+      ..reportUsbInstall(UsbInstallReport.staged);
     if (isClosed) return;
     unawaited(_volumes?.cancel());
     _volumes = null;

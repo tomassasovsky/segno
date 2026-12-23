@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart' show LooperState;
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -48,6 +49,7 @@ final _offer = UpdateManifest(
 void main() {
   late _MockUpdateCubit update;
   late _MockPowerCubit power;
+  late GuardRegistry guards;
   late StreamController<UpdateState> states;
 
   setUpAll(() => registerFallbackValue(const PowerSnapshot()));
@@ -55,6 +57,7 @@ void main() {
   setUp(() {
     update = _MockUpdateCubit();
     power = _MockPowerCubit();
+    guards = GuardRegistry();
     states = StreamController<UpdateState>.broadcast();
     when(update.check).thenAnswer((_) async {});
     when(update.startDownload).thenAnswer((_) async {});
@@ -114,11 +117,14 @@ void main() {
           BlocProvider<PerformanceRecorderCubit>.value(value: recorder),
           BlocProvider<SessionCubit>.value(value: session),
         ],
-        child: MaterialApp(
-          theme: AppTheme.neon,
-          localizationsDelegates: appLocalizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: const UpdatesSettingsPage(),
+        child: RepositoryProvider.value(
+          value: guards,
+          child: MaterialApp(
+            theme: AppTheme.neon,
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const UpdatesSettingsPage(),
+          ),
         ),
       ),
     );
@@ -250,14 +256,26 @@ void main() {
     });
 
     testWidgets('Ready to install says the drive can come out only for a USB '
-        'package (SEG-187)', (tester) async {
+        'package, once nothing uses the drive (SEG-187)', (tester) async {
       final staged = _running.copyWith(
         phase: UpdatePhase.staged,
         available: _offer,
       );
       await pump(tester, staged);
       expect(find.textContaining('You can remove the drive.'), findsNothing);
-      await emit(tester, staged.copyWith(stagedFromUsb: true));
+      final backup = guards.enter(
+        GuardKind.transfer,
+        const GuardScope.removable(1),
+        purpose: 'backup',
+      );
+      await emit(tester, staged.copyWith(stagedDrive: 1));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      // A backup is still writing to it.
+      expect(find.textContaining('You can remove the drive.'), findsNothing);
+      backup.release();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
       expect(find.textContaining('You can remove the drive.'), findsOneWidget);
     });
 

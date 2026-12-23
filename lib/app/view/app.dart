@@ -635,6 +635,7 @@ class _AppState extends State<App> {
             create: (context) => UsbUpdateCubit(
               storage: context.read<StorageRepository>(),
               updates: context.read<UpdateRepository>(),
+              guards: context.read<GuardRegistry>(),
               takeRunning: TakeRunning(context.read<LooperRepository>()).call,
             ),
           ),

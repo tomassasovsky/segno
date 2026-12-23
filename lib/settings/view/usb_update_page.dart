@@ -1,10 +1,12 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/appliance/power_off/power_host.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:segno/update/usb/cubit/drives_in_use_cubit.dart';
 import 'package:segno/update/usb/cubit/usb_update_cubit.dart';
 import 'package:segno/update/usb/usb_update_package.dart';
 import 'package:update_repository/update_repository.dart';
@@ -38,7 +40,11 @@ class _UsbUpdatePageState extends State<UsbUpdatePage> {
   }
 
   @override
-  Widget build(BuildContext context) => const UsbUpdateView();
+  Widget build(BuildContext context) => BlocProvider(
+    create: (context) =>
+        DrivesInUseCubit(guards: context.read<GuardRegistry>()),
+    child: const UsbUpdateView(),
+  );
 }
 
 /// The page under its [UsbUpdateCubit].
@@ -66,8 +72,10 @@ class _UsbUpdateViewState extends State<UsbUpdateView> {
       return version == null || installed == null || version > installed;
     }
 
+    final waiting = state.phase == UsbUpdatePhase.waiting;
     final working =
         state.phase == UsbUpdatePhase.copying ||
+        waiting ||
         state.phase == UsbUpdatePhase.installing;
     final staged = state.phase == UsbUpdatePhase.staged;
     // From the copy on, the rows hold still and only the chosen one is lit.
@@ -77,6 +85,9 @@ class _UsbUpdateViewState extends State<UsbUpdateView> {
         (state.phase == UsbUpdatePhase.list ||
             locked ||
             state.phase == UsbUpdatePhase.failed);
+    final driveFree = !context.watch<DrivesInUseCubit>().state.contains(
+      state.chosen?.generation,
+    );
     final wanted = _picked ?? state.chosen;
     final picked = locked
         ? state.chosen
@@ -90,9 +101,15 @@ class _UsbUpdateViewState extends State<UsbUpdateView> {
       UsbUpdatePhase.closed => (l10n.updatesUsbReading, false),
       UsbUpdatePhase.empty => (l10n.updatesUsbEmpty(state.driveLabel), false),
       UsbUpdatePhase.copying => (l10n.updatesUsbCopying, false),
+      UsbUpdatePhase.waiting => (
+        l10n.operationBusy(GuardKind.capture.name),
+        false,
+      ),
       UsbUpdatePhase.installing => (l10n.updatesUsbInstalling, false),
       UsbUpdatePhase.staged => (
-        '${l10n.updatesPanelReady}. ${l10n.updatesUsbRemoveDrive}',
+        driveFree
+            ? '${l10n.updatesPanelReady}. ${l10n.updatesUsbRemoveDrive}'
+            : l10n.updatesPanelReady,
         false,
       ),
       UsbUpdatePhase.failed => (usbUpdateFailure(l10n, state), true),
@@ -106,7 +123,7 @@ class _UsbUpdateViewState extends State<UsbUpdateView> {
     final copying = state.phase == UsbUpdatePhase.copying;
     final action = switch (state.phase) {
       UsbUpdatePhase.list when picked != null => () => cubit.choose(picked),
-      UsbUpdatePhase.copying => cubit.cancel,
+      UsbUpdatePhase.copying || UsbUpdatePhase.waiting => cubit.cancel,
       UsbUpdatePhase.failed => cubit.back,
       // The power flow's restart: refused during a take, and the session is
       // saved first. A refusal leaves the page here, so a second press can
@@ -180,7 +197,7 @@ class _UsbUpdateViewState extends State<UsbUpdateView> {
                                   : context.setupPalette.muted,
                             ),
                           ),
-                          if (working) ...[
+                          if (working && !waiting) ...[
                             const SizedBox(height: 10),
                             ClipRRect(
                               borderRadius: BorderRadius.circular(3),
@@ -202,9 +219,10 @@ class _UsbUpdateViewState extends State<UsbUpdateView> {
                     SetupMorphButton(
                       key: const Key('usb_update_action'),
                       anchor: SetupMorphAnchor.end,
-                      primary: !copying,
+                      primary: !copying && !waiting,
                       label: switch (state.phase) {
-                        UsbUpdatePhase.copying => l10n.cancel,
+                        UsbUpdatePhase.copying ||
+                        UsbUpdatePhase.waiting => l10n.cancel,
                         UsbUpdatePhase.failed => l10n.updatesUsbBack,
                         _ => l10n.updatesPageInstallRestart,
                       },

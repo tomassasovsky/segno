@@ -731,6 +731,7 @@ void main() {
               value:
                   wifi ?? const WifiRepository(client: UnsupportedWifiClient()),
             ),
+            RepositoryProvider(create: (_) => GuardRegistry()),
             RepositoryProvider<LooperRepository>.value(value: rig.looper),
             RepositoryProvider.value(
               value: const DisplayOutputsRepository(
@@ -1340,7 +1341,7 @@ void main() {
       const UpdatesSettingsPage(),
       updateState: _consoleBuild.copyWith(
         phase: UpdatePhase.staged,
-        stagedFromUsb: true,
+        stagedDrive: 1,
         available: UpdateManifest(
           version: Version.parse('0.1.1'),
           bundle: 'b',

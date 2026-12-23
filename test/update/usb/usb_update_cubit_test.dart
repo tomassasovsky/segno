@@ -18,6 +18,7 @@ void main() {
   late _MockStorage storage;
   late _MockUpdates updates;
   late StreamController<List<RemovableVolume>> volumes;
+  late GuardRegistry guards;
   late bool takeRunning;
   late bool onlineBusy;
   late List<bool> workingLog;
@@ -58,6 +59,7 @@ void main() {
     storage = _MockStorage();
     updates = _MockUpdates();
     volumes = StreamController<List<RemovableVolume>>.broadcast();
+    guards = GuardRegistry();
     takeRunning = false;
     onlineBusy = false;
     workingLog = [];
@@ -96,10 +98,18 @@ void main() {
     final cubit = UsbUpdateCubit(
       storage: storage,
       updates: updates,
+      guards: guards,
       takeRunning: () => takeRunning,
+      takePollInterval: const Duration(milliseconds: 1),
     );
     addTearDown(cubit.close);
     return cubit;
+  }
+
+  /// Waits until [cubit] is in [phase].
+  Future<void> waitFor(UsbUpdateCubit cubit, UsbUpdatePhase phase) async {
+    if (cubit.state.phase == phase) return;
+    await cubit.stream.firstWhere((state) => state.phase == phase);
   }
 
   /// Waits until [cubit] has read the drive. The drive is read with real
@@ -242,6 +252,7 @@ void main() {
       expect(cubit.state.phase, UsbUpdatePhase.staged);
       expect(cubit.state.packages, [package]);
       expect(staged, 1);
+      verify(() => updates.stagedDrive = 1).called(1);
     });
 
     test('a second press during the run starts nothing, and the online '
@@ -497,6 +508,67 @@ void main() {
       expect(cubit.state.error, UsbUpdateError.notNewer);
       expect(cubit.state.refusedVersion, Version(0, 9, 0));
       expect(cubit.state.installedVersion, Version(1, 0, 0));
+    });
+
+    test('a loop recorded during the copy holds the install until it ends '
+        '(SEG-187)', () async {
+      final cubit = await ready();
+      final copy = Completer<String>();
+      when(
+        () => storage.copyUpdatePackage(
+          generation: any(named: 'generation'),
+          sourcePath: any(named: 'sourcePath'),
+          stagingDirectory: any(named: 'stagingDirectory'),
+          cancelled: any(named: 'cancelled'),
+        ),
+      ).thenAnswer((_) => copy.future);
+      when(() => updates.installPackage(any()))
+          .thenAnswer((_) => const Stream.empty());
+      cubit.choose(package);
+      await pumpEventQueue();
+      cubit.leave();
+      takeRunning = true;
+      copy.complete('/staging/segno.raucb');
+      await waitFor(cubit, UsbUpdatePhase.waiting);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(cubit.state.phase, UsbUpdatePhase.waiting);
+      verifyNever(() => updates.installPackage(any()));
+
+      takeRunning = false;
+      await waitFor(cubit, UsbUpdatePhase.closed);
+      verify(() => updates.installPackage('/staging/segno.raucb')).called(1);
+      expect(staged, 1);
+    });
+
+    test('a performance being recorded holds the install too, and Cancel '
+        'ends the wait with nothing installed (SEG-187)', () async {
+      final cubit = await ready();
+      final copy = Completer<String>();
+      when(
+        () => storage.copyUpdatePackage(
+          generation: any(named: 'generation'),
+          sourcePath: any(named: 'sourcePath'),
+          stagingDirectory: any(named: 'stagingDirectory'),
+          cancelled: any(named: 'cancelled'),
+        ),
+      ).thenAnswer((_) => copy.future);
+      cubit.choose(package);
+      await pumpEventQueue();
+      final take = guards.enter(
+        GuardKind.capture,
+        const GuardScope.internal(),
+        purpose: 'recording',
+      );
+      copy.complete('/staging/segno.raucb');
+      await waitFor(cubit, UsbUpdatePhase.waiting);
+
+      when(() => storage.current).thenReturn([volume()]);
+      cubit.cancel();
+      await waitFor(cubit, UsbUpdatePhase.list);
+      take.release();
+      verify(() => updates.discardPackage('/staging/segno.raucb')).called(1);
+      verifyNever(() => updates.installPackage(any()));
+      expect(workingLog, [true, false]);
     });
 
     test('Cancel during the copy goes back to the list and installs '

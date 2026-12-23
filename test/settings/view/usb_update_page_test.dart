@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:looper_repository/looper_repository.dart' show LooperState;
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/appliance/power_off/cubit/power_cubit.dart';
 import 'package:segno/appliance/power_off/power_gate.dart';
 import 'package:segno/l10n/l10n.dart';
@@ -15,6 +16,7 @@ import 'package:segno/session/cubit/session_cubit.dart';
 import 'package:segno/settings/view/usb_update_page.dart';
 import 'package:segno/theme/theme.dart';
 import 'package:segno/update/cubit/update_cubit.dart';
+import 'package:segno/update/usb/cubit/drives_in_use_cubit.dart';
 import 'package:segno/update/usb/cubit/usb_update_cubit.dart';
 import 'package:segno/update/usb/usb_update_package.dart';
 import 'package:update_repository/update_repository.dart';
@@ -65,12 +67,14 @@ const _unversioned = UsbUpdatePackage(
 void main() {
   late _MockUsb usb;
   late _MockPowerCubit power;
+  late GuardRegistry guards;
 
   setUpAll(() => registerFallbackValue(const PowerSnapshot()));
 
   setUp(() {
     usb = _MockUsb();
     power = _MockPowerCubit();
+    guards = GuardRegistry();
     whenListen(
       power,
       const Stream<PowerState>.empty(),
@@ -123,12 +127,16 @@ void main() {
           BlocProvider<LooperBloc>.value(value: looper),
           BlocProvider<PerformanceRecorderCubit>.value(value: recorder),
           BlocProvider<SessionCubit>.value(value: session),
+          BlocProvider(create: (_) => DrivesInUseCubit(guards: guards)),
         ],
-        child: MaterialApp(
-          theme: AppTheme.neon,
-          localizationsDelegates: appLocalizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: home,
+        child: RepositoryProvider.value(
+          value: guards,
+          child: MaterialApp(
+            theme: AppTheme.neon,
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: home,
+          ),
         ),
       ),
     );
@@ -211,6 +219,44 @@ void main() {
     expect(find.byKey(const Key('usb_update_progress')), findsOneWidget);
     await tester.tap(find.byKey(const Key('usb_update_action')));
     verify(() => usb.cancel()).called(1);
+  });
+
+  testWidgets('an install held for a recording says so, and Cancel ends the '
+      'wait (SEG-187)', (tester) async {
+    final l10n = await pump(
+      tester,
+      UsbUpdateState(
+        phase: UsbUpdatePhase.waiting,
+        packages: [_newer],
+        chosen: _newer,
+      ),
+    );
+    expect(find.text(l10n.operationBusy('capture')), findsOneWidget);
+    expect(find.byKey(const Key('usb_update_progress')), findsNothing);
+    await tester.tap(find.byKey(const Key('usb_update_action')));
+    verify(() => usb.cancel()).called(1);
+  });
+
+  testWidgets('a staged package says the drive can come out only once '
+      'nothing uses it (SEG-187)', (tester) async {
+    final backup = guards.enter(
+      GuardKind.transfer,
+      const GuardScope.removable(1),
+      purpose: 'backup',
+    );
+    await pump(
+      tester,
+      UsbUpdateState(
+        phase: UsbUpdatePhase.staged,
+        packages: [_newer],
+        chosen: _newer,
+      ),
+    );
+    expect(find.textContaining('You can remove the drive.'), findsNothing);
+    backup.release();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(find.textContaining('You can remove the drive.'), findsOneWidget);
   });
 
   testWidgets('a failure says what happened in amber, and Back lists again', (
