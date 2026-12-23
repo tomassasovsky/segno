@@ -1503,17 +1503,6 @@ class ControlCubit({
   final _physicalContact = Object();
   final _pressedButtons = <PedalButton, Object>{};
 
-  /// The pedals whose press is still in its short dark blink: a pedal lit in
-  /// the pressed colour blinks off for [pressBlinkTime] when pressed
-  /// (projectFrame).
-  final _pressBlinks = <PedalButton, Timer>{};
-
-  /// How long a press of a pedal lit in the pressed colour blinks dark.
-  static const Duration pressBlinkTime = Duration(milliseconds: 120);
-
-  /// The frame last sent to the pedal.
-  PedalStateFrame? _shownFrame;
-
   /// Who the floor's presses go to while Custom setup is open.
   ({Object owner, void Function(PedalButton button) onPick})? _floorPick;
 
@@ -1535,7 +1524,6 @@ class ControlCubit({
     if (isClosed) return;
     _floorPick = (owner: owner, onPick: onPick);
     _pressedButtons.clear();
-    _cancelPressBlinks();
     PedalButton.values.forEach(_letGoButton);
     _invalidateGestures();
   }
@@ -1563,19 +1551,6 @@ class ControlCubit({
     _floorPickBlink?.cancel();
     _floorPickBlink = null;
     if (!_closing && !isClosed) _pushProjected();
-  }
-
-  /// Ends [button]'s press, and its blink with it.
-  void _releasePressed(PedalButton button) {
-    _pressedButtons.remove(button);
-    _pressBlinks.remove(button)?.cancel();
-  }
-
-  void _cancelPressBlinks() {
-    for (final blink in _pressBlinks.values) {
-      blink.cancel();
-    }
-    _pressBlinks.clear();
   }
 
   final _bindingGestures = <PedalButton, _HoldGesture>{};
@@ -2952,7 +2927,7 @@ class ControlCubit({
       return;
     }
     _systemGesture(button)?.cancel();
-    _releasePressed(button);
+    _pressedButtons.remove(button);
     _pushProjected();
   }
 
@@ -2999,7 +2974,7 @@ class ControlCubit({
     }
     _systemGesture(button)?.cancel();
     _bindingGestures[button]?.cancel();
-    _releasePressed(button);
+    _pressedButtons.remove(button);
     _releaseBinding(button);
     _pushProjected();
   }
@@ -3147,7 +3122,7 @@ class ControlCubit({
       return;
     }
     _bindingGestures[button]?.cancel();
-    _releasePressed(button);
+    _pressedButtons.remove(button);
     _customActiveKeys.remove(button);
     _letGoButton(button);
     _pushProjected();
@@ -3224,7 +3199,7 @@ class ControlCubit({
     }
     _systemGesture(button)?.cancel();
     _trackHoldGestures[button]?.cancel();
-    _releasePressed(button);
+    _pressedButtons.remove(button);
     _pushProjected();
   }
 
@@ -3477,7 +3452,7 @@ class ControlCubit({
         _pushProjected();
       case ButtonReleased(:final button):
         if (!identical(_pressedButtons[button], owner)) break;
-        _releasePressed(button);
+        _pressedButtons.remove(button);
         if (button == PedalButton.clear) _onClearRelease();
         if (_takeLocked()) {
           _systemGesture(button)?.cancel();
@@ -3521,21 +3496,6 @@ class ControlCubit({
     if (_pendingRestore.any((key) => key.button == button)) return;
     if (_pressedButtons.containsKey(button)) return;
     _pressedButtons[button] = owner;
-    // Only a pedal already lit in the pressed colour blinks; every other
-    // press flashes in it.
-    final shown = _shownFrame;
-    if (shown != null &&
-        shown.isLit(button) &&
-        hidesPressFlash(
-          shown.colorFor(button),
-          state.pedalSetup.leds.of(PedalLight.pressed),
-        )) {
-      _pressBlinks[button]?.cancel();
-      _pressBlinks[button] = Timer(pressBlinkTime, () {
-        _pressBlinks.remove(button);
-        if (!_closing && !isClosed) _pushProjected();
-      });
-    }
     _customDispatchTokens.remove(button);
     _trace(
       'press ${button.name}  [mode=${state.mode.name} '
@@ -5119,7 +5079,6 @@ class ControlCubit({
     _retireAllExternal();
     _externalContacts.clear();
     _pressedButtons.clear();
-    _cancelPressBlinks();
     PedalButton.values.forEach(_letGoButton);
     _clearHeld = false;
     _invalidateGestures();
@@ -5168,7 +5127,6 @@ class ControlCubit({
       sessionHeld: _sessionsHeld(),
       openFill: _sessionsOpenFill(),
       pressed: _pressedButtons.keys.toSet(),
-      pressBlink: _pressBlinks.keys.toSet(),
       clearFilling: _clearFills.keys.toSet(),
       overdubRed: _overdubRed,
     );
@@ -5180,7 +5138,6 @@ class ControlCubit({
             : frame.activeButtonMask & ~bit,
       );
     }
-    _shownFrame = frame;
     _pedal.pushState(frame);
   }
 
@@ -5272,27 +5229,39 @@ class ControlCubit({
         )) {
       return true;
     }
+    final assigned = pair.press ?? pair.hold;
+    if (assigned == null || assigned is UnavailableAction) return false;
+    final own = _customActionIsOn(
+      assigned,
+      _channelsForAction(assigned),
+      looper,
+    );
+    // Nothing to be on or off: the pedal lights because it has a function.
+    if (own == null) return true;
     final last = _customLastActions[key];
-    final completed =
-        last != null && (last.action == pair.press || last.action == pair.hold);
-    final action = completed ? last.action : pair.press ?? pair.hold;
-    if (action == null || action is UnavailableAction) return false;
-    final contact =
-        _customActiveKeys[button] == key && _pressedButtons.containsKey(button);
+    if (last == null ||
+        (last.action != pair.press && last.action != pair.hold)) {
+      return own;
+    }
     // A completed contact retains its fired target. After release,
     // selected-scope feedback follows the cursor the next stomp will use.
-    final channels = completed && contact
-        ? last.channels
-        : _channelsForAction(action);
-    return _customActionIsActive(action, channels, looper, contact: contact);
+    final contact =
+        _customActiveKeys[button] == key && _pressedButtons.containsKey(button);
+    return _customActionIsOn(
+          last.action,
+          contact ? last.channels : _channelsForAction(last.action),
+          looper,
+        ) ??
+        own;
   }
 
-  bool _customActionIsActive(
+  /// Whether what [action] switches is on, or null for an action with no on
+  /// and off, such as Stop or opening a mode.
+  bool? _customActionIsOn(
     ControlAction action,
     List<int> channels,
-    LooperState looper, {
-    required bool contact,
-  }) {
+    LooperState looper,
+  ) {
     bool everyTrack(bool Function(Track) enabled) =>
         channels.isNotEmpty &&
         channels.every(
@@ -5301,48 +5270,39 @@ class ControlCubit({
               channel < looper.tracks.length &&
               enabled(looper.tracks[channel]),
         );
+    // Empty tracks cannot fade or turn around, so only recorded scope members
+    // count; at least one must hold material.
+    bool everyRecorded(bool Function(Track) enabled) {
+      final recorded = [
+        for (final channel in channels)
+          if (channel >= 0 &&
+              channel < looper.tracks.length &&
+              looper.tracks[channel].hasContent)
+            looper.tracks[channel],
+      ];
+      return recorded.isNotEmpty && recorded.every(enabled);
+    }
 
     return switch (action) {
-      ModeAction(:final mode) => state.mode == mode,
       SelectTrackAction() =>
         channels.isNotEmpty && state.cursor == channels.first,
-      TrackPedalAction() => contact,
       TrackOperationAction(operation: TrackOperation.mute) => everyTrack(
         (track) => track.muted,
       ),
       TrackOperationAction(operation: TrackOperation.solo) => everyTrack(
         (track) => track.solo,
       ),
-      // Empty tracks cannot fade, so only recorded scope members count; at
-      // least one must hold material.
-      TrackOperationAction(operation: TrackOperation.fade) => () {
-        final recorded = [
-          for (final channel in channels)
-            if (channel >= 0 &&
-                channel < looper.tracks.length &&
-                looper.tracks[channel].hasContent)
-              looper.tracks[channel],
-        ];
-        return recorded.isNotEmpty &&
-            recorded.every((track) => track.fade.attenuated);
-      }(),
-      // Lit while every recorded scope member plays reversed.
-      TrackOperationAction(operation: TrackOperation.reverse) => () {
-        final recorded = [
-          for (final channel in channels)
-            if (channel >= 0 &&
-                channel < looper.tracks.length &&
-                looper.tracks[channel].hasContent)
-              looper.tracks[channel],
-        ];
-        return recorded.isNotEmpty && recorded.every((track) => track.reversed);
-      }(),
+      TrackOperationAction(operation: TrackOperation.fade) => everyRecorded(
+        (track) => track.fade.attenuated,
+      ),
+      TrackOperationAction(operation: TrackOperation.reverse) => everyRecorded(
+        (track) => track.reversed,
+      ),
       CommandAction(command: ControlCommand.recordPerformance) =>
         _performanceArmed,
-      CommandAction(command: ControlCommand.recordPlay) => contact,
-      // Lit while it sounds, which [_customFunctionFor] has read already.
+      // On while it sounds, which [_customFunctionFor] has read already.
       InstrumentAction() => false,
-      _ => contact,
+      _ => null,
     };
   }
 
@@ -5434,7 +5394,6 @@ class ControlCubit({
     retireInput();
     _midiLearnTimer?.cancel();
     _midiLevelTimer?.cancel();
-    _cancelPressBlinks();
     _floorPickBlink?.cancel();
     _closing = true;
     _undoGesture.cancel();
