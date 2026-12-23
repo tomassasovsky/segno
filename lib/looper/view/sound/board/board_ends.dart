@@ -157,7 +157,7 @@ class BoardSpeaker extends StatefulWidget {
   });
 
   /// Whose level it is.
-  final SoundSpot spot;
+  final ChainSpot spot;
 
   /// The top of the cabinet.
   final double top;

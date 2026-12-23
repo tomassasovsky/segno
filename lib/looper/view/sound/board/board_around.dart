@@ -26,7 +26,7 @@ List<int> watchTrackSources(BuildContext context, int track) =>
 
 /// The outputs [spot] can be heard on now: none for an input that is not
 /// heard live. Null for what has none to choose. Watched.
-int? watchHeardMask(BuildContext context, SoundSpot spot) {
+int? watchHeardMask(BuildContext context, ChainSpot spot) {
   final mask = watchSpotMask(context, spot);
   if (spot case ChainSpot(:final destination)
       when destination.kind == FxDestinationKind.liveInput) {
@@ -65,7 +65,7 @@ class BoardAround extends StatelessWidget {
   });
 
   /// Whose board it is.
-  final SoundSpot spot;
+  final ChainSpot spot;
 
   /// The inputs of a track's recording.
   final List<BoardInput> inputs;
@@ -126,9 +126,7 @@ class BoardAround extends StatelessWidget {
           ];
     final outputs = switch (playing) {
       null =>
-        spot is ChainSpot && !spot.destination.isAllTracks
-            ? watchSpotName(context, spot)
-            : null,
+        spot.destination.isAllTracks ? null : watchSpotName(context, spot),
       [] => l10n.boardNotPlaying,
       [final one] => one,
       [final one, final two] => '$one + $two',
@@ -225,15 +223,15 @@ class BoardAround extends StatelessWidget {
 class _Source extends StatelessWidget {
   const new({required this.spot, required this.empty, required this.onTap});
 
-  final SoundSpot spot;
+  final ChainSpot spot;
   final bool empty;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final spot = this.spot;
-    if (spot case ChainSpot(:final destination) when empty) {
+    final destination = spot.destination;
+    if (empty) {
       final sources = watchTrackSources(context, destination.index);
       return BoardSource(
         glyphs: sources.isEmpty
@@ -253,29 +251,18 @@ class _Source extends StatelessWidget {
         onTap: onTap,
       );
     }
-    final (glyph, label, jack) = switch (spot) {
-      PlayerSpot() => (
-        watchSpotGlyph(context, spot),
-        watchSpotName(context, spot),
+    final (glyph, label, jack) = switch (destination.kind) {
+      FxDestinationKind.liveInput => (
+        watchInputGlyph(context, destination.index),
+        watchInputName(context, destination.index),
+        destination.index < kInstrumentSourceBase,
+      ),
+      FxDestinationKind.recordedTrack => (
+        BoardGlyph.mix,
+        l10n.boardAllTracks,
         false,
       ),
-      ChainSpot(:final destination) => switch (destination.kind) {
-        FxDestinationKind.liveInput => (
-          watchInputGlyph(context, destination.index),
-          watchInputName(context, destination.index),
-          destination.index < kInstrumentSourceBase,
-        ),
-        FxDestinationKind.recordedTrack => (
-          BoardGlyph.mix,
-          l10n.boardAllTracks,
-          false,
-        ),
-        FxDestinationKind.output => (
-          BoardGlyph.mix,
-          l10n.boardEverything,
-          false,
-        ),
-      },
+      FxDestinationKind.output => (BoardGlyph.mix, l10n.boardEverything, false),
     };
     return BoardSource(
       glyphs: [glyph],
