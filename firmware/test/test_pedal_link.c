@@ -306,9 +306,6 @@ static void check_fixture(const char *dir, const char *name) {
   } else if (strcmp(name, "ambient_reading_165.bin") == 0) {
     CHECK(payload[0] == PEDAL_AMBIENT_READING && payload[1] == PEDAL_LINK_SYNC,
           "ambient_reading_165: fields differ");
-  } else if (strcmp(name, "ambient_above_188.bin") == 0) {
-    CHECK(payload[0] == PEDAL_AMBIENT_ABOVE && payload[1] == 188,
-          "ambient_above_188: fields differ");
   } else if (strcmp(name, "led_level_128.bin") == 0) {
     CHECK(payload[0] == 128, "led_level_128: fields differ");
   } else if (strcmp(name, "led_level_165.bin") == 0) {
@@ -506,7 +503,7 @@ static void check_ambient_and_led_level(void) {
     CHECK(pedal_link_encode_ambient(bad[i][0], bad[i][1], frame) == 0, "bad ambient encoded");
   }
   pedal_ambient ambient;
-  const uint8_t top[2] = {PEDAL_AMBIENT_ABOVE, 255};
+  const uint8_t top[2] = {PEDAL_AMBIENT_READING, 255};
   CHECK(pedal_link_decode_ambient(top, PEDAL_LINK_AMBIENT_LEN, &ambient) && ambient.level == 255,
         "a full-scale ambient refused");
   CHECK(!pedal_link_decode_ambient(top, PEDAL_LINK_AMBIENT_LEN - 1, &ambient),
@@ -523,11 +520,9 @@ static void check_ambient_and_led_level(void) {
    * is exactly what an older parser sees. */
   uint8_t button[PEDAL_LINK_MAX_FRAME];
   const size_t nb = pedal_link_encode_button(PEDAL_BTN_UNDO, 1, button);
-  const uint8_t worst[][2] = {{PEDAL_AMBIENT_READING, PEDAL_LINK_SYNC},
-                              {PEDAL_AMBIENT_ABOVE, PEDAL_LINK_SYNC}};
-  for (int which = 0; which < 3; ++which) {
-    size_t n = which < 2 ? pedal_link_encode_ambient(worst[which][0], worst[which][1], frame)
-                         : pedal_link_encode_led_level(PEDAL_LINK_SYNC, frame);
+  for (int which = 0; which < 2; ++which) {
+    size_t n = which ? pedal_link_encode_led_level(PEDAL_LINK_SYNC, frame)
+                     : pedal_link_encode_ambient(PEDAL_AMBIENT_READING, PEDAL_LINK_SYNC, frame);
     /* An older parser looks the type up and finds nothing. Use a type no
      * version has ever had, keeping every other byte, checksum included. */
     frame[1] = 0x7E;

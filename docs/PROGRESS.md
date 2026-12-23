@@ -44,6 +44,7 @@ Jira issue (project `SEG`), which is authoritative; if a row disagrees, fix the 
 | SEG-266 | The FX foot mode shows one chain on each track, the one its pedal turns on and off, and one card that says On or Off. Drawing approved 2026-12-23 | in-review | agent-merges | `feat/foot-fx-one-chain` |
 | SEG-251 | Smooth animations on the console: still artwork drawn once, the driver and the display program no longer wait on writes nobody reads, the saved refresh rate applied from startup, the Sound page's pictures made ahead and kept, and the instrument presets read once instead of at every start. p2: a page opens and closes as one picture, and the kernel's display driver no longer holds the main screen's pictures for the readout's refresh. p3: Sound's opening frame draws less, and its pedals stand in the picture its page comes in as. p4: a pedal opening close up leaves the bottom row alone, and its sharp picture is taken a strip a frame. p5: Dart clears its memory after a movement and not during it, and a pedal's close-up is prepared unseen while the board is at rest. p6: the GPU driver no longer waits or has memory zeroed in the first pictures of a movement | in-review | agent-merges | `perf/console-smooth-animations-p6` |
 | SEG-226 | A free first take stopped a little late or early is trimmed to the loop the player played. Plan approved 2026-12-20 (`docs/plan/2026-12-20-feat-first-take-auto-trim-plan.md`). Engine in stacked parts: p1 (#2127) the grid, the snap at the press, the switch and the counter (off in the engine); p2 the Undo entry that returns the take as pressed, and the replay tool. Part 2 (app) waits on the owner's Penpot design of the switch row and notice | build | needs-hardware | `feat/first-take-snap-engine-p2` |
+| SEG-134 | The VEML7700 light sensor on J22: firmware 2.10 reads it over a software I2C, and the app shows lux and drops the per-console calibration. The carrier is segno-hardware#25. Left, on the console: check the reading and set the curve's dark and bright ends | in-review | needs-hardware | `feat/veml7700-light-sensor` |
 | SEG-197 | One Pedals screen (`docs/plan/2026-12-09-feat-one-pedals-screen-plan.md`): design round 1 drawn (segno-design#45); Part 1, one editor for the built-in pedals, merged; Part 2, the CTRL jacks on the map and the External pedals page removed, in review; Parts 3-5 to follow | in-review | needs-merge | `feat/one-pedals-screen-p2` |
 | SEG-119 | Pin ivi-homescreen to upstream v3.1.0 (`090a134`) | in-review | needs-hardware | `chore/pin-ivi-homescreen-v310` |
 | SEG-61 | NVMe drive drops off the bus mid-recording: the Pi 5 cmdline turns off APST and PCIe ASPM on every link | in-review | needs-hardware | `claude/nvme-power-1795` |
@@ -3619,26 +3620,26 @@ a take's chains, where it used to hold each effect as it stood at arm.
 
 ## November 2026 Automatic LED brightness from a light sensor (#1564)
 
-- An optional Vishay TEPT5600 on J22 (GP28), with 100 Ω in its collector
-  lead, its load resistor (2.2 kΩ) and 100 nF in the lead's J22 end; wiring, resistor choice and saturation in
-  segno-hardware's `hardware/segno_wiring.md`. The enclosure part (hole,
-  holder, lead route) is a separate thread.
-- Console firmware 2.7 smooths the reading (readings at random 7-13 ms so
-  mains flicker averages out, one-second means, a five-second median, a 3 s
-  average, a quarter-doubling hysteresis), tells a fitted sensor
-  from an open pin with the pad's pulls every 2 s, and reports it after every
-  hello as `AMBIENT` (`0x07`): the raw ADC reading on a log scale, not lux.
-  The app answers with `LED_LEVEL` (`0x14`), which scales the pills and, via
-  the ring link's new `LEVEL`, the ring (ring firmware 1.2), with a fade.
-  Both optional, so still protocol 12; with no `LED_LEVEL` the board shows
-  what 2.6 did.
-- The app: Settings > Displays > Console LEDs (`ConsoleLedsCubit`,
-  `ConsoleLedSettings` in settings_repository). Manual brightness (default
-  100 %, today's) or Automatic, which maps the reading between two points the
-  owner captures (Dark room, Bright room) on a log-linear curve from about a
-  third to full, plus a brighter/darker offset; the board's level is that
-  brightness to the power 2.2. Automatic is unavailable without a reported
-  sensor and says why. `AmbientBrightnessCurve` is the seam for the screens.
+- An optional Vishay VEML7700 (Adafruit 4162) on J22, over I2C: GP28 is SDA
+  and GP15 SCL. It replaced the TEPT5600 phototransistor, which needed a load
+  resistor and a dark and a bright reading per console (SEG-134). Wiring in
+  segno-hardware's `hardware/segno_wiring.md`.
+- Console firmware 2.10 reads it over a software I2C (`veml7700.c`: the two
+  pins belong to different controllers) at gain 1 and 100 ms, smooths the
+  light (one-second means, a five-second median, a 3 s average, a
+  quarter-doubling hysteresis) and reports it after every hello as `AMBIENT`
+  (`0x07`), lux on a log scale. The app answers with `LED_LEVEL` (`0x14`),
+  which scales the pills and, via the ring link's `LEVEL`, the ring (ring
+  firmware 1.2), with a fade. Both are optional, so still protocol 12.
+- The app: Setup > Displays > Console lights (`ConsoleLedsCubit`,
+  `ConsoleLedSettings` in settings_repository). Fixed brightness (default
+  100 %) or Follow room light, which maps the light to a brightness on a
+  log-linear curve from about a third to full, plus a brighter/darker offset;
+  the board's level is that brightness to the power 2.2. Following is
+  unavailable without a reported sensor and says why. The Light sensor page
+  shows the lux. `AmbientBrightnessCurve` is the seam for the screens.
+- The curve's two ends (half a lux and 64 lux behind the plate's diffuser) are
+  estimates until the light is read on a console, dark and bright.
 - Not done: the screens' own automatic brightness; a bench of the console's
   reflected light against the hysteresis once a sensor is fitted.
 

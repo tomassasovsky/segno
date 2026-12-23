@@ -52,29 +52,11 @@ class ConsoleLedsState extends Equatable {
 
   /// The brightness the LEDs show, perceptual, `0..1`.
   double get brightness => followingLight
-      ? consoleLedCurve.brightnessAt(
-          _reading!,
-          dark: settings.darkReading,
-          bright: settings.brightReading,
-          offset: shown.offset,
-        )
+      ? consoleLedCurve.brightnessAt(_reading!, offset: shown.offset)
       : shown.brightness;
 
   /// The board's level for [brightness].
   int get ledLevel => ledLevelOf(brightness);
-
-  /// Whether the current reading can be the dark calibration point: a sensor
-  /// reads, and at least a doubling under the bright point.
-  bool get canSetDark =>
-      sensorFitted &&
-      light!.level <=
-          settings.brightReading - ConsoleLedSettings.minCalibrationSpan;
-
-  /// Whether the current reading can be the bright calibration point.
-  bool get canSetBright =>
-      sensorFitted &&
-      light!.level >=
-          settings.darkReading + ConsoleLedSettings.minCalibrationSpan;
 
   /// The state with [settings] saved, and no draft.
   ConsoleLedsState saved(ConsoleLedSettings settings) =>
