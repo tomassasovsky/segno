@@ -460,6 +460,32 @@ void main() {
       h.end();
     });
 
+    testWidgets('values of effects that are gone say which track each was on', (
+      tester,
+    ) async {
+      await openPedals(
+        tester,
+        ctrl1: ExternalJackSetup(
+          type: ExternalJackType.expression,
+          expression: ExternalExpressionSetup(
+            mappings: [
+              for (final track in [0, 1])
+                ExpressionMapping(
+                  target: FxParamTarget(
+                    address: FxAddress(stage: FxStage.track, index: track),
+                    slotId: 'gone-$track',
+                    param: 0,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+      expect(find.textContaining(' · Missing effect'), findsNWidgets(2));
+      expect(find.textContaining('gone-'), findsNothing);
+      h.end();
+    });
+
     testWidgets('another value starts on its own whole range', (tester) async {
       await openPedals(
         tester,

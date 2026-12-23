@@ -161,7 +161,9 @@ class PedalControlLabels {
     return PedalControlLabels(
       destination: destination,
       name: name,
-      full: target is FxParamTarget ? name : '$destination · $name',
+      full: target is FxParamTarget && name != l10n.bindingMissingEffect
+          ? name
+          : '$destination · $name',
       available: availability.resolves(target),
       blocked: blocked,
       art: expressionTargetArt(rig, target),
@@ -175,8 +177,8 @@ class PedalControlLabels {
   final String name;
 
   /// The name of a row that stands on its own: an effect's value already
-  /// names its effect (`Delay · Mix`); any other says where it lives
-  /// (`Track 1 · Volume`).
+  /// names its effect (`Delay · Mix`); any other, and one whose effect is
+  /// missing, says where it lives (`Track 1 · Volume`).
   final String full;
 
   /// Whether the rig still has it. A control that lost its effect keeps its
