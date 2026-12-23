@@ -28,10 +28,9 @@
  * on arm64 as on x86, so when unbind returns no producer is inside the bracket
  * and none can enter it with the old port. The slot may then be rebound,
  * reused or freed. Leave is a release decrement, so everything written inside
- * the bracket happens-before unbind's return. The ring push, the gap mark and
- * the lost mark below are the bracketed writes today; the MIDI clock relay and DIN Thru
- * rings (#1228 Parts 6 and 7) are written inside the same bracket, never
- * outside it.
+ * the bracket happens-before unbind's return. The ring push, the gap mark, the
+ * lost mark, the clock relay and Thru (#1228 Parts 6 and 7) below are all
+ * written inside it, never outside.
  *
  * Generations: every bind and unbind bumps the port's generation, and each
  * event carries the generation it was pushed under. The consumer drops events
@@ -55,12 +54,17 @@
  * sends clock, the producer also puts the clock, transport and Song Position
  * messages into the port's relay ring and wakes the MIDI-out scheduler, which
  * is that ring's one consumer. The same bracket covers both rings.
+ *
+ * Thru (#1228 Part 7): while an output repeats this port's input, a serial
+ * capture also puts its bytes, as they came, into the port's Thru ring, for
+ * the same scheduler and inside the same bracket.
  */
 #ifndef SEGNO_ENGINE_MIDI_PORT_H
 #define SEGNO_ENGINE_MIDI_PORT_H
 
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -93,8 +97,20 @@ struct le_midi_sink;
 #define LE_MIDI_RELAY_CAP 64u
 #define LE_MIDI_RELAY_MASK (LE_MIDI_RELAY_CAP - 1u)
 
+/* The Thru ring's capacity in bytes (power of two): a third of a second of a
+ * DIN cable. */
+#define LE_MIDI_THRU_CAP 1024u
+#define LE_MIDI_THRU_MASK (LE_MIDI_THRU_CAP - 1u)
+
 /* What tells two ports of one device apart from two devices. */
 #define LE_MIDI_DEVICE_CHARS 256
+
+/* The id, and so the device, of the serial port at <path> is "din:<path>". */
+#define LE_MIDI_DIN_PREFIX "din:"
+#define LE_MIDI_DIN_PREFIX_LEN 4
+static inline int le_midi_is_din(const char* id) {
+  return strncmp(id, LE_MIDI_DIN_PREFIX, LE_MIDI_DIN_PREFIX_LEN) == 0;
+}
 
 /* One engine-owned input port slot. Zero-initialised is unbound and empty. */
 typedef struct le_midi_port {
@@ -125,6 +141,13 @@ typedef struct le_midi_port {
   _Atomic size_t relay_head;
   _Atomic size_t relay_tail;
   le_midi_port_event relay[LE_MIDI_RELAY_CAP];
+
+  /* Thru. a_thru is not 0 while an attached output repeats this input, and
+   * another number each time that begins. */
+  _Atomic uint32_t a_thru;
+  _Atomic size_t thru_head;
+  _Atomic size_t thru_tail;
+  uint8_t thru[LE_MIDI_THRU_CAP];
 } le_midi_port;
 
 /* The capture side of a binding: the first member of every capture handle. */
@@ -209,6 +232,53 @@ static inline int le_midi_port_relay_pop(le_midi_port* p,
   *out = p->relay[head & LE_MIDI_RELAY_MASK];
   atomic_store_explicit(&p->relay_head, head + 1u, memory_order_release);
   return 1;
+}
+
+/* The port's a_thru, 0 while unbound (a serial capture). */
+static inline uint32_t le_midi_sink_thru_on(le_midi_sink* s) {
+  le_midi_port* p = le_midi_sink_enter(s);
+  const uint32_t on =
+      p != NULL ? atomic_load_explicit(&p->a_thru, memory_order_relaxed) : 0u;
+  le_midi_sink_leave(s);
+  return on;
+}
+
+/* Hands `n` bytes to the output that repeats this capture. Returns 0 when
+ * a_thru is no longer `on`, or with no room: then none of them goes. */
+static inline int le_midi_sink_thru(le_midi_sink* s, uint32_t on,
+                                    const uint8_t* data, size_t n) {
+  int pushed = 0;
+  le_midi_port* p = le_midi_sink_enter(s);
+  if (p != NULL &&
+      atomic_load_explicit(&p->a_thru, memory_order_relaxed) == on) {
+    LE_MIDI_SINK_TEST_PARK(s);
+    const size_t tail =
+        atomic_load_explicit(&p->thru_tail, memory_order_relaxed);
+    const size_t head =
+        atomic_load_explicit(&p->thru_head, memory_order_acquire);
+    if (LE_MIDI_THRU_CAP - (tail - head) >= n) {
+      for (size_t i = 0; i < n; ++i) {
+        p->thru[(tail + i) & LE_MIDI_THRU_MASK] = data[i];
+      }
+      atomic_store_explicit(&p->thru_tail, tail + n, memory_order_release);
+      p->relay_wake(p->relay_ctx);
+      pushed = 1;
+    }
+  }
+  le_midi_sink_leave(s);
+  return pushed;
+}
+
+/* Takes up to `max` Thru bytes (the scheduler). Returns how many. */
+static inline size_t le_midi_port_thru_pop(le_midi_port* p, uint8_t* out,
+                                           size_t max) {
+  const size_t head = atomic_load_explicit(&p->thru_head, memory_order_relaxed);
+  const size_t tail = atomic_load_explicit(&p->thru_tail, memory_order_acquire);
+  size_t n = tail - head;
+  if (n > max) n = max;
+  for (size_t i = 0; i < n; ++i) out[i] = p->thru[(head + i) & LE_MIDI_THRU_MASK];
+  atomic_store_explicit(&p->thru_head, head + n, memory_order_release);
+  return n;
 }
 
 /* Pushes one message to the bound port, if any. Returns 1 when enqueued, 0

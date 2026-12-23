@@ -5,8 +5,9 @@
  * producer / single-consumer lock-free message ring, the pure 3-byte parser,
  * the atomic callback pointer, the drain step, and the FFI entry points
  * (le_midi_create/destroy/enumerate/open/close). The per-OS capture code lives
- * in midi_backend_{apple,linux,windows}.c behind le_midi_backend; this file
- * includes NO CoreMIDI / ALSA / WinMM headers.
+ * in midi_backend_{apple,linux,windows}.c behind le_midi_backend, and the
+ * console's DIN sockets in midi_backend_serial.c, which a `din:` id picks;
+ * this file includes NO CoreMIDI / ALSA / WinMM headers.
  *
  * Engine sink (#1228): every received message first goes through
  * le_midi_input, which hands the kinds the engine consumes (notes, CC, bend,
@@ -184,8 +185,7 @@ void le_midi_input(le_midi* m, uint8_t status, uint8_t data1, uint8_t data2,
   le_midi_ring_push(m, status, data1, data2, t_ns / 1000u);
 }
 
-/* The data-byte count of a status byte below 0xF8 (SysEx is the caller's). */
-static int le_midi_data_len(uint8_t status) {
+int le_midi_data_len(uint8_t status) {
   if (status < 0xF0u) {
     const uint8_t hi = (uint8_t)(status & 0xF0u);
     return (hi == 0xC0u || hi == 0xD0u) ? 1 : 2;
@@ -352,19 +352,28 @@ void le_midi_destroy(le_midi* m) {
 int32_t le_midi_enumerate(le_midi_info* out, int32_t max, int32_t* count) {
   if (out == NULL || count == NULL || max <= 0) return LE_ERR_INVALID;
   *count = 0;
+  /* The console's own sockets first (none unless le_midi_set_serial_port). */
+  int32_t din = 0, others = 0;
+  (void)le_midi_serial_backend()->enumerate(out, max, &din);
   const le_midi_backend* b = le_midi_select_backend();
-  if (b == NULL || b->enumerate == NULL) return LE_OK; /* no backend: empty */
-  return b->enumerate(out, max, count);
+  int32_t rc = LE_OK;
+  if (b != NULL && b->enumerate != NULL && max > din) {
+    rc = b->enumerate(out + din, max - din, &others);
+  }
+  *count = din + others;
+  return rc;
 }
 
 int32_t le_midi_open(le_midi* m, const char* id, le_midi_event_cb cb) {
   if (m == NULL || cb == NULL) return LE_ERR_INVALID;
-  if (m->backend == NULL || m->backend->open == NULL) return LE_ERR_DEVICE;
 
   /* Re-opening switches devices: drop the current one first (atomic A->B). */
   if (atomic_load_explicit(&m->is_open, memory_order_acquire)) {
     le_midi_close(m);
   }
+  m->backend = id != NULL && le_midi_is_din(id) ? le_midi_serial_backend()
+                                                : le_midi_select_backend();
+  if (m->backend == NULL || m->backend->open == NULL) return LE_ERR_DEVICE;
 
   /* One id for a device's input and its output, unless the backend knows
    * better (le_midi_set_device). */
@@ -472,19 +481,27 @@ void le_midi_out_destroy(le_midi_out* m) {
 int32_t le_midi_out_enumerate(le_midi_info* out, int32_t max, int32_t* count) {
   if (out == NULL || count == NULL || max <= 0) return LE_ERR_INVALID;
   *count = 0;
+  int32_t din = 0, others = 0; /* as le_midi_enumerate */
+  (void)le_midi_serial_out_backend()->enumerate(out, max, &din);
   const le_midi_out_backend* b = le_midi_out_select_backend();
-  if (b == NULL || b->enumerate == NULL) return LE_OK; /* no backend: empty */
-  return b->enumerate(out, max, count);
+  int32_t rc = LE_OK;
+  if (b != NULL && b->enumerate != NULL && max > din) {
+    rc = b->enumerate(out + din, max - din, &others);
+  }
+  *count = din + others;
+  return rc;
 }
 
 int32_t le_midi_out_open(le_midi_out* m, const char* id) {
   if (m == NULL) return LE_ERR_INVALID;
-  if (m->backend == NULL || m->backend->open == NULL) return LE_ERR_DEVICE;
 
   /* Re-opening switches devices: drop the current one first (atomic A->B). */
   if (atomic_load_explicit(&m->is_open, memory_order_acquire)) {
     le_midi_out_close(m);
   }
+  m->backend = id != NULL && le_midi_is_din(id) ? le_midi_serial_out_backend()
+                                                : le_midi_out_select_backend();
+  if (m->backend == NULL || m->backend->open == NULL) return LE_ERR_DEVICE;
 
   le_midi_out_set_device(m, id);
   const int32_t rc = m->backend->open(m, id);

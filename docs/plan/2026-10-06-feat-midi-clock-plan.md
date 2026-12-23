@@ -1512,7 +1512,7 @@ NON-GOALS:
 VERIFICATION COMMAND: bash packages/segno_engine/src/test/run_native_tests.sh && EXTRA_CFLAGS='-fsanitize=address -g' bash packages/segno_engine/src/test/run_native_tests.sh && NATIVE_TESTS_ONLY=races EXTRA_CFLAGS='-fsanitize=thread -g' bash packages/segno_engine/src/test/run_native_tests.sh
 ```
 
-### Part 7. DIN serial port, Thru and UART0 in the image (about 450 production lines; closes #1069)
+### Part 7. DIN serial port, Thru and UART0 in the image (about 450 production lines; #1069, now SEG-42)
 
 D8: `midi_backend_serial.c` (termios2 31250 8N1 raw, running-status parser,
 SysEx skip, real-time interleave, reader at `SCHED_FIFO` 70, timestamps,
@@ -1521,6 +1521,35 @@ output writes through the Part 6 scheduler), the Thru ring and wake inside
 the sink bracket, Thru suspending generated and relayed sync on DIN Out;
 Yocto `dtoverlay=uart0-pi5` at `kas-segno-rpi5.yml:137`, `serial-getty@ttyAMA0`
 masked, the firmware serial alias kept off UART0.
+
+As built (SEG-66, stacked on #2256):
+
+- `midi_backend_serial.c` is compiled on every host, so its tests run on a
+  pseudo-terminal on macOS too; there it leaves the speed alone. No port is
+  listed until `le_midi_set_serial_port` names one that exists. Then "MIDI In"
+  and "MIDI Out" come first in the lists, both as `din:<path>`.
+- A serial port has one stream of bytes, so only one input handle at a time can
+  have it open; a second open is refused.
+- The path goes in through `openNativeMidiClient(serialPort:)`, which
+  `run_segno.dart` gives `/dev/ttyAMA0` on the appliance, not through
+  `MidiDeviceRepository`: the client is what enumerates and opens.
+- `le_engine_set_midi_thru(engine, slot, enabled)` belongs to the output slot,
+  as the clock settings do. It has an effect only where the output is a serial
+  port whose own input is attached to the engine.
+- The Thru ring is in the input port (1024 bytes, a third of a second of a full
+  cable). Thru switched on in mid-stream begins with a whole message, with its
+  status byte added when that one was running. A read that finds the ring full
+  is dropped whole and Thru begins again the same way.
+- Turning Thru on sends the Stop the output is owed. After that it gets neither
+  Segno's clock nor another source's.
+- A write never waits: what the port has no room for is dropped. Thru cannot
+  fill it, as its input is no faster than its output.
+- The debug console stays on `ttyAMA10`. UART0 is kept clear by leaving
+  `ENABLE_UART`, `uart0_console`, `earlycon` and a serial `console=` unset, which
+  `deploy/yocto/test/run_kernel_cmdline_tests.sh` checks, and by the masked getty.
+- Not known without the hardware: how long the UART holds a lone byte before it
+  hands it over. The PL011's receive timeout is 32 bit times, about 1 ms at this
+  speed, which would be a constant delay on clock and Thru.
 
 Tests (`test_midi_core.c`, against a pseudo-terminal pair): `90 3C 64 3C 00`
 (running status) yields Note On 60/100 then Note Off 60; `90 F8 3C 64` yields

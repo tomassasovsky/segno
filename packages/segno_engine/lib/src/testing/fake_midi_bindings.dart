@@ -39,6 +39,9 @@ class FakeMidiBindings implements MidiBindings {
   /// The result code [le_midi_close] returns.
   int closeResult;
 
+  /// The path passed to the most recent [le_midi_set_serial_port].
+  String? serialPort;
+
   /// Ordered log of MIDI calls, e.g. `create`, `open`, `close`, `destroy`.
   final List<String> calls = [];
 
@@ -63,6 +66,13 @@ class FakeMidiBindings implements MidiBindings {
   Pointer<le_midi> le_midi_create() {
     calls.add('create');
     return createReturnsNull ? nullptr : handle;
+  }
+
+  @override
+  int le_midi_set_serial_port(Pointer<Char> path) {
+    calls.add('serial port');
+    serialPort = path.cast<Utf8>().toDartString();
+    return 0;
   }
 
   @override

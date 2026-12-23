@@ -17,15 +17,22 @@
  *   bash src/test/run_native_tests.sh
  * It expects "ALL PASSED".
  */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE /* posix_openpt, for le_test_pty.h */
+#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include <stdatomic.h>
+#include <time.h>
+
 #include "le_midi_backend.h"
 #include "le_midi_internal.h"
 #include "le_midi_out_port.h"
 #include "le_midi_port.h" /* the engine sink (#1228 Part 1) */
+#include "le_test_pty.h"
 #include "segno_engine_api.h"
 
 static int g_failures = 0;
@@ -570,9 +577,332 @@ static void test_midi_out_send_and_open_guards(void) {
 #include "test_clock_follow.h"
 #include "test_clock_send.h"
 
+/* ---- the serial port (#1228 Part 7), on a pseudo-terminal ---------------- */
+
+static void din_wake(void* ctx) { atomic_fetch_add((_Atomic int*)ctx, 1); }
+
+static _Atomic int g_din_wakes;
+
+typedef struct din_rig {
+  test_pty pty;
+  char id[256];
+  le_midi* in;
+  le_midi_port* port;
+} din_rig;
+
+/* The serial port on a pty, open as an input and bound to a port. */
+static void din_open(din_rig* r) {
+  CHECK(test_pty_open(&r->pty));
+  CHECK(le_midi_set_serial_port(r->pty.path) == LE_OK);
+  snprintf(r->id, sizeof(r->id), "din:%s", r->pty.path);
+  r->port = sink_port_new();
+  r->port->relay_wake = din_wake;
+  r->port->relay_ctx = &g_din_wakes;
+  r->in = le_midi_create();
+  CHECK(le_midi_open(r->in, r->id, cap_cb) == LE_OK);
+  le_midi_sink_bind(le_midi_sink_of(r->in), r->port);
+}
+
+static void din_close(din_rig* r) {
+  le_midi_destroy(r->in);
+  free(r->port);
+  CHECK(le_midi_set_serial_port(NULL) == LE_OK);
+  test_pty_close(&r->pty);
+}
+
+static void din_write(din_rig* r, const uint8_t* b, size_t n) {
+  CHECK(write(r->pty.far, b, n) == (ssize_t)n);
+}
+#define DIN_WRITE(r, ...)                       \
+  do {                                          \
+    const uint8_t bytes_[] = {__VA_ARGS__};     \
+    din_write((r), bytes_, sizeof(bytes_));     \
+  } while (0)
+
+static void din_sleep(void) {
+  const struct timespec ms = {0, 1000000};
+  nanosleep(&ms, NULL);
+}
+
+/* The next message that reaches the engine's port, within two seconds. */
+static le_midi_port_event din_next(din_rig* r) {
+  le_midi_port_event ev;
+  memset(&ev, 0, sizeof(ev));
+  for (int i = 0; i < 2000; ++i) {
+    if (le_midi_port_pop(r->port, &ev, NULL)) return ev;
+    din_sleep();
+  }
+  return ev;
+}
+
+static int din_is(le_midi_port_event ev, uint8_t s, uint8_t a, uint8_t b) {
+  const int ok = ev.status == s && ev.data1 == a && ev.data2 == b;
+  if (!ok) printf("  got %02X %d %d\n", ev.status, ev.data1, ev.data2);
+  return ok;
+}
+
+static uint64_t din_now(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
+}
+
+static int din_listed(int32_t (*list)(le_midi_info*, int32_t, int32_t*),
+                      le_midi_info* first) {
+  le_midi_info info[32];
+  int32_t n = 0;
+  int found = 0;
+  CHECK(list(info, 32, &n) == LE_OK);
+  for (int i = 0; i < n; ++i) found += strncmp(info[i].id, "din:", 4) == 0;
+  if (n > 0) *first = info[0];
+  return found;
+}
+
+static void test_din_enumerate_and_open(void) {
+  printf("test_din_enumerate_and_open\n");
+  le_midi_info info;
+  memset(&info, 0, sizeof(info));
+  le_midi* m = le_midi_create();
+  le_midi_out* o = le_midi_out_create();
+  /* No port named: none listed, none opened. */
+  CHECK(din_listed(le_midi_enumerate, &info) == 0);
+  CHECK(din_listed(le_midi_out_enumerate, &info) == 0);
+  CHECK(le_midi_open(m, "din:", cap_cb) == LE_ERR_DEVICE);
+  CHECK(le_midi_open(m, "din:/dev/null", cap_cb) == LE_ERR_DEVICE);
+  CHECK(le_midi_out_open(o, "din:/dev/null") == LE_ERR_DEVICE);
+  /* One that is not there. */
+  CHECK(le_midi_set_serial_port("/dev/no-such-port") == LE_OK);
+  CHECK(din_listed(le_midi_enumerate, &info) == 0);
+  CHECK(le_midi_open(m, "din:/dev/no-such-port", cap_cb) == LE_ERR_DEVICE);
+  /* One that is no serial port. */
+  CHECK(le_midi_set_serial_port("/dev/null") == LE_OK);
+  CHECK(le_midi_open(m, "din:/dev/null", cap_cb) == LE_ERR_DEVICE);
+  CHECK(le_midi_out_open(o, "din:/dev/null") == LE_ERR_DEVICE);
+  char path[400];
+  memset(path, 'x', sizeof(path));
+  path[399] = '\0';
+  CHECK(le_midi_set_serial_port(path) == LE_ERR_INVALID);
+
+  din_rig r;
+  din_open(&r);
+  CHECK(din_listed(le_midi_enumerate, &info) == 1);
+  CHECK(strcmp(info.id, r.id) == 0 && strcmp(info.name, "MIDI In") == 0);
+  CHECK(din_listed(le_midi_out_enumerate, &info) == 1);
+  CHECK(strcmp(info.id, r.id) == 0 && strcmp(info.name, "MIDI Out") == 0);
+  int32_t n = 0;
+  CHECK(le_midi_enumerate(&info, 1, &n) == LE_OK && n == 1);
+  /* A second reader would take half of the bytes. */
+  CHECK(le_midi_open(m, r.id, cap_cb) == LE_ERR_DEVICE);
+  CHECK(le_midi_out_open(o, r.id) == LE_OK);
+  CHECK(strcmp(((le_midi_out_port*)(void*)o)->device,
+               le_midi_sink_of(r.in)->device) == 0);
+  /* Opened again in place, and by another once closed. */
+  CHECK(le_midi_open(r.in, r.id, cap_cb) == LE_OK);
+  CHECK(le_midi_close(r.in) == LE_OK);
+  CHECK(le_midi_open(m, r.id, cap_cb) == LE_OK);
+  le_midi_destroy(m);
+  le_midi_out_destroy(o);
+  din_close(&r);
+}
+
+static void test_din_input(void) {
+  printf("test_din_input\n");
+  din_rig r;
+  din_open(&r);
+  /* Data with no status before it: dropped. */
+  DIN_WRITE(&r, 0x3C, 0x64);
+  /* Running status, and a Note On of no velocity. */
+  DIN_WRITE(&r, 0x90, 0x3C, 0x64, 0x3C, 0x00);
+  CHECK(din_is(din_next(&r), 0x90, 60, 100));
+  CHECK(din_is(din_next(&r), 0x90, 60, 0));
+  /* A clock inside a message. */
+  const uint64_t before = din_now();
+  DIN_WRITE(&r, 0x90, 0xF8, 0x3C, 0x64);
+  const le_midi_port_event clock = din_next(&r);
+  CHECK(din_is(clock, 0xF8, 0, 0));
+  CHECK(clock.t_ns >= before && clock.t_ns <= din_now());
+  CHECK(din_is(din_next(&r), 0x90, 60, 100));
+  /* SysEx, a clock in it, and one that another status cuts off. */
+  DIN_WRITE(&r, 0xF0, 0x7E, 0xF8, 0x01, 0xF7, 0xB0, 0x07, 0x7F);
+  CHECK(din_is(din_next(&r), 0xF8, 0, 0));
+  CHECK(din_is(din_next(&r), 0xB0, 7, 127));
+  DIN_WRITE(&r, 0xF0, 0x7E, 0x01, 0xE1, 0x05, 0x40);
+  CHECK(din_is(din_next(&r), 0xE1, 5, 64));
+  /* One data byte, running. */
+  DIN_WRITE(&r, 0xD0, 0x11, 0x12);
+  CHECK(din_is(din_next(&r), 0xD0, 0x11, 0));
+  CHECK(din_is(din_next(&r), 0xD0, 0x12, 0));
+  /* Song Position ends the running status; so do Tune Request and the end of
+   * a SysEx. */
+  DIN_WRITE(&r, 0x90, 0x3C, 0x64, 0xF2, 0x05, 0x01, 0x3D, 0x64);
+  DIN_WRITE(&r, 0x90, 0x3E, 0x64, 0xF6, 0x3F, 0x64);
+  DIN_WRITE(&r, 0x90, 0x40, 0x64, 0xF7, 0x41, 0x64, 0xFA);
+  CHECK(din_is(din_next(&r), 0x90, 60, 100));
+  CHECK(din_is(din_next(&r), 0xF2, 5, 1));
+  CHECK(din_is(din_next(&r), 0x90, 62, 100));
+  CHECK(din_is(din_next(&r), 0x90, 64, 100));
+  CHECK(din_is(din_next(&r), 0xFA, 0, 0));
+  /* A new status in the middle of a message drops it; Reset drops all. */
+  DIN_WRITE(&r, 0x90, 0x3C, 0x80, 0x3C, 0x00);
+  CHECK(din_is(din_next(&r), 0x80, 60, 0));
+  DIN_WRITE(&r, 0x90, 0x3C, 0xFF, 0x64, 0x3C, 0x64, 0xFC);
+  CHECK(din_is(din_next(&r), 0xFC, 0, 0));
+  /* A message in two pieces. */
+  DIN_WRITE(&r, 0xB0, 0x07);
+  for (int i = 0; i < 20; ++i) din_sleep();
+  DIN_WRITE(&r, 0x01);
+  CHECK(din_is(din_next(&r), 0xB0, 7, 1));
+  CHECK(sink_port_count(r.port) == 0);
+  din_close(&r);
+}
+
+/* A burst of short messages reaches the Dart callback whole: more than its
+ * ring holds, drained as it comes. */
+static void test_din_burst_to_dart(void) {
+  printf("test_din_burst_to_dart\n");
+  din_rig r;
+  din_open(&r);
+  cap_reset();
+  uint8_t b[401];
+  b[0] = 0xC0;
+  for (int i = 0; i < 400; ++i) b[1 + i] = (uint8_t)(i & 0x7F);
+  din_write(&r, b, sizeof(b));
+  DIN_WRITE(&r, 0xF8);
+  CHECK(din_is(din_next(&r), 0xF8, 0, 0)); /* the Programs came before it */
+  CHECK(le_midi_close(r.in) == LE_OK);
+  CHECK(g_cap_count == 400);
+  int bad = 0;
+  for (int i = 0; i < g_cap_count; ++i) {
+    bad += g_cap[i].status != 0xC0 || g_cap[i].data1 != (i & 0x7F);
+  }
+  CHECK(bad == 0);
+  din_close(&r);
+}
+
+static void test_din_output(void) {
+  printf("test_din_output\n");
+  din_rig r;
+  din_open(&r);
+  le_midi_out* o = le_midi_out_create();
+  CHECK(le_midi_out_open(o, r.id) == LE_OK);
+  const uint8_t sent[] = {0xF0, 0x0A, 0x0D, 0x11, 0x13, 0x03, 0x7F, 0xF7};
+  CHECK(le_midi_out_send(o, sent, sizeof(sent)) == LE_OK);
+  uint8_t got[16];
+  CHECK(test_pty_read(&r.pty, got, 8, 1000) == 8);
+  CHECK(memcmp(got, sent, 8) == 0);
+  CHECK(test_pty_read(&r.pty, got, 16, 30) == 0);
+  /* A port that takes no more: the send comes back, with an error. */
+  uint8_t block[512];
+  memset(block, 0x55, sizeof(block));
+  int32_t rc = LE_OK;
+  for (int i = 0; i < 4096 && rc == LE_OK; ++i) {
+    rc = le_midi_out_send(o, block, sizeof(block));
+  }
+  CHECK(rc == LE_ERR_DEVICE);
+  le_midi_out_destroy(o);
+  din_close(&r);
+}
+
+/* What is in the port's Thru ring once `want` bytes, or none in 50 ms, came. */
+static int din_thru(din_rig* r, uint8_t* out, int want) {
+  int n = 0;
+  for (int i = 0; i < (want > 0 ? 2000 : 50) && (n < want || want == 0); ++i) {
+    n += (int)le_midi_port_thru_pop(r->port, out + n, (size_t)(64 - n));
+    din_sleep();
+  }
+  return n;
+}
+
+static void test_din_thru(void) {
+  printf("test_din_thru\n");
+  din_rig r;
+  din_open(&r);
+  uint8_t got[64];
+  /* Off: nothing. */
+  DIN_WRITE(&r, 0x90, 0x3C, 0x64);
+  CHECK(din_is(din_next(&r), 0x90, 60, 100));
+  CHECK(din_thru(&r, got, 0) == 0);
+  /* On in the middle of a running status: it begins with that status. */
+  atomic_store(&r.port->a_thru, 1u);
+  DIN_WRITE(&r, 0x3C, 0x00);
+  CHECK(din_is(din_next(&r), 0x90, 60, 0));
+  CHECK(din_thru(&r, got, 3) == 3 && memcmp(got, "\x90\x3C\x00", 3) == 0);
+  /* From there every byte once and as it came, whatever it is. */
+  const int wakes = atomic_load(&g_din_wakes);
+  const uint8_t in[] = {0x3C, 0x64, 0xF0, 0x7E, 0xF8, 0x01, 0xF7, 0xA0,
+                        0x01, 0x02, 0xFE, 0xF6, 0xF3, 0x01, 0xFD, 0xFA};
+  din_write(&r, in, sizeof(in));
+  CHECK(din_thru(&r, got, 16) == 16 && memcmp(got, in, 16) == 0);
+  CHECK(din_thru(&r, got, 0) == 0);
+  CHECK(atomic_load(&g_din_wakes) > wakes);
+  while (le_midi_port_pop(r.port, &(le_midi_port_event){0}, NULL)) {
+  }
+  /* Off with a message half through, on again under another number: the
+   * other half is not sent, nor is the rest of a SysEx. */
+  DIN_WRITE(&r, 0x90, 0x3C);
+  CHECK(din_thru(&r, got, 2) == 2);
+  atomic_store(&r.port->a_thru, 2u);
+  DIN_WRITE(&r, 0x64, 0x3D, 0x64);
+  CHECK(din_thru(&r, got, 3) == 3 && memcmp(got, "\x90\x3D\x64", 3) == 0);
+  DIN_WRITE(&r, 0xF0, 0x01);
+  CHECK(din_thru(&r, got, 2) == 2);
+  atomic_store(&r.port->a_thru, 3u);
+  DIN_WRITE(&r, 0x02, 0xF8, 0xF7, 0x03, 0xB0, 0x07, 0x7F);
+  CHECK(din_thru(&r, got, 4) == 4 && memcmp(got, "\xF8\xB0\x07\x7F", 4) == 0);
+  /* A full ring loses whole reads, and goes on with a whole message. */
+  uint8_t cc[600];
+  for (int i = 0; i < 600; i += 2) cc[i] = 0x07, cc[i + 1] = (uint8_t)(i / 6);
+  le_midi_port_event ev;
+  for (int i = 0; i < 4; ++i) {
+    din_write(&r, cc, sizeof(cc));
+    for (int quiet = 0; quiet < 50; ++quiet) {
+      while (le_midi_port_pop(r.port, &ev, NULL)) quiet = 0;
+      din_sleep();
+    }
+  }
+  int total = 0, bad = 0, data = 0;
+  uint8_t b;
+  for (; le_midi_port_thru_pop(r.port, &b, 1) == 1; ++total) {
+    if (b == 0xB0) {
+      bad += data % 2; /* never in the middle of a message */
+    } else {
+      bad += data++ % 2 ? b > 99 : b != 0x07;
+    }
+  }
+  CHECK(total > 900 && total <= (int)LE_MIDI_THRU_CAP);
+  CHECK(bad == 0 && data % 2 == 0);
+  DIN_WRITE(&r, 0xE0, 0x01, 0x02);
+  CHECK(din_is(din_next(&r), 0xE0, 1, 2));
+  CHECK(din_thru(&r, got, 3) == 3);
+  DIN_WRITE(&r, 0x03, 0x04);
+  CHECK(din_thru(&r, got, 2) == 2 && memcmp(got, "\x03\x04", 2) == 0);
+  din_close(&r);
+}
+
+/* A port that goes away (a hang-up) reads as lost, and closes cleanly. */
+static void test_din_lost(void) {
+  printf("test_din_lost\n");
+  din_rig r;
+  din_open(&r);
+  test_pty_close(&r.pty);
+  int lost = 0;
+  for (int i = 0; i < 2000 && !lost; ++i) {
+    lost = atomic_load(&r.port->a_lost) != 0;
+    din_sleep();
+  }
+  CHECK(lost);
+  din_close(&r);
+}
+
 int main(void) {
   run_clock_follow_tests();
   run_clock_send_tests();
+  test_din_enumerate_and_open();
+  test_din_input();
+  test_din_burst_to_dart();
+  test_din_output();
+  test_din_thru();
+  test_din_lost();
   test_parse_control_change();
   test_parse_note_on_and_off();
   test_parse_program_change();
