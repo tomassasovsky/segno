@@ -339,6 +339,8 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
   void _chooseHoldTime(PedalHoldTime time) => setState(() {
     _holdTime = time == _control.state.holdTime ? null : time;
     _saved = false;
+    // Back on the saved time with no draft, no change is left to save.
+    if (_holdTime == null && _draft == null) _saveFailed = false;
   });
 
   void _cancel() => setState(() {
@@ -358,21 +360,27 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
     });
     try {
       final holdTime = _holdTime;
-      if (holdTime != null) {
-        await control.setHoldTime(holdTime);
-        if (!mounted) return;
-        setState(() => _holdTime = null);
-      }
-      // A new hold time alone leaves the saved setup as it is, one that
-      // cannot be read included.
-      if (_draft != null || holdTime == null) {
+      // A new hold time alone leaves a saved setup that cannot be read as it
+      // is, but still confirms one whose save is not certain.
+      if (_draft != null ||
+          holdTime == null ||
+          control.state.pedalSetupPersistenceUncertain ||
+          control.state.pedalSetupRuntimeUnsaved) {
         await control.changePedalSetup(_onto);
-        if (!mounted) return;
+        if (mounted) {
+          setState(() {
+            _draft = null;
+            _replaced = null;
+            _customEdited = false;
+          });
+        }
       }
+      // Last, so a setup that is refused leaves the hold time as it was. It
+      // is saved even if the page closed meanwhile.
+      if (holdTime != null) await control.setHoldTime(holdTime);
+      if (!mounted) return;
       setState(() {
-        _draft = null;
-        _replaced = null;
-        _customEdited = false;
+        _holdTime = null;
         _saved = true;
       });
     } on Object {

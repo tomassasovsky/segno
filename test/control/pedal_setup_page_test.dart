@@ -59,12 +59,21 @@ class _ControlledStore extends FakeKeyValueStore {
   bool failRestore = false;
   int failedWrites = 0;
   int setupWrites = 0;
+  bool refuseHoldTime = false;
   Completer<void>? loading;
 
   @override
   Future<String?> getString(String key) async {
     if (key == 'pedal.setup') await loading?.future;
     return await super.getString(key);
+  }
+
+  @override
+  Future<void> setInt(String key, int value) async {
+    if (refuseHoldTime && key == 'pedal.long_press_ms') {
+      throw Exception('storage unavailable');
+    }
+    await super.setInt(key, value);
   }
 
   @override
@@ -756,6 +765,55 @@ void main() {
       await tester.pumpAndSettle();
       expect(holdTimeSelected(tester, PedalHoldTime.medium), isTrue);
       expect(await settings.loadPedalHoldTime(), PedalHoldTime.medium);
+    });
+
+    testWidgets('a refused Hold time stays in the draft, and choosing the '
+        'saved one again clears the message (SEG-173)', (tester) async {
+      await pump(tester);
+      store.refuseHoldTime = true;
+      await tester.tap(holdTime(PedalHoldTime.long));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(save));
+      await tester.pumpAndSettle();
+      const failed = Key('pedal_setup_save_failed');
+      expect(find.byKey(failed), findsOne);
+      expect(holdTimeSelected(tester, PedalHoldTime.long), isTrue);
+      expect(control.state.holdTime, PedalHoldTime.medium);
+
+      await tester.tap(holdTime(PedalHoldTime.medium));
+      await tester.pumpAndSettle();
+      expect(find.byKey(failed), findsNothing);
+    });
+
+    testWidgets('a refused setup leaves the Hold time as it was (SEG-173)', (
+      tester,
+    ) async {
+      await pump(tester);
+      await selectMode(tester);
+      await choose(tester, field: press, group: 'modes', choice: 'mode_fx');
+      await tester.tap(holdTime(PedalHoldTime.short));
+      await tester.pumpAndSettle();
+      store.refuse = true;
+      await tester.tap(find.byKey(save));
+      await tester.pumpAndSettle();
+      expect(control.state.holdTime, PedalHoldTime.medium);
+      expect(await settings.loadPedalHoldTime(), PedalHoldTime.medium);
+
+      await tester.tap(find.byKey(cancel));
+      await tester.pumpAndSettle();
+      expect(holdTimeSelected(tester, PedalHoldTime.medium), isTrue);
+    });
+
+    testWidgets('a Hold time alone does not replace a setup that cannot be '
+        'read (SEG-173)', (tester) async {
+      store.values['pedal.setup'] = '{"trackHold":"unknown-hold"}';
+      await pump(tester);
+      await tester.tap(holdTime(PedalHoldTime.long));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(save));
+      await tester.pumpAndSettle();
+      expect(control.state.holdTime, PedalHoldTime.long);
+      expect(store.values['pedal.setup'], '{"trackHold":"unknown-hold"}');
     });
 
     testWidgets("MODE's hold changes the draft, and Cancel discards it", (
