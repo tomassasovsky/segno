@@ -256,6 +256,12 @@ typedef enum le_perf_log_code {
                                 * chain, each followed by the settings that
                                 * moved (306), then one per slot that left it.
                                 * A new entry starts at its type's defaults. */
+  LE_PLOG_TRACK_GATE = 336, /* gate_log: how loud a track holding a take was at
+                             * PERF_ARM (SEG-70, events.log version 23): its
+                             * play gain, and, inside a Stop's fade, its
+                             * tail's (#1400), each with the index it read
+                             * last. The renderer's fades start from them; a
+                             * track with none is at its gate. */
   LE_PLOG_CLOCK_SLIP = 349, /* clock_slip_log: an external MIDI clock's drift
                              * corrected (#1228 Part 3a, events.log version
                              * 20): the shared clock moved `slip` frames to
@@ -368,6 +374,14 @@ typedef struct le_log_command {
       uint8_t in_mode, out_mode, type, rack; /* le_fx_type, LE_FX_RACK_* */
       float placement, level;
     } fx_entry_log;
+    struct { /* LE_PLOG_TRACK_GATE: a fading voice of a track at the arm: its
+              * play gain (tail 0) or its Stop's tail (tail 1), and the index
+              * it read last, in Q32.32. */
+      uint8_t channel, tail;
+      uint16_t pad;
+      float gain;
+      uint32_t index_lo, index_hi;
+    } gate_log;
     struct { /* LE_PLOG_FX_TEMPO: the chains' musical time from this frame
               * (le_fx_tempo): the beat in quarter notes (a double's bits),
               * the quarter notes a frame advances and the time signature. */

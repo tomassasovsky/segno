@@ -1070,7 +1070,9 @@ static int le_pd_write_events_header(FILE* f, int32_t sample_rate) {
                                  *     (SEG-226; 0 in older files);
                                  * 22: LE_PLOG_LANE_FX_ENTRY, a lane chain
                                  *     published by recipe (SEG-199);
-                                 * 23 to 26: taken by other changes;
+                                 * 23: LE_PLOG_TRACK_GATE, a track's fades at
+                                 *     the arm (SEG-70);
+                                 * 24 to 26: taken by other changes;
                                  * 27: LE_PLOG_TRACK_TAILS_CUT, a source's
                                  *     effect tails ended by a Bounce
                                  *     (SEG-64) */
@@ -1158,6 +1160,7 @@ static int le_pd_player_event(int32_t code) {
     case LE_PLOG_FX_CHORDS:
     case LE_PLOG_HEARD_SOURCE:
     case LE_PLOG_CLOCK_SLIP:
+    case LE_PLOG_TRACK_GATE:
       return 0;
     default:
       return 1;
