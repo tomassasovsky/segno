@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -41,8 +42,10 @@ void main() {
   }
 
   /// `sha256:` and the digest of [bytes], through the engine's own hash.
-  String idOf(List<int> bytes) {
-    final sha = const NativeStorageIo().digestBytes(Uint8List.fromList(bytes));
+  Future<String> idOf(List<int> bytes) async {
+    final sha = await const NativeStorageIo().digestBytes(
+      Uint8List.fromList(bytes),
+    );
     return 'sha256:$sha';
   }
 
@@ -57,7 +60,7 @@ void main() {
     final layer = firstLayer(manifest());
     expect(
       layer['audioId'],
-      idOf([
+      await idOf([
         ...[0x00, 0x00, 0x00, 0x00],
         ...[0x00, 0x00, 0x00, 0x3f],
         ...[0x00, 0x00, 0x00, 0xbf],
@@ -88,15 +91,31 @@ void main() {
     expect(layer.heardIdentity!.audioId, isNot(layer.identity!.audioId));
   });
 
-  test('an image too long to hash in place gets the same identity', () async {
-    // Just over the 8 MiB hashed on the calling isolate.
-    final pcm = Float32List((8 << 20) ~/ 4 + 1);
+  test('a long image is hashed without holding up the event loop', () async {
+    final pcm = Float32List(4 << 20);
     pcm[pcm.length - 1] = 0.25;
     engine.seedTrack(0, pcm);
+    var hashing = false;
+    var turns = 0;
+    final io = _ObservedIo((running) => hashing = running);
+    final ticker = Timer.periodic(Duration.zero, (_) {
+      if (hashing) turns++;
+    });
 
-    await repo().save(bundle(), settings: const SessionSettings());
+    await SessionRepository(
+      guards: GuardRegistry(),
+      engine: engine,
+      syncDirectory: (_) {},
+      storageIo: io,
+    ).save(bundle(), settings: const SessionSettings());
+    ticker.cancel();
 
-    expect(firstLayer(manifest())['audioId'], idOf(pcm.buffer.asUint8List()));
+    // 16 MiB is 64 windows; other work ran between them.
+    expect(turns, greaterThan(10));
+    expect(
+      firstLayer(manifest())['audioId'],
+      await idOf(pcm.buffer.asUint8List()),
+    );
   });
 
   test('a layer saved without an identity opens, and is unverified', () async {
@@ -151,4 +170,21 @@ void main() {
       expect(SessionAudioIdentity.tryParse(null), isNull);
     });
   });
+}
+
+/// The engine's own calls, saying when a digest starts and ends.
+class _ObservedIo extends NativeStorageIo {
+  new(this._onHashing);
+
+  final void Function(bool running) _onHashing;
+
+  @override
+  Future<String> digestBytes(Uint8List bytes) async {
+    _onHashing(true);
+    try {
+      return await super.digestBytes(bytes);
+    } finally {
+      _onHashing(false);
+    }
+  }
 }

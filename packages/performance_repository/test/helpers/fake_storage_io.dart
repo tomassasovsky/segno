@@ -12,7 +12,7 @@ class FakeStorageIo with DartIoEntries implements StorageIo {
   static final List<String> synced = [];
 
   @override
-  String digestBytes(Uint8List bytes) => fakeDigest(bytes);
+  Future<String> digestBytes(Uint8List bytes) async => fakeDigest(bytes);
 
   @override
   FileDigest digestFile(String path, {int offset = 0, int? length}) {

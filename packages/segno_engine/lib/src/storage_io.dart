@@ -71,8 +71,10 @@ abstract interface class StorageIo {
   /// The SHA-256 of [bytes], as 64 lower-case hex digits.
   ///
   /// Hashed through a fixed native window ([NativeStorageIo.windowBytes]),
-  /// so a layer of hundreds of megabytes is never copied whole.
-  String digestBytes(Uint8List bytes);
+  /// giving the event loop a turn after each one: a layer of hundreds of
+  /// megabytes is never copied whole and never holds up a frame. [bytes]
+  /// must not change until this completes.
+  Future<String> digestBytes(Uint8List bytes);
 
   /// The SHA-256 of [length] bytes of the file at [path] starting at
   /// [offset]; a null [length] reads to the end of the file.
@@ -219,11 +221,12 @@ class NativeStorageIo with DartIoEntries implements StorageIo {
   /// `UINT64_MAX` as the native API spells "to the end of the file".
   static const int _toEnd = -1;
 
-  /// The native window [digestBytes] copies through, a piece at a time.
-  static const int windowBytes = 1 << 20;
+  /// The native window [digestBytes] copies through, a piece at a time: small
+  /// enough that hashing one fits well inside a frame on the console.
+  static const int windowBytes = 256 << 10;
 
   @override
-  String digestBytes(Uint8List bytes) {
+  Future<String> digestBytes(Uint8List bytes) async {
     final state = calloc<Uint64>(LE_DIGEST_STATE_BYTES ~/ 8);
     final window = malloc<Uint8>(
       bytes.length < windowBytes
@@ -234,6 +237,7 @@ class NativeStorageIo with DartIoEntries implements StorageIo {
     try {
       _check(le_digest_begin(state.cast(), LE_DIGEST_STATE_BYTES));
       for (var at = 0; at < bytes.length; at += windowBytes) {
+        if (at > 0) await Future<void>.delayed(Duration.zero);
         final end = at + windowBytes < bytes.length
             ? at + windowBytes
             : bytes.length;

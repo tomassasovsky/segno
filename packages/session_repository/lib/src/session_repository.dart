@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -430,8 +429,7 @@ class SessionRepository {
   /// capturing. Tests can shrink
   /// these. [syncDirectory] flushes the parent directory after a swap, and
   /// each repository keeps the function it was given. [_storageIo] makes the
-  /// engine's digest, without an engine; it is called on a background isolate
-  /// too, so it must be a top-level or static function.
+  /// engine's digest, without an engine.
   new({
     required this._engine,
     required this._guards,
@@ -440,7 +438,7 @@ class SessionRepository {
     this._now = DateTime.now,
     this._clearPollInterval = const Duration(milliseconds: 8),
     this._clearPollAttempts = 64,
-    this._storageIo = NativeStorageIo.new,
+    this._storageIo = const NativeStorageIo(),
   }) : _directorySync = syncDirectory;
 
   final AudioEngine _engine;
@@ -458,7 +456,7 @@ class SessionRepository {
   final DateTime Function() _now;
   final Duration _clearPollInterval;
   final int _clearPollAttempts;
-  final StorageIo Function() _storageIo;
+  final StorageIo _storageIo;
 
   /// The app's one guard table (accepted behaviour 6.12). A save holds a
   /// `sessionWrite` guard on its bundle while it writes, so a second write
@@ -1743,7 +1741,7 @@ class SessionRepository {
       channels: channels,
     );
     final payload = Uint8List.sublistView(wav, WavCodec.headerBytes);
-    final digest = await _digest(payload, _storageIo);
+    final digest = await _storageIo.digestBytes(payload);
     await File('$path/$file').writeAsBytes(wav, flush: true);
     debugOnSaveWrite?.call('$path/$file');
     return SessionAudioIdentity(
@@ -1753,19 +1751,6 @@ class SessionRepository {
       channels: channels,
     );
   }
-
-  /// The largest image digested where it is: a longer one goes to another
-  /// isolate, so the screen keeps moving while it is hashed.
-  static const int _inlineDigestBytes = 8 << 20;
-
-  /// The SHA-256 of [bytes]. Static, so the isolate's closure captures
-  /// nothing else.
-  static Future<String> _digest(
-    Uint8List bytes,
-    StorageIo Function() storageIo,
-  ) async => bytes.length <= _inlineDigestBytes
-      ? storageIo().digestBytes(bytes)
-      : await Isolate.run(() => storageIo().digestBytes(bytes));
 
   /// Copies into the staged bundle [to] every file of the previous bundle
   /// [from] that a save does not write itself, so a file this build does not
