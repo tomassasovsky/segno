@@ -292,6 +292,9 @@ class LooperRepository {
     // A session import keeps the public tracks empty until it commits.
     final importing = _importTracks;
     return Playhead(
+      loop: importing == null && s.masterLengthFrames > 0
+          ? s.masterPositionFrames / s.masterLengthFrames
+          : 0,
       tracks: [
         if (importing != null)
           for (final _ in importing) 0

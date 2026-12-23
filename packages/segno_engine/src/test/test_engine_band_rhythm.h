@@ -242,6 +242,62 @@ static void test_band_section_waits_for_the_opening_take(void) {
   le_engine_destroy(e);
 }
 
+/* A section's Record that waits never cuts a rhythm track's take short: the
+ * take pressed last wins, and the waiting Record is dropped. */
+static void test_band_rhythm_take_beside_a_waiting_record(void) {
+  printf("test_band_rhythm_take_beside_a_waiting_record\n");
+  le_engine* e = br_engine(0x3u);
+  float out[64];
+  br_first_take(e, 0, 1.0f);
+  br_take(e, 2, 2 * SB_BASE, 3.0f);
+  CHECK(le_engine_record(e, 3) == LE_OK);
+  drain(e);
+  CHECK(e->song_target == 3);
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  drain(e);
+  br_until(e, 1, LE_TRACK_RECORDING);
+  CHECK(e->song_target == -1);
+  CHECK(load_i32(&e->tracks[3].a_pending) == 0);
+  process_const(e, 2.0f, 2 * SB_BASE, out);
+  CHECK(br_state(e, 1) == LE_TRACK_RECORDING);
+
+  /* Closing the take and asking for the section in one go waits as usual. */
+  CHECK(le_engine_record(e, 1) == LE_OK);
+  CHECK(le_engine_record(e, 3) == LE_OK);
+  drain(e);
+  CHECK(br_state(e, 1) == LE_TRACK_PLAYING);
+  CHECK(load_i32(&e->tracks[1].lanes[0].a_len) == 2 * SB_BASE);
+  CHECK(e->song_target == 3);
+  br_until(e, 3, LE_TRACK_RECORDING);
+  CHECK(br_state(e, 1) == LE_TRACK_PLAYING);
+  CHECK(br_state(e, 2) == LE_TRACK_STOPPED);
+  le_engine_destroy(e);
+}
+
+/* With the section that set the loop cleared, the next section's first take
+ * still starts on the loop's top. */
+static void test_band_section_starts_at_the_top_without_its_timing_take(void) {
+  printf("test_band_section_starts_at_the_top_without_its_timing_take\n");
+  for (int32_t ch = 2; ch < 4; ++ch) { /* the cleared one, and another */
+    le_engine* e = br_engine(0x1u);
+    br_first_take(e, 2, 3.0f);
+    br_take(e, 0, SB_BASE, 1.0f);
+    CHECK(le_engine_clear_undoable(e, 2) == LE_OK);
+    drain(e);
+    while (e->clock.position != 5) tg_advance(e, 1);
+    CHECK(le_engine_record(e, ch) == LE_OK);
+    drain(e);
+    CHECK(br_state(e, ch) == LE_TRACK_EMPTY);
+    br_until(e, ch, LE_TRACK_RECORDING);
+    CHECK(e->clock.position == 0);
+    tg_advance(e, SB_BASE);
+    CHECK(le_engine_record(e, ch) == LE_OK);
+    drain(e);
+    CHECK(load_i32(&e->tracks[ch].lanes[0].a_len) == SB_BASE);
+    le_engine_destroy(e);
+  }
+}
+
 /* Changing the marks touches no take. A playing track that becomes a section
  * beside another one stops at the next section change, and a request whose
  * ends stop being sections is dropped. */
@@ -367,6 +423,8 @@ static void run_band_rhythm_tests(void) {
   test_band_rhythm_undo_redo_clear();
   test_band_section_sets_the_loop();
   test_band_section_waits_for_the_opening_take();
+  test_band_rhythm_take_beside_a_waiting_record();
+  test_band_section_starts_at_the_top_without_its_timing_take();
   test_band_rhythm_marks_change_live();
   test_band_rhythm_count_in();
   test_band_rhythm_follows_the_tempo();

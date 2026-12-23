@@ -4348,6 +4348,13 @@ static inline int le_band_section(le_engine* e, int32_t ch) {
            (1u << ch));
 }
 
+/* Whether a first take on [ch] over a running loop waits for the loop's top:
+ * one that is fitted to the timing track, and any Band section, also once
+ * the timing track is cleared. */
+static inline int le_take_starts_at_top(le_engine* e, int32_t ch) {
+  return le_sync_quantize_active(e, ch) || le_band_section(e, ch);
+}
+
 /* Whether [ch] is a section, the tracks that play one at a time: any Song
  * track, or a Band section. */
 static inline int le_section(le_engine* e, int32_t ch) {

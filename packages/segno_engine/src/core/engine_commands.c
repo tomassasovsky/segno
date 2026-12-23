@@ -2366,7 +2366,7 @@ static le_record_admission le_classify_record(le_engine* e, int channel) {
       state == LE_TRACK_EMPTY &&
       !(load_i32(&e->a_record_start) > 0 && !has_master);
   const int quantized = !handoff && (le_effective_quantize(e, channel) ||
-      (state == LE_TRACK_EMPTY && le_sync_quantize_active(e, channel))) &&
+      (state == LE_TRACK_EMPTY && le_take_starts_at_top(e, channel))) &&
       has_master && le_transport_active(e);
   if (e->armed[channel] && load_i32(&t->a_pending)) {
     const int trigger = e->armed_trigger[channel];
@@ -2535,7 +2535,7 @@ static int32_t le_record_impl(le_engine* engine, int32_t channel,
       (load_i32(&engine->a_record_start) < 0) && st == LE_TRACK_EMPTY &&
       !(load_i32(&engine->a_record_start) > 0 && !capture_has_master);
   const int sync_force_arm =
-      st == LE_TRACK_EMPTY && le_sync_quantize_active(engine, channel);
+      st == LE_TRACK_EMPTY && le_take_starts_at_top(engine, channel);
   const int quantized_arm = !handoff_arm &&
       (le_effective_quantize(engine, channel) || sync_force_arm) &&
       capture_has_master && le_transport_active(engine);

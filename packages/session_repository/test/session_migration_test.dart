@@ -721,13 +721,27 @@ void main() {
       Map<String, dynamic> band(Map<String, dynamic> m, int primary) => m
         ..['looperMode'] = 'band'
         ..['primaryTrack'] = primary;
+      // Recorded on a loop of 1200 and retimed to 2400: track 4's take is one
+      // of the later loops, and track 1's is two of the earlier ones.
+      expect(opened((m) => band(m, 3)), {3});
+      expect(opened((m) => band(m, 0)), {0, 1, 2, 3, 4});
+      // The same takes on one loop of 2400, never retimed.
+      Map<String, dynamic> steady(Map<String, dynamic> m, int primary) {
+        for (final track in m['tracks'] as List) {
+          (track as Map)['spanFrames'] = 0;
+        }
+        return band(m, primary)
+          ..['recordedTempoBpm'] = 0
+          ..['recordedLengthFrames'] = 0;
+      }
+
       // The crowned track, one loop long.
-      expect(opened((m) => band(m, 2)), {2});
+      expect(opened((m) => steady(m, 2)), {2});
       // No crown saved: the engine crowns the lowest recorded track.
-      expect(opened((m) => band(m, -1)), {0});
+      expect(opened((m) => steady(m, -1)), {0});
       // Two loops long, or empty: every take played together.
-      expect(opened((m) => band(m, 1)), {0, 1, 2, 3, 4});
-      expect(opened((m) => band(m, 6)), {0, 1, 2, 3, 4, 6});
+      expect(opened((m) => steady(m, 1)), {0, 1, 2, 3, 4});
+      expect(opened((m) => steady(m, 6)), {0, 1, 2, 3, 4, 6});
       // Outside Band no track waits for another.
       expect(opened((m) => m['primaryTrack'] = 1), {1});
       expect(

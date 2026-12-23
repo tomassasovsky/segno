@@ -2517,6 +2517,7 @@ void main() {
 
       expect(states, hasLength(1));
       expect(playheads.map((p) => p.track(0)), [0.25, 0.5]);
+      expect(playheads.map((p) => p.loop), [0.25, 0.5]);
       expect(repo.playhead.track(0), 0.5);
       expect(repo.playhead.track(99), 0, reason: 'no such track');
     });

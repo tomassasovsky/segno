@@ -4158,8 +4158,8 @@ static void handle_play(le_engine* e, int32_t ch, uint64_t frame) {
 
 /* ---- Song and Band section handoff (#1077, #1323) ------------------------
  * Song plays, records and overdubs one section at a time, as on the Looper
- * X; Band keeps its rhythm tracks (SEG-203) plus one section. A Play or a Record on a
- * stopped (or, for Record, empty) section while another section sounds does
+ * X; Band keeps its rhythm tracks (SEG-203) plus one section. A Play or a
+ * Record on a stopped (or, for Record, empty) section while another section sounds does
  * not act: the request waits for the sounding section's next lap edge, where
  * one sample boundary stops it and starts the target — playing, recording
  * its first take, or overdubbing from its top. In Band the handoff lands on
@@ -4195,12 +4195,16 @@ static int32_t le_handoff_source(le_engine* e, int32_t except) {
 }
 
 /* Whether a section other than [source] is capturing: the
- * rig already has the one section it may hold, so no request waits. */
-static int le_handoff_capture_elsewhere(le_engine* e, int32_t source) {
+ * rig already has the one section it may hold, so no request waits. Nor does
+ * a Record ([record]) beside a rhythm track's first take, which it would cut
+ * short when it lands: one track records at a time. */
+static int le_handoff_capture_elsewhere(le_engine* e, int32_t source,
+                                        int record) {
   for (int32_t c = 0; c < e->track_count; ++c) {
-    if (c == source || !le_section(e, c)) continue;
+    if (c == source) continue;
     const int32_t st = load_i32(&e->tracks[c].a_state);
-    if (st == LE_TRACK_RECORDING || st == LE_TRACK_OVERDUBBING) return 1;
+    if (st == LE_TRACK_RECORDING && (record || le_section(e, c))) return 1;
+    if (st == LE_TRACK_OVERDUBBING && le_section(e, c)) return 1;
   }
   return 0;
 }
@@ -4337,7 +4341,7 @@ static int le_song_queue_valid(le_engine* e) {
          (!e->song_record ||
           !le_capture_refused(e, target, load_i32(&t->a_state))) &&
          le_song_clocks_ok(e, source, target) &&
-         !le_handoff_capture_elsewhere(e, source);
+         !le_handoff_capture_elsewhere(e, source, e->song_record);
   }
   if (!ok) le_song_cancel(e);
   return ok;
@@ -4354,7 +4358,7 @@ static int le_handoff_wait(le_engine* e, int32_t ch, int record) {
       e->song_target >= 0 && e->song_source == source ? e->song_edge : 0;
   le_song_cancel(e);
   if (source < 0) return 0;
-  if (le_handoff_capture_elsewhere(e, source)) return 1; /* refused */
+  if (le_handoff_capture_elsewhere(e, source, record)) return 1; /* refused */
   e->song_source = source;
   e->song_target = ch;
   e->song_record = record;
@@ -4467,7 +4471,7 @@ static void le_handoff_record_request(le_engine* e, int32_t ch,
     le_handoff_record_now(e, ch, frame);
     return;
   }
-  if (e->song_target != ch) { /* refused: another section captures */
+  if (e->song_target != ch) { /* refused: another track captures */
     le_handoff_disarm(e, ch);
     return;
   }
@@ -8959,7 +8963,7 @@ static inline LE_AUDIO_HOT_AT(1) void advance_transport_frame(le_engine* e, int 
          * per-track division and a global one alike. */
         const int sync_defining_arm =
             load_i32(&pt->a_state) == LE_TRACK_EMPTY &&
-            le_sync_quantize_active(e, qt);
+            le_take_starts_at_top(e, qt);
         if (!boundary && !sync_defining_arm) {
           int64_t sn, sd;
           if (le_live_subdiv_ratio(e, qt, &sn, &sd)) {
