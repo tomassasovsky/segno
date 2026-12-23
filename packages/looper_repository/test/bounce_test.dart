@@ -246,6 +246,24 @@ void main() {
     expect(engine.bounces, isEmpty);
   });
 
+  test('cancelling while it waits in the engine takes it back', () async {
+    engine.withholdReceipts = true;
+    final run = repo.bounce(render, destination: 2, keepSources: false).run!;
+    while (engine.bounces.isEmpty) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+    run.cancel();
+    expect(engine.withdrawals, [2]);
+    engine.answerWithheld();
+    expect((await run.outcome).cancelled, isTrue);
+    expect(repo.laneCount(2), 1);
+    expect(repo.bounceRevision, 0);
+    // One that has ended leaves the next one alone.
+    engine.withholdReceipts = false;
+    run.cancel();
+    expect(engine.withdrawals, [2]);
+  });
+
   test('a Record press while it goes in is refused, not retried', () async {
     final refusals = <int>[];
     final sub = repo.recordRefusals.listen(refusals.add);

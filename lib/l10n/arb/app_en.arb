@@ -12217,5 +12217,227 @@
     "boardTileAll": "All tracks",
     "@boardTileAll": {
         "description": "All tracks together on their small tile along the bottom of the Sound page. Very short."
+    },
+    "actionModeBounce": "Bounce",
+    "@actionModeBounce": {
+        "description": "The foot Bounce mode (SEG-64). The mode, and its Rec/Play caption when it starts the Bounce."
+    },
+    "footBounceNext": "Next",
+    "@footBounceNext": {
+        "description": "The foot Bounce mode (SEG-64). Rec/Play goes on to the destination."
+    },
+    "footBounceChooseDestination": "Choose destination",
+    "@footBounceChooseDestination": {
+        "description": "The foot Bounce mode (SEG-64). Heading of the second step, and the caption under Next."
+    },
+    "footBounceSelectSources": "Select sources",
+    "@footBounceSelectSources": {
+        "description": "The foot Bounce mode (SEG-64). Heading of the first step, and the caption under Next with nothing chosen."
+    },
+    "footBounceTooLong": "Loop exceeds length limit",
+    "@footBounceTooLong": {
+        "description": "The foot Bounce mode (SEG-64). Caption under Next when the result does not fit in memory."
+    },
+    "footBounceReplace": "Replace & bounce",
+    "@footBounceReplace": {
+        "description": "The foot Bounce mode (SEG-64). Rec/Play starts it over a track that holds audio."
+    },
+    "footBounceComplete": "Bounce complete",
+    "@footBounceComplete": {
+        "description": "The foot Bounce mode (SEG-64). Rec/Play caption once it is done."
+    },
+    "footBounceUndone": "Bounce undone",
+    "@footBounceUndone": {
+        "description": "The foot Bounce mode (SEG-64). Heading and Rec/Play caption after its Undo."
+    },
+    "footBounceSources": "Sources",
+    "@footBounceSources": {
+        "description": "The foot Bounce mode (SEG-64). Caption under Back: the step it goes to."
+    },
+    "footBounceNothingToUndo": "Nothing to undo",
+    "@footBounceNothingToUndo": {
+        "description": "The foot Bounce mode (SEG-64). Caption under Undo."
+    },
+    "footBounceHoldRedo": "Hold · Redo",
+    "@footBounceHoldRedo": {
+        "description": "The foot Bounce mode (SEG-64). Hint under Undo: holding it repeats an undone Bounce."
+    },
+    "footBounceWhole": "Whole bounce",
+    "@footBounceWhole": {
+        "description": "The foot Bounce mode (SEG-64). Caption under Undo: it takes back the result and the cleared sources."
+    },
+    "footBounceTracksChanged": "Tracks changed",
+    "@footBounceTracksChanged": {
+        "description": "The foot Bounce mode (SEG-64). Caption under Undo when a newer edit has to be undone first."
+    },
+    "footBounceWrap": "Wrap tails",
+    "@footBounceWrap": {
+        "description": "The foot Bounce mode (SEG-64). Effect tails leaving the end continue at the start."
+    },
+    "footBounceWrapDetail": "Across loop edge",
+    "@footBounceWrapDetail": {
+        "description": "The foot Bounce mode (SEG-64). Caption under Wrap tails."
+    },
+    "footBounceCut": "Cut tails",
+    "@footBounceCut": {
+        "description": "The foot Bounce mode (SEG-64). Effect tails end at the loop edge."
+    },
+    "footBounceCutDetail": "At loop edge",
+    "@footBounceCutDetail": {
+        "description": "The foot Bounce mode (SEG-64). Caption under Cut tails."
+    },
+    "footBounceKeep": "Keep sources",
+    "@footBounceKeep": {
+        "description": "The foot Bounce mode (SEG-64). The source tracks stay."
+    },
+    "footBounceClear": "Clear sources",
+    "@footBounceClear": {
+        "description": "The foot Bounce mode (SEG-64). The source tracks are cleared."
+    },
+    "footBounceAfter": "After bounce",
+    "@footBounceAfter": {
+        "description": "The foot Bounce mode (SEG-64). Caption under Keep or Clear sources."
+    },
+    "footBounceNew": "New bounce",
+    "@footBounceNew": {
+        "description": "The foot Bounce mode (SEG-64). Clear starts over."
+    },
+    "footBounceBouncing": "Bouncing",
+    "@footBounceBouncing": {
+        "description": "The foot Bounce mode (SEG-64). Rec/Play caption and heading while the result is made."
+    },
+    "footBounceReplaceAudio": "Replace audio",
+    "@footBounceReplaceAudio": {
+        "description": "The foot Bounce mode (SEG-64). Caption under a track that would be replaced."
+    },
+    "footBounceReplaces": "Replaces existing audio",
+    "@footBounceReplaces": {
+        "description": "The foot Bounce mode (SEG-64). Beside the destination, when it holds audio."
+    },
+    "footBounceDestination": "Destination",
+    "@footBounceDestination": {
+        "description": "The foot Bounce mode (SEG-64). The box before a destination is chosen, and the caption of the track that received the result."
+    },
+    "footBounceChooseTracks": "Choose tracks below",
+    "@footBounceChooseTracks": {
+        "description": "The foot Bounce mode (SEG-64). In place of the sources, before one is chosen."
+    },
+    "footBounceCommonCycle": "Common cycle",
+    "@footBounceCommonCycle": {
+        "description": "The foot Bounce mode (SEG-64). Length: until all the sources line up again."
+    },
+    "footBounceShorter": "One bar shorter",
+    "@footBounceShorter": {
+        "description": "The foot Bounce mode (SEG-64). Accessibility label of the length step button."
+    },
+    "footBounceLonger": "One bar longer",
+    "@footBounceLonger": {
+        "description": "The foot Bounce mode (SEG-64). Accessibility label of the length step button."
+    },
+    "footBounceBeats": "{count, plural, =1{1 beat} other{{count} beats}}",
+    "@footBounceBeats": {
+        "description": "The foot Bounce mode (SEG-64). A length that is no whole number of bars.",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "footBounceDone": "Bounced to {track}",
+    "@footBounceDone": {
+        "description": "The foot Bounce mode (SEG-64). Heading once it is done.",
+        "placeholders": {
+            "track": {
+                "type": "String"
+            }
+        }
+    },
+    "footBounceNoCycle": "These tracks never line up. Choose a length.",
+    "@footBounceNoCycle": {
+        "description": "The foot Bounce mode (SEG-64). Under the length."
+    },
+    "footBounceNoCycleNoTempo": "These tracks never line up. Set a tempo to choose a length.",
+    "@footBounceNoCycleNoTempo": {
+        "description": "The foot Bounce mode (SEG-64). Under the length."
+    },
+    "footBounceTooLongHelp": "The result does not fit in memory. Choose a shorter length or fewer tracks.",
+    "@footBounceTooLongHelp": {
+        "description": "The foot Bounce mode (SEG-64). Under the length."
+    },
+    "footBounceSourceBusy": "A source is recording. Bounce when it ends.",
+    "@footBounceSourceBusy": {
+        "description": "The foot Bounce mode (SEG-64). Under the length."
+    },
+    "footBounceUnavailable": "These tracks cannot be bounced now.",
+    "@footBounceUnavailable": {
+        "description": "The foot Bounce mode (SEG-64). Under the length, for any other refusal."
+    },
+    "footBouncePlugins": "Plug-ins not included: {tracks}",
+    "@footBouncePlugins": {
+        "description": "The foot Bounce mode (SEG-64). The tracks whose plug-ins the result leaves out.",
+        "placeholders": {
+            "tracks": {
+                "type": "String"
+            }
+        }
+    },
+    "footBounceTransposed": "Transpose not included: {tracks}",
+    "@footBounceTransposed": {
+        "description": "The foot Bounce mode (SEG-64). The tracks that go in at their recorded pitch.",
+        "placeholders": {
+            "tracks": {
+                "type": "String"
+            }
+        }
+    },
+    "footBounceFaded": "Faded, so quiet or silent: {tracks}",
+    "@footBounceFaded": {
+        "description": "The foot Bounce mode (SEG-64). Faded tracks go in as they are heard.",
+        "placeholders": {
+            "tracks": {
+                "type": "String"
+            }
+        }
+    },
+    "footBounceOnceCut": "Plays once and is cut short: {tracks}",
+    "@footBounceOnceCut": {
+        "description": "The foot Bounce mode (SEG-64). One-shot tracks longer than the chosen length.",
+        "placeholders": {
+            "tracks": {
+                "type": "String"
+            }
+        }
+    },
+    "footBounceRefusedChanged": "A track changed during the Bounce. Nothing was replaced.",
+    "@footBounceRefusedChanged": {
+        "description": "The foot Bounce mode (SEG-64). Notice."
+    },
+    "footBounceRefusedMode": "That length does not fit the loop mode. Nothing was replaced.",
+    "@footBounceRefusedMode": {
+        "description": "The foot Bounce mode (SEG-64). Notice."
+    },
+    "footBounceRefusedCapacity": "Not enough memory for the Bounce. Nothing was replaced.",
+    "@footBounceRefusedCapacity": {
+        "description": "The foot Bounce mode (SEG-64). Notice."
+    },
+    "footBounceRefusedBusy": "A track is busy. Bounce again when it finishes.",
+    "@footBounceRefusedBusy": {
+        "description": "The foot Bounce mode (SEG-64). Notice."
+    },
+    "footBounceRefusedFailed": "The Bounce failed. Nothing was replaced.",
+    "@footBounceRefusedFailed": {
+        "description": "The foot Bounce mode (SEG-64). Notice."
+    },
+    "readoutPedalBounceOptions": "Tails or sources",
+    "@readoutPedalBounceOptions": {
+        "description": "What Clear sets in Bounce mode, on the 7-inch readout."
+    },
+    "readoutPedalHelpBounce": "Pick tracks, then Rec/Play to go on and to start. Stop goes back; hold Undo to redo.",
+    "@readoutPedalHelpBounce": {
+        "description": "The 7-inch readout's Pedals view."
+    },
+    "sessionSavedBounceNotKept": "Bounce Undo and Redo are not kept in saved sessions.",
+    "@sessionSavedBounceNotKept": {
+        "description": "Second line of the Session saved notice while a Bounce can be undone or redone."
     }
 }

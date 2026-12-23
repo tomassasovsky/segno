@@ -306,29 +306,30 @@ extension _Bounce on LooperRepository {
         _bounceTracks = const {};
         return dropped;
       }
-      return BounceOutcome(
-        result: await _admitBounce(
-          () => _engine.bounce(
-            BounceRequest(
-              job: job.id,
-              destination: destination,
-              keepSources: keepSources,
-              topology: _bounceSide(destination)
-                  .bounced()
-                  .topology(destination),
-            ),
+      _bounceJob = job;
+      final result = await _admitBounce(
+        () => _engine.bounce(
+          BounceRequest(
+            job: job.id,
+            destination: destination,
+            keepSources: keepSources,
+            topology: _bounceSide(destination).bounced().topology(destination),
           ),
-          landed: () {
-            final was = _bounceSide(destination);
-            _adoptBounceSide(destination, was.bounced());
-            (_bounceUndo[destination] ??= []).add(was);
-            _bounceRedo.remove(destination);
-            _bounceTracks = const {};
-            sources.forEach(_bounceClearedSource);
-          },
         ),
+        landed: () {
+          final was = _bounceSide(destination);
+          _adoptBounceSide(destination, was.bounced());
+          (_bounceUndo[destination] ??= []).add(was);
+          _bounceRedo.remove(destination);
+          _bounceTracks = const {};
+          sources.forEach(_bounceClearedSource);
+        },
       );
+      return !result.isOk && cancelled()
+          ? dropped
+          : BounceOutcome(result: result);
     } finally {
+      if (identical(_bounceJob, job)) _bounceJob = null;
       job.release();
     }
   }

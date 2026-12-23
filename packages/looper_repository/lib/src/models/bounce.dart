@@ -50,8 +50,8 @@ class BounceRun {
 
   final void Function() _cancel;
 
-  /// Cancels it and changes nothing, unless the result was already sent to
-  /// the audio callback: then it lands, and [outcome] says so.
+  /// Cancels it and changes nothing, unless the result went onto its track
+  /// just before: then [outcome] says so.
   void cancel() => _cancel();
 }
 

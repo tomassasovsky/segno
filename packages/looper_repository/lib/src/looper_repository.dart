@@ -218,6 +218,9 @@ class LooperRepository {
   /// Whether the Bounce holding [_bounceTracks] is with the engine.
   bool _bounceSent = false;
 
+  /// The render whose result is on its way in, for its owner to cancel.
+  RenderJob? _bounceJob;
+
   /// What the player did to those tracks meanwhile, for when it has ended.
   final List<void Function()> _afterBounce = [];
 
@@ -5266,6 +5269,10 @@ class LooperRepository {
         cancel: () {
           cancelled = true;
           job.cancel();
+          // The result may still wait in the engine for a tail to end.
+          if (_bounceSent && identical(_bounceJob, job)) {
+            _engine.withdrawBounce(channel: destination);
+          }
         },
       ),
     );

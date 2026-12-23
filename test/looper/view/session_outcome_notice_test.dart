@@ -1,7 +1,11 @@
+import 'package:bloc_test/bloc_test.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/app/app_notices.dart';
+import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/tracks_commands.dart';
 import 'package:segno/notices/notices.dart';
@@ -9,6 +13,8 @@ import 'package:segno/session/session.dart';
 import 'package:session_repository/session_repository.dart';
 
 import '../../helpers/helpers.dart';
+
+class _Control extends MockCubit<ControlState> implements ControlCubit;
 
 /// What the top bar says when a session action settles (#1562).
 void main() {
@@ -23,6 +29,20 @@ void main() {
       tone: notice.tone,
     );
   }
+
+  test('a Save says that a Bounce cannot be undone from it', () {
+    const saved = SessionState(
+      status: SessionStatus.success,
+      outcome: SessionOutcome.saved,
+    );
+    expect(said(saved)!.body, isNull);
+    final notice = sessionOutcomeNotice(saved, holdsBounce: true)!;
+    expect(notice.title(l10n), 'Session saved');
+    expect(
+      notice.body!(l10n),
+      'Bounce Undo and Redo are not kept in saved sessions.',
+    );
+  });
 
   test('a quick Save that named the session says which name', () {
     expect(
@@ -331,20 +351,25 @@ void main() {
   });
 
   testWidgets('showSessionOutcome says it in the top bar', (tester) async {
+    final control = _Control();
+    when(() => control.holdsBounce).thenReturn(true);
     final notices = NoticesCubit();
     addTearDown(notices.close);
     await tester.pumpApp(
-      Scaffold(
-        body: Builder(
-          builder: (context) => TextButton(
-            onPressed: () => showSessionOutcome(
-              context,
-              const SessionState(
-                status: SessionStatus.success,
-                outcome: SessionOutcome.saved,
+      BlocProvider<ControlCubit>.value(
+        value: control,
+        child: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showSessionOutcome(
+                context,
+                const SessionState(
+                  status: SessionStatus.success,
+                  outcome: SessionOutcome.saved,
+                ),
               ),
+              child: const Text('show'),
             ),
-            child: const Text('show'),
           ),
         ),
       ),
@@ -352,6 +377,7 @@ void main() {
     );
     await tester.tap(find.text('show'));
     expect(notices.state.message?.notice.id, 'session');
+    expect(notices.state.message?.notice.body, isNotNull);
     await tester.pump(const Duration(seconds: 4));
   });
 }

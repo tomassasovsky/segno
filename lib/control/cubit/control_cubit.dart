@@ -43,6 +43,7 @@ import 'package:segno/control/foot_reverse_actions.dart';
 import 'package:segno/control/foot_speed_actions.dart';
 import 'package:segno/control/foot_tuner_actions.dart';
 import 'package:segno/control/model/external_feedback.dart';
+import 'package:segno/control/model/foot_bounce.dart';
 import 'package:segno/control/model/foot_fade.dart';
 import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/control/model/foot_length.dart';
@@ -71,6 +72,7 @@ part 'control_foot_mixer.dart';
 part 'control_foot_peel.dart';
 part 'control_foot_reverse.dart';
 part 'control_foot_sessions.dart';
+part 'control_foot_bounce.dart';
 part 'control_foot_speed.dart';
 part 'control_foot_tuner.dart';
 part 'control_midi.dart';
@@ -1478,6 +1480,17 @@ class ControlCubit({
   final FootSpeedActions _footSpeedActions = FootSpeedActions(
     repository: looper,
   );
+
+  /// The Bounce being made from its face.
+  BounceRun? _bounceRun;
+  bool _bounceRecovering = false;
+  int? _bounceSession;
+
+  /// The Bounces made from the face, oldest first; the first [_bouncesIn]
+  /// are in place and the rest were undone.
+  final List<FootBounceRoute> _bounces = [];
+  int _bouncesIn = 0;
+
   final FootPeelActions _footPeelActions = FootPeelActions(repository: looper);
 
   late final FootTunerActions _footTunerActions = FootTunerActions(
@@ -1904,6 +1917,7 @@ class ControlCubit({
     InteractionMode.fade ||
     InteractionMode.reverse ||
     InteractionMode.speed ||
+    InteractionMode.bounce ||
     InteractionMode.peel ||
     InteractionMode.tuner => InteractionMode.record,
     InteractionMode.multiply ||
@@ -2080,6 +2094,7 @@ class ControlCubit({
     if (next == state.mode) return;
     _surfaceVisit = Object();
     if (state.mode == InteractionMode.tuner) _leaveTuner();
+    if (state.mode == InteractionMode.bounce) _dropBounceRun();
     // Leaving the mode the bindings live in strands any held momentary — the
     // release will arrive with the foot in a mode that no longer dispatches
     // it, or not at all. Restore first (B1), before the emit re-projects.
@@ -2112,6 +2127,8 @@ class ControlCubit({
       case InteractionMode.multiply:
       case InteractionMode.divide:
         emit(state.entering(next));
+      case InteractionMode.bounce:
+        _enterBounce();
       case InteractionMode.tuner:
         emit(state.entering(next));
         _enterTuner();
@@ -2213,6 +2230,7 @@ class ControlCubit({
       case InteractionMode.fade:
       case InteractionMode.reverse:
       case InteractionMode.speed:
+      case InteractionMode.bounce:
       case InteractionMode.peel:
       case InteractionMode.tuner:
       // Multiply and Divide keep Record / Play on the pedal too (pen 16),
@@ -2467,6 +2485,7 @@ class ControlCubit({
       case InteractionMode.fade:
       case InteractionMode.reverse:
       case InteractionMode.speed:
+      case InteractionMode.bounce:
       case InteractionMode.peel:
       case InteractionMode.tuner:
       case InteractionMode.multiply:
@@ -2609,6 +2628,7 @@ class ControlCubit({
       case InteractionMode.fade:
       case InteractionMode.reverse:
       case InteractionMode.speed:
+      case InteractionMode.bounce:
       case InteractionMode.multiply:
       case InteractionMode.divide:
       case InteractionMode.peel:
@@ -3146,6 +3166,53 @@ class ControlCubit({
     _dispatchSpeedAction(role);
   }
 
+  /// Admits a screen contact on the Bounce surface into the shared ledger.
+  void footBouncePressed(PedalButton button, Object contact) {
+    if (state.mode != InteractionMode.bounce || isClosed) return;
+    _handleEvent(ButtonPressed(button), contact: contact);
+  }
+
+  /// Only the admitted screen contact may complete its Bounce gesture.
+  void footBounceReleased(PedalButton button, Object contact) =>
+      footMixerReleased(button, contact);
+
+  /// Cancels an abandoned Bounce contact.
+  void footBounceCancelled(PedalButton button, Object contact) =>
+      footMixerCancelled(button, contact);
+
+  /// Accessible semantic activation: [button]'s press, or its Hold.
+  void activateFootBouncePedal(PedalButton button, {bool hold = false}) =>
+      _dispatchBounce(button, hold: hold);
+
+  /// Sets the Bounce's length to [bars] whole bars, or to the sources'
+  /// common cycle with null.
+  void setFootBounceLength(int? bars) {
+    if (!_bounceEditable) return;
+    final bounce = state.footBounce;
+    if (bounce.step != FootBounceStep.sources) return;
+    _showBounce(
+      bounce.copyWith(
+        render: bounce.render.copyWith(
+          lengthBars: bars,
+          clearLength: bars == null,
+        ),
+      ),
+    );
+  }
+
+  /// Whether a Bounce can be undone or redone now: a saved session does not
+  /// keep that.
+  bool get holdsBounce {
+    for (var channel = 0; channel < _channelCount; channel++) {
+      for (final redo in [false, true]) {
+        if (_looper.bounceStep(channel: channel, redo: redo) != null) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   /// Admits a screen contact on the Custom face into the shared ledger.
   void footCustomPressed(PedalButton button, Object contact) {
     if (state.mode != InteractionMode.custom || isClosed) return;
@@ -3573,6 +3640,10 @@ class ControlCubit({
     }
     if (state.mode == InteractionMode.speed) {
       _onSpeedPress(button);
+      return;
+    }
+    if (state.mode == InteractionMode.bounce) {
+      _onBouncePress(button);
       return;
     }
     if (state.mode == InteractionMode.peel) {
@@ -4313,6 +4384,7 @@ class ControlCubit({
     InteractionMode.fade,
     InteractionMode.reverse,
     InteractionMode.speed,
+    InteractionMode.bounce,
     InteractionMode.peel,
     InteractionMode.multiply,
     InteractionMode.divide,
@@ -5097,6 +5169,7 @@ class ControlCubit({
     _checkMidiSessionAndCleanup();
     _reduce(looperState, wasParked: wasParked);
     _syncTuner();
+    _syncBounce();
     _pendingRestore.toList().forEach(_tryRestoreBinding);
     // Most LooperStates are a beat, a take's length or the tuner moving on:
     // the rig is read again only when what it is read from changed.
@@ -5467,6 +5540,8 @@ class ControlCubit({
     // Never leave the detector armed, or an input muted, for a mode that is
     // gone.
     if (state.mode == InteractionMode.tuner) _leaveTuner();
+    // A Bounce still being made changes nothing.
+    _dropBounceRun();
     retireInput();
     _midiLearnTimer?.cancel();
     _midiLevelTimer?.cancel();

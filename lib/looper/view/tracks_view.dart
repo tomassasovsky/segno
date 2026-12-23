@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/app_notices.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/control/control.dart';
+import 'package:segno/control/model/foot_bounce.dart';
 import 'package:segno/control/model/foot_fx.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
@@ -14,6 +15,7 @@ import 'package:segno/looper/cubit/stage_lock_cubit.dart';
 import 'package:segno/looper/cubit/tracks_cubit.dart';
 import 'package:segno/looper/model/interaction_mode.dart';
 import 'package:segno/looper/view/edit_panel/stage_edit_layer.dart';
+import 'package:segno/looper/view/foot_bounce_view.dart';
 import 'package:segno/looper/view/foot_custom_view.dart';
 import 'package:segno/looper/view/foot_length_view.dart';
 import 'package:segno/looper/view/foot_mode_view.dart';
@@ -216,6 +218,30 @@ class _TracksBody extends StatelessWidget {
           },
         ),
         BlocListener<ControlCubit, ControlState>(
+          listenWhen: (before, after) =>
+              before.footBounceNotices != after.footBounceNotices,
+          listener: (context, state) {
+            final notice = state.footBounceNotice;
+            final track = state.footBounceNoticeTrack;
+            final names = context.read<TracksCubit>().state.names;
+            if (notice == FootBounceNotice.landed) {
+              context.read<NoticesCubit>().show(
+                Notice(
+                  id: AppNoticeId.footBounce,
+                  tone: NoticeTone.success,
+                  title: (l10n) =>
+                      l10n.footBounceDone(l10n.trackName(names, track)),
+                ),
+              );
+              return;
+            }
+            onRefused(
+              AppNoticeId.footBounce,
+              (l10n) => footBounceNoticeText(l10n, notice),
+            );
+          },
+        ),
+        BlocListener<ControlCubit, ControlState>(
           // Every refused Peel says why, whether the press came from the
           // Peel surface or from an assigned Peel in another mode.
           listenWhen: (before, after) =>
@@ -360,9 +386,12 @@ class _TracksBody extends StatelessWidget {
                   fit: StackFit.expand,
                   children: [
                     Positioned.fill(
-                      // Speed has no stage board yet: its own face.
+                      // Speed and Bounce have no stage board yet: their
+                      // own faces.
                       child: mode == InteractionMode.speed
                           ? const FootSpeedView()
+                          : mode == InteractionMode.bounce
+                          ? const FootBounceView()
                           : Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
