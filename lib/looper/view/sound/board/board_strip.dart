@@ -302,8 +302,8 @@ class _BoardTileState extends State<_BoardTile> {
 
   void _end() {
     final before = _before;
-    _before = null;
     if (before == null) return;
+    setState(() => _before = null);
     if ((_to - before).abs() > 0.004) {
       widget.strip.onLevelKept(widget.spot, before);
     }
@@ -316,6 +316,8 @@ class _BoardTileState extends State<_BoardTile> {
     final target = spot == strip.target;
     final got = spot == strip.got;
     final levels = strip.levels;
+    // A level held as the levels close is turned until the finger lifts.
+    final drags = levels || _before != null;
     final track = switch (spot) {
       ChainSpot(:final destination)
           when destination.kind == FxDestinationKind.recordedTrack &&
@@ -364,10 +366,10 @@ class _BoardTileState extends State<_BoardTile> {
       // A level being dragged keeps its size.
       onTap: levels ? null : () => strip.onTap(spot),
       child: GestureDetector(
-        onVerticalDragStart: levels && level != null ? _start : null,
-        onVerticalDragUpdate: levels && level != null ? _drag : null,
-        onVerticalDragEnd: levels && level != null ? (_) => _end() : null,
-        onVerticalDragCancel: levels && level != null ? _end : null,
+        onVerticalDragStart: drags && level != null ? _start : null,
+        onVerticalDragUpdate: drags && level != null ? _drag : null,
+        onVerticalDragEnd: drags && level != null ? (_) => _end() : null,
+        onVerticalDragCancel: drags && level != null ? _end : null,
         child: AnimatedContainer(
           duration: boardBack,
           curve: boardEase,

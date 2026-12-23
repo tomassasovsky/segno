@@ -479,7 +479,8 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   }
 
   void _openInput(int open) {
-    if (open == _open || _plan.shape != BoardShape.box) return;
+    if (open == _open) return;
+    if (_plan.shape != BoardShape.box) return _openNext(open);
     final way = open > _open ? 1.0 : -1.0;
     setState(() {
       _enter = (_) => Offset(0, 150 * way);
@@ -494,8 +495,26 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     _lightUp();
   }
 
+  /// Makes input [open] the one a box would open: while two inputs show side
+  /// by side, the one changed last.
+  void _openNext(int open) {
+    _open = open;
+    _edits.here = (spot: _spot, open: open);
+  }
+
+  /// Keeps the input of [home] on show if what is done to it turns two inputs
+  /// side by side into a box.
+  void _touched(FxDestination home) {
+    if (_plan.shape != BoardShape.pair) return;
+    final run = _runs.indexWhere(
+      (run) => run.input != null && run.chains.contains(home),
+    );
+    if (run >= 0) _openNext(run);
+  }
+
   void _zoom(String id) {
     _endTurn();
+    if (_find(id) case final pedal?) _touched(pedal.home);
     setState(() {
       if (_zoomed != id) _control = 0;
       _zoomed = id;
@@ -647,6 +666,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
       unawaited(_swap(old, choice));
       return;
     }
+    _touched(shelf.slot.destination);
     _enter = (_) => const Offset(140, 0);
     _toEnd =
         shelf.slot.at >=
@@ -925,6 +945,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     if (mote == null || now == null) return;
     final down = (press.at.dy - mote.y) / mote.rect.height;
     if (down > boardSwitchTop(mote.kind)) {
+      _touched(now.home);
       _edits.toggle(now.home, now.fx, shownOn: now.on);
     } else if (_zoomed == null) {
       _zoom(pedal.id);
@@ -949,6 +970,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     _kick();
     if (!let || pedal == null) return;
     if (remove) {
+      _touched(pedal.home);
       _exit = const Offset(0, -200);
       unawaited(_edits.remove(pedal.home, pedal.id));
     } else if (tile != null) {
@@ -976,6 +998,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   }
 
   Future<void> _moveTo(BoardPedal pedal, BoardSlot slot, {int? open}) async {
+    _touched(slot.destination);
     if (slot.destination != pedal.home) _landing = pedal.id;
     final id = await _edits.move(pedal.home, pedal.id, slot);
     if (!mounted) return;
@@ -1115,14 +1138,18 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
             ),
           ),
     );
-    final zoomed = _find(_zoomed);
+    final onShow = _plan.sections.any(
+      (section) => section.places.any((place) => place.id == _zoomed),
+    );
+    final zoomed = onShow ? _find(_zoomed) : null;
     if (zoomed != null) {
       _closeUp = zoomed;
     } else if (_zoomed != null && !_swapping) {
-      // It left the board: an undo took it off.
+      // It left the board: an undo took it off, or opened another input.
       _zoomed = null;
       _copying = false;
       if (_menu == BoardMenu.choice) _menuOpen = false;
+      _lightUp();
     }
     _settle(zoomed);
 
@@ -1342,6 +1369,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                             }
                           },
                           child: BoardCloseUp(
+                            key: ValueKey(closeUp.id),
                             pedal: closeUp,
                             controls: controls,
                             selected: _control,

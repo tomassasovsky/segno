@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -273,6 +274,17 @@ class _ControlState extends State<_Control> {
     if ((_to - _before).abs() > 0.004) {
       widget.onKept({widget.control.index: _before});
     }
+  }
+
+  /// Another pedal took its place under the finger: the turn ends here, and
+  /// is kept once the page is built.
+  @override
+  void dispose() {
+    if (_turning && (_to - _before).abs() > 0.004) {
+      final before = {widget.control.index: _before};
+      scheduleMicrotask(() => widget.onKept(before));
+    }
+    super.dispose();
   }
 
   void _step(int way) {

@@ -234,6 +234,13 @@ void main() {
             ],
             shared: ['Reverb'],
           ),
+          (
+            inputs: [
+              (0, ['Compressor', 'Overdrive', 'Chorus', 'Delay']),
+              (1, ['Overdrive', 'Chorus', 'Delay']),
+            ],
+            shared: ['Reverb'],
+          ),
         ],
         catalogue: const FxCatalogue(
           families: [
@@ -444,6 +451,84 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await sound.settle(tester);
       expect(sound.shared(0), isNot(before));
+    });
+
+    testLive('an undo that puts the inputs back in their box leaves a pedal '
+        'seen close up that is not on show there', (tester, sound) async {
+      await tap(tester, trackTile(3));
+      await carry(tester, sound, 't3-0 Compressor', const Offset(960, 60));
+      await tester.tapAt(faceOf(tester, 't3-1 Overdrive'));
+      await tester.pumpAndSettle();
+      expect(key('board_swap').hitTestable(), findsOneWidget);
+      await undo(tester, sound);
+      expect(tester.takeException(), isNull);
+      expect(pedal('t3-0 Compressor'), findsOneWidget);
+      expect(key('board_swap'), findsNothing);
+    });
+
+    testLive('a knob held as another pedal is opened turns its own pedal '
+        'only', (tester, sound) async {
+      List<double> params(int i) =>
+          (sound.repository.laneEffects(0, 0)[i] as BuiltInEffect).params;
+      final (first, second) = (params(0), params(1));
+      await tester.tapAt(faceOf(tester, 't0-0 Compressor'));
+      await tester.pumpAndSettle();
+      final finger = await tester.startGesture(
+        tester.getCenter(key('board_control_0')),
+        pointer: 5,
+      );
+      await finger.moveBy(const Offset(40, 0));
+      await finger.moveBy(const Offset(40, 0));
+      await sound.settle(tester);
+      expect(params(0), isNot(first));
+      await tester.tap(
+        find.byKey(const ValueKey(('board_thumb', 't0-0 Overdrive'))),
+        pointer: 6,
+      );
+      await sound.settle(tester);
+      await finger.moveBy(const Offset(40, 0));
+      await finger.up();
+      await sound.settle(tester);
+      expect(params(1), second);
+      await undo(tester, sound);
+      expect(params(0), first);
+    });
+
+    testLive('a level held as the levels close can be undone', (
+      tester,
+      sound,
+    ) async {
+      double level() => sound.bloc.state.tracks.first.volume;
+      final before = level();
+      await tap(tester, key('board_levels'));
+      final finger = await tester.startGesture(
+        tester.getCenter(trackTile(0)),
+        pointer: 5,
+      );
+      await finger.moveBy(const Offset(0, 40));
+      await finger.moveBy(const Offset(0, 40));
+      await sound.settle(tester);
+      expect(level(), isNot(before));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await sound.settle(tester);
+      await finger.up();
+      await sound.settle(tester);
+      await undo(tester, sound);
+      expect(level(), before);
+    });
+
+    testLive('a pedal added to the second of two inputs is on show when they '
+        'go into a box', (tester, sound) async {
+      await tap(tester, trackTile(3));
+      await carry(tester, sound, 't3-0 Compressor', const Offset(960, 60));
+      await tap(tester, find.byKey(const ValueKey(('board_add', 1))));
+      await tester.tap(find.byKey(const ValueKey(('board_pedal', 'Echo'))));
+      await sound.settle(tester);
+      expect(sound.own(3, 1), hasLength(4));
+      expect(pedal('t3-1 Overdrive'), findsOneWidget);
+      await undo(tester, sound);
+      expect(sound.own(3, 1), hasLength(3));
+      expect(pedal('t3-1 Overdrive'), findsOneWidget);
     });
 
     testLive('a swap keeps the place, and stays close up', (
