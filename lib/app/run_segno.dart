@@ -283,6 +283,14 @@ Future<void> runSegno(
     log: AppLog.warn,
     wavetables: keptWavetables,
     samples: keptSamples,
+    // A build that does not know its version reads the presets each time.
+    saved: () async {
+      final version = await updates.currentVersion();
+      return version == Version.none
+          ? null
+          : LibraryIndex(path: await defaultPresetIndex(), version: '$version');
+    },
+    runElsewhere: Isolate.run,
   );
   // A scan may copy in samples an instrument asked for before it ran.
   abletonLibrary.libraries.listen(

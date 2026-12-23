@@ -790,7 +790,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install shell-test tools
-        run: sudo apt-get update && sudo apt-get install -y jq rauc squashfs-tools
+        run: sudo apt-get update && sudo apt-get install -y busybox jq rauc squashfs-tools
+      # The appliance's /bin/sh. busybox runs the applet its name says.
+      - name: Put busybox ash on the PATH
+        run: sudo ln -s "$(command -v busybox)" /usr/local/bin/ash
       # nmcli for the keyfile check in run_network_config_tests.sh, which
       # reads a keyfile with `nmcli --offline` and needs no daemon. The
       # policy-rc.d keeps the package from starting NetworkManager, which
@@ -855,6 +858,8 @@ jobs:
         run: TEST_SHELL=bash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_reboot_tests.sh
       - name: Run update-ctl reboot and poweroff tests (dash)
         run: TEST_SHELL=dash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_reboot_tests.sh
+      - name: Run update-ctl reboot and poweroff tests (ash)
+        run: TEST_SHELL=ash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_reboot_tests.sh
       - name: Run log-persistence tests
         run: bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_log_persist_tests.sh
       - name: Run kernel cmdline tests
@@ -867,24 +872,32 @@ jobs:
         run: bash deploy/yocto/meta-segno/recipes-segno/segno-freeze-watchdog/test/run_freeze_watchdog_tests.sh
       - name: Run screen power lifecycle tests
         run: python3 deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/test_screen_power.py
-      # Twice on purpose: the appliance's /bin/sh is busybox ash, so the
-      # scripts must hold under a strict POSIX shell (dash) as well as bash.
+      # Three times on purpose: under busybox ash, the appliance's /bin/sh, and
+      # under bash and a strict POSIX shell (dash).
       - name: Run reconcile-staged tests (bash)
         run: TEST_SHELL=bash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_reconcile_staged_tests.sh
       - name: Run reconcile-staged tests (dash)
         run: TEST_SHELL=dash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_reconcile_staged_tests.sh
+      - name: Run reconcile-staged tests (ash)
+        run: TEST_SHELL=ash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_reconcile_staged_tests.sh
       - name: Run update attempt-marker tests (bash)
         run: TEST_SHELL=bash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_update_attempt_tests.sh
       - name: Run update attempt-marker tests (dash)
         run: TEST_SHELL=dash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_update_attempt_tests.sh
+      - name: Run update attempt-marker tests (ash)
+        run: TEST_SHELL=ash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_update_attempt_tests.sh
       - name: Run update-from-file tests (bash)
         run: TEST_SHELL=bash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_update_file_tests.sh
       - name: Run update-from-file tests (dash)
         run: TEST_SHELL=dash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_update_file_tests.sh
+      - name: Run update-from-file tests (ash)
+        run: TEST_SHELL=ash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_update_file_tests.sh
       - name: Run update read-only boot tests (bash)
         run: TEST_SHELL=bash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_boot_read_only_tests.sh
       - name: Run update read-only boot tests (dash)
         run: TEST_SHELL=dash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_boot_read_only_tests.sh
+      - name: Run update read-only boot tests (ash)
+        run: TEST_SHELL=ash bash deploy/yocto/meta-segno/recipes-segno/segno-bundle/test/run_boot_read_only_tests.sh
 
   spell-check:
     uses: VeryGoodOpenSource/very_good_workflows/.github/workflows/spell_check.yml@v2

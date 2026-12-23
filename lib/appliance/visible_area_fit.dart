@@ -106,16 +106,22 @@ class RenderVisibleAreaFit extends RenderProxyBox {
     }
     final transform = _transform;
     final panel = offset & size;
-    // Only the covered margin: the child draws its own ground.
-    context.canvas.drawDRRect(
-      RRect.fromRectXY(panel, 0, 0),
-      RRect.fromRectXY(
-        MatrixUtils.transformRect(transform, Offset.zero & size).shift(offset),
-        0,
-        0,
-      ),
-      Paint()..color = SystemPalette.standard.covered,
-    );
+    final shown = MatrixUtils.transformRect(
+      transform,
+      Offset.zero & size,
+    ).shift(offset);
+    // Only the covered margin: the child draws its own ground. Four
+    // rectangles rather than one frame with a hole, for which the GPU marks
+    // every pixel of the panel on every frame first (SEG-251).
+    final covered = Paint()..color = SystemPalette.standard.covered;
+    for (final margin in [
+      Rect.fromLTRB(panel.left, panel.top, panel.right, shown.top),
+      Rect.fromLTRB(panel.left, shown.bottom, panel.right, panel.bottom),
+      Rect.fromLTRB(panel.left, shown.top, shown.left, shown.bottom),
+      Rect.fromLTRB(shown.right, shown.top, panel.right, shown.bottom),
+    ]) {
+      if (!margin.isEmpty) context.canvas.drawRect(margin, covered);
+    }
     _transformLayer.layer = context.pushTransform(
       needsCompositing,
       offset,

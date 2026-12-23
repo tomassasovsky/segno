@@ -439,6 +439,22 @@ The console's hardware design lives in
   [`hardware/console/README.md`](https://github.com/tomassasovsky/segno-hardware/blob/main/hardware/console/README.md) — the per-rail
   power budget and the active-cooling requirement.
 
+**Power supply: a USB-C PD port of its own, 20 V / 5 A (100 W).** Use a charger
+that offers 20 V / 5 A on the port the console is plugged into, a USB-C cable
+rated for 5 A, and nothing else on that charger. When a charger offers less
+than 90 W, the console says so on screen (`lib/pedal/power_supply_text.dart`).
+
+A multi-port charger shared with other devices is not supported, even one rated
+for 100 W or more. Its ports share one power budget. When a laptop or phone on
+another port is plugged in, unplugged or changes its load, the charger can
+negotiate every port again, and the console's 20 V drops or is cut while it
+does. The console has no battery, so it switches off at once, without a
+shutdown, and stays off until the charger supplies 20 V again. This is the
+likely cause of the power loss on 2026-11-04 (SEG-38): the console was on a
+charger that also powered a laptop, its journal stopped mid-stream, and it came
+back an hour later as a cold power-on. How the console negotiates the supply is
+in [`firmware/console_board/README.md`](../firmware/console_board/README.md#pd-trigger-firmware-23).
+
 **7″ display decision: HDMI (not DSI).** Both screens are HDMI, so they
 enumerate as `HDMI-A-1` / `HDMI-A-2` and `homescreen.toml` names each view's
 connector. DSI's only gain, freeing an HDMI port, is moot here.
