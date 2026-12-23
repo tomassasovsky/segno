@@ -161,7 +161,8 @@ class BoardStripState extends State<BoardStrip> {
   /// [seconds], and answers whether it did.
   bool slideAt(double x, double seconds) {
     final width = context.size?.width ?? 1920;
-    final edges = [(48.0, 496.0), (532.0, width - 514), (width - 478, width)];
+    final last = width - 48 - _lastWidth;
+    final edges = [(48.0, 496.0), (532.0, last - 36), (last, width)];
     for (final (i, (left, right)) in edges.indexed) {
       if (x < left - 30 || x > right + 30 || !_scrolls[i].hasClients) continue;
       final position = _scrolls[i].position;
@@ -181,6 +182,11 @@ class BoardStripState extends State<BoardStrip> {
     }
     return false;
   }
+
+  /// The last group takes no more room than its tiles, and leaves the rest to
+  /// the tracks.
+  double get _lastWidth =>
+      math.min(430, widget.groups.last.length * 126.0 - 10);
 
   @override
   Widget build(BuildContext context) {
@@ -206,7 +212,7 @@ class BoardStripState extends State<BoardStrip> {
               )
             else
               SizedBox(
-                width: i == 0 ? 448 : 430,
+                width: i == 0 ? 448 : _lastWidth,
                 child: _Zone(
                   scroll: _scrolls[i],
                   group: group,
@@ -373,6 +379,11 @@ class _BoardTileState extends State<_BoardTile> {
       PlayerSpot(player: SoundPlayer.backing) => context.l10n.boardTileBacking,
       ChainSpot(:final destination) when destination.isAllTracks =>
         context.l10n.boardTileAll,
+      // The number is already on the tile.
+      _
+          when track != null &&
+              name == context.l10n.defaultTrackName(track + 1) =>
+        '',
       _ => name,
     };
     return BoardTap(
@@ -453,15 +464,7 @@ class _BoardTileState extends State<_BoardTile> {
                                     color: color,
                                     size: 44,
                                   )
-                                : AppText(
-                                    '${track! + 1}',
-                                    style: TextStyle(
-                                      color: color,
-                                      fontSize: 42,
-                                      height: 1,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
+                                : _TrackHead(track: track!, color: color),
                           ),
                         ),
                       ),
@@ -471,9 +474,8 @@ class _BoardTileState extends State<_BoardTile> {
                         _TilePedals(spot: spot, track: track),
                       BoardTint(
                         color: ink,
-                        builder: (context, color) => track == null
-                            ? _TileName(name: below, color: color)
-                            : _TileInputs(track: track, color: color),
+                        builder: (context, color) =>
+                            _TileName(name: below, color: color),
                       ),
                     ],
                   ),
@@ -653,8 +655,9 @@ class _TileName extends StatelessWidget {
   );
 }
 
-/// What a track's recording is made of: their pictures, or how many.
-class _TileInputs extends StatelessWidget {
+/// A track's number, then what its recording is made of: one or two
+/// pictures, or the first and how many more.
+class _TrackHead extends StatelessWidget {
   const new({required this.track, required this.color});
 
   final int track;
@@ -670,23 +673,36 @@ class _TileInputs extends StatelessWidget {
           soundInputShown(b.state, each.input),
       }.toList(),
     );
-    if (inputs.length > 2) {
-      return _TileName(
-        name: context.l10n.boardInputs(inputs.length),
-        color: color,
-      );
-    }
-    return SizedBox(
-      height: 30,
+    final shown = inputs.take(inputs.length > 2 ? 1 : 2);
+    return FittedBox(
+      fit: BoxFit.scaleDown,
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
         spacing: 6,
         children: [
-          for (final input in inputs)
+          AppText(
+            '${track + 1}',
+            style: TextStyle(
+              color: color,
+              fontSize: 42,
+              height: 1,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          for (final input in shown)
             BoardGlyphView(
               glyph: watchInputGlyph(context, input),
               color: color,
-              size: 30,
+              size: 28,
+            ),
+          if (inputs.length > shown.length)
+            AppText(
+              '+${inputs.length - shown.length}',
+              style: TextStyle(
+                color: color,
+                fontSize: 24,
+                height: 1,
+                fontWeight: FontWeight.w600,
+              ),
             ),
         ],
       ),

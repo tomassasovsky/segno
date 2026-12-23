@@ -12246,5 +12246,9 @@
     "boardTileAll": "All tracks",
     "@boardTileAll": {
         "description": "All tracks together on their small tile along the bottom of the Sound page. Very short."
+    },
+    "stagePanelPlaysOn": "Plays on",
+    "@stagePanelPlaysOn": {
+        "description": "Heading over the outputs the backing or the click plays on, in their panels."
     }
 }

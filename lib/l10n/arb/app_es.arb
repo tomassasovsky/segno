@@ -2962,5 +2962,6 @@
     "boardTone": "Timbre",
     "boardControl": "Control",
     "boardTileBacking": "Base",
-    "boardTileAll": "Todas"
+    "boardTileAll": "Todas",
+    "stagePanelPlaysOn": "Suena en"
 }

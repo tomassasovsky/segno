@@ -18,6 +18,7 @@ import 'package:segno/looper/model/tempo_state.dart';
 import 'package:segno/looper/view/loop_settings/loop_settings_labels.dart';
 import 'package:segno/looper/view/loop_settings/tempo_entry_sheet.dart';
 import 'package:segno/looper/view/stage_panel.dart';
+import 'package:segno/looper/view/stage_panel_outputs.dart';
 import 'package:segno/looper/view/tempo_labels.dart';
 import 'package:segno/theme/stage_panel_palette.dart';
 import 'package:segno/theme/theme.dart';
@@ -111,6 +112,14 @@ class StageTempoPanel extends StatelessWidget {
       const _CountInSection(),
       const _HearClickSection(),
       const _ClickMix(),
+      if (StagePanelOutputs.watchShown(context))
+        StagePanelOutputs(
+          mask: context.select<TempoCubit, int>(
+            (cubit) => cubit.state.clickOutputMask,
+          ),
+          onMask: (mask) =>
+              unawaited(context.read<TempoCubit>().setClickOutput(mask)),
+        ),
       _Foot(onDone: onDone, onAllSettings: onAllSettings),
     ],
   );

@@ -1561,7 +1561,15 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                             ],
                             builder: (context) => BoardStrip(
                               key: _strip,
-                              groups: _groups,
+                              groups: _levels
+                                  ? _groups
+                                  : [
+                                      for (final group in _groups)
+                                        [
+                                          for (final each in group)
+                                            if (each is! PlayerSpot) each,
+                                        ],
+                                    ],
                               selected: spot,
                               levels: _levels,
                               held: held != null,

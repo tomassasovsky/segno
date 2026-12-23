@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:backing_repository/backing_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
@@ -10,10 +9,10 @@ import 'package:segno/backing/cubit/backing_mix_cubit.dart';
 import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/l10n/l10n.dart';
-import 'package:segno/looper/cubit/looper_bloc.dart';
 import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/view/stage_band_status.dart';
 import 'package:segno/looper/view/stage_panel.dart';
+import 'package:segno/looper/view/stage_panel_outputs.dart';
 import 'package:segno/looper/view/stage_tempo_panel.dart';
 import 'package:segno/theme/stage_panel_palette.dart';
 import 'package:segno/theme/theme.dart';
@@ -121,6 +120,13 @@ class StageBackingPanel extends StatelessWidget {
       const _Files(),
       const _Mix(),
       const _End(),
+      if (StagePanelOutputs.watchShown(context))
+        StagePanelOutputs(
+          mask: context.select<BackingMixCubit, int>(
+            (cubit) => cubit.state.mix.outputMask,
+          ),
+          onMask: context.read<BackingMixCubit>().setOutput,
+        ),
       _Foot(onDone: onDone, onRouting: onRouting),
     ],
   );
@@ -449,17 +455,6 @@ class _Foot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final mask = context.select<BackingMixCubit, int>(
-      (cubit) => cubit.state.mix.outputMask,
-    );
-    final channels = context.select<LooperBloc, int>(
-      (bloc) => bloc.state.status.outputChannels,
-    );
-    final outputs = [
-      for (var bus = 0; bus < 32; bus++)
-        if (outputMaskDrivesBus(mask, bus))
-          l10n.outputBusLabel(bus, channels: channels),
-    ];
     return Container(
       padding: const EdgeInsets.only(top: 18),
       decoration: BoxDecoration(
@@ -467,28 +462,7 @@ class _Foot extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Expanded(
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: StagePanelTap(
-                key: const Key('stage_backing_routing'),
-                radius: 8,
-                onTap: onRouting,
-                child: AppText(
-                  outputs.isEmpty
-                      ? l10n.stageBackingRouteNone
-                      : l10n.stageBackingRoute(outputs.join(', ')),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: context.stagePalette.muted,
-                    fontSize: 22,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 24),
+          const Spacer(),
           StagePanelButton(
             key: const Key('stage_backing_done'),
             label: l10n.done,
