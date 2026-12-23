@@ -265,7 +265,7 @@ String? _refusalOf(
 }) {
   if (state.status != SessionStatus.failure) return null;
   return switch (state.error) {
-    SessionError.nameCollision => taken,
+    SessionError.nameCollision || SessionError.folderNameCollision => taken,
     SessionError.saveFailed => l10n.librarySaveFailed,
     _ => l10n.libraryActionFailed,
   };

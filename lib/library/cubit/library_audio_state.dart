@@ -104,9 +104,10 @@ final class LibraryExportChoosing extends LibraryAudioExport {
   List<Object?> get props => [key, drive];
 }
 
-/// Copying (`LibAudioCopying`).
+/// Copying (`LibAudioCopying`), or rendering the stems of a DAW project.
 final class LibraryExportRunning extends LibraryAudioExport {
-  /// Creates the running copy of [name] to [drive].
+  /// Creates the running copy of [name] to [drive]; with no [drive], the
+  /// render of its stems for `Make DAW project`.
   const new(
     super.key, {
     required this.name,
@@ -118,13 +119,14 @@ final class LibraryExportRunning extends LibraryAudioExport {
   /// What is being copied.
   final String name;
 
-  /// The drive's label; empty when it has none.
-  final String drive;
+  /// The drive's label, empty when it has none; null while the stems of a
+  /// DAW project render, which go to no drive.
+  final String? drive;
 
-  /// The share of its bytes copied.
+  /// The share done: of a copy's bytes, or of the render.
   final double fraction;
 
-  /// Whether `Cancel` was pressed and the copy is stopping.
+  /// Whether `Cancel` was pressed and it is stopping.
   final bool cancelling;
 
   @override
@@ -268,6 +270,7 @@ class LibraryAudioState extends Equatable {
   /// Creates a [LibraryAudioState].
   const new({
     this.loaded = false,
+    this.loadFailed = false,
     this.folder = LibraryAudioFolder.performances,
     this.query = '',
     this.recordings = const [],
@@ -284,6 +287,9 @@ class LibraryAudioState extends Equatable {
 
   /// Whether the lists have been read once.
   final bool loaded;
+
+  /// Whether the last read of the lists failed; they are empty then.
+  final bool loadFailed;
 
   /// The list that shows.
   final LibraryAudioFolder folder;
@@ -355,6 +361,7 @@ class LibraryAudioState extends Equatable {
   /// Returns a copy for the next emit.
   LibraryAudioState copyWith({
     bool? loaded,
+    bool? loadFailed,
     LibraryAudioFolder? folder,
     String? query,
     List<LibraryRecording>? recordings,
@@ -376,6 +383,7 @@ class LibraryAudioState extends Equatable {
     bool clearError = false,
   }) => LibraryAudioState(
     loaded: loaded ?? this.loaded,
+    loadFailed: loadFailed ?? this.loadFailed,
     folder: folder ?? this.folder,
     query: query ?? this.query,
     recordings: recordings ?? this.recordings,
@@ -397,6 +405,7 @@ class LibraryAudioState extends Equatable {
   @override
   List<Object?> get props => [
     loaded,
+    loadFailed,
     folder,
     query,
     recordings,

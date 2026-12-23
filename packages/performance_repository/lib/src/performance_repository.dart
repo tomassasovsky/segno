@@ -1508,7 +1508,7 @@ class PerformanceRepository {
   /// finalized (a crash the boot salvage has not finished), and any bundle
   /// still carrying [recoveryMarkerName] (salvage output that has not moved
   /// yet). An unreadable sidecar leaves its bundle out; a missing root lists
-  /// nothing.
+  /// nothing, and one that does not read throws [FileSystemException].
   Future<List<CaptureSummary>> listCaptures() async {
     final root = await _exportsRoot();
     final out = <CaptureSummary>[
@@ -1524,14 +1524,10 @@ class PerformanceRepository {
   }
 
   List<CaptureSummary> _capturesIn(String dir, {required bool recovered}) {
-    final List<FileSystemEntity> entries;
-    try {
-      entries = Directory(dir).listSync();
-    } on FileSystemException {
-      return const [];
-    }
+    final listed = Directory(dir);
+    if (!listed.existsSync()) return const [];
     return [
-      for (final entity in entries)
+      for (final entity in listed.listSync())
         // The take being recorded is never finalized, so it is left out
         // with the crashed ones.
         if (entity is Directory &&

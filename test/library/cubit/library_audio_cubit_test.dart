@@ -209,16 +209,38 @@ void main() {
       verifyNever(() => sessions.mixdownOf('s-c'));
     });
 
-    test('a listing that fails leaves the folders empty', () async {
+    test('a listing that fails says so and shows nothing old, and the next '
+        'read clears it', () async {
+      final cubit = await withRecording(take('perf-a'));
       when(() => performance.listCaptures())
+          .thenThrow(const FileSystemException());
+
+      await cubit.load();
+
+      expect(cubit.state.loadFailed, isTrue);
+      expect(cubit.state.recordings, isEmpty);
+      expect(cubit.state.selectedKey, isNull);
+
+      when(() => performance.listCaptures())
+          .thenAnswer((_) async => [take('perf-a')]);
+      await cubit.load();
+
+      expect(cubit.state.loadFailed, isFalse);
+      expect(cubit.state.recordings, hasLength(1));
+    });
+
+    test('a mixdown that does not read fails the listing', () async {
+      when(
+        () => sessions.listSessions(),
+      ).thenAnswer((_) async => const [SessionSummary(id: 's-a', name: 'Gig')]);
+      when(() => sessions.mixdownOf(any()))
           .thenThrow(const FileSystemException());
       final cubit = build();
       addTearDown(cubit.close);
 
       await cubit.load();
 
-      expect(cubit.state.loaded, isTrue);
-      expect(cubit.state.recordings, isEmpty);
+      expect(cubit.state.loadFailed, isTrue);
     });
 
     test('search filters the open folder by name', () async {
@@ -1011,6 +1033,104 @@ void main() {
       expect(cubit.state.dawProjectWritten, isFalse);
       expect(dawWrites, isEmpty);
       expect(project.readAsBytesSync(), [1, 2, 3]);
+    });
+
+    group('while its stems render (SEG-186)', () {
+      late CaptureSummary capture;
+      late Completer<bool> render;
+      late bool Function() cancelled;
+      late void Function(double) onProgress;
+
+      setUp(() {
+        capture = take('perf-old');
+        render = Completer<bool>();
+        when(() => performance.stemsRendered(capture.path)).thenReturn(false);
+        when(
+          () => performance.renderStems(
+            capture.path,
+            cancelled: any(named: 'cancelled'),
+            onProgress: any(named: 'onProgress'),
+          ),
+        ).thenAnswer((call) {
+          cancelled = call.namedArguments[#cancelled] as bool Function();
+          onProgress =
+              call.namedArguments[#onProgress] as void Function(double);
+          return render.future;
+        });
+      });
+
+      test('shows how far it is, then says the project is saved', () async {
+        final cubit = await withRecording(capture);
+        final writing = cubit.writeProject();
+        onProgress(0.4);
+
+        expect(
+          cubit.state.selectedExport,
+          LibraryExportRunning(
+            capture.path,
+            name: 'perf-old',
+            drive: null,
+            fraction: 0.4,
+          ),
+        );
+
+        render.complete(true);
+        await writing;
+        expect(cubit.state.export, isNull);
+        expect(cubit.state.dawProjectWritten, isTrue);
+      });
+
+      test('Cancel writes no project and says nothing failed', () async {
+        final cubit = await withRecording(capture);
+        final writing = cubit.writeProject();
+        expect(cancelled(), isFalse);
+        cubit.cancelExport();
+        expect(cancelled(), isTrue);
+
+        render.complete(false);
+        await writing;
+        expect(cubit.state.export, isNull);
+        expect(cubit.state.error, isNull);
+        expect(dawWrites, isEmpty);
+        expect(File('${capture.path}/project.als').existsSync(), isFalse);
+      });
+
+      test('a Cancel as the render ends still writes no project', () async {
+        final cubit = await withRecording(capture);
+        final writing = cubit.writeProject();
+        cubit.cancelExport();
+        render.complete(true);
+        await writing;
+
+        expect(dawWrites, isEmpty);
+        expect(cubit.state.dawProjectWritten, isFalse);
+      });
+
+      test(
+        'a render that fails gives the actions back with the reason',
+        () async {
+          final cubit = await withRecording(capture);
+          final writing = cubit.writeProject();
+          render.complete(false);
+          await writing;
+
+          expect(cubit.state.export, isNull);
+          expect(cubit.state.error, LibraryAudioError.dawProjectFailed);
+        },
+      );
+
+      test('nothing else is copied or made meanwhile', () async {
+        final cubit = await withRecording(capture);
+        final writing = cubit.writeProject();
+
+        await cubit.export(LibraryAudioExportKind.recording, purpose: 'p');
+        await cubit.writeProject();
+
+        expect(drive.copies, isEmpty);
+        render.complete(true);
+        await writing;
+        expect(dawWrites, [capture.path]);
+      });
     });
 
     group('the DAW package of a take with no rendered stems (#1824)', () {

@@ -71,22 +71,31 @@ class LibraryAudioCubit({
   _pending;
   bool _cancelRequested = false;
 
-  /// Reads both lists. The selection stays when its item is still there.
+  /// Reads both lists. The selection stays when its item is still there. A
+  /// read that fails empties them ([LibraryAudioState.loadFailed]).
   Future<void> load() async {
     final List<CaptureSummary> captures;
-    final List<SessionSummary> sessions;
+    final mixdowns = <LibraryMixdown>[];
     try {
       captures = await _performance.listCaptures();
-      sessions = await _sessions.listSessions();
+      for (final session in await _sessions.listSessions()) {
+        if (session.unreadable) continue;
+        final mixdown = await _sessions.mixdownOf(session.id);
+        if (mixdown != null) mixdowns.add(LibraryMixdown(session, mixdown));
+      }
     } on Object {
-      if (!isClosed) emit(state.copyWith(loaded: true));
+      if (isClosed) return;
+      stopPreview();
+      emit(
+        state.copyWith(
+          loaded: true,
+          loadFailed: true,
+          recordings: const [],
+          mixdowns: const [],
+          clearSelection: true,
+        ),
+      );
       return;
-    }
-    final mixdowns = <LibraryMixdown>[];
-    for (final session in sessions) {
-      if (session.unreadable) continue;
-      final mixdown = await _sessions.mixdownOf(session.id);
-      if (mixdown != null) mixdowns.add(LibraryMixdown(session, mixdown));
     }
     if (isClosed) return;
     final recordings = [for (final c in captures) LibraryRecording(c)];
@@ -99,6 +108,7 @@ class LibraryAudioCubit({
     emit(
       state.copyWith(
         loaded: true,
+        loadFailed: false,
         recordings: recordings,
         mixdowns: mixdowns,
         clearSelection: !keep,
@@ -334,7 +344,7 @@ class LibraryAudioCubit({
   }
 
   /// `Cancel`: stops a running copy at its next write (removing what it
-  /// placed), or drops the question that was asked.
+  /// placed) or a stem render, or drops the question that was asked.
   void cancelExport() {
     if (state.export case final LibraryExportRunning running) {
       _cancelRequested = true;
@@ -361,6 +371,14 @@ class LibraryAudioCubit({
     fraction: fraction ?? from.fraction,
     cancelling: cancelling ?? from.cancelling,
   );
+
+  /// Shows how far the running copy or render is.
+  void _progress(double fraction) {
+    if (isClosed) return;
+    if (state.export case final LibraryExportRunning running) {
+      emit(state.copyWith(export: _running(running, fraction: fraction)));
+    }
+  }
 
   /// The drive a copy of [item] goes to; null, once the state says why, when
   /// none can take it.
@@ -438,18 +456,11 @@ class LibraryAudioCubit({
           purpose: pending.purpose,
         );
       }
-      void progress(double fraction) {
-        if (isClosed) return;
-        if (state.export case final LibraryExportRunning running) {
-          emit(state.copyWith(export: _running(running, fraction: fraction)));
-        }
-      }
-
       final plan = await _planFor(
         item,
         pending.kind,
         scratch,
-        onProgress: progress,
+        onProgress: _progress,
       );
       await _storage.exportToDrive(
         plan,
@@ -457,7 +468,7 @@ class LibraryAudioCubit({
         policy: policy,
         purpose: WritePurpose.export,
         cancelled: () => _cancelRequested,
-        onProgress: progress,
+        onProgress: _progress,
       );
       _pending = null;
       end(
@@ -596,8 +607,8 @@ class LibraryAudioCubit({
   /// has none ([PerformanceRepository.renderStems]).
   Future<bool> _ensureStems(
     String dir, {
-    bool Function()? cancelled,
-    void Function(double fraction)? onProgress,
+    required bool Function() cancelled,
+    required void Function(double fraction) onProgress,
   }) async =>
       _performance.stemsRendered(dir) ||
       await _performance.renderStems(
@@ -609,9 +620,13 @@ class LibraryAudioCubit({
   /// `Make DAW project`: writes `project.als` and `fx-chains.txt` into the
   /// selected recording's bundle. How it ended is said only while that
   /// recording is still the selected one.
+  ///
+  /// A take with no rendered stems renders them first, shown and cancelled
+  /// as a copy is, so one waits for the other. A cancel writes no project.
   Future<void> writeProject() async {
     final item = state.selected;
     if (item is! LibraryRecording) return;
+    if (state.export is LibraryExportRunning) return;
     if (_performance.rendering) {
       emit(
         state.copyWith(
@@ -622,30 +637,56 @@ class LibraryAudioCubit({
       );
       return;
     }
+    final path = item.capture.path;
+    // A take rendered before the lanes had stems of their own renders them
+    // first (#1824); a render that fails leaves its project alone.
+    final renders = !_performance.stemsRendered(path);
+    if (renders) stopPreview();
+    _cancelRequested = false;
     emit(
       state.copyWith(
         clearError: true,
         clearExport: _failureSeen,
+        export: renders
+            ? LibraryExportRunning(item.key, name: item.name, drive: null)
+            : null,
         dawProjectWritten: false,
       ),
     );
     try {
-      // A take rendered before the lanes had stems of their own renders
-      // them first (#1824); a render that fails leaves its project alone.
-      if (!await _ensureStems(item.capture.path)) {
-        throw StemsNotRendered(item.capture.path);
+      if (!await _ensureStems(
+            path,
+            cancelled: () => _cancelRequested,
+            onProgress: _progress,
+          ) ||
+          _cancelRequested) {
+        throw _cancelRequested
+            ? const DriveExportCancelled()
+            : StemsNotRendered(path);
       }
-      await _dawProject(item.capture.path);
+      await _dawProject(path);
+    } on DriveExportCancelled {
+      if (!isClosed) emit(state.copyWith(clearExport: true));
+      return;
     } on Object {
-      if (!isClosed && state.selectedKey == item.key) {
-        emit(state.copyWith(error: LibraryAudioError.dawProjectFailed));
-      }
+      if (isClosed) return;
+      emit(
+        state.copyWith(
+          clearExport: renders,
+          error: state.selectedKey == item.key
+              ? LibraryAudioError.dawProjectFailed
+              : null,
+        ),
+      );
       return;
     }
     if (isClosed) return;
-    if (state.selectedKey == item.key) {
-      emit(state.copyWith(dawProjectWritten: true));
-    }
+    emit(
+      state.copyWith(
+        clearExport: renders,
+        dawProjectWritten: state.selectedKey == item.key,
+      ),
+    );
     await load();
   }
 
