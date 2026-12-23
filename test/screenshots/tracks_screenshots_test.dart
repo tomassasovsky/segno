@@ -3364,8 +3364,7 @@ void main() {
             return '${l10n.fxHeldBanner(take, 1)} ${l10n.fxNoRoomAdvice}';
           },
           shortBodies: [
-            (l10n) =>
-                '${l10n.fxHeldBanner('RC-20', 1)} ${l10n.fxNoRoomShortAdvice}',
+            (l10n) => '${l10n.fxHeldBanner('RC-20', 1)} ${l10n.fxNoRoomAdvice}',
           ],
           action: NoticeAction(
             label: (l10n) => l10n.fxHeldOpen,

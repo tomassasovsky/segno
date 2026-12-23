@@ -1466,7 +1466,7 @@ void main() {
               .message!
               .notice
               .body!(lookupAppLocalizations(const Locale('en'))),
-          'Turn off or remove another effect first.',
+          'Remove another effect first.',
         );
         await tester.pump(const Duration(seconds: 7));
         edits.dismiss();

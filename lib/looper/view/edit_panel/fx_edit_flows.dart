@@ -64,7 +64,6 @@ void notifyFxEditResult(
             FxEditAction.setting => l10n.fxNoRoomForSetting,
           },
           body: (l10n) => l10n.fxNoRoomAdvice,
-          shortBodies: [(l10n) => l10n.fxNoRoomShortAdvice],
         ),
       );
     case FxEditStatus.unsaved:

@@ -320,7 +320,7 @@ void main() {
       expect(
         find.text(
           "Vox and Guitar's input chain are off. "
-          'Turn off or remove another effect first.',
+          'Remove another effect first.',
         ),
         findsOneWidget,
       );
@@ -352,7 +352,7 @@ void main() {
       await tester.pump();
       expect(
         notices.state.banner!.notice.body!(english),
-        'Vox Input 4 is off. Turn off or remove another effect first.',
+        'Vox Input 4 is off. Remove another effect first.',
       );
     });
 

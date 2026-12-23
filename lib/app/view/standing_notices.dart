@@ -236,8 +236,7 @@ class _StandingNoticesState extends State<StandingNotices> {
             '${banner(l10n, namesTakes: true)} ${l10n.fxNoRoomAdvice}',
         // What to do comes before which take it is: Open effects opens it.
         shortBodies: [
-          (l10n) =>
-              '${banner(l10n, namesTakes: false)} ${l10n.fxNoRoomShortAdvice}',
+          (l10n) => '${banner(l10n, namesTakes: false)} ${l10n.fxNoRoomAdvice}',
           (l10n) => banner(l10n, namesTakes: true),
           (l10n) => banner(l10n, namesTakes: false),
         ],

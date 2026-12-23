@@ -3407,13 +3407,9 @@
     "@fxNoRoomForSetting": {
         "description": "Shown when a setting that costs more, such as the octaver's mode, would overload the audio processing, so it was refused. fxNoRoomAdvice follows it."
     },
-    "fxNoRoomShortAdvice": "Remove another effect first.",
-    "@fxNoRoomShortAdvice": {
-        "description": "fxNoRoomAdvice, for a bar with no room for all of it. It keeps removing, which always frees processing: an effect that is off still counts while a pedal or a control can turn it on."
-    },
-    "fxNoRoomAdvice": "Turn off or remove another effect first.",
+    "fxNoRoomAdvice": "Remove another effect first.",
     "@fxNoRoomAdvice": {
-        "description": "What to do when an effect does not fit the audio processing: the second sentence of a refusal, and of the notice that some effects are off."
+        "description": "What to do when an effect does not fit the audio processing: the second sentence of a refusal, and of the notice that some effects are off. It does not say to turn one off: an effect that is off still counts while a pedal or a control can turn it on."
     },
     "fxTakePrintedTitle": "This take's Post effects are recorded into it",
     "@fxTakePrintedTitle": {

@@ -76,7 +76,7 @@ final noticeCopies = <NoticeCopy>[
         '${l.fxHeldBanner(l.fxHeldTake('TRACK 8', 'Acoustic guitar'), 1)} '
         '${l.fxNoRoomAdvice}',
     shortBodies: [
-      (l) => '${l.fxHeldBanner('TRACK 8', 1)} ${l.fxNoRoomShortAdvice}',
+      (l) => '${l.fxHeldBanner('TRACK 8', 1)} ${l.fxNoRoomAdvice}',
       (l) => l.fxHeldBanner(l.fxHeldTake('TRACK 8', 'Acoustic guitar'), 1),
       (l) => l.fxHeldBanner('TRACK 8', 1),
     ],
@@ -336,19 +336,16 @@ final noticeCopies = <NoticeCopy>[
     'fx no room to add',
     (l) => l.fxNoRoomToAdd,
     body: (l) => l.fxNoRoomAdvice,
-    shortBodies: [(l) => l.fxNoRoomShortAdvice],
   ),
   _copy(
     'fx no room to turn on',
     (l) => l.fxNoRoomToTurnOn,
     body: (l) => l.fxNoRoomAdvice,
-    shortBodies: [(l) => l.fxNoRoomShortAdvice],
   ),
   _copy(
     'fx no room for a setting',
     (l) => l.fxNoRoomForSetting,
     body: (l) => l.fxNoRoomAdvice,
-    shortBodies: [(l) => l.fxNoRoomShortAdvice],
   ),
   _copy('storage', (l) => l.storageActionFailed),
   _copy(
