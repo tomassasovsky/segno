@@ -112,6 +112,17 @@ void main() {
       expect(repository.record(), EngineResult.transformed);
       await Future<void>.delayed(Duration.zero);
       expect(transposed, [0]);
+      // The same refusal of a track at its recorded pitch is a take a tempo
+      // change moved, and of a bypassed one too: not Transpose's to explain.
+      engine.nextSnapshot = engine.nextSnapshot.copyWith(transposeBypass: true);
+      repository.record();
+      engine.nextSnapshot = engine.nextSnapshot.copyWith(
+        transposeBypass: false,
+        tracks: [_playing((stored: 0, effective: 0))],
+      );
+      repository.record();
+      await Future<void>.delayed(Duration.zero);
+      expect(transposed, [0]);
       expect(speed, isEmpty);
       for (final subscription in subscriptions) {
         await subscription.cancel();

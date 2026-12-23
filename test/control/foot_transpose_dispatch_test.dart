@@ -44,6 +44,9 @@ class _Engine extends FakeAudioEngine {
   final _results = <int, le.EngineResult>{};
   var _request = 0;
 
+  /// Tracks the callback refuses, published as free (a punch-out fading).
+  final fading = <int>{};
+
   /// What the callback's receipt reports for an admitted change.
   le.EngineResult receipt = le.EngineResult.ok;
 
@@ -72,10 +75,11 @@ class _Engine extends FakeAudioEngine {
     ],
   );
 
-  RequestAdmission _answer(void Function() apply) {
+  RequestAdmission _answer(void Function() apply, [int? channel]) {
     final request = ++_request;
-    _results[request] = receipt;
-    if (receipt.isOk) apply();
+    final result = fading.contains(channel) ? le.EngineResult.invalid : receipt;
+    _results[request] = result;
+    if (result.isOk) apply();
     publish();
     return (result: le.EngineResult.ok, request: request);
   }
@@ -85,6 +89,7 @@ class _Engine extends FakeAudioEngine {
     steps.add((channel, delta));
     return _answer(
       () => pitches.update(channel, (st) => st + delta, ifAbsent: () => delta),
+      channel,
     );
   }
 
@@ -94,7 +99,7 @@ class _Engine extends FakeAudioEngine {
     required int semitones,
   }) {
     installs.add((channel, semitones));
-    return _answer(() => pitches[channel] = semitones);
+    return _answer(() => pitches[channel] = semitones, channel);
   }
 
   @override
@@ -454,6 +459,24 @@ void main() {
       await rig.poll();
       await tap(rig, PedalButton.clear);
       expect(rig.engine.steps, [(0, 1), (1, 1)]);
+      expect(rig.control.state.footTransposeFailure, 2);
+    } finally {
+      await rig.close();
+    }
+  });
+
+  test('a track the engine alone refuses puts the others back', () async {
+    final rig = await enter(pitches: {0: 2, 1: -3});
+    try {
+      await tap(rig, PedalButton.track2);
+      rig.engine.fading.add(1);
+      await tap(rig, PedalButton.clear);
+      await rig.poll();
+      expect([stored(rig, 0), stored(rig, 1)], [2, -3]);
+      expect(rig.control.state.footTransposeFailure, 1);
+      await hold(rig, PedalButton.clear);
+      await rig.poll();
+      expect([stored(rig, 0), stored(rig, 1)], [2, -3]);
       expect(rig.control.state.footTransposeFailure, 2);
     } finally {
       await rig.close();

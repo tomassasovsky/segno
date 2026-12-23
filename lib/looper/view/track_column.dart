@@ -360,7 +360,6 @@ class TrackColumn extends StatelessWidget {
                             name: name,
                             muted: meterState == LooperMeterState.muted,
                             fx: fx,
-                            transpose: transpose,
                             onToggleMute: () =>
                                 bloc.add(LooperMuteToggled(track.channel)),
                             // Rings leaves out a section's next action, but
@@ -433,7 +432,26 @@ class TrackColumn extends StatelessWidget {
                           child: TrackNotice(
                             channel: track.channel,
                             yields: queued,
-                            child: body,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                body,
+                                // In the loop's corner, not the header: a
+                                // section's word chip leaves no room there.
+                                if (transpose != null)
+                                  Positioned(
+                                    left: gap,
+                                    bottom: gap,
+                                    child: TransposeChip(
+                                      key: Key(
+                                        'tracks_transpose_${track.channel}',
+                                      ),
+                                      semitones: transpose.semitones,
+                                      status: transpose.status,
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -620,8 +638,7 @@ class _DashedEdgePainter extends CustomPainter {
 /// number, the name (tap to rename) with all the room that is left, and the
 /// 44 px chips after it. In Mute, and in a Song or Band, the pedal's next
 /// action is a word chip (Mute, Record, Play next). A muted track wears the
-/// white speaker-off square, and a press on it unmutes. Then the track's
-/// Transpose, and FX.
+/// white speaker-off square, and a press on it unmutes. Then FX.
 class TrackColumnHeader extends StatelessWidget {
   /// Creates a [TrackColumnHeader].
   const new({
@@ -629,7 +646,6 @@ class TrackColumnHeader extends StatelessWidget {
     required this.name,
     required this.muted,
     required this.fx,
-    this.transpose,
     this.onToggleMute,
     this.pedalVerb,
     super.key,
@@ -647,10 +663,6 @@ class TrackColumnHeader extends StatelessWidget {
   /// The FX chip's reading.
   final FxChip fx;
 
-  /// The track's Transpose and what is heard of it, or null at its recorded
-  /// pitch.
-  final ({int semitones, TransposeStatus status})? transpose;
-
   /// Mutes or unmutes the track; null draws the chips without a press.
   final VoidCallback? onToggleMute;
 
@@ -662,10 +674,6 @@ class TrackColumnHeader extends StatelessWidget {
 
   /// The FX chip's width.
   static const double fxWidth = 56;
-
-  /// The Transpose chip's width, the widest figure's (`−12 st`), so a step
-  /// moves nothing.
-  static const double transposeWidth = 88;
 
   @override
   Widget build(BuildContext context) {
@@ -734,8 +742,7 @@ class TrackColumnHeader extends StatelessWidget {
             ),
           ),
         ),
-        // The board's order: the pedal's word, the mute square, then FX,
-        // with the Transpose it does not draw before FX.
+        // The board's order: the pedal's word, the mute square, then FX.
         if (pedalVerb case final verb?)
           _PedalVerbChip(key: Key('tracks_verb_$channel'), verb: verb),
         if (muted)
@@ -743,12 +750,6 @@ class TrackColumnHeader extends StatelessWidget {
             key: Key('tracks_mute_$channel'),
             name: name,
             onTap: onToggleMute,
-          ),
-        if (transpose case final transpose?)
-          _TransposeChip(
-            key: Key('tracks_transpose_$channel'),
-            semitones: transpose.semitones,
-            status: transpose.status,
           ),
         if (fx != FxChip.absent)
           _FxChip(key: Key('tracks_fx_$channel'), fx: fx),
@@ -932,12 +933,20 @@ class _FxTouch extends StatelessWidget {
 /// The Transpose chip (#1179), `+2 st` in the FX chip's look: lit while the
 /// pitch is heard and dimmed while Transpose is bypassed, as FX is. While the
 /// render is on its way `…` stands for the unit, and a pitch the engine gave
-/// up on reads in the warning colour. The column's own name speaks for it.
-class _TransposeChip extends StatelessWidget {
+/// up on reads in the warning colour. It lies over the loop, so it is filled.
+/// The column's own name speaks for it.
+class TransposeChip extends StatelessWidget {
+  /// Creates a [TransposeChip].
   const new({required this.semitones, required this.status, super.key});
 
+  /// The track's stored pitch.
   final int semitones;
+
+  /// What is heard of it.
   final TransposeStatus status;
+
+  /// The widest figure's (`−12 st`), so a step moves nothing.
+  static const double width = 88;
 
   @override
   Widget build(BuildContext context) {
@@ -960,10 +969,11 @@ class _TransposeChip extends StatelessWidget {
     );
     return ExcludeSemantics(
       child: Container(
-        width: TrackColumnHeader.transposeWidth,
+        width: width,
         height: TrackColumnHeader.boxSize,
         alignment: Alignment.center,
         decoration: BoxDecoration(
+          color: palette.well,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: edge, width: 2),
         ),

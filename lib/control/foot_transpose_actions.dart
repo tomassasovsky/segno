@@ -27,11 +27,12 @@ class FootTransposeActions {
     if (targets.isEmpty) return FootTransposeRefusal.empty;
     if (projection.atLimit(delta)) return FootTransposeRefusal.limit;
     if (targets.any((track) => track.busy)) return FootTransposeRefusal.busy;
-    return _refusalOf(
-      await Future.wait([
-        for (final track in targets)
+    return await _together(
+      targets,
+      (track) =>
           repository.transposeTrack(channel: track.channel, delta: delta),
-      ]),
+      undo: (track) =>
+          repository.transposeTrack(channel: track.channel, delta: -delta),
     );
   }
 
@@ -43,12 +44,34 @@ class FootTransposeActions {
         if (track.stored != 0) track,
     ];
     if (targets.any((track) => track.busy)) return FootTransposeRefusal.busy;
-    return _refusalOf(
-      await Future.wait([
-        for (final track in targets)
+    return await _together(
+      targets,
+      (track) =>
           repository.installTranspose(channel: track.channel, semitones: 0),
-      ]),
+      undo: (track) => repository.installTranspose(
+        channel: track.channel,
+        semitones: track.stored,
+      ),
     );
+  }
+
+  /// Runs [change] on every one of [targets]. The engine answers for each
+  /// track on its own and may refuse one the last poll showed free (a
+  /// punch-out still fading), so the tracks that did move are put back.
+  Future<FootTransposeRefusal?> _together(
+    List<FootTransposeTrack> targets,
+    Future<EngineResult> Function(FootTransposeTrack) change, {
+    required Future<EngineResult> Function(FootTransposeTrack) undo,
+  }) async {
+    final results = await Future.wait(targets.map(change));
+    final refusal = _refusalOf(results);
+    if (refusal != null) {
+      await Future.wait([
+        for (final (index, track) in targets.indexed)
+          if (results[index].isOk) undo(track),
+      ]);
+    }
+    return refusal;
   }
 
   /// Turns every track's Transpose off, its pitch kept, or back on.

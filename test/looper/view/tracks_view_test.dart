@@ -3215,6 +3215,40 @@ void main() {
     expect(control.state.cursor, 1);
   });
 
+  for (final (bypassed, spoken) in [
+    (false, 'Transposed +2 semitones'),
+    (true, 'Transpose +2 semitones, bypassed'),
+  ]) {
+    testWidgets("a transposed track wears its pitch in its loop's corner and "
+        'says so (bypassed: $bypassed)', (tester) async {
+      seed(
+        LooperState(
+          transposeBypass: bypassed,
+          tracks: [
+            Track(
+              state: TrackState.playing,
+              lengthFrames: 48000,
+              transpose: (stored: 2, effective: bypassed ? 0 : 2),
+            ),
+            const Track(
+              channel: 1,
+              state: TrackState.playing,
+              lengthFrames: 48000,
+            ),
+          ],
+        ),
+      );
+      await pump(tester);
+      final tile = find.byKey(const Key('tracks_tile_0'));
+      expect(
+        tester.getRect(find.byKey(const Key('tracks_transpose_0'))).bottomLeft,
+        tester.getRect(tile).bottomLeft + const Offset(12, -12),
+      );
+      expect(find.byKey(const Key('tracks_transpose_1')), findsNothing);
+      expect(tester.getSemantics(tile).label, contains(spoken));
+    });
+  }
+
   group('the FX chip', () {
     final rig = LooperState(
       tracks: [
