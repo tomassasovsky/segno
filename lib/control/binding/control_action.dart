@@ -395,8 +395,7 @@ final class UnavailableAction extends ControlAction {
   List<Object?> get props => [key];
 }
 
-/// Enters an interaction mode, or returns to Tracks when the rig is already
-/// in it.
+/// Enters an interaction mode, or leaves it when the rig is already in it.
 ///
 /// One action rather than an enter/leave pair, because a foot has one switch:
 /// the accepted design's `Exit` IS `mode:tracks`, and every other mode action

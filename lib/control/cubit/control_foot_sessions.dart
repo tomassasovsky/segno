@@ -27,7 +27,7 @@ extension _FootSessionsControl on ControlCubit {
     InteractionMode.record ||
     InteractionMode.mute ||
     InteractionMode.custom => from,
-    _ => InteractionMode.record,
+    _ => _tracksMode,
   };
 
   /// Entering the mode: on the page that holds the open session, with the

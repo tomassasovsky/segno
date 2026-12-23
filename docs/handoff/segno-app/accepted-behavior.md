@@ -350,7 +350,10 @@ Sources:
    Press/Hold on the Pedals tab and keyed like the assignment (track pedals
    per bank). Changing a colour never resets active state. Selection feedback
    in setup must not masquerade as a saved performance latch.
-5. Performance functions retain the same physical map and a foot Exit. Their
+5. Performance functions retain the same physical map and a foot Exit. MODE, or
+   a second press of the pedal assigned to the mode, exits to Record or Mute,
+   whichever the player was in last (SEG-148); Mute exits to Record, and FX
+   and Sessions to the mode they were entered from. Their
    musical meanings are fixed below; exact current pedal captions are in the
    shared performance module, not copied from Looper X hardware.
 

@@ -1611,6 +1611,10 @@ class ControlCubit({
   final _recordHoldGesture = _HoldGesture();
   final _trackHoldGestures = <PedalButton, _HoldGesture>{};
 
+  // Record or Mute, whichever the player was in last: where the other modes
+  // leave to (SEG-148).
+  InteractionMode _tracksMode = InteractionMode.record;
+
   // The current FX door returns to the mode that entered it. Every entry
   // through setMode updates this latch.
   InteractionMode _fxReturn = InteractionMode.record;
@@ -1899,17 +1903,23 @@ class ControlCubit({
     InteractionMode.record => InteractionMode.mute,
     InteractionMode.mute => InteractionMode.fx,
     InteractionMode.fx => InteractionMode.custom,
-    InteractionMode.custom ||
+    InteractionMode.custom => InteractionMode.record,
     InteractionMode.mixer ||
     InteractionMode.fade ||
     InteractionMode.reverse ||
     InteractionMode.speed ||
     InteractionMode.peel ||
-    InteractionMode.tuner => InteractionMode.record,
+    InteractionMode.tuner ||
     InteractionMode.multiply ||
     InteractionMode.divide ||
-    InteractionMode.sessions => InteractionMode.record,
+    InteractionMode.sessions => _tracksMode,
   });
+
+  /// Leaves the current mode for the player's Record or Mute, whichever they
+  /// were in last (SEG-148). Mute itself leaves to Record.
+  void exitMode() => setMode(
+    state.mode == InteractionMode.mute ? InteractionMode.record : _tracksMode,
+  );
 
   /// Saves the built-in pedal setup before making it live. A storage refusal
   /// leaves both the current gestures and the confirmed setup untouched.
@@ -2031,7 +2041,7 @@ class ControlCubit({
       _retireAllExternal();
       _invalidateGestures();
       _customLastActions.clear();
-      _fxReturn = InteractionMode.record;
+      _fxReturn = _tracksMode;
     }
     emit(
       state.copyWith(
@@ -2086,8 +2096,10 @@ class ControlCubit({
     _invalidateGestures();
     switch (next) {
       case InteractionMode.record:
+        _tracksMode = next;
         emit(state.entering(next));
       case InteractionMode.mute:
+        _tracksMode = next;
         emit(
           state
               .entering(next)
@@ -2862,6 +2874,7 @@ class ControlCubit({
     // Clear-all lands home without [setMode], so it leaves the Tuner itself:
     // otherwise the detector stays armed and the tuned input muted.
     if (state.mode == InteractionMode.tuner) _leaveTuner();
+    _tracksMode = InteractionMode.record;
     emit(
       // The selected track and the tracks' bank stay as they were (#1960); a
       // foot mode's page is dropped, as on any exit.
@@ -3144,7 +3157,7 @@ class ControlCubit({
     }
     switch (button) {
       case PedalButton.mode:
-        setMode(InteractionMode.record);
+        exitMode();
       case PedalButton.bank:
         if (!hold) toggleBank();
       case PedalButton.recPlay ||
@@ -3217,7 +3230,7 @@ class ControlCubit({
     if (state.mode != InteractionMode.tuner || isClosed) return;
     final pedal = _tunerProjection()[button];
     if (pedal.role == FootTunerRole.exit) {
-      setMode(InteractionMode.record);
+      exitMode();
       return;
     }
     if (!_tunerEditable || !pedal.available) return;
@@ -3561,7 +3574,7 @@ class ControlCubit({
       // These two physical exits cannot be assigned. They act on contact,
       // without a second action waiting on the release.
       if (button == PedalButton.mode) {
-        setMode(InteractionMode.record);
+        exitMode();
       } else if (button == PedalButton.bank) {
         toggleBank();
       } else {
@@ -4416,15 +4429,29 @@ class ControlCubit({
     );
   }
 
-  void _enterPedalMode(InteractionMode mode) => setMode(
-    state.mode == mode
-        ? switch (mode) {
-            InteractionMode.fx => _fxReturn,
-            InteractionMode.sessions => _sessionsReturn,
-            _ => InteractionMode.record,
-          }
-        : mode,
-  );
+  /// Enters [mode], or leaves it when it is the current one.
+  void _enterPedalMode(InteractionMode mode) {
+    if (state.mode != mode) return setMode(mode);
+    switch (mode) {
+      case InteractionMode.fx:
+        setMode(_fxReturn);
+      case InteractionMode.sessions:
+        _leaveSessions();
+      case InteractionMode.record:
+        break;
+      case InteractionMode.mute ||
+          InteractionMode.custom ||
+          InteractionMode.mixer ||
+          InteractionMode.fade ||
+          InteractionMode.reverse ||
+          InteractionMode.speed ||
+          InteractionMode.peel ||
+          InteractionMode.tuner ||
+          InteractionMode.multiply ||
+          InteractionMode.divide:
+        exitMode();
+    }
+  }
 
   /// Keeps physical performance arm/disarm reachable while the accepted
   /// Custom Bank action is not yet available. A Hold retires the page tap.

@@ -909,6 +909,42 @@ void main() {
         expect(cubit.state.mode, InteractionMode.record);
       });
 
+      for (final home in [InteractionMode.record, InteractionMode.mute]) {
+        for (final mode in InteractionMode.values) {
+          if (mode == InteractionMode.record || mode == InteractionMode.mute) {
+            continue;
+          }
+          test('MODE leaves ${mode.name} for ${home.name}, the mode the '
+              'player came from (SEG-148)', () async {
+            when(() => looper.setTunerInput(input: any(named: 'input')))
+                .thenReturn(EngineResult.ok);
+            cubit
+              ..setMode(home)
+              ..setMode(mode);
+            transport.press(PedalButton.mode, down: true);
+            await pumpEventQueue();
+            transport.press(PedalButton.mode, down: false);
+            await pumpEventQueue();
+            expect(cubit.state.mode, home);
+          });
+        }
+      }
+
+      test('Mute is remembered through more than one mode', () async {
+        cubit
+          ..setMode(InteractionMode.mute)
+          ..setMode(InteractionMode.custom)
+          ..setMode(InteractionMode.fade)
+          ..exitMode();
+        expect(cubit.state.mode, InteractionMode.mute);
+        cubit.exitMode();
+        expect(cubit.state.mode, InteractionMode.record);
+        cubit
+          ..setMode(InteractionMode.fade)
+          ..exitMode();
+        expect(cubit.state.mode, InteractionMode.record);
+      });
+
       test('entering Mute previews the whole content set as parkedResume', () {
         setEngine(
           _tracksWith(const [
@@ -1321,13 +1357,13 @@ void main() {
         },
       );
 
-      test('Custom MODE exits directly to Tracks', () async {
+      test('Custom MODE exits to the Mute it was entered from', () async {
         await stomp(PedalButton.mode);
         expect(cubit.state.mode, InteractionMode.mute);
         await hold(PedalButton.mode);
         expect(cubit.state.mode, InteractionMode.custom);
         await stomp(PedalButton.mode);
-        expect(cubit.state.mode, InteractionMode.record);
+        expect(cubit.state.mode, InteractionMode.mute);
       });
 
       test('an explicitly saved FX Hold keeps its return door', () async {

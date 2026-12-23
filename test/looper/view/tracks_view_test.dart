@@ -2132,6 +2132,20 @@ void main() {
         expect(find.byKey(const Key('stage_foot_mode')), findsNothing);
       });
     }
+
+    testWidgets('a tap leaves a mode entered from Mute for Mute', (
+      tester,
+    ) async {
+      seed(const LooperState(tracks: [Track()]));
+      await pump(tester);
+      control
+        ..setMode(InteractionMode.mute)
+        ..setMode(InteractionMode.peel);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('stage_foot_mode')));
+      await tester.pumpAndSettle();
+      expect(control.state.mode, InteractionMode.mute);
+    });
   });
 
   testWidgets('Peel shows its surface and says why a press peeled nothing', (
