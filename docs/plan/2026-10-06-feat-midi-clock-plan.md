@@ -1637,9 +1637,15 @@ Part 8 is two pull requests: 8a is the engine seam and `looper_repository`,
 - **The saved tempo is not rounded.** The loops' length belongs to the exact
   tempo they were retimed to. Rounded, a retimed session is refused when it
   is opened ("session retime was refused").
-- A restart leaves the engine's own source alone: it keeps it through a stop
-  and a reopen, so the same vector is sent again and changes nothing. The
-  outputs are not sent again, for the same reason.
+- A restart sends the same source again, which changes nothing: the engine
+  keeps it through a stop. A tempo set while stopped goes in on Segno's own
+  clock first, as the engine refuses one under an external source.
+- A request whose answer is lost (a stop or a Session load comes first) or
+  that a start could not send is asked for again by the poll.
+- `le_midi_out_connected` tells an output that was unplugged and plugged in
+  again, which lists the same id but reaches nothing.
+- The ALSA lists leave out this process's own clients. An open output would
+  otherwise be listed as an input, and as a clock source.
 - `ArmTrigger.clock` is decoded. The stage draws it as before until 9b.
 
 #### As built, Part 8b (settings, ports, outputs and the cubit)
