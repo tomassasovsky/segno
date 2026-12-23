@@ -412,7 +412,7 @@ class LibraryTrackCards extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final names = context.select<TracksCubit, List<String>>(
-      (c) => c.state.names,
+      (c) => c.state.namesIn(preview.trackNames),
     );
     final peaks = context.select<LibraryCubit, Map<int, List<double>>>(
       (c) => c.state.peaks,

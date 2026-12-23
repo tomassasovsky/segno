@@ -9,6 +9,7 @@ class SessionTrackNamesPort {
     required this.current,
     required this.loadConsole,
     required this.install,
+    required this.save,
   });
 
   /// Completes once the last run's names are read; throws when they cannot be.
@@ -25,4 +26,7 @@ class SessionTrackNamesPort {
 
   /// Replaces every name with a session's.
   final Future<void> Function(Map<int, String> names) install;
+
+  /// Writes the names on the tracks now again.
+  final Future<void> Function() save;
 }

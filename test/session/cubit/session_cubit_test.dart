@@ -2679,6 +2679,7 @@ void main() {
             trackNames: SessionTrackNamesPort(
               settle: () async {},
               holdRenames: (_) {},
+              save: () async {},
               current: () => const {},
               loadConsole: () async => const {},
               install:

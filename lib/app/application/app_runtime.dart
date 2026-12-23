@@ -231,6 +231,7 @@ class AppRuntime {
           loadConsole: () =>
               settings.loadConsoleTrackNames(tracks.state.names.length),
           install: tracks.install,
+          save: tracks.save,
         ),
       ),
       controls: sessions.controls,

@@ -94,6 +94,7 @@ SessionPreview _previewOf(String id) => switch (id) {
   ),
   's-gig' => SessionPreview(
     summary: _catalog[1],
+    trackNames: const {4: 'DRUMS'},
     tracks: [_track(4, 72000)],
     fxCount: 2,
     sampleRate: 48000,
@@ -189,6 +190,7 @@ void main() {
     when(() => tracks.state).thenReturn(
       TracksState(
         names: trackNames ?? List.generate(8, (c) => 'TRACK ${c + 1}'),
+        console: const {1: 'OLD KEYS'},
       ),
     );
     tester.view
@@ -363,6 +365,27 @@ void main() {
       expect(preview.right, 1920);
       expect(preview.top, closeTo(112, 2));
     });
+  });
+
+  testWidgets("the track cards carry the selected session's names, not the "
+      "open one's; one saved before sessions had them shows the console's old "
+      'ones (SEG-252)', (tester) async {
+    await openLibrary(
+      tester,
+      trackNames: ['GUITAR', for (var c = 1; c < 8; c++) 'TRACK ${c + 1}'],
+    );
+    Finder card(String name) => find.descendant(
+      of: find.byKey(const Key('library_track_cards')),
+      matching: find.text(name),
+    );
+    // The open session, saved before schema 24.
+    expect(card('GUITAR'), findsNothing);
+    expect(card('OLD KEYS'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('library_row_s-gig')));
+    await tester.pumpAndSettle();
+    expect(card('DRUMS'), findsOneWidget);
+    expect(card('OLD KEYS'), findsNothing);
   });
 
   group('edges', () {

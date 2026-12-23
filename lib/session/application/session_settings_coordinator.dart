@@ -103,6 +103,11 @@ class SessionSettingsCoordinator {
     await _trackNames?.install(names);
   }
 
+  /// Writes the track names shown now again (SEG-252), within the held scope.
+  Future<void> saveTrackNames() async {
+    await _trackNames?.save();
+  }
+
   /// Settles accepted edits and captures their Released values together.
   /// Called inside [runExclusive]; [stillOwned] fences the session lifetime.
   Future<({SessionChains chains, SessionSettings settings})> capture({

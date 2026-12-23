@@ -7,7 +7,7 @@ part of 'tracks_cubit.dart';
 /// keyboard, the tiles, and the pedal can never target different tracks.
 class TracksState extends Equatable {
   /// Creates a [TracksState].
-  const new({required this.names});
+  const new({required this.names, this.console = const {}});
 
   /// Tracks per bank.
   static const int tracksPerBank = 4;
@@ -17,6 +17,17 @@ class TracksState extends Equatable {
 
   /// Per-track display names, indexed by channel.
   final List<String> names;
+
+  /// The names this console gave its tracks before sessions carried them, by
+  /// channel. A session saved back then opens with these.
+  final Map<int, String> console;
+
+  /// The names on the tracks of a session that carries [session], by channel;
+  /// null when it was saved before sessions carried names.
+  List<String> namesIn(Map<int, String>? session) => [
+    for (var channel = 0; channel < names.length; channel++)
+      (session ?? console)[channel] ?? storedDefaultTrackName(channel),
+  ];
 
   /// The display name for [channel], or a fallback.
   String nameOf(int channel) => channel >= 0 && channel < names.length
@@ -30,5 +41,5 @@ class TracksState extends Equatable {
   };
 
   @override
-  List<Object?> get props => [names];
+  List<Object?> get props => [names, console];
 }

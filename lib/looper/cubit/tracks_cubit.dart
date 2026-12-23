@@ -32,6 +32,9 @@ class TracksCubit({
   /// The names given while the stored ones were not known, which go over them.
   final Map<int, String> _early = {};
 
+  /// How many times a session's names replaced those shown.
+  int _installs = 0;
+
   /// Completes when the session operation that holds renames back ends.
   Future<void>? _held;
 
@@ -45,12 +48,13 @@ class TracksCubit({
 
   Future<void> _restore() async {
     try {
-      final names =
-          await _settings.loadTrackNames() ??
-          await _settings.loadConsoleTrackNames(state.names.length);
+      final console = await _settings.loadConsoleTrackNames(state.names.length);
+      final names = await _settings.loadTrackNames() ?? console;
       if (_known || isClosed) return;
       _known = true;
-      emit(TracksState(names: _listOf({...names, ..._early})));
+      emit(
+        TracksState(names: _listOf({...names, ..._early}), console: console),
+      );
       if (_early.isEmpty) return;
       _early.clear();
       await _settings.saveTrackNames(state.given);
@@ -80,15 +84,22 @@ class TracksCubit({
 
   /// Renames track [channel] and persists the new [name]. While the stored
   /// names cannot be read, the new one is only shown: it is written with them
-  /// once they can.
+  /// once they can. A rename held back while another session's names came in
+  /// is dropped: it was for a track of the session that left.
   Future<void> rename(int channel, String name) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty || channel < 0 || channel >= state.names.length) return;
+    final installs = _installs;
     while (_held != null) {
       await _held;
     }
-    if (isClosed) return;
-    emit(TracksState(names: [...state.names]..[channel] = trimmed));
+    if (isClosed || installs != _installs) return;
+    emit(
+      TracksState(
+        names: [...state.names]..[channel] = trimmed,
+        console: state.console,
+      ),
+    );
     if (_known) {
       await _settings.saveTrackNames(state.given);
     } else {
@@ -97,12 +108,17 @@ class TracksCubit({
     }
   }
 
+  /// Writes the names shown again, after a session whose names could not be
+  /// written.
+  Future<void> save() => _settings.saveTrackNames(state.given);
+
   /// Replaces every name with those a session carries, by channel; a track
   /// that is not in [names] gets its default one.
   Future<void> install(Map<int, String> names) async {
     _known = true;
     _early.clear();
-    emit(TracksState(names: _listOf(names)));
+    _installs++;
+    emit(TracksState(names: _listOf(names), console: state.console));
     await _settings.saveTrackNames(state.given);
   }
 

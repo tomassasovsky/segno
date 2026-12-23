@@ -113,29 +113,39 @@ void main() {
       },
     );
 
-    test('a rename waits for the session operation to end, and lands on the '
-        'names it left (SEG-252)', () async {
+    test('a rename waits for the session operation to end, and is dropped '
+        "when it brought another session's names (SEG-252)", () async {
       final cubit = TracksCubit(settings: settings);
       addTearDown(cubit.close);
       await cubit.load();
-      final end = Completer<void>();
-      cubit.holdRenames(end.future);
 
-      final renaming = cubit.rename(0, 'Bass');
-      await cubit.install({0: 'Vox', 1: 'Keys'});
+      final save = Completer<void>();
+      cubit.holdRenames(save.future);
+      final kept = cubit.rename(0, 'Bass');
       await pumpEventQueue();
-      expect(cubit.state.given, {0: 'Vox', 1: 'Keys'});
+      expect(cubit.state.given, isEmpty);
+      save.complete();
+      await kept;
+      expect(cubit.state.given, {0: 'Bass'});
 
-      end.complete();
-      await renaming;
-      expect(cubit.state.given, {0: 'Bass', 1: 'Keys'});
-      expect(await settings.loadTrackNames(), {0: 'Bass', 1: 'Keys'});
+      final open = Completer<void>();
+      cubit.holdRenames(open.future);
+      final dropped = cubit.rename(0, 'Late');
+      await cubit.install({0: 'Vox', 1: 'Keys'});
+      open.complete();
+      await dropped;
+      expect(cubit.state.given, {0: 'Vox', 1: 'Keys'});
+      expect(await settings.loadTrackNames(), {0: 'Vox', 1: 'Keys'});
     });
 
     group('when the stored names cannot be read', () {
       late _FailingSettings failing;
 
-      setUp(() => failing = _FailingSettings());
+      setUp(() {
+        failing = _FailingSettings();
+        when(() => failing.loadConsoleTrackNames(any()))
+            .thenAnswer((_) async => {});
+      });
 
       blocTest<TracksCubit, TracksState>(
         'a rename shows and is not written over them, and a session does not '

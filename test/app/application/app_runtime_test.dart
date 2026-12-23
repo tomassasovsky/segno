@@ -494,8 +494,8 @@ void main() {
     laneStems: <(int, int), List<Float32List>>{},
   ));
 
-  test('a track renamed while a session opens takes the name in that session '
-      '(SEG-252)', () async {
+  test('a track renamed while another session opens is not renamed in that '
+      'session (SEG-252)', () async {
     await runtime.start();
     final (loading, read) = await holdSessionRead();
     final renaming = runtime.tracks.rename(0, 'Late');
@@ -507,7 +507,7 @@ void main() {
     await renaming;
 
     expect(runtime.session.state.outcome, SessionOutcome.loaded);
-    expect(runtime.tracks.state.given, {0: 'Late'});
+    expect(runtime.tracks.state.given, isEmpty);
   });
 
   group('the control and the session share the session controls', () {
@@ -885,6 +885,43 @@ void main() {
     repository.setMasterGain(0.5);
     await pumpEventQueue();
     expect(backing.refreshes, settled);
+  });
+
+  test('a session whose boot settings failed shows its track names, and Retry '
+      'keeps a rename made in between (SEG-252)', () async {
+    await runtime.start();
+    await runtime.tracks.rename(0, 'Outgoing');
+    when(() => sessions.open(any(), liveSettings: any(named: 'liveSettings')))
+        .thenAnswer(
+          _opened(
+            (_) async => (
+              session: const Session(
+                sampleRate: 48000,
+                channels: 1,
+                baseLengthFrames: 0,
+                tracks: [],
+                trackNames: {1: 'Bass'},
+              ),
+              heardStems: const <(int, int), List<Float32List>>{},
+              laneStems: const <(int, int), List<Float32List>>{},
+            ),
+          ),
+        );
+    final write = store.bootWrite = Completer<void>();
+    final loading = runtime.session.open('Incoming');
+    await store.bootWriteEntered.future;
+    write.completeError(StateError('boot write refused'));
+    await loading;
+    expect(runtime.session.state.bootRecoveryRequired, isTrue);
+    expect(runtime.tracks.state.given, {1: 'Bass'});
+
+    await runtime.tracks.rename(2, 'Keys');
+    store.bootWrite = null;
+    await runtime.session.retryLoadedSession();
+
+    expect(runtime.session.state.outcome, SessionOutcome.loaded);
+    expect(runtime.tracks.state.given, {1: 'Bass', 2: 'Keys'});
+    expect(await settings.loadTrackNames(), {1: 'Bass', 2: 'Keys'});
   });
 
   test('stopped Session stays reserved through the real boot write', () async {

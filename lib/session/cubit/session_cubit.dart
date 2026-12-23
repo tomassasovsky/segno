@@ -86,7 +86,7 @@ class SessionCubit({
   String? _pendingLoadedName;
   List<SessionSummary>? _pendingLoadedSessions;
   FadeDurations? _pendingLoadedFade;
-  Map<int, String>? _pendingLoadedNames;
+  bool _pendingLoadedNames = false;
   ({SessionBacking backing, double clickPan})? _pendingLoadedBacking;
   SessionConversionNotice? _pendingConversion;
   List<String> _pendingUnavailable = const [];
@@ -1096,7 +1096,7 @@ class SessionCubit({
         _pendingLoadedName = name;
         _pendingLoadedSessions = sessions;
         _pendingLoadedFade = fade;
-        _pendingLoadedNames = trackNames;
+        _pendingLoadedNames = trackNames != null;
         _pendingLoadedBacking = backing;
         _pendingConversion = notice;
         _pendingUnavailable = unavailable;
@@ -1126,7 +1126,7 @@ class SessionCubit({
         _pendingLoadedName = null;
         _pendingLoadedSessions = null;
         _pendingLoadedFade = null;
-        _pendingLoadedNames = null;
+        _pendingLoadedNames = false;
         _pendingLoadedBacking = null;
         _pendingConversion = null;
         _pendingUnavailable = const [];
@@ -1145,6 +1145,15 @@ class SessionCubit({
           rethrow;
         }
         _looper.stopEngine();
+        // The rig is the new session's, so its names go on the tracks now and
+        // not at the retry, which would undo a rename made before it.
+        if (trackNames != null) {
+          try {
+            await _captureSettings.installTrackNames(trackNames);
+          } on Object catch (error) {
+            _log.warn('session track names not saved before a retry: $error');
+          }
+        }
         _fxPersistence.markSessionBootFailed();
         throw _SessionBootException(error);
       }
@@ -1229,9 +1238,8 @@ class SessionCubit({
       try {
         await _fxPersistence.retrySessionBoot();
         await _captureSettings.installFade(fade);
-        if (names != null) {
-          await _captureSettings.installTrackNames(names);
-        }
+        // Shown since the boot failed; a rename made since then stays.
+        if (names) await _captureSettings.saveTrackNames();
         await _installBacking(backing);
         _controls.sessionLoaded();
         _fxPersistence.completeSessionBoot();
@@ -1240,7 +1248,7 @@ class SessionCubit({
         _pendingLoadedName = null;
         _pendingLoadedSessions = null;
         _pendingLoadedFade = null;
-        _pendingLoadedNames = null;
+        _pendingLoadedNames = false;
         _pendingLoadedBacking = null;
         _pendingConversion = null;
         _pendingUnavailable = const [];

@@ -800,9 +800,9 @@ class SessionRepository {
     final dir = Directory(path);
     final folder = dir.parent.path == root ? null : _basename(dir.parent.path);
     final summary = _summaryOf(dir, folder: folder);
-    final session = decodeSessionManifest(
+    final (:session, :conversion) = decodeSessionManifest(
       await File('$path/${Session.manifestName}').readAsString(),
-    ).session;
+    );
     final laneFx = <int, int>{};
     for (final chain in session.laneChains) {
       laneFx[chain.channel] =
@@ -844,6 +844,9 @@ class SessionRepository {
       tracks: tracks,
       fxCount: summary.fxCount,
       sampleRate: session.sampleRate,
+      trackNames: (conversion?.fromVersion ?? Session.formatVersion) < 24
+          ? null
+          : session.trackNames,
       hasMixdown: File('$path/$mixdownName').existsSync(),
       looperMode: session.looperMode,
       loopBars: session.loopBars,
