@@ -4925,7 +4925,9 @@ int32_t le_engine_attach_midi_input(le_engine* engine, le_midi* m,
     return LE_ERR_INVALID;
   }
   le_midi_sink* sink = (le_midi_sink*)(void*)m;
-  /* First, so that the device is never sent a clock it is the source of. */
+  /* The port has a new device between the two bindings, so that no device is
+   * ever sent a clock it is the source of. */
+  le_midi_port_unbind(&engine->midi_ports[port]);
   le_clock_send_input_device(engine, port, sink->device);
   le_midi_sink_bind(sink, &engine->midi_ports[port]);
   return LE_OK;

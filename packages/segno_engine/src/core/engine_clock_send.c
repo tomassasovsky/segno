@@ -193,13 +193,18 @@ void le_clock_send_end(le_engine* e, uint32_t frames, int running) {
     news = 1;
   }
   s->tick_frames = tick_frames;
+  const double heard = le_cs_heard(
+      e, s->block_ns + (double)frames * LE_NS_PER_S / (double)sr);
+  /* After a line this old the scheduler has stopped the outputs and sleeps. */
+  if (heard - le_cs_load_f64(&s->a_t_ns_bits) >= LE_CLOCK_SEND_STALE_NS) {
+    news = 1;
+  }
   const le_clock_anchor a = {
       .active = 1,
       .epoch = s->epoch,
       .first_tick = s->first_tick,
       .ticks = s->ticks,
-      .t_ns = le_cs_heard(
-          e, s->block_ns + (double)frames * LE_NS_PER_S / (double)sr),
+      .t_ns = heard,
       .ns_per_tick = tick_frames * LE_NS_PER_S / (double)sr,
       .ticks_per_bar = num * LE_MIDI_CLOCK_PPQN * 4 / den};
   le_cs_publish(s, &a);
@@ -269,6 +274,8 @@ uint64_t le_clock_send_pass(le_engine* e) {
     le_clock_send_slot* sl = &s->slots[i];
     if (sl->out == NULL) continue;
     if (le_cs_is_source(s, sl, source)) {
+      /* Nothing goes to the source, not even a Stop it is owed: that could
+       * stop the player's own start of it. */
       memset(&sl->place, 0, sizeof(sl->place));
       sl->relay_started = 0;
       continue;
@@ -297,7 +304,11 @@ uint64_t le_clock_send_pass(le_engine* e) {
     le_midi_port* port = &e->midi_ports[p];
     le_midi_port_event ev;
     while (le_midi_port_relay_pop(port, &ev)) {
-      if (p == source) le_cs_relay(s, p, &ev);
+      /* input_device names the present binding only. */
+      if (p == source && ev.gen == atomic_load_explicit(
+                                       &port->a_gen, memory_order_acquire)) {
+        le_cs_relay(s, p, &ev);
+      }
     }
     if (atomic_load_explicit(&port->a_relay_lost, memory_order_relaxed)) {
       late += atomic_exchange_explicit(&port->a_relay_lost, 0u,
@@ -394,6 +405,19 @@ int32_t le_engine_attach_midi_out(le_engine* engine, int32_t slot,
   if (p->detach != NULL) p->detach(p);
   (void)le_engine_detach_midi_out(engine, slot);
   le_clock_send* s = &engine->clock_send;
+  int attached = 0;
+  for (int32_t i = 0; i < LE_MAX_MIDI_OUTS; ++i) {
+    attached |= s->slots[i].out != NULL; /* only this thread writes it */
+  }
+  if (!attached) {
+    /* What came in as the last output went is not for this one. The rings
+     * have no other reader: no thread runs. */
+    le_midi_port_event ev;
+    for (int32_t i = 0; i < LE_MAX_MIDI_PORTS; ++i) {
+      while (le_midi_port_relay_pop(&engine->midi_ports[i], &ev)) {
+      }
+    }
+  }
   if (!s->running && engine->now_fn == NULL) {
     store_i32(&s->a_quit, 0);
     if (pthread_create(&s->thread, NULL, le_cs_main, engine) != 0) {

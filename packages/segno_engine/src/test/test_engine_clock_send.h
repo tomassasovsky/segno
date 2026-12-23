@@ -439,6 +439,22 @@ static void test_clock_send_relay(void) {
     CHECK(le_midi_sink_push(&c.sink, 0xF8, 0, 0, ec_now_ns) == 1);
     es_run(e, 1280, 0);
     CHECK(back.n == n);
+    /* What the device sent before another took its port is not passed on:
+     * the port's name is the new one's. */
+    mi_fake_capture other;
+    memset(&other, 0, sizeof(other));
+    strcpy(other.sink.device, "keys");
+    CHECK(le_midi_sink_push(&c.sink, 0xF8, 0, 0, ec_now_ns) == 1);
+    CHECK(le_engine_attach_midi_input(e, mi_capture(&other), 2) == LE_OK);
+    const int last = all.n;
+    (void)le_clock_send_pass(e);
+    CHECK(back.n == n && all.n == last);
+    /* What came as the last output went is not for the next one. */
+    CHECK(le_midi_sink_push(&other.sink, 0xFA, 0, 0, ec_now_ns) == 1);
+    for (int i = 0; i < 4; ++i) CHECK(le_engine_detach_midi_out(e, i) == LE_OK);
+    CHECK(le_engine_attach_midi_out(e, 1, es_open(&all, "a")) == LE_OK);
+    (void)le_clock_send_pass(e);
+    CHECK(all.n == 0);
     /* A source that says nothing of its device. */
     c.sink.device[0] = '\0';
     CHECK(le_engine_attach_midi_input(e, mi_capture(&c), 2) == LE_OK);
@@ -506,9 +522,22 @@ static void test_clock_send_wakes(void) {
   CHECK(le_engine_set_tempo(e, 121.0f) == LE_OK);
   es_run(e, 96000, 0);
   CHECK(e->clock_send.a_wake == wakes + 2u);
+  /* No callback for 300 ms: the outputs get a Stop and the scheduler sleeps
+   * until the audio is back. */
+  const int n = o.n;
+  es_scheduler(e, es_time(e) + 3e8);
+  CHECK(o.n > n && o.b[o.n - 1] == LE_MIDI_CLOCK_STOP);
+  CHECK(le_clock_send_pass(e) == UINT64_MAX);
+  float in[128] = {0}, out[128];
+  ec_now_ns = (uint64_t)llround(es_time(e) + 3e8);
+  le_engine_process(e, out, in, 128);
+  CHECK(e->clock_send.a_wake == wakes + 3u);
+  CHECK(le_clock_send_pass(e) != UINT64_MAX);
+  es_run(e, 128, 0);
+  wakes = e->clock_send.a_wake;
   CHECK(le_engine_stop_track(e, 0) == LE_OK);
   es_run(e, 96000, 0);
-  CHECK(e->clock_send.a_wake == wakes + 3u);
+  CHECK(e->clock_send.a_wake == wakes + 1u);
   le_engine_destroy(e);
 }
 

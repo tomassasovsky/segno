@@ -1466,6 +1466,8 @@ As built (SEG-66, stacked on #2251):
   out when an output's Clock is turned off, when the output is detached or
   closed, when the source changes, and 250 ms after the audio stopped without
   a word. Turning only Play/Stop off sends nothing.
+  An output whose device is picked as the source gets no Stop either: it could
+  stop the start the player just gave it.
 - Relay passes Timing Clock, Start, Continue, Stop and Song Position, in every
   looper mode. When the source is lost nothing is added.
 - `clock_send_late_ticks` counts ticks sent over 1 ms late and messages a full

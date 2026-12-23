@@ -166,6 +166,15 @@ static void test_send_switches(void) {
   cs_run(&o, &c, &b, 3010000001, 3200000000, &log);
   CHECK(log.n == 1 && log.b[0] == LE_MIDI_CLOCK_STOP);
   CHECK(log.t[0] == 3010000001);
+  /* The same when Play/Stop goes off with it. */
+  o = (le_clock_out){0};
+  c = (le_clock_out_config){1, 1, 0};
+  log.n = 0;
+  cs_run(&o, &c, &a, 1000000000, 1100000000, &log);
+  c = (le_clock_out_config){0, 0, 0};
+  log.n = 0;
+  cs_run(&o, &c, &a, 1100000001, 1200000000, &log);
+  CHECK(log.n == 1 && log.b[0] == LE_MIDI_CLOCK_STOP);
 }
 
 /* A tempo change moves the ticks that have not gone out, none twice. */

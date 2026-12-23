@@ -70,7 +70,7 @@ uint8_t le_clock_send_due(le_clock_out* o, const le_clock_out_config* c,
   const double now = (double)now_ns;
   *wake_ns = UINT64_MAX;
   if (!c->play_stop) {
-    o->started = 0;
+    if (c->clock) o->started = 0; /* else it is still owed its Stop */
     o->start_tick = -1;
   }
   const int live = c->clock && a->active && a->ns_per_tick > 0.0 &&
