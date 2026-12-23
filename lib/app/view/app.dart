@@ -986,8 +986,8 @@ class _AppViewState extends State<_AppView> {
   /// "Not now" on the power-cycle message holds until the next boot.
   bool _powerCycleDismissed = false;
 
-  /// The weak-charger message is said once per boot.
-  bool _weakChargerShown = false;
+  /// What the charger offered in the last contract reported, in watts.
+  double? _chargerWatts;
 
   /// An audio interface takes its own MIDI ports with it, and the two
   /// hotplug paths report it seconds apart. Within this window of each
@@ -1474,11 +1474,17 @@ class _AppViewState extends State<_AppView> {
   }
 
   /// The charger itself offers too little for the console at full load.
-  /// Said once per boot and never in the way: the console runs, and may
-  /// only brown out at full brightness.
+  /// Said at boot, and again each time the offer drops while the console
+  /// runs: a charger shared with other devices lowers it when they take more
+  /// (SEG-38). A weak supply that holds steady is said once, also when the
+  /// board's link or the contract goes and comes back. Never in the way: the
+  /// console runs, and may only brown out at full brightness.
   void _showWeakCharger(PedalPowerSupply? supply) {
-    if (supply == null || _weakChargerShown || !chargerIsWeak(supply)) return;
-    _weakChargerShown = true;
+    if (supply == null || !supply.contracted) return;
+    final before = _chargerWatts;
+    _chargerWatts = supply.offeredWatts;
+    if (!chargerIsWeak(supply)) return;
+    if (before != null && supply.offeredWatts >= before) return;
     final offered = wattsText(supply.offeredWatts);
     _notices.show(
       Notice(
