@@ -398,7 +398,14 @@ static inline void le_track_publish_live(le_track* t, int32_t slot,
    * still mix the new slot up to one frame BEFORE that fact (its own relaxed
    * load runs after lane 0's in the same frame); the fact is exact for lane 0,
    * which is all today's lane-0 renderer consumes. */
-  for (int32_t l = lanes - 1; l >= 0; --l) {
+  /* The inactive lanes that hold nothing follow too (SEG-96): one may be
+   * joining, its lane count posted and not applied yet, and must land on this
+   * image. The callback reads no inactive lane's a_live. */
+  for (int32_t l = LE_MAX_LANES - 1; l >= 0; --l) {
+    if (l >= lanes && atomic_load_explicit(&t->lanes[l].a_recoverable,
+                                           memory_order_acquire)) {
+      continue;
+    }
     atomic_store_explicit(&t->lanes[l].a_live, slot, memory_order_release);
   }
   le_audio_rev_bump(t); /* [R1] a_live now names other audio */
