@@ -38,12 +38,27 @@ enum TouchCalibrationPhase {
   /// cancelled.
   reverted,
 
-  /// The calibration could not be read or saved.
+  /// A step of it failed ([TouchCalibrationState.failure]).
   failed,
 
   /// Another touch calibration, or a shutdown, is running: nothing was
   /// started.
   refused,
+}
+
+/// The step of a touch calibration that failed.
+enum TouchCalibrationFailure {
+  /// Reading the calibration in force.
+  read,
+
+  /// Applying the measured calibration.
+  apply,
+
+  /// Storing it, after Keep.
+  save,
+
+  /// Putting the previous calibration back.
+  undo,
 }
 
 /// A touch calibration's progress.
@@ -58,6 +73,9 @@ class TouchCalibrationState extends Equatable {
     this.busyKind,
     this.area = kWholePanel,
     this.targets = const [],
+    this.fitFailed = false,
+    this.missed = false,
+    this.failure,
   });
 
   /// Where the calibration is.
@@ -87,6 +105,21 @@ class TouchCalibrationState extends Equatable {
   /// Every capture target, in the panel's normalized coordinates.
   final List<TouchPoint> targets;
 
+  /// Whether the last taps did not line up, so the capture started over; until
+  /// the first new tap.
+  final bool fitFailed;
+
+  /// Whether the last test tap missed its target.
+  final bool missed;
+
+  /// The step that failed, from [TouchCalibrationPhase.failed] until what
+  /// follows it starts.
+  final TouchCalibrationFailure? failure;
+
+  /// Whether Keep would store the calibration: every test target has been
+  /// hit. A test drawn freely has none, so there it may be kept at once.
+  bool get canKeep => phase == .test && step >= steps;
+
   @override
   List<Object?> get props => [
     phase,
@@ -97,6 +130,9 @@ class TouchCalibrationState extends Equatable {
     busyKind,
     area,
     targets,
+    fitFailed,
+    missed,
+    failure,
   ];
 }
 
@@ -212,6 +248,9 @@ class TouchCalibrationCubit({
     TouchPoint? target,
     int secondsLeft = 0,
     GuardKind? busyKind,
+    bool fitFailed = false,
+    bool missed = false,
+    TouchCalibrationFailure? failure,
   }) => emit(
     TouchCalibrationState(
       phase: phase,
@@ -222,6 +261,9 @@ class TouchCalibrationCubit({
       busyKind: busyKind,
       area: _area,
       targets: _capturePoints,
+      fitFailed: fitFailed,
+      missed: missed,
+      failure: failure,
     ),
   );
 
@@ -257,7 +299,7 @@ class TouchCalibrationCubit({
       // Nothing was applied, so nothing needs the guard any more.
       if (isClosed || state.phase != .loading) return;
       _releaseGuard();
-      _show(.failed);
+      _show(.failed, failure: .read);
       return;
     }
     // Cancelled, or left, while it was read: that already ended the session.
@@ -292,9 +334,14 @@ class TouchCalibrationCubit({
       panelPointOf(target, area: _area, panel: _panel),
   ];
 
-  void _capture() {
+  void _capture({bool fitFailed = false}) {
     _observed.clear();
-    _show(.capture, steps: _capturePoints.length, target: _capturePoints.first);
+    _show(
+      .capture,
+      steps: _capturePoints.length,
+      target: _capturePoints.first,
+      fitFailed: fitFailed,
+    );
   }
 
   /// A tap on the screen being calibrated, in its normalized coordinates.
@@ -314,7 +361,18 @@ class TouchCalibrationCubit({
         }
       case .test:
         final target = state.target;
-        if (target == null || !_hits(point, target)) return;
+        if (target == null) return;
+        if (!_hits(point, target)) {
+          _show(
+            .test,
+            step: state.step,
+            steps: state.steps,
+            target: target,
+            secondsLeft: state.secondsLeft,
+            missed: true,
+          );
+          return;
+        }
         final next = state.step + 1;
         _show(
           .test,
@@ -347,7 +405,7 @@ class TouchCalibrationCubit({
     if (fit == null) {
       // The taps were too far off one another to fix a matrix (all on a line,
       // say): start the capture over rather than store nonsense.
-      _capture();
+      _capture(fitFailed: true);
       return;
     }
     final matrix = _tried = fit.after(_previous ?? TouchMatrix.identity);
@@ -357,7 +415,7 @@ class TouchCalibrationCubit({
       await _serial(() => _calibration.apply(_screen, matrix));
     } on Object {
       if (!isClosed && state.phase == .applying) {
-        _show(.failed);
+        _show(.failed, failure: .apply);
       }
       return;
     }
@@ -382,16 +440,18 @@ class TouchCalibrationCubit({
         steps: state.steps,
         target: state.target,
         secondsLeft: left,
+        missed: state.missed,
       );
       return;
     }
     unawaited(_revertThen(.reverted));
   }
 
-  /// Stores the new calibration and visible area.
+  /// Stores the new calibration and visible area, once every test target has
+  /// been hit.
   void keep() {
     final matrix = _tried;
-    if (state.phase != .test || matrix == null) return;
+    if (!state.canKeep || matrix == null) return;
     _countdown?.cancel();
     _show(.saving);
     unawaited(_save(matrix));
@@ -401,7 +461,7 @@ class TouchCalibrationCubit({
     try {
       await _serial(() => _store(matrix));
     } on Object {
-      if (!isClosed) _show(.failed);
+      if (!isClosed) _show(.failed, failure: .save);
       return;
     }
     _applied = false;
@@ -423,10 +483,16 @@ class TouchCalibrationCubit({
   }
 
   /// Puts the stored calibration back and starts the capture over, inside the
-  /// visible area already found.
+  /// visible area already found. After a failed read, which measured nothing,
+  /// it starts from the read.
   void restart() {
-    if (state.phase != .test) return;
-    unawaited(_revertThen(null));
+    if (state.phase != .test && state.phase != .failed) return;
+    if (state.failure == .read) {
+      _show(.loading);
+      start();
+    } else {
+      unawaited(_revertThen(null));
+    }
   }
 
   /// Leaves without changing anything: a calibration applied but not kept is
@@ -447,14 +513,16 @@ class TouchCalibrationCubit({
   }
 
   /// Reverts what this calibration applied, then emits [next], or starts the
-  /// capture over when [next] is null.
+  /// capture over when [next] is null. A failure it follows stays told until
+  /// then.
   Future<void> _revertThen(TouchCalibrationPhase? next) async {
     _countdown?.cancel();
-    _show(.reverting);
+    final failure = state.failure;
+    _show(.reverting, failure: failure);
     try {
       await _revert();
     } on Object {
-      if (!isClosed) _show(.failed);
+      if (!isClosed) _show(.failed, failure: .undo);
       return;
     }
     if (isClosed) return;
@@ -462,7 +530,7 @@ class TouchCalibrationCubit({
       _capture();
     } else {
       _releaseGuard();
-      _show(next);
+      _show(next, failure: failure);
     }
   }
 
