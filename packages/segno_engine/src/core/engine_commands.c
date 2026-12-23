@@ -3175,7 +3175,7 @@ static int32_t le_restore_clear(le_engine* engine, int32_t channel) {
   t->undo_count--;
   /* Cannot fail: one entry off the undo stack for the one added here. */
   (void)le_redo_push(t, e);
-  le_publish_live_image(engine, t, e.slot, image_id, 0); /* [R1] clear-restore */
+  le_publish_live_image(engine, t, e.slot, image_id, 1); /* [R1] clear-restore */
   /* Leftover armed shadows may be sized for a different loop; the audio thread
    * drops them when the command applies (same reclaim rule as redo-from-empty:
    * an EMPTY track has no layer in flight, so no retire event can be
@@ -3432,7 +3432,7 @@ int32_t le_engine_redo(le_engine* engine, int32_t channel) {
       return LE_ERR_INVALID;
     }
     t->redo_count--;
-    le_publish_live_image(engine, t, next, image_id, 0); /* [R1] redo-from-empty */
+    le_publish_live_image(engine, t, next, image_id, 1); /* [R1] redo-from-empty */
     t->empty_len = 0;
     /* Leftover armed shadows may be sized for a different loop; the audio
      * thread drops them when the command applies. Same no-in-flight argument

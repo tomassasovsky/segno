@@ -1395,6 +1395,25 @@ class NativeAudioEngine implements AudioEngine {
   }
 
   @override
+  List<int> exportImageKeys(int channel) {
+    _checkAlive();
+    final keys = calloc<Uint32>(TrackHistory.maxImages);
+    try {
+      final count = le_engine_export_image_keys(
+        _engine,
+        channel,
+        keys,
+        TrackHistory.maxImages,
+      );
+      return [
+        for (var i = 0; i < count && i < TrackHistory.maxImages; i++) keys[i],
+      ];
+    } finally {
+      calloc.free(keys);
+    }
+  }
+
+  @override
   TrackHistory exportHistory(int channel) {
     _checkAlive();
     final undoCount = calloc<Int32>();

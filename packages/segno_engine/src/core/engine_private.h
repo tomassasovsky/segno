@@ -1839,16 +1839,24 @@ typedef struct le_track {
   _Atomic uint32_t a_audio_rev;
   /* The content key Transpose's source renders key on (#1179 Part 3a review,
    * M1). It follows a_audio_rev (le_audio_rev_bump stores the new revision)
-   * except at an Undo, Redo or Peel swap, which re-points a_live at a slot
-   * whose PCM has not changed since it last sounded: the swap restores that
+   * except where the PCM has not changed: a swap to a slot that sounded
+   * before (Undo, Redo, Peel, a length edit's or a Bounce's) restores that
    * slot's own key (a_slot_key), so a render made for it is current again
-   * and Undo is cache-hot. Keys come from the monotonic revision, so a key
-   * names one content: a slot's key is recorded only where its PCM is known
-   * (swapped out of live; a first pass's pre-image at retire) and cleared
+   * and Undo is cache-hot; and a settled take that is cleared or undone to
+   * empty keeps its key, so it comes back under it. Keys come from the
+   * monotonic revision, or from made_keys for an image that never sounded
+   * settled, so a key names one content: a slot's key is recorded only where
+   * its PCM is known (swapped out of live; a first pass's pre-image at
+   * retire; an image on a stack, by le_engine_export_image_keys) and cleared
    * whenever the slot is handed out for new PCM (track_select_slot, session
-   * import), so a stale key can never name other audio. */
+   * import), so a stale key can never name other audio. A session save tells
+   * by these keys whether the images it saved before are still held
+   * (SEG-138), so a wrong key there loses a recording. */
   _Atomic uint32_t a_src_key;
   _Atomic uint32_t a_slot_key[LE_POOL_SLOTS];
+  /* Control-side: how many keys le_engine_export_image_keys has made. They
+   * count in the top half of the range, clear of every revision. */
+  uint32_t made_keys;
   /* Audio-side: the key of the content a fresh overdub session's first pass
    * backs up (its pre-pass image), filed on that pass's shadow at retire;
    * 0 once a later pass of the session runs (its pre-image never sounded
@@ -4069,6 +4077,24 @@ static inline void le_audio_rev_bump(le_track* t) {
       atomic_fetch_add_explicit(&t->a_audio_rev, 1u, memory_order_release) +
       1u;
   atomic_store_explicit(&t->a_src_key, rev, memory_order_release);
+}
+
+/* Bumps the revision for a change that leaves the live slot's PCM as it is
+ * and gives the content its key [key] back; 0 names it afresh (a_src_key). */
+static inline void le_audio_rev_bump_keyed(le_track* t, uint32_t key) {
+  le_audio_rev_bump(t);
+  if (key != 0u) atomic_store_explicit(&t->a_src_key, key, memory_order_release);
+}
+
+/* The key of a take that has settled, or 0 while anything still writes it. */
+static inline uint32_t le_track_settled_key(le_track* t) {
+  const int32_t st = load_i32(&t->a_state);
+  if ((st != LE_TRACK_PLAYING && st != LE_TRACK_STOPPED) ||
+      load_i32(&t->a_layer_in_flight) || t->seam_capture > 0 ||
+      t->xfade_capture > 0) {
+    return 0u;
+  }
+  return atomic_load_explicit(&t->a_src_key, memory_order_acquire);
 }
 
 /* Forgets every slot's content key (session import: the slots are refilled
