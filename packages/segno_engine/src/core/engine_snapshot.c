@@ -735,6 +735,8 @@ void le_engine_get_snapshot(le_engine* engine, le_snapshot* out) {
     le_fx_bus* bus = &engine->outputs[b].fx;
     out->fx_draining_output[b] =
         le_fx_draining_of(&bus->fx, load_i32(&bus->a_fx_count));
+    out->output_fault_count[b] = atomic_load_explicit(
+        &engine->outputs[b].a_fault_count, memory_order_relaxed);
   }
   out->tail_reset_rev =
       atomic_load_explicit(&engine->a_tail_reset_rev, memory_order_relaxed);

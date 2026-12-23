@@ -7610,8 +7610,59 @@ static inline void snapshot_output_bus(le_engine* e, le_output_bus* ob,
                sn->gl != 1.0f || sn->gr != 1.0f;
 }
 
-/* One output bus for one frame (slice 3b): its chain over the pair, the
- * pre-level performance tap when it is the captured bus, then Mono or
+/* What stops a bad sample at an output (SEG-73): a NaN or an infinity plays
+ * as silence and marks the output. */
+static inline float obus_finite(float x, int bus, uint32_t* faults) {
+  if (isfinite(x)) return x;
+  *faults |= 1u << bus;
+  return 0.0f;
+}
+
+/* The same for a bus at its defaults, whose samples are already in the output
+ * buffer. Each channel is on its own: nothing links the two jacks here. */
+static inline void output_bus_guard_plain(float* out, uint32_t f, int ch_out,
+                                          int bus, uint32_t* faults) {
+  float* o = out + (size_t)f * (size_t)ch_out + 2 * bus;
+  o[0] = obus_finite(o[0], bus, faults);
+  if (2 * bus + 1 < ch_out) o[1] = obus_finite(o[1], bus, faults);
+}
+
+static inline int32_t obus_wait_left(int32_t wait, uint32_t frames) {
+  return wait > (int64_t)frames ? wait - (int32_t)frames : 0;
+}
+
+/* Ends the block for one bus (SEG-73). [faulted]: it had a bad sample, which
+ * its chain was never handed. An effect that went bad by itself
+ * (le_fx_state.broken) keeps the NaN for good, so that one starts again from
+ * silence, as Cut all sound does to all of them. Clearing its delay memory is
+ * expensive, so an effect that breaks again waits LE_BUS_FAULT_WAIT_MS and
+ * plays silence until then; a lasting fault is counted at the same pace. */
+#define LE_BUS_FAULT_WAIT_MS 100
+static void output_bus_guard_end(le_output_bus* ob, int faulted, int sr,
+                                 int fx_cap, uint32_t frames) {
+  const int32_t wait = (int32_t)((int64_t)sr * LE_BUS_FAULT_WAIT_MS / 1000);
+  ob->fault_wait = obus_wait_left(ob->fault_wait, frames);
+  ob->reset_wait = obus_wait_left(ob->reset_wait, frames);
+  const uint64_t broken = ob->fx.fx.broken;
+  ob->fx.fx.broken = 0; /* one left waiting marks itself again */
+  if (broken != 0 && ob->reset_wait == 0) {
+    for (int s = 0; s < LE_FX_MAX; ++s) {
+      if (broken >> s & 1u) {
+        le_fx_state_clear_tails_range(&ob->fx.fx, ob->fx.a_fx_type, s, s + 1,
+                                      fx_cap);
+      }
+    }
+    ob->reset_wait = wait;
+    atomic_fetch_add_explicit(&ob->a_fault_count, 1u, memory_order_relaxed);
+  } else if (faulted && ob->fault_wait == 0) {
+    ob->fault_wait = wait;
+    atomic_fetch_add_explicit(&ob->a_fault_count, 1u, memory_order_relaxed);
+  }
+}
+
+/* One output bus for one frame (slice 3b): the
+ * non-finite check (SEG-73: a bad sample becomes silence), its chain over the
+ * pair, the pre-level performance tap when it is the captured bus, then Mono or
  * balance, level and mute. Runs after every source summed onto the outputs,
  * before the global master gain and limiter. A disabled channel of the pair
  * is never written, and Mono averages the enabled channels only, so a pair
@@ -7629,15 +7680,18 @@ static inline void snapshot_output_bus(le_engine* e, le_output_bus* ob,
  * single-channel last bus processes its channel as l == r. */
 static inline void output_bus_frame(le_engine* e, float* out, uint32_t f,
                                     int ch_out, int sr, int fx_cap, int bus,
-                                    const le_obus_snap* sn, int tap_here) {
+                                    const le_obus_snap* sn, int tap_here,
+                                    uint32_t* faults) {
   float* o = out + (size_t)f * (size_t)ch_out;
   const int c0 = 2 * bus;
   const int c1 = c0 + 1 < ch_out ? c0 + 1 : -1;
-  float l = o[c0];
-  float r = c1 >= 0 ? o[c1] : l;
+  float l = obus_finite(o[c0], bus, faults);
+  float r = c1 >= 0 ? obus_finite(o[c1], bus, faults) : l;
   if (sn->has_fx) {
     fx_apply_chain(&e->outputs[bus].fx.fx, sr, fx_cap, &l, &r, sn->fx_count,
                    sn->fx_type, sn->fx_params, sn->fx_enabled);
+    l = obus_finite(l, bus, faults);
+    r = obus_finite(r, bus, faults);
   }
   if (tap_here) {
     const float gain = e->perf.follow_output ? (sn->muted ? 0.0f : sn->level) : 1.0f;
@@ -12660,6 +12714,7 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
    * unity, stereo, centred and unmuted passes bit-exact) and its facts. */
   const int bus_n = (ch_out + 1) / 2;
   le_obus_snap* const obus = snap->obus;
+  uint32_t bus_faults = 0u; /* buses with a bad sample this block (SEG-73) */
   for (int k = 0; k < bus_n && k < LE_MAX_OUTPUT_BUSES; ++k) {
     snapshot_output_bus(e, &e->outputs[k], k, ch_out, out_enabled, &obus[k],
                         perf_frame_base);
@@ -12958,8 +13013,12 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
        * Mono, balance, mute, per pair, over everything summed above. */
       for (int k = 0; k < bus_n && k < LE_MAX_OUTPUT_BUSES; ++k) {
         const int tap_here = k == perf_bus;
-        if (!obus[k].active && !tap_here) continue;
-        output_bus_frame(e, out, f, ch_out, sr, fx_cap, k, &obus[k], tap_here);
+        if (!obus[k].active && !tap_here) {
+          output_bus_guard_plain(out, f, ch_out, k, &bus_faults);
+          continue;
+        }
+        output_bus_frame(e, out, f, ch_out, sr, fx_cap, k, &obus[k], tap_here,
+                         &bus_faults);
       }
       /* The audition (#1178) joins here, past every bus and its capture tap:
        * no destination level, mute or chain, no performance capture; the
@@ -12978,6 +13037,11 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
     LE_PROF_MARK(LE_PROF_LOOP2);
     atomic_store_explicit(&ot->a_frame, par->clock + par->n,
                           memory_order_relaxed);
+  }
+
+  for (int k = 0; k < bus_n && k < LE_MAX_OUTPUT_BUSES; ++k) {
+    output_bus_guard_end(&e->outputs[k], (bus_faults >> k) & 1u, sr,
+                         fx_cap, frames);
   }
 
   if (backing_ran) {

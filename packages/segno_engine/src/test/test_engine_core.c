@@ -41746,6 +41746,7 @@ static void test_take_snap_undo_heard(void) {
 #include "test_engine_le_math.h"
 #include "test_engine_lane_chain_sleep.h"
 #include "test_engine_overdub_stop_park.h"
+#include "test_engine_bus_fault.h"
 
 /* le_platform_name_thread names the thread that calls it (#1563): per-thread
  * tools on the console read these names, and an unnamed engine thread reads
@@ -42847,6 +42848,9 @@ int main(void) {
   SHARD(test_output_setters_reject_invalid_and_clamp);
   SHARD(test_cut_sound_silences_full_wet_chain_at_once);
   SHARD(test_output_bus_honours_disabled_channels);
+  SHARD(test_output_bus_recovers_from_a_bad_frame_in_one_block);
+  SHARD(test_plain_output_bus_drops_only_the_bad_sample);
+  SHARD(test_output_bus_resets_an_effect_that_breaks);
   SHARD(test_fx_retype_mid_drain_starts_clean);
   SHARD(test_perf_follow_survives_configure_and_capture_bus);
   SHARD(test_cut_sound_stops_tracks_and_clears_tails);
