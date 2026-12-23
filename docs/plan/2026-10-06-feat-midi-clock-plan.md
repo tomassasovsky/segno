@@ -1534,8 +1534,10 @@ As built (SEG-66, stacked on #2256):
   `run_segno.dart` gives `/dev/ttyAMA0` on the appliance, not through
   `MidiDeviceRepository`: the client is what enumerates and opens.
 - `le_engine_set_midi_thru(engine, slot, enabled)` belongs to the output slot,
-  as the clock settings do. It has an effect only where the output is a serial
-  port whose own input is attached to the engine.
+  as the clock settings do. It has an effect only on a serial port. The bytes
+  come only while that port's input is attached to an engine port, so **Part 8
+  attaches the DIN input whenever Thru is on**. Without it the output is silent:
+  it does not go back to the clock.
 - The Thru ring is in the input port (1024 bytes, a third of a second of a full
   cable). Thru switched on in mid-stream begins with a whole message, with its
   status byte added when that one was running. A read that finds the ring full
@@ -1548,8 +1550,11 @@ As built (SEG-66, stacked on #2256):
   `ENABLE_UART`, `uart0_console`, `earlycon` and a serial `console=` unset, which
   `deploy/yocto/test/run_kernel_cmdline_tests.sh` checks, and by the masked getty.
 - When Thru ends, by its switch or because its input or output is closed, the
-  output gets pedal up and All Notes Off on the channels it repeated notes of:
-  the Note Offs of held keys no longer reach it.
+  output gets pedal up and All Notes Off on the channels it repeated notes or
+  controls of: the Note Offs of held keys no longer reach it.
+- A byte the UART loses or garbles is left out by the kernel without a word. The
+  reader looks at the port's error counts (`TIOCGICOUNT`) after each read, and
+  marks a gap on the engine port, so instruments let go of their notes.
 - Opening the input drops what came in while it was closed.
 - **The UART holds bytes back.** Its Linux driver hands them over 16 at a time
   or after a pause of 32 bit times: about 1 ms for a lone message, up to 5 ms on

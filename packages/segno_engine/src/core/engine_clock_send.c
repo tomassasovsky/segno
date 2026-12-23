@@ -272,7 +272,8 @@ static int le_cs_is_source(le_clock_send* s, const le_clock_send_slot* sl,
 }
 
 /* Whether the output repeats its own device's input, a serial port's. It
- * then gets nothing else: the two streams would mix. */
+ * then gets nothing else: the two streams would mix. That does not depend on
+ * the input being there, or the clock would begin whenever it closed. */
 static int le_cs_thru(const le_clock_send_slot* sl) {
   return sl->thru && sl->out != NULL && le_midi_is_din(sl->out->device);
 }
@@ -345,7 +346,8 @@ static void le_cs_pass_thru(le_clock_send* s, int32_t p, le_midi_port* port) {
         le_cs_write(sl, b, (int32_t)n);
         sl->thru_port = p;
         for (size_t k = 0; k < n; ++k) {
-          if ((b[k] & 0xF0) == 0x90) {
+          const uint8_t kind = b[k] & 0xF0; /* 0xB0: it may be the pedal */
+          if (kind == 0x90 || kind == 0xB0) {
             sl->thru_notes |= (uint16_t)(1u << (b[k] & 0x0F));
           }
         }

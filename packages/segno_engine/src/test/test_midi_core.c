@@ -794,6 +794,40 @@ static void test_din_open_forgets(void) {
   din_close(&r);
 }
 
+static _Atomic uint32_t g_din_error_count;
+static uint32_t din_errors(void) { return atomic_load(&g_din_error_count); }
+
+/* A byte the port lost: the engine is told, so that no note stays held, and
+ * the parser waits for a status. */
+static void test_din_lost_byte(void) {
+  printf("test_din_lost_byte\n");
+  atomic_store(&g_din_error_count, 7u); /* from before it opened */
+  le_midi_set_serial_errors_for_test(din_errors);
+  din_rig r;
+  din_open(&r);
+  DIN_WRITE(&r, 0x90, 0x3C, 0x64, 0x80, 0x3C);
+  CHECK(din_is(din_next(&r), 0x90, 60, 100));
+  for (int i = 0; i < 5; ++i) din_sleep();
+  CHECK(le_midi_port_gap(r.port) == 0u);
+  atomic_store(&g_din_error_count, 8u);
+  DIN_WRITE(&r, 0x3E, 0x64, 0xF8);
+  CHECK(din_is(din_next(&r), 0xF8, 0, 0));
+  for (int i = 0; i < 5; ++i) din_sleep();
+  CHECK(le_midi_port_gap(r.port) != 0u);
+  /* The next read may have the hole; from the one after all is well. */
+  DIN_WRITE(&r, 0x90, 0x3C, 0x64);
+  CHECK(din_is(din_next(&r), 0x90, 60, 100));
+  for (int i = 0; i < 5; ++i) din_sleep();
+  const size_t gap = le_midi_port_gap(r.port);
+  DIN_WRITE(&r, 0x90, 0x3E, 0x64);
+  DIN_WRITE(&r, 0x3E, 0x00);
+  CHECK(din_is(din_next(&r), 0x90, 62, 100));
+  CHECK(din_is(din_next(&r), 0x90, 62, 0));
+  CHECK(le_midi_port_gap(r.port) == gap);
+  din_close(&r);
+  le_midi_set_serial_errors_for_test(NULL);
+}
+
 /* A burst of short messages reaches the Dart callback whole: more than its
  * ring holds, drained as it comes. */
 static void test_din_burst_to_dart(void) {
@@ -939,6 +973,7 @@ int main(void) {
   test_din_input();
   test_din_times();
   test_din_open_forgets();
+  test_din_lost_byte();
   test_din_burst_to_dart();
   test_din_output();
   test_din_thru();

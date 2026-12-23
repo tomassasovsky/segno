@@ -2673,12 +2673,13 @@ external int le_engine_set_master_gain(
 );
 
 /// Thru: with `enabled` 1, output `slot` repeats every byte that arrives at the
-/// input of the same serial port (le_midi_set_serial_port), as it came, once
-/// that input is attached (le_engine_attach_midi_input), and gets no clock,
-/// its own or a passed-on one: it is sent the Stop it is owed first. For any
+/// input of the same serial port (le_midi_set_serial_port), as it came, while
+/// that input is attached (le_engine_attach_midi_input). It gets no clock,
+/// Segno's own or a passed-on one, also while the input is not attached: it is
+/// sent the Stop it is owed first. For any
 /// other output it changes nothing. When Thru ends, by this call or because its
 /// input or output is closed or detached, the output is sent pedal up and All
-/// Notes Off on the channels it repeated notes of. Belongs to the slot, as
+/// Notes Off on the channels it repeated notes or controls of. Belongs to the slot, as
 /// le_engine_set_clock_output does. Off at first. Control thread. Returns LE_OK
 /// or LE_ERR_INVALID.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Int32, ffi.Int32)>()

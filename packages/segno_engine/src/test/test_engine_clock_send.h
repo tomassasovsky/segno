@@ -555,14 +555,24 @@ static void test_clock_send_thru(void) {
   (void)le_clock_send_pass(e);
   CHECK(din.n == n + 1 && din.b[n] == 0xF8);
   CHECK(le_engine_set_clock_sync(e, -1, 0, 0) == LE_OK);
+  /* Without its input it does not go back to the clock. */
+  CHECK(le_engine_detach_midi_input(e, 1) == LE_OK);
+  n = din.n + 6; /* the notes it had */
+  es_run(e, 96000, 0);
+  CHECK(din.n == n);
+  CHECK(le_engine_attach_midi_input(e, mi_capture(&c), 1) == LE_OK);
+  CHECK(le_midi_sink_thru(&c.sink, atomic_load(on), in, sizeof(in)));
+  (void)le_clock_send_pass(e);
   /* Alone with Thru, the audio thread has no clock to keep. */
   CHECK(le_engine_detach_midi_out(e, 2) == LE_OK);
   CHECK(!atomic_load(&e->clock_send.a_on));
   /* Off: what had come in is not sent, and the clock comes back. */
-  CHECK(le_midi_sink_thru(&c.sink, first, in, sizeof(in)));
+  const uint32_t again = atomic_load(on);
+  CHECK(again != first);
+  CHECK(le_midi_sink_thru(&c.sink, again, in, sizeof(in)));
   CHECK(le_engine_set_midi_thru(e, 0, 0) == LE_OK);
   CHECK(atomic_load(on) == 0u);
-  CHECK(!le_midi_sink_thru(&c.sink, first, in, sizeof(in)));
+  CHECK(!le_midi_sink_thru(&c.sink, again, in, sizeof(in)));
   n = din.n;
   CHECK(din.b[n - 2] == 123); /* the notes it had */
   (void)le_clock_send_pass(e);
@@ -572,8 +582,8 @@ static void test_clock_send_thru(void) {
   /* On again is another stretch, and what is left of the last is refused. */
   CHECK(le_engine_set_midi_thru(e, 0, 1) == LE_OK);
   const uint32_t second = atomic_load(on);
-  CHECK(second != 0u && second != first);
-  CHECK(!le_midi_sink_thru(&c.sink, first, in, sizeof(in)));
+  CHECK(second != 0u && second != again);
+  CHECK(!le_midi_sink_thru(&c.sink, again, in, sizeof(in)));
   /* The input on another port, then gone to another device. */
   (void)le_clock_send_pass(e);
   CHECK(le_midi_sink_thru(&c.sink, second, in, sizeof(in)));
@@ -603,11 +613,11 @@ static void test_clock_send_thru(void) {
 }
 
 /* Thru that ends with a key down: pedal up and All Notes Off, on the channels
- * that played, however it ends. */
+ * with notes or controls, however it ends. */
 static void test_clock_send_thru_notes(void) {
   printf("test_clock_send_thru_notes\n");
   static es_out din;
-  const uint8_t in[] = {0x93, 60, 100, 0xB1, 7, 90, 0x90, 60, 100};
+  const uint8_t in[] = {0x93, 60, 100, 0xB0, 64, 127, 0xE1, 0, 64};
   const uint8_t off[] = {0xB0, 64, 0, 0xB0, 123, 0,
                          0xB3, 64, 0, 0xB3, 123, 0};
   for (int how = 0; how < 6; ++how) {

@@ -36,6 +36,7 @@
 #include <unistd.h>
 #if defined(__linux__)
 #include <asm/termbits.h> /* termios2: 31250 is not a POSIX speed */
+#include <linux/serial.h>
 #include <sys/prctl.h>
 #else
 #include <termios.h>
@@ -124,6 +125,27 @@ static int le_din_open_port(const char* id, int flags) {
   return fd;
 }
 
+static uint32_t (*g_din_errors)(void);
+
+void le_midi_set_serial_errors_for_test(uint32_t (*fn)(void)) {
+  g_din_errors = fn;
+}
+
+/* How many times the port has lost or garbled a byte. */
+static uint32_t le_din_errors(int fd) {
+  if (g_din_errors != NULL) return g_din_errors();
+#if defined(__linux__)
+  struct serial_icounter_struct c;
+  if (ioctl(fd, TIOCGICOUNT, &c) == 0) {
+    return (uint32_t)c.frame + (uint32_t)c.overrun + (uint32_t)c.parity +
+           (uint32_t)c.brk + (uint32_t)c.buf_overrun;
+  }
+#else
+  (void)fd;
+#endif
+  return 0; /* a pseudo-terminal */
+}
+
 /* ---- input ---------------------------------------------------------------- */
 
 typedef struct le_din_in {
@@ -139,13 +161,22 @@ typedef struct le_din_in {
   int got;
   int sysex;
   uint64_t last_ns; /* when its last byte came */
+  uint32_t errors;  /* the port's count */
+  int hole;         /* reads that may still have a byte missing */
   uint32_t thru; /* the port's a_thru once a whole message has begun there */
 } le_din_in;
+
+/* Forgets the message being read: what comes next begins with a status. */
+static void le_din_resync(le_din_in* st) {
+  st->status = 0;
+  st->got = 0;
+  st->sysex = 0;
+}
 
 /* Takes one byte of the stream. */
 static void le_din_byte(le_din_in* st, uint8_t b, uint64_t t_ns) {
   if (b >= 0xF8u) { /* real-time: anywhere, and it changes nothing... */
-    if (b == 0xFFu) st->status = 0, st->got = 0, st->sysex = 0; /* but Reset */
+    if (b == 0xFFu) le_din_resync(st); /* but Reset */
     le_midi_input(st->owner, b, 0, 0, t_ns);
     return;
   }
@@ -199,6 +230,16 @@ static void le_din_take(le_din_in* st, const uint8_t* in, int n,
   le_midi_drain(st->owner);
 }
 
+/* After each read: whether a byte may be missing from it. The kernel leaves a
+ * bad byte out without a word, and counts it before the bytes around it can be
+ * read, so the read after this one counts too. */
+static int le_din_has_hole(le_din_in* st) {
+  const uint32_t errors = le_din_errors(st->fd);
+  if (errors != st->errors) st->hole = 2;
+  st->errors = errors;
+  return st->hole > 0 && st->hole--;
+}
+
 static uint64_t le_din_now_ns(void) {
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -221,7 +262,14 @@ static void* le_din_thread(void* arg) {
     const ssize_t n = read(st->fd, in, sizeof(in));
     const uint64_t t_ns = le_din_now_ns();
     if (n > 0) {
+      const int hole = le_din_has_hole(st);
+      if (hole) le_din_resync(st);
       le_din_take(st, in, (int)n, t_ns);
+      if (hole) {
+        /* It may have been a Note Off: the engine lets go of the notes. */
+        le_din_resync(st);
+        le_midi_input_gap(st->owner);
+      }
     } else if (n == 0 || (errno != EAGAIN && errno != EINTR)) {
       break;
     }
@@ -264,6 +312,7 @@ static int32_t le_din_in_open(le_midi* m, const char* id) {
     return LE_ERR_DEVICE;
   }
   le_din_forget(st->fd);
+  st->errors = le_din_errors(st->fd);
   (void)fcntl(st->stop_pipe[0], F_SETFD, FD_CLOEXEC);
   (void)fcntl(st->stop_pipe[1], F_SETFD, FD_CLOEXEC);
   if (pthread_create(&st->thread, NULL, le_din_thread, st) != 0) {
