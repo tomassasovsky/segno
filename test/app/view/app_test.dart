@@ -206,6 +206,15 @@ class _DeferredUpdateBackend extends _FakeUpdateBackend {
   Future<UpdateManifest?> fetchManifest() => _manifest.future;
 }
 
+/// Nothing newer to download, and v0.2.0 already staged by an earlier run.
+class _StagedUpdateBackend extends _FakeUpdateBackend {
+  @override
+  Future<Version> stagedVersion() async => Version.parse('0.2.0');
+
+  @override
+  Future<UpdateManifest?> fetchManifest() async => null;
+}
+
 class _RecordingWindowService with LinkStreams implements MainScreenLink {
   new({this.openResult = true});
 
@@ -4158,6 +4167,70 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(UpdatesSettingsPage), findsOneWidget);
       expect(noticeSaid(AppNoticeId.update), isFalse);
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a build that lands staged says it is ready, and Open Updates '
+        'lands on Install and restart (SEG-180)', (tester) async {
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final context = tester.element(find.byType(TracksView));
+      expect(noticeSaid(AppNoticeId.updateReady), isFalse);
+      unawaited(context.read<UpdateCubit>().startDownload());
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.updateReady), isTrue);
+      expect(saidTitles.last, 'Segno 0.2.0 is ready to install');
+
+      await pressNoticeAction(tester, AppNoticeId.updateReady);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('updates_install_restart')), findsOneWidget);
+      expect(noticeUp(tester, AppNoticeId.updateReady), isFalse);
+      await tester.tap(find.byKey(const Key('setup_leading')));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('Dismiss puts the ready message away', (tester) async {
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final context = tester.element(find.byType(TracksView));
+      unawaited(context.read<UpdateCubit>().startDownload());
+      await tester.pump();
+      await tester.pump();
+      expect(noticeUp(tester, AppNoticeId.updateReady), isTrue);
+      await pressNoticeAction(tester, AppNoticeId.updateReady, secondary: true);
+      expect(noticeUp(tester, AppNoticeId.updateReady), isFalse);
+      expect(find.byType(UpdatesSettingsPage), findsNothing);
+    });
+
+    testWidgets('a build an earlier run staged says it is ready, not that '
+        'it is available', (tester) async {
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _StagedUpdateBackend()),
+      );
+      expect(noticeSaid(AppNoticeId.updateReady), isTrue);
+      expect(noticeSaid(AppNoticeId.update), isFalse);
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('no ready message while Updates is open', (tester) async {
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final context = tester.element(find.byType(TracksView));
+      final updates = context.read<UpdateCubit>();
+      unawaited(openUpdateSettings());
+      await tester.pumpAndSettle();
+      unawaited(updates.startDownload());
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('updates_install_restart')), findsOneWidget);
+      expect(noticeSaid(AppNoticeId.updateReady), isFalse);
       await tester.tap(find.byKey(const Key('setup_leading')));
       await tester.pumpAndSettle();
     });

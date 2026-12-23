@@ -179,6 +179,13 @@ final noticeCopies = <NoticeCopy>[
     tone: NoticeTone.neutral,
     action: (l) => l.updateBannerUpdateAction,
   ),
+  _copy(
+    'update ready',
+    (l) => l.updateReadyTitle('1.62.0'),
+    tone: NoticeTone.neutral,
+    action: (l) => l.updateReadyOpen,
+    secondary: (l) => l.updatesPageDismiss,
+  ),
   _copy('waveform window', (l) => l.waveformWindowFailedBanner),
   _copy(
     'fx stop changed',

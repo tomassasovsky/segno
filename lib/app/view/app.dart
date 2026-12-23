@@ -1492,10 +1492,14 @@ class _AppViewState extends State<_AppView> {
   /// A newer build is available: said for a while at startup with Update…,
   /// which opens the Updates page, and Not now, which puts this version off
   /// until a newer one. The page keeps the offer; nothing here needs a
-  /// touch. Not said while Updates is already open.
+  /// touch. Not said while Updates is already open, nor once the build is
+  /// staged: [_showUpdateReady] says that.
   void _showUpdate(BuildContext context, UpdateState state) {
     final manifest = state.available;
-    if (!state.shouldNotify || manifest == null || isSegnoUpdatesSettingsOpen) {
+    if (!state.shouldNotify ||
+        manifest == null ||
+        state.phase == UpdatePhase.staged ||
+        isSegnoUpdatesSettingsOpen) {
       _notices.clear(AppNoticeId.update);
       return;
     }
@@ -1520,6 +1524,37 @@ class _AppViewState extends State<_AppView> {
           id: AppNoticeId.updateNotNow,
           label: (l10n) => l10n.updateBannerNotNow,
           onPressed: () => unawaited(updates.dismiss(manifest.version)),
+        ),
+      ),
+    );
+  }
+
+  /// A build is staged and waits for Install and restart: said to a player
+  /// who left Updates, with Open Updates, which lands on that button. Not
+  /// said while Updates is open.
+  void _showUpdateReady(BuildContext context, UpdateState state) {
+    final version = stagedUpdateVersion(state);
+    if (version == null || isSegnoUpdatesSettingsOpen) {
+      _notices.clear(AppNoticeId.updateReady);
+      return;
+    }
+    _notices.show(
+      Notice(
+        id: AppNoticeId.updateReady,
+        icon: NoticeIcon.download,
+        title: (l10n) => l10n.updateReadyTitle(version),
+        action: NoticeAction(
+          id: AppNoticeId.updateReadyOpen,
+          label: (l10n) => l10n.updateReadyOpen,
+          onPressed: () {
+            _notices.clear(AppNoticeId.updateReady);
+            unawaited(openUpdateSettings());
+          },
+        ),
+        secondary: NoticeAction(
+          id: AppNoticeId.updateReadyDismiss,
+          label: (l10n) => l10n.updatesPageDismiss,
+          onPressed: () => _notices.clear(AppNoticeId.updateReady),
         ),
       ),
     );
@@ -1907,11 +1942,15 @@ class _AppViewState extends State<_AppView> {
               previous.available?.version != current.available?.version,
           listener: _showUpdate,
         ),
-        // The readout's Restarting face follows whether an update installs.
+        // The readout's Restarting face follows whether an update installs,
+        // and a build that lands staged is said.
         BlocListener<UpdateCubit, UpdateState>(
           listenWhen: (previous, current) =>
               stagedUpdateVersion(previous) != stagedUpdateVersion(current),
-          listener: (_, _) => _updateDisplayContext(),
+          listener: (context, state) {
+            _updateDisplayContext();
+            _showUpdateReady(context, state);
+          },
         ),
       ],
       child: StandingNotices(child: rooted),
