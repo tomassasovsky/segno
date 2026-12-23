@@ -785,6 +785,24 @@ void main() {
       expect(find.byKey(failed), findsNothing);
     });
 
+    testWidgets('when only the Hold time is refused, the message says so and '
+        'the rest is saved (SEG-173)', (tester) async {
+      await pump(tester);
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(PedalSetupPage)),
+      );
+      await selectMode(tester);
+      await choose(tester, field: press, group: 'modes', choice: 'mode_fx');
+      store.refuseHoldTime = true;
+      await tester.tap(holdTime(PedalHoldTime.long));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(save));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.setupPedalsHoldTimeSaveFailed), findsOne);
+      expect(control.state.pedalSetup.modePress, InteractionMode.fx);
+      expect(control.state.holdTime, PedalHoldTime.medium);
+    });
+
     testWidgets('a refused setup leaves the Hold time as it was (SEG-173)', (
       tester,
     ) async {

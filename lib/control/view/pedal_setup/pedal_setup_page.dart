@@ -138,6 +138,13 @@ class _PedalSetupPageState extends State<PedalSetupPage> {
             l10n.pedalSetupSaveUncertain,
             'pedal_setup_save_uncertain',
           ),
+          // The rest of the Save is stored by the time the hold time is.
+          final state
+              when _saveFailed &&
+                  !state.pedalSetupRuntimeUnsaved &&
+                  _draft == null &&
+                  _holdTime != null =>
+            (l10n.setupPedalsHoldTimeSaveFailed, 'pedal_setup_save_failed'),
           final state when _saveFailed || state.pedalSetupRuntimeUnsaved => (
             l10n.pedalSetupSaveFailed,
             'pedal_setup_save_failed',

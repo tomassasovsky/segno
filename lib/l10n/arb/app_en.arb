@@ -10745,6 +10745,10 @@
     "@setupPedalsHoldTimeHelp": {
         "description": "Setup > Pedals: under Hold time."
     },
+    "setupPedalsHoldTimeSaveFailed": "Couldn't save the hold time.",
+    "@setupPedalsHoldTimeSaveFailed": {
+        "description": "Setup > Pedals: the message when only the hold time was not saved."
+    },
     "setupPedalsHoldTimeValue": "{seconds} s",
     "@setupPedalsHoldTimeValue": {
         "description": "Setup > Pedals: one hold time, in seconds.",

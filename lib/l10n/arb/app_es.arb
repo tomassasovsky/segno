@@ -2670,6 +2670,7 @@
     "setupPedalsColoursSub": "El color de cada pedal, en los modos de pie",
     "setupPedalsHoldTimeTitle": "Tiempo de mantener",
     "setupPedalsHoldTimeHelp": "Cuánto dura mantener, en todos los pedales.",
+    "setupPedalsHoldTimeSaveFailed": "No se pudo guardar el tiempo de mantener.",
     "setupPedalsHoldTimeValue": "{seconds} s",
     "setupPedalsExternalTitle": "Pedales externos",
     "setupLoopModeTitle": "Modo de loop",
