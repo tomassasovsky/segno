@@ -661,6 +661,8 @@ void le_engine_get_snapshot(le_engine* engine, le_snapshot* out) {
   out->looper_mode = load_i32(&engine->a_looper_mode);
   /* Primary track (B3, D18; trailing block; default reads -1 = none). */
   out->primary_track = load_i32(&engine->a_primary_track);
+  out->rhythm_mask =
+      atomic_load_explicit(&engine->a_rhythm_mask, memory_order_relaxed);
   /* MIDI clock send (Phase C, D15; trailing block; default reads 0). */
   out->clock_send = load_i32(&engine->a_clock_send);
   /* Native MIDI input sink totals (#1228 Part 1; trailing block). */

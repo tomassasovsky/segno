@@ -102,6 +102,7 @@ void main() {
     countInBars: 2,
     looperMode: LooperMode.band,
     primaryTrack: 1,
+    rhythmTracks: {2, 1},
     defaultOneShot: true,
     defaultLengthPresetBars: 8,
     trackOneShotOverrides: {0: true, 2: false},
@@ -490,10 +491,10 @@ void main() {
       );
     });
 
-    test('serializes the manifest version (v23) and the grid in beats', () {
+    test('serializes the manifest version (v27) and the grid in beats', () {
       final json = session.toJson();
       expect(json['version'], Session.formatVersion);
-      expect(json['version'], 23);
+      expect(json['version'], 27);
       // Constructed with bars only, the beats are the bars' (#1168).
       expect(json['loopBeats'], session.loopBars * session.tsNum);
       expect(json['baseLengthFrames'], 96000);
@@ -1243,6 +1244,7 @@ void main() {
       expect(json['countInBars'], 2);
       expect(json['looperMode'], 'band');
       expect(json['primaryTrack'], 1);
+      expect(json['rhythmTracks'], [1, 2]);
       expect(json['defaultOneShot'], isTrue);
       expect(json['trackOneShotOverrides'], {'0': true, '2': false});
       expect(json['defaultLengthPresetBars'], 8);

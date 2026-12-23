@@ -92,6 +92,13 @@ const Map<int, SessionMigrationStep> sessionMigrationSteps = {
   20: _addDeviceSounds,
   21: _addButtonNotes,
   22: _dropPedalMap,
+  // 24 is the tracks' names (SEG-252, #2235), 25 the effects heard on the
+  // inputs (SEG-125, #2243) and 26 Speed and Transpose (#1179, #2265); their
+  // steps replace these three. Schema 27 must not merge before them.
+  23: _keep,
+  24: _keep,
+  25: _keep,
+  26: _addRhythmTracks,
 };
 
 /// A manifest written by an older schema, converted in memory: the exact
@@ -572,6 +579,31 @@ void _dropPedalMap(Map<String, dynamic> m, SessionMigrationContext c) {
   if (map is String && map.isNotEmpty) {
     c.note('pedalBindings', "dropped; the console's pedal map applies");
   }
+}
+
+/// A schema number an open pull request owns: nothing to convert yet.
+void _keep(Map<String, dynamic> m, SessionMigrationContext c) {}
+
+/// 26 → 27: Band's rhythm tracks (SEG-203), as the older engine played the
+/// session: the crowned track (or the one it would crown, the lowest
+/// recorded) went on under the others, which took turns. In Band, when that
+/// track held no take of exactly one loop, every take played together.
+void _addRhythmTracks(Map<String, dynamic> m, SessionMigrationContext c) {
+  final lengths = {
+    for (final track in _list(m, 'tracks').cast<Map<String, dynamic>>())
+      track['channel'] as int: track['lengthFrames'],
+  };
+  final saved = m['primaryTrack'] as int;
+  final crown = saved >= 0
+      ? saved
+      : lengths.isEmpty
+      ? 0
+      : lengths.keys.reduce(math.min);
+  final together =
+      m['looperMode'] == 'band' && lengths[crown] != m['baseLengthFrames'];
+  m['rhythmTracks'] = (<int>{crown, if (together) ...lengths.keys}.toList()
+    ..sort());
+  c.note('rhythmTracks', 'the tracks that played under the others');
 }
 
 // ---- shared pieces ----

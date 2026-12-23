@@ -1567,8 +1567,8 @@ external int le_engine_peel(ffi.Pointer<le_engine> engine, int channel);
 /// section sounds (plays, overdubs or records) it waits for that section's
 /// next lap edge (le_snapshot.song_queued_track), then stops the sounding
 /// section and starts the target from its beginning on the next sample.
-/// Band does the same for a section (a non-primary track) while another
-/// section sounds, landing on the primary's next loop top in phase with it.
+/// Band does the same for a section (a track not marked rhythm) while another
+/// section sounds, landing on the shared loop's next top in phase with it.
 /// Requesting the waiting target again, or a playing section, cancels the
 /// request, whatever its kind; another request replaces it. A capture on any
 /// other section refuses it. Count-in launches keep their own rules. Other
@@ -3106,6 +3106,19 @@ external int le_engine_set_record_start(
 external int le_engine_set_record_timing_settings(
   ffi.Pointer<le_engine> engine,
   ffi.Pointer<le_record_timing_settings> settings,
+);
+
+/// Sets Band's rhythm tracks (SEG-203): bit c of [mask] marks track c. They
+/// play together under every section; each track left out is a section, one at
+/// a time. A setting in every mode, read only in Band, 1 (track 1) by default
+/// and kept across configure. It takes effect at the next block, changes no
+/// take and starts or stops nothing: a playing track that becomes a section
+/// beside another one stops at the next section change. The first completed
+/// take times the rig whether it is a section or not. 0 is allowed.
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<le_engine>, ffi.Uint32)>()
+external int le_engine_set_rhythm_tracks(
+  ffi.Pointer<le_engine> engine,
+  int mask,
 );
 
 /// Speed (#1179): plays every recorded track at numer/denom of its speed —
@@ -9846,7 +9859,7 @@ final class le_snapshot extends ffi.Struct {
   @ffi.Float()
   external double song_queue_progress;
 
-  /// Trailing (#1077): the Song or Band section (#1323; never Band's primary)
+  /// Trailing (#1077): the Song or Band section (#1323; never a rhythm track)
   /// that sounded most recently, -1 for none. It survives a Stop; it is
   /// forgotten when that track empties, on a mode switch and on configure,
   /// and is never saved with a session.
@@ -9855,7 +9868,7 @@ final class le_snapshot extends ffi.Struct {
 
   /// Trailing (#1323): 1 when the waiting request is a Record (a new take,
   /// or an overdub: from the section's top in Song, in phase with the
-  /// primary in Band), 0 for a Play or with none. It,
+  /// shared loop in Band), 0 for a Play or with none. It,
   /// the track and the progress are decoded from ONE atomic word, so they
   /// always describe the same request.
   @ffi.Int32()
@@ -9928,6 +9941,11 @@ final class le_snapshot extends ffi.Struct {
   /// song's tempo, since the source was selected.
   @ffi.Uint32()
   external int clock_detaches;
+
+  /// Trailing (SEG-203): Band's rhythm tracks, bit c for track c
+  /// (le_engine_set_rhythm_tracks). Default 1: track 1.
+  @ffi.Uint32()
+  external int rhythm_mask;
 }
 
 /// Instrument families, in catalogue order.

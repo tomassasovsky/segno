@@ -1700,24 +1700,21 @@ static int le_transport_active(le_engine* engine) {
 
 /* Whether a Record on [channel] waits for the sounding section's end
  * (#1323): a Song section, or a Band section, that is empty or stopped with
- * a take while another section plays, overdubs or records. Band's primary
- * is never the section it waits for. -1 when it would wait but another
+ * a take while another section plays, overdubs or records. A Band rhythm
+ * track is never the section it waits for. -1 when it would wait but another
  * section than the one it waits for is capturing: the callback refuses that
  * request (le_handoff_capture_elsewhere), so the press is refused here. */
 static int le_handoff_waits(le_engine* engine, int32_t channel) {
-  const int32_t mode = load_i32(&engine->a_looper_mode);
-  const int band = le_band_section(engine, channel);
-  if (mode != LE_LOOPER_MODE_SONG && !band) return 0;
+  if (!le_section(engine, channel)) return 0;
   le_track* t = &engine->tracks[channel];
   const int32_t st = le_effective_state(t);
   if (st != LE_TRACK_EMPTY &&
       !(st == LE_TRACK_STOPPED && le_effective_len(t) > 0)) {
     return 0;
   }
-  const int32_t primary = band ? load_i32(&engine->a_primary_track) : -1;
   int waits = 0;
   for (int32_t c = 0; c < engine->track_count; ++c) {
-    if (c == channel || c == primary) continue;
+    if (c == channel || !le_section(engine, c)) continue;
     const int32_t other = le_sounding_state(&engine->tracks[c]);
     const int capturing =
         other == LE_TRACK_OVERDUBBING || other == LE_TRACK_RECORDING;
@@ -5008,6 +5005,12 @@ int32_t le_engine_timing_track_gate(le_engine* engine, int32_t channel) {
     return LE_MODE_GATE_SPANS;
   }
   return le_playing_gate(engine);
+}
+
+int32_t le_engine_set_rhythm_tracks(le_engine* engine, uint32_t mask) {
+  if (engine == NULL) return LE_ERR_INVALID;
+  atomic_store_explicit(&engine->a_rhythm_mask, mask, memory_order_relaxed);
+  return LE_OK;
 }
 
 int32_t le_engine_crown_primary(le_engine* engine, int32_t channel) {

@@ -1502,6 +1502,7 @@ le_engine* le_engine_create(void) {
    * thread's le_primary_reconcile keeps that invariant afterwards). -1 is
    * NOT the allocation's zero-fill, so this store is load-bearing. */
   store_i32(&engine->a_primary_track, -1);
+  atomic_store_explicit(&engine->a_rhythm_mask, 1u, memory_order_relaxed);
   /* MIDI clock send SETTING (Phase C, D15): same seeded-once persistence as
    * the looper mode / primary track above. Off (0), kept explicit for the
    * same legibility reason as a_looper_mode's redundant store. */

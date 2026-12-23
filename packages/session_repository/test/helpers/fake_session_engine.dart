@@ -895,6 +895,9 @@ class FakeSessionEngine with SimulatedInstruments implements AudioEngine {
   LooperModeGate timingTrackGate({required int channel}) => LooperModeGate.open;
   @override
   EngineResult crownPrimary({required int channel}) => EngineResult.ok;
+
+  @override
+  EngineResult setRhythmTracks({required int mask}) => EngineResult.ok;
   @override
   EngineResult setOneShot({required int channel, required bool oneShot}) =>
       EngineResult.ok;

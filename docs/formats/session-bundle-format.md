@@ -4,7 +4,7 @@
 
 A saved session is a directory (a `.segno` **bundle**) holding a JSON manifest,
 one WAV per audio layer, and a flattened mixdown. This document describes the
-current **v19** schema. Decode accepts the current schema only (see
+current **v27** schema. Decode accepts the current schema only (see
 [Versioning](#versioning)).
 
 Related: the performance-capture path stores retiring layers with its own
@@ -189,7 +189,7 @@ Note what is *not* here: there are no per-flag manifest fields, and no per-flag
 settings keys either. Every enable bit and every slot id lives inside the one
 string per chain.
 
-## Manifest schema (v19)
+## Manifest schema (v27)
 
 ```jsonc
 {
@@ -266,6 +266,7 @@ string per chain.
   // --- looper mode, crown, per-track settings ---
   "looperMode": "multi",
   "primaryTrack": -1,
+  "rhythmTracks": [0],              // v27: Band's rhythm tracks
   "defaultOneShot": false,
   "defaultLengthPresetBars": 0,
   "defaultFadeDurationMs": 4000,    // v10
@@ -367,7 +368,7 @@ channel survives a save.
 
 ## Versioning
 
-Writing is always the current version (v19). `Session.fromJson` accepts the
+Writing is always the current version (v27). `Session.fromJson` accepts the
 current version only: any other `version` fails with
 `SessionUnsupportedVersion`, and a non-integer `version` with a
 `FormatException`. Inside the current schema, fields that `toJson` omits at
@@ -502,3 +503,10 @@ envelope):
 - **v19** — each layer's heard image (`heard`, #1713). Earlier schemas
   recorded none, and a layer without one plays clean through its lane's chain
   as it always did, so a v18 bundle converts with nothing filled in.
+- **v20** to **v26** — see `Session.formatVersion`.
+- **v27** — Band's rhythm tracks (`rhythmTracks`, SEG-203): they play
+  together, and every other track is a section, one at a time. An older bundle
+  takes the tracks its engine played under the others: the crowned track, or
+  the lowest recorded one when none was saved. A Band bundle whose crowned
+  track held no take of exactly one loop takes every recorded track, because
+  they all played together.

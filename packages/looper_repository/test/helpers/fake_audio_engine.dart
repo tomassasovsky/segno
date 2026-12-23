@@ -1129,6 +1129,16 @@ class FakeAudioEngine with SimulatedInstruments implements AudioEngine {
     return EngineResult.ok;
   }
 
+  /// The last mask passed to [setRhythmTracks].
+  int? lastRhythmMask;
+
+  @override
+  EngineResult setRhythmTracks({required int mask}) {
+    lastRhythmMask = mask;
+    calls.add('setRhythmTracks');
+    return EngineResult.ok;
+  }
+
   /// Per-track One Shot flags passed to [setOneShot].
   final Map<int, bool> trackOneShot = {};
 
@@ -2517,6 +2527,7 @@ class _LengthSnapshot extends EngineSnapshot {
         countInBeatsLeft: source.countInBeatsLeft,
         looperMode: mode ?? source.looperMode,
         primaryTrack: source.primaryTrack,
+        rhythmMask: source.rhythmMask,
         speed: source.speed,
         transposeBypass: source.transposeBypass,
         recordedTempoBpm: source.recordedTempoBpm,

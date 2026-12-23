@@ -914,6 +914,12 @@ abstract interface class LooperModeControl {
   /// Returns [EngineResult.invalid] for an out-of-range channel.
   EngineResult crownPrimary({required int channel});
 
+  /// Sets Band's rhythm tracks: bit n of [mask] marks track n. In Band they
+  /// play together, and every other track is a section, one at a time. Takes
+  /// effect at the next block, moves no take and starts or stops nothing.
+  /// Kept across a restart and a clear; the default is track 0.
+  EngineResult setRhythmTracks({required int mask});
+
   /// Sets track [channel]'s One Shot flag (song-mode-spec.md §2): when
   /// [oneShot] is `true`, the track plays once and then stops instead of
   /// looping. Accepted in every looper mode and NOT gated by the D4 content

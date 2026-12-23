@@ -179,6 +179,7 @@ SessionSettings settingsFromLooper(
     autoRecord: recordStart.soundStart,
     looperMode: transport.looperMode,
     primaryTrack: transport.primaryTrack,
+    rhythmTracks: transport.rhythmTracks,
     backing: backing,
     clickPan: clickPan,
     instruments: instruments,
@@ -425,6 +426,7 @@ SessionRig rigFromBundle(SessionBundle bundle) => SessionRig(
   // off the manifest rather than through `_rigTracks`.
   looperMode: bundle.session.looperMode,
   primaryTrack: bundle.session.primaryTrack,
+  rhythmTracks: bundle.session.rhythmTracks,
   // Desired settings are independent of the audio tracks kept by _rigTracks.
   tempoBpm: bundle.session.tempoBpm,
   tempoSource: bundle.session.tempoSource,

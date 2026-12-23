@@ -12,6 +12,9 @@ import 'helpers/fake_session_engine.dart';
 /// `fixtures/generators/` for the code and commit that wrote each one.
 const _fixtures = 'test/fixtures/sessions';
 
+/// Schema 27's note, last in every conversion (SEG-203).
+const _rhythmNote = 'rhythmTracks: the tracks that played under the others';
+
 /// The player's settings at open time: what a conversion keeps for the
 /// settings master held as global preferences.
 const _live = SessionSettings(
@@ -59,6 +62,15 @@ void main() {
       jsonDecode(File('$dir/${Session.manifestName}').readAsStringSync())
           as Map<String, dynamic>;
 
+  /// [manifest] with track 1 as the rhythm track (SEG-203), where the current
+  /// schema writes it.
+  Map<String, dynamic> withRhythmTrack(Map<String, dynamic> manifest) => {
+    for (final MapEntry(:key, :value) in manifest.entries) ...{
+      key: value,
+      if (key == 'primaryTrack') 'rhythmTracks': [0],
+    },
+  };
+
   /// [original] as the current schema opens it: every instrument's buttons
   /// play C3, and the session carries no pedal map (SEG-197).
   Map<String, dynamic> withButtonNotes(Map<String, dynamic> original) {
@@ -69,7 +81,7 @@ void main() {
     for (final definition in instruments['definitions'] as List) {
       (definition as Map)['buttonNotes'] = [60];
     }
-    return converted;
+    return withRhythmTrack(converted);
   }
 
   test('every schema from the oldest convertible one has exactly one step '
@@ -503,6 +515,7 @@ void main() {
       expect(conversion.notes, [
         'instruments: defaulted',
         "pedalBindings: dropped; the console's pedal map applies",
+        _rhythmNote,
       ]);
       expect(bundle.heardStems, isEmpty);
       for (final track in bundle.session.tracks) {
@@ -524,6 +537,7 @@ void main() {
       expect(conversion.notes, [
         'instruments: defaulted',
         "pedalBindings: dropped; the console's pedal map applies",
+        _rhythmNote,
       ]);
       expect(bundle.session.instruments, const SessionInstruments());
       expect(conversion.manifest['instruments'], {
@@ -535,7 +549,7 @@ void main() {
       // (SEG-197).
       expect(
         {...conversion.manifest}..remove('instruments'),
-        {...original, 'version': Session.formatVersion}
+        withRhythmTrack({...original, 'version': Session.formatVersion})
           ..remove('pedalBindings'),
       );
       // And the session writes back byte for byte what schema 19 wrote,
@@ -544,14 +558,14 @@ void main() {
       expect(
         jsonEncode(bundle.session.toJson()),
         jsonEncode(
-          {
+          withRhythmTrack({
               ...original,
               'version': Session.formatVersion,
               'instruments': {
                 'definitions': <Object>[],
                 'tombstones': <Object>[],
               },
-            }
+            })
             ..remove('defaultMultiple')
             ..remove('pedalBindings'),
         ),
@@ -589,6 +603,7 @@ void main() {
         'inputSetup.pan: dropped those on an instrument source',
         'laneInputs: dropped routes from an instrument source',
         "pedalBindings: dropped; the console's pedal map applies",
+        _rhythmNote,
       ]);
       final session = bundle.session;
       expect(session.monitors.map((m) => m.input), [0, 1]);
@@ -646,6 +661,7 @@ void main() {
         for (var slot = 0; slot < 3; slot++)
           'instruments[$slot].buttonNotes: defaulted',
         "pedalBindings: dropped; the console's pedal map applies",
+        _rhythmNote,
       ]);
       expect(bundle.session.instruments.definitions.map((i) => i.buttonNotes), [
         [60],
@@ -663,26 +679,74 @@ void main() {
       expect(conversion!.fromVersion, 22);
       expect(
         conversion.manifest,
-        <String, dynamic>{...original}
+        withRhythmTrack(original)
           ..remove('pedalBindings')
           ..['version'] = Session.formatVersion,
       );
       expect(conversion.changes, isEmpty);
       expect(conversion.notes, [
         "pedalBindings: dropped; the console's pedal map applies",
+        _rhythmNote,
       ]);
       expect(bundle.session.toJson(), isNot(contains('pedalBindings')));
       // Everything else is what the same rig saved without a map reads as.
-      final current = await repo().read(copyFixture('v23_console_pedals'));
-      expect(bundle.session, current.session);
+      final later = await repo().open(copyFixture('v23_console_pedals'));
+      expect(bundle.session, later.bundle.session);
+    });
+
+    test('schema 23 opens with the rhythm track it played with, and nothing '
+        'else changes (SEG-203)', () async {
+      final dir = copyFixture('v23_console_pedals');
+      final original = manifestOf(dir);
+      final (:bundle, :conversion) = await repo().open(dir);
+      expect(conversion!.fromVersion, 23);
+      expect(conversion.manifest, <String, dynamic>{
+        ...original,
+        'version': Session.formatVersion,
+        'rhythmTracks': [0],
+      });
+      expect(conversion.changes, isEmpty);
+      expect(conversion.notes, [_rhythmNote]);
+      expect(bundle.session.rhythmTracks, {0});
+    });
+
+    test('an older session keeps the tracks that played under the others as '
+        'its rhythm tracks (SEG-203)', () {
+      Set<int> opened(void Function(Map<String, dynamic>) edit) {
+        final manifest = manifestOf(copyFixture('v23_console_pedals'));
+        edit(manifest);
+        return decodeSessionManifest(jsonEncode(manifest)).session.rhythmTracks;
+      }
+
+      Map<String, dynamic> band(Map<String, dynamic> m, int primary) => m
+        ..['looperMode'] = 'band'
+        ..['primaryTrack'] = primary;
+      // The crowned track, one loop long.
+      expect(opened((m) => band(m, 2)), {2});
+      // No crown saved: the engine crowns the lowest recorded track.
+      expect(opened((m) => band(m, -1)), {0});
+      // Two loops long, or empty: every take played together.
+      expect(opened((m) => band(m, 1)), {0, 1, 2, 3, 4});
+      expect(opened((m) => band(m, 6)), {0, 1, 2, 3, 4, 6});
+      // Outside Band no track waits for another.
+      expect(opened((m) => m['primaryTrack'] = 1), {1});
+      expect(
+        opened(
+          (m) => band(m, -1)
+            ..['tracks'] = <Object>[]
+            ..['baseLengthFrames'] = 0,
+        ),
+        {0},
+      );
     });
 
     test('the current schema opens with no conversion', () async {
-      final dir = copyFixture('v23_console_pedals');
+      final dir = copyFixture('v27_rhythm_tracks');
       final before = snapshotOf(dir);
       final (:bundle, :conversion) = await repo().open(dir);
       expect(conversion, isNull);
       expect(bundle.session, Session.fromJson(manifestOf(dir)));
+      expect(bundle.session.rhythmTracks, {0, 2});
       expect(bundle.session.tracks.map((t) => t.reversed), [
         false,
         true,
@@ -784,8 +848,9 @@ void main() {
         (m) => ((((m['tracks'] as List)[1] as Map)['lanes'] as List)[1] as Map)
             .remove('recordedInput'),
         (m) => m.remove('instruments'),
+        (m) => m.remove('rhythmTracks'),
       ]) {
-        final manifest = manifestOf(copyFixture('v23_console_pedals'));
+        final manifest = manifestOf(copyFixture('v27_rhythm_tracks'));
         edit(manifest);
         expect(
           () => decodeSessionManifest(jsonEncode(manifest)),

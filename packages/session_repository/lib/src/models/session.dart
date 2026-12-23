@@ -969,6 +969,7 @@ class Session {
     this.countInBars = 0,
     this.looperMode = LooperMode.multi,
     this.primaryTrack = -1,
+    this.rhythmTracks = const {0},
     this.defaultOneShot = false,
     this.defaultLengthPresetBars = 0,
     this.defaultFadeDurationMs = 4000,
@@ -1055,6 +1056,10 @@ class Session {
       countInBars: _readCountIn(json['countInBars']),
       looperMode: _readEnum(json['looperMode'], LooperMode.values),
       primaryTrack: (json['primaryTrack'] as num).toInt(),
+      rhythmTracks: {
+        for (final channel in json['rhythmTracks'] as List<dynamic>)
+          (channel as num).toInt(),
+      },
       defaultFadeDurationMs: _fadeDuration(json['defaultFadeDurationMs']),
       trackFadeDurationOverrides: _fadeOverrides(
         json['trackFadeDurationOverrides'],
@@ -1133,8 +1138,9 @@ class Session {
   /// lane routes and live monitors on their sources, and since 21 (SEG-109)
   /// an instrument may play a Live device's sound, and since 22 (#1197)
   /// the notes each instrument's buttons play. Since 23 (SEG-197) a session
-  /// carries no pedal map: the console's map is the only one.
-  static const int formatVersion = 23;
+  /// carries no pedal map: the console's map is the only one. Since 27
+  /// (SEG-203) it names Band's rhythm tracks.
+  static const int formatVersion = 27;
 
   /// The manifest filename within a session bundle.
   static const String manifestName = 'session.json';
@@ -1243,6 +1249,10 @@ class Session {
   /// The session's crowned primary track (schema v4, B5c, D18); `-1` = none
   /// was ever crowned (default).
   final int primaryTrack;
+
+  /// Band's rhythm tracks (SEG-203): they play together, and every other
+  /// track is a section, one at a time.
+  final Set<int> rhythmTracks;
 
   /// The default playback choice: Loop (`false`) or Once (`true`).
   final bool defaultOneShot;
@@ -1402,6 +1412,7 @@ class Session {
     clickVolume: clickVolume,
     countInBars: countInBars,
     looperMode: looperMode,
+    rhythmTracks: rhythmTracks,
     defaultOneShot: defaultOneShot,
     defaultLengthPresetBars: defaultLengthPresetBars,
     defaultFadeDurationMs: defaultFadeDurationMs,
@@ -1461,6 +1472,7 @@ class Session {
     'countInBars': countInBars,
     'looperMode': looperMode.name,
     'primaryTrack': primaryTrack,
+    'rhythmTracks': rhythmTracks.toList()..sort(),
     'defaultOneShot': defaultOneShot,
     'defaultLengthPresetBars': defaultLengthPresetBars,
     'defaultFadeDurationMs': defaultFadeDurationMs,
@@ -1540,6 +1552,8 @@ class Session {
           countInBars == other.countInBars &&
           looperMode == other.looperMode &&
           primaryTrack == other.primaryTrack &&
+          rhythmTracks.length == other.rhythmTracks.length &&
+          rhythmTracks.containsAll(other.rhythmTracks) &&
           _listEquals(outputChains, other.outputChains) &&
           allTracksChain == other.allTracksChain &&
           _listEquals(tracks, other.tracks) &&
@@ -1611,6 +1625,7 @@ class Session {
     countInBars,
     looperMode,
     primaryTrack,
+    Object.hashAllUnordered(rhythmTracks),
     Object.hashAll(outputChains),
     allTracksChain,
     Object.hashAll(tracks),
