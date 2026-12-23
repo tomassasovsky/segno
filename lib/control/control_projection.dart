@@ -134,7 +134,8 @@ int clearHoldProgress(Duration elapsed, Duration threshold) {
 /// renders it verbatim with no mode branch. An ENGAGED-BUT-EMPTY chain still
 /// reads blue — the LED reports the flag the stomp toggles, so every stomp
 /// gives immediate, unambiguous feedback; a lit LED promises "this chain is
-/// in circuit", not "this chain has effects in it".
+/// in circuit", not "this chain has effects in it". A chain held off for room
+/// is not in circuit and reads dark.
 PedalTrackLed projectTrackLed(
   LooperState looper,
   ControlState overlay,
@@ -230,7 +231,13 @@ PedalTrackLed projectTrackLed(
       // A channel the engine does not expose reads dark — there is no chain
       // behind it to stomp.
       if (track == null) return PedalTrackLed.off;
-      return track.chainEnabled ? PedalTrackLed.blue : PedalTrackLed.off;
+      // A chain held off for room is silent, so it reads dark.
+      final held = looper.fxHeld.contains(
+        FxAddress(stage: FxStage.track, index: channel),
+      );
+      return track.chainEnabled && !held
+          ? PedalTrackLed.blue
+          : PedalTrackLed.off;
   }
 }
 

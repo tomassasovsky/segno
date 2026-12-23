@@ -3552,6 +3552,47 @@ void main() {
     expect(control.state.cursor, 1); // the digit still selects
   });
 
+  testWidgets('a number key on a chain held off for room is refused with why '
+      'and what to do', (tester) async {
+    const address = FxAddress(stage: FxStage.track, index: 1);
+    registerFallbackValue(address);
+    when(() => repository.fxChainHeld(address)).thenReturn(true);
+    when(() => repository.fxHeldChainFits(address)).thenReturn(false);
+    when(() => repository.trackChainEnabled(any())).thenReturn(true);
+    when(() => repository.setTrackChainEnabled(channel: 1, enabled: true))
+        .thenReturn(EngineResult.capacity);
+    control.setMode(InteractionMode.fx);
+    seed(
+      LooperState(
+        tracks: const [Track(), Track(channel: 1)],
+        fxHeld: {address},
+      ),
+    );
+    await pump(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+    await tester.pump();
+    expect(
+      said.titles,
+      contains('Not enough processing left to turn this on.'),
+    );
+    expect(
+      tester
+          .element(find.byType(TracksView))
+          .read<NoticesCubit>()
+          .state
+          .message!
+          .notice
+          .body!(lookupAppLocalizations(const Locale('en'))),
+      'Remove another effect first.',
+    );
+    verifyNever(() => bloc.add(const LooperTrackChainToggled(1)));
+    verifyNever(
+      () => repository.setTrackChainEnabled(channel: 1, enabled: false),
+    );
+    notices.clear(AppNoticeId.footFxFailure);
+    await tester.pump(const Duration(seconds: 10));
+  });
+
   testWidgets('a number key runs its track switch binding in FX mode, bank '
       'B on 5 to 8 (#1229 review L2)', (tester) async {
     seed(

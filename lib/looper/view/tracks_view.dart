@@ -91,9 +91,9 @@ class _TracksViewState extends State<TracksView> {
 
   /// A press in a performance view that changed nothing: a warning that
   /// says why and goes by itself.
-  void _refused(String id, NoticeText title) => context
+  void _refused(String id, NoticeText title, {NoticeText? body}) => context
       .read<NoticesCubit>()
-      .show(Notice(id: id, tone: NoticeTone.warning, title: title));
+      .show(Notice(id: id, tone: NoticeTone.warning, title: title, body: body));
 
   @override
   Widget build(BuildContext context) {
@@ -110,7 +110,8 @@ class _TracksViewState extends State<TracksView> {
 class _TracksBody extends StatelessWidget {
   const new({required this.onRefused, required this.onUndoClearAll});
 
-  final void Function(String id, NoticeText title) onRefused;
+  final void Function(String id, NoticeText title, {NoticeText? body})
+  onRefused;
   final void Function() onUndoClearAll;
 
   @override
@@ -183,8 +184,12 @@ class _TracksBody extends StatelessWidget {
               AppNoticeId.footFxFailure,
               (l10n) => switch (refusal) {
                 FootFxRefusal.unavailable => l10n.footFxUnavailable,
+                FootFxRefusal.noRoom => l10n.fxNoRoomToTurnOn,
                 FootFxRefusal.failed => l10n.footFxFailure,
               },
+              body: refusal == FootFxRefusal.noRoom
+                  ? (l10n) => l10n.fxNoRoomAdvice
+                  : null,
             );
           },
         ),

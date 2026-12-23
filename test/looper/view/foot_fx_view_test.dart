@@ -374,8 +374,8 @@ void main() {
     await pump(tester);
     expect(within(PedalButton.track1, 'Chain off'), findsOneWidget);
     expect(within(PedalButton.track1, 'Chain on'), findsNothing);
-    // Its own switch is still on, and a press switches that.
-    expect(within(PedalButton.track1, 'Turn chain off'), findsOneWidget);
+    // Its own switch is still on, but a press asks for on.
+    expect(within(PedalButton.track1, 'Turn chain on'), findsOneWidget);
   });
 
   testWidgets('a pedal on one effect of its own track names the effect; its '
