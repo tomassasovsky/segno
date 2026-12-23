@@ -172,8 +172,9 @@ String? _lengthText(AppLocalizations l10n, FootBounceSelection selection) {
   final chosen = done
       ? selection.route!.render.lengthBars
       : selection.render.lengthBars;
-  if (chosen != null) return l10n.stageBarsFigure(chosen);
-  if (plan == null) return null;
+  if (plan == null) {
+    return chosen == null ? null : l10n.stageBarsFigure(chosen);
+  }
   int? whole(double? value) {
     final rounded = value?.round();
     return rounded != null && rounded > 0 && (value! - rounded).abs() < 0.01

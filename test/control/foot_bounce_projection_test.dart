@@ -61,8 +61,8 @@ void main() {
 
     test('step a bar from the one in force', () {
       expect(steps(_chosen()), (2, 4));
-      expect(steps(_chosen(bars: 8)), (7, 9));
-      expect(steps(_chosen(bars: 1)), (null, 2));
+      expect(steps(_chosen(bars: 8, planBars: 8)), (7, 9));
+      expect(steps(_chosen(bars: 1, planBars: 1)), (null, 2));
     });
 
     test('step to a whole bar from a part of one', () {
@@ -76,6 +76,10 @@ void main() {
       );
       expect(steps(selection), (3, 3));
       expect(steps(selection, tempo: false), (null, null));
+    });
+
+    test('stop where the engine holds a chosen length', () {
+      expect(steps(_chosen(bars: 257, planBars: 256)), (255, null));
     });
 
     test('only get shorter past the limit', () {

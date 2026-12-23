@@ -89,7 +89,12 @@ void main() {
     pluginTracks: {0},
   );
   const chosen = SelectedRender(sources: {0});
-  const undo = BounceStep(destination: 1, sources: {}, ready: true);
+  const made = BounceRecord(
+    render: chosen,
+    destination: 1,
+    keepSources: true,
+    plan: plan,
+  );
 
   testWidgets('the length buttons set whole bars or the common cycle', (
     tester,
@@ -147,13 +152,8 @@ void main() {
       tester,
       const FootBounceSelection(
         step: FootBounceStep.done,
-        route: FootBounceRoute(
-          render: chosen,
-          destination: 1,
-          keepSources: true,
-          plan: plan,
-        ),
-        undo: undo,
+        route: made,
+        undo: (bounce: made, ready: true),
       ),
     );
     expect(find.text('Whole bounce'), findsOneWidget);

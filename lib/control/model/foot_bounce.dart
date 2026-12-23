@@ -49,31 +49,8 @@ enum FootBounceNotice {
   };
 }
 
-/// One Bounce as the face describes it: what went where.
-class FootBounceRoute extends Equatable {
-  /// Creates a [FootBounceRoute].
-  const new({
-    required this.render,
-    required this.destination,
-    required this.keepSources,
-    this.plan,
-  });
-
-  /// The sources, length and tail rule.
-  final SelectedRender render;
-
-  /// The track that received the result.
-  final int destination;
-
-  /// Whether the sources were kept.
-  final bool keepSources;
-
-  /// The engine's plan it was made with.
-  final SelectedRenderPlan? plan;
-
-  @override
-  List<Object?> get props => [render, destination, keepSources, plan];
-}
+/// A Bounce that Undo or Redo reaches, and whether it can be taken now.
+typedef BounceRecovery = ({BounceRecord bounce, bool ready});
 
 /// What the player has chosen in the Bounce mode, and what the engine says
 /// about it.
@@ -115,16 +92,16 @@ class FootBounceSelection extends Equatable {
   final int percent;
 
   /// The Bounce [FootBounceStep.done] shows.
-  final FootBounceRoute? route;
+  final BounceRecord? route;
 
   /// Whether [route] was just undone.
   final bool undone;
 
   /// The Bounce Undo takes back, when there is one.
-  final BounceStep? undo;
+  final BounceRecovery? undo;
 
   /// The Bounce a held Undo repeats, when there is one.
-  final BounceStep? redo;
+  final BounceRecovery? redo;
 
   /// A copy with the given fields replaced. [clearDestination] forgets the
   /// destination.
@@ -135,7 +112,7 @@ class FootBounceSelection extends Equatable {
     bool clearDestination = false,
     bool? keepSources,
     int? percent,
-    FootBounceRoute? route,
+    BounceRecord? route,
     bool? undone,
   }) => FootBounceSelection(
     step: step ?? this.step,
@@ -155,8 +132,8 @@ class FootBounceSelection extends Equatable {
   FootBounceSelection reading({
     required EngineResult? verdict,
     required SelectedRenderPlan? plan,
-    required BounceStep? undo,
-    required BounceStep? redo,
+    required BounceRecovery? undo,
+    required BounceRecovery? redo,
   }) => FootBounceSelection(
     step: step,
     render: render,
@@ -170,6 +147,16 @@ class FootBounceSelection extends Equatable {
     undo: undo,
     redo: redo,
   );
+
+  /// Whether [other] is the same choice at the same step, whatever the engine
+  /// says about it.
+  bool chosenAs(FootBounceSelection other) =>
+      step == other.step &&
+      render == other.render &&
+      destination == other.destination &&
+      keepSources == other.keepSources &&
+      route == other.route &&
+      undone == other.undone;
 
   /// The tracks the face draws as sources.
   Set<int> get shownSources =>
@@ -358,7 +345,9 @@ int? _steppedBars(
   final sources = selection.render.sources;
   if (sources.isEmpty) return null;
   final chosen = selection.render.lengthBars;
-  final now = chosen ?? selection.plan?.bars;
+  // The engine holds a chosen length to its own limit.
+  final planned = selection.plan?.bars;
+  final now = planned ?? chosen;
   if (now == null) {
     if (framesPerBar == null) return null;
     var longest = 0;
@@ -370,7 +359,11 @@ int? _steppedBars(
     return math.max(1, (longest / framesPerBar - 0.01).ceil());
   }
   // Already too long: only shorter helps.
-  if (by > 0 && selection.verdict == EngineResult.capacity) return null;
+  if (by > 0 &&
+      (selection.verdict == EngineResult.capacity ||
+          chosen != null && now + 0.01 < chosen)) {
+    return null;
+  }
   final next = by > 0 ? (now + 0.01).floor() + 1 : (now - 0.01).ceil() - 1;
   return next < 1 ? null : next;
 }

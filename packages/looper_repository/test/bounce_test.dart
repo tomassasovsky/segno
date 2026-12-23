@@ -204,10 +204,50 @@ void main() {
     await pumpEventQueue();
     expect(engine.bounceRecoveries, isEmpty);
     expect(refusals.single.result, EngineResult.tracksChanged);
-    expect(
-      repo.bounceStep(channel: 2, redo: false),
-      const BounceStep(destination: 2, sources: {0}, ready: false),
-    );
+  });
+
+  test('the newest Bounce blocks the ones before it', () async {
+    final refusals = <RecoveryRefusal>[];
+    final sub = repo.recoveryRefusals.listen(refusals.add);
+    addTearDown(sub.cancel);
+    BounceGroup group(int to) =>
+        BounceGroup(destination: to, sources: const {}, whole: true);
+    await bounce(keep: true);
+    await bounce(to: 3, keep: true);
+    engine.bounceGroups[(2, redo: false)] = group(2);
+    // An overdub sits on the newest one.
+    expect(repo.latestBounce(redo: false)!.bounce.destination, 3);
+    expect(repo.latestBounce(redo: false)!.ready, isFalse);
+    expect(await repo.undoBounce(channel: 3), EngineResult.tracksChanged);
+    await pumpEventQueue();
+    expect(refusals, hasLength(1));
+
+    engine.bounceGroups[(3, redo: false)] = group(3);
+    expect(await repo.undoBounce(channel: 3), EngineResult.ok);
+    expect(repo.latestBounce(redo: false)!.bounce.destination, 2);
+    engine.bounceGroups[(3, redo: true)] = group(3);
+    expect(repo.latestBounce(redo: true)!.bounce.destination, 3);
+    // A newer edit ended the Redo.
+    engine.bounceGroups.remove((3, redo: true));
+    expect(repo.latestBounce(redo: true), isNull);
+  });
+
+  test('a new recording on its track forgets the Bounce', () async {
+    final sub = repo.looperState.listen((_) {});
+    addTearDown(sub.cancel);
+    await bounce(keep: true);
+    ticker.add(null); // The track reads empty, as after a Clear.
+    expect(repo.latestBounce(redo: false), isNotNull);
+    engine.nextSnapshot = _rig({0, 1, 2});
+    ticker.add(null);
+    expect(repo.latestBounce(redo: false), isNull);
+  });
+
+  test('a result longer than a track can be is refused at once', () {
+    repo.measureBounce(render);
+    expect(engine.renderRequests.last.maxFrames, 60 * 48000);
+    repo.bounce(render, destination: 2, keepSources: true).run!.cancel();
+    expect(engine.renderRequests.last.maxFrames, 60 * 48000);
   });
 
   test('a refused Bounce changes nothing', () async {

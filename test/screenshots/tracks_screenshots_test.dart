@@ -785,7 +785,7 @@ void main() {
         'sources_too_long' => EngineResult.capacity,
         _ => EngineResult.ok,
       };
-      when(() => repository.measureRender(any())).thenAnswer((call) {
+      when(() => repository.measureBounce(any())).thenAnswer((call) {
         final render = call.positionalArguments.single as SelectedRender;
         final bars = render.lengthBars ?? 12;
         return (
@@ -819,7 +819,17 @@ void main() {
           cancel: () {},
         ),
       ));
-      const step = BounceStep(destination: 3, sources: {}, ready: true);
+      final step = (
+        bounce: BounceRecord(
+          render: const SelectedRender(sources: {0, 1, 4}),
+          destination: 3,
+          keepSources: true,
+          plan: repository
+              .measureBounce(const SelectedRender(sources: {0, 1, 4}))
+              .plan,
+        ),
+        ready: true,
+      );
       void press(PedalButton button) => control.activateFootBouncePedal(button);
 
       control.setMode(InteractionMode.bounce);
@@ -850,8 +860,7 @@ void main() {
         );
       }
       if (done) {
-        when(() => repository.bounceStep(channel: 3, redo: false))
-            .thenReturn(step);
+        when(() => repository.latestBounce(redo: false)).thenReturn(step);
         outcome.complete(const BounceOutcome(result: EngineResult.ok));
         await tester.pump();
         await tester.pump();
@@ -860,10 +869,8 @@ void main() {
         when(() => repository.undoBounce(channel: 3))
             .thenAnswer((_) async => EngineResult.ok);
         press(PedalButton.undo);
-        when(() => repository.bounceStep(channel: 3, redo: false))
-            .thenReturn(null);
-        when(() => repository.bounceStep(channel: 3, redo: true))
-            .thenReturn(step);
+        when(() => repository.latestBounce(redo: false)).thenReturn(null);
+        when(() => repository.latestBounce(redo: true)).thenReturn(step);
         await tester.pump();
         await tester.pump();
       }

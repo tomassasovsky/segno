@@ -2990,7 +2990,7 @@
     "footBounceDone": "Bounce en {track}",
     "footBounceNoCycle": "Estas pistas nunca coinciden. Elige una duración.",
     "footBounceNoCycleNoTempo": "Estas pistas nunca coinciden. Pon un tempo para elegir una duración.",
-    "footBounceTooLongHelp": "El resultado no cabe en la memoria. Elige una duración menor o menos pistas.",
+    "footBounceTooLongHelp": "El resultado es más largo de lo que admite una pista. Elige una duración menor o menos pistas.",
     "footBounceSourceBusy": "Una fuente está grabando. Haz el bounce cuando termine.",
     "footBounceUnavailable": "Estas pistas no se pueden unir ahora.",
     "footBouncePlugins": "Plug-ins no incluidos: {tracks}",

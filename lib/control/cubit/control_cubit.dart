@@ -1486,11 +1486,6 @@ class ControlCubit({
   bool _bounceRecovering = false;
   int? _bounceSession;
 
-  /// The Bounces made from the face, oldest first; the first [_bouncesIn]
-  /// are in place and the rest were undone.
-  final List<FootBounceRoute> _bounces = [];
-  int _bouncesIn = 0;
-
   final FootPeelActions _footPeelActions = FootPeelActions(repository: looper);
 
   late final FootTunerActions _footTunerActions = FootTunerActions(
@@ -2094,7 +2089,7 @@ class ControlCubit({
     if (next == state.mode) return;
     _surfaceVisit = Object();
     if (state.mode == InteractionMode.tuner) _leaveTuner();
-    if (state.mode == InteractionMode.bounce) _dropBounceRun();
+    final leavesBounce = state.mode == InteractionMode.bounce;
     // Leaving the mode the bindings live in strands any held momentary — the
     // release will arrive with the foot in a mode that no longer dispatches
     // it, or not at all. Restore first (B1), before the emit re-projects.
@@ -2190,6 +2185,8 @@ class ControlCubit({
               .copyWith(fxStopChangeNotice: notice ? true : null),
         );
     }
+    // Last: a refused FX entry stays in the mode, with its Bounce.
+    if (leavesBounce) _dropBounceRun();
   }
 
   // ---------------------------------------------------------------------------
@@ -2916,6 +2913,7 @@ class ControlCubit({
     // Clear-all lands home without [setMode], so it leaves the Tuner itself:
     // otherwise the detector stays armed and the tuned input muted.
     if (state.mode == InteractionMode.tuner) _leaveTuner();
+    _dropBounceRun();
     emit(
       // The selected track and the tracks' bank stay as they were (#1960); a
       // foot mode's page is dropped, as on any exit.
@@ -3202,16 +3200,9 @@ class ControlCubit({
 
   /// Whether a Bounce can be undone or redone now: a saved session does not
   /// keep that.
-  bool get holdsBounce {
-    for (var channel = 0; channel < _channelCount; channel++) {
-      for (final redo in [false, true]) {
-        if (_looper.bounceStep(channel: channel, redo: redo) != null) {
-          return true;
-        }
-      }
-    }
-    return false;
-  }
+  bool get holdsBounce =>
+      _looper.latestBounce(redo: false) != null ||
+      _looper.latestBounce(redo: true) != null;
 
   /// Admits a screen contact on the Custom face into the shared ledger.
   void footCustomPressed(PedalButton button, Object contact) {

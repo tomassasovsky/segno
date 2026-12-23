@@ -86,16 +86,16 @@ class _Looper extends LooperRepository {
   final outcomes = <Completer<BounceOutcome>>[];
   int cancels = 0;
 
-  /// The next Undo and Redo step of each track.
-  final undoSteps = <int, BounceStep>{};
-  final redoSteps = <int, BounceStep>{};
+  /// The Bounce that Undo, and Redo, reaches.
+  BounceRecovery? undoStep;
+  BounceRecovery? redoStep;
+
+  /// Holds the next recovery's answer.
+  Completer<void>? recovering;
   final recoveries = <(int, {bool redo})>[];
 
   @override
-  SelectedRenderMeasurement measureRender(
-    SelectedRender render, {
-    int? maxFrames,
-  }) => (
+  SelectedRenderMeasurement measureBounce(SelectedRender render) => (
     result: verdict,
     plan: verdict.isOk
         ? SelectedRenderPlan(
@@ -135,22 +135,24 @@ class _Looper extends LooperRepository {
   }
 
   @override
-  BounceStep? bounceStep({required int channel, required bool redo}) =>
-      (redo ? redoSteps : undoSteps)[channel];
+  BounceRecovery? latestBounce({required bool redo}) =>
+      redo ? redoStep : undoStep;
 
   @override
   Future<EngineResult> undoBounce({required int channel}) async {
     recoveries.add((channel, redo: false));
-    final step = undoSteps.remove(channel);
-    if (step == null || !step.ready) return EngineResult.tracksChanged;
-    redoSteps[channel] = step;
+    await recovering?.future;
+    if (!undoStep!.ready) return EngineResult.tracksChanged;
+    redoStep = undoStep;
+    undoStep = null;
     return EngineResult.ok;
   }
 
   @override
   Future<EngineResult> redoBounce({required int channel}) async {
     recoveries.add((channel, redo: true));
-    undoSteps[channel] = redoSteps.remove(channel)!;
+    undoStep = redoStep;
+    redoStep = null;
     return EngineResult.ok;
   }
 }
@@ -335,11 +337,15 @@ void main() {
     PedalButton.recPlay,
   ];
 
-  /// Answers the running Bounce, which can then be undone on [channel].
-  Future<void> land({int channel = 2}) async {
-    rig.looper.undoSteps[channel] = BounceStep(
-      destination: channel,
-      sources: const {},
+  /// Answers the running Bounce, which can then be undone.
+  Future<void> land() async {
+    final sent = rig.looper.sent.last;
+    rig.looper.undoStep = (
+      bounce: BounceRecord(
+        render: sent.render,
+        destination: sent.destination,
+        keepSources: sent.keepSources,
+      ),
       ready: true,
     );
     rig.looper.outcomes.last.complete(
@@ -536,6 +542,32 @@ void main() {
     expect(bounce().step, FootBounceStep.sources);
     expect(bounce().render.sources, isEmpty);
     expect(bounce().undo, isNotNull);
+  });
+
+  test('a slow Undo leaves a new choice alone', () async {
+    await enter();
+    await tapAll(commit);
+    await land();
+    final answer = rig.looper.recovering = Completer<void>();
+    await tapAll([PedalButton.undo, PedalButton.clear, PedalButton.track1]);
+    answer.complete();
+    await _pump();
+    expect(bounce().step, FootBounceStep.sources);
+    expect(bounce().render.sources, {0});
+    expect(bounce().undo, isNull);
+    expect(bounce().redo, isNotNull);
+  });
+
+  test('Clear all ends the Bounce being made', () async {
+    await enter();
+    await tapAll(commit);
+    await rig.control.clearAll();
+    expect(rig.looper.cancels, 1);
+    rig.looper.outcomes.single.complete(
+      const BounceOutcome(result: EngineResult.tracksChanged),
+    );
+    await _pump();
+    expect(rig.control.state.footBounceNotices, 0);
   });
 
   test('nothing records over a cleared source by itself', () async {

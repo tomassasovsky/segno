@@ -93,14 +93,21 @@ void main() {
 
     // From a cleared source: it is one step for all three tracks.
     expect(
-      repository.bounceStep(channel: 0, redo: false),
-      const BounceStep(destination: 2, sources: {0, 1}, ready: true),
+      repository.latestBounce(redo: false),
+      isA<({BounceRecord bounce, bool ready})>()
+          .having((it) => it.bounce.destination, 'destination', 2)
+          .having((it) => it.bounce.plan?.frames, 'frames', 48)
+          .having((it) => it.ready, 'ready', isTrue),
     );
+    await polls();
+    expect(repository.latestBounce(redo: false), isNotNull);
     expect(await repository.undoBounce(channel: 0), EngineResult.ok);
     expect(engine.snapshot().tracks[2].state, le.TrackState.empty);
     expectSamples(0, 0, (f) => a[f], 16);
     expectSamples(1, 0, (f) => b[f], 24);
 
+    expect(repository.latestBounce(redo: false), isNull);
+    expect(repository.latestBounce(redo: true)?.ready, isTrue);
     expect(await repository.redoBounce(channel: 2), EngineResult.ok);
     expectBounced();
 

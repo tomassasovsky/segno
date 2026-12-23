@@ -55,41 +55,43 @@ class BounceRun {
   void cancel() => _cancel();
 }
 
-/// The Bounce that is a track's next Undo or Redo step.
+/// A Bounce that went in: what was rendered, and where it went.
 @immutable
-class BounceStep {
-  /// Creates a [BounceStep].
+class BounceRecord {
+  /// Creates a [BounceRecord].
   const new({
+    required this.render,
     required this.destination,
-    required this.sources,
-    required this.ready,
+    required this.keepSources,
+    this.plan,
   });
+
+  /// The sources, length and tail rule.
+  final SelectedRender render;
 
   /// The track that received the result.
   final int destination;
 
-  /// The tracks the Bounce cleared; empty when it kept its sources.
-  final Set<int> sources;
+  /// Whether the sources were kept.
+  final bool keepSources;
 
-  /// Whether the step can be taken now. False while a newer edit on one of
-  /// its tracks has to be undone first.
-  final bool ready;
+  /// The engine's plan it was made with.
+  final SelectedRenderPlan? plan;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is BounceStep &&
+      other is BounceRecord &&
+          render == other.render &&
           destination == other.destination &&
-          sources.length == other.sources.length &&
-          sources.containsAll(other.sources) &&
-          ready == other.ready;
+          keepSources == other.keepSources &&
+          plan == other.plan;
 
   @override
-  int get hashCode =>
-      Object.hash(destination, Object.hashAllUnordered(sources), ready);
+  int get hashCode => Object.hash(render, destination, keepSources, plan);
 
   @override
   String toString() =>
-      'BounceStep(destination: $destination, sources: $sources, '
-      'ready: $ready)';
+      'BounceRecord(render: $render, destination: $destination, '
+      'keepSources: $keepSources, plan: $plan)';
 }

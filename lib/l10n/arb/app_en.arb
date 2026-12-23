@@ -12236,7 +12236,7 @@
     },
     "footBounceTooLong": "Loop exceeds length limit",
     "@footBounceTooLong": {
-        "description": "The foot Bounce mode (SEG-64). Caption under Next when the result does not fit in memory."
+        "description": "The foot Bounce mode (SEG-64). Caption under Next when the result is longer than a track can be."
     },
     "footBounceReplace": "Replace & bounce",
     "@footBounceReplace": {
@@ -12360,7 +12360,7 @@
     "@footBounceNoCycleNoTempo": {
         "description": "The foot Bounce mode (SEG-64). Under the length."
     },
-    "footBounceTooLongHelp": "The result does not fit in memory. Choose a shorter length or fewer tracks.",
+    "footBounceTooLongHelp": "The result is longer than a track can be. Choose a shorter length or fewer tracks.",
     "@footBounceTooLongHelp": {
         "description": "The foot Bounce mode (SEG-64). Under the length."
     },

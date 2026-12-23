@@ -101,35 +101,16 @@ extension _FootBounceControl on ControlCubit {
     if (choosing) {
       final measured = selection.render.sources.isEmpty
           ? null
-          : _looper.measureRender(selection.render);
+          : _looper.measureBounce(selection.render);
       verdict = measured?.result;
       plan = measured?.plan;
     }
-    final undo = _bounceAt(redo: false);
-    final redo = _bounceAt(redo: true);
     return selection.reading(
       verdict: verdict,
       plan: plan,
-      undo: undo?.step,
-      redo: redo?.step,
+      undo: _looper.latestBounce(redo: false),
+      redo: _looper.latestBounce(redo: true),
     );
-  }
-
-  /// The newest Bounce made here that can still be undone, or the oldest
-  /// undone one that can be redone.
-  ({int index, BounceStep step})? _bounceAt({required bool redo}) {
-    for (
-      var i = redo ? _bouncesIn : _bouncesIn - 1;
-      i >= 0 && i < _bounces.length;
-      i += redo ? 1 : -1
-    ) {
-      final step = _looper.bounceStep(
-        channel: _bounces[i].destination,
-        redo: redo,
-      );
-      if (step != null) return (index: i, step: step);
-    }
-    return null;
   }
 
   /// Follows the rig: another Session forgets the flow, and an edit on a
@@ -137,8 +118,6 @@ extension _FootBounceControl on ControlCubit {
   void _syncBounce() {
     if (_bounceSession != _looper.sessionRevision) {
       _bounceSession = _looper.sessionRevision;
-      _bounces.clear();
-      _bouncesIn = 0;
       _dropBounceRun();
       if (state.footBounce != const FootBounceSelection()) {
         _showBounce(const FootBounceSelection());
@@ -167,16 +146,10 @@ extension _FootBounceControl on ControlCubit {
   }
 
   void _commitBounce(FootBounceSelection bounce) {
-    final route = FootBounceRoute(
-      render: bounce.render,
+    final (:result, :run) = _looper.bounce(
+      bounce.render,
       destination: bounce.destination!,
       keepSources: bounce.keepSources,
-      plan: bounce.plan,
-    );
-    final (:result, :run) = _looper.bounce(
-      route.render,
-      destination: route.destination,
-      keepSources: route.keepSources,
     );
     if (run == null) {
       _noticeBounce(FootBounceNotice.of(result));
@@ -184,10 +157,10 @@ extension _FootBounceControl on ControlCubit {
     }
     _bounceRun = run;
     _showBounce(bounce.copyWith(step: FootBounceStep.bouncing, percent: 0));
-    unawaited(_followBounce(run, route));
+    unawaited(_followBounce(run, bounce.destination!));
   }
 
-  Future<void> _followBounce(BounceRun run, FootBounceRoute route) async {
+  Future<void> _followBounce(BounceRun run, int destination) async {
     final session = _looper.sessionRevision;
     bool current() => !isClosed && identical(_bounceRun, run);
     final progress = run.progress.listen((progress) {
@@ -203,56 +176,51 @@ extension _FootBounceControl on ControlCubit {
     if (isClosed || _looper.sessionRevision != session) return;
     final shown = current();
     if (shown) _bounceRun = null;
-    if (outcome.landed) {
-      _bounces
-        ..removeRange(_bouncesIn, _bounces.length)
-        ..add(route);
-      _bouncesIn = _bounces.length;
-    }
     if (shown) {
       _showBounce(
         outcome.landed
             ? state.footBounce.copyWith(
                 step: FootBounceStep.done,
-                route: route,
+                route: _looper.latestBounce(redo: false)!.bounce,
                 undone: false,
               )
             : state.footBounce.copyWith(step: FootBounceStep.destination),
       );
       if (!outcome.landed) _noticeBounce(FootBounceNotice.of(outcome.result));
     } else if (outcome.landed) {
-      _noticeBounce(FootBounceNotice.landed, track: route.destination);
+      _noticeBounce(FootBounceNotice.landed, track: destination);
     }
   }
 
   /// Undoes or repeats a Bounce made here. The repository says why one
   /// changed nothing.
   Future<void> _recoverBounce({required bool redo}) async {
-    final target = _bounceAt(redo: redo);
+    final target = _looper.latestBounce(redo: redo);
     if (target == null || _bounceRecovering) return;
-    final route = _bounces[target.index];
+    final channel = target.bounce.destination;
+    final visit = _surfaceVisit;
     final session = _looper.sessionRevision;
+    final before = state.footBounce;
     _bounceRecovering = true;
     final EngineResult result;
     try {
       result = redo
-          ? await _looper.redoBounce(channel: route.destination)
-          : await _looper.undoBounce(channel: route.destination);
+          ? await _looper.redoBounce(channel: channel)
+          : await _looper.undoBounce(channel: channel);
     } finally {
       _bounceRecovering = false;
     }
     if (isClosed || _looper.sessionRevision != session || !result.isOk) return;
-    _bouncesIn = redo ? target.index + 1 : target.index;
-    if (state.mode != InteractionMode.bounce ||
-        state.footBounce.step == FootBounceStep.bouncing) {
-      return;
-    }
+    if (!identical(visit, _surfaceVisit)) return;
+    // The player went on choosing meanwhile: that stays.
     _showBounce(
-      const FootBounceSelection().copyWith(
-        step: FootBounceStep.done,
-        route: route,
-        undone: !redo,
-      ),
+      state.footBounce.chosenAs(before)
+          ? const FootBounceSelection().copyWith(
+              step: FootBounceStep.done,
+              route: target.bounce,
+              undone: !redo,
+            )
+          : state.footBounce,
     );
   }
 
