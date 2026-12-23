@@ -208,8 +208,10 @@ class _DeferredUpdateBackend extends _FakeUpdateBackend {
 
 /// Nothing newer to download, and v0.2.0 already staged by an earlier run.
 class _StagedUpdateBackend extends _FakeUpdateBackend {
+  Version staged = Version.parse('0.2.0');
+
   @override
-  Future<Version> stagedVersion() async => Version.parse('0.2.0');
+  Future<Version> stagedVersion() async => staged;
 
   @override
   Future<UpdateManifest?> fetchManifest() async => null;
@@ -4243,6 +4245,68 @@ void main() {
       await tester.pumpAndSettle();
       expect(noticeSaid(AppNoticeId.updateReady), isFalse);
       power.dismiss();
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.updateReady), isTrue);
+    });
+
+    testWidgets('a ready message another one replaces is said again after '
+        'it', (tester) async {
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final updates = tester
+          .element(find.byType(TracksView))
+          .read<UpdateCubit>();
+      unawaited(updates.startDownload());
+      await tester.pump();
+      await tester.pump();
+      expect(noticeUp(tester, AppNoticeId.updateReady), isTrue);
+      noticesOf(tester).show(Notice(id: 'other', title: (_) => 'Other'));
+      expect(noticeUp(tester, AppNoticeId.updateReady), isFalse);
+      await tester.pump(const Duration(seconds: 5));
+      expect(noticeUp(tester, AppNoticeId.updateReady), isTrue);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a build that lands staged behind a sheet is said once the '
+        'sheet closes', (tester) async {
+      await pumpAppWithUpdates(
+        tester,
+        UpdateRepository(backend: _FakeUpdateBackend()),
+      );
+      final updates = tester
+          .element(find.byType(TracksView))
+          .read<UpdateCubit>();
+      final navigator = segnoNavigatorKey.currentState!
+        ..push(
+          PageRouteBuilder<void>(
+            opaque: false,
+            pageBuilder: (_, _, _) => const SizedBox(),
+          ),
+        );
+      await tester.pumpAndSettle();
+      unawaited(updates.startDownload());
+      await tester.pump(const Duration(seconds: 20));
+      expect(noticeSaid(AppNoticeId.updateReady), isFalse);
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(noticeSaid(AppNoticeId.updateReady), isTrue);
+    });
+
+    testWidgets('a put-off version installed from USB still says it is ready', (
+      tester,
+    ) async {
+      await settings.saveDismissedUpdateVersions({Version.parse('0.2.0')});
+      final backend = _StagedUpdateBackend()..staged = Version.none;
+      final updates = UpdateRepository(backend: backend);
+      await pumpAppWithUpdates(tester, updates);
+      updates.reportUsbInstall(UsbInstallReport.started);
+      await tester.pump();
+      backend.staged = Version.parse('0.2.0');
+      updates
+        ..reportUsbInstall(UsbInstallReport.staged)
+        ..reportUsbInstall(UsbInstallReport.ended);
       await tester.pumpAndSettle();
       expect(noticeSaid(AppNoticeId.updateReady), isTrue);
     });

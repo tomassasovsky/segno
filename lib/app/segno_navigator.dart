@@ -37,6 +37,47 @@ import 'package:settings_repository/settings_repository.dart';
 /// tree (e.g. the macOS system menu bar) as well as from in-app gestures.
 final GlobalKey<NavigatorState> segnoNavigatorKey = GlobalKey<NavigatorState>();
 
+/// What is over the stage on the root navigator: pages, sheets and dialogs,
+/// however they were opened. Notifies when that changes, so a message that
+/// waits for the stage hears it come back.
+class SegnoRouteStack extends NavigatorObserver with ChangeNotifier {
+  final List<Route<dynamic>> _stack = [];
+
+  /// Whether the message bar cannot be read or pressed: something without a
+  /// bar of its own is on top. The Library draws one.
+  bool get coversMessageBar =>
+      _stack.length > 1 && _stack.last.settings.name != segnoLibraryRouteName;
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    // The first route of a navigator: whatever an earlier one held is gone.
+    if (previousRoute == null) _stack.clear();
+    _stack.add(route);
+    notifyListeners();
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      didRemove(route, previousRoute);
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _stack.remove(route);
+    notifyListeners();
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    final at = oldRoute == null ? -1 : _stack.indexOf(oldRoute);
+    if (at < 0 || newRoute == null) return;
+    _stack[at] = newRoute;
+    notifyListeners();
+  }
+}
+
+/// The root navigator's [SegnoRouteStack].
+final SegnoRouteStack segnoRouteStack = SegnoRouteStack();
+
 /// Route name for the Setup home (the ten categories).
 const String segnoSettingsRouteName = 'segno/settings';
 
@@ -118,12 +159,7 @@ const String segnoControllerFirmwareRouteName =
     'segno/settings/about/controller';
 
 /// The names of the routes [_pushOnce] currently has on the stack.
-///
-/// A listenable, so a message that waits for the stage hears it come back.
-final ValueNotifier<Set<String>> _routes = ValueNotifier(const {});
-
-/// Tells when a route opens or closes.
-Listenable get segnoRouteChanges => _routes;
+final Set<String> _openRoutes = {};
 
 /// Reads the factory catalogue the add sheet offers, once per process:
 /// true when it is read. A catalogue that fails to load opens nothing.
@@ -185,8 +221,7 @@ Future<void> _pushOnce(
   bool board = false,
 }) async {
   final navigator = segnoNavigatorKey.currentState;
-  if (navigator == null || _routes.value.contains(name)) return;
-  _routes.value = {..._routes.value, name};
+  if (navigator == null || !_openRoutes.add(name)) return;
   try {
     final builder = await page();
     if (builder == null || segnoNavigatorKey.currentState == null) return;
@@ -197,7 +232,7 @@ Future<void> _pushOnce(
               builder,
               // The first Setup page slides the sheet up; the rest change
               // inside it.
-              first: !_routes.value.any(
+              first: !_openRoutes.any(
                 (open) => open != name && _setupRoutes.contains(open),
               ),
               settings: settings,
@@ -207,7 +242,7 @@ Future<void> _pushOnce(
           : desktopPageRoute<void>(builder, settings: settings),
     );
   } finally {
-    _routes.value = {..._routes.value}..remove(name);
+    _openRoutes.remove(name);
   }
 }
 
@@ -291,7 +326,7 @@ Future<void> openExternalPedals({PedalCtrlJack? jack, bool teach = false}) =>
 
 /// Whether External pedals is open, where a pedal plugged in shows already.
 bool get isSegnoExternalPedalsOpen =>
-    _routes.value.contains(segnoExternalPedalsRouteName);
+    _openRoutes.contains(segnoExternalPedalsRouteName);
 
 /// Pushes Custom setup on [button] in [bank]. [custom] are the assignments to
 /// start from in place of the saved ones, and [onSaved] is told once the page
@@ -436,18 +471,13 @@ Future<void> openControllerFirmware() => _pushOnce(
 /// file: the open call then returns early and the page never appears.
 @visibleForTesting
 void resetSegnoNavigatorForTest() {
-  _routes.value = const {};
+  _openRoutes.clear();
   setupSheetEnabled = false;
 }
 
 /// Whether the Updates page is on screen (skip the update message).
 bool get isSegnoUpdatesSettingsOpen =>
-    _routes.value.contains(segnoUpdateSettingsRouteName);
-
-/// Whether a page without the message bar covers the stage. The Library
-/// draws its own.
-bool get isSegnoMessageBarCovered =>
-    _routes.value.any((name) => name != segnoLibraryRouteName);
+    _openRoutes.contains(segnoUpdateSettingsRouteName);
 
 /// Pushes the Setup home, the ten categories, onto the root navigator,
 /// guarding against stacking duplicates from rapid triggers (the header

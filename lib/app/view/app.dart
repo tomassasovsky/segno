@@ -1054,7 +1054,7 @@ class _AppViewState extends State<_AppView> {
 
   @override
   void dispose() {
-    segnoRouteChanges.removeListener(_sayUpdateReady);
+    segnoRouteStack.removeListener(_sayUpdateReady);
     unawaited(_tunerReadings?.cancel());
     super.dispose();
   }
@@ -1062,7 +1062,7 @@ class _AppViewState extends State<_AppView> {
   @override
   void initState() {
     super.initState();
-    segnoRouteChanges.addListener(_sayUpdateReady);
+    segnoRouteStack.addListener(_sayUpdateReady);
     _devicesSeen = context.read<AudioSetupCubit>().state.devices;
     unawaited(_judgePedalsOnceRead());
     _reconcileRestoreNotices();
@@ -1536,9 +1536,9 @@ class _AppViewState extends State<_AppView> {
 
   /// A build is staged and waits for Install and restart: said to a player
   /// who left Updates, with Open Updates, which lands on that button. It is
-  /// said once, so it waits while a page without the message bar covers the
-  /// stage or the Power screen holds the messages, and opening Updates
-  /// settles it. Dismiss puts this version off, as Not now does.
+  /// said once, so it waits while something covers the message bar, and
+  /// opening Updates settles it. Dismiss puts this version off, as Not now
+  /// does.
   void _sayUpdateReady() {
     if (!_updateReadyWaiting) return;
     final updates = context.read<UpdateCubit>();
@@ -1549,11 +1549,13 @@ class _AppViewState extends State<_AppView> {
       _updateReadyWaiting = false;
       return;
     }
-    if (isSegnoMessageBarCovered || _notices.state.held) return;
+    if (segnoRouteStack.coversMessageBar) return;
     _updateReadyWaiting = false;
     _notices.show(
       Notice(
         id: AppNoticeId.updateReady,
+        // Said once, so another message or the Power screen only delays it.
+        explains: true,
         icon: NoticeIcon.download,
         title: (l10n) => l10n.updateReadyTitle('${manifest.version}'),
         action: NoticeAction(
@@ -1666,6 +1668,7 @@ class _AppViewState extends State<_AppView> {
         : theme;
     final materialApp = MaterialApp(
       navigatorKey: segnoNavigatorKey,
+      navigatorObservers: [segnoRouteStack],
       // Manual toggle forces high-contrast on every platform;
       // highContrastTheme also honors the OS flag (iOS).
       theme: painted(
@@ -1964,12 +1967,12 @@ class _AppViewState extends State<_AppView> {
               stagedUpdateVersion(previous) != stagedUpdateVersion(current),
           listener: (_, _) => _updateDisplayContext(),
         ),
-        // A build that lands staged is said, and one an earlier run staged
-        // unless its version was put off.
+        // A build that lands staged is said. One an earlier run staged, which
+        // the check finds, is said unless its version was put off.
         BlocListener<UpdateCubit, UpdateState>(
           listenWhen: (previous, current) =>
               stagedUpdateVersion(previous) != stagedUpdateVersion(current) &&
-              (previous.installInFlight ||
+              (previous.phase != UpdatePhase.checking ||
                   current.shouldNotify ||
                   stagedUpdateVersion(current) == null),
           listener: (_, _) {
@@ -1977,10 +1980,6 @@ class _AppViewState extends State<_AppView> {
             _updateReadyWaiting = true;
             _sayUpdateReady();
           },
-        ),
-        BlocListener<NoticesCubit, NoticesState>(
-          listenWhen: (previous, current) => previous.held && !current.held,
-          listener: (_, _) => _sayUpdateReady(),
         ),
       ],
       child: StandingNotices(child: rooted),
