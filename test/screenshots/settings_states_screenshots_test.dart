@@ -1241,6 +1241,23 @@ void main() {
     );
   }, skip: !rendersScreenshots);
 
+  testWidgets('Updates page, asking before Experimental', (tester) async {
+    await pumpSystem(
+      tester,
+      const UpdatesSettingsPage(),
+      updateState: _consoleBuild.copyWith(
+        phase: UpdatePhase.upToDate,
+        channel: 'production',
+      ),
+    );
+    await tester.tap(find.byKey(const Key('updates_channel_experimental')));
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/settings_updates_experimental_ask.png'),
+    );
+  }, skip: !rendersScreenshots);
+
   testWidgets('Updates page, an install that was cut off', (tester) async {
     await pumpSystem(
       tester,

@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/appliance/power_off/power_host.dart';
+import 'package:segno/common/question_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/notices/notices.dart';
 import 'package:segno/settings/view/setup_kit.dart';
@@ -56,6 +57,25 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage> {
       if (!mounted || _next.context == null || !_next.canRequestFocus) return;
       _next.requestFocus();
     });
+  }
+
+  /// Switches the channel. Experimental asks first, since its builds may be
+  /// unstable; going back to Stable does not.
+  Future<void> _setChannel({required bool experimental}) async {
+    final cubit = context.read<UpdateCubit>();
+    if (experimental) {
+      if (cubit.state.channel == 'experimental') return;
+      final l10n = context.l10n;
+      final confirmed = await showConfirmSheet(
+        context,
+        sheetKey: const Key('updates_experimental_ask'),
+        title: l10n.setupExperimentalAskTitle,
+        body: l10n.setupExperimentalAskBody,
+        confirmLabel: l10n.setupExperimentalAskConfirm,
+      );
+      if (!confirmed) return;
+    }
+    await cubit.setExperimentalChannel(value: experimental);
   }
 
   @override
@@ -136,8 +156,8 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage> {
                                   onChanged: state.installInFlight
                                       ? null
                                       : (experimental) => unawaited(
-                                          cubit.setExperimentalChannel(
-                                            value: experimental,
+                                          _setChannel(
+                                            experimental: experimental,
                                           ),
                                         ),
                                 ),
