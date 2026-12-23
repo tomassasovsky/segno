@@ -30,6 +30,7 @@
 #include "audio_ring.h"  /* le_audio_ring_alloc/release (capture rings) */
 #include "engine_cache.h" /* le_cache_tick (wet-cache scheduler heartbeat) */
 #include "engine_render.h" /* le_render_take (Bounce, #1202) */
+#include "engine_clock_send.h" /* le_clock_send_input_device (#1228) */
 #include "engine_core.h" /* le_push, valid_channel, le_lanes_active, le_*_reset */
 #include "engine_fx.h"   /* LE_PV_N / LE_PV_BINS */
 #include "engine_heard.h" /* the heard image (#1713) */
@@ -4923,7 +4924,10 @@ int32_t le_engine_attach_midi_input(le_engine* engine, le_midi* m,
   if (engine == NULL || m == NULL || port < 0 || port >= LE_MAX_MIDI_PORTS) {
     return LE_ERR_INVALID;
   }
-  le_midi_sink_bind((le_midi_sink*)(void*)m, &engine->midi_ports[port]);
+  le_midi_sink* sink = (le_midi_sink*)(void*)m;
+  /* First, so that the device is never sent a clock it is the source of. */
+  le_clock_send_input_device(engine, port, sink->device);
+  le_midi_sink_bind(sink, &engine->midi_ports[port]);
   return LE_OK;
 }
 
@@ -4937,11 +4941,6 @@ int32_t le_engine_detach_midi_input(le_engine* engine, int32_t port) {
 
 /* ---- MIDI clock (Phase C/E, D15; see segno_engine_api.h's MIDI-clock
  * section) ---- */
-
-int32_t le_engine_set_clock_send(le_engine* engine, int32_t enabled) {
-  if (engine == NULL || (enabled != 0 && enabled != 1)) return LE_ERR_INVALID;
-  return le_push(engine, LE_CMD_SET_CLOCK_SEND, enabled, 0.0f);
-}
 
 /* Whether the rig is in the middle of a take, as far as the control thread
  * can see: a count-in, a capture, an arm or a queued start (#1228: the clock

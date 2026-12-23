@@ -441,10 +441,9 @@ typedef enum le_command_code {
   /* ---- MIDI clock (Phase C, D15; #1228) ----
    * Not perf-logged, for the same reason as LE_CMD_SET_LOOPER_MODE above
    * (clock output is a routing/sync concern, not a captured audible source).
-   * Code 48 was the tri-state clock mode; receive moved to
-   * LE_CMD_SET_CLOCK_SYNC (124), and the send switch keeps 48 until the
-   * per-output send table (#1228 Part 6) replaces it. */
-  LE_CMD_SET_CLOCK_SEND = 48, /* arg_i = 0/1 */
+   * Code 48 is retired and not used again: receive is LE_CMD_SET_CLOCK_SYNC
+   * (124), and sending is set per output without a command
+   * (le_engine_set_clock_output). */
 
   /* ---- Track-stage chains (FX v3 part 1b) ----
    * The bus twins of the lane / monitor FX commands: type/count ride the ring
@@ -1876,10 +1875,10 @@ typedef struct le_snapshot {
    * Sync/Band (see le_sync_quantize_active). */
   int32_t primary_track;
 
-  /* ---- MIDI clock send (Phase C, D15; trailing for the same
-   * offset-stability reason as the blocks above). 0/1; default 0, so an
-   * untouched engine emits no clock bytes. See le_engine_set_clock_send. */
-  int32_t clock_send;
+  /* ---- MIDI clock send (#1228 Part 6). Clock messages that went to an
+   * output over 1 ms after their time, or were lost on the way to it, since
+   * the engine was created. See le_engine_set_clock_output. */
+  uint32_t clock_send_late_ticks;
 
   /* ---- input clip detector (input clip, S2; trailing for the same
    * offset-stability reason as the blocks above). Defaults to 0 — an
@@ -3257,12 +3256,18 @@ LE_EXPORT int32_t le_engine_set_one_shot_mask(le_engine* engine,
                                               int32_t enabled);
 
 /* ---- MIDI clock (Phase C, decision D15; #1228) ----
- * Send: a native 24-PPQN emitter (src/midi/le_midi_clock.h) drives 0xF8 clock
- * ticks plus Start/Stop, gated on the transport actually running
- * (recording/overdubbing/playing — manual-verified, not free-running while
- * idle), the looper mode being Multi/Sync/Band (Song/Free stay silent), and
- * the Internal clock source (an external source is relayed, never
- * regenerated).
+ * Send (#1228 Part 6): each attached output (le_engine_attach_midi_out) gets
+ * the clock it is set to (le_engine_set_clock_output), written by one native
+ * thread. With the Internal source that is Segno's own clock, 24 Timing
+ * Clocks to the quarter note on the loop's beats, while a track records,
+ * overdubs or plays in Multi, Sync or Band; Song and Free send nothing. The
+ * first Timing Clock after Start is the downbeat, and Start goes 1 ms before
+ * it. An output that joins while the music runs gets its Start at the next
+ * bar line. Times are measured from the sound at the audio output, as far as
+ * the audio driver reports it. With an external source the messages that
+ * source sends (Timing Clock, Start, Continue, Stop, Song Position) are passed
+ * on as they come, in every looper mode, but never to the device they come
+ * from.
  *
  * Receive (#1228 Part 2): an external source port (le_engine_attach_midi_input)
  * owns the tempo. The follower runs on the audio thread from the port's
@@ -3274,9 +3279,23 @@ LE_EXPORT int32_t le_engine_set_one_shot_mask(le_engine* engine,
  * ignores any that were already queued). Selecting Internal again keeps the
  * last tempo as MANUAL. */
 
-/* Turns clock send on (1) or off (0). Returns LE_ERR_INVALID for any other
- * value or a null engine. The setting persists across configure. */
-LE_EXPORT int32_t le_engine_set_clock_send(le_engine* engine, int32_t enabled);
+/* The MIDI outputs one engine can send clock to, and the furthest an offset
+ * goes either way. */
+#define LE_MAX_MIDI_OUTS 8
+#define LE_CLOCK_OFFSET_MAX_MS 10
+
+/* What output `slot` (0..LE_MAX_MIDI_OUTS-1) is sent: `clock` (0/1) for the
+ * Timing Clock; `play_stop` (0/1) for Start and Stop as well, which has no
+ * effect without `clock`; `offset_ms`, -10 (earlier) to +10 (later), for
+ * Segno's own clock (a relayed one goes on at once). An offset changed while
+ * the clock runs is reached at 1 ms a beat. Everything is off at first. The
+ * setting belongs to the slot: it can be made before an output is attached,
+ * and outlives the output and a reconfigure. Turning `clock` off sends the
+ * Stop an output is owed. Control thread. Returns LE_OK or
+ * LE_ERR_INVALID. */
+LE_EXPORT int32_t le_engine_set_clock_output(le_engine* engine, int32_t slot,
+                                             int32_t clock, int32_t play_stop,
+                                             int32_t offset_ms);
 
 /* Selects the tempo source: `source_port` -1 for Internal, or an input port
  * 0..LE_MAX_MIDI_PORTS-1 whose capture is (or will be) attached.
@@ -5180,6 +5199,23 @@ LE_EXPORT int32_t le_midi_out_close(le_midi_out* m);
  * len), or LE_ERR_DEVICE (no port open or the OS rejected the send). */
 LE_EXPORT int32_t le_midi_out_send(le_midi_out* m, const uint8_t* data,
                                    int32_t len);
+
+/* Gives open output `out` to the engine, as output `slot`
+ * (0..LE_MAX_MIDI_OUTS-1), to send clock to (le_engine_set_clock_output).
+ * Until it is detached the engine's own thread is its only writer: do not
+ * call le_midi_out_send on it. An output attached elsewhere moves, and one
+ * already on `slot` is detached. Returns LE_OK, LE_ERR_INVALID for a null
+ * argument or a slot out of range, or LE_ERR_DEVICE when `out` is not open or
+ * the thread could not start. Attach and detach, le_midi_out_open/close/
+ * destroy and le_engine_destroy run on one control thread. */
+LE_EXPORT int32_t le_engine_attach_midi_out(le_engine* engine, int32_t slot,
+                                            le_midi_out* out);
+
+/* Takes the output off `slot`, sending it the Stop it is owed. When this
+ * returns the engine no longer uses it. le_midi_out_close, _destroy and
+ * _open on an open handle, and le_engine_destroy, do this first. Returns
+ * LE_OK (also when nothing was attached) or LE_ERR_INVALID. */
+LE_EXPORT int32_t le_engine_detach_midi_out(le_engine* engine, int32_t slot);
 
 /* ---- Shared render recipe (#1202): Bounce and Save selected audio ----
  *

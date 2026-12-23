@@ -50,6 +50,11 @@
  * One consumer: le_midi_ports_drain on the audio thread is the only reader
  * that clears `a_gap` and observes `a_lost` edges; every consumer of the
  * events (instruments, the clock follower) is dispatched from that loop.
+ *
+ * Relay (#1228 Part 6): while the port is the clock source and an output
+ * sends clock, the producer also puts the clock, transport and Song Position
+ * messages into the port's relay ring and wakes the MIDI-out scheduler, which
+ * is that ring's one consumer. The same bracket covers both rings.
  */
 #ifndef SEGNO_ENGINE_MIDI_PORT_H
 #define SEGNO_ENGINE_MIDI_PORT_H
@@ -83,6 +88,14 @@ typedef struct le_midi_port_event {
 
 struct le_midi_sink;
 
+/* The relay ring's capacity (power of two): the scheduler empties it at each
+ * wake, and a 300 BPM clock is 120 messages a second. */
+#define LE_MIDI_RELAY_CAP 64u
+#define LE_MIDI_RELAY_MASK (LE_MIDI_RELAY_CAP - 1u)
+
+/* What tells two ports of one device apart from two devices. */
+#define LE_MIDI_DEVICE_CHARS 256
+
 /* One engine-owned input port slot. Zero-initialised is unbound and empty. */
 typedef struct le_midi_port {
   /* Bumped by every bind and unbind (control thread); read by the producer
@@ -100,6 +113,18 @@ typedef struct le_midi_port {
   _Atomic size_t head; /* consumer index */
   _Atomic size_t tail; /* producer index */
   le_midi_port_event ring[LE_MIDI_PORT_RING_CAP];
+
+  /* The relay. The first three are set once, as the engine is created: the
+   * engine's "an output sends clock" flag (NULL: no relay), and what wakes
+   * the scheduler. a_source is 1 while this port is the clock source. */
+  const _Atomic int32_t* relay_on;
+  void (*relay_wake)(void* ctx);
+  void* relay_ctx;
+  _Atomic int32_t a_source;
+  _Atomic uint32_t a_relay_lost; /* messages a full relay ring dropped */
+  _Atomic size_t relay_head;
+  _Atomic size_t relay_tail;
+  le_midi_port_event relay[LE_MIDI_RELAY_CAP];
 } le_midi_port;
 
 /* The capture side of a binding: the first member of every capture handle. */
@@ -107,6 +132,10 @@ typedef struct le_midi_sink {
   le_midi_port* _Atomic port; /* NULL when unbound */
   _Atomic uint32_t gen;        /* the port generation this binding pushes */
   _Atomic int32_t in_flight;   /* producer accesses in progress */
+  /* The physical device of the open capture, "" while closed: an output
+   * with the same text is the same device, and is never sent the clock that
+   * comes from it. Control thread. */
+  char device[LE_MIDI_DEVICE_CHARS];
 } le_midi_sink;
 
 #include <stdatomic.h>
@@ -139,6 +168,43 @@ static inline void le_midi_sink_leave(le_midi_sink* s) {
   atomic_fetch_sub_explicit(&s->in_flight, 1, memory_order_release);
 }
 
+/* Whether the message is one a clock follower acts on. */
+static inline int le_midi_is_sync(uint8_t status) {
+  return status == 0xF8u || status == 0xFAu || status == 0xFBu ||
+         status == 0xFCu || status == 0xF2u;
+}
+
+/* Hands a clock message on for the outputs (inside the bracket). */
+static inline void le_midi_port_relay(le_midi_port* p,
+                                      const le_midi_port_event* ev) {
+  if (p->relay_on == NULL || !le_midi_is_sync(ev->status) ||
+      !atomic_load_explicit(&p->a_source, memory_order_relaxed) ||
+      !atomic_load_explicit(p->relay_on, memory_order_relaxed)) {
+    return;
+  }
+  const size_t tail = atomic_load_explicit(&p->relay_tail, memory_order_relaxed);
+  const size_t head = atomic_load_explicit(&p->relay_head, memory_order_acquire);
+  if (tail - head >= LE_MIDI_RELAY_CAP) {
+    atomic_fetch_add_explicit(&p->a_relay_lost, 1u, memory_order_relaxed);
+  } else {
+    p->relay[tail & LE_MIDI_RELAY_MASK] = *ev;
+    atomic_store_explicit(&p->relay_tail, tail + 1u, memory_order_release);
+  }
+  p->relay_wake(p->relay_ctx);
+}
+
+/* Pops the oldest relayed message (the scheduler). Returns 0 when empty. */
+static inline int le_midi_port_relay_pop(le_midi_port* p,
+                                         le_midi_port_event* out) {
+  const size_t head = atomic_load_explicit(&p->relay_head, memory_order_relaxed);
+  if (head == atomic_load_explicit(&p->relay_tail, memory_order_acquire)) {
+    return 0;
+  }
+  *out = p->relay[head & LE_MIDI_RELAY_MASK];
+  atomic_store_explicit(&p->relay_head, head + 1u, memory_order_release);
+  return 1;
+}
+
 /* Pushes one message to the bound port, if any. Returns 1 when enqueued, 0
  * when unbound or when the ring was full (then the port records the gap). */
 static inline int le_midi_sink_push(le_midi_sink* s, uint8_t status,
@@ -148,18 +214,16 @@ static inline int le_midi_sink_push(le_midi_sink* s, uint8_t status,
   le_midi_port* p = le_midi_sink_enter(s);
   if (p != NULL) {
     LE_MIDI_SINK_TEST_PARK(s);
+    const le_midi_port_event ev = {
+        t_ns, atomic_load_explicit(&s->gen, memory_order_relaxed), status,
+        data1, data2, 0};
+    le_midi_port_relay(p, &ev);
     const size_t tail = atomic_load_explicit(&p->tail, memory_order_relaxed);
     const size_t head = atomic_load_explicit(&p->head, memory_order_acquire);
     if (tail - head >= LE_MIDI_PORT_RING_CAP - 1u) {
       atomic_store_explicit(&p->a_gap, tail + 1u, memory_order_release);
     } else {
-      le_midi_port_event* e = &p->ring[tail & LE_MIDI_PORT_RING_MASK];
-      e->t_ns = t_ns;
-      e->gen = atomic_load_explicit(&s->gen, memory_order_relaxed);
-      e->status = status;
-      e->data1 = data1;
-      e->data2 = data2;
-      e->reserved = 0;
+      p->ring[tail & LE_MIDI_PORT_RING_MASK] = ev;
       atomic_store_explicit(&p->tail, tail + 1u, memory_order_release);
       pushed = 1;
     }

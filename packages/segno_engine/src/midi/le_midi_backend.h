@@ -102,6 +102,14 @@ void le_midi_drain(le_midi* m);
 void le_midi_set_backend_state(le_midi* m, void* state);
 void* le_midi_get_backend_state(le_midi* m);
 
+/* Names the physical device behind the handle being opened, where an input's
+ * id is not also its output's. A device's input and output must get the same
+ * text, and two devices different ones: the engine never sends clock to the
+ * device it follows (#1228 D6). Called from open(); without it the id is the
+ * name. */
+void le_midi_set_device(le_midi* m, const char* device);
+void le_midi_out_set_device(le_midi_out* m, const char* device);
+
 /* ---- per-OS backend factories (each defined only in its matching TU) ---- */
 const le_midi_backend* le_midi_apple_backend(void);
 const le_midi_backend* le_midi_linux_backend(void);

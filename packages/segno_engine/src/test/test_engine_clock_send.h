@@ -1,0 +1,541 @@
+/* Clock send through the engine (#1228 Part 6): what each output gets, and
+ * when, against where the loop is. The audio and the scheduler run on one
+ * fake clock: after each block the scheduler's pass runs at the times it asks
+ * for until the next block is due.
+ *
+ * Included by test_engine_core.c after test_engine_clock.h. */
+
+#include "engine_clock_send.h"
+
+typedef struct es_out {
+  le_midi_out_port port; /* first, as in le_midi_out */
+  int n;
+  uint8_t b[16384];
+  uint64_t t[16384];
+  double at[16384];       /* the loop's tick then, by the last block */
+  mi_fake_capture* cable; /* the capture it is plugged into */
+} es_out;
+
+static double es_line_ticks, es_line_ns, es_line_period;
+
+static int32_t es_send(le_midi_out_port* p, const uint8_t* data, int32_t len) {
+  es_out* o = (es_out*)(void*)p;
+  if (o->cable != NULL) {
+    (void)le_midi_sink_push(&o->cable->sink, data[0], len > 1 ? data[1] : 0,
+                            len > 2 ? data[2] : 0, ec_now_ns);
+  }
+  for (int32_t i = 0; i < len && o->n < 16384; ++i) {
+    o->b[o->n] = data[i];
+    o->at[o->n] = es_line_period > 0.0
+                      ? es_line_ticks +
+                            ((double)ec_now_ns - es_line_ns) / es_line_period
+                      : 0.0;
+    o->t[o->n++] = ec_now_ns;
+  }
+  return LE_OK;
+}
+
+static le_midi_out* es_open(es_out* o, const char* device) {
+  memset(o, 0, sizeof(*o));
+  o->port.send = es_send;
+  strcpy(o->port.device, device);
+  return (le_midi_out*)(void*)o;
+}
+
+static int es_count(const es_out* o, uint8_t b) {
+  int n = 0;
+  for (int i = 0; i < o->n; ++i) n += o->b[i] == b;
+  return n;
+}
+
+#define ES_T0 10000000000.0
+static double es_time(const le_engine* e) {
+  return ES_T0 + (double)e->frame_clock * 1e9 / 48000.0;
+}
+
+/* Where the loop is heard, for es_out.at; `per` frames a tick. */
+static void es_line(le_engine* e, double per) {
+  es_line_period = per * 1e9 / 48000.0;
+  es_line_ticks = (double)e->clock.position / per;
+  es_line_ns = es_time(e) + CT_LOUT * 1e9 / 48000.0;
+}
+
+static void es_scheduler(le_engine* e, double until) {
+  for (int i = 0; i < 1000; ++i) {
+    const uint64_t wake = le_clock_send_pass(e);
+    if ((double)wake > until) return;
+    CHECK(wake > ec_now_ns);
+    ec_now_ns = wake;
+  }
+  CHECK(!"the scheduler does not come to rest");
+}
+
+/* `ticks`: ticks in a lap of the loop, 0 for no line. */
+static void es_run(le_engine* e, int frames, int ticks) {
+  float in[128], out[128];
+  for (int at = 0; at < frames;) {
+    const int n = frames - at < 128 ? frames - at : 128;
+    ec_now_ns = (uint64_t)llround(es_time(e));
+    for (int i = 0; i < n; ++i) in[i] = ct_in(e->frame_clock + (uint64_t)i);
+    le_engine_process(e, out, in, (uint32_t)n);
+    if (ticks > 0) es_line(e, (double)e->clock.length / ticks);
+    es_scheduler(e, es_time(e));
+    at += n;
+  }
+}
+
+/* `len` frames of loop at `bpm` over `beats` in `mode`, stopped, and an
+ * output on slot 0 with Clock and Play/Stop. `len` 0 for no loop. */
+static le_engine* es_rig(es_out* o, int32_t mode, int len, float bpm,
+                         int beats) {
+  le_engine* e = le_engine_create();
+  CHECK(le_engine_configure(e, 48000, 1, 1, 1000000) == LE_OK);
+  le_engine_set_now_fn_for_test(e, ec_now, NULL);
+  e->output_latency_frames = CT_LOUT;
+  static float pcm[CT_LEN];
+  for (int i = 0; i < len; ++i) pcm[i] = ct_pcm(i);
+  CHECK(le_engine_set_looper_mode(e, mode) == LE_OK);
+  drain(e);
+  if (bpm > 0.0f) {
+    CHECK(le_engine_restore_tempo(e, bpm, LE_TEMPO_SOURCE_MANUAL) == LE_OK);
+  }
+  if (len > 0) {
+    const int own = mode == LE_LOOPER_MODE_SONG || mode == LE_LOOPER_MODE_FREE;
+    CHECK(le_engine_import_track(e, 0, pcm, len) == LE_OK);
+    CHECK(le_engine_commit_session(e, own ? 0 : len, own ? 0 : beats) ==
+          LE_OK);
+  }
+  drain(e);
+  if (o != NULL) {
+    CHECK(le_engine_attach_midi_out(e, 0, es_open(o, "out")) == LE_OK);
+    CHECK(le_engine_set_clock_output(e, 0, 1, 1, 0) == LE_OK);
+  }
+  es_line_period = 0.0;
+  return e;
+}
+
+/* Ticks at whole ticks of the loop, one by one, from `from`. */
+static void es_check_ticks(const es_out* o, int from, int lap) {
+  int bad = 0, next = from;
+  for (int i = 0; i < o->n; ++i) {
+    if (o->b[i] != LE_MIDI_CLOCK_TICK) continue;
+    double off = o->at[i] - next++;
+    off -= lap * round(off / lap);
+    bad += fabs(off) > 1e-4;
+  }
+  CHECK(bad == 0);
+}
+
+static void test_clock_send_arguments(void) {
+  printf("test_clock_send_arguments\n");
+  static es_out o, p;
+  le_engine* e = es_rig(NULL, LE_LOOPER_MODE_MULTI, 96000, 120.0f, 4);
+  le_midi_out* out = es_open(&o, "out");
+  CHECK(le_engine_attach_midi_out(NULL, 0, out) == LE_ERR_INVALID);
+  CHECK(le_engine_attach_midi_out(e, 0, NULL) == LE_ERR_INVALID);
+  CHECK(le_engine_attach_midi_out(e, -1, out) == LE_ERR_INVALID);
+  CHECK(le_engine_attach_midi_out(e, LE_MAX_MIDI_OUTS, out) == LE_ERR_INVALID);
+  CHECK(le_engine_attach_midi_out(e, 0, es_open(&p, "")) == LE_ERR_DEVICE);
+  CHECK(le_engine_detach_midi_out(NULL, 0) == LE_ERR_INVALID);
+  CHECK(le_engine_detach_midi_out(e, LE_MAX_MIDI_OUTS) == LE_ERR_INVALID);
+  CHECK(le_engine_detach_midi_out(e, 3) == LE_OK);
+  CHECK(le_engine_set_clock_output(NULL, 0, 1, 1, 0) == LE_ERR_INVALID);
+  CHECK(le_engine_set_clock_output(e, -1, 1, 1, 0) == LE_ERR_INVALID);
+  CHECK(le_engine_set_clock_output(e, LE_MAX_MIDI_OUTS, 1, 1, 0) ==
+        LE_ERR_INVALID);
+  CHECK(le_engine_set_clock_output(e, 0, 2, 1, 0) == LE_ERR_INVALID);
+  CHECK(le_engine_set_clock_output(e, 0, 1, -1, 0) == LE_ERR_INVALID);
+  CHECK(le_engine_set_clock_output(e, 0, 1, 1, 11) == LE_ERR_INVALID);
+  CHECK(le_engine_set_clock_output(e, 0, 1, 1, -11) == LE_ERR_INVALID);
+  /* Attached and never set: silent, and the audio thread does nothing. */
+  CHECK(le_engine_attach_midi_out(e, 0, out) == LE_OK);
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  es_run(e, 48000, 0);
+  CHECK(o.n == 0 && !e->clock_send.armed && e->clock_send.a_seq == 0u);
+  /* Set with nothing attached: the same. */
+  CHECK(le_engine_set_clock_output(e, 5, 1, 1, 0) == LE_OK);
+  es_run(e, 1280, 0);
+  CHECK(!e->clock_send.armed);
+  /* The setting waits for an output, and outlives it and a configure. */
+  CHECK(le_engine_attach_midi_out(e, 5, out) == LE_OK);
+  CHECK(e->clock_send.slots[0].out == NULL); /* it moved */
+  es_run(e, 96000, 0);
+  CHECK(es_count(&o, LE_MIDI_CLOCK_TICK) > 90);
+  CHECK(es_count(&o, LE_MIDI_CLOCK_STOP) == 0);
+  CHECK(le_engine_configure(e, 48000, 1, 1, 100000) == LE_OK);
+  es_scheduler(e, (double)ec_now_ns + 1e7);
+  CHECK(es_count(&o, LE_MIDI_CLOCK_START) == 1);
+  CHECK(o.b[o.n - 1] == LE_MIDI_CLOCK_STOP);
+  CHECK(e->clock_send.slots[5].config.clock == 1);
+  /* Another output takes the slot. */
+  CHECK(le_engine_attach_midi_out(e, 5, es_open(&p, "p")) == LE_OK);
+  CHECK(o.port.detach == NULL && o.port.engine == NULL);
+  le_engine_destroy(e);
+  CHECK(p.port.detach == NULL);
+}
+
+static void test_clock_send_modes(void) {
+  printf("test_clock_send_modes\n");
+  const struct {
+    int32_t mode;
+    int sends;
+  } modes[] = {{LE_LOOPER_MODE_MULTI, 1}, {LE_LOOPER_MODE_SYNC, 1},
+               {LE_LOOPER_MODE_BAND, 1},  {LE_LOOPER_MODE_SONG, 0},
+               {LE_LOOPER_MODE_FREE, 0}};
+  for (int i = 0; i < 5; ++i) {
+    static es_out o;
+    le_engine* e = es_rig(&o, modes[i].mode, 96000, 120.0f, 4);
+    es_run(e, 12800, 0);
+    CHECK(o.n == 0); /* stopped */
+    CHECK(le_engine_play(e, 0) == LE_OK);
+    es_run(e, 240000, 96);
+    CHECK(ct_state(e, 0) == LE_TRACK_PLAYING);
+    CHECK(le_engine_stop_track(e, 0) == LE_OK);
+    const double stop = es_time(e) + CT_LOUT * 1e9 / 48000.0;
+    es_run(e, 24000, 0);
+    if (!modes[i].sends) {
+      CHECK(o.n == 0);
+      le_engine_destroy(e);
+      continue;
+    }
+    /* Start, 1 ms, the downbeat, and on; Stop as the stop is heard. */
+    CHECK(o.b[0] == LE_MIDI_CLOCK_START && o.b[1] == LE_MIDI_CLOCK_TICK);
+    CHECK(o.t[1] - o.t[0] == 1000000);
+    CHECK(es_count(&o, LE_MIDI_CLOCK_START) == 1);
+    CHECK(es_count(&o, LE_MIDI_CLOCK_STOP) == 1);
+    CHECK(o.b[o.n - 1] == LE_MIDI_CLOCK_STOP);
+    CHECK(fabs((double)o.t[o.n - 1] - stop) <= 1000.0);
+    CHECK(es_count(&o, LE_MIDI_CLOCK_TICK) == 240);
+    es_check_ticks(&o, 0, 96);
+    CHECK(mi_snapshot(e).clock_send_late_ticks == 0u);
+    le_engine_destroy(e);
+  }
+}
+
+/* Two outputs of one engine: an offset of its own each, and no Start or Stop
+ * where Play/Stop is off. */
+static void test_clock_send_per_output(void) {
+  printf("test_clock_send_per_output\n");
+  static es_out o, p, q;
+  le_engine* e = es_rig(&o, LE_LOOPER_MODE_MULTI, 96000, 120.0f, 4);
+  CHECK(le_engine_set_clock_output(e, 1, 1, 0, 10) == LE_OK);
+  CHECK(le_engine_attach_midi_out(e, 1, es_open(&p, "p")) == LE_OK);
+  CHECK(le_engine_attach_midi_out(e, 2, es_open(&q, "q")) == LE_OK);
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  es_run(e, 96000, 96);
+  CHECK(le_engine_stop_track(e, 0) == LE_OK);
+  es_run(e, 24000, 0);
+  CHECK(q.n == 0);
+  CHECK(p.n == 96 && es_count(&p, LE_MIDI_CLOCK_TICK) == 96);
+  CHECK(o.n == 98);
+  int bad = 0;
+  for (int i = 0; i < 96; ++i) {
+    bad += llabs((long long)(p.t[i] - o.t[i + 1]) - 10000000) > 2;
+  }
+  CHECK(bad == 0);
+  le_engine_destroy(e);
+}
+
+/* The clock stays on the loop's beats through a tempo change and a jump of
+ * the loop's position, with no tick lost or added; one that puts it more than
+ * a sixteenth out starts it again. */
+static void test_clock_send_retime_and_slip(void) {
+  printf("test_clock_send_retime_and_slip\n");
+  static es_out o;
+  le_engine* e = es_rig(&o, LE_LOOPER_MODE_MULTI, 192000, 120.0f, 8);
+  cl_follow(e, -1, 1);
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  es_run(e, 480000, 192);
+  CHECK(le_engine_set_tempo(e, 121.0f) == LE_OK);
+  es_run(e, 480000, 192);
+  CHECK(abs(e->clock.length - 190413) <= 1);
+  e->clock.position += 96; /* 2 ms, as a slip moves it */
+  es_run(e, 48000, 192);
+  e->clock.position -= 96;
+  es_run(e, 48000, 192);
+  CHECK(es_count(&o, LE_MIDI_CLOCK_START) == 1);
+  CHECK(es_count(&o, LE_MIDI_CLOCK_STOP) == 0);
+  /* A move the scheduler hears of after the tick went out shows as an error
+   * of that one tick, no more than the move. */
+  int off = 0;
+  for (int i = 1; i < o.n; ++i) {
+    double d = o.at[i] - (i - 1);
+    d -= 192.0 * round(d / 192.0);
+    off += fabs(d) > 1e-4;
+    CHECK(fabs(d) < 0.11);
+  }
+  CHECK(off <= 2);
+  CHECK(mi_snapshot(e).clock_send_late_ticks == 0u);
+  /* A jump of a beat: a new count from where the loop is now. */
+  const int n = o.n;
+  e->clock.position = 47000;
+  es_run(e, 190000, 192);
+  CHECK(o.b[n] == LE_MIDI_CLOCK_STOP);
+  CHECK(es_count(&o, LE_MIDI_CLOCK_START) == 2);
+  for (int i = n; i < o.n - 1; ++i) {
+    if (o.b[i] != LE_MIDI_CLOCK_START) continue;
+    double d = o.at[i + 1] / 96.0;
+    CHECK(fabs(d - round(d)) < 1e-4); /* on a bar line */
+  }
+  le_engine_destroy(e);
+}
+
+/* A first take: nothing in the count-in, Start at its first frame, and one
+ * clock through its end into the loop. */
+static void test_clock_send_first_take(void) {
+  printf("test_clock_send_first_take\n");
+  static es_out o;
+  le_engine* e = es_rig(&o, LE_LOOPER_MODE_MULTI, 0, 120.0f, 0);
+  CHECK(record_start_count(e, 1) == LE_OK);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  es_run(e, 95000, 0);
+  CHECK(e->count_in_total > 0 && o.n == 0);
+  while (ct_state(e, 0) != LE_TRACK_RECORDING) es_run(e, 128, 0);
+  const double begin =
+      es_time(e) + (CT_LOUT - e->tracks[0].record_pos) * 1e9 / 48000.0;
+  /* Pressed 50 ms late: the loop is a little longer than its bar. */
+  es_run(e, 98400 - e->tracks[0].record_pos, 0);
+  CHECK(o.b[0] == LE_MIDI_CLOCK_START);
+  CHECK(fabs((double)o.t[1] - begin) <= 1000.0);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  es_run(e, 1280, 0);
+  CHECK(ct_state(e, 0) == LE_TRACK_PLAYING);
+  const int n = es_count(&o, LE_MIDI_CLOCK_TICK), at = o.n;
+  es_run(e, 192000, 96);
+  CHECK(es_count(&o, LE_MIDI_CLOCK_START) == 1);
+  CHECK(es_count(&o, LE_MIDI_CLOCK_STOP) == 0);
+  /* The count is the loop's: the ticks go on, on its beats. */
+  int bad = 0;
+  for (int i = at; i < o.n; ++i) {
+    double d = o.at[i] - (n + i - at);
+    d -= 96.0 * round(d / 96.0);
+    bad += fabs(d) > 1e-4;
+  }
+  CHECK(bad == 0);
+  le_engine_destroy(e);
+}
+
+/* A first take that sets the tempo itself has none to send while it runs:
+ * the clock starts at the loop's top. */
+static void test_clock_send_first_take_without_tempo(void) {
+  printf("test_clock_send_first_take_without_tempo\n");
+  static es_out o;
+  le_engine* e = es_rig(&o, LE_LOOPER_MODE_MULTI, 0, 0.0f, 0);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  es_run(e, 96000, 0);
+  CHECK(o.n == 0);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  while (e->clock.length == 0) es_run(e, 128, 0);
+  es_run(e, 192000, e->grid_total_beats * 24);
+  CHECK(e->grid_total_beats > 0);
+  CHECK(o.b[0] == LE_MIDI_CLOCK_START && o.b[1] == LE_MIDI_CLOCK_TICK);
+  CHECK(es_count(&o, LE_MIDI_CLOCK_START) == 1);
+  es_check_ticks(&o, 0, e->grid_total_beats * 24);
+  le_engine_destroy(e);
+}
+
+/* 7/8: 12 ticks to the beat, which is an eighth, and 84 to the bar. An output
+ * that joins gets the clock at once and Start at the bar line. */
+static void test_clock_send_joins(void) {
+  printf("test_clock_send_joins\n");
+  static es_out o;
+  le_engine* e = es_rig(NULL, LE_LOOPER_MODE_MULTI, 0, 0.0f, 0);
+  static float pcm[CT_LEN];
+  CHECK(le_engine_set_time_signature(e, 7, 8) == LE_OK);
+  drain(e);
+  /* 240 eighths a minute: a bar is 84000 frames, a tick 1000. */
+  CHECK(le_engine_restore_tempo(e, 240.0f, LE_TEMPO_SOURCE_MANUAL) == LE_OK);
+  CHECK(le_engine_import_track(e, 0, pcm, 168000) == LE_OK);
+  CHECK(le_engine_commit_session(e, 168000, 14) == LE_OK);
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  es_run(e, 20480, 0);
+  CHECK(le_engine_set_clock_output(e, 0, 1, 1, 0) == LE_OK);
+  CHECK(le_engine_attach_midi_out(e, 0, es_open(&o, "out")) == LE_OK);
+  es_run(e, 150000, 168);
+  const int first = (int)llround(o.at[0]);
+  CHECK(o.b[0] == LE_MIDI_CLOCK_TICK && first >= 20 && first <= 22);
+  es_check_ticks(&o, first, 168);
+  CHECK(o.b[84 - first] == LE_MIDI_CLOCK_START);
+  CHECK(fabs(o.at[85 - first] - 84.0) < 1e-4);
+  CHECK(es_count(&o, LE_MIDI_CLOCK_START) == 1);
+  /* Detached: its Stop, and nothing after. */
+  CHECK(le_engine_detach_midi_out(e, 0) == LE_OK);
+  CHECK(o.b[o.n - 1] == LE_MIDI_CLOCK_STOP);
+  const int n = o.n;
+  es_run(e, 24000, 0);
+  CHECK(o.n == n);
+  CHECK(!e->clock_send.armed && !e->clock_send.active);
+  le_engine_destroy(e);
+}
+
+/* The source's messages go to the other outputs as they come, in every mode;
+ * never to the device they come from, and never to one whose device is not
+ * known to be another. */
+static void test_clock_send_relay(void) {
+  printf("test_clock_send_relay\n");
+  for (int mode = 0; mode < 2; ++mode) {
+    static es_out back, all, ticks, off;
+    mi_fake_capture c;
+    le_engine* e =
+        es_rig(NULL, mode ? LE_LOOPER_MODE_FREE : LE_LOOPER_MODE_MULTI, 96000,
+               120.0f, 4);
+    memset(&c, 0, sizeof(c));
+    strcpy(c.sink.device, "synth");
+    CHECK(le_engine_attach_midi_input(e, mi_capture(&c), 2) == LE_OK);
+    CHECK(le_engine_attach_midi_out(e, 0, es_open(&back, "synth")) == LE_OK);
+    CHECK(le_engine_attach_midi_out(e, 1, es_open(&all, "a")) == LE_OK);
+    CHECK(le_engine_attach_midi_out(e, 2, es_open(&ticks, "b")) == LE_OK);
+    CHECK(le_engine_attach_midi_out(e, 3, es_open(&off, "c")) == LE_OK);
+    CHECK(le_engine_set_clock_output(e, 0, 1, 1, 0) == LE_OK);
+    CHECK(le_engine_set_clock_output(e, 1, 1, 1, 10) == LE_OK);
+    CHECK(le_engine_set_clock_output(e, 2, 1, 0, 0) == LE_OK);
+    /* Not the source yet: nothing passes. */
+    CHECK(le_midi_sink_push(&c.sink, 0xF8, 0, 0, ec_now_ns) == 1);
+    es_run(e, 1280, 0);
+    CHECK(all.n == 0 && ticks.n == 0);
+    CHECK(le_engine_set_clock_sync(e, 2, 0, 0) == LE_OK);
+    CHECK(le_engine_play(e, 0) == LE_OK);
+    es_run(e, 1280, 0);
+    CHECK(all.n == 0); /* Segno's own clock is not sent */
+    const uint8_t in[][3] = {{0xF2, 5, 1},    {0xFB, 0, 0}, {0xF8, 0, 0},
+                             {0x90, 60, 100}, {0xF8, 0, 0}, {0xFC, 0, 0},
+                             {0xFA, 0, 0},    {0xF8, 0, 0}};
+    for (int i = 0; i < 8; ++i) {
+      ec_now_ns += 1000000;
+      CHECK(le_midi_sink_push(&c.sink, in[i][0], in[i][1], in[i][2],
+                              ec_now_ns) == 1);
+      (void)le_clock_send_pass(e); /* one wake, no block */
+      CHECK(ticks.n == (i >= 2) + (i >= 4) + (i >= 7));
+    }
+    const uint8_t want[] = {0xF2, 5, 1, 0xFB, 0xF8, 0xF8, 0xFC, 0xFA, 0xF8};
+    CHECK(all.n == 9 && memcmp(all.b, want, 9) == 0);
+    CHECK(es_count(&ticks, 0xF8) == 3);
+    CHECK(back.n == 0 && off.n == 0);
+    /* Another source: a Stop for what this one started. */
+    CHECK(le_engine_set_clock_sync(e, 4, 0, 0) == LE_OK);
+    es_run(e, 1280, 0);
+    CHECK(all.n == 10 && all.b[9] == 0xFC);
+    CHECK(le_engine_set_clock_sync(e, 2, 0, 0) == LE_OK);
+    es_run(e, 1280, 0);
+    CHECK(le_midi_sink_push(&c.sink, 0xFB, 0, 0, ec_now_ns) == 1);
+    es_run(e, 1280, 0);
+    CHECK(all.n == 11 && all.b[10] == 0xFB);
+    /* Internal again: a Stop for what the source started, then, in Multi,
+     * Segno's own clock, for the source's device too. */
+    CHECK(le_engine_set_clock_sync(e, -1, 0, 0) == LE_OK);
+    es_run(e, 108800, 0); /* past a bar line, where Start goes out */
+    CHECK(all.b[11] == 0xFC);
+    CHECK((all.n > 12) == (mode == 0) && (back.n > 0) == (mode == 0));
+    /* Back to the source while Segno's clock runs: Stop, and the source's
+     * device hears no more. The Stop goes before what the source sends. */
+    CHECK(le_engine_set_clock_sync(e, 2, 0, 0) == LE_OK);
+    es_run(e, 128, 0);
+    CHECK(le_midi_sink_push(&c.sink, 0xFA, 0, 0, ec_now_ns) == 1);
+    es_run(e, 12800, 0);
+    CHECK(all.b[all.n - 2] == 0xFC);
+    CHECK(all.b[all.n - 1] == 0xFA);
+    const int n = back.n;
+    CHECK(es_count(&all, 0xFC) == (mode ? 3 : 4));
+    CHECK(le_midi_sink_push(&c.sink, 0xF8, 0, 0, ec_now_ns) == 1);
+    es_run(e, 1280, 0);
+    CHECK(back.n == n);
+    /* A source that says nothing of its device. */
+    c.sink.device[0] = '\0';
+    CHECK(le_engine_attach_midi_input(e, mi_capture(&c), 2) == LE_OK);
+    const int a = all.n;
+    CHECK(le_midi_sink_push(&c.sink, 0xF8, 0, 0, ec_now_ns) == 1);
+    es_run(e, 1280, 0);
+    CHECK(all.n == a);
+    le_engine_destroy(e);
+  }
+}
+
+/* One Segno follows another over a cable: its loop is on the same frame. */
+static void test_clock_send_to_segno(void) {
+  printf("test_clock_send_to_segno\n");
+  static es_out o;
+  mi_fake_capture c;
+  le_engine* b = ct_rig(&c, LE_LOOPER_MODE_MULTI, 1, 192000, 120.0f, 8);
+  CHECK(le_engine_stop_track(b, 0) == LE_OK);
+  drain(b);
+  le_engine* a = es_rig(&o, LE_LOOPER_MODE_MULTI, 192000, 120.0f, 8);
+  o.cable = &c;
+  b->frame_clock = a->frame_clock;
+  es_run(a, 1280, 0);
+  b->frame_clock = a->frame_clock;
+  CHECK(le_engine_play(a, 0) == LE_OK);
+  float in[128] = {0}, out[128];
+  int worst = 0;
+  for (int k = 0; k < 480000 / 128; ++k) {
+    ec_now_ns = (uint64_t)llround(es_time(a));
+    le_engine_process(b, out, in, 128);
+    es_run(a, 128, 0);
+    if (k < 20) continue;
+    int d = abs(a->clock.position - b->clock.position);
+    if (d > 96000) d = 192000 - d;
+    if (d > worst) worst = d;
+  }
+  CHECK(ct_state(b, 0) == LE_TRACK_PLAYING);
+  printf("  %d frames apart at most\n", worst);
+  CHECK(worst <= 1);
+  CHECK(le_engine_stop_track(a, 0) == LE_OK);
+  for (int k = 0; k < 20; ++k) {
+    ec_now_ns = (uint64_t)llround(es_time(a));
+    le_engine_process(b, out, in, 128);
+    es_run(a, 128, 0);
+  }
+  CHECK(ct_state(b, 0) == LE_TRACK_STOPPED);
+  le_engine_destroy(a);
+  le_engine_destroy(b);
+}
+
+/* The audio thread wakes the scheduler when the clock starts, stops or changes
+ * its tempo, and never in between. */
+static void test_clock_send_wakes(void) {
+  printf("test_clock_send_wakes\n");
+  static es_out o;
+  le_engine* e = es_rig(&o, LE_LOOPER_MODE_MULTI, 96000, 120.0f, 4);
+  cl_follow(e, -1, 1);
+  es_run(e, 1280, 0);
+  uint32_t wakes = e->clock_send.a_wake;
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  es_run(e, 128, 0);
+  CHECK(e->clock_send.a_wake == wakes + 1u);
+  es_run(e, 192000, 0);
+  CHECK(e->clock_send.a_wake == wakes + 1u);
+  CHECK(le_engine_set_tempo(e, 121.0f) == LE_OK);
+  es_run(e, 96000, 0);
+  CHECK(e->clock_send.a_wake == wakes + 2u);
+  CHECK(le_engine_stop_track(e, 0) == LE_OK);
+  es_run(e, 96000, 0);
+  CHECK(e->clock_send.a_wake == wakes + 3u);
+  le_engine_destroy(e);
+}
+
+/* 10 000 ticks at 300 BPM: each on its beat, one Start, none late. */
+static void test_clock_send_long(void) {
+  printf("test_clock_send_long\n");
+  static es_out o;
+  le_engine* e = es_rig(&o, LE_LOOPER_MODE_MULTI, 38400, 300.0f, 4);
+  CHECK(le_engine_play(e, 0) == LE_OK);
+  es_run(e, 4000128, 96);
+  CHECK(es_count(&o, LE_MIDI_CLOCK_TICK) >= 10000);
+  CHECK(es_count(&o, LE_MIDI_CLOCK_START) == 1);
+  es_check_ticks(&o, 0, 96);
+  CHECK(mi_snapshot(e).clock_send_late_ticks == 0u);
+  le_engine_destroy(e);
+}
+
+static void run_engine_clock_send_tests(void) {
+  test_clock_send_arguments();
+  test_clock_send_modes();
+  test_clock_send_per_output();
+  test_clock_send_retime_and_slip();
+  test_clock_send_first_take();
+  test_clock_send_first_take_without_tempo();
+  test_clock_send_joins();
+  test_clock_send_relay();
+  test_clock_send_to_segno();
+  test_clock_send_wakes();
+  test_clock_send_long();
+}
