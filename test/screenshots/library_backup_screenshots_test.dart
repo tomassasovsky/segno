@@ -132,6 +132,7 @@ void main() {
     WidgetTester tester, {
     Locale? locale,
     StorageCubit? storageCubit,
+    StorageRepository? storage,
   }) async {
     final looper = _MockLooperBloc();
     whenListen(
@@ -154,7 +155,7 @@ void main() {
           RepositoryProvider<SessionRepository>.value(value: sessions),
           RepositoryProvider<PedalRepository>.value(value: pedal),
           RepositoryProvider<GuardRegistry>.value(value: GuardRegistry()),
-          RepositoryProvider<StorageRepository>.value(value: drive),
+          RepositoryProvider<StorageRepository>.value(value: storage ?? drive),
         ],
         child: MultiBlocProvider(
           providers: [
@@ -209,6 +210,37 @@ void main() {
     await tester.pumpAndSettle();
   }, skip: !rendersScreenshots);
 
+  // The result with Eject, then the drive out or still in (SEG-179).
+  for (final (name, status, failed, locale) in [
+    ('done', RemovableVolumeStatus.mounted, false, null),
+    ('done_safe', RemovableVolumeStatus.ejected, false, null),
+    ('done_eject_failed', RemovableVolumeStatus.mounted, true, null),
+    ('done_es', RemovableVolumeStatus.mounted, false, const Locale('es')),
+  ]) {
+    testWidgets('Backed up, with Eject: $name', (tester) async {
+      final states = StreamController<StorageState>.broadcast();
+      addTearDown(states.close);
+      await openLibrary(
+        tester,
+        locale: locale,
+        storageCubit: mockStorageCubit(
+          state: StorageState(volumes: [drive.volume]),
+          states: states.stream,
+        ),
+      );
+      await backUp(tester);
+      drive.status = status;
+      states.add(
+        StorageState(
+          volumes: [drive.volume],
+          ejectFailed: failed ? drive.generation : null,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await shot(name);
+    }, skip: !rendersScreenshots);
+  }
+
   testWidgets('The Backups page (LibBackups)', (tester) async {
     // Made in the test's own zone, so its writes run on the test's clock.
     final saved = presets = _presets();
@@ -220,6 +252,24 @@ void main() {
     await tester.tap(find.byKey(const Key('library_backup_$_id')));
     await tester.pumpAndSettle();
     await shot('usb_list');
+  }, skip: !rendersScreenshots);
+
+  testWidgets('The Backups page with two drives in', (tester) async {
+    Directory('${temp.path}/usb2').createSync();
+    final other = FakeDrive(
+      '${temp.path}/usb2',
+      storageIo: FakeStorageIo(),
+      generation: 4,
+      label: 'STUDIO',
+    );
+    addTearDown(other.close);
+    final both = FakeDrives([drive, other]);
+    await openLibrary(tester, storage: both);
+    both.announce();
+    await openBackups(tester);
+    await tester.tap(find.byKey(const Key('library_backups_drive_4')));
+    await tester.pumpAndSettle();
+    await shot('usb_two_drives');
   }, skip: !rendersScreenshots);
 
   // The board's case: one of the drive's three is already saved, so Keep

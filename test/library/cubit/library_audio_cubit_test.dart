@@ -469,6 +469,7 @@ void main() {
         cubit.state.export,
         LibraryExportDone(
           '$exports/Evening loop',
+          generation: 3,
           drive: 'SANDISK',
           folder: 'Performances',
         ),
@@ -595,6 +596,7 @@ void main() {
         cubit.state.export,
         LibraryExportDone(
           '$exports/Evening loop',
+          generation: 3,
           drive: 'USB',
           folder: 'Performances',
         ),
@@ -1057,6 +1059,7 @@ void main() {
         cubit.state.export,
         const LibraryExportDone(
           'session:s-a',
+          generation: 3,
           drive: 'USB',
           folder: 'Sessions',
         ),

@@ -3,32 +3,71 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:segno/l10n/l10n.dart';
+import 'package:segno/library/view/library_audio_tab.dart';
 import 'package:segno/settings/view/setup_kit.dart';
 import 'package:segno/storage/cubit/storage_cubit.dart';
 import 'package:segno/storage/view/storage_destinations.dart';
+import 'package:segno/theme/theme.dart';
 import 'package:storage_repository/storage_repository.dart';
 
-/// What to say about the drive [generation] in place of a finished copy's
-/// line: that it is being ejected, why it was not, or that it is safe to
-/// remove. Null while nothing has been asked of it, and once it is gone.
-({String text, bool failed})? libraryEjectLine(
-  AppLocalizations l10n,
-  StorageState state,
-  int generation,
-) {
-  final volume = state.volumes
-      .where((v) => v.generation == generation)
-      .firstOrNull;
-  if (volume == null) return null;
-  if (volume.status == RemovableVolumeStatus.ejected) {
-    return (text: l10n.storageUsbSafeToRemove, failed: false);
+/// The line of a finished copy: [done], then in its place that the drive is
+/// being ejected or safe to remove. Why an eject failed stands under it.
+class LibraryEjectLine extends StatelessWidget {
+  /// Creates the line for the drive [generation].
+  const new({
+    required this.generation,
+    required this.done,
+    required this.style,
+    super.key,
+  });
+
+  /// The drive ([RemovableVolume.generation]).
+  final int generation;
+
+  /// What the copy says until the drive is ejected, and once it is out.
+  final String done;
+
+  /// The line's style.
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final state = context.watch<StorageCubit>().state;
+    final volume = state.volumes
+        .where((v) => v.generation == generation)
+        .firstOrNull;
+    final text = switch (volume?.status) {
+      RemovableVolumeStatus.ejecting => l10n.storageUsbEjecting,
+      RemovableVolumeStatus.ejected => l10n.storageUsbSafeToRemove,
+      _ => done,
+    };
+    final warning = volume == null ? null : ejectWarning(l10n, state, volume);
+    return Semantics(
+      liveRegion: true,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          LibraryFootSwitcher(
+            child: AppText(text, key: ValueKey(text), style: style),
+          ),
+          if (warning case (final key, final words)) ...[
+            const SizedBox(height: 6),
+            AppText(
+              words,
+              key: key,
+              style: TextStyle(
+                color: context.libraryPalette.failure,
+                fontSize: 22,
+                height: 1.3,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
-  if (ejectWarning(l10n, state, volume) case (_, final words)) {
-    return (text: words, failed: true);
-  }
-  return volume.status == RemovableVolumeStatus.ejecting
-      ? (text: l10n.storageUsbEjecting, failed: false)
-      : null;
 }
 
 /// `Eject` for the drive a copy or a backup just went to, as the Storage page
@@ -60,7 +99,11 @@ class _LibraryEjectButtonState extends State<LibraryEjectButton> {
 
   // What holds the drive is read on occasions only, and the last one may have
   // been during the copy that just ended.
-  void _refresh() => unawaited(context.read<StorageCubit>().refresh());
+  void _refresh() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted) return;
+    final cubit = context.read<StorageCubit>()..forgetEjectFailure();
+    unawaited(cubit.refresh());
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -82,13 +125,15 @@ class _LibraryEjectButtonState extends State<LibraryEjectButton> {
       ),
       _ => null,
     };
-    if (action case (final label, final onTap)) {
-      return SetupMorphButton(
-        key: const Key('library_eject'),
-        label: label,
-        onTap: onTap,
-      );
-    }
-    return const SizedBox.shrink();
+    return LibraryFootSwitcher(
+      child: switch (action) {
+        (final label, final onTap) => SetupMorphButton(
+          key: const Key('library_eject'),
+          label: label,
+          onTap: onTap,
+        ),
+        null => const SizedBox.shrink(),
+      },
+    );
   }
 }

@@ -409,11 +409,44 @@ void main() {
     await press(tester, 'library_copy_start');
   });
 
-  shoot('copied', (tester) async {
-    await pump(tester);
-    await copyTake(tester);
-    await press(tester, 'library_copy_start');
-  });
+  // Where the copy is, with Eject; then the drive ejecting, out and stuck
+  // (SEG-179).
+  for (final (name, status, failed, locale) in [
+    ('copied', RemovableVolumeStatus.mounted, false, null),
+    ('eject_ejecting', RemovableVolumeStatus.ejecting, false, null),
+    ('eject_safe', RemovableVolumeStatus.ejected, false, null),
+    ('eject_failed', RemovableVolumeStatus.mounted, true, null),
+    ('es_copied', RemovableVolumeStatus.mounted, false, const Locale('es')),
+    (
+      'es_eject_failed',
+      RemovableVolumeStatus.mounted,
+      true,
+      const Locale('es'),
+    ),
+  ]) {
+    shoot(name, (tester) async {
+      final states = StreamController<StorageState>.broadcast();
+      addTearDown(states.close);
+      await pump(
+        tester,
+        locale: locale,
+        storageCubit: mockStorageCubit(
+          state: StorageState(volumes: [drive.volume]),
+          states: states.stream,
+        ),
+      );
+      await copyTake(tester);
+      await press(tester, 'library_copy_start');
+      drive.status = status;
+      states.add(
+        StorageState(
+          volumes: [drive.volume],
+          ejectFailed: failed ? drive.generation : null,
+        ),
+      );
+      await tester.pumpAndSettle();
+    });
+  }
 
   // What the boards do not draw.
   shoot('nothing_selected', pump);

@@ -316,6 +316,79 @@ void main() {
     expect(find.byKey(const Key('library_audio_delete')), findsOneWidget);
   });
 
+  testWidgets('Eject on the result: Ejecting with Cancel, then Safe to remove '
+      'once the drive is out, and a failed eject says so', (tester) async {
+    final states = StreamController<StorageState>.broadcast();
+    addTearDown(states.close);
+    final storage = mockStorageCubit(
+      state: StorageState(volumes: [drive.volume]),
+      states: states.stream,
+    );
+    await openAudio(tester, storageCubit: storage);
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_main');
+    await press(tester, 'library_copy_start');
+    verify(storage.forgetEjectFailure).called(1);
+    expect(
+      find.text(l10n.libraryAudioCopied('USB', 'Performances')),
+      findsOneWidget,
+    );
+
+    final eject = find.byKey(const Key('library_eject'));
+    await tester.tap(eject);
+    await tester.pumpAndSettle();
+    verify(() => storage.eject(drive.generation)).called(1);
+    // The tap alone does not say it is safe.
+    expect(find.text(l10n.storageUsbSafeToRemove), findsNothing);
+
+    states.add(
+      StorageState(volumes: [drive.volume], ejectFailed: drive.generation),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.storageEjectFailed), findsOneWidget);
+    expect(find.text(l10n.storageUsbSafeToRemove), findsNothing);
+    expect(
+      find.descendant(of: eject, matching: find.text(l10n.storageEject)),
+      findsOneWidget,
+    );
+
+    drive.status = RemovableVolumeStatus.ejecting;
+    states.add(StorageState(volumes: [drive.volume]));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.storageUsbEjecting), findsOneWidget);
+    expect(find.text(l10n.storageUsbSafeToRemove), findsNothing);
+    await tester.tap(eject);
+    await tester.pumpAndSettle();
+    verify(storage.cancelEject).called(1);
+
+    drive.status = RemovableVolumeStatus.ejected;
+    states.add(StorageState(volumes: [drive.volume]));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.storageUsbSafeToRemove), findsOneWidget);
+    expect(eject, findsNothing);
+  });
+
+  testWidgets('Eject waits while something else is written to the '
+      'drive', (tester) async {
+    final storage = mockStorageCubit(
+      state: StorageState(
+        volumes: [drive.volume],
+        holders: {
+          drive.generation: const {WritePurpose.recording},
+        },
+      ),
+    );
+    await openAudio(tester, storageCubit: storage);
+    await tester.tap(row(single.path));
+    await tester.pumpAndSettle();
+    await press(tester, 'library_audio_main');
+    await press(tester, 'library_copy_start');
+    await tester.tap(find.byKey(const Key('library_eject')));
+    await tester.pumpAndSettle();
+    verifyNever(() => storage.eject(any()));
+  });
+
   testWidgets('a running copy leaves the list usable, is there on return, '
       'and Cancel leaves nothing', (tester) async {
     final hold = Completer<void>();

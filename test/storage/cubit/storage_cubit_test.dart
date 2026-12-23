@@ -343,6 +343,20 @@ void main() {
       expect(cubit.state.ejectTaken, isFalse);
     });
 
+    test('forgetEjectFailure drops a failed eject', () async {
+      build(volumes: [usbRecord(1)]);
+      await pumpEventQueue();
+
+      final ejecting = cubit.eject(1);
+      await pumpEventQueue();
+      rig.client.settleEject('req-1', ok: false, reason: 'busy');
+      await ejecting;
+      expect(cubit.state.ejectFailed, 1);
+
+      cubit.forgetEjectFailure();
+      expect(cubit.state.ejectFailed, isNull);
+    });
+
     test('a drive that turns ejected after a failed eject is no longer '
         'reported as failed', () async {
       build(volumes: [usbRecord(1)]);

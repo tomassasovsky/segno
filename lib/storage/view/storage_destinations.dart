@@ -59,9 +59,7 @@ String? destinationRefusal(
     const Key('storage_eject_stuck'),
     l10n.storageEjectStuck,
   ),
-  _
-      when state.ejectTaken &&
-          volume.status == RemovableVolumeStatus.ejecting =>
+  _ when state.ejectTaken && volume.status == RemovableVolumeStatus.ejecting =>
     (const Key('storage_eject_underway'), l10n.storageEjectUnderway),
   _ => null,
 };

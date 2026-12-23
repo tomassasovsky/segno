@@ -213,11 +213,7 @@ final class LibraryBackupInterrupted extends LibraryBackup {
 /// The backup landed on the drive.
 final class LibraryBackupDone extends LibraryBackup {
   /// Creates the done state for [id].
-  const new({
-    required super.id,
-    required super.name,
-    required this.generation,
-  });
+  const new({required super.id, required super.name, required this.generation});
 
   /// Which drive it is on ([RemovableVolume.generation]).
   final int generation;
@@ -262,7 +258,7 @@ class LibraryState extends Equatable {
     this.restoreError,
     this.restoredId,
     this.driveFreeBytes,
-    this.lastBackupDrive,
+    this.backupsDrive,
   });
 
   /// The section on screen.
@@ -325,17 +321,22 @@ class LibraryState extends Equatable {
   /// it cannot be measured.
   final int? driveFreeBytes;
 
-  /// The drive the last backup went to ([RemovableVolume.generation]), or null
-  /// before the first one.
-  final int? lastBackupDrive;
+  /// The drive whose backups the player looks at, by its
+  /// [RemovableVolume.generation]: the one chosen, or the one the last backup
+  /// went to; null before either.
+  final int? backupsDrive;
 
-  /// The drive whose backups show: the one the last backup went to, else the
-  /// first; null when none is readable.
-  RemovableVolume? get backupsVolume {
-    final readable = volumes.where((v) => v.readable);
-    return readable.where((v) => v.generation == lastBackupDrive).firstOrNull ??
-        readable.firstOrNull;
-  }
+  /// The drives whose backups can be read.
+  List<RemovableVolume> get readableVolumes => [
+    for (final v in volumes)
+      if (v.readable) v,
+  ];
+
+  /// The drive whose backups show: [backupsDrive], else the first; null when
+  /// none is readable.
+  RemovableVolume? get backupsVolume =>
+      readableVolumes.where((v) => v.generation == backupsDrive).firstOrNull ??
+      readableVolumes.firstOrNull;
 
   /// Whether a drive is mounted and readable.
   bool get hasReadableVolume => volumes.any((v) => v.readable);
@@ -384,7 +385,7 @@ class LibraryState extends Equatable {
     LibraryRestoreError? restoreError,
     SessionId? restoredId,
     int? driveFreeBytes,
-    int? lastBackupDrive,
+    int? backupsDrive,
     bool clearDriveFreeBytes = false,
     bool clearBackup = false,
     bool clearSelectedBackup = false,
@@ -419,7 +420,7 @@ class LibraryState extends Equatable {
     driveFreeBytes: clearDriveFreeBytes
         ? null
         : (driveFreeBytes ?? this.driveFreeBytes),
-    lastBackupDrive: lastBackupDrive ?? this.lastBackupDrive,
+    backupsDrive: backupsDrive ?? this.backupsDrive,
   );
 
   @override
@@ -442,6 +443,6 @@ class LibraryState extends Equatable {
     restoreError,
     restoredId,
     driveFreeBytes,
-    lastBackupDrive,
+    backupsDrive,
   ];
 }

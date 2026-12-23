@@ -180,6 +180,11 @@ class StorageCubit({
     }
   }
 
+  /// Drops the word of an eject that failed before: new files are on the drive
+  /// and nobody has tried to eject it since.
+  void forgetEjectFailure() =>
+      emit(state.copyWith(ejectFailed: () => null, ejectBlockedBy: () => null));
+
   /// Withdraws the eject in flight if the helper has not taken it yet. If it
   /// has, nothing can stop it, and [StorageState.ejectTaken] says so.
   Future<void> cancelEject() async {
