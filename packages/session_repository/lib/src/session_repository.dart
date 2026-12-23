@@ -1178,8 +1178,9 @@ class SessionRepository {
   /// name in one rename once its manifest, carrying the name, is written. A
   /// power cut leaves the staged directory, which the next catalog read
   /// removes, never a half session, and a failure removes the copy. It holds
-  /// a `sessionWrite` guard on the new bundle while it writes, so it is
-  /// refused during a shutdown.
+  /// a `sessionWrite` guard on the new bundle while it writes the manifest
+  /// and the name, so it is refused during a shutdown; the caller holds the
+  /// drive for the copy.
   ///
   /// Throws [ArgumentError] when [source] is not a bundle, [GuardRefused]
   /// when the guard table forbids the write and [FileSystemException] when
@@ -1213,11 +1214,6 @@ class SessionRepository {
     OperationGuard? guard;
     _staging.add(staging.path);
     try {
-      guard = _guards.enter(
-        GuardKind.sessionWrite,
-        GuardScope.internal(item: target.path),
-        purpose: name,
-      );
       staging.createSync();
       final sourceManifest = File('$source/${Session.manifestName}');
       final before = sourceManifest.readAsStringSync();
@@ -1238,6 +1234,13 @@ class SessionRepository {
       if (sourceManifest.readAsStringSync() != before) {
         throw FileSystemException('backup changed while it copied', source);
       }
+      // Only now is a session written: the copy is no one else's to see, and
+      // another session may open while it runs.
+      guard = _guards.enter(
+        GuardKind.sessionWrite,
+        GuardScope.internal(item: target.path),
+        purpose: name,
+      );
       final manifest = '${staging.path}/${Session.manifestName}';
       _writeManifestNamed(
         from: sourceManifest.path,

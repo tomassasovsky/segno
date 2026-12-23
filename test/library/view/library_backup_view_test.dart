@@ -403,6 +403,22 @@ void main() {
     expect(find.byKey(const Key('library_page')), findsOneWidget);
   });
 
+  testWidgets('a drive pulled during a restore says so on the page', (
+    tester,
+  ) async {
+    final hold = Completer<String>();
+    await startRestore(tester, hold);
+    hold.completeError(const FileSystemException('gone'));
+    await tester.pumpAndSettle();
+    drive
+      ..present = false
+      ..announce();
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('library_connect_usb')), findsOneWidget);
+    expect(find.text(l10n.libraryRestoreFailed), findsOneWidget);
+  });
+
   testWidgets('a restore that fails after the page closed says so in the '
       'band', (tester) async {
     final hold = Completer<String>();

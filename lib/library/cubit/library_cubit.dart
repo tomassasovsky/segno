@@ -46,8 +46,9 @@ class LibraryCubit({
   required final LogSink _log,
   required final GuardRegistry _guards,
 
-  /// Told of a restore that failed while no Backups page could say so.
-  required final void Function() _onRestoreFailedAway,
+  /// Told of a restore that ended where this page cannot say so: it added a
+  /// session after the Library closed, or failed with no Backups page open.
+  required final void Function({required bool restored}) _onRestoreEndedAway,
 
   /// How often a playing preview's progress is read.
   final Duration _listenPoll = const Duration(milliseconds: 100),
@@ -370,69 +371,81 @@ class LibraryCubit({
   /// press while one runs does nothing. A player who left the USB list
   /// meanwhile keeps their own selection; the catalog still reads again.
   ///
-  /// The drive is held under [purpose] while it is read, so an eject or a
-  /// take recorded to it waits for the copy.
-  Future<void> restore({required String purpose}) async {
+  /// The drive is held while it is read, so an eject, a shutdown or a take
+  /// recorded to it waits for the copy.
+  Future<void> restore() async {
     final drive = _readableDrive;
     final backup = state.backups
         .where((b) => b.id == state.selectedBackup)
         .firstOrNull;
     if (drive == null || backup == null || state.restoring != null) return;
     emit(state.copyWith(restoring: backup.name, clearRestoreError: true));
-    OperationGuard? reading;
+    HeldLease? reading;
+    final SessionId id;
     try {
-      final item = '${AudioExportFolders.sessions}/${backup.id}';
-      reading = _guards.enter(
-        GuardKind.transfer,
-        GuardScope.removable(drive.generation, item: item),
-        purpose: purpose,
+      reading = _storage.acquire(
+        RemovableDestination(drive.generation),
+        WritePurpose.restore,
       );
-      await _landRestore(_sessions.restoreFrom('${drive.mountPoint}/$item'));
+      id = await _sessions.restoreFrom(
+        '${drive.mountPoint}/${AudioExportFolders.sessions}/${backup.id}',
+      );
+    } on StorageBusy catch (busy) {
+      _restoreFailed(blockedBy: busy.kind);
+      return;
     } on GuardRefused catch (refused) {
-      if (isClosed) return;
-      emit(
-        state.copyWith(
-          clearRestoring: true,
-          restoreError: LibraryRestoreError.busy,
-          restoreBlockedBy:
-              refused.blockers.firstOrNull?.kind ?? GuardKind.sessionWrite,
-        ),
+      _restoreFailed(
+        blockedBy: refused.blockers.firstOrNull?.kind ?? GuardKind.sessionWrite,
       );
+      return;
     } on Object {
-      // Where the Backups page does not show it, the app's band does.
-      if (isClosed ||
-          state.location != LibraryLocation.usb ||
-          _readableDrive == null) {
-        _onRestoreFailedAway();
-      }
       _restoreFailed();
+      return;
     } finally {
       reading?.release();
     }
+    if (isClosed) _onRestoreEndedAway(restored: true);
+    await _restored(id);
   }
 
-  /// Follows a restore an earlier Library started, which reports its failure
+  /// Follows a restore an earlier Library started, which tells its end
   /// itself.
   Future<void> _follow(RunningRestore running) async {
+    final SessionId id;
     try {
-      await _landRestore(running.session);
+      id = await running.session;
     } on Object {
-      _restoreFailed();
+      if (!isClosed) {
+        emit(
+          state.copyWith(
+            clearRestoring: true,
+            restoreError: LibraryRestoreError.failed,
+          ),
+        );
+      }
+      return;
     }
+    await _restored(id);
   }
 
-  void _restoreFailed() {
+  /// The Backups page says why; away from it the app's band says it failed.
+  void _restoreFailed({GuardKind? blockedBy}) {
+    if (isClosed || state.location != LibraryLocation.usb) {
+      _onRestoreEndedAway(restored: false);
+    }
     if (isClosed) return;
     emit(
       state.copyWith(
         clearRestoring: true,
-        restoreError: LibraryRestoreError.failed,
+        restoreError: blockedBy == null
+            ? LibraryRestoreError.failed
+            : LibraryRestoreError.busy,
+        restoreBlockedBy: blockedBy,
       ),
     );
   }
 
-  Future<void> _landRestore(Future<SessionId> session) async {
-    final id = await session;
+  Future<void> _restored(SessionId id) async {
     if (isClosed) return;
     final watching = state.location == LibraryLocation.usb;
     emit(

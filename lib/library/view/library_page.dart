@@ -52,7 +52,11 @@ class LibraryPage extends StatelessWidget {
             storage: context.read<StorageRepository>(),
             pedal: context.read<PedalRepository>(),
             guards: context.read<GuardRegistry>(),
-            onRestoreFailedAway: () {
+            onRestoreEndedAway: ({required restored}) {
+              if (restored) {
+                if (!session.isClosed) unawaited(session.refreshSessions());
+                return;
+              }
               if (notices == null || notices.isClosed) return;
               notices.show(
                 Notice(

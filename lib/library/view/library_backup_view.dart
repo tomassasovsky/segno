@@ -401,6 +401,9 @@ class LibraryBackupSection extends StatelessWidget {
     final unusable = context.select<LibraryCubit, RemovableVolume?>(
       (c) => c.state.unusableVolume,
     );
+    final restoreFailed = context.select<LibraryCubit, bool>(
+      (c) => c.state.restoreError != null,
+    );
     return Container(
       key: const Key('library_backups'),
       padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
@@ -411,10 +414,28 @@ class LibraryBackupSection extends StatelessWidget {
       ),
       child: switch ((readable, unusable)) {
         (true, _) => const LibraryBackupList(),
-        (false, final RemovableVolume volume) => LibraryUnusableUsb(
-          volume: volume,
+        (false, final unusable) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 22,
+          children: [
+            if (unusable == null)
+              const LibraryConnectUsb()
+            else
+              LibraryUnusableUsb(volume: unusable),
+            // The drive went away while a restore read it.
+            if (restoreFailed)
+              AppText(
+                context.l10n.libraryRestoreFailed,
+                key: const Key('library_restore_line'),
+                style: TextStyle(
+                  color: context.libraryPalette.failure,
+                  fontSize: 22,
+                  height: 1.3,
+                ),
+              ),
+          ],
         ),
-        (false, null) => const LibraryConnectUsb(),
       },
     );
   }
@@ -541,15 +562,7 @@ class LibraryBackupList extends StatelessWidget {
                 padding: 26,
                 onTap: state.selectedBackup == null
                     ? null
-                    : () => unawaited(
-                        cubit.restore(
-                          purpose: l10n.libraryRestorePurpose(
-                            state.backups
-                                .firstWhere((b) => b.id == state.selectedBackup)
-                                .name,
-                          ),
-                        ),
-                      ),
+                    : () => unawaited(cubit.restore()),
               ),
             ],
           ),

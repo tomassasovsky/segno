@@ -637,6 +637,7 @@ class _Drive extends StatelessWidget {
         WritePurpose.export => l10n.storagePurposeExport,
         WritePurpose.backup => l10n.storagePurposeBackup,
         WritePurpose.update => l10n.storagePurposeUpdate,
+        WritePurpose.restore => l10n.storagePurposeRestore,
       };
 }
 

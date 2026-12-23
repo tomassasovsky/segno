@@ -283,6 +283,30 @@ void main() {
       expect(r.runningRestore, isNull);
     });
 
+    test('another session may open while it copies', () async {
+      final backup = bundle(
+        drive,
+        's-x',
+        name: 'Evening loop',
+        files: {
+          'track0_lane0_L0.wav': [1],
+        },
+      );
+      final blockers = <List<ActiveOperation>>[];
+      SessionRepository.debugOnDuplicateWrite = (path) {
+        if (!path.endsWith('.wav')) return;
+        blockers.add(
+          guards.blockers(GuardKind.sessionApply, const GuardScope.internal()),
+        );
+      };
+      addTearDown(() => SessionRepository.debugOnDuplicateWrite = null);
+
+      await repo().restoreFrom(backup.path);
+
+      expect(blockers, [isEmpty]);
+      expect(guards.active, isEmpty);
+    });
+
     test('a backup replaced while it copies adds nothing', () async {
       final backup = bundle(
         drive,

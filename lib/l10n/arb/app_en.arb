@@ -6400,15 +6400,6 @@
             }
         }
     },
-    "libraryRestorePurpose": "Restoring {name}",
-    "@libraryRestorePurpose": {
-        "description": "What the Storage page shows on Eject while a backup is copied from the drive into the Library.",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
     "libraryBackedUp": "Backed up to USB.",
     "@libraryBackedUp": {
         "description": "After a backup lands on the drive."
@@ -6682,6 +6673,10 @@
     "storagePurposeUpdate": "reading an update",
     "@storagePurposeUpdate": {
         "description": "What holds a drive, after 'in use for' (storageUsbInUse): an update package is being copied off it (#1270 Part 8)."
+    },
+    "storagePurposeRestore": "restoring a backup",
+    "@storagePurposeRestore": {
+        "description": "What holds a drive, after 'in use for' (storageUsbInUse): a backup is being copied off it into the Library."
     },
     "powerTransferTitle": "Wait for the transfer",
     "@powerTransferTitle": {

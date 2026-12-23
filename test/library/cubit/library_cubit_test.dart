@@ -71,7 +71,7 @@ void main() {
     });
 
     LibraryCubit build() => LibraryCubit(
-      onRestoreFailedAway: () {},
+      onRestoreEndedAway: ({required restored}) {},
       log: silentLog,
       sessions: sessions,
       storage: volumes,
@@ -311,7 +311,7 @@ void main() {
       });
 
       LibraryCubit fast() => LibraryCubit(
-        onRestoreFailedAway: () {},
+        onRestoreEndedAway: ({required restored}) {},
         log: silentLog,
         sessions: sessions,
         storage: volumes,
