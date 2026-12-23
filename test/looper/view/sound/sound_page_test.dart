@@ -45,17 +45,15 @@ void main() {
       Future<void> Function(WidgetTester tester, SoundHarness sound) body,
     ) => testWidgets(name, (tester) => body(tester, SoundHarness()));
 
-    testSound('every input, track, player and output has a tile', (
+    testSound('every input, track and output has a tile', (
       tester,
       sound,
     ) async {
       await sound.pump(tester, rig: soundBoardRig());
-      for (final spot in [
+      for (final spot in <SoundSpot>[
         for (var i = 0; i < 3; i++) ChainSpot(FxDestination.liveInput(i)),
         for (var i = 0; i < 8; i++) ChainSpot(FxDestination.recordedTrack(i)),
         const ChainSpot(FxDestination.allTracks()),
-        const PlayerSpot(SoundPlayer.backing),
-        const PlayerSpot(SoundPlayer.click),
         for (var i = 0; i < 2; i++) ChainSpot(FxDestination.output(i)),
       ]) {
         expect(
@@ -64,6 +62,42 @@ void main() {
           reason: '$spot',
         );
       }
+    });
+
+    testSound('only the levels have the backing and the click', (
+      tester,
+      sound,
+    ) async {
+      Finder player(SoundPlayer player) =>
+          find.byKey(ValueKey(('board_tile', PlayerSpot(player) as SoundSpot)));
+      await sound.pump(tester, rig: soundBoardRig());
+      expect(player(SoundPlayer.backing), findsNothing);
+      expect(player(SoundPlayer.click), findsNothing);
+      await tap(tester, key('board_levels'));
+      for (final each in SoundPlayer.values) {
+        expect(tester.getSize(player(each)).height, greaterThan(800));
+      }
+      await tester.drag(player(SoundPlayer.backing), const Offset(0, 80));
+      await tester.pumpAndSettle();
+      verify(() => sound.backing.setLevel(any())).called(greaterThan(0));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(player(SoundPlayer.backing), findsNothing);
+    });
+
+    testSound("a track's tile shows its name, once it has one", (
+      tester,
+      sound,
+    ) async {
+      await sound.pump(tester, rig: soundPedalRig(), cursor: 0);
+      Finder text(int channel, String words) =>
+          find.descendant(of: trackTile(channel), matching: find.text(words));
+      expect(text(1, 'BOOM'), findsOneWidget);
+      expect(text(1, '2'), findsOneWidget);
+      expect(text(6, '7'), findsOneWidget);
+      expect(text(6, 'Track 7'), findsNothing);
+      // Seven inputs: the first, and how many more.
+      expect(text(3, '+6'), findsOneWidget);
     });
 
     testSound('it opens on the selected track, and a tile shows its board', (
@@ -75,7 +109,8 @@ void main() {
       await tap(tester, trackTile(2));
       expect(pedal('t0-0 0 Compressor'), findsNothing);
       expect(pedal('t2-1 0 Compressor'), findsOneWidget);
-      expect(find.text('RC20'), findsOneWidget);
+      // Its tile, and the board's heading.
+      expect(find.text('RC20'), findsNWidgets(2));
     });
 
     testSound('an input records into the tracks tapped, unless one records '
@@ -173,7 +208,7 @@ void main() {
       sound.changes.add(next);
       await tester.pumpAndSettle();
       expect(tile(const FxDestination.output(1)), findsNothing);
-      expect(find.text('GUITAR'), findsOneWidget);
+      expect(find.text('GUITAR'), findsNWidgets(2));
     });
 
     for (final locale in const [Locale('en'), Locale('es')]) {

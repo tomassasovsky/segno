@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
@@ -24,62 +26,96 @@ class StagePanelOutputs extends StatelessWidget {
   /// Told the outputs it should play on.
   final ValueChanged<int> onMask;
 
+  /// The most in one row, so a name of the player's own fits.
+  static const int _perRow = 4;
+
   @override
   Widget build(BuildContext context) {
     final outputs = watchOutputs(context, mask);
+    final columns = math.min(outputs.length, _perRow);
     return StagePanelSection(
       heading: context.l10n.stagePanelPlaysOn,
-      child: Row(
+      child: Column(
         spacing: 12,
         children: [
-          for (final (:bus, :name) in outputs)
-            Expanded(
-              child: StagePanelTap(
-                key: Key('stage_panel_output_$bus'),
-                radius: 14,
-                selected: outputMaskDrivesBus(mask, bus),
-                onTap: () => onMask(
-                  toggledBusMask(
-                    mask,
-                    bus,
-                    channels: context
-                        .read<LooperBloc>()
-                        .state
-                        .status
-                        .outputChannels,
-                  ),
-                ),
-                child: AnimatedContainer(
-                  duration: MediaQuery.disableAnimationsOf(context)
-                      ? Duration.zero
-                      : const Duration(milliseconds: 160),
-                  curve: Curves.easeOut,
-                  height: 64,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: outputMaskDrivesBus(mask, bus)
-                        ? context.stagePalette.ink
-                        : context.stagePanelPalette.choices,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: AppText(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: outputMaskDrivesBus(mask, bus)
-                          ? context.stagePanelPalette.onInk
-                          : context.stagePalette.muted,
-                      fontSize: 24,
-                      fontWeight: FontWeight.w600,
-                      height: 1,
+          for (var from = 0; from < outputs.length; from += _perRow)
+            Row(
+              spacing: 12,
+              children: [
+                for (final (:bus, :name) in outputs.skip(from).take(_perRow))
+                  Expanded(
+                    child: _Output(
+                      key: Key('stage_panel_output_$bus'),
+                      name: name,
+                      on: outputMaskDrivesBus(mask, bus),
+                      onTap: () => onMask(
+                        toggledBusMask(
+                          mask,
+                          bus,
+                          channels: context
+                              .read<LooperBloc>()
+                              .state
+                              .status
+                              .outputChannels,
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ),
+                for (var i = outputs.length; i < from + columns; i++)
+                  const Expanded(child: SizedBox.shrink()),
+              ],
             ),
         ],
       ),
     );
   }
+}
+
+/// One output, white while it plays there.
+class _Output extends StatelessWidget {
+  const new({
+    required this.name,
+    required this.on,
+    required this.onTap,
+    super.key,
+  });
+
+  final String name;
+  final bool on;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => StagePanelTap(
+    radius: 14,
+    selected: on,
+    onTap: onTap,
+    child: AnimatedContainer(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 160),
+      curve: Curves.easeOut,
+      height: 64,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: on
+            ? context.stagePalette.ink
+            : context.stagePanelPalette.choices,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: AppText(
+        name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: on
+              ? context.stagePanelPalette.onInk
+              : context.stagePalette.muted,
+          fontSize: 24,
+          fontWeight: FontWeight.w600,
+          height: 1,
+        ),
+      ),
+    ),
+  );
 }

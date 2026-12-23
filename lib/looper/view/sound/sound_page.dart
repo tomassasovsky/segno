@@ -55,15 +55,11 @@ import 'package:settings_repository/settings_repository.dart';
 /// Sound (SEG-248): one board of pedals for every input, track and output,
 /// with every board along the bottom.
 class SoundPage extends StatelessWidget {
-  /// Creates a [SoundPage] open on `initial` or `player`; on the selected
-  /// track when neither is given.
-  const new({this.initial, this.player, super.key});
+  /// Creates a [SoundPage] open on `initial`, or on the selected track.
+  const new({this.initial, super.key});
 
   /// Whose board it opens on.
   final FxDestination? initial;
-
-  /// The backing or the click, to open on it instead.
-  final SoundPlayer? player;
 
   @override
   Widget build(BuildContext context) => BlocProvider(
@@ -76,7 +72,7 @@ class SoundPage extends StatelessWidget {
     // typeface.
     child: Material(
       color: context.soundBoardPalette.ground,
-      child: SoundView(initial: initial, player: player),
+      child: SoundView(initial: initial),
     ),
   );
 }
@@ -127,13 +123,10 @@ class _Press {
 @visibleForTesting
 class SoundView extends StatefulWidget {
   /// Creates a [SoundView].
-  const new({this.initial, this.player, super.key});
+  const new({this.initial, super.key});
 
   /// See [SoundPage.initial].
   final FxDestination? initial;
-
-  /// See [SoundPage.player].
-  final SoundPlayer? player;
 
   @override
   State<SoundView> createState() => _SoundViewState();
@@ -166,7 +159,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   Duration _last = Duration.zero;
 
   // What is on show.
-  late SoundSpot _spot;
+  late ChainSpot _spot;
   int _open = 0;
 
   /// Whether the player opened the pedals every input shares (true) or the
@@ -188,7 +181,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   bool _onMenu = false;
   _ShelfFor? _shelf;
   bool _shelfOpen = false;
-  SoundSpot? _got;
+  ChainSpot? _got;
   Timer? _gotTimer;
 
   // A finger on the board.
@@ -202,7 +195,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
 
   /// The pedal just let go, until its move has landed.
   String? _landing;
-  SoundSpot? _overTile;
+  ChainSpot? _overTile;
   int? _overInput;
   bool _overRemove = false;
 
@@ -220,7 +213,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   BoardPlan _plan = BoardPlan(const []);
   InputsBoxPlan _box = InputsBoxPlan(0);
   BoardEnds _ends = (pad: false, recording: false);
-  List<List<SoundSpot>> _groups = const [];
+  List<List<ChainSpot>> _groups = const [];
   final Map<String, BoardPedal> _seen = {};
   BoardPedal? _closeUp;
 
@@ -250,10 +243,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     final initial =
         widget.initial ??
         FxDestination.recordedTrack(context.read<ControlCubit>().state.cursor);
-    _spot = switch (widget.player) {
-      final player? => PlayerSpot(player),
-      null => ChainSpot(_shownFor(initial)),
-    };
+    _spot = ChainSpot(_shownFor(initial));
     if (initial.part case FxRecordedPart()) {
       final inputs = boardInputs(_track(initial.index));
       _open = math.max(
@@ -475,10 +465,10 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
 
   // ---------- what is on show ----------
 
-  int _orderOf(SoundSpot spot) =>
+  int _orderOf(ChainSpot spot) =>
       [for (final group in _groups) ...group].indexOf(spot);
 
-  void _pick(SoundSpot spot, {int open = 0}) {
+  void _pick(ChainSpot spot, {int open = 0}) {
     if (spot == _spot) return _openInput(open);
     final way = _orderOf(spot) > _orderOf(_spot) ? 1.0 : -1.0;
     _endTurn();
@@ -633,7 +623,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     unawaited(_edits.undo());
   }
 
-  void _flash(SoundSpot spot) {
+  void _flash(ChainSpot spot) {
     _gotTimer?.cancel();
     setState(() => _got = spot);
     _gotTimer = Timer(const Duration(milliseconds: 700), () {
@@ -641,15 +631,15 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     });
   }
 
-  void _tapTile(SoundSpot spot) {
+  void _tapTile(ChainSpot spot) {
     if (_levels) return;
     if (!_copying) return _pick(spot);
     final pedal = _find(_zoomed);
     if (pedal != null) _copy(pedal, spot);
   }
 
-  void _copy(BoardPedal pedal, SoundSpot spot) {
-    if (spot == _spot || spot is! ChainSpot) return;
+  void _copy(BoardPedal pedal, ChainSpot spot) {
+    if (spot == _spot) return;
     unawaited(() async {
       final result = await _edits.copy(spot.destination, pedal.fx);
       if (result.committed && mounted) _flash(spot);
@@ -948,7 +938,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
   void _over(_Press press) {
     final at = press.now;
     final id = press.pedal!.id;
-    SoundSpot? tile;
+    ChainSpot? tile;
     int? input;
     var preview = _preview;
     final remove = at.dy < 118;
@@ -961,7 +951,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
     } else if (at.dy > 870) {
       final box = context.findRenderObject()! as RenderBox;
       final spot = _strip.currentState?.spotAt(box.localToGlobal(at));
-      if (spot is ChainSpot && spot != _spot) tile = spot;
+      if (spot != null && spot != _spot) tile = spot;
     } else if (!remove) {
       var near = 0;
       for (final (i, section) in _plan.sections.indexed) {
@@ -1639,15 +1629,7 @@ class _SoundViewState extends State<SoundView> with TickerProviderStateMixin {
                             ],
                             builder: (context) => BoardStrip(
                               key: _strip,
-                              groups: _levels
-                                  ? _groups
-                                  : [
-                                      for (final group in _groups)
-                                        [
-                                          for (final each in group)
-                                            if (each is! PlayerSpot) each,
-                                        ],
-                                    ],
+                              groups: _groups,
                               selected: spot,
                               levels: _levels,
                               held: held != null,

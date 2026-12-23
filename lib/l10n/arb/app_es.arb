@@ -2765,8 +2765,6 @@
     "stageBackingEnd": "Al final",
     "stageBackingRepeat": "Repetir",
     "stageBackingNext": "Siguiente",
-    "stageBackingRoute": "Suena en {outputs} · Ruteo ›",
-    "stageBackingRouteNone": "No suena en ninguna salida · Ruteo ›",
     "a11yStageBackingRow": "{name}, {state}",
     "a11yStageBackingPlaying": "sonando",
     "a11yStageBackingLoaded": "cargado, toca para reproducir",

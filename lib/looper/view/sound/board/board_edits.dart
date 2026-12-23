@@ -17,7 +17,7 @@ import 'package:segno/looper/model/sound_rig.dart';
 import 'package:segno/looper/view/fx/fx_chain_watch.dart';
 
 /// Which board is on show: the spot, and the input open in its box.
-typedef BoardPlaceShown = ({SoundSpot spot, int open, bool? shared});
+typedef BoardPlaceShown = ({ChainSpot spot, int open, bool? shared});
 
 /// Everything the Sound page changes, and the way back from each change.
 ///
@@ -318,23 +318,21 @@ class BoardEdits extends ChangeNotifier {
 
   /// Plays [spot] through the outputs of [mask], instead of through [before].
   /// An input that was never heard is heard from then on.
-  void setOutputs(SoundSpot spot, int mask, {required int before}) {
-    final silent = switch (spot) {
-      ChainSpot(:final destination)
-          when destination.kind == FxDestinationKind.liveInput &&
-              _monitors.state.forInput(destination.index).mode ==
-                  MonitorMode.off =>
-        destination.index,
-      _ => null,
-    };
-    _outputs(spot, mask, hear: true);
+  void setOutputs(ChainSpot spot, int mask, {required int before}) {
+    final destination = spot.destination;
+    final silent =
+        destination.kind == FxDestinationKind.liveInput &&
+            _monitors.state.forInput(destination.index).mode == MonitorMode.off
+        ? destination.index
+        : null;
+    _outputs(destination, mask, hear: true);
     // Not let through: the inputs were not restored, and are not edited.
     if (silent != null &&
         _monitors.state.forInput(silent).mode == MonitorMode.off) {
       return;
     }
     _push(() {
-      _outputs(spot, before);
+      _outputs(destination, before);
       if (silent != null) {
         unawaited(_monitors.setMode(silent, MonitorMode.off));
       }
@@ -342,23 +340,14 @@ class BoardEdits extends ChangeNotifier {
     });
   }
 
-  void _outputs(SoundSpot spot, int mask, {bool hear = false}) {
-    switch (spot) {
-      case PlayerSpot(player: SoundPlayer.backing):
-        _backing.setOutput(mask);
-      case PlayerSpot(player: SoundPlayer.click):
-        unawaited(_tempo.setClickOutput(mask));
-      case ChainSpot(:final destination):
-        switch (destination.kind) {
-          case FxDestinationKind.liveInput:
-            unawaited(
-              _monitors.setOutputMask(destination.index, mask, hear: hear),
-            );
-          case FxDestinationKind.recordedTrack:
-            _looper.add(LooperTrackOutputChanged(destination.index, mask));
-          case FxDestinationKind.output:
-            break;
-        }
+  void _outputs(FxDestination home, int mask, {bool hear = false}) {
+    switch (home.kind) {
+      case FxDestinationKind.liveInput:
+        unawaited(_monitors.setOutputMask(home.index, mask, hear: hear));
+      case FxDestinationKind.recordedTrack:
+        _looper.add(LooperTrackOutputChanged(home.index, mask));
+      case FxDestinationKind.output:
+        break;
     }
   }
 
