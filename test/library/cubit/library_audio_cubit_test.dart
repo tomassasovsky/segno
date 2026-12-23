@@ -1431,6 +1431,49 @@ void main() {
     }
   });
 
+  group('Rename', () {
+    test('the recording stays selected under its new name', () async {
+      final capture = take('perf-a');
+      final renamed = take('Encore');
+      when(() => performance.renameCapture(any(), any()))
+          .thenAnswer((_) async => renamed);
+      final cubit = await withRecordings([capture, take('perf-b')]);
+
+      await cubit.renameRecording('Encore');
+
+      verify(() => performance.renameCapture(capture, 'Encore')).called(1);
+      expect(cubit.state.selected, LibraryRecording(renamed));
+      expect(cubit.state.recordings.map((r) => r.name), ['Encore', 'perf-b']);
+      expect(cubit.state.renameProblem, isNull);
+    });
+
+    for (final (refusal, problem) in <(Object, LibraryRenameProblem)>[
+      (ArgumentError('x'), LibraryRenameProblem.invalid),
+      (
+        const PerformanceNameCollision(slug: 'Encore'),
+        LibraryRenameProblem.taken,
+      ),
+      (const PerformanceCaptureBusy(), LibraryRenameProblem.busy),
+      (
+        const GuardRefused(wants: GuardKind.sessionWrite, blockers: []),
+        LibraryRenameProblem.busy,
+      ),
+      (const FileSystemException('denied'), LibraryRenameProblem.failed),
+    ]) {
+      test('$refusal leaves it as it was and is ${problem.name}', () async {
+        when(() => performance.renameCapture(any(), any())).thenThrow(refusal);
+        final capture = take('perf-a');
+        final cubit = await withRecording(capture);
+
+        await cubit.renameRecording('Encore');
+
+        expect(cubit.state.renameProblem, problem);
+        expect(cubit.state.selected, LibraryRecording(capture));
+        expect(cubit.state.error, isNull);
+      });
+    }
+  });
+
   group('review fixes (#1265)', () {
     test('an export holds the take, so its Delete waits and says for what, '
         'even in a Library opened later', () async {

@@ -797,6 +797,50 @@ class LibraryAudioCubit({
     await load();
   }
 
+  /// Renames the selected recording to [name]; it stays selected. A rename
+  /// that does not go through leaves it as it was and says why in
+  /// [LibraryAudioState.renameProblem].
+  Future<void> renameRecording(String name) async {
+    final item = state.selected;
+    if (item is! LibraryRecording) return;
+    stopPreview();
+    emit(state.copyWith(clearRenameProblem: true));
+    final CaptureSummary renamed;
+    try {
+      renamed = await _performance.renameCapture(item.capture, name);
+    } on Object catch (e) {
+      if (isClosed) return;
+      emit(
+        state.copyWith(
+          renameProblem: switch (e) {
+            ArgumentError() => LibraryRenameProblem.invalid,
+            PerformanceNameCollision() => LibraryRenameProblem.taken,
+            PerformanceCaptureBusy() ||
+            GuardRefused() => LibraryRenameProblem.busy,
+            _ => LibraryRenameProblem.failed,
+          },
+        ),
+      );
+      return;
+    }
+    if (isClosed) return;
+    emit(
+      state.copyWith(
+        recordings: [
+          for (final recording in state.recordings)
+            if (recording.key == item.key)
+              LibraryRecording(renamed)
+            else
+              recording,
+        ],
+        selectedKey: state.selectedKey == item.key ? renamed.path : null,
+        clearExport: state.export?.key == item.key,
+        clearError: true,
+        dawProjectWritten: false,
+      ),
+    );
+  }
+
   @override
   Future<void> close() {
     stopPreview();

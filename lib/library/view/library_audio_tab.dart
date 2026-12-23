@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:performance_repository/performance_repository.dart'
+    show performanceCaptureSlug;
+import 'package:segno/common/console_rename_sheet.dart';
 import 'package:segno/common/question_sheet.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/library/cubit/library_audio_cubit.dart';
@@ -709,7 +712,13 @@ class LibraryAudioFoot extends StatelessWidget {
       ),
       _ => (
         'actions',
-        LibraryAudioLine(name: item.name),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            LibraryAudioLine(name: item.name),
+            if (item is LibraryRecording) const LibraryRecordingActions(),
+          ],
+        ),
         LibraryAudioSideActions(
           item: item,
           onDawProject: busy ? null : () => unawaited(cubit.writeProject()),
@@ -792,6 +801,62 @@ class LibraryFootSwitcher extends StatelessWidget {
       ],
     ),
     child: child,
+  );
+}
+
+/// A recording's row over `Copy to USB`: `Rename`.
+class LibraryRecordingActions extends StatelessWidget {
+  /// Creates the row of the selected recording.
+  const new({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    // What holds the take from Delete holds it from a rename.
+    final held = context.select<LibraryAudioCubit, bool>(
+      (c) => c.state.deleteBlockedBy != null,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        children: [
+          SetupButton(
+            key: const Key('library_audio_rename'),
+            label: context.l10n.sessionRename,
+            onTap: held
+                ? null
+                : () => unawaited(renameLibraryRecording(context)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Asks for the selected recording's new name on the keyboard sheet, which
+/// stays open and says why when it cannot have it.
+Future<void> renameLibraryRecording(BuildContext context) async {
+  final l10n = context.l10n;
+  final cubit = context.read<LibraryAudioCubit>();
+  final name = cubit.state.selected?.name;
+  if (name == null) return;
+  await showConsoleRenameSheet(
+    context,
+    title: l10n.libraryAudioName,
+    subtitle: name,
+    current: name,
+    fieldLabel: l10n.libraryAudioName,
+    onSave: (raw) async {
+      await cubit.renameRecording(raw);
+      return switch (cubit.state.renameProblem) {
+        null => null,
+        LibraryRenameProblem.invalid => l10n.libraryAudioNameInvalid,
+        LibraryRenameProblem.taken => l10n.libraryAudioNameTaken(
+          performanceCaptureSlug(raw) ?? raw,
+        ),
+        LibraryRenameProblem.busy => l10n.libraryAudioDeleteBusy,
+        LibraryRenameProblem.failed => l10n.libraryAudioRenameFailed,
+      };
+    },
   );
 }
 

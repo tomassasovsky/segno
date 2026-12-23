@@ -375,6 +375,134 @@ void main() {
     },
   );
 
+  group('renameCapture', () {
+    test('moves the whole take under the new name, and keeps when it was '
+        'recorded', () async {
+      const files = {
+        'master.wav': 10,
+        'stems/stems.json': 2,
+        'stems/lane-1.wav': 4,
+        'events.log': 3,
+        'project.als': 5,
+      };
+      take('perf-20261006-201500', files: files);
+      final capture = (await repo.listCaptures()).single;
+
+      final renamed = await repo.renameCapture(capture, 'My Take!');
+
+      expect(renamed.path, '$root/My Take');
+      expect(renamed.name, 'My Take');
+      expect(renamed.startedAt, DateTime(2026, 10, 6, 20, 15));
+      expect(await repo.listCaptures(), [renamed]);
+      expect(Directory(capture.path).existsSync(), isFalse);
+      for (final MapEntry(:key, :value) in files.entries) {
+        expect(File('${renamed.path}/$key').lengthSync(), value, reason: key);
+      }
+      expect(guards.active, isEmpty);
+    });
+
+    test('a recovered take stays in the recovered area', () async {
+      take('perf-20261005-090000', under: 'recovered');
+      final capture = (await repo.listCaptures()).single;
+
+      final renamed = await repo.renameCapture(capture, 'Rescued');
+
+      expect(renamed.path, '$root/recovered/Rescued');
+      expect(renamed.recovered, isTrue);
+    });
+
+    test('the name it has changes nothing', () async {
+      take('perf-20261006-201500');
+      final capture = (await repo.listCaptures()).single;
+
+      expect(await repo.renameCapture(capture, capture.name), capture);
+      expect(Directory(capture.path).existsSync(), isTrue);
+    });
+
+    test('refuses a name another take has, recovered or not, and leaves both '
+        'as they were', () async {
+      take('perf-20261006-201500', files: {'master.wav': 1});
+      take('Taken', files: {'master.wav': 2});
+      take('Rescued', under: 'recovered', files: {'master.wav': 3});
+      final capture = (await repo.listCaptures()).firstWhere(
+        (c) => c.name == 'perf-20261006-201500',
+      );
+
+      for (final name in ['Taken', 'Rescued']) {
+        await expectLater(
+          repo.renameCapture(capture, name),
+          throwsA(
+            isA<PerformanceNameCollision>()
+                .having((e) => e.slug, 'slug', name)
+                .having((e) => e.toString(), 'toString', contains(name)),
+          ),
+        );
+      }
+      expect(File('${capture.path}/master.wav').lengthSync(), 1);
+      expect(File('$root/Taken/master.wav').lengthSync(), 2);
+      expect(File('$root/recovered/Rescued/master.wav').lengthSync(), 3);
+    });
+
+    // A take named so would become the recovered area, on a volume that
+    // ignores case too (#679 r5).
+    for (final name in ['!!!', 'recovered', 'Recovered', '  recovered  ']) {
+      test('refuses "$name"', () async {
+        take('perf-20261006-201500');
+        final capture = (await repo.listCaptures()).single;
+
+        await expectLater(
+          repo.renameCapture(capture, name),
+          throwsArgumentError,
+        );
+        expect(await repo.listCaptures(), [capture]);
+      });
+    }
+
+    test('refuses a take that is not finished', () async {
+      final dir = take('perf-20261006-201500', finalized: false);
+
+      await expectLater(
+        repo.renameCapture(
+          CaptureSummary(
+            path: dir,
+            name: 'x',
+            durationFrames: 0,
+            sampleRate: 48000,
+            parts: const [],
+          ),
+          'Encore',
+        ),
+        throwsArgumentError,
+      );
+      expect(Directory(dir).existsSync(), isTrue);
+    });
+
+    test('is refused while a render or a copy uses the take', () async {
+      take('perf-20261006-201500');
+      final capture = (await repo.listCaptures()).single;
+      engine.renderProgress = const PerformanceRenderProgress(
+        done: false,
+        progressPercent: 40,
+      );
+      await expectLater(
+        repo.renameCapture(capture, 'Encore'),
+        throwsA(isA<PerformanceCaptureBusy>()),
+      );
+
+      engine.renderProgress = PerformanceRenderProgress.empty;
+      guards.enter(
+        GuardKind.transfer,
+        GuardScope.internal(item: capture.path),
+        purpose: 'Exporting',
+      );
+      await expectLater(
+        repo.renameCapture(capture, 'Encore'),
+        throwsA(isA<GuardRefused>()),
+      );
+      expect(await repo.listCaptures(), [capture]);
+    });
+  });
+
   group('deleteCapture', () {
     test('deletes a finished take, recovered or not', () async {
       take('perf-20261006-201500');

@@ -211,6 +211,9 @@ class PerformanceRepository {
   /// What a guard refusal names a recording's delete by.
   static const String deletePurpose = 'deleting a recording';
 
+  /// The purpose a rename holds its guard under.
+  static const String renamePurpose = 'renaming a recording';
+
   /// The suffix a take's directory takes while [deleteCapture] removes it:
   /// a hidden sibling the listing skips and the next boot finishes.
   static const String deletingSuffix = '.deleting';
@@ -1465,28 +1468,69 @@ class PerformanceRepository {
     }
   }
 
-  /// Folds [to] into a folder-safe slug and renames the finished capture at
-  /// [directory] to it, returning the new directory path. Mirrors
-  /// `SessionRepository.renameSession`'s never-overwrite contract — this
-  /// package can't import that one, so the fold is a small, deliberately
-  /// duplicated copy, not a shared dependency.
+  /// Renames the finished recording [capture] (the Library's Rename) and
+  /// returns it under its new name: [to] folded into a folder-safe slug.
+  ///
+  /// The name is the take's directory, so one rename moves its audio, stems,
+  /// logs and DAW project together, or nothing. The sidecar's slug, which
+  /// says when it was recorded, stays.
   ///
   /// Throws [ArgumentError] when [to] folds to nothing usable, and
-  /// [PerformanceNameCollision] when the target slug already exists. Renaming
-  /// to the same slug is a no-op that returns [directory] unchanged.
-  Future<String> renameCapture(String directory, String to) async {
+  /// [PerformanceNameCollision] when a take in the exports root or its
+  /// recovered area has the name; captures are never overwritten. Refused
+  /// like [deleteCapture] otherwise. Renaming to the same slug changes
+  /// nothing.
+  Future<CaptureSummary> renameCapture(
+    CaptureSummary capture,
+    String to,
+  ) async {
     final slug = performanceCaptureSlug(to);
     if (slug == null) {
       throw ArgumentError.value(to, 'to', 'not a valid capture name');
     }
-    if (slug == _basename(directory)) return directory;
-    final target = '${_dirname(directory)}/$slug';
-    if (Directory(target).existsSync()) {
-      throw PerformanceNameCollision(slug: slug);
+    final root = await _exportsRoot();
+    final dir = capture.path;
+    _checkFinishedAndIdle(root, dir);
+    if (slug == _basename(dir)) return capture;
+    for (final parent in [root, '$root/$recoveredDirName']) {
+      if (FileSystemEntity.typeSync('$parent/$slug') !=
+          FileSystemEntityType.notFound) {
+        throw PerformanceNameCollision(slug: slug);
+      }
     }
-    Directory(directory).renameSync(target);
-    _syncRenamedDirectory(target);
-    return target;
+    final guard = _guards.enter(
+      GuardKind.sessionWrite,
+      GuardScope.internal(item: dir),
+      purpose: renamePurpose,
+    );
+    final target = '${_dirname(dir)}/$slug';
+    try {
+      Directory(dir).renameSync(target);
+      _syncRenamedDirectory(target);
+    } finally {
+      guard.release();
+    }
+    return _readCapture(target, recovered: capture.recovered)!;
+  }
+
+  /// Throws [ArgumentError] unless [dir] is a finished take in the exports
+  /// [root] or its recovered area, and [PerformanceCaptureBusy] while a take
+  /// is being recorded, finalized or rendered: any of them may be writing
+  /// into a bundle.
+  void _checkFinishedAndIdle(String root, String dir) {
+    final parent = _dirname(dir);
+    if ((parent != root && parent != '$root/$recoveredDirName') ||
+        _basename(dir) == recoveredDirName ||
+        !_sidecarFinalized(dir)) {
+      throw ArgumentError.value(dir, 'capture', 'not a finished take');
+    }
+    if (_armedDir != null ||
+        _armInFlight ||
+        _finalizesInFlight > 0 ||
+        _armHolds > 0 ||
+        !renderProgress.done) {
+      throw const PerformanceCaptureBusy();
+    }
   }
 
   String _dirname(String path) {
@@ -1660,19 +1704,7 @@ class PerformanceRepository {
   Future<void> deleteCapture(CaptureSummary capture) async {
     final root = await _exportsRoot();
     final dir = capture.path;
-    final parent = _dirname(dir);
-    if ((parent != root && parent != '$root/$recoveredDirName') ||
-        _basename(dir) == recoveredDirName ||
-        !_sidecarFinalized(dir)) {
-      throw ArgumentError.value(dir, 'capture', 'not a finished take');
-    }
-    if (_armedDir != null ||
-        _armInFlight ||
-        _finalizesInFlight > 0 ||
-        _armHolds > 0 ||
-        !renderProgress.done) {
-      throw const PerformanceCaptureBusy();
-    }
+    _checkFinishedAndIdle(root, dir);
     final guard = _guards.enter(
       GuardKind.sessionWrite,
       GuardScope.internal(item: dir),
