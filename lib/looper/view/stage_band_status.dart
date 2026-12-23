@@ -9,6 +9,7 @@ import 'package:segno/app/segno_navigator.dart';
 import 'package:segno/backing/cubit/backing_cubit.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/view/stage_glyphs.dart';
 import 'package:segno/looper/view/stage_panel.dart';
 import 'package:segno/looper/view/stage_saving.dart';
 import 'package:segno/notices/notices.dart';
@@ -18,7 +19,8 @@ import 'package:segno/theme/theme.dart';
 
 /// What the band says left of the tempo (SEG-232): the bar's beats while a
 /// count-in runs (`Tempo: counting in`), the REC timer while a performance
-/// records and is saved (`Performance recording`), and the backing pill
+/// records and is saved (`Performance recording`), what is wrong with that
+/// recording, and the backing pill
 /// while a backing file is loaded (`Backing: playing on the stage`). Each
 /// comes and goes with [StageMorph]; with none of them the band has
 /// nothing here.
@@ -36,6 +38,7 @@ class StageBandStatus extends StatelessWidget {
     children: [
       StageCountInBeats(),
       StageRecTimer(),
+      StageRecWarnings(),
       Flexible(child: StageBackingPill()),
     ],
   );
@@ -613,6 +616,89 @@ class _TimerPill extends StatelessWidget {
       ),
     );
   }
+}
+
+/// What the running performance recording warns of, beside its timer
+/// (SEG-145): `Low space` while its disk is nearly full, `Dropouts` once
+/// audio was lost, one over the other when both hold. They go with the take.
+class StageRecWarnings extends StatelessWidget {
+  /// Creates a [StageRecWarnings].
+  const new({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final (:lowSpace, :dropouts) = context
+        .select<PerformanceRecorderCubit, ({bool lowSpace, bool dropouts})>(
+          (cubit) => switch (cubit.state) {
+            PerformanceRecorderArmed(:final lowDiskWarning, :final overrun) => (
+              lowSpace: lowDiskWarning,
+              dropouts: overrun,
+            ),
+            _ => (lowSpace: false, dropouts: false),
+          },
+        );
+    final l10n = context.l10n;
+    return StageMorph(
+      gap: StageBandStatus.gap,
+      child: !lowSpace && !dropouts
+          ? StageMorph.nothing
+          : Column(
+              key: ValueKey((lowSpace, dropouts)),
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 4,
+              children: [
+                if (lowSpace)
+                  _RecWarning(
+                    key: const Key('stage_rec_low_space'),
+                    word: l10n.stageRecLowSpace,
+                  ),
+                if (dropouts)
+                  _RecWarning(
+                    key: const Key('stage_rec_dropouts'),
+                    word: l10n.stageRecDropouts,
+                  ),
+              ],
+            ),
+    );
+  }
+}
+
+/// One warning: the notices' warning triangle and its word, in amber.
+class _RecWarning extends StatelessWidget {
+  const new({required this.word, super.key});
+
+  final String word;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    label: word,
+    child: ExcludeSemantics(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 10,
+        children: [
+          StageGlyphView(
+            glyph: StageGlyph.warn,
+            color: context.stagePalette.amber,
+            size: 24,
+          ),
+          AppText(
+            word,
+            maxLines: 1,
+            style: TextStyle(
+              color: context.stagePalette.amber,
+              fontFamily: SurfaceTheme.displayFont,
+              fontSize: 22,
+              fontWeight: FontWeight.w600,
+              height: 1.2,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// A 60-high pill with a 2 px `#3A3A44` edge, filled from the left up to

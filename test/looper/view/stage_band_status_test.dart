@@ -129,6 +129,42 @@ void main() {
       verify(() => recorder.toggleArm()).called(1);
     });
 
+    testWidgets('the running take warns of low space and dropouts beside '
+        'the timer, and the warnings go when it stops (SEG-145)', (
+      tester,
+    ) async {
+      Future<void> armed({bool lowSpace = false, bool dropouts = false}) async {
+        recorderStates.add(
+          PerformanceRecorderArmed(
+            elapsed: const Duration(seconds: 75),
+            overrun: dropouts,
+            lowDiskWarning: lowSpace,
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await pump(tester);
+      await armed();
+      expect(find.byKey(const Key('stage_rec_low_space')), findsNothing);
+      expect(find.byKey(const Key('stage_rec_dropouts')), findsNothing);
+
+      await armed(lowSpace: true);
+      expect(find.text('Low space'), findsOneWidget);
+      expect(find.text('Dropouts'), findsNothing);
+
+      await armed(lowSpace: true, dropouts: true);
+      expect(find.text('Low space'), findsOneWidget);
+      expect(find.text('Dropouts'), findsOneWidget);
+
+      recorderStates.add(
+        const PerformanceRecorderFinalizing(elapsed: Duration(seconds: 75)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Low space'), findsNothing);
+      expect(find.text('Dropouts'), findsNothing);
+    });
+
     testWidgets('reads SAVING with the time while the take stops, then '
         'fills with the percent as it is written', (tester) async {
       await pump(tester);

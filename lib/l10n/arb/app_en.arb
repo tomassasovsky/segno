@@ -11090,6 +11090,14 @@
     "@stageSavingLabel": {
         "description": "The band's recording timer while the recorded performance is saved."
     },
+    "stageRecLowSpace": "Low space",
+    "@stageRecLowSpace": {
+        "description": "Beside the band's recording timer: the disk the performance records to is nearly full."
+    },
+    "stageRecDropouts": "Dropouts",
+    "@stageRecDropouts": {
+        "description": "Beside the band's recording timer: the performance recording lost some audio."
+    },
     "a11yStageRecording": "Recording the performance, {time}. Tap to stop",
     "@a11yStageRecording": {
         "description": "Screen reader name of the band's recording timer.",

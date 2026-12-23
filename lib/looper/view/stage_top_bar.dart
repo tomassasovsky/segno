@@ -584,7 +584,8 @@ class _BandRowState extends State<_BandRow>
         ),
       ),
       // The readouts on the right, in three parts so the backing pill can
-      // be given what is left: the Loop speed, a count-in and the REC timer;
+      // be given what is left: the Loop speed, a count-in, the REC timer and
+      // the take's warnings;
       // the backing pill; the tempo, the mode and the buttons.
       LayoutId(
         id: _Band.lead,
@@ -592,7 +593,12 @@ class _BandRowState extends State<_BandRow>
           absorbing: widget.locked,
           child: const Row(
             mainAxisSize: MainAxisSize.min,
-            children: [_LoopSpeed(), StageCountInBeats(), StageRecTimer()],
+            children: [
+              _LoopSpeed(),
+              StageCountInBeats(),
+              StageRecTimer(),
+              StageRecWarnings(),
+            ],
           ),
         ),
       ),

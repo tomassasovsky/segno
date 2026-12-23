@@ -1945,6 +1945,10 @@ void main() {
     'backing_panel',
     'backing_panel_es',
     'rec',
+    'rec_low_space',
+    'rec_dropouts',
+    'rec_warnings_backing',
+    'rec_warnings_es',
     'saving',
     'menu_empty',
     'menu_backing',
@@ -1952,7 +1956,9 @@ void main() {
   ]) {
     testWidgets('the band: $scene', (tester) async {
       seed(stageWithFour);
-      if (scene.startsWith('backing') || scene.startsWith('menu_backing')) {
+      if (scene.startsWith('backing') ||
+          scene.startsWith('menu_backing') ||
+          scene == 'rec_warnings_backing') {
         backing = stageBacking(const BackingCubitState(backing: backingFiles));
         backingMix = stageBackingMix(
           const BackingMixState(
@@ -1961,12 +1967,13 @@ void main() {
           ),
         );
       }
-      if (scene == 'rec' || scene == 'saving') {
+      if (scene.startsWith('rec') || scene == 'saving') {
         when(() => performanceRecorder.state).thenReturn(
-          scene == 'rec'
-              ? const PerformanceRecorderArmed(
-                  elapsed: Duration(minutes: 3, seconds: 42),
-                  overrun: false,
+          scene.startsWith('rec')
+              ? PerformanceRecorderArmed(
+                  elapsed: const Duration(minutes: 3, seconds: 42),
+                  overrun: scene != 'rec' && scene != 'rec_low_space',
+                  lowDiskWarning: scene != 'rec' && scene != 'rec_dropouts',
                 )
               : const PerformanceRecorderRendering(percent: 64),
         );
