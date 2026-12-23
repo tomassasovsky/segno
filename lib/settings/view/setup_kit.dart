@@ -1562,10 +1562,11 @@ class _SetupSliderState extends State<SetupSlider> {
   Widget build(BuildContext context) {
     final value = widget.value;
     final label = widget.label;
-    final onChangeEnd = widget.onChangeEnd;
     final onDoubleTap = widget.onDoubleTap;
     final labelOf = widget.labelOf;
     final onChanged = widget.onChanged;
+    // A readout ends no change either.
+    final onChangeEnd = onChanged == null ? null : widget.onChangeEnd;
     void set(double to) => onChanged?.call(to.clamp(0, 1));
     final low = widget.low;
     final high = widget.high;

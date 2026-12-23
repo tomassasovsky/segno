@@ -1955,6 +1955,12 @@ void main() {
             .onChanged,
         isNull,
       );
+      final slider = find.byKey(const Key('loop_tempo_slider'));
+      await tester.ensureVisible(slider);
+      await tester.tap(slider);
+      await tester.drag(slider, const Offset(200, 0));
+      await tester.pumpAndSettle();
+      verifyNever(() => repository.setTempo(any()));
     });
 
     testWidgets('click, count-in and tap reach the tempo cubit', (

@@ -411,12 +411,10 @@ class _LoopTempoMoveBlockState extends State<LoopTempoMoveBlock> {
                 ? null
                 : (fraction) => setState(() => _draft = _bpmOf(fraction)),
             onChangeEnd: _commit,
-            onDoubleTap: clock
-                ? null
-                : () {
-                    setState(() => _draft = null);
-                    unawaited(context.read<TempoCubit>().setTempo(_opening!));
-                  },
+            onDoubleTap: () {
+              setState(() => _draft = null);
+              unawaited(context.read<TempoCubit>().setTempo(_opening!));
+            },
           ),
         ),
       ],

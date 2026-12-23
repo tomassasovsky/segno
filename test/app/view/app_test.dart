@@ -2089,8 +2089,8 @@ void main() {
       await tester.pump();
     });
 
-    testWidgets('a lost MIDI clock is said on the stage, whose readout leads '
-        'to Clock & sync', (tester) async {
+    testWidgets("the stage's MIDI clock readout leads to Clock & sync, and a "
+        'lost clock is said', (tester) async {
       tester.view
         ..physicalSize = const Size(1920, 1080)
         ..devicePixelRatio = 1;
@@ -2100,22 +2100,34 @@ void main() {
       repository = LooperRepository(engine: engine, ticker: ticks.stream);
       addTearDown(repository.dispose);
       await pumpApp(tester, NoopMainScreenLink());
-      engine.simulatedClock = le.ClockSyncSnapshot(
-        state: le.ClockState.lost,
-        applied: engine.simulatedClock.applied,
-        receipt: engine.simulatedClock.receipt,
-        losses: 1,
-      );
-      ticks.add(null);
-      for (var frame = 0; frame < 60; frame++) {
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-      expect(noticeSaid(AppNoticeId.midiClockLost), isTrue);
-      await tester.pump(const Duration(seconds: 6));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('stage_band_clock')));
+      void clock(le.ClockState state, {int losses = 0}) {
+        engine.simulatedClock = le.ClockSyncSnapshot(
+          state: state,
+          applied: engine.simulatedClock.applied,
+          receipt: engine.simulatedClock.receipt,
+          losses: losses,
+        );
+        ticks.add(null);
+      }
+
+      // This rig has a message up, which the readout makes way for.
+      final notices = tester
+          .element(find.byType(TracksView))
+          .read<NoticesCubit>();
+      if (notices.state.banner case final banner?) {
+        notices.clear(banner.notice.id);
+      }
+      clock(le.ClockState.synced);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('stage_band_clock_state')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('midi_sync_page')), findsOneWidget);
+
+      clock(le.ClockState.lost, losses: 1);
+      await tester.pump();
+      expect(noticeSaid(AppNoticeId.midiClockLost), isTrue);
+      await tester.pump(const Duration(seconds: 12));
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
     });
