@@ -588,6 +588,92 @@ void main() {
       expect(slots(), [result.groupId]);
     });
 
+    group('carried to another chain', () {
+      const other = FxDestination.recordedTrack(1);
+      late List<TrackEffect> there;
+
+      setUp(() {
+        there = [_effect('there')];
+        when(() => repository.allTrackChains()).thenAnswer(
+          (_) => {
+            0: FxChainEnvelope(entries: chain),
+            1: FxChainEnvelope(entries: there),
+          },
+        );
+        when(() => repository.trackEffects(1)).thenAnswer((_) => there);
+        when(
+          () => repository.setTrackEffects(
+            channel: 1,
+            effects: any(named: 'effects'),
+          ),
+        ).thenAnswer((call) {
+          there = call.namedArguments[#effects]! as List<TrackEffect>;
+          return EngineResult.ok;
+        });
+      });
+
+      test('an effect leaves the one and stands in the other', () async {
+        final (:into, :out) = await cubit.carryEntry(
+          track,
+          'first',
+          other,
+          at: 0,
+        );
+        expect(into.status, FxEditStatus.applied);
+        expect(out!.status, FxEditStatus.applied);
+        expect(slots(), ['second']);
+        expect(there.map((fx) => fx.slotId), [into.groupId, 'there']);
+      });
+
+      test('an effect that does not fit there stays', () async {
+        room = 0;
+        final (:into, :out) = await cubit.carryEntry(
+          track,
+          'first',
+          other,
+          at: 0,
+        );
+        expect(into.status, FxEditStatus.overBudget);
+        expect(out, isNull);
+        expect(slots(), ['first', 'second']);
+        expect(there, hasLength(1));
+      });
+
+      test('an effect that is gone is refused', () async {
+        final (:into, :out) = await cubit.carryEntry(
+          track,
+          'gone',
+          other,
+          at: 0,
+        );
+        expect(into.status, FxEditStatus.refused);
+        expect(out, isNull);
+      });
+    });
+
+    test('a chain takes the name it was saved under', () async {
+      final result = await cubit.nameSound(address, 'Warm room', art: 'mine');
+      expect(result.committed, isTrue);
+      expect(slots(), ['first', 'second']);
+      expect(fxSoleRack(chain)!.name, 'Warm room');
+    });
+
+    test('a saved sound loads as one rack under its name', () async {
+      await cubit.replaceSound(
+        track,
+        FxSavedChoice(
+          FxUserPreset(
+            id: 'mine',
+            name: 'Warm room',
+            entries: [_effect('a'), _effect('b')],
+            isRack: false,
+          ),
+        ),
+      );
+      expect(chain, hasLength(2));
+      expect(fxSoleRack(chain)!.name, 'Warm room');
+    });
+
     test('each edit can be undone from the chain it replaced', () async {
       for (final edit in [
         () => cubit.insertChoice(track, delay, at: 0),
@@ -703,6 +789,17 @@ void main() {
       // Every pedal as the preset sets it: the compressor and reverb on, the
       // delay off.
       expect(rack.entries.map((fx) => fx.enabled), [true, true, false]);
+    });
+
+    test('as the whole sound brings only the pedals it has on', () async {
+      final result = await cubit.replaceSound(
+        track,
+        const FxRackChoice(preset),
+      );
+      expect(result.status, FxEditStatus.applied);
+      expect(chain.map((fx) => fx.module), ['Compressor', 'Reverb']);
+      expect(fxSoleRack(chain)!.name, preset.name);
+      expect(fxSpareModules(preset, chain), contains('Delay'));
     });
 
     test('appended into an existing rack keeps that rack its own '

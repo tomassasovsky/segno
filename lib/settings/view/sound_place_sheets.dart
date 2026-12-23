@@ -297,7 +297,7 @@ class _SaveSoundSheet extends StatelessWidget {
       art: rack?.art,
       overStage: false,
     );
-    if (saved && context.mounted) Navigator.of(context).pop();
+    if (saved != null && context.mounted) Navigator.of(context).pop();
   }
 
   @override

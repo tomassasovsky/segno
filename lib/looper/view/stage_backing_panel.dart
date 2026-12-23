@@ -11,7 +11,7 @@ import 'package:segno/backing/model/backing_state.dart';
 import 'package:segno/control/binding/mix_value_scale.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/cubit/looper_bloc.dart';
-import 'package:segno/looper/view/edit_panel/edit_mix_tabs.dart';
+import 'package:segno/looper/model/sound_board.dart';
 import 'package:segno/looper/view/stage_band_status.dart';
 import 'package:segno/looper/view/stage_panel.dart';
 import 'package:segno/looper/view/stage_tempo_panel.dart';
@@ -390,7 +390,7 @@ class _Mix extends StatelessWidget {
             label: l10n.routingPan,
             semanticLabel: l10n.mixerBackingPan,
             value: (mix.pan + 1) / 2,
-            readoutOf: (value) => _pan(l10n, value * 2 - 1),
+            readoutOf: (value) => stagePanelPan(l10n, value * 2 - 1),
             enabled: mix.ready,
             onChanged: (value) => cubit.setPan(value * 2 - 1),
             onReset: () => cubit.setPan(0),
@@ -398,14 +398,6 @@ class _Mix extends StatelessWidget {
         ),
       ],
     );
-  }
-
-  static String _pan(AppLocalizations l10n, double pan) {
-    final percent = (pan.abs() * 100).round();
-    if (percent == 0) return l10n.stageBackingCentre;
-    return pan < 0
-        ? l10n.routingPanLeftAmount(percent)
-        : l10n.routingPanRightAmount(percent);
   }
 }
 

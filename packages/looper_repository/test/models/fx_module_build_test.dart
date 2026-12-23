@@ -2164,4 +2164,38 @@ void main() {
       expect(back.params, fx.params);
     });
   });
+
+  group('one pedal of the catalogue', () {
+    test('comes on, on the side asked for', () {
+      final entry = fxLoneModule('Reverb', placement: FxPlacement.pre)!;
+      expect(entry.enabled, isTrue);
+      expect(entry.placement, FxPlacement.pre);
+      expect(entry.module, 'Reverb');
+    });
+
+    test('takes the settings of a ready-made sound', () {
+      final plain = fxLoneModule('Reverb', placement: FxPlacement.post)!;
+      final set = fxLoneModule(
+        'Reverb',
+        placement: FxPlacement.post,
+        preset: _preset({'Reverb': 0, 'Rev Mix': 0.91}),
+      )!;
+      expect(set.enabled, isTrue);
+      expect(set.params, isNot(plain.params));
+    });
+
+    test('is nothing when the catalogue has no such pedal', () {
+      expect(fxLoneModule('Kazoo', placement: FxPlacement.post), isNull);
+    });
+
+    test('left out of a sound goes back to its place in it', () {
+      final preset = _preset({'Compressor': 1, 'Reverb': 1, 'Delay': 0});
+      BuiltInEffect pedal(String name) =>
+          fxLoneModule(name, placement: FxPlacement.post)!;
+      final chain = [pedal('Compressor'), pedal('Delay')];
+      expect(fxSpareModules(preset, chain), ['Reverb']);
+      expect(fxSparePlace(preset, chain, 'Reverb'), 1);
+      expect(fxSparePlace(preset, [pedal('Compressor')], 'Delay'), 1);
+    });
+  });
 }

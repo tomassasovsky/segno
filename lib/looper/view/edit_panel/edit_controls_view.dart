@@ -25,7 +25,7 @@ class EditControl {
   final VoidCallback? onTap;
 }
 
-/// The Mix and routing tab (SEG-240, `SoundMapTrack`): the [choices], the
+/// The Mix and routing tab (SEG-240): the [choices], the
 /// tiles in one row, and the encoder strip under them. A turn changes the
 /// focused tile, a push does [onPush].
 class EditControlsView extends StatefulWidget {

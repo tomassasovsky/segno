@@ -31,6 +31,22 @@ final class FxSingleChoice extends FxLibraryChoice {
   List<Object?> get props => [type];
 }
 
+/// One pedal of the catalogue on its own, set as [preset] sets it, or as the
+/// pedal comes when there is none.
+final class FxModuleChoice extends FxLibraryChoice {
+  /// Creates an [FxModuleChoice].
+  const new(this.module, {this.preset});
+
+  /// The pedal's name in the catalogue.
+  final String module;
+
+  /// The ready-made sound its settings are from.
+  final FxPreset? preset;
+
+  @override
+  List<Object?> get props => [module, preset];
+}
+
 /// A player's saved sound.
 final class FxSavedChoice extends FxLibraryChoice {
   /// Creates an [FxSavedChoice].

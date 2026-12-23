@@ -1,0 +1,735 @@
+import 'dart:math' as math;
+
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:looper_repository/looper_repository.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:segno/l10n/l10n.dart';
+import 'package:segno/looper/cubit/looper_bloc.dart';
+import 'package:segno/looper/model/fx_destination.dart';
+import 'package:segno/looper/model/fx_names.dart';
+import 'package:segno/looper/model/sound_board.dart';
+import 'package:segno/looper/model/sound_rig.dart';
+import 'package:segno/looper/view/edit_panel/edit_panel_parts.dart';
+import 'package:segno/looper/view/edit_panel/stage_tap.dart';
+import 'package:segno/looper/view/fx/fx_chain_watch.dart';
+import 'package:segno/looper/view/live_meter.dart';
+import 'package:segno/looper/view/sound/board/board_ends.dart';
+import 'package:segno/looper/view/sound/board/board_glyphs.dart';
+import 'package:segno/looper/view/sound/board/board_pedals.dart';
+import 'package:segno/looper/view/sound/board/board_reads.dart';
+import 'package:segno/looper/view/sound/board/board_scroll.dart';
+import 'package:segno/looper/view/sound/board/board_touch.dart';
+import 'package:segno/theme/sound_board_palette.dart';
+import 'package:segno/theme/theme.dart';
+
+/// The row of every board along the bottom: what comes in, the tracks, and
+/// what they play through. It grows into a fader for each when [levels].
+class BoardStrip extends StatefulWidget {
+  /// Creates a [BoardStrip].
+  const new({
+    required this.groups,
+    required this.selected,
+    required this.levels,
+    required this.target,
+    required this.got,
+    required this.onTap,
+    required this.onLevel,
+    required this.onLevelKept,
+    this.held = false,
+    super.key,
+  });
+
+  /// The boards, in the row's three groups.
+  final List<List<SoundSpot>> groups;
+
+  /// The one on show.
+  final SoundSpot selected;
+
+  /// Whether the row is every level.
+  final bool levels;
+
+  /// The one a pedal is held over, or null.
+  final SoundSpot? target;
+
+  /// The one that just got a pedal, or null.
+  final SoundSpot? got;
+
+  /// Whether a pedal is in the player's hand: the tiles stand back.
+  final bool held;
+
+  /// Told which was tapped.
+  final ValueChanged<SoundSpot> onTap;
+
+  /// Told the level of one while its fader moves.
+  final void Function(SoundSpot spot, double level) onLevel;
+
+  /// Told what the level was before a fader moved.
+  final void Function(SoundSpot spot, double before) onLevelKept;
+
+  /// How high the row is.
+  static const double height = 206;
+
+  /// How high the faders are.
+  static const double levelsHeight = 968;
+
+  @override
+  State<BoardStrip> createState() => BoardStripState();
+}
+
+/// The state of a [BoardStrip]: where its tiles are, for a pedal held over
+/// them.
+class BoardStripState extends State<BoardStrip> {
+  final List<ScrollController> _scrolls = [
+    for (var i = 0; i < 3; i++) ScrollController(),
+  ];
+  final Map<SoundSpot, GlobalKey> _tiles = {};
+
+  GlobalKey _keyOf(SoundSpot spot) => _tiles.putIfAbsent(spot, GlobalKey.new);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _reveal(jump: true));
+  }
+
+  @override
+  void didUpdateWidget(BoardStrip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selected != widget.selected) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final scroll in _scrolls) {
+      scroll.dispose();
+    }
+    super.dispose();
+  }
+
+  /// Brings the selected tile into view, with a part of its neighbour.
+  void _reveal({bool jump = false}) {
+    if (!mounted) return;
+    final group = widget.groups.indexWhere((g) => g.contains(widget.selected));
+    if (group < 0 || !_scrolls[group].hasClients) return;
+    final position = _scrolls[group].position;
+    if (!position.hasContentDimensions || position.maxScrollExtent <= 0) return;
+    final at = widget.groups[group].indexOf(widget.selected) * 126.0;
+    final low = at + 116 + 90 - position.viewportDimension;
+    final high = at - 90;
+    final to = position.pixels > high
+        ? high
+        : position.pixels < low
+        ? low
+        : null;
+    if (to == null) return;
+    final aim = to.clamp(0.0, position.maxScrollExtent);
+    if (jump || MediaQuery.disableAnimationsOf(context)) {
+      position.jumpTo(aim);
+    } else {
+      final glide = BoardGlide((aim - position.pixels).abs());
+      position.animateTo(aim, duration: glide.duration, curve: glide);
+    }
+  }
+
+  /// The board whose tile is under [global], or null.
+  SoundSpot? spotAt(Offset global) {
+    for (final MapEntry(key: spot, value: key) in _tiles.entries) {
+      final tile = key.currentContext;
+      // A tile slid out of its group is still laid out, behind the next one.
+      if (tile == null ||
+          !_covers(tile, global) ||
+          !_covers(Scrollable.of(tile).context, global)) {
+        continue;
+      }
+      return spot;
+    }
+    return null;
+  }
+
+  bool _covers(BuildContext context, Offset global) {
+    final box = context.findRenderObject();
+    return box is RenderBox &&
+        box.attached &&
+        (Offset.zero & box.size).contains(box.globalToLocal(global));
+  }
+
+  /// Slides the group under [x] on when it is near that group's edge, for
+  /// [seconds], and answers whether it did.
+  bool slideAt(double x, double seconds) {
+    final width = context.size?.width ?? 1920;
+    final edges = [(48.0, 496.0), (532.0, width - 514), (width - 478, width)];
+    for (final (i, (left, right)) in edges.indexed) {
+      if (x < left - 30 || x > right + 30 || !_scrolls[i].hasClients) continue;
+      final position = _scrolls[i].position;
+      final way = x < left + 90
+          ? -1
+          : x > math.min(right, width - 48) - 90
+          ? 1
+          : 0;
+      if (way == 0) continue;
+      final to = (position.pixels + way * 420 * seconds).clamp(
+        0.0,
+        position.maxScrollExtent,
+      );
+      if (to == position.pixels) continue;
+      position.jumpTo(to);
+      return true;
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final still = MediaQuery.disableAnimationsOf(context);
+    return AnimatedContainer(
+      duration: still ? Duration.zero : const Duration(milliseconds: 420),
+      curve: const Cubic(0.2, 0.85, 0.25, 1),
+      height: widget.levels ? BoardStrip.levelsHeight : BoardStrip.height,
+      padding: const EdgeInsets.fromLTRB(48, 0, 48, 26),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 36,
+        children: [
+          for (final (i, group) in widget.groups.indexed)
+            if (i == 1)
+              Expanded(
+                child: _Zone(
+                  scroll: _scrolls[i],
+                  group: group,
+                  strip: widget,
+                  keyOf: _keyOf,
+                ),
+              )
+            else
+              SizedBox(
+                width: i == 0 ? 448 : 430,
+                child: _Zone(
+                  scroll: _scrolls[i],
+                  group: group,
+                  strip: widget,
+                  keyOf: _keyOf,
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One group: its tiles share the width, and slide when they do not fit.
+class _Zone extends StatelessWidget {
+  const new({
+    required this.scroll,
+    required this.group,
+    required this.strip,
+    required this.keyOf,
+  });
+
+  final ScrollController scroll;
+  final List<SoundSpot> group;
+  final BoardStrip strip;
+  final GlobalKey Function(SoundSpot spot) keyOf;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final count = group.length;
+      if (count == 0) return const SizedBox.shrink();
+      final shared = (constraints.maxWidth - 10 * (count - 1)) / count;
+      final width = math.max<double>(shared, 116);
+      return ScrollEdgeFade(
+        child: SingleChildScrollView(
+          controller: scroll,
+          physics: const BoardFlick(),
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 10,
+            children: [
+              for (final spot in group)
+                SizedBox(
+                  key: keyOf(spot),
+                  width: width,
+                  child: Opacity(
+                    opacity: strip.held && spot != strip.target ? 0.8 : 1,
+                    child: _BoardTile(spot: spot, strip: strip),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _BoardTile extends StatefulWidget {
+  const new({required this.spot, required this.strip});
+
+  final SoundSpot spot;
+  final BoardStrip strip;
+
+  @override
+  State<_BoardTile> createState() => _BoardTileState();
+}
+
+class _BoardTileState extends State<_BoardTile> {
+  double? _before;
+
+  /// The last level written: what is on show can be a frame behind it.
+  double _to = 0;
+  double _from = 0;
+
+  void _start(DragStartDetails details) {
+    _before = readSpotLevel(context, widget.spot);
+    _to = _before ?? 0;
+    _from = details.localPosition.dy;
+  }
+
+  void _drag(DragUpdateDetails details) {
+    final before = _before;
+    if (before == null) return;
+    final spot = widget.spot;
+    final most = spotLevelMost(spot);
+    _to = (before - (details.localPosition.dy - _from) / 560 * most).clamp(
+      0.0,
+      most,
+    );
+    widget.strip.onLevel(spot, _to);
+  }
+
+  void _end() {
+    final before = _before;
+    if (before == null) return;
+    setState(() => _before = null);
+    if ((_to - before).abs() > 0.004) {
+      widget.strip.onLevelKept(widget.spot, before);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final _BoardTile(:spot, :strip) = widget;
+    final selected = spot == strip.selected;
+    final target = spot == strip.target;
+    final got = spot == strip.got;
+    final levels = strip.levels;
+    // A level held as the levels close is turned until the finger lifts.
+    final drags = levels || _before != null;
+    final track = switch (spot) {
+      ChainSpot(:final destination)
+          when destination.kind == FxDestinationKind.recordedTrack &&
+              !destination.isAllTracks =>
+        destination.index,
+      _ => null,
+    };
+    final empty =
+        track != null &&
+        context.select<LooperBloc, bool>(
+          (b) =>
+              !(b.state.tracks
+                      .where((t) => t.channel == track)
+                      .firstOrNull
+                      ?.hasContent ??
+                  false),
+        );
+    final lit = selected && !levels;
+    final ink = target
+        ? SoundBoardPalette.ink
+        : got
+        ? SoundBoardPalette.onSky
+        : lit
+        ? SoundBoardPalette.onInk
+        : levels
+        ? SoundBoardPalette.ink
+        : SoundBoardPalette.muted;
+    final name = watchSpotName(context, spot);
+    final level = watchSpotLevel(context, spot);
+    final channels = context.select<LooperBloc, int>(
+      (b) => b.state.tracks.length,
+    );
+    final glyph = track == null ? watchSpotGlyph(context, spot) : null;
+    final below = switch (spot) {
+      PlayerSpot(player: SoundPlayer.backing) => context.l10n.boardTileBacking,
+      ChainSpot(:final destination) when destination.isAllTracks =>
+        context.l10n.boardTileAll,
+      _ => name,
+    };
+    return BoardTap(
+      key: ValueKey(('board_tile', spot)),
+      selected: selected,
+      semanticLabel: name,
+      borderRadius: 20,
+      shrink: 0.96,
+      // A level being dragged keeps its size.
+      onTap: levels ? null : () => strip.onTap(spot),
+      child: GestureDetector(
+        onVerticalDragStart: drags && level != null ? _start : null,
+        onVerticalDragUpdate: drags && level != null ? _drag : null,
+        onVerticalDragEnd: drags && level != null ? (_) => _end() : null,
+        onVerticalDragCancel: drags && level != null ? _end : null,
+        child: AnimatedContainer(
+          duration: boardBack,
+          curve: boardEase,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: target
+                ? SoundBoardPalette.target
+                : got
+                ? SoundBoardPalette.sky
+                : lit
+                ? SoundBoardPalette.ink
+                : SoundBoardPalette.tile,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: AnimatedOpacity(
+                  opacity: levels && level != null ? 1 : 0,
+                  duration: const Duration(milliseconds: 300),
+                  curve: boardEase,
+                  child: level == null
+                      ? null
+                      : _Fader(
+                          level: level / spotLevelMost(spot),
+                          text: boardLevelText(level),
+                          selected: selected,
+                        ),
+                ),
+              ),
+              Positioned(
+                left: 4,
+                right: 4,
+                top: levels ? null : 18,
+                bottom: 20,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    SizedBox(
+                      height: 46,
+                      child: Center(
+                        child: BoardTint(
+                          color: empty && !lit && !target
+                              ? SoundBoardPalette.dashes
+                              : ink,
+                          builder: (context, color) => glyph != null
+                              ? BoardGlyphView(
+                                  glyph: glyph,
+                                  color: color,
+                                  size: 44,
+                                )
+                              : AppText(
+                                  '${track! + 1}',
+                                  style: TextStyle(
+                                    color: color,
+                                    fontSize: 42,
+                                    height: 1,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                        ),
+                      ),
+                    ),
+                    if (levels)
+                      const SizedBox(height: 16)
+                    else
+                      _TilePedals(spot: spot, track: track),
+                    BoardTint(
+                      color: ink,
+                      builder: (context, color) => track == null
+                          ? _TileName(name: below, color: color)
+                          : _TileInputs(track: track, color: color),
+                    ),
+                  ],
+                ),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: levels ? 10 : 6,
+                child: LiveMeter<double>(
+                  select: (all) => spotPeak(all, spot, channels: channels),
+                  builder: (context, peak) => FractionallySizedBox(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: peak.clamp(0.0, 1.0),
+                    child: const ColoredBox(color: SoundBoardPalette.level),
+                  ),
+                ),
+              ),
+              if (target)
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: SoundBoardPalette.sky,
+                        width: 3,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Fader extends StatelessWidget {
+  const new({required this.level, required this.text, required this.selected});
+
+  final double level;
+  final String text;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    children: [
+      Positioned(
+        left: 0,
+        right: 0,
+        top: 36,
+        child: AppText(
+          text,
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          style: const TextStyle(
+            color: SoundBoardPalette.ink,
+            fontSize: 38,
+            height: 1.2,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+      Positioned(
+        left: 12,
+        right: 12,
+        top: 110,
+        bottom: 140,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: SoundBoardPalette.button,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: FractionallySizedBox(
+            alignment: Alignment.bottomCenter,
+            heightFactor: level.clamp(0.0, 1.0),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: selected
+                    ? SoundBoardPalette.sky
+                    : SoundBoardPalette.fader,
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
+/// The first pedals of a board, small; faded when they are off.
+class _TilePedals extends StatelessWidget {
+  const new({required this.spot, required this.track});
+
+  final SoundSpot spot;
+  final int? track;
+
+  @override
+  Widget build(BuildContext context) {
+    final homes = switch (spot) {
+      PlayerSpot() => const <FxDestination>[],
+      ChainSpot(:final destination) => [
+        for (final each in boardInputs(
+          track == null
+              ? null
+              : context.select<LooperBloc, Track?>(
+                  (b) => b.state.tracks
+                      .where((t) => t.channel == track)
+                      .firstOrNull,
+                ),
+        ))
+          each.destination,
+        destination,
+      ],
+    };
+    final pedals = [
+      for (final home in homes)
+        for (final fx in watchFxChain(context, home.address!))
+          BoardPedal(
+            fx: fx,
+            home: home,
+            chainOn: watchFxChainOn(context, home.address!),
+          ),
+    ].take(track == null ? 4 : 3);
+    final height = track == null ? 36.0 : 32.0;
+    return SizedBox(
+      height: 42,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          spacing: 3,
+          children: [
+            for (final pedal in pedals)
+              BoardThumb(
+                fx: pedal.fx,
+                width: height * 0.7,
+                height: height,
+                opacity: pedal.on ? 1 : 0.3,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TileName extends StatelessWidget {
+  const new({required this.name, required this.color});
+
+  final String name;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 30,
+    child: FittedBox(
+      fit: BoxFit.scaleDown,
+      child: ConstrainedBox(
+        // At its smallest the words are 0.7 of their size.
+        constraints: const BoxConstraints(maxWidth: 154),
+        child: AppText(
+          name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: color,
+            fontSize: 24,
+            letterSpacing: -0.4,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// What a track's recording is made of: their pictures, or how many.
+class _TileInputs extends StatelessWidget {
+  const new({required this.track, required this.color});
+
+  final int track;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final inputs = context.select<LooperBloc, List<int>>(
+      (b) => {
+        for (final each in boardInputs(
+          b.state.tracks.where((t) => t.channel == track).firstOrNull,
+        ))
+          soundInputShown(b.state, each.input),
+      }.toList(),
+    );
+    if (inputs.length > 2) {
+      return _TileName(
+        name: context.l10n.boardInputs(inputs.length),
+        color: color,
+      );
+    }
+    return SizedBox(
+      height: 30,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        spacing: 6,
+        children: [
+          for (final input in inputs)
+            BoardGlyphView(
+              glyph: watchInputGlyph(context, input),
+              color: color,
+              size: 30,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The pedals of the board a pedal seen close up is on, to go straight to
+/// another.
+class BoardThumbs extends StatelessWidget {
+  /// Creates [BoardThumbs].
+  const new({
+    required this.pedals,
+    required this.selected,
+    required this.onTap,
+    super.key,
+  });
+
+  /// The pedals.
+  final List<BoardPedal> pedals;
+
+  /// The one that is close up.
+  final String selected;
+
+  /// Told which was tapped.
+  final ValueChanged<String> onTap;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: BoardStrip.height,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(48, 0, 48, 26),
+      child: Center(
+        child: ScrollEdgeFade(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              spacing: 26,
+              children: [
+                if (pedals.length > 1)
+                  for (final pedal in pedals)
+                    StageTap(
+                      key: ValueKey(('board_thumb', pedal.id)),
+                      selected: pedal.id == selected,
+                      semanticLabel: fxBlockName(context.l10n, pedal.fx),
+                      borderRadius: 20,
+                      onTap: () => onTap(pedal.id),
+                      child: AnimatedContainer(
+                        duration: boardBack,
+                        curve: boardEase,
+                        width: 150,
+                        height: 180,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: pedal.id == selected
+                              ? SoundBoardPalette.rim
+                              : SoundBoardPalette.rimClear,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: AnimatedOpacity(
+                          opacity: pedal.id == selected ? 1 : 0.55,
+                          duration: boardBack,
+                          curve: boardEase,
+                          child: BoardThumb(
+                            fx: pedal.fx,
+                            width: 130,
+                            height: 156,
+                          ),
+                        ),
+                      ),
+                    ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}

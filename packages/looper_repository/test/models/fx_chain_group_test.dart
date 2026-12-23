@@ -967,4 +967,61 @@ void main() {
       expect(rack.channels, channels);
     });
   });
+
+  group('a chain under one name', () {
+    test('becomes one rack, keeping the identity of its first', () {
+      final named = fxNamed(
+        [_fx('a'), _fx('b', rackId: 'B'), _fx('c', rackId: 'C')],
+        'Warm room',
+        art: 'mine',
+      );
+      expect(_slots(named), ['a', 'b', 'c']);
+      final rack = fxSoleRack(named)!;
+      expect((rack.id, rack.name, rack.art), ('B', 'Warm room', 'mine'));
+    });
+
+    test('keeps the level and the switch of a rack', () {
+      final off = [
+        for (final fx in [
+          _fx('a', rackId: 'A'),
+          _fx('b', rackId: 'A', channels: const FxChannels(level: 0.5)),
+        ])
+          fx.inRack(fx.rack!.copyWith(bypassed: true)),
+      ];
+      final named = fxNamed(off, 'Warm room');
+      expect(fxSoleRack(named)!.bypassed, isTrue);
+      expect(named.map((fx) => fx.channels.level), [1, 0.5]);
+    });
+
+    test('keeps a rack that was off silent among others', () {
+      final chain = [
+        _fx('a'),
+        _fx(
+          'b',
+          rackId: 'B',
+        ).inRack(const FxRack(id: 'B', name: 'Off', bypassed: true)),
+        _fx('c', channels: const FxChannels(level: 0.5)),
+      ];
+      final named = fxNamed(chain, 'Warm room');
+      expect(fxSoleRack(named)!.name, 'Warm room');
+      expect(named.map((fx) => fx.effectiveEnabled), [true, false, true]);
+      expect(named.map((fx) => fx.channels.level), [1, 1, 0.5]);
+    });
+
+    test('with a level one rack cannot hold stays as it is', () {
+      const quiet = FxChannels(level: 0.5);
+      for (final chain in [
+        [_fx('a', channels: quiet), _fx('b')],
+        [_fx('a'), _fx('b', channels: quiet, enabled: false)],
+      ]) {
+        expect(fxNamed(chain, 'Warm room'), same(chain));
+      }
+    });
+
+    test('on both sides of the loop player stays as it is', () {
+      final chain = [_fx('a', placement: FxPlacement.pre), _fx('b')];
+      expect(fxNamed(chain, 'Warm room'), same(chain));
+      expect(fxNamed(const [], 'Warm room'), isEmpty);
+    });
+  });
 }

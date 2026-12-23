@@ -30,8 +30,8 @@ class EditChoice {
   final VoidCallback? onTap;
 }
 
-/// A titled group of choices in the Mix and routing tab (SEG-240,
-/// `SoundMapInput`): the title with a quiet line beside it, then the cells.
+/// A titled group of choices in the Mix and routing tab (SEG-240): the title
+/// with a quiet line beside it, then the cells.
 class EditChoiceSection extends StatelessWidget {
   /// Creates an [EditChoiceSection].
   const new({
