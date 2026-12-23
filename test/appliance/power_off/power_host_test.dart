@@ -56,6 +56,7 @@ void main() {
     late PowerCubit cubit;
     var stopFails = false;
     var resetFails = false;
+    var installerBusy = false;
     late _MockLooperBloc looper;
     late _MockSessionCubit session;
     late _MockRecorder recorder;
@@ -74,6 +75,7 @@ void main() {
       storage = PowerStorage();
       stopFails = false;
       resetFails = false;
+      installerBusy = false;
       cubit = PowerCubit(
         log: silentLog,
         stopTransport: () {
@@ -90,7 +92,7 @@ void main() {
           if (resetFails) throw StateError('helper');
         },
         reboot: () async => log.add('reboot'),
-        updateInstalling: () async => false,
+        updateInstalling: () async => installerBusy,
         markHold: Duration.zero,
       );
       looper = _MockLooperBloc();
@@ -280,10 +282,12 @@ void main() {
       late StreamController<double> download;
       late StreamController<UsbInstallReport> usbReports;
       late UpdateCubit update;
+      late bool raucInstalling;
 
       setUp(() async {
         download = StreamController<double>();
         final updates = _MockUpdateRepository();
+        raucInstalling = false;
         usbReports = StreamController<UsbInstallReport>.broadcast(sync: true);
         addTearDown(usbReports.close);
         when(() => updates.usbInstallReports)
@@ -294,7 +298,8 @@ void main() {
             .thenAnswer((_) async => Version.parse('1.0.0'));
         when(updates.stagedVersion).thenAnswer((_) async => Version.none);
         when(updates.checkForUpdate).thenAnswer((_) async => offer);
-        when(updates.installInProgress).thenAnswer((_) async => false);
+        when(updates.installInProgress).thenAnswer((_) async => raucInstalling);
+        when(updates.interruptedInstall).thenAnswer((_) async => null);
         when(() => updates.downloadAndStage(offer))
             .thenAnswer((_) => download.stream);
         update = UpdateCubit(
@@ -407,6 +412,45 @@ void main() {
           findsOneWidget,
         );
         expect(log, isEmpty);
+      });
+
+      testWidgets('a download that fails while RAUC still writes keeps the '
+          'refusal, without the line, until RAUC is done', (tester) async {
+        await pumpHost(tester, update: update);
+        await tester.pump();
+        unawaited(update.startDownload());
+        keys.emitPress();
+        await settle(tester);
+
+        raucInstalling = true;
+        download.addError(Exception('helper died'));
+        await settle(tester);
+        expect(cubit.state.refusal, PowerRefusal.update);
+        expect(find.textContaining('Installing Segno'), findsNothing);
+
+        raucInstalling = false;
+        await tester.pump(const Duration(seconds: 2));
+        await settle(tester);
+        expect(cubit.state.phase, PowerPhase.options);
+      });
+
+      testWidgets('a refusal from the installer itself, for an install the '
+          'app has no record of, also turns into Power options', (
+        tester,
+      ) async {
+        named();
+        await openOptions(tester, update: update);
+        installerBusy = raucInstalling = true;
+        await tester.tap(find.byKey(const Key('power_restart')));
+        await settle(tester);
+        expect(cubit.state.refusal, PowerRefusal.update);
+        expect(find.text('Wait for the update'), findsOneWidget);
+
+        installerBusy = raucInstalling = false;
+        await tester.pump(const Duration(seconds: 2));
+        await settle(tester);
+        expect(cubit.state.phase, PowerPhase.options);
+        expect(find.byKey(const Key('power_shut_down')), findsOneWidget);
       });
 
       testWidgets('a USB install shows no progress line; its end turns the '

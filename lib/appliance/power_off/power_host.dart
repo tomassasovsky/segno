@@ -150,7 +150,7 @@ class _PowerHostState extends State<PowerHost> {
           BlocListener<UpdateCubit, UpdateState>(
             listenWhen: (previous, current) =>
                 previous.installInFlight && !current.installInFlight,
-            listener: (context, _) => cubit.updateEnded(_snapshot()),
+            listener: (_, _) => unawaited(_leaveUpdateRefusal()),
           ),
         if (_maybeRead<PowerInputsCubit>(context) != null) ...[
           // A short press of the rear power button opens Power options.
@@ -171,6 +171,16 @@ class _PowerHostState extends State<PowerHost> {
     );
   }
 
+  /// Turns an open update refusal into Power options once no install runs.
+  /// RAUC is asked first, and followed while it writes: it can outlive the
+  /// install the app knew of, or be one the app never knew of (#1498).
+  Future<void> _leaveUpdateRefusal() async {
+    final cubit = context.read<PowerCubit>();
+    if (cubit.state.refusal != PowerRefusal.update) return;
+    await context.read<UpdateCubit>().recheckRaucInstall();
+    if (mounted) cubit.updateEnded(_snapshot());
+  }
+
   /// Pops the Save As sheet and the dialog (by route name) so two maybePops
   /// in one frame cannot both hit the sheet and leave the dialog up.
   void _dismissPowerRoutes() {
@@ -187,6 +197,13 @@ class _PowerHostState extends State<PowerHost> {
   void _onPhase(BuildContext context, PowerState state) {
     switch (state.phase) {
       case PowerPhase.refuse:
+        unawaited(_openDialog());
+        // The installer refused, not the app's record: nothing the listener
+        // follows will end.
+        if (state.refusal == PowerRefusal.update &&
+            _maybeRead<UpdateCubit>(context)?.state.installInFlight == false) {
+          unawaited(_leaveUpdateRefusal());
+        }
       case PowerPhase.options:
       case PowerPhase.resetFailed:
         unawaited(_openDialog());

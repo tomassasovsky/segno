@@ -318,6 +318,26 @@ void main() {
       await cubit.close();
     });
 
+    test('Restart and Shut down wait a moment after the refusal turned into '
+        'Power options: the tap was for Keep playing', () {
+      fakeAsync((async) {
+        final cubit = build()
+          ..press(update)
+          ..updateEnded(named)
+          ..shutDown(named, save: save);
+        async.flushMicrotasks();
+        expect(cubit.state.phase, PowerPhase.options);
+        expect(log, isEmpty);
+
+        async.elapse(PowerCubit.turnedHold);
+        cubit.shutDown(named, save: save);
+        async.flushMicrotasks();
+        expect(log.last, 'powerOff');
+        unawaited(cubit.close());
+        async.flushMicrotasks();
+      });
+    });
+
     test('an install that ended lets the restart through: Install and '
         'restart reboots', () async {
       final cubit = build()..restart(update, save: save);
