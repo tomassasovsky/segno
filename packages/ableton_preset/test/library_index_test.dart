@@ -52,6 +52,14 @@ void main() {
       expect(index.read(stamp()), isNull);
     });
 
+    test('goes without when it cannot be written', () {
+      final blocked = LibraryIndex(
+        path: '${root.path}/Bass/One.adv/index.json',
+        version: '1',
+      )..write(stamp(), ['a']);
+      expect(blocked.read(stamp()), isNull);
+    });
+
     test('has no stamp for a folder that is not there', () {
       expect(LibraryIndex.stamp(Directory('${root.path}/none')), isNull);
     });

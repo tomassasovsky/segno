@@ -216,11 +216,23 @@ void main() {
     });
 
     test('a saved library of another shape is read again', () async {
-      index.write(LibraryIndex.stamp(internal)!, [
+      const unplayedWithNoReason = {
+        'name': 'Pad',
+        'device': 'Drift',
+        'folders': <String>[],
+        'path': 'Pad.adv',
+      };
+      for (final entry in <Object>[
         {'name': 'half'},
-      ]);
-      expect(presetNames(await open(), 'Drift'), contains('Bass/Bass One'));
-      expect(scans, 1);
+        unplayedWithNoReason,
+        'text',
+      ]) {
+        scans = 0;
+        index.write(LibraryIndex.stamp(internal)!, [entry]);
+        expect(presetNames(await open(), 'Drift'), contains('Bass/Bass One'));
+        expect(scans, 1);
+        await repository.dispose();
+      }
     });
   });
 
