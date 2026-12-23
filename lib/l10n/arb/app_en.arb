@@ -1750,6 +1750,10 @@
     "@updatesUsbCopying": {
         "description": "While the package is copied off the drive."
     },
+    "updatesUsbWaiting": "Waiting for the recording to end.",
+    "@updatesUsbWaiting": {
+        "description": "Shown while a USB update that is copied waits for a recording to end. The install then goes on by itself."
+    },
     "updatesUsbInstalling": "Installing the package…",
     "@updatesUsbInstalling": {
         "description": "While the helper verifies and stages the package."

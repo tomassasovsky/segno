@@ -252,7 +252,7 @@ void main() {
         chosen: _newer,
       ),
     );
-    expect(find.text(l10n.operationBusy('capture')), findsOneWidget);
+    expect(find.text(l10n.updatesUsbWaiting), findsOneWidget);
     expect(find.byKey(const Key('usb_update_progress')), findsNothing);
     await tester.tap(find.byKey(const Key('usb_update_action')));
     verify(() => usb.cancel()).called(1);
