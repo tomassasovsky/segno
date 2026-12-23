@@ -124,4 +124,76 @@ void main() {
     expect(await none.volumes.isEmpty, isTrue);
     expect(none.dispose, throwsUnimplementedError);
   });
+
+  group(FakeDrives, () {
+    late FakeDrive other;
+    late FakeDrives both;
+
+    setUp(() {
+      Directory('${temp.path}/usb2').createSync();
+      other = FakeDrive(
+        '${temp.path}/usb2',
+        storageIo: FakeStorageIo(),
+        generation: 4,
+        label: 'STUDIO',
+      );
+      both = FakeDrives([drive, other]);
+    });
+    tearDown(() => both.close());
+
+    test('lists the drives that are in, and announces changes', () async {
+      final announced = both.volumes.first;
+      both.announce();
+      expect(await announced, [drive.volume, other.volume]);
+      drive.present = false;
+      expect(both.current, [other.volume]);
+    });
+
+    test('answers for the space of the drive it is asked about', () async {
+      drive.spaceAnswer = const (totalBytes: 10, freeBytes: 1);
+      other.spaceAnswer = const (totalBytes: 10, freeBytes: 2);
+
+      expect(
+        await both.space(const StorageDestination.removable(4)),
+        other.spaceAnswer,
+      );
+      expect(await both.space(const StorageDestination.internal()), isNull);
+    });
+
+    test('exports to the drive it names', () async {
+      await both.exportToDrive(
+        DriveExportPlan(
+          name: 'take',
+          folder: 'Performances',
+          files: [DriveExportFile(source('take.wav'), '{name}.wav')],
+        ),
+        generation: 4,
+        policy: ConflictPolicy.ask,
+        purpose: WritePurpose.export,
+      );
+
+      expect(other.files, ['Performances/take.wav']);
+      expect(drive.files, isEmpty);
+    });
+
+    test('reads the text files of the drive it names', () async {
+      await other.writeDriveTexts(4, 'Sounds', {
+        'Lead': 'one',
+      }, extension: '.txt');
+
+      expect(await both.readDriveTexts(4, 'Sounds', extension: '.txt'), {
+        'Lead': 'one',
+      });
+      expect(
+        await both.readDriveTexts(3, 'Sounds', extension: '.txt'),
+        isEmpty,
+      );
+    });
+
+    test('reports no titled export, and what it does not fake '
+        'throws', () async {
+      expect(await both.exports.isEmpty, isTrue);
+      expect(() => both.leases, throwsUnimplementedError);
+    });
+  });
 }
