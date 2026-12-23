@@ -241,9 +241,11 @@ void main() {
     await bounce(keep: true);
     ticker.add(null); // The track reads empty, as after a Clear.
     expect(repo.latestBounce(redo: false), isNotNull);
+    expect(repo.holdsBounce, isTrue);
     engine.nextSnapshot = _rig({0, 1, 2});
     ticker.add(null);
     expect(repo.latestBounce(redo: false), isNull);
+    expect(repo.holdsBounce, isFalse);
   });
 
   test('a result longer than a track can be is refused at once', () {

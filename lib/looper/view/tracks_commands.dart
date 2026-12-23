@@ -453,7 +453,7 @@ void showSessionOutcome(BuildContext context, SessionState state) {
       : null;
   final notice = sessionOutcomeNotice(
     state,
-    holdsBounce: context.read<ControlCubit>().holdsBounce,
+    holdsBounce: context.read<LooperRepository>().holdsBounce,
     undoDroppedAudio: session == null
         ? null
         : () {

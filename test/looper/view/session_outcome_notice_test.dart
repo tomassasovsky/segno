@@ -1,11 +1,10 @@
-import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:looper_repository/looper_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:operation_guards/operation_guards.dart';
 import 'package:segno/app/app_notices.dart';
-import 'package:segno/control/control.dart';
 import 'package:segno/l10n/l10n.dart';
 import 'package:segno/looper/view/tracks_commands.dart';
 import 'package:segno/notices/notices.dart';
@@ -14,7 +13,7 @@ import 'package:session_repository/session_repository.dart';
 
 import '../../helpers/helpers.dart';
 
-class _Control extends MockCubit<ControlState> implements ControlCubit;
+class _Looper extends Mock implements LooperRepository;
 
 /// What the top bar says when a session action settles (#1562).
 void main() {
@@ -38,10 +37,7 @@ void main() {
     expect(said(saved)!.body, isNull);
     final notice = sessionOutcomeNotice(saved, holdsBounce: true)!;
     expect(notice.title(l10n), 'Session saved');
-    expect(
-      notice.body!(l10n),
-      'Bounce Undo and Redo are not saved',
-    );
+    expect(notice.body!(l10n), 'Bounce Undo and Redo are not saved');
   });
 
   test('a quick Save that named the session says which name', () {
@@ -351,13 +347,13 @@ void main() {
   });
 
   testWidgets('showSessionOutcome says it in the top bar', (tester) async {
-    final control = _Control();
-    when(() => control.holdsBounce).thenReturn(true);
+    final looper = _Looper();
+    when(() => looper.holdsBounce).thenReturn(true);
     final notices = NoticesCubit();
     addTearDown(notices.close);
     await tester.pumpApp(
-      BlocProvider<ControlCubit>.value(
-        value: control,
+      RepositoryProvider<LooperRepository>.value(
+        value: looper,
         child: Scaffold(
           body: Builder(
             builder: (context) => TextButton(

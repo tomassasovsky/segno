@@ -3199,12 +3199,6 @@ class ControlCubit({
     );
   }
 
-  /// Whether a Bounce can be undone or redone now: a saved session does not
-  /// keep that.
-  bool get holdsBounce =>
-      _looper.latestBounce(redo: false) != null ||
-      _looper.latestBounce(redo: true) != null;
-
   /// Admits a screen contact on the Custom face into the shared ledger.
   void footCustomPressed(PedalButton button, Object contact) {
     if (state.mode != InteractionMode.custom || isClosed) return;

@@ -5312,6 +5312,11 @@ class LooperRepository {
     return null;
   }
 
+  /// Whether a Bounce can be undone or redone now: a saved session does not
+  /// keep that.
+  bool get holdsBounce =>
+      latestBounce(redo: false) != null || latestBounce(redo: true) != null;
+
   /// Whether [bounce], from [latestBounce], is in place (true) or undone
   /// (false); null once neither Undo nor Redo knows it.
   bool? bounceInPlace(BounceRecord bounce) {
