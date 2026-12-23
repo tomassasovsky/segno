@@ -34,6 +34,19 @@ class _Engine extends FakeAudioEngine {
   /// Peelable overdub layers per recorded channel; absent = empty track.
   final Map<int, int> layers;
   final peels = <int>[];
+  final undos = <int>[];
+
+  /// The history number of each track's peels, oldest first.
+  final _peelSeqs = <int, List<int>>{};
+  int _seq = 0;
+
+  /// Files another edit on [channel], as an overdub does.
+  void edit(int channel) {
+    layers[channel] = layers[channel]! + 1;
+    _peelSeqs.putIfAbsent(channel, () => []).add(++_seq);
+    publish();
+  }
+
   final records = <int>[];
 
   /// Tracks published as overdubbing.
@@ -61,6 +74,7 @@ class _Engine extends FakeAudioEngine {
             lengthFrames: 48000,
             undoDepth: layers[channel]!,
             peelDepth: layers[channel]!,
+            historySeq: _peelSeqs[channel]?.lastOrNull ?? 0,
             layerInFlight: draining.contains(channel),
             pendingLaunch: launching.contains(channel)
                 ? le.PendingLaunchAction.play
@@ -79,8 +93,18 @@ class _Engine extends FakeAudioEngine {
     if (refused != null) return refused;
     peels.add(channel);
     layers[channel] = layers[channel]! - 1;
+    _peelSeqs.putIfAbsent(channel, () => []).add(++_seq);
     publish();
     return le.EngineResult.ok;
+  }
+
+  @override
+  le.EngineResult undo({int channel = 0}) {
+    undos.add(channel);
+    layers[channel] = layers[channel]! + 1;
+    _peelSeqs[channel]!.removeLast();
+    publish();
+    return super.undo(channel: channel);
   }
 
   @override
@@ -409,7 +433,64 @@ void main() {
     }
   });
 
-  test('Undo and Clear are inert and leave the transport alone', () async {
+  group('Undo (SEG-157)', () {
+    test('brings back the peeled layers, the last one first, whatever is '
+        'selected', () async {
+      final rig = await enter();
+      try {
+        rig.control.selectTrack(3);
+        await tap(rig, PedalButton.track1);
+        await tap(rig, PedalButton.track1);
+        await tap(rig, PedalButton.track2);
+        await tap(rig, PedalButton.undo);
+        expect(rig.engine.undos, [1]);
+        await tap(rig, PedalButton.undo);
+        await tap(rig, PedalButton.undo);
+        expect(rig.engine.undos, [1, 0, 0]);
+        expect(rig.looper.state.tracks[0].layers, 3);
+        // Every peeled layer is back: nothing else is undone.
+        await tap(rig, PedalButton.undo);
+        expect(rig.engine.undos, [1, 0, 0]);
+      } finally {
+        await rig.close();
+      }
+    });
+
+    test('leaves a newer edit and a busy track alone', () async {
+      final rig = await enter();
+      try {
+        await tap(rig, PedalButton.track1);
+        rig.engine.edit(0);
+        await tap(rig, PedalButton.undo);
+        expect(rig.engine.undos, isEmpty);
+        await tap(rig, PedalButton.track2);
+        rig.engine
+          ..overdubbing.add(1)
+          ..publish();
+        await tap(rig, PedalButton.undo);
+        expect(rig.engine.undos, isEmpty);
+      } finally {
+        await rig.close();
+      }
+    });
+
+    test('forgets the last visit', () async {
+      final rig = await enter();
+      try {
+        await tap(rig, PedalButton.track1);
+        rig.control
+          ..setMode(InteractionMode.record)
+          ..setMode(InteractionMode.peel);
+        await tap(rig, PedalButton.undo);
+        expect(rig.engine.undos, isEmpty);
+      } finally {
+        await rig.close();
+      }
+    });
+  });
+
+  test('Undo before a Peel, and Clear, are inert and leave the transport '
+      'alone', () async {
     final rig = await enter();
     try {
       final stops = rig.engine.stopTrackCalls;

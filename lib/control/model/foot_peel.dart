@@ -16,10 +16,13 @@ enum FootPeelAction {
   /// Remove the newest overdub layer of the slot's track.
   peelTrack,
 
+  /// Bring back the last layer peeled on this visit.
+  undo,
+
   /// Show the other four tracks.
   nextBank,
 
-  /// No meaning in this mode (Undo and Clear): a stray stomp edits nothing.
+  /// No meaning in this mode (Clear): a stray stomp edits nothing.
   none,
 }
 
@@ -50,6 +53,33 @@ class FootPeelPedal {
   /// Visible track slot, resolved against the bank when the action fires.
   final int? slot;
 }
+
+/// One layer peeled on this visit: its track and the Peel's number in the
+/// engine's history ([Track.historySeq]).
+typedef FootPeeled = ({int channel, int seq});
+
+/// The track whose peeled layer Undo brings back now: the latest of [peeled]
+/// that is still its track's newest edit. Null with none.
+int? footPeelUndoChannel(LooperState looper, List<FootPeeled> peeled) {
+  for (final layer in peeled.reversed) {
+    final track = looper.tracks
+        .where((track) => track.channel == layer.channel)
+        .firstOrNull;
+    if (track != null &&
+        track.hasContent &&
+        !_busy(track) &&
+        track.historySeq == layer.seq &&
+        !looper.undoRestoresClear(layer.channel)) {
+      return layer.channel;
+    }
+  }
+  return null;
+}
+
+/// Whether [track] is capturing, finishing a pass or waiting for its Count-in
+/// launch.
+bool _busy(Track track) =>
+    track.isCapturing || track.layerInFlight || track.pendingLaunch != null;
 
 /// One track's published layers.
 class FootPeelTrack extends Equatable {
@@ -95,7 +125,7 @@ class FootPeelTrack extends Equatable {
 /// Shared semantic read model for captions, touch and physical feedback.
 class FootPeelProjection extends Equatable {
   /// Creates a complete projection.
-  const new({required this.bank, required this.tracks});
+  const new({required this.bank, required this.tracks, this.undoChannel});
 
   /// Shared rig bank (0 = tracks 1–4, 1 = tracks 5–8).
   final int bank;
@@ -103,12 +133,15 @@ class FootPeelProjection extends Equatable {
   /// All eight tracks, so the overview spans both banks.
   final List<FootPeelTrack> tracks;
 
+  /// The track Undo brings a layer back to, or null ([footPeelUndoChannel]).
+  final int? undoChannel;
+
   /// One role table drives captions, dispatch and physical LEDs.
   static const pedalRoles = <PedalButton, FootPeelPedal>{
     PedalButton.recPlay: FootPeelPedal(FootPeelAction.recordPlay),
     PedalButton.stop: FootPeelPedal(FootPeelAction.stop),
     PedalButton.mode: FootPeelPedal(FootPeelAction.exit),
-    PedalButton.undo: FootPeelPedal(FootPeelAction.none),
+    PedalButton.undo: FootPeelPedal(FootPeelAction.undo),
     PedalButton.clear: FootPeelPedal(FootPeelAction.none),
     PedalButton.bank: FootPeelPedal(FootPeelAction.nextBank),
     PedalButton.track1: FootPeelPedal(FootPeelAction.peelTrack, slot: 0),
@@ -124,7 +157,7 @@ class FootPeelProjection extends Equatable {
   FootPeelTrack trackAt(int slot) => tracks[channelAt(slot)];
 
   @override
-  List<Object?> get props => [bank, tracks];
+  List<Object?> get props => [bank, tracks, undoChannel];
 }
 
 /// Reads one track's Peel facts; an unknown channel reads empty.
@@ -136,20 +169,20 @@ FootPeelTrack readFootPeelTrack(LooperState looper, int channel) {
     channel: channel,
     hasContent: track?.hasContent ?? false,
     layers: track?.layers ?? 0,
-    busy:
-        track != null &&
-        (track.isCapturing ||
-            track.layerInFlight ||
-            track.pendingLaunch != null),
+    busy: track != null && _busy(track),
   );
 }
 
 /// Projects layer facts; meters never enter equality.
-FootPeelProjection projectFootPeel(LooperState looper, {required int bank}) =>
-    FootPeelProjection(
-      bank: bank.clamp(0, 1),
-      tracks: List.unmodifiable([
-        for (var channel = 0; channel < 8; channel++)
-          readFootPeelTrack(looper, channel),
-      ]),
-    );
+FootPeelProjection projectFootPeel(
+  LooperState looper, {
+  required int bank,
+  List<FootPeeled> peeled = const [],
+}) => FootPeelProjection(
+  bank: bank.clamp(0, 1),
+  undoChannel: footPeelUndoChannel(looper, peeled),
+  tracks: List.unmodifiable([
+    for (var channel = 0; channel < 8; channel++)
+      readFootPeelTrack(looper, channel),
+  ]),
+);

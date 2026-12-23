@@ -89,6 +89,28 @@ void main() {
     expect(pressed.activeButtonMask & (1 << PedalButton.stop.index), isNonZero);
   });
 
+  test('Undo names the track of the latest peel that is still its newest '
+      'edit', () {
+    final looper = _state(const [
+      Track(state: TrackState.playing, lengthFrames: 48000, historySeq: 4),
+      Track(
+        channel: 1,
+        state: TrackState.playing,
+        lengthFrames: 48000,
+        historySeq: 9,
+      ),
+    ]);
+    expect(projectFootPeel(looper, bank: 0).undoChannel, isNull);
+    expect(
+      projectFootPeel(
+        looper,
+        bank: 0,
+        peeled: const [(channel: 0, seq: 4), (channel: 1, seq: 5)],
+      ).undoChannel,
+      0,
+    );
+  });
+
   test('a busy recorded track keeps its layers and says why it waits', () {
     final projection = projectFootPeel(
       _state(const [

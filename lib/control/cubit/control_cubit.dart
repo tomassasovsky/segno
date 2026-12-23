@@ -3298,8 +3298,18 @@ class ControlCubit({
   /// on Fade and Reverse; a recorded track that removes nothing says why.
   void peelFootPeelTrack(int slot) {
     if (!_peelEditable || slot < 0 || slot >= 4) return;
-    final refusal = _footPeelActions.peel(state.activeBank * 4 + slot);
-    if (refusal != null && refusal != FootPeelRefusal.empty) {
+    final channel = state.activeBank * 4 + slot;
+    final refusal = _footPeelActions.peel(channel);
+    if (refusal == null) {
+      emit(
+        state.copyWith(
+          footPeeled: [
+            ...state.footPeeled,
+            (channel: channel, seq: _looper.state.tracks[channel].historySeq),
+          ],
+        ),
+      );
+    } else if (refusal != FootPeelRefusal.empty) {
       _reportPeelRefusal(refusal);
     }
   }

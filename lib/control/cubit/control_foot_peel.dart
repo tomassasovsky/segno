@@ -29,6 +29,12 @@ extension _FootPeelControl on ControlCubit {
         return _parkAllAccepted();
       case FootPeelAction.peelTrack:
         peelFootPeelTrack(slot!);
+      case FootPeelAction.undo:
+        // Read from the engine now: a Peel shows before the next poll.
+        final channel = footPeelUndoChannel(_looper.state, state.footPeeled);
+        if (channel == null) return false;
+        _trace('undo ch=$channel  (peel surface)');
+        return _looper.undo(channel: channel).isOk;
       case FootPeelAction.nextBank:
         browseBank(1 - state.activeBank);
       case FootPeelAction.none:
