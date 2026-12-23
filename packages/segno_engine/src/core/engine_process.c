@@ -2505,18 +2505,6 @@ static int32_t le_sync_round_up(int32_t len, int32_t base) {
   return (int64_t)len <= 2 * (int64_t)base ? 2 * base : 4 * base;
 }
 
-/* The largest Sync/Band multiple (4, 2 or 1) at or below [k] that the
- * lane's capacity holds: a clamp never makes a x3, which no Sync length
- * allows (SEG-200). */
-static int32_t le_sync_multiple_at_most(int32_t k, int32_t max_loop_frames,
-                                        int32_t base) {
-  const int32_t maxk = max_loop_frames / base;
-  if (maxk >= 1 && k > maxk) k = maxk;
-  if (k >= 4) return 4;
-  if (k >= 2) return 2;
-  return 1;
-}
-
 static void le_sync_choose_ratio(int32_t len, int32_t base,
                                  int32_t max_loop_frames, int32_t* out_k,
                                  int32_t* out_divisor) {
@@ -2633,13 +2621,18 @@ static void le_restore_track_clock(le_engine* e, le_track* t, int32_t len,
 /* Whether an Auto take on [t] (channel [ch]) in Sync or Band has been played
  * for the longest length it can have: four base loops, or two or one where
  * four have no room in the buffer. A primary recorded again is one loop, unless
- * the crown came to a take already longer. */
+ * the crown came to a take already longer. Without a usable primary the take
+ * stays where the phase-locked head wrote it, so it ends at the fourth loop's
+ * end, however late it began. */
 static int le_sync_auto_full(le_engine* e, le_track* t, int32_t ch,
                              int32_t base) {
   const int32_t mode = load_i32(&e->a_looper_mode);
   if (mode != LE_LOOPER_MODE_SYNC && mode != LE_LOOPER_MODE_BAND) return 0;
   const int32_t played = t->record_pos - t->record_start;
   if (played == base && le_is_reestablishing_primary(e, ch)) return 1;
+  if (t->record_pos >= (int64_t)4 * base && !le_sync_quantize_active(e, ch)) {
+    return 1;
+  }
   return played >= (int64_t)base *
                        le_sync_multiple_at_most(4, e->max_loop_frames, base);
 }
@@ -14063,8 +14056,12 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
         } else {
           captured = rp - tr->record_start;
           const int32_t eff = le_effective_multiple(e);
-          if (eff >= 1) target = eff * e->clock.length;
-          else if (le_is_reestablishing_primary(e, t)) target = e->clock.length;
+          if (eff >= 1) {
+            target = eff * e->clock.length;
+          } else if (captured <= e->clock.length &&
+                     le_is_reestablishing_primary(e, t)) {
+            target = e->clock.length;
+          }
         }
         if (captured < 0) captured = 0;
       }

@@ -4423,6 +4423,18 @@ static inline int le_is_reestablishing_primary(le_engine* e, int32_t ch) {
   return load_i32(&e->a_primary_track) == ch;
 }
 
+/* The largest Sync/Band multiple (4, 2 or 1) at or below [k] that the
+ * lane's capacity holds: a clamp never makes a x3, which no Sync length
+ * allows (SEG-200). */
+static inline int32_t le_sync_multiple_at_most(int32_t k, int32_t max_loop_frames,
+                                        int32_t base) {
+  const int32_t maxk = max_loop_frames / base;
+  if (maxk >= 1 && k > maxk) k = maxk;
+  if (k >= 4) return 4;
+  if (k >= 2) return 2;
+  return 1;
+}
+
 /* Whether [ch] is a Band section (#1323): a non-primary track under an
  * established primary, the tracks that play one at a time. */
 static inline int le_band_section(le_engine* e, int32_t ch) {
