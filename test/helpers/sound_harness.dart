@@ -259,6 +259,7 @@ class SoundHarness {
         .thenAnswer((_) => const Stream<MeterLevels>.empty());
     when(() => repository.mixGeneration).thenReturn(0);
     when(() => repository.sessionRevision).thenReturn(0);
+    when(() => repository.bounceRevision).thenReturn(0);
     when(repository.readInterfaceInputs).thenAnswer(
       (_) async => const InterfaceInputs(
         status: InterfaceInputsStatus.controls,

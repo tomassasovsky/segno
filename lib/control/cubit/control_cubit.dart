@@ -2284,11 +2284,35 @@ class ControlCubit({
     return _recordAccepted(channel);
   }
 
+  /// The repository's `bounceRevision` when the press now acted on began,
+  /// for one that waited: a hold-or-tap switch, or a queued MIDI message.
+  int? _pressRevision;
+
+  /// Runs [action] for a press begun at [revision].
+  T _pressedAt<T>(int revision, T Function() action) {
+    final outer = _pressRevision;
+    _pressRevision = revision;
+    try {
+      return action();
+    } finally {
+      _pressRevision = outer;
+    }
+  }
+
+  /// Whether a Bounce cleared [channel] while this Record press waited.
+  bool _bounceTook(int channel) {
+    final pressed = _pressRevision;
+    return pressed != null &&
+        pressed != _looper.bounceRevision &&
+        _looper.refuseRecordAfterBounce(channel, pressedAt: pressed);
+  }
+
   /// A Record press counts as accepted when the engine took it, or when the
   /// repository still owes it the one retry a fresh capture refused inside the
   /// callback's one-block window gets (#1146): the press is not lost, so its
   /// contact stays lit while it resolves.
   bool _recordAccepted(int channel) {
+    if (_bounceTook(channel)) return false;
     final result = _looper.record(channel: channel);
     return result.isOk ||
         (result == EngineResult.notReady &&
@@ -2609,7 +2633,8 @@ class ControlCubit({
       selectTrack(channel);
       _switchSection(channel);
     } else if (capturing == channel) {
-      _looper.record(channel: channel); // finish the loop
+      // finish the loop
+      if (!_bounceTook(channel)) _looper.record(channel: channel);
     } else if (_l.songWaitingSection == channel) {
       // A press on the section waiting to follow the capture cancels its
       // request, as it does with nothing capturing, and leaves the capture
@@ -2618,9 +2643,10 @@ class ControlCubit({
       _looper.cancelArm(channel: channel);
       selectTrack(channel);
     } else {
-      _looper
-        ..record(channel: capturing) // finalize the running capture
-        ..record(channel: channel); // start the pressed one
+      _looper.record(channel: capturing); // finalize the running capture
+      if (!_bounceTook(channel)) {
+        _looper.record(channel: channel); // start the pressed one
+      }
       selectTrack(channel);
     }
   }
@@ -4165,6 +4191,7 @@ class ControlCubit({
     Duration clearPause = Duration.zero,
   }) {
     final session = _looper.sessionRevision;
+    final bounces = _looper.bounceRevision;
     final armed = gesture._active;
     final fillTime = _longPress;
     bool stillValid() =>
@@ -4175,9 +4202,9 @@ class ControlCubit({
       onHold: () {
         // After the settle above cleared the cue: the face sees the pending
         // hold end, then that it fired, only when the hold's action ran.
-        if (onHold() && cue != null) _noteHoldFired(cue);
+        if (_pressedAt(bounces, onHold) && cue != null) _noteHoldFired(cue);
       },
-      onTap: onTap,
+      onTap: onTap == null ? null : () => _pressedAt(bounces, onTap),
       onSettled: cue == null
           ? onSettled
           : () {
@@ -4529,6 +4556,7 @@ class ControlCubit({
                 track.hasContent &&
                 !track.pending &&
                 !track.isCapturing &&
+                !_bounceTook(track.channel) &&
                 _looper.record(channel: track.channel).isOk;
           case TrackHold.clearTrack:
             if (songCapture(fresh: true)) return false;
