@@ -425,6 +425,7 @@ static void le_output_bus_reset(le_output_bus* o) {
   store_f32(&o->a_bal_gl_bits, 1.0f);
   store_f32(&o->a_bal_gr_bits, 1.0f);
   le_fx_bus_reset(&o->fx);
+  o->fault_wait = 0;
 }
 
 /* Clamps a requested device shape to the engine's working ranges: the one

@@ -1354,6 +1354,11 @@ typedef struct le_output_bus {
   _Atomic uint32_t a_bal_gl_bits;  /* the balance's gains (le_pan_gains) */
   _Atomic uint32_t a_bal_gr_bits;
   le_fx_bus fx;
+  /* The non-finite guard (SEG-73, output_bus_guard_end). a_fault_count is
+   * le_snapshot.output_fault_count; fault_wait (audio thread) is the frames
+   * left before the guard may act on this bus again. */
+  _Atomic uint32_t a_fault_count;
+  int32_t fault_wait;
 } le_output_bus;
 
 /* The output bus a performance capture reads (engine_commands.c): the first

@@ -7608,7 +7608,46 @@ static inline void snapshot_output_bus(le_engine* e, le_output_bus* ob,
                sn->gl != 1.0f || sn->gr != 1.0f;
 }
 
+static inline int le_pair_finite(float l, float r) {
+  return isfinite(l) && isfinite(r);
+}
+
+/* The same check for a bus at its defaults, whose pair is already in the
+ * output buffer. */
+static inline void output_bus_guard_plain(float* out, uint32_t f, int ch_out,
+                                          int bus, uint32_t* faults) {
+  float* o = out + (size_t)f * (size_t)ch_out + 2 * bus;
+  const int pair = 2 * bus + 1 < ch_out;
+  if (le_pair_finite(o[0], pair ? o[1] : 0.0f)) return;
+  o[0] = 0.0f;
+  if (pair) o[1] = 0.0f;
+  *faults |= 1u << bus;
+}
+
+/* Ends the block for one bus that zeroed a frame in it (SEG-73). A NaN stays
+ * in a filter's or a reverb's memory for good, so the bus's chain starts again
+ * from silence, as Cut all sound does, and the recovery is counted. Clearing
+ * the delay memory is the expensive part, and a source that keeps sending
+ * NaN, or a hosted plugin (which has no reset), would ask for it every block:
+ * the guard acts on a bus at most every LE_BUS_FAULT_WAIT_MS, and the bad
+ * frames in between play as silence. */
+#define LE_BUS_FAULT_WAIT_MS 100
+static void output_bus_guard_end(le_output_bus* ob, int faulted,
+                                 int has_fx, int sr, int fx_cap,
+                                 uint32_t frames) {
+  if (ob->fault_wait > 0) {
+    ob->fault_wait = ob->fault_wait > (int64_t)frames
+                         ? ob->fault_wait - (int32_t)frames
+                         : 0;
+  }
+  if (!faulted || ob->fault_wait > 0) return;
+  if (has_fx) le_fx_state_clear_tails(&ob->fx.fx, ob->fx.a_fx_type, fx_cap);
+  ob->fault_wait = (int32_t)((int64_t)sr * LE_BUS_FAULT_WAIT_MS / 1000);
+  atomic_fetch_add_explicit(&ob->a_fault_count, 1u, memory_order_relaxed);
+}
+
 /* One output bus for one frame (slice 3b): its chain over the pair, the
+ * non-finite check (SEG-73: a bad frame becomes silence), the
  * pre-level performance tap when it is the captured bus, then Mono or
  * balance, level and mute. Runs after every source summed onto the outputs,
  * before the global master gain and limiter. A disabled channel of the pair
@@ -7627,7 +7666,8 @@ static inline void snapshot_output_bus(le_engine* e, le_output_bus* ob,
  * single-channel last bus processes its channel as l == r. */
 static inline void output_bus_frame(le_engine* e, float* out, uint32_t f,
                                     int ch_out, int sr, int fx_cap, int bus,
-                                    const le_obus_snap* sn, int tap_here) {
+                                    const le_obus_snap* sn, int tap_here,
+                                    uint32_t* faults) {
   float* o = out + (size_t)f * (size_t)ch_out;
   const int c0 = 2 * bus;
   const int c1 = c0 + 1 < ch_out ? c0 + 1 : -1;
@@ -7636,6 +7676,11 @@ static inline void output_bus_frame(le_engine* e, float* out, uint32_t f,
   if (sn->has_fx) {
     fx_apply_chain(&e->outputs[bus].fx.fx, sr, fx_cap, &l, &r, sn->fx_count,
                    sn->fx_type, sn->fx_params, sn->fx_enabled);
+  }
+  if (!le_pair_finite(l, r)) {
+    l = 0.0f;
+    r = 0.0f;
+    *faults |= 1u << bus;
   }
   if (tap_here) {
     const float gain = e->perf.follow_output ? (sn->muted ? 0.0f : sn->level) : 1.0f;
@@ -12658,6 +12703,7 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
    * unity, stereo, centred and unmuted passes bit-exact) and its facts. */
   const int bus_n = (ch_out + 1) / 2;
   le_obus_snap* const obus = snap->obus;
+  uint32_t bus_faults = 0u; /* buses with a zeroed frame this block (SEG-73) */
   for (int k = 0; k < bus_n && k < LE_MAX_OUTPUT_BUSES; ++k) {
     snapshot_output_bus(e, &e->outputs[k], k, ch_out, out_enabled, &obus[k],
                         perf_frame_base);
@@ -12956,8 +13002,12 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
        * Mono, balance, mute, per pair, over everything summed above. */
       for (int k = 0; k < bus_n && k < LE_MAX_OUTPUT_BUSES; ++k) {
         const int tap_here = k == perf_bus;
-        if (!obus[k].active && !tap_here) continue;
-        output_bus_frame(e, out, f, ch_out, sr, fx_cap, k, &obus[k], tap_here);
+        if (!obus[k].active && !tap_here) {
+          output_bus_guard_plain(out, f, ch_out, k, &bus_faults);
+          continue;
+        }
+        output_bus_frame(e, out, f, ch_out, sr, fx_cap, k, &obus[k], tap_here,
+                         &bus_faults);
       }
       /* The audition (#1178) joins here, past every bus and its capture tap:
        * no destination level, mute or chain, no performance capture; the
@@ -12976,6 +13026,11 @@ LE_AUDIO_HOT_AT(0) void le_engine_process(le_engine* e, float* output, const flo
     LE_PROF_MARK(LE_PROF_LOOP2);
     atomic_store_explicit(&ot->a_frame, par->clock + par->n,
                           memory_order_relaxed);
+  }
+
+  for (int k = 0; k < bus_n && k < LE_MAX_OUTPUT_BUSES; ++k) {
+    output_bus_guard_end(&e->outputs[k], (bus_faults >> k) & 1u,
+                         obus[k].has_fx, sr, fx_cap, frames);
   }
 
   if (backing_ran) {
