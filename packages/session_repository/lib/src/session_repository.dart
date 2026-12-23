@@ -1546,10 +1546,12 @@ class SessionRepository {
   /// given is no longer in the rig: recorded over, or undone and then
   /// replaced. A layer the engine dropped itself counts too: the oldest, when
   /// a track's history is full, and a snapped take's length as pressed, once
-  /// another track has content. Layers added on top lose nothing. What the bundle was given is
-  /// known from this run's last [save] or [noteOpened]; a bundle holding
-  /// audio that neither covers, or whose manifest cannot be read, counts as
-  /// losing it. No audio is read from the disk to tell.
+  /// another track has content. Layers added on top lose nothing.
+  ///
+  /// What the bundle was given is known from its last [save] or [noteOpened]
+  /// in this run; a bundle holding audio that neither covers, or whose
+  /// manifest cannot be read, counts as losing it. No audio is read from the
+  /// disk to tell.
   Future<Session?> saveKeepingAudio(
     String directory, {
     required SessionSettings settings,
@@ -1596,31 +1598,28 @@ class SessionRepository {
         savedSettings,
         name,
       );
-      _stored = (id: _basename(directory), images: captured.images);
+      _stored[_basename(directory)] = captured.images;
       return saved;
     } finally {
       guard.release();
     }
   }
 
-  /// The session the rig was last saved to or opened from, and the images its
-  /// bundle holds, by the engine's keys ([AudioEngine.exportImageKeys]) per
-  /// track; null before either. By id, so a session moved to a folder is
-  /// still known.
-  ({SessionId id, Map<int, List<int>> images})? _stored;
+  /// The images the bundle of each session saved or opened in this run holds,
+  /// by the engine's keys ([AudioEngine.exportImageKeys]) per track; no key
+  /// names two contents in the engine's life. By id, so a session moved to a
+  /// folder is still known.
+  final _stored = <SessionId, Map<int, List<int>>>{};
 
   /// Records that the rig is what session [id]'s bundle holds, once an Open
   /// has applied it, so [saveKeepingAudio] can tell what the rig still has of
   /// it.
   void noteOpened(SessionId id) {
     final tracks = _engine.snapshot().tracks;
-    _stored = (
-      id: id,
-      images: {
-        for (var i = 0; i < tracks.length; i++)
-          if (_isSettled(tracks[i])) i: _engine.exportImageKeys(i),
-      },
-    );
+    _stored[id] = {
+      for (var i = 0; i < tracks.length; i++)
+        if (_isSettled(tracks[i])) i: _engine.exportImageKeys(i),
+    };
   }
 
   /// Whether a save exports [track]: a recording or overdubbing track's
@@ -1659,10 +1658,10 @@ class SessionRepository {
     if (stored.tracks.isEmpty) return false;
     // As many layers as before; whether they are the same ones, only the
     // engine's keys tell.
-    final known = _stored;
-    if (known == null || known.id != _basename(directory)) return true;
+    final known = _stored[_basename(directory)];
+    if (known == null) return true;
     return stored.tracks.any((track) {
-      final given = known.images[track.channel];
+      final given = known[track.channel];
       final held = {...?captured.images[track.channel]};
       return given == null ||
           track.lanes.any((lane) => given.length < lane.layers.length) ||

@@ -193,6 +193,74 @@ static void test_image_keys_survive_a_reopen(void) {
   le_engine_destroy(e);
 }
 
+/* A punch-in that writes nothing, ended by a second press in the same block or
+ * by the device, leaves the take under its key. */
+static void test_image_keys_survive_an_unwritten_punch_in(void) {
+  printf("test_image_keys_survive_an_unwritten_punch_in\n");
+  uint32_t k[IK_MAX];
+  le_engine* e = make_configured_engine();
+  record_base_loop(e, 1.0f);
+  CHECK(ik_read(e, 0, k) == 1);
+  const uint32_t base = k[0];
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  drain(e);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  drain(e);
+  settle_dub(e);
+  CHECK(ik_read(e, 0, k) == 1 && k[0] == base);
+  CHECK(le_engine_record(e, 0) == LE_OK);
+  drain(e);
+  CHECK(reopen_same(e) == LE_REOPEN_RETAINED);
+  CHECK(ik_read(e, 0, k) == 1 && k[0] == base);
+  le_engine_destroy(e);
+}
+
+/* A slot that held an undone overdub and is handed out for a new one never
+ * comes back under the undone one's key, even when the device goes away with
+ * the new pass complete but not handed off. */
+static void test_image_keys_of_a_frozen_pass(void) {
+  printf("test_image_keys_of_a_frozen_pass\n");
+  float out[64];
+  uint32_t k[IK_MAX];
+  le_engine* e = make_configured_engine();
+  record_base_loop(e, 1.0f);
+  ik_dub(e, 1);
+  CHECK(ik_read(e, 0, k) == 2);
+  const uint32_t base = k[0];
+  const uint32_t undone = k[1];
+  /* A Clear takes the standing shadows back, so the punch-in picks slots. */
+  CHECK(le_engine_clear_undoable(e, 0) == LE_OK);
+  drain(e);
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  drain(e);
+  CHECK(le_engine_undo(e, 0) == LE_OK);
+  CHECK(ik_has(e, 0, undone));
+  const int32_t freed = e->tracks[0].redo_stack[e->tracks[0].redo_count - 1].slot;
+  const le_record_image image = {
+      .revision = 1, .lane_mask = 1, .gain = {1.0f}};
+  CHECK(le_engine_record_with_image(e, 0, &image) == LE_OK);
+  le_track* t = &e->tracks[0];
+  int handed_out = 0;
+  for (int32_t i = 0; i < t->outstanding_count; ++i) {
+    handed_out |= t->outstanding_slots[i] == freed;
+  }
+  CHECK(handed_out);
+  CHECK(atomic_load(&t->a_slot_key[freed]) == 0u);
+  /* A full event ring: the first pass parks, the second stays in its slot
+   * (test_reopen_files_two_complete_passes). */
+  le_command junk = {0};
+  junk.code = 9999;
+  while (le_ring_push(&e->evt_ring, junk)) {
+  }
+  process_const(e, 0.5f, 2 * LOOP_N, out);
+  CHECK(t->dub_retire_slot >= 0 && t->dub_slot >= 0);
+  CHECK(t->dub_count >= t->dub_len);
+  CHECK(reopen_same(e) == LE_REOPEN_RETAINED);
+  CHECK(ik_read(e, 0, k) == 3 && k[0] == base);
+  CHECK(!ik_has(e, 0, undone));
+  le_engine_destroy(e);
+}
+
 /* A Record press the engine refuses takes no key from the cleared take it
  * would have recorded over. */
 static void test_image_keys_survive_a_refused_record(void) {

@@ -19,11 +19,12 @@ import 'package:segno/theme/theme.dart';
 import 'package:session_repository/session_repository.dart';
 import 'package:storage_repository/storage_repository.dart';
 
-/// `Back up to USB` for [summary]. The open session is saved first, so the
-/// drive holds what plays (SEG-177); a save that fails backs nothing up,
-/// and the page's line says why. When that save would take audio away from
-/// the session, what plays goes to a session of its own instead, which the
-/// notice names, and the drive gets [summary] as it was (SEG-138).
+/// `Back up to USB` for [summary]. With a drive there to take the copy, the
+/// open session is saved first, so the drive holds what plays (SEG-177); a
+/// save that fails backs nothing up, and the page's line says why. When that
+/// save would take audio away from the session, what plays goes to a session
+/// of its own instead, which the notice names, and the drive gets [summary]
+/// as it was (SEG-138).
 Future<void> backUpLibrarySession(
   BuildContext context,
   SessionSummary summary,
@@ -31,14 +32,16 @@ Future<void> backUpLibrarySession(
   final l10n = context.l10n;
   final library = context.read<LibraryCubit>();
   final session = context.read<SessionCubit>();
-  if (summary.id == session.state.currentSessionId) {
-    await session.saveKeepingAudio();
-    if (session.state.status == SessionStatus.failure) return;
-  }
   await library.backUp(
     id: summary.id,
     name: summary.name,
     purpose: l10n.libraryBackupPurpose(summary.name),
+    saveFirst: summary.id != session.state.currentSessionId
+        ? null
+        : () async {
+            await session.saveKeepingAudio();
+            return session.state.status != SessionStatus.failure;
+          },
   );
 }
 

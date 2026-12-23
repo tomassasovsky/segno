@@ -69,11 +69,15 @@ void main() {
     expect(await saveKeeping(sessions, 's-a'), isNotNull);
   });
 
-  test('a session is not known by a save to another one', () async {
+  test('a session stays known through a save to another one, as a Save as '
+      'that then fails leaves it open', () async {
     final sessions = repository();
     await save(sessions, 's-a');
     await save(sessions, 's-b');
+    expect(await saveKeeping(sessions, 's-a'), isNotNull);
 
+    engine.seedTrack(0, Float32List.fromList([2, 2, 2, 2]));
+    await save(sessions, 's-b');
     expect(await saveKeeping(sessions, 's-a'), isNull);
     expect(await saveKeeping(sessions, 's-b'), isNotNull);
   });

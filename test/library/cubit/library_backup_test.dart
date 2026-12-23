@@ -313,6 +313,35 @@ void main() {
       expect(cubit.state.backup, isA<LibraryBackupDone>());
     });
 
+    test('the open session is saved only once a drive is there to take it, '
+        'and a save that fails backs nothing up', () async {
+      drive.present = false;
+      final cubit = await selected();
+      var saves = 0;
+      var saved = false;
+      await cubit.backUp(
+        id: id,
+        name: 'Evening loop',
+        purpose: 'Backing up',
+        saveFirst: () async {
+          saves++;
+          return saved;
+        },
+      );
+      expect(saves, 0);
+
+      drive.present = true;
+      await cubit.retryBackup();
+      expect(saves, 1);
+      expect(cubit.state.backup, isNot(isA<LibraryBackupDone>()));
+      expect(drive.files, isEmpty);
+
+      saved = true;
+      await cubit.retryBackup();
+      expect(saves, 2);
+      expect(cubit.state.backup, isA<LibraryBackupDone>());
+    });
+
     test('a read-only drive is refused before any copy', () async {
       drive.status = RemovableVolumeStatus.readOnly;
       final cubit = await selected();

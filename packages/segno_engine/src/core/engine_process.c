@@ -2851,6 +2851,18 @@ static void finalize_new_track(le_engine* e, le_track* t, int32_t end_state,
  * envelope has decayed the uncovered remainder is bulk-copied live -> shadow in
  * bounded chunks (le_dub_block_update) and the completed layer retires. */
 
+/* Gives the take its key back when the dub session it entered wrote nothing:
+ * a shadow stood ready and no frame reached it, so live is the content
+ * [pass_key] names. */
+static void le_dub_unwritten(le_track* t) {
+  if (t->pass_key == 0u || t->dub_slot < 0 || t->dub_count > 0 ||
+      t->dub_phase > 0) {
+    return;
+  }
+  le_audio_rev_bump_keyed(t, t->pass_key);
+  t->pass_key = 0;
+}
+
 /* Begins (or continues) a dub capture session when a track enters OVERDUBBING.
  * A session already in flight (re-punch-in during the fade tail or the drain)
  * keeps its capture state untouched — the coverage stays coherent and the
@@ -2917,17 +2929,6 @@ static void le_dub_session_start(le_engine* e, le_track* t) {
   atomic_store_explicit(&t->a_layer_in_flight, 1, memory_order_release);
 }
 
-/* Files the retiring shadow's content key (#1179, a_src_key): the first
- * pass of a session holds the pre-session content, whose key is known; a
- * later pass holds content that never sounded settled, so its slot is
- * given none and comes back live under a fresh key. */
-static void le_file_pass_key(le_track* t) {
-  const int32_t s = t->dub_retire_slot;
-  if (s < 0 || s >= LE_POOL_SLOTS) return;
-  atomic_store_explicit(&t->a_slot_key[s], t->pass_key, memory_order_relaxed);
-  t->pass_key = 0;
-}
-
 /* Tries to push a parked retired layer into the evt_ring (audio thread).
  * Wait-free: on a full ring the slot simply stays parked for the next block —
  * never blocked, never dropped. */
@@ -2962,6 +2963,7 @@ static void le_dub_drop_armed(le_track* t) {
   t->dub_count = -1;
   t->dub_phase = 0;
   t->dub_draining = 0;
+  t->pass_key = 0;
   t->dub_tail_end = 0; /* #730: its image is gone with the slots */
   /* An in-flight seam overlap is indexed off the OLD length and lives in the
    * OLD live slot, so it is stale for exactly the same reasons (#728); the
@@ -2991,7 +2993,7 @@ static void le_dub_boundary(le_engine* e, le_track* t, uint64_t frame) {
     t->dub_retire_slot = t->dub_slot;
     t->dub_slot = -1;
     le_dub_fade_image_tail(e, t, t->dub_retire_slot); /* #730 */
-    le_file_pass_key(t);
+    le_file_pass_key(t, t->dub_retire_slot);
     le_audio_rev_bump(t); /* [R1] a completed overdub pass retired */
 #ifdef LE_MIX_HEARD_TU
     /* A layer with heard images (#1713) gets its last writes from this
@@ -3168,12 +3170,14 @@ static void le_dub_block_update(le_engine* e, uint64_t frame,
       t->dub_retire_slot = t->dub_slot;
       t->dub_slot = -1;
       le_dub_fade_image_tail(e, t, t->dub_retire_slot); /* #730 */
-      le_file_pass_key(t);
+      le_file_pass_key(t, t->dub_retire_slot);
       le_audio_rev_bump(t); /* [R1] the punch-out pass retired (post-drain) */
       le_dub_try_retire(e, t, frame);
     }
     /* Session fully wound down: every layer retired and collected-able. */
     if (t->dub_retire_slot < 0 && (t->dub_slot < 0 || t->dub_count <= 0)) {
+      le_dub_unwritten(t);
+      t->pass_key = 0; /* it names nothing outside a session */
       atomic_store_explicit(&t->a_layer_in_flight, 0, memory_order_release);
     }
   }
@@ -3262,6 +3266,9 @@ void le_engine_reopen_settle(le_engine* e, uint32_t drop_mask) {
         le_audio_rev_bump_keyed(t, t->pass_key);
         t->pass_key = 0;
       }
+    }
+    if (!drop && load_i32(&t->a_layer_in_flight) && !t->fold_owns_flight) {
+      le_dub_unwritten(t);
     }
     /* #730: a rec/dub continuation whose first pass never completed. Live is
      * the take before the dub again (reverted above, or never covered), and
@@ -4686,6 +4693,7 @@ static void handle_clear(le_engine* e, int32_t ch, int freeze, uint64_t frame) {
   t->dub_count = -1;
   t->dub_phase = 0;
   t->dub_draining = 0;
+  t->pass_key = 0;
   t->dub_gen_audio++;
   t->fold_left = 0; /* the take the Sync fold was moving is gone */
   t->fold_owns_flight = 0;

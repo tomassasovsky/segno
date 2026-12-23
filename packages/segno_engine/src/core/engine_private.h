@@ -4145,6 +4145,16 @@ static inline uint32_t le_track_settled_key(le_track* t) {
   return atomic_load_explicit(&t->a_src_key, memory_order_acquire);
 }
 
+/* Files the key of the content a finished pass backed up on its shadow [s]
+ * (#1179, a_src_key): the first pass of a session holds the pre-session
+ * content, whose key is known; a later pass holds content that never sounded
+ * settled, so its slot is given none and comes back live under a fresh key. */
+static inline void le_file_pass_key(le_track* t, int32_t s) {
+  if (s < 0 || s >= LE_POOL_SLOTS) return;
+  atomic_store_explicit(&t->a_slot_key[s], t->pass_key, memory_order_relaxed);
+  t->pass_key = 0;
+}
+
 /* Forgets every slot's content key (session import: the slots are refilled
  * with PCM no key names). */
 static inline void le_track_forget_slot_keys(le_track* t) {

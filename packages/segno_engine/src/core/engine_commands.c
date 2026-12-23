@@ -1557,6 +1557,7 @@ void le_engine_reopen_file_retired(le_engine* engine, uint32_t drop_mask) {
       /* A frozen complete FIRST pass of a rec/dub continuation still owes
        * its image's tail fade (#730; a no-op otherwise). */
       le_dub_fade_image_tail(engine, t, t->dub_slot);
+      le_file_pass_key(t, t->dub_slot);
       le_reopen_file_slot(engine, ch, t->dub_slot);
       t->dub_slot = -1;
     }
@@ -1970,6 +1971,8 @@ static int le_prepare_image_punch_in(le_engine* e, int32_t channel) {
     le_prefault_shadow(e, channel, slot, immediate, 0, standby_mask,
                        heard_standby);
     t->outstanding_slots[t->outstanding_count++] = slot;
+    /* Handed out for new PCM: no key names it any more (a_src_key). */
+    atomic_store_explicit(&t->a_slot_key[slot], 0u, memory_order_relaxed);
     (void)le_push_cmd(e, (le_command){.code = LE_CMD_DUB_SHADOW,
                                     .lanei = {channel, 0, slot}});
   }
