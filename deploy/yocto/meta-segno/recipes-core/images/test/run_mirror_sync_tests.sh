@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Execute the release workflow's mirror sync step against a mirror that is
-# current, stuck on the old version, already on a newer one, or missing the
-# bundle its manifest names.
+# current, late, stuck on the old version, already on a newer one, or missing
+# the bundle its manifest names, with and without the token that triggers it.
 set -euo pipefail
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 python3 - "$repo/.github/workflows/appliance-release.yml" <<'PY'
@@ -30,20 +30,26 @@ payload = b"published bundle"
 bundle = f"segno-appliance-{version}.raucb"
 
 # curl serves $MIRROR/<file name>, and fails like `curl -f` when it is absent.
+# Until the clock reaches $ARRIVES it serves the previous release's manifest.
 CURL = """#!/bin/sh
 echo "$*" >> "$CALLS"
 for url; do :; done
 case "$url" in */hooks/sync) echo ok; exit 0 ;; esac
-cat "$MIRROR/${url##*/}" 2>/dev/null || exit 22
+name=${url##*/}
+if [ "$name" = manifest.json ] && [ "$(cat "$CLOCK")" -lt "$ARRIVES" ]; then
+  name=previous.json
+fi
+cat "$MIRROR/$name" 2>/dev/null || exit 22
 """
-# Each call to `date` is a minute after the last, so the six minutes pass at once.
+# Each call to `date` is a minute after the last, so the wait passes at once.
 DATE = """#!/bin/sh
 now=$(( $(cat "$CLOCK") + 60 ))
 echo "$now" | tee "$CLOCK"
 """
 
 
-def run(served_version, has_bundle, token="test-token", version=version):
+def run(served_version, has_bundle, token="test-token", version=version,
+        arrives_minute=0):
     with tempfile.TemporaryDirectory(prefix="segno-mirror-sync-") as temp:
         root = Path(temp)
         tools, mirror = root / "bin", root / "mirror"
@@ -59,10 +65,13 @@ def run(served_version, has_bundle, token="test-token", version=version):
             "version": served_version, "bundle": bundle,
             "sha256": hashlib.sha256(payload).hexdigest(),
         }))
+        (mirror / "previous.json").write_text(
+            json.dumps({"version": "0.1.0-experimental.139"}))
         if has_bundle:
             (mirror / bundle).write_bytes(payload)
         env = dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}",
                    MIRROR=str(mirror), CLOCK=str(root / "clock"),
+                   ARRIVES=str(arrives_minute * 60),
                    CALLS=str(root / "calls"), SEGNO_SYNC_TOKEN=token,
                    SEGNO_SYNC_URL="https://segno.aquiles.dev/hooks/sync",
                    EXPECTED_VERSION=version, CHANNEL="experimental")
@@ -94,9 +103,20 @@ result, _ = run("0.1.0-experimental.141", True)
 assert result.returncode == 0, ("superseded", result.stdout, result.stderr)
 assert "::notice::" in result.stdout
 
-# Without the token there is nothing to trigger: the mirror's own poll serves.
+# Without the token nothing is triggered, and the mirror's own poll has longer
+# to bring the version. One that never arrives still fails.
 result, calls = run("0.1.0-experimental.139", True, token="")
-assert result.returncode == 0, ("no token", result.stderr)
-assert "::warning::" in result.stdout and not calls
-print("mirror sync: 7 behavior cases passed")
+assert result.returncode != 0, "no token, stuck: reported as published"
+assert "::warning::" in result.stdout and "::error" in result.stdout
+assert "15 minutes" in result.stdout and "hooks/sync" not in calls
+
+result, calls = run(version, True, token="", arrives_minute=10)
+assert result.returncode == 0, ("no token, late", result.stdout, result.stderr)
+assert "::error" not in result.stdout and "hooks/sync" not in calls
+
+# With the token the limit is six minutes, so the same delay fails.
+result, calls = run(version, True, arrives_minute=10)
+assert result.returncode != 0, "token, late: waited longer than six minutes"
+assert "6 minutes" in result.stdout and "hooks/sync" in calls
+print("mirror sync: 9 behavior cases passed")
 PY

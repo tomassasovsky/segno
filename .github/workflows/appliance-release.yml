@@ -604,6 +604,11 @@ jobs:
       # quick tries gave up after two minutes, before that, so .299 waited for
       # the next poll. Six minutes also covers the host's nightly backup, which
       # stops the mirror's VM for about a minute.
+      #
+      # Without SEGNO_SYNC_TOKEN nothing can be triggered, so the step waits for
+      # the mirror's own poll and still fails when the version never arrives.
+      # Fifteen minutes covers a lock left behind (three), the next poll (five)
+      # and the download (a triggered sync has taken up to about two).
       - name: Trigger segno mirror sync
         if: github.event.inputs.publish != 'no'
         env:
@@ -614,19 +619,23 @@ jobs:
         run: |
           set -eu
           if [ -z "${SEGNO_SYNC_TOKEN:-}" ]; then
-            echo "::warning::SEGNO_SYNC_TOKEN unset; segno will catch up on next poll"
-            exit 0
+            echo "::warning::SEGNO_SYNC_TOKEN unset; waiting for the mirror's own poll"
+            minutes=15
+          else
+            minutes=6
           fi
-          deadline=$(( $(date +%s) + 360 ))
+          deadline=$(( $(date +%s) + minutes * 60 ))
           i=0
           while [ "$(date +%s)" -lt "$deadline" ]; do
             i=$((i + 1))
             echo "segno sync attempt $i"
-            out=$(curl -fsS -X POST \
-                -H "Authorization: Bearer ${SEGNO_SYNC_TOKEN}" \
-                --max-time 300 \
-                "$SEGNO_SYNC_URL" || true)
-            printf '%s\n' "$out"
+            if [ -n "${SEGNO_SYNC_TOKEN:-}" ]; then
+              out=$(curl -fsS -X POST \
+                  -H "Authorization: Bearer ${SEGNO_SYNC_TOKEN}" \
+                  --max-time 300 \
+                  "$SEGNO_SYNC_URL" || true)
+              printf '%s\n' "$out"
+            fi
             base="https://segno.aquiles.dev/updates/appliance/${CHANNEL}"
             manifest=$(curl -fsS --max-time 30 "$base/manifest.json" || true)
             mirrored=$(printf '%s' "$manifest" | jq -r '.version // empty' || true)
@@ -672,5 +681,5 @@ jobs:
             echo "::notice::segno serves $mirrored, which is newer than $EXPECTED_VERSION"
             exit 0
           fi
-          echo "::error title=Update mirror did not reach the new version::The GitHub Release for $EXPECTED_VERSION is published, but after six minutes segno.aquiles.dev does not serve it with its bundle (manifest version: '${mirrored:-unknown}'). Consoles cannot install it until the mirror does. Check the segno-mirror container. Do not re-run this job: it builds the image again."
+          echo "::error title=Update mirror did not reach the new version::The GitHub Release for $EXPECTED_VERSION is published, but after $minutes minutes segno.aquiles.dev does not serve it with its bundle (manifest version: '${mirrored:-unknown}'). Consoles cannot install it until the mirror does. Check the segno-mirror container. Do not re-run this job: it builds the image again."
           exit 1
