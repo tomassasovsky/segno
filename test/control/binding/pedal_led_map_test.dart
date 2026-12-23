@@ -6,7 +6,7 @@ import 'package:segno/looper/model/interaction_mode.dart';
 void main() {
   const violet = PedalColor(138, 60, 255);
 
-  test('the defaults: red, amber, green, white, white', () {
+  test('the defaults: red, amber, green, red, white', () {
     const lights = PedalLedMap();
     expect(
       {for (final light in PedalLight.values) light: lights.of(light)},
@@ -14,7 +14,7 @@ void main() {
         PedalLight.recording: ledRed,
         PedalLight.overdub: const PedalColor(0xFF, 0xB0, 0x20),
         PedalLight.playing: ledGreen,
-        PedalLight.selected: ledWhite,
+        PedalLight.selected: ledRed,
         PedalLight.pressed: ledWhite,
       },
     );

@@ -1555,7 +1555,7 @@ void main() {
             expect(transport.lastFrame!.colorFor(PedalButton.track3), ledWhite);
             transport.press(PedalButton.track3, down: false);
             await pumpEventQueue();
-            expect(transport.lastFrame!.colorFor(PedalButton.track3), ledGreen);
+            expect(transport.lastFrame!.colorFor(PedalButton.track3), ledRed);
             await Future<void>.delayed(const Duration(milliseconds: 1000));
             expect(fills(), isEmpty);
             verifyNever(() => looper.clear(channel: any(named: 'channel')));
@@ -1714,11 +1714,11 @@ void main() {
             transport.press(PedalButton.track3, down: true);
             await pumpEventQueue();
             await Future<void>.delayed(const Duration(milliseconds: 450));
-            expect(transport.lastFrame!.colorFor(PedalButton.track3), ledGreen);
+            expect(transport.lastFrame!.colorFor(PedalButton.track3), ledRed);
             // Released early: the fill ends and the pill reads as before.
             transport.press(PedalButton.track3, down: false);
             await pumpEventQueue();
-            expect(transport.lastFrame!.colorFor(PedalButton.track3), ledGreen);
+            expect(transport.lastFrame!.colorFor(PedalButton.track3), ledRed);
             expect(fills().last, const ClearHoldMessage());
           },
         );
@@ -2212,7 +2212,7 @@ void main() {
           'that colour', () async {
         await cubit.load();
         cubit.changePedalLights(
-          (lights) => lights.withColour(PedalLight.pressed, ledGreen),
+          (lights) => lights.withColour(PedalLight.pressed, ledRed),
         );
         setEngine(
           _tracksWith(const [
@@ -2220,11 +2220,11 @@ void main() {
           ]),
         );
         await pumpEventQueue();
-        expect(transport.lastFrame!.colorFor(PedalButton.track1), ledGreen);
+        expect(transport.lastFrame!.colorFor(PedalButton.track1), ledRed);
         transport.press(PedalButton.track1, down: true);
         await pumpEventQueue();
         expect(transport.lastFrame!.isLit(PedalButton.track1), isTrue);
-        expect(transport.lastFrame!.colorFor(PedalButton.track1), ledGreen);
+        expect(transport.lastFrame!.colorFor(PedalButton.track1), ledRed);
         transport.press(PedalButton.track1, down: false);
         await pumpEventQueue();
       });
@@ -2686,8 +2686,8 @@ void main() {
         },
       );
 
-      test('every assigned pedal lights in its own colour, an unassigned '
-          'one stays dark', () async {
+      test('every assigned pedal lights in its own colour, dimmer where '
+          'it does its usual job, and an unassigned one stays dark', () async {
         // The default map: transport, modes and one-off commands.
         var setup = PedalSetup.fresh;
         setup = setup.withCustom(
@@ -2705,14 +2705,22 @@ void main() {
           PedalButton.stop,
           PedalButton.undo,
           PedalButton.clear,
+          PedalButton.bank,
           PedalButton.track1,
           PedalButton.track2,
           PedalButton.track3,
         ]) {
           expect(frame.isLit(button), isTrue, reason: button.name);
+          final own = const PedalColours().of(button)!;
+          final usual = const {
+            PedalButton.recPlay,
+            PedalButton.stop,
+            PedalButton.undo,
+            PedalButton.bank,
+          }.contains(button);
           expect(
             frame.colorFor(button),
-            const PedalColours().of(button),
+            usual ? PedalColor(own.r ~/ 2, own.g ~/ 2, own.b ~/ 2) : own,
             reason: button.name,
           );
         }

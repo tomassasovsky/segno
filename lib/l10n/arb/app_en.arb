@@ -9297,7 +9297,7 @@
     "@pedalLightsPlaying": {
         "description": "Pedal lights: the light of a pedal whose loop is heard."
     },
-    "pedalLightsSelected": "Selected",
+    "pedalLightsSelected": "Armed",
     "@pedalLightsSelected": {
         "description": "Pedal lights: the light of the selected track's pedal."
     },
@@ -9325,7 +9325,7 @@
     "@pedalLightsPlayingWhen": {
         "description": "Beside Playing on the Pedal lights page: when it shows."
     },
-    "pedalLightsSelectedWhen": "The track you are on, not playing",
+    "pedalLightsSelectedWhen": "The track you are on, in Tracks",
     "@pedalLightsSelectedWhen": {
         "description": "Beside Selected on the Pedal lights page: when it shows."
     },
@@ -9345,7 +9345,7 @@
     "@pedalLightsPlayingNote": {
         "description": "Note over the colours of the Playing light."
     },
-    "pedalLightsSelectedNote": "The pedal of the track you are on lights in this colour.",
+    "pedalLightsSelectedNote": "In Tracks, the pedal of the track you are on lights in this colour.",
     "@pedalLightsSelectedNote": {
         "description": "Note over the colours of the Selected light."
     },

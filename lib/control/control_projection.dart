@@ -13,6 +13,7 @@ import 'package:looper_repository/looper_repository.dart';
 import 'package:pedal_repository/pedal_repository.dart';
 import 'package:segno/control/binding/control_action.dart';
 import 'package:segno/control/binding/pedal_led_map.dart';
+import 'package:segno/control/binding/pedal_setup.dart';
 import 'package:segno/control/cubit/control_cubit.dart';
 import 'package:segno/control/invariants.dart';
 import 'package:segno/control/model/foot_fade.dart';
@@ -431,17 +432,18 @@ List<PedalLedState?> projectPedalLights(
           : PedalLedState.playing;
     }
     return switch (mode) {
-      // Record lights the selected track as well as any capturing one, so
-      // the state is that track's own rather than the lit reason.
+      // The armed track keeps its colour whatever it is doing; another one
+      // lights only while it captures.
+      InteractionMode.record when channel == overlay.cursor =>
+        PedalLedState.selected,
       InteractionMode.record => switch (channel < looper.tracks.length
           ? looper.tracks[channel].state
           : null) {
         TrackState.recording => PedalLedState.recording,
         TrackState.overdubbing => PedalLedState.overdubbing,
-        TrackState.playing => PedalLedState.playing,
         _ => PedalLedState.selected,
       },
-      InteractionMode.mute => PedalLedState.armed,
+      InteractionMode.mute => PedalLedState.playing,
       InteractionMode.fx => PedalLedState.engaged,
       InteractionMode.fade => PedalLedState.fading,
       InteractionMode.reverse => PedalLedState.reversed,
@@ -454,6 +456,15 @@ List<PedalLedState?> projectPedalLights(
       InteractionMode.tuner => PedalLedState.tuned,
       InteractionMode.custom => PedalLedState.lit,
     };
+  }
+
+  // Record / Play shows a running loop wherever Custom puts it, as in Tracks.
+  PedalLedState customState(PedalButton button, ControlGesturePair pair) {
+    if (pair.press == const CommandAction(ControlCommand.recordPlay) &&
+        loopState() != PedalLedState.idle) {
+      return loopState();
+    }
+    return pair.isUsualFor(button) ? PedalLedState.usual : PedalLedState.lit;
   }
 
   PedalLedState? own(PedalButton button) => switch (button) {
@@ -497,20 +508,21 @@ List<PedalLedState?> projectPedalLights(
           ? PedalLedState.selected
           : null,
     PedalButton.bank =>
-      overlay.activeBank == 1 ? PedalLedState.laterBank : null,
+      overlay.activeBank == 1
+          ? PedalLedState.laterBank
+          : mode == InteractionMode.custom
+          ? PedalLedState.usual
+          : null,
     // Slot-less pedals on the hold-less performance surfaces light only
     // while held.
     _ when _slotless(mode, button) => null,
-    // Record / Play shows the loop wherever Custom puts it, as in Tracks.
     _ when mode == InteractionMode.custom =>
-      !(physicalCustomStates[button] ?? false)
-          ? null
-          : overlay.pedalSetup
-                    .customFor(button, bank: overlay.activeBank)
-                    .press ==
-                const CommandAction(ControlCommand.recordPlay)
-          ? loopState()
-          : PedalLedState.lit,
+      (physicalCustomStates[button] ?? false)
+          ? customState(
+              button,
+              overlay.pedalSetup.customFor(button, bank: overlay.activeBank),
+            )
+          : null,
     // FX mode (#1229): Clear lights only for what its binding drives, as
     // its face does, and is dark unbound. Rec/Play, Stop and Undo keep their
     // looper jobs (`PedalBindingKey.keepsItsJob`), so they fall through and
@@ -560,8 +572,14 @@ PedalColor _colorOf(
   final setup = overlay.pedalSetup;
   final light = PedalLight.of(overlay.mode, state);
   if (light != null) return setup.leds.of(light);
-  return setup.colours.of(button) ?? ledWhite;
+  final own = setup.colours.of(button) ?? ledWhite;
+  return state == PedalLedState.usual ? _dimmed(own) : own;
 }
+
+/// [colour] at half its value, about a fifth of the light once the board
+/// applies its gamma.
+PedalColor _dimmed(PedalColor colour) =>
+    PedalColor(colour.r ~/ 2, colour.g ~/ 2, colour.b ~/ 2);
 
 /// Whether [button] is a slot-less pedal on a hold-less performance surface
 /// (Fade, Reverse, Peel, Multiply / Divide).

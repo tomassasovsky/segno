@@ -94,12 +94,15 @@ void main() {
       Track(channel: 3, state: TrackState.playing, lengthFrames: 48000),
     ]);
 
-    test('track pedals show their own track state', () {
+    test('the armed track keeps its light whatever it is doing, and others '
+        'light while they capture', () {
       final lights = _lights(looper, overlay.copyWith(cursor: 3));
       expect(lights[PedalButton.track1], PedalLedState.recording);
       expect(lights[PedalButton.track2], isNull);
       expect(lights[PedalButton.track3], PedalLedState.overdubbing);
-      expect(lights[PedalButton.track4], PedalLedState.playing);
+      expect(lights[PedalButton.track4], PedalLedState.selected);
+      final frame = projectFrame(looper, overlay.copyWith(cursor: 2));
+      expect(frame.colorFor(PedalButton.track3), ledRed);
       expect(
         _lights(looper, overlay)[PedalButton.track2],
         PedalLedState.selected,
@@ -109,7 +112,7 @@ void main() {
     test('each light is one colour on every pedal that shows it', () {
       final frame = projectFrame(looper, overlay);
       expect(frame.colorFor(PedalButton.track1), ledRed);
-      expect(frame.colorFor(PedalButton.track2), ledWhite);
+      expect(frame.colorFor(PedalButton.track2), ledRed);
       expect(frame.colorFor(PedalButton.track3), ledAmber);
       expect(frame.colorFor(PedalButton.recPlay), ledRed);
       expect(frame.colorFor(PedalButton.mode), ledRed);
@@ -225,20 +228,26 @@ void main() {
     });
   });
 
-  test('Mute mode: an armed audible track is lit in its pedal colour', () {
+  test('Mute mode: a playing or armed track is green, a muted one dark', () {
     final looper = _looper(const [
       Track(state: TrackState.playing, lengthFrames: 48000),
     ]);
     const overlay = ControlState(mode: InteractionMode.mute);
-    expect(_lights(looper, overlay)[PedalButton.track1], PedalLedState.armed);
+    expect(_lights(looper, overlay)[PedalButton.track1], PedalLedState.playing);
     expect(_lights(looper, overlay)[PedalButton.track2], isNull);
     final frame = projectFrame(looper, overlay);
-    expect(
-      frame.colorFor(PedalButton.track1),
-      const PedalColours().of(PedalButton.track1),
-    );
+    expect(frame.colorFor(PedalButton.track1), ledGreen);
     expect(frame.colorFor(PedalButton.mode), ledGreen);
-    // All white lights it white; a dark pedal is still dark.
+    final stopped = projectFrame(
+      _looper(const [
+        Track(state: TrackState.stopped, lengthFrames: 48000),
+        Track(channel: 1, state: TrackState.stopped, lengthFrames: 48000),
+      ]),
+      overlay.copyWith(parkedResume: const {0}),
+    );
+    expect(stopped.colorFor(PedalButton.track1), ledGreen);
+    expect(stopped.isLit(PedalButton.track2), isFalse);
+    // The pedal colours do not change it; a dark pedal is still dark.
     final white = projectFrame(
       looper,
       overlay.copyWith(
@@ -247,7 +256,7 @@ void main() {
         ),
       ),
     );
-    expect(white.colorFor(PedalButton.track1), PedalColours.white);
+    expect(white.colorFor(PedalButton.track1), ledGreen);
     expect(white.isLit(PedalButton.track2), isFalse);
   });
 
