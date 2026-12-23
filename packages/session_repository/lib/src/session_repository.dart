@@ -1306,7 +1306,7 @@ class SessionRepository {
 
   /// Deletes the bundle [id] wherever it sits. A missing id is a no-op.
   ///
-  /// The bundle first steps aside as `<id>.deleting` in one rename, so a
+  /// The bundle first steps aside as `<id>.deleting.saving` in one rename, so a
   /// power cut leaves either the whole session or none of it: the next
   /// catalog read finishes the removal.
   Future<void> deleteSession(SessionId id) async {
@@ -1647,11 +1647,29 @@ class SessionRepository {
     String? name,
   ) async {
     final target = Directory(directory);
+    // A new session is written where it goes, its manifest last: until then
+    // it is an interrupted save, which every build hides and leaves alone.
+    if (!target.existsSync() || target.listSync().isEmpty) {
+      try {
+        return await _writeBundle(
+          directory,
+          null,
+          captured,
+          chains,
+          savedSettings,
+          name,
+        );
+      } on Object {
+        _deleteStage(target);
+        rethrow;
+      }
+    }
     // A save never edits a bundle in place: it writes a whole one beside it
     // and swaps the two, so a failure (a full disk, a power cut) leaves the
-    // previous save as it was, and a new session is there whole or not at
-    // all.
-    final stage = Directory('$directory$_stagingSuffix');
+    // previous save as it was.
+    final stage = Directory(
+      '$directory.${_manifestMark(directory)}$_stagingSuffix',
+    );
     // A catalog read while this save writes must not take its stage for a
     // leftover: the stage is registered before it exists, so no read can
     // find it on disk unregistered, even while it is being created.
@@ -1674,6 +1692,14 @@ class SessionRepository {
     } finally {
       _staging.remove(stage.path);
     }
+  }
+
+  /// What the name of a stage says of the save it replaces: the start of its
+  /// manifest's digest. A stage found later may only replace that very save.
+  String _manifestMark(String bundle) {
+    final manifest = File('$bundle/${Session.manifestName}');
+    if (!manifest.existsSync()) return 'none';
+    return _storageIo.digestBytes(manifest.readAsBytesSync()).substring(0, 16);
   }
 
   /// Puts the finished bundle [stage] at [target] and makes that durable:
@@ -1703,27 +1729,41 @@ class SessionRepository {
   /// in this isolate: they all share the one sessions root.
   static final Set<String> _staging = {};
 
-  /// The sibling a write-back is staged in before it is swapped in.
-  static const String _stagingSuffix = '.saving';
+  // A build from before SEG-58, which a rollback starts again, deletes every
+  // `.saving` directory, and lists any other that has a manifest. So only what
+  // may be deleted is named that way. A stage holds audio that is nowhere
+  // else: there that build hides it, or lists it as a session of its own.
+
+  /// The sibling a write-back is staged in before it is swapped in, after the
+  /// id and the [_manifestMark] of the save it replaces.
+  static const String _stagingSuffix = '.next';
+
+  /// The sibling an earlier build staged a write-back in.
+  static const String _oldStagingSuffix = '.saving';
 
   /// The sibling a Duplicate is staged in: a copy, so one cut short is
   /// removed.
-  static const String _copySuffix = '.copying';
+  static const String _copySuffix = '.copying.saving';
 
   /// The name the previous save takes for the moment of the swap.
   static const String _retiredSuffix = '.old';
 
   /// The name a session takes while it is deleted.
-  static const String _deletingSuffix = '.deleting';
+  static const String _deletingSuffix = '.deleting.saving';
 
   /// Whether [name] is a staged, retired or half deleted bundle, never a
   /// session or a folder: no suffix can occur in an id or a folder name,
   /// which keep only letters, digits, spaces, hyphens and underscores.
   static bool _isTransient(String name) =>
+      _isStage(name) || _isDoomed(name) || name.endsWith(_retiredSuffix);
+
+  static bool _isStage(String name) =>
       name.endsWith(_stagingSuffix) ||
-      name.endsWith(_copySuffix) ||
-      name.endsWith(_retiredSuffix) ||
-      name.endsWith(_deletingSuffix);
+      (name.endsWith(_oldStagingSuffix) && !_isDoomed(name));
+
+  /// Whether nothing in [name] is needed: a deleted session, or a copy.
+  static bool _isDoomed(String name) =>
+      name.endsWith(_copySuffix) || name.endsWith(_deletingSuffix);
 
   /// Called with each file a save has just written, in order, and with the
   /// target before a write-back is swapped in; a test throws from it to
@@ -1754,9 +1794,11 @@ class SessionRepository {
     return '$audioFolder/$digest$stereo.wav';
   }
 
-  /// Writes [captured] as a whole bundle into the new directory [path], every
-  /// file and directory flushed to the device and the manifest last: a
-  /// directory with one is a finished bundle.
+  /// Writes [captured] as a whole bundle into the new or empty directory
+  /// [path], every file and directory flushed to the device and the manifest
+  /// last: a directory with one is a finished bundle. The mixdown's file is
+  /// there from the start, which is how every build knows an interrupted save
+  /// from a folder.
   ///
   /// A recording the bundle at [previous] already holds, checked sample for
   /// sample by its digest, is taken over as a second name for the same file
@@ -1765,13 +1807,15 @@ class SessionRepository {
   /// any audio is written when what is new cannot fit.
   Future<Session> _writeBundle(
     String path,
-    Directory previous,
+    Directory? previous,
     _Capture captured,
     SessionChains chains,
     SessionSettings settings,
     String? name,
   ) async {
-    await Directory('$path/$audioFolder').create(recursive: true);
+    final mixdown = File('$path/$mixdownName')..createSync(recursive: true);
+    _syncDirectory(path, _directorySync);
+    await Directory('$path/$audioFolder').create();
     final rate = captured.snapshot.sampleRate;
     final images = <String, _Image>{};
     Future<(String, SessionAudioIdentity)> image(
@@ -1823,10 +1867,13 @@ class SessionRepository {
       }
       tracks.add(track.withLanes(lanes));
     }
-    for (final MapEntry(key: file, value: image) in images.entries.toList()) {
+    for (final MapEntry(key: file, value: image)
+        in previous == null
+            ? const <MapEntry<String, _Image>>[]
+            : images.entries.toList()) {
       // By place, in a bundle saved before its audio was named by content.
       for (final name in [file, image.place]) {
-        final kept = '${previous.path}/$name';
+        final kept = '${previous!.path}/$name';
         if (await _holds(kept, image.identity) &&
             _storageIo.linkFile(kept, '$path/$file')) {
           images.remove(file);
@@ -1856,7 +1903,7 @@ class SessionRepository {
     if (mix.isNotEmpty) {
       await _writeWav('$path/$mixdownName', mix, rate, channels: 1);
     }
-    if (previous.existsSync()) {
+    if (previous != null) {
       _carryForeignFiles(from: previous, to: Directory(path));
     }
 
@@ -1869,6 +1916,7 @@ class SessionRepository {
     );
     manifest.renameSync('$path/${Session.manifestName}');
     debugOnSaveWrite?.call('$path/${Session.manifestName}');
+    if (mix.isEmpty) mixdown.deleteSync();
     _syncDirectory(path, _directorySync);
     return session;
   }
@@ -2147,12 +2195,13 @@ class SessionRepository {
   /// Finishes or undoes what a power cut interrupted, under [dir] (the root,
   /// then one folder down), so that no recording is lost to it:
   ///
-  /// - a stage (`<id>.saving`) that is not being written now is finished or
-  ///   set aside ([_recoverStage]);
+  /// - a stage (`<id>.<mark>.next`, or an earlier build's `<id>.saving`)
+  ///   that is not being written now is finished or set aside
+  ///   ([_recoverStage]);
   /// - a retired `<id>.old` with no `<id>` is put back, and one beside its
   ///   `<id>` is deleted (its replacement landed);
-  /// - an `<id>.deleting` and an unfinished Duplicate (`<id>.copying`) are
-  ///   deleted.
+  /// - an `<id>.deleting.saving` and an unfinished Duplicate
+  ///   (`<id>.copying.saving`) are deleted.
   void _recoverInterruptedSwaps(Directory dir, {Directory? root}) {
     if (!dir.existsSync()) return;
     final paths = [
@@ -2172,7 +2221,7 @@ class SessionRepository {
     // Stages first: a finished one decides whether the save it replaces
     // comes back.
     each(
-      (path) => path.endsWith(_stagingSuffix) && !_staging.contains(path),
+      (path) => _isStage(path) && !_staging.contains(path),
       (path) => _recoverStage(Directory(path), root: root ?? dir),
     );
     each((path) => path.endsWith(_retiredSuffix), (path) {
@@ -2187,9 +2236,7 @@ class SessionRepository {
       }
     });
     each(
-      (path) =>
-          path.endsWith(_deletingSuffix) ||
-          (path.endsWith(_copySuffix) && !_staging.contains(path)),
+      (path) => _isDoomed(path) && !_staging.contains(path),
       (path) => Directory(path).deleteSync(recursive: true),
     );
     if (root != null) return;
@@ -2200,53 +2247,69 @@ class SessionRepository {
   }
 
   /// Ends the save a power cut left in [stage]. A finished bundle is put in
-  /// place, as the save was about to do. An unfinished one never replaces
-  /// anything: while it holds a recording the session in place does not, it
-  /// is kept as an interrupted save, which is listed nowhere and left alone,
-  /// and otherwise it is deleted.
+  /// place, as the save was about to do, while the save it was to replace is
+  /// still there as it was. Anything else with a manifest becomes a session of
+  /// its own: an earlier build ran in between, and may have saved either one.
+  ///
+  /// One without a manifest never replaces anything: while it holds a
+  /// recording the session in place does not, it is kept as an interrupted
+  /// save, which is listed nowhere and left alone, and otherwise it is
+  /// deleted.
   void _recoverStage(Directory stage, {required Directory root}) {
     final path = stage.path;
+    final parent = stage.parent.path;
+    final name = _basename(path);
+    final match = _stageName.firstMatch(name);
     final live = Directory(
-      path.substring(0, path.length - _stagingSuffix.length),
+      '$parent/${match?.group(1) ?? name.substring(0, name.lastIndexOf('.'))}',
     );
-    if (_isFinished(stage)) {
-      _publish(stage, live);
+    final retired = '${live.path}$_retiredSuffix';
+    Directory own() =>
+        Directory('$parent/${_reserveId(root.path, parent: parent)}');
+    if (_isBundle(path)) {
+      final replaced = _isBundle(live.path) ? live.path : retired;
+      final asItWas =
+          _isBundle(replaced) && _manifestMark(replaced) == match?.group(2);
+      _publish(stage, asItWas && _isFinished(stage) ? live : own());
       return;
     }
     // Held means the very file, which a save links, or the same bytes: a file
     // of the same name there can be damaged, and then this is the good one.
-    final audio = Directory('$path/$audioFolder');
+    final audio = [
+      for (final entity in stage.listSync(recursive: true))
+        if (entity is File &&
+            entity.path.endsWith('.wav') &&
+            _basename(entity.path) != mixdownName)
+          entity,
+    ];
     final held = [
       if (live.existsSync())
         for (final entity in live.listSync(recursive: true))
           if (entity is File) entity.path,
     ];
-    final alone =
-        audio.existsSync() &&
-        audio.listSync().any(
-          (file) => !held.any(
-            (other) =>
-                FileSystemEntity.identicalSync(file.path, other) ||
-                (_basename(other) == _basename(file.path) &&
-                    _sameBytes(File(file.path), File(other))),
-          ),
-        );
+    final alone = audio.any(
+      (file) => !held.any(
+        (other) =>
+            FileSystemEntity.identicalSync(file.path, other) ||
+            (_basename(other) == _basename(file.path) &&
+                _sameBytes(file, File(other))),
+      ),
+    );
     if (!alone) {
       _deleteStage(stage);
       return;
     }
     // A retired save beside it still has to come back under the name.
     final free =
-        !Directory('${live.path}$_retiredSuffix').existsSync() &&
+        !Directory(retired).existsSync() &&
         (!live.existsSync() || live.listSync().isEmpty);
-    final parent = stage.parent.path;
-    _publish(
-      stage,
-      free
-          ? live
-          : Directory('$parent/${_reserveId(root.path, parent: parent)}'),
-    );
+    _publish(stage, free ? live : own());
   }
+
+  /// `<id>.<mark>.next`.
+  static final RegExp _stageName = RegExp(
+    '^(.+)\\.([0-9a-f]{16}|none)\\$_stagingSuffix\$',
+  );
 
   /// Whether [a] and [b] hold the same bytes. Read on this isolate, a piece at
   /// a time: only a save cut short where files cannot be linked, or over a

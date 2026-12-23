@@ -54,11 +54,12 @@ a directory rename. A manifest-less directory that holds `audio/`, layer WAVs
 or a `mixdown.wav` is an interrupted save, not a folder: the catalog lists it
 nowhere and leaves it alone, and a folder holding one cannot be deleted.
 
-**Saving.** A save never edits a bundle in place. It writes the whole new
-bundle beside it as `<id>.saving`: the audio first, the manifest last, every
-file and directory flushed (`fsync`), so a stage with a manifest is a finished
-bundle. A new session then takes its name in one rename. A save over an
-existing one renames the old one to `<id>.old`, the new one to `<id>`, and
+**Saving.** A new session is written in its own directory: an empty
+`mixdown.wav` first, then the audio, then the manifest, every file and
+directory flushed (`fsync`). Until the manifest is there it is an interrupted
+save (above). A save never edits a bundle in place. It writes the whole new
+bundle the same way beside it as `<id>.<mark>.next`, where the mark is the
+start of the SHA-256 of the manifest it replaces, then renames the old one to `<id>.old`, the new one to `<id>`, and
 deletes `<id>.old`. A failure before the renames leaves the previous save
 untouched. A recording the previous save already holds, checked by its size,
 header and digest, is hard-linked and not written again; a damaged one is
@@ -68,16 +69,24 @@ written.
 **After a power cut.** The catalog lists none of the suffixes, and its next
 read ends what was interrupted:
 
-- A finished `<id>.saving` is put in place, whichever side of the renames the
-  cut fell on.
+- A finished stage is put in place, whichever side of the renames the cut fell
+  on, while the save it replaces still matches its mark. Otherwise an earlier
+  build ran in between, and the stage becomes a session of its own.
 - An unfinished one never replaces anything. While it holds a recording the
   session does not, compared by content, it is kept as an interrupted save (above), under the
   session's id if that is free and a new one otherwise. Nothing in the app
   shows it yet. With nothing of its own it is deleted.
 - `<id>.old` is put back when `<id>` is missing, and deleted beside a whole
   `<id>`.
-- `<id>.deleting`, the name a session takes while it is deleted, and
-  `<id>.copying`, an unfinished Duplicate or restore, are deleted.
+- `<id>.deleting.saving`, the name a session takes while it is deleted, and
+  `<id>.copying.saving`, an unfinished Duplicate or restore, are deleted.
+
+**After a rollback.** A build from before SEG-58 opens, saves, copies and backs
+up these bundles: it follows the manifest's paths, and its save names the audio
+by place again. It draws no waveform for audio in `audio/`. It deletes every
+directory named `*.saving`, so only what may be deleted is named that way. It
+hides an unfinished save, and lists a finished stage as a second session of the
+same name until this build puts it in place or gives it its own id.
 
 The stage is registered before it is created, so a catalog read during a
 save never takes it for a leftover. A failed second rename puts `<id>.old`

@@ -35,6 +35,15 @@ void main() {
 
   String bundle() => '${root.path}/s-a';
 
+  /// Where a save over the bundle there now is staged.
+  String stagePath() {
+    final manifest = File('${bundle()}/${Session.manifestName}');
+    final mark = const NativeStorageIo()
+        .digestBytes(manifest.readAsBytesSync())
+        .substring(0, 16);
+    return '${bundle()}.$mark.next';
+  }
+
   Map<String, List<int>> snapshotOf(String path) => {
     for (final file in Directory(
       path,
@@ -73,9 +82,9 @@ void main() {
         name: 'Probe',
       );
       probe.deleteSync(recursive: true);
-      // A new bundle takes its name in one rename; a write-back in two, each
-      // a step of its own.
-      final steps = writes.length + 1;
+      // A new bundle is written where it goes; a write-back takes its name in
+      // two renames, each a step of its own.
+      final steps = writes.length + 2;
       expect(steps, greaterThan(3));
 
       for (var failAt = 0; failAt < steps; failAt++) {
@@ -104,7 +113,7 @@ void main() {
     final before = await savedOldThenEdited();
     SessionRepository.debugOnSaveWrite = (path) {
       // Called with the stage just before it is renamed into place.
-      if (path.endsWith('.saving')) {
+      if (path.endsWith('.next')) {
         expect(Directory(bundle()).existsSync(), isFalse);
         expect(Directory('${bundle()}.old').existsSync(), isTrue);
         throw const FileSystemException('rename refused');
@@ -157,6 +166,7 @@ void main() {
     'the swap is made durable before the previous save is retired',
     () async {
       await savedOldThenEdited();
+      final stage = stagePath();
       final seen = <String>[];
       final synced = <String>[];
       SessionRepository.debugOnDirectorySync = (path) =>
@@ -174,11 +184,7 @@ void main() {
       // sync is what makes that durable; the debug hook only observes it.
       expect(seen.last, '${root.path}: s-a, s-a.old');
       // Everything the new bundle holds is on the device before that.
-      expect(synced, [
-        '${bundle()}.saving/audio',
-        '${bundle()}.saving',
-        root.path,
-      ]);
+      expect(synced, [stage, '$stage/audio', stage, root.path]);
       expect(rootEntries(), ['s-a']);
     },
   );
@@ -364,7 +370,7 @@ void main() {
 
     expect((await repo().read('${root.path}/$id')).session.name, 'Copy');
     expect(synced.sublist(synced.length - 2), [
-      '${root.path}/$id.copying',
+      '${root.path}/$id.copying.saving',
       root.path,
     ]);
   });
@@ -406,15 +412,16 @@ void main() {
       );
     }
 
-    test('mid-swap, the previous save is put back', () async {
+    test('mid-swap in an earlier build, the previous save is put back and the '
+        'new one kept as a session of its own', () async {
       manifestAt('${root.path}/s-a.old', 'Old');
       manifestAt('${root.path}/s-a.saving', 'New');
 
       final listed = await repo().listSessions();
 
-      expect(listed.single.id, 's-a');
-      expect(listed.single.name, 'Old');
-      expect(rootEntries(), ['s-a']);
+      expect(listed.firstWhere((s) => s.id == 's-a').name, 'Old');
+      expect(listed.firstWhere((s) => s.id != 's-a').name, 'New');
+      expect(rootEntries(), hasLength(2));
     });
 
     /// Saves an edit over `Old` and returns the files its stage held, whole,
@@ -424,7 +431,7 @@ void main() {
       late Map<String, List<int>> stage;
       SessionRepository.debugOnSaveWrite = (path) {
         if (path != bundle()) return;
-        stage = snapshotOf('${bundle()}.saving');
+        stage = snapshotOf(stagePath());
         throw const FileSystemException('power cut');
       };
       await expectLater(
@@ -444,7 +451,8 @@ void main() {
     }
 
     test('a finished save is put in place, before the swap', () async {
-      lay('${bundle()}.saving', await stageOf());
+      final stage = await stageOf();
+      lay(stagePath(), stage);
 
       expect((await repo().listSessions()).single.name, 'New');
       expect(rootEntries(), ['s-a']);
@@ -454,11 +462,74 @@ void main() {
     });
 
     test('a finished save is put in place, mid-swap', () async {
-      lay('${bundle()}.saving', await stageOf());
+      final stage = await stageOf();
+      lay(stagePath(), stage);
       Directory(bundle()).renameSync('${bundle()}.old');
 
       expect((await repo().listSessions()).single.name, 'New');
       expect(rootEntries(), ['s-a']);
+    });
+
+    test(
+      'a finished save is kept beside one an earlier build made meanwhile',
+      () async {
+        final stage = await stageOf();
+        final path = stagePath();
+        lay(path, stage);
+        // The earlier build's save: another manifest, its audio by place.
+        manifestAt(bundle(), 'Later');
+
+        final listed = await repo().listSessions();
+
+        expect(listed.firstWhere((s) => s.id == 's-a').name, 'Later');
+        final other = listed.firstWhere((s) => s.id != 's-a');
+        expect(other.name, 'New');
+        final read = await repo().read('${root.path}/${other.id}');
+        expect(read.laneStems[(0, 0)]!.single, hasLength(8));
+        expect(rootEntries(), hasLength(2));
+      },
+    );
+
+    test('a stage an earlier build saved over is kept', () async {
+      final stage = await stageOf();
+      final path = stagePath();
+      manifestAt(path, 'Edited there');
+      File('$path/track0_lane0_L0.wav').writeAsBytesSync(
+        stage.entries.firstWhere((e) => e.key.startsWith('audio/')).value,
+      );
+
+      final listed = await repo().listSessions();
+
+      final other = listed.firstWhere((s) => s.id != 's-a');
+      expect(other.name, 'Edited there');
+      expect(
+        File('${root.path}/${other.id}/track0_lane0_L0.wav').existsSync(),
+        isTrue,
+      );
+    });
+
+    test('what a rollback starts knows a new session cut short from a folder, '
+        'and what it may delete', () async {
+      final seen = <String>[];
+      SessionRepository.debugOnSaveWrite = (_) {
+        seen.addAll(rootEntries());
+        // How the build from before SEG-58 tells the two apart.
+        expect(File('${bundle()}/mixdown.wav').existsSync(), isTrue);
+      };
+      engine.seedTrack(0, Float32List.fromList([1, 1, 1, 1]));
+      await repo().save(bundle(), settings: const SessionSettings());
+      expect(seen.toSet(), {'s-a'}, reason: 'never named .saving');
+
+      // It deletes every `.saving`: right for these two.
+      final names = <String>{};
+      SessionRepository.debugOnSaveWrite = names.add;
+      SessionRepository.debugOnDuplicateWrite = (_) =>
+          names.addAll(rootEntries());
+      addTearDown(() => SessionRepository.debugOnDuplicateWrite = null);
+      final id = await repo().duplicateSession('s-a', 'Copy');
+      await repo().deleteSession(id);
+      expect(names, contains('$id.copying.saving'));
+      expect(names, contains('${root.path}/$id.deleting.saving'));
     });
 
     test('a save cut at any file keeps both the previous save and what it '
@@ -471,7 +542,7 @@ void main() {
         SessionRepository.mixdownName,
       ];
       for (var written = 1; written <= order.length; written++) {
-        lay('${bundle()}.saving', {
+        lay(stagePath(), {
           for (final name in order.take(written)) name: stage[name]!,
         });
 
@@ -493,7 +564,7 @@ void main() {
         'removed', () async {
       await savedOldThenEdited();
       final file = layerPath(bundle())!;
-      final staged = file.replaceFirst(bundle(), '${bundle()}.saving');
+      final staged = file.replaceFirst(bundle(), stagePath());
       File(staged).parent.createSync(recursive: true);
       expect(const NativeStorageIo().linkFile(file, staged), isTrue);
 
@@ -506,7 +577,7 @@ void main() {
       () async {
         await savedOldThenEdited();
         final file = File(layerPath(bundle())!);
-        lay('${bundle()}.saving', {
+        lay(stagePath(), {
           file.path.substring(bundle().length + 1): file.readAsBytesSync(),
         });
 
@@ -519,7 +590,7 @@ void main() {
       'a save cut while its manifest is written lists nothing new',
       () async {
         final stage = await stageOf();
-        lay('${bundle()}.saving', {
+        lay(stagePath(), {
           for (final MapEntry(:key, :value) in stage.entries)
             if (key == Session.manifestName) '$key.tmp': [123] else key: value,
         });
@@ -534,7 +605,7 @@ void main() {
       final file = File(layerPath(bundle())!);
       final good = file.readAsBytesSync();
       final name = file.path.substring(bundle().length + 1);
-      lay('${bundle()}.saving', {name: good});
+      lay(stagePath(), {name: good});
       file.writeAsBytesSync(good.sublist(0, good.length - 4));
 
       await repo().listSessions();
@@ -546,7 +617,10 @@ void main() {
     test('a Duplicate cut short is removed and its source kept', () async {
       await savedOldThenEdited();
       final before = snapshotOf(bundle());
-      lay('${root.path}/s-b.copying', {...before}..remove('session.json'));
+      lay(
+        '${root.path}/s-b.copying.saving',
+        {...before}..remove('session.json'),
+      );
 
       expect((await repo().listSessions()).single.id, 's-a');
       expect(rootEntries(), ['s-a']);
@@ -557,7 +631,7 @@ void main() {
         'save', () async {
       final stage = await stageOf();
       final before = snapshotOf(bundle());
-      lay('${bundle()}.saving', {
+      lay(stagePath(), {
         ...stage,
         Session.manifestName: '{"version": 9999}'.codeUnits,
       });
@@ -573,20 +647,34 @@ void main() {
       expect(audioFiles('${root.path}/${other.id}'), isNotEmpty);
     });
 
-    test('a first save cut short is kept under its own id', () async {
+    test('a first save cut short is left where it was written', () async {
       final stage = await stageOf();
       Directory(bundle()).deleteSync(recursive: true);
-      Directory(bundle()).createSync();
-      lay('${bundle()}.saving', {...stage}..remove(Session.manifestName));
+      lay(bundle(), {...stage}..remove(Session.manifestName));
+      final before = snapshotOf(bundle());
 
       expect(await repo().listSessions(), isEmpty);
-      expect(rootEntries(), ['s-a']);
-      expect(audioFiles(bundle()), hasLength(1));
+      expect(await repo().listFolders(), isEmpty);
+      expect(snapshotOf(bundle()), before);
     });
+
+    test(
+      'a first save an earlier build staged is kept under its own id',
+      () async {
+        final stage = await stageOf();
+        Directory(bundle()).deleteSync(recursive: true);
+        Directory(bundle()).createSync();
+        lay('${bundle()}.saving', {...stage}..remove(Session.manifestName));
+
+        expect(await repo().listSessions(), isEmpty);
+        expect(rootEntries(), ['s-a']);
+        expect(audioFiles(bundle()), hasLength(1));
+      },
+    );
 
     test('a delete cut short is finished', () async {
       await savedOldThenEdited();
-      Directory(bundle()).renameSync('${bundle()}.deleting');
+      Directory(bundle()).renameSync('${bundle()}.deleting.saving');
 
       expect(await repo().listSessions(), isEmpty);
       expect(rootEntries(), isEmpty);
@@ -600,13 +688,15 @@ void main() {
       expect(rootEntries(), ['s-a']);
     });
 
-    test('a stage never swapped in is removed, in a folder too', () async {
+    test('a stage with a manifest that replaces nothing is kept as a session '
+        'of its own, in its folder', () async {
       manifestAt('${root.path}/Gigs/s-b', 'Gig');
       manifestAt('${root.path}/Gigs/s-b.saving', 'Half');
 
       final listed = await repo().listSessions();
 
-      expect(listed.single.name, 'Gig');
+      expect(listed.map((s) => s.name), unorderedEquals(['Gig', 'Half']));
+      expect(listed.map((s) => s.folder).toSet(), {'Gigs'});
       expect(await repo().listFolders(), ['Gigs']);
       expect(Directory('${root.path}/Gigs/s-b.saving').existsSync(), isFalse);
     });
