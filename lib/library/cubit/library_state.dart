@@ -213,10 +213,17 @@ final class LibraryBackupInterrupted extends LibraryBackup {
 /// The backup landed on the drive.
 final class LibraryBackupDone extends LibraryBackup {
   /// Creates the done state for [id].
-  const new({required super.id, required super.name});
+  const new({
+    required super.id,
+    required super.name,
+    required this.generation,
+  });
+
+  /// Which drive it is on ([RemovableVolume.generation]).
+  final int generation;
 
   @override
-  List<Object?> get props => [id, name];
+  List<Object?> get props => [id, name, generation];
 }
 
 /// Why `Restore to Library` failed.

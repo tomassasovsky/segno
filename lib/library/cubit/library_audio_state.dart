@@ -167,7 +167,15 @@ final class LibraryExportNeedsDrive extends LibraryAudioExport {
 /// Done (`LibAudioCopied`).
 final class LibraryExportDone extends LibraryAudioExport {
   /// Creates the done state of a copy into [folder] on [drive].
-  const new(super.key, {required this.drive, required this.folder});
+  const new(
+    super.key, {
+    required this.generation,
+    required this.drive,
+    required this.folder,
+  });
+
+  /// Which drive it is on ([RemovableVolume.generation]).
+  final int generation;
 
   /// The drive's label; empty when it has none.
   final String drive;
@@ -176,7 +184,7 @@ final class LibraryExportDone extends LibraryAudioExport {
   final String folder;
 
   @override
-  List<Object?> get props => [key, drive, folder];
+  List<Object?> get props => [key, generation, drive, folder];
 }
 
 /// It stopped with [error], and the drive is as it was.

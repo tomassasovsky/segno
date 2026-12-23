@@ -558,7 +558,11 @@ class LibraryCubit({
       if (isClosed) return;
       emit(
         state.copyWith(
-          backup: LibraryBackupDone(id: id, name: name),
+          backup: LibraryBackupDone(
+            id: id,
+            name: name,
+            generation: drive.generation,
+          ),
           lastBackupDrive: drive.generation,
         ),
       );
